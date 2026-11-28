@@ -216,6 +216,8 @@ import {
   builderStrategyId,
   createBuilderAssistant,
   createOptimiser,
+  createDemoWriter,
+  demoWriterStrategyId,
   optimiserStrategyId,
   platformServiceConfig,
 } from '@genai/strategy-builder';
@@ -1489,13 +1491,13 @@ export const createPlatform = async (input: PlatformInput) => {
       }) as Strategy,
       createBuilderAssistant({ plugins, knowledge }) as Strategy,
       createOptimiser() as Strategy,
+      createDemoWriter() as Strategy,
       enrichmentWork.strategy,
       datasetSearchWork.strategy,
     ],
-    extraStrategyConfigs: [builderStrategyId, optimiserStrategyId].map((id) => [
-      strategyKey(id, 1),
-      platformServiceConfig,
-    ]),
+    extraStrategyConfigs: [builderStrategyId, optimiserStrategyId, demoWriterStrategyId].map(
+      (id) => [strategyKey(id, 1), platformServiceConfig],
+    ),
     platformCapabilities: [evalCapability, enrichmentWork.capability, datasetSearchWork.capability],
     ...(input.state ? { state: input.state } : {}),
     observe: (log: EventLog) =>

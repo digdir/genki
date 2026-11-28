@@ -26,6 +26,7 @@ import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
 import { commandsText, parseCommands } from './commands';
+import { DirectorDraft } from './StudioDirector';
 import {
   appLabel,
   audienceLabel,
@@ -249,6 +250,7 @@ const EditorForm = ({
   const [yamlError, setYamlError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [trying, setTrying] = useState<number | undefined>();
+  const [directing, setDirecting] = useState(loaded.id === undefined);
   const id = loaded.id ?? (idTouched ? newId : slugOf(draft.spec.title));
   const built = useMemo(() => build(draft, t), [draft, t]);
   const dirty =
@@ -355,6 +357,35 @@ const EditorForm = ({
   };
 
   const steps = draft.spec.steps;
+  if (directing)
+    return (
+      <>
+        <Crumbs />
+        <div className="page-header">
+          <Heading level={1} data-size="lg">
+            {t('demos.editorNewTitle')}
+          </Heading>
+        </div>
+        <section aria-labelledby="demo-director-start" className="card stack director-first">
+          <Heading level={2} data-size="sm" id="demo-director-start">
+            {t('studio.director')}
+          </Heading>
+          <DirectorDraft
+            api={api}
+            current={[]}
+            onAccept={(spec) => {
+              setDraft(draftOf(spec));
+              setDirecting(false);
+            }}
+          />
+          <div>
+            <Button data-size="sm" variant="tertiary" onClick={() => setDirecting(false)}>
+              {t('studio.draftSkip')}
+            </Button>
+          </div>
+        </section>
+      </>
+    );
   return (
     <>
       <Crumbs
@@ -385,6 +416,11 @@ const EditorForm = ({
         >
           {yaml === undefined ? t('demos.showYaml') : t('demos.showForm')}
         </Button>
+        {loaded.id ? null : (
+          <Button data-size="sm" variant="tertiary" onClick={() => setDirecting(true)}>
+            {t('studio.draftAgain')}
+          </Button>
+        )}
         <Button asChild data-size="sm" variant="tertiary">
           <a href={loaded.id ? demoHref(loaded.id) : '#/demos'}>{t('demos.discard')}</a>
         </Button>
@@ -506,6 +542,7 @@ const EditorForm = ({
               ))}
             </Fieldset>
             <VoiceSelect
+              api={api}
               label={t('demos.fieldVoice')}
               description={t('demos.fieldVoiceHelp')}
               value={draft.spec.voice}

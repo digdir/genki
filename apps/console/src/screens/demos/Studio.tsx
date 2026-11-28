@@ -12,6 +12,7 @@ import {
   approvalUsd,
   filmCostUsd,
   pageProblem,
+  retakeCostUsd,
   sceneProblem,
   voiceNeedsApproval,
   type DemoScene,
@@ -35,6 +36,7 @@ import {
   hasFile,
   isOpen,
   progressText,
+  queueing,
   recordingHref,
   requestRecording,
   scoreOf,
@@ -49,7 +51,7 @@ import {
 import { StudioDirector } from './StudioDirector';
 import { soundHref, StudioInspector } from './StudioInspector';
 import { clockTenths, sceneKindLabel, StudioTimeline, type Selection } from './StudioTimeline';
-import { useFilm } from './useFilm';
+import { hasEditList, useFilm } from './useFilm';
 
 const pollMs = 3000;
 const narrowBelow = 860;
@@ -391,7 +393,9 @@ const StudioView = ({
   const [captions, setCaptions] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [selection, setSelection] = useState<Selection>({ kind: 'line', step: 1 });
-  const [tab, setTab] = useState<'props' | 'director'>('props');
+  const [tab, setTab] = useState<'props' | 'director'>(editions.length ? 'props' : 'director');
+  const [retaking, setRetaking] = useState<number | undefined>();
+  const [retakeApproved, setRetakeApproved] = useState(false);
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [approved, setApproved] = useState(false);
@@ -401,6 +405,16 @@ const StudioView = ({
   const music = demo.music ? t(musicLabel[demo.music]) : undefined;
   const modelVoice = voiceNeedsApproval(demo.voice);
   const costCap = approvalUsd(filmCostUsd(says, demo.voice));
+  const changedSince = new Set(recording?.changedSteps ?? []);
+  const filmVoice = recording?.voice ?? demo.voice;
+  const retakeVoiced = recording?.narrated !== false && voiceNeedsApproval(filmVoice);
+  const canRetake =
+    canRecord(demo.recorder) &&
+    hasEditList(recording) &&
+    recording?.steps === demo.steps.length &&
+    !open &&
+    !invalid;
+  const retakeCap = (n: number) => approvalUsd(retakeCostUsd([says[n - 1] ?? ''], filmVoice));
 
   useEffect(() => {
     if (!open) return;
@@ -627,6 +641,49 @@ const StudioView = ({
         />
       </ReasonDialog>
       <ReasonDialog
+        open={retaking !== undefined}
+        title={t('studio.retakeTitle', { n: retaking ?? 0 })}
+        text={
+          edited
+            ? `${t('studio.retakeText')} ${t('studio.recordSavesFirst')}`
+            : t('studio.retakeText')
+        }
+        confirmLabel={t('studio.retakeConfirm')}
+        onClose={() => {
+          setRetaking(undefined);
+          setRetakeApproved(false);
+        }}
+        onConfirm={async (reason) => {
+          const n = retaking;
+          if (!n || !recording) return;
+          if (retakeVoiced && !retakeApproved)
+            throw new DialogError(t('demos.costApprovalMissing'));
+          if (edited) {
+            await saveScript(reason);
+            retry();
+          }
+          const started = await queueing(t, () =>
+            api.requestRetake(
+              demo.id,
+              reason,
+              recording.id,
+              [n],
+              retakeVoiced ? retakeCap(n) : undefined,
+            ),
+          );
+          navigate('/demos', { recording: started.id });
+        }}
+      >
+        {retakeVoiced && retaking !== undefined ? (
+          <CostApproval
+            usd={retakeCap(retaking)}
+            required
+            checked={retakeApproved}
+            onChange={setRetakeApproved}
+          />
+        ) : null}
+      </ReasonDialog>
+      <ReasonDialog
         open={saving}
         title={t('studio.saveScriptTitle')}
         text={t('studio.saveScriptText')}
@@ -700,7 +757,7 @@ const StudioView = ({
     rows.push(
       <div
         key={`l${n}`}
-        className={`script-line${isSelected ? ' is-selected' : ''}${lineAtNow === n ? ' is-now' : ''}${says[i] !== stored[i] ? ' is-edited' : ''}`}
+        className={`script-line${isSelected ? ' is-selected' : ''}${lineAtNow === n ? ' is-now' : ''}${says[i] !== stored[i] ? ' is-edited' : ''}${changedSince.has(n) ? ' is-changed' : ''}`}
         onClick={() => select({ kind: 'line', step: n }, isSelected ? undefined : line?.from)}
       >
         <div className="script-meta">
@@ -708,6 +765,8 @@ const StudioView = ({
           {score ? <span className={`score is-${toneOf(score.score)}`}>{score.score}</span> : null}
           {says[i] !== stored[i] ? (
             <span className="script-edited">{t('studio.edited')}</span>
+          ) : changedSince.has(n) ? (
+            <span className="script-changed">{t('studio.changedSince')}</span>
           ) : null}
         </div>
         <EditableLine
@@ -907,6 +966,8 @@ const StudioView = ({
                 onScene={setScene}
                 onPage={setPage}
                 music={music}
+                changedSince={changedSince}
+                onRetake={canRetake ? setRetaking : undefined}
               />
             ) : (
               <StudioDirector
@@ -915,6 +976,7 @@ const StudioView = ({
                 demo={demo}
                 editions={editions}
                 recording={recording}
+                onSaved={retry}
               />
             )}
           </div>

@@ -54,6 +54,7 @@ import {
   type TakeScore,
 } from './demo-voice.ts';
 import {
+  demoSampleLine,
   demoScrubbedWords,
   demoVoiceOf,
   demoVoiceProviders,
@@ -85,6 +86,9 @@ import {
   type StepLog,
 } from './demo-events.ts';
 import { editFilm, hearClip, makeFilm } from './demo-film.ts';
+import { baselineEdl, parseEdl } from './demo-edl.ts';
+import { parseCaptureLog } from './demo-events.ts';
+import { keptScores, lastRetaken, retakeLinesOf, spliceArgs, spliceLog } from './demo-retake.ts';
 import { writeRunFile, writeRunJson } from './demo-files.ts';
 import { exampleExists } from './demo-scenes.ts';
 
@@ -1028,10 +1032,7 @@ const speechOnce = (): Speech => {
   return () => (endpoint ??= speechEndpoint());
 };
 
-export const sampleLineOf = (language: string) =>
-  language.startsWith('en-')
-    ? 'Hi! This is the voice that reads the demos in genki.'
-    : 'Hei! Det er denne stemmen som leser demoene i genki.';
+export const sampleLineOf = demoSampleLine;
 
 async function voice(path: string) {
   const demo = parseDemo(readFileSync(path, 'utf8'), path);
@@ -1110,7 +1111,7 @@ export const queuedOf = async (
       queued.push({ id, demo: stored.demo, voice, language, lines: [] });
       continue;
     }
-    const demo = demoOfRecording(stored, {});
+    const demo = demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, {});
     queued.push({
       id,
       demo: stored.demo,
@@ -1118,9 +1119,11 @@ export const queuedOf = async (
       language: demo.language,
       ...(demo.respell ? { respell: demo.respell } : {}),
       lines:
-        stored.upTo || stored.editOf || demo.voice === silentVoice
+        stored.upTo || stored.editOf || demo.voice === silentVoice || stored.narrated === false
           ? []
-          : demo.steps.map((s) => ({ say: s.say, ...(s.spoken ? { spoken: s.spoken } : {}) })),
+          : (stored.retakeSteps ? retakeLinesOf(demo.steps, stored.retakeSteps) : demo.steps).map(
+              (s) => ({ say: s.say, ...(s.spoken ? { spoken: s.spoken } : {}) }),
+            ),
       ...(stored.costCapUsd !== undefined ? { costCapUsd: stored.costCapUsd } : {}),
     });
   }
@@ -1167,6 +1170,122 @@ export const parseQueued = (text: string): QueuedNarration[] =>
 
 const readQueued = () => parseQueued(readFileSync(queuedFile(), 'utf8'));
 
+export interface QueuedSample {
+  voice: string;
+  language: string;
+  requested: boolean;
+  costCapUsd?: number;
+}
+
+export const samplesFile = () => resolve('demos/out/samples.json');
+
+export const queuedSamplesOf = async (
+  api: string,
+  key: string,
+  send: typeof fetch = fetch,
+): Promise<QueuedSample[]> => {
+  const base = api.replace(/\/$/, '');
+  const list = async (status: 'queued' | 'missing') => {
+    const res = await send(`${base}/recorder/voice-samples?status=${status}`, {
+      headers: { 'x-recorder-key': key },
+    });
+    if (!res.ok) throw new Error(`The ${status} voice samples answered ${res.status}`);
+    return ((await res.json()) as { data: { voice: string; costCapUsd?: number }[] }).data;
+  };
+  const known = (voice: string) => demoVoiceOf(voice);
+  const queued = (await list('queued')).flatMap((q) => {
+    const voice = known(q.voice);
+    return voice
+      ? [
+          {
+            voice: voice.id,
+            language: voice.language,
+            requested: true,
+            ...(q.costCapUsd !== undefined ? { costCapUsd: q.costCapUsd } : {}),
+          },
+        ]
+      : [];
+  });
+  const missing = (await list('missing')).flatMap((m) => {
+    const voice = known(m.voice);
+    return voice && !voiceNeedsApproval(voice.id)
+      ? [{ voice: voice.id, language: voice.language, requested: false }]
+      : [];
+  });
+  return [...queued, ...missing];
+};
+
+const readSamples = (): QueuedSample[] => {
+  try {
+    return z
+      .array(
+        z.strictObject({
+          voice: z.string().refine((v) => demoVoiceOf(v) !== undefined),
+          language: z.string().regex(languageTag),
+          requested: z.boolean(),
+          costCapUsd: z.number().min(0).max(maxCostCapUsd).optional(),
+        }),
+      )
+      .parse(JSON.parse(readFileSync(samplesFile(), 'utf8'))) as QueuedSample[];
+  } catch {
+    return [];
+  }
+};
+
+export const sampleSpend = (sample: QueuedSample) =>
+  spendOf(sample.requested ? sample.costCapUsd : undefined);
+
+async function voiceSamples(cache: string, speech: Speech) {
+  const spent: Record<string, number> = {};
+  for (const sample of readSamples()) {
+    if (!sample.requested && voiceNeedsApproval(sample.voice)) continue;
+    const spend = sampleSpend(sample);
+    try {
+      await speak({ say: sampleLineOf(sample.language) }, sample, cache, speech, spend);
+      console.log(`sample of ${sample.voice}: voiced`);
+    } catch (error) {
+      console.log(
+        `sample of ${sample.voice}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      spent[`sample:${sample.voice}`] = spend.spentUsd;
+    }
+  }
+  return spent;
+}
+
+export const uploadSamples = async (
+  api: string,
+  key: string,
+  cache: string,
+  samples: QueuedSample[],
+  send: typeof fetch = fetch,
+  read: (file: string) => Buffer = readFileSync,
+) => {
+  const base = api.replace(/\/$/, '');
+  const headers = { 'x-recorder-key': key };
+  for (const sample of samples) {
+    const clip = clipOf(cache, sample, { say: sampleLineOf(sample.language) });
+    const voice = encodeURIComponent(sample.voice);
+    if (!cached(clip)) {
+      if (sample.requested)
+        await send(`${base}/recorder/voice-samples/${voice}/fail`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ message: 'the voice job made no sample' }),
+        });
+      continue;
+    }
+    const usd = Math.round(voiceSpentOf(cache, `sample:${sample.voice}`) * 100) / 100;
+    const res = await send(`${base}/recorder/voice-samples/${voice}?costUsd=${usd}`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'audio/mpeg' },
+      body: new Uint8Array(read(clip)),
+    });
+    console.log(`sample of ${sample.voice}: ${res.ok ? 'stored' : `answered ${res.status}`}`);
+  }
+};
+
 async function voiceQueued() {
   const cache = cacheDir();
   mkdirSync(cache, { recursive: true });
@@ -1190,6 +1309,8 @@ async function voiceQueued() {
       reportSpend(spend);
     }
   }
+  Object.assign(spent, await voiceSamples(cache, speech));
+  writeRunJson(cache, basename(spentFile(cache)), spent);
   if (failed) process.exitCode = 1;
 }
 
@@ -1332,6 +1453,10 @@ export interface StoredRecording {
   editOf?: string;
   instruction?: string;
   costCapUsd?: number;
+  retakeOf?: string;
+  retakeSteps?: number[];
+  voice?: string;
+  lines?: LineScore[];
   files?: { name: string }[];
   demoSpec: Omit<Demo, 'start'> & { app: 'portal' | 'console'; path: string };
   settings: { viewport: [number, number]; tenant: string | null };
@@ -1440,6 +1565,15 @@ async function recordStored(id: string, silent: boolean): Promise<DemoResult> {
       spend,
     );
   const problem = storedProblem(stored, env);
+  if (!problem && stored.retakeOf && stored.retakeSteps)
+    return retakeStored(
+      stored,
+      stored.retakeOf,
+      stored.retakeSteps,
+      library,
+      { api: env.DEMO_API_URL, key: env.DEMO_RECORDER_KEY },
+      spend,
+    );
   if (problem) {
     const started = await library.start(stored.demo, false, stored.id);
     await library.finish(started, { status: 'failed', failure: { step: 0, message: problem } });
@@ -1563,6 +1697,110 @@ async function editStored(
 }
 
 const spentUsd = (spend: Spend) => Math.round(spend.spentUsd * 100) / 100;
+
+export const retakeVoice = (stored: StoredRecording) => ({
+  ...stored.demoSpec,
+  voice: stored.voice ?? stored.demoSpec.voice,
+});
+
+export const sourceScores = async (
+  api: string,
+  key: string,
+  source: string,
+  send: typeof fetch = fetch,
+) => {
+  const res = await send(
+    `${api.replace(/\/$/, '')}/recorder/recordings/${encodeURIComponent(source)}`,
+    { headers: { 'x-recorder-key': key } },
+  );
+  if (!res.ok) throw new Error(`The recording ${source} answered ${res.status}`);
+  return ((await res.json()) as StoredRecording).lines ?? [];
+};
+
+async function retakeStored(
+  stored: StoredRecording,
+  source: string,
+  retake: number[],
+  library: Library,
+  from: { api: string; key: string },
+  spend: Spend,
+): Promise<DemoResult> {
+  const name = stored.demo;
+  const env = process.env;
+  const demo = { ...demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, env) };
+  const key = env.DEMO_API_KEY || undefined;
+  const cache = cacheDir();
+  const narrate =
+    stored.narrated !== false &&
+    narrationOf(
+      { ...demo, steps: retakeLinesOf(demo.steps, retake) },
+      cache,
+      canVoice(demo.voice, spend, env),
+    );
+  let recording: string;
+  try {
+    recording = await library.start(name, narrate, stored.id);
+  } catch (error) {
+    if (error instanceof RecordingOpen || error instanceof Cancelled) {
+      console.log(`${name}: skipped, ${error.message}`);
+      return { name, outcome: 'skipped', reason: error.message };
+    }
+    throw error;
+  }
+  const out = resolve('demos/out', name);
+  const upload = (file: string, as: string) => library.upload(recording, as, file);
+  try {
+    if (stored.narrated !== false && !narrate)
+      throw new Error('The retaken lines cannot be voiced here, so the film is left as it is');
+    if (demo.signedIn && !key && !demo.exampleData)
+      throw new Error('needs DEMO_API_KEY to sign in');
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    mkdirSync(cache, { recursive: true });
+    const downloaded = await downloadEditSource(from.api, from.key, source, out, cache);
+    const old = parseCaptureLog(JSON.parse(readFileSync(join(out, 'events.json'), 'utf8')));
+    if (old.steps.length !== demo.steps.length)
+      throw new Error(`The film has ${old.steps.length} steps and the demo ${demo.steps.length}`);
+    const scores = await sourceScores(from.api, from.key, source);
+    for (const still of downloaded.filter((n) => /^step-\d{1,2}\.png$/.test(n)))
+      if (Number(/\d+/.exec(still)?.[0]) > lastRetaken(retake))
+        await upload(join(out, still), still);
+    return await capture(
+      withExampleData(demo, env),
+      name,
+      narrate,
+      key,
+      out,
+      cache,
+      upload,
+      async (seconds, heard) =>
+        library.finish(recording, {
+          status: 'recorded',
+          seconds: Math.round(seconds * 10) / 10,
+          costUsd: spentUsd(spend),
+          lines: keptScores(scores, heard.lines ?? [], retake),
+          ...(heard.sound ? { sound: heard.sound } : {}),
+        }),
+      spend,
+      stored.settings.tenant,
+      { steps: retake, log: old },
+    );
+  } catch (error) {
+    if (error instanceof Cancelled) {
+      console.log(`${name}: cancelled`);
+      return { name, outcome: 'skipped', reason: 'cancelled' };
+    }
+    const failure = failureOf(error);
+    await library
+      .finish(recording, {
+        status: 'failed',
+        ...(failure ? { failure } : {}),
+        costUsd: spentUsd(spend),
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
 
 export async function recordDemo(
   demo: Demo,
@@ -1784,12 +2022,19 @@ async function capture(
   finished: (seconds: number, heard: Pick<RecordingFinish, 'lines' | 'sound'>) => Promise<void>,
   spend: Spend,
   tenantOverride?: string | null,
+  retake?: { steps: number[]; log: CaptureLog },
 ): Promise<DemoResult> {
   const env = process.env;
   const speech = speechOnce();
   const clips: Clip[] = [];
   const lines: LineScore[] = [];
+  const again = (n: number) => !retake || retake.steps.includes(n);
+  const last = retake ? lastRetaken(retake.steps) : demo.steps.length;
   for (const [i, step] of demo.steps.entries()) {
+    if (!again(i + 1)) {
+      clips.push({ seconds: 0 });
+      continue;
+    }
     if (!narrate) {
       clips.push({ seconds: estimateSeconds(step.say) });
       continue;
@@ -1810,7 +2055,7 @@ async function capture(
       return;
     }
   };
-  const raw = join(out, 'capture.mp4');
+  const raw = join(out, retake ? 'retake.mp4' : 'capture.mp4');
   const [w, h] = demo.viewport ?? defaultViewport;
   const steps: StepLog[] = [];
   try {
@@ -1860,7 +2105,7 @@ async function capture(
     const clock = () => (Date.now() - t0) / 1000;
     const pointer = pointerOf(ab, quietly, [w, h], clock);
     try {
-      for (const [i, step] of demo.steps.entries()) {
+      for (const [i, step] of demo.steps.slice(0, last).entries()) {
         const clip = clips[i] as Clip;
         const start = clock();
         let at = start;
@@ -1889,7 +2134,7 @@ async function capture(
         quietly('screenshot', shot);
         if (cached(shot)) await upload(shot, `step-${i + 1}.png`);
         const elapsed = clock() - at;
-        sleep((clip.seconds + (step.hold ?? 0.6) - elapsed) * 1000);
+        if (again(i + 1)) sleep((clip.seconds + (step.hold ?? 0.6) - elapsed) * 1000);
         steps.push({
           say: step.say,
           start,
@@ -1915,7 +2160,7 @@ async function capture(
     rmSync(scripts, { recursive: true, force: true });
   }
 
-  const log: CaptureLog = {
+  const fresh: CaptureLog = {
     viewport: [w, h],
     scale: captureScale,
     seconds: duration(raw),
@@ -1926,6 +2171,26 @@ async function capture(
     ...(demo.exampleData ? { exampleData: true } : {}),
     steps,
   };
+  let log = fresh;
+  if (retake) {
+    const spliced = spliceLog(retake.log, fresh, retake.steps);
+    run(
+      'ffmpeg',
+      spliceArgs(spliced.cuts, join(out, 'capture.mp4'), raw, join(out, 'spliced.mp4')),
+    );
+    renameSync(join(out, 'spliced.mp4'), join(out, 'capture.mp4'));
+    rmSync(raw, { force: true });
+    log = spliced.log;
+    const kept = log;
+    const edl = (() => {
+      try {
+        return parseEdl(JSON.parse(readFileSync(join(out, 'edl.json'), 'utf8')), kept);
+      } catch {
+        return baselineEdl(kept);
+      }
+    })();
+    writeRunJson(out, 'edl.json', edl);
+  }
   writeRunJson(out, 'events.json', log);
   const film = await makeFilm(out, name, cache, spend);
   await upload(film.mp4, 'demo.mp4');
@@ -1939,7 +2204,7 @@ async function capture(
   }
   if (cached(poster)) await upload(poster, 'poster.jpg');
   const sample = clipOf(cache, demo, { say: sampleLineOf(demo.language) });
-  if (narrate && cached(sample)) await upload(sample, 'sample.mp3');
+  if (narrate && !retake && cached(sample)) await upload(sample, 'sample.mp3');
   await finished(duration(film.mp4), { lines, ...(film.sound ? { sound: film.sound } : {}) });
   console.log(`${name}: ${film.mp4}`);
   return { name, outcome: 'recorded' };
@@ -1953,6 +2218,7 @@ export const parseArgs = (argv: string[]) => {
     first === 'record' ||
     first === 'recording' ||
     first === 'queued' ||
+    first === 'samples' ||
     first === 'film'
       ? first
       : 'record';
@@ -1974,9 +2240,21 @@ async function main(argv: string[]) {
     const { DEMO_API_URL: api, DEMO_RECORDER_KEY: key } = process.env;
     if (!api || !key) throw new Error('Set DEMO_API_URL and DEMO_RECORDER_KEY to list the queue');
     const found = await queuedOf(api, key);
+    const samples = await queuedSamplesOf(api, key).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return [];
+    });
     mkdirSync(resolve('demos/out'), { recursive: true });
     writeRunJson(dirname(queuedFile()), basename(queuedFile()), found);
+    writeRunJson(dirname(samplesFile()), basename(samplesFile()), samples);
     console.log(`${found.length} queued: ${found.map((q) => q.demo).join(', ') || 'none'}`);
+    console.log(`${samples.length} voice samples to make`);
+    return;
+  }
+  if (mode === 'samples') {
+    const { DEMO_API_URL: api, DEMO_RECORDER_KEY: key } = process.env;
+    if (!api || !key) throw new Error('Set DEMO_API_URL and DEMO_RECORDER_KEY to store samples');
+    await uploadSamples(api, key, cacheDir(), readSamples());
     return;
   }
   if (mode === 'voice' && queued) return voiceQueued();

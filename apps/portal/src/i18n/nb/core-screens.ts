@@ -201,6 +201,7 @@ export const changes = defineNamespace({
   operationMaturity: 'endret modenheten til en operasjonstype',
   demoSave: 'lagret en demo',
   demoRecordingStart: 'startet et opptak av en demo',
+  demoDraft: 'ba demoregissøren om et utkast',
   demoRecordingFinish: 'avsluttet et opptak av en demo',
   descriptorUpload: 'lastet opp en operasjonsbeskrivelse',
   descriptorStatus: 'endret statusen til en operasjonsbeskrivelse',

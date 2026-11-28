@@ -284,7 +284,7 @@ const described: Record<string, Described> = {
   },
 };
 
-const internal = new Set(['builder-assistant', 'optimiser']);
+const internal = new Set(['builder-assistant', 'optimiser', 'demo-writer']);
 
 const splitKey = (key: string) => {
   const at = key.lastIndexOf('@');

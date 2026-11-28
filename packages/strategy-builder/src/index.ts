@@ -6,4 +6,5 @@ export * from './reference.js';
 export * from './assistant.js';
 export * from './strategy.js';
 export * from './improvement.js';
+export * from './demo-writer.js';
 export * from './schema-labels.js';

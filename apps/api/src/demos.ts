@@ -7,6 +7,7 @@ import {
   colorSchemes,
   definitionIdPattern,
   demoPagePattern,
+  demoVoiceOf,
   demoVoiceProviders,
   maxCostCapUsd,
   sceneProblem,
@@ -259,6 +260,23 @@ export const recordingRequest = z
     editOf: z.uuid().optional(),
     instruction: z.string().trim().min(1).max(2000).optional(),
     costCapUsd: z.number().positive().max(maxCostCapUsd).optional(),
+    retakeOf: z.uuid().optional(),
+    retakeSteps: z
+      .array(z.number().int().min(1).max(50))
+      .min(1)
+      .max(50)
+      .refine((steps) => new Set(steps).size === steps.length, {
+        message: 'each step is retaken once',
+      })
+      .optional(),
+  })
+  .refine((r) => (r.retakeOf === undefined) === (r.retakeSteps === undefined), {
+    message: 'retakeOf and retakeSteps go together',
+    path: ['retakeSteps'],
+  })
+  .refine((r) => r.retakeOf === undefined || (r.upTo === undefined && r.editOf === undefined), {
+    message: 'a retake replaces steps of a whole film, without upTo or editOf',
+    path: ['retakeOf'],
   })
   .refine((r) => (r.editOf === undefined) === (r.instruction === undefined), {
     message: 'editOf and instruction go together',
@@ -360,6 +378,8 @@ export interface RecordingSpec {
   costUsd?: number;
   lines?: z.infer<typeof lineScore>[];
   sound?: z.infer<typeof soundReport>;
+  retakeOf?: string;
+  retakeSteps?: number[];
 }
 
 export const recordingFileTypes: Record<string, { contentType: string; maxBytes: number }> = {
@@ -387,6 +407,92 @@ export const recordingFileType = (name: string) =>
       : voiceClip.test(name)
         ? { contentType: 'audio/mpeg', maxBytes: 2 * 1024 * 1024 }
         : undefined);
+
+export const voiceSampleKind = 'demo-voice-sample';
+export const voiceSampleStatuses = ['queued', 'ready', 'failed'] as const;
+export const voiceSampleMaxBytes = 1024 * 1024;
+
+export interface VoiceSampleSpec {
+  voice: string;
+  status: (typeof voiceSampleStatuses)[number];
+  requestedBy?: string;
+  requestedAt?: string;
+  costCapUsd?: number;
+  costUsd?: number;
+  size?: number;
+  finishedAt?: string;
+  failure?: string;
+}
+
+export const voiceSampleRequest = z.strictObject({
+  costCapUsd: z.number().positive().max(maxCostCapUsd).optional(),
+});
+
+export const voiceSampleFailure = z.strictObject({ message: z.string().trim().min(1).max(2000) });
+
+export const voiceSampleCost = z.coerce.number().min(0).max(1000);
+
+export const voiceSampleBlobPath = (voice: string) => `demos/voices/${voice}/sample.mp3`;
+
+export const latestVoiceSample = async (store: ConfigEntryStore, voice: string) =>
+  (await store.history(voiceSampleKind, platformScope, voice)).at(-1) as
+    ConfigEntry<VoiceSampleSpec> | undefined;
+
+export const demoDraftRequest = z.strictObject({
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .refine(
+      (text) => !secretPathIn(text),
+      'this looks like a key or token; keys belong in Key Vault, never in a demo',
+    ),
+  app: z.enum(demoApps).optional(),
+  demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
+});
+
+const listMark = /^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+/;
+
+export const draftLinesOf = (description: string) =>
+  description
+    .split(/\r?\n/)
+    .map((line) => line.replace(listMark, ''))
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 50)
+    .map((line) => line.slice(0, 1000));
+
+const titleOf = (line: string) => {
+  let end = line.length;
+  while (end > 0 && '.!?:'.includes(line[end - 1] ?? '')) end--;
+  const plain = line.slice(0, end) || line;
+  if (plain.length <= 80) return plain;
+  const cut = plain.slice(0, 80);
+  return cut.slice(0, Math.max(cut.lastIndexOf(' '), 40)).trim();
+};
+
+const consoleWords = /\b(?:konsoll(?:en|et|er|ene)?|console|operat(?:ø|o)r(?:en|er|ene)?)\b/i;
+
+export const draftDemo = (
+  request: z.infer<typeof demoDraftRequest>,
+  settings: Pick<DemoSettings, 'voice' | 'viewport'>,
+): DemoSpec => {
+  const lines = draftLinesOf(request.description);
+  const app = request.app ?? (consoleWords.test(request.description) ? 'console' : 'portal');
+  return {
+    title: titleOf(lines[0] ?? request.description),
+    description: request.description.slice(0, 1000),
+    audience: [],
+    language: demoVoiceOf(settings.voice)?.language ?? 'nb-NO',
+    voice: settings.voice,
+    viewport: settings.viewport,
+    app,
+    path: app === 'portal' ? '/#/' : '/',
+    steps: lines.map((say) => ({ say })),
+  };
+};
 
 export const isEditSource = (spec: Pick<RecordingSpec, 'status' | 'files' | 'upTo'>) =>
   spec.status === 'recorded' &&

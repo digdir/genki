@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   approvalUsd,
+  demoSampleLine,
   demoVoiceProviders,
   demoVoices,
   filmCostUsd,
   maxCostCapUsd,
+  retakeCostUsd,
+  sampleCostUsd,
   silentVoice,
   takesOf,
   voiceCostUsd,
@@ -57,5 +60,21 @@ describe('demo voices and their cost', () => {
     expect(approvalUsd(0.02)).toBe(1);
     expect(approvalUsd(3.2)).toBe(4);
     expect(approvalUsd(400)).toBe(maxCostCapUsd);
+  });
+
+  it('prices a retake of one line at that line alone, without the director', () => {
+    const one = lines.slice(0, 1);
+    expect(retakeCostUsd(one, 'cedar')).toBe(voiceCostUsd(one, 'cedar'));
+    expect(retakeCostUsd(one, 'cedar')).toBeLessThan(retakeCostUsd(lines, 'cedar'));
+    expect(retakeCostUsd(one, 'cedar')).toBeLessThan(filmCostUsd(one, 'cedar'));
+  });
+
+  it('prices a voice sample as one short line in the language of the voice', () => {
+    expect(demoSampleLine('en-US')).toMatch(/^Hi!/);
+    expect(demoSampleLine('nb-NO')).toMatch(/^Hei!/);
+    expect(sampleCostUsd('elevenlabs-film')).toBe(
+      voiceCostUsd([demoSampleLine('nb-NO')], 'elevenlabs-film'),
+    );
+    expect(approvalUsd(sampleCostUsd('elevenlabs-film'))).toBe(1);
   });
 });

@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import type { Event, Principal, Usage } from '@genai/contracts';
 import type { DefinitionStore } from '@genai/definitions';
 import { parse as parseYaml } from 'yaml';
-import { builderServiceId, optimiserServiceId } from '@genai/strategy-builder';
+import { builderServiceId, demoWriterServiceId, optimiserServiceId } from '@genai/strategy-builder';
 import type { DraftRunOutcome } from './draft-runner.js';
 import { ownedElsewhere } from './model-access.js';
 import type { ModuleDeps } from './platform-modules.js';
 
-export { builderServiceId, optimiserServiceId };
+export { builderServiceId, demoWriterServiceId, optimiserServiceId };
 
 type ServiceDeps = Pick<
   ModuleDeps,
@@ -73,7 +73,7 @@ export const publishPlatformServices = async (
   definitions: Pick<DefinitionStore, 'publish'>,
   configDir: string,
 ) => {
-  for (const id of [builderServiceId, optimiserServiceId]) {
+  for (const id of [builderServiceId, optimiserServiceId, demoWriterServiceId]) {
     const definition = parseYaml(
       readFileSync(join(configDir, 'services', `${id}.yaml`), 'utf8'),
     ) as { spec: { strategy: { config: { instructions: string } } } };

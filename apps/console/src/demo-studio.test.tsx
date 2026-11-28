@@ -31,12 +31,17 @@ interface Sent {
   body: Record<string, unknown>;
 }
 
-const studio = (recorder: 'job' | 'scheduled' | 'workflow' = 'job', data = exampleDemoData()) => {
+const studio = (
+  recorder: 'job' | 'scheduled' | 'workflow' = 'job',
+  data = exampleDemoData(),
+  drafter: 'model' | 'rules' = 'model',
+) => {
   const routes = demosMock(
     data,
     'operator:Lise Dahl',
     () => new Date('2026-11-18T10:00:00Z'),
     recorder,
+    drafter,
   );
   const sent: Sent[] = [];
   const api = createApiClient({
@@ -441,6 +446,7 @@ describe('the demo editor', () => {
   it('starts a new demo from the default voice and makes its address from the title', async () => {
     const { api, writes } = studio();
     render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Skriv stegene selv' }));
 
     fireEvent.change(await screen.findByLabelText('Tittel'), {
       target: { value: 'Byggesak på fem minutter' },
@@ -999,5 +1005,244 @@ describe('voice and sound', () => {
 
     expect(await screen.findByText('Målt i utgave 2')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Tale målt −15,2 LUFS, mål −15' })).toBeTruthy();
+  });
+});
+
+describe('the director first', () => {
+  it('opens a new demo on the director, which drafts the steps from a description into the editor', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    fireEvent.change(await screen.findByLabelText('Hva skal filmen vise?'), {
+      target: { value: 'Vis hvordan en kommune lager en tjeneste. Så prøver vi den.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag steg' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Godta' }));
+
+    expect(((await screen.findByLabelText('Tittel')) as HTMLInputElement).value).toBe(
+      'Vis hvordan en kommune lager en tjeneste',
+    );
+    expect(
+      screen.getAllByLabelText('Fortelling').map((f) => (f as HTMLTextAreaElement).value),
+    ).toEqual(['Vis hvordan en kommune lager en tjeneste.', 'Så prøver vi den.']);
+    expect(writes()).toMatchObject([{ method: 'POST', path: '/operator/demo-drafts' }]);
+  });
+
+  const askDirector = async (description: string) => {
+    fireEvent.change(await screen.findByLabelText('Hva skal filmen vise?'), {
+      target: { value: description },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag steg' }));
+    return screen.findByRole('region', { name: 'Forslag til steg' });
+  };
+
+  it('opens a demo without a film on the director, and saves the accepted draft with a reason', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="klarsprak" />);
+
+    expect(
+      (await screen.findByRole('tab', { name: 'Regissør' })).getAttribute('aria-selected'),
+    ).toBe('true');
+    await askDirector('Først limer vi inn et vedtak. Så får vi det i klarspråk.');
+    fireEvent.click(screen.getByRole('button', { name: 'Godta' }));
+    await confirmWithReason('Bruk stegene', 'nye steg fra regissøren');
+
+    await waitFor(() => expect(writes().at(-1)?.method).toBe('PUT'));
+    expect(writes().at(-1)).toMatchObject({
+      path: '/operator/demos/klarsprak',
+      reason: 'nye steg fra regissøren',
+      body: {
+        steps: [
+          { say: 'Prøveområdet lar oss teste en tjeneste før den tas i bruk.' },
+          { say: 'Vi limer inn et vedtak med tung tekst.' },
+          { say: 'Først limer vi inn et vedtak.' },
+          { say: 'Så får vi det i klarspråk.' },
+        ],
+      },
+    });
+  });
+
+  it('shows the draft as changes to the current steps, and discarding it saves nothing', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="klarsprak" />);
+
+    const proposal = await askDirector('Først limer vi inn et vedtak. Så får vi det i klarspråk.');
+    const marks = within(proposal)
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('.diff-mark')?.textContent ?? '');
+    fireEvent.click(within(proposal).getByRole('button', { name: 'Forkast' }));
+
+    expect(marks).toEqual(['', '', 'Endret', 'Nytt']);
+    expect(
+      within(proposal).getByText('Tjenesten skriver det om etter Språkrådets råd.'),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Forslag til steg' })).toBeNull(),
+    );
+    expect(writes().map((w) => w.method)).toEqual(['POST']);
+  });
+
+  it('sends the stored demo along, so the director can change its steps', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="klarsprak" />);
+
+    await askDirector('Gjør steg 3 kortere.');
+
+    expect(writes()[0]).toMatchObject({
+      path: '/operator/demo-drafts',
+      body: { description: 'Gjør steg 3 kortere.', demo: 'klarsprak' },
+    });
+  });
+
+  it('says in one line when the steps follow fixed rules because no model is set up', async () => {
+    const { api } = studio('job', exampleDemoData(), 'rules');
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    const proposal = await askDirector('Vis tjenestene.');
+
+    expect(
+      within(proposal).getByText('Ingen KI-modell er satt opp, så stegene følger faste regler.'),
+    ).toBeTruthy();
+  });
+
+  it('rewrites the steps of a recorded demo from the director tab', async () => {
+    await openStudio();
+    fireEvent.click(screen.getByRole('tab', { name: 'Regissør' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skriv om stegene' }));
+
+    expect(await screen.findByLabelText('Hva skal filmen vise?')).toBeTruthy();
+  });
+
+  it('opens a recorded demo on its properties, with the director one click away', async () => {
+    await openStudio();
+
+    expect(screen.getByRole('tab', { name: 'Egenskaper' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Regissør' }));
+    expect(screen.getByLabelText('Be om et nytt klipp')).toBeTruthy();
+  });
+});
+
+describe('recording one step', () => {
+  const changeLine = async (api: ReturnType<typeof studio>['api'], id: string, step: number) => {
+    const demo = await api.demo(id);
+    await api.saveDemo(
+      id,
+      {
+        ...demo,
+        steps: demo.steps.map((s, i) => (i === step - 1 ? { ...s, say: 'En ny replikk.' } : s)),
+      },
+      'ny replikk i filmen',
+      demo.version,
+    );
+  };
+
+  it('marks a step whose text changed since the film, and records only that step with a reason', async () => {
+    const tools = studio();
+    await changeLine(tools.api, 'portal-tour', 2);
+    render(<Demos api={tools.api} params={new URLSearchParams('recording=r-tour-1')} />);
+    await within(await screen.findByRole('list', { name: 'Kamera' })).findAllByRole('button');
+
+    const line = screen
+      .getByRole('textbox', { name: 'Vist tekst, replikk 2' })
+      .closest('.script-line') as HTMLElement;
+    expect(within(line).getByText('Endret siden opptaket')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Replikk 2,/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ta opp dette steget' }));
+    await confirmWithReason('Ta opp steget', 'ny replikk to i filmen');
+
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/demos\?recording=/));
+    expect(tools.writes().at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/operator/demos/portal-tour/recordings',
+      reason: 'ny replikk to i filmen',
+      body: { retakeOf: 'r-tour-1', retakeSteps: [2] },
+    });
+    expect(tools.writes().at(-1)?.body).not.toHaveProperty('costCapUsd');
+  });
+
+  it('asks a model voice to approve the cost of the retaken line alone before it records', async () => {
+    const tools = studio();
+    render(<Demos api={tools.api} params={new URLSearchParams('recording=r-walk-2')} />);
+    await within(await screen.findByRole('list', { name: 'Kamera' })).findAllByRole('button');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ta opp dette steget' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'ny innlesing av første linje' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ta opp steget' }));
+    expect(await within(dialog).findByText(/Godkjenn kostnaden/)).toBeTruthy();
+    expect(tools.writes()).toEqual([]);
+
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /høyst 1 USD/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ta opp steget' }));
+
+    await waitFor(() => expect(tools.writes()).toHaveLength(1));
+    expect(tools.writes()[0]?.body).toEqual({
+      retakeOf: 'r-walk-2',
+      retakeSteps: [1],
+      costCapUsd: 1,
+    });
+  });
+});
+
+describe('listening to voices', () => {
+  it('plays the stored sample of a voice only when asked, and makes no sample on page load', async () => {
+    const { api, sent, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('settings=1')} />);
+
+    const listen = await screen.findByRole('button', { name: 'Lytt til Pernille' });
+    const samples = () => sent.filter((s) => s.path.endsWith('/sample'));
+    expect(samples()).toEqual([]);
+    expect(writes()).toEqual([]);
+
+    fireEvent.click(listen);
+
+    await waitFor(() =>
+      expect(samples()).toMatchObject([
+        { method: 'GET', path: '/operator/demo-voices/nb-NO-PernilleNeural/sample' },
+      ]),
+    );
+  });
+
+  it('shows a voice without a sample, and makes one for Azure Speech with a reason', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('settings=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag prøve av Finn' }));
+    await confirmWithReason('Lag prøve', 'prøve av Finn til innstillingene');
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({
+      method: 'POST',
+      path: '/operator/demo-voices/nb-NO-FinnNeural/sample',
+      body: {},
+    });
+    expect(await screen.findAllByText('Prøven lages')).toHaveLength(1);
+  });
+
+  it('makes the sample of a priced voice only after its cost is approved', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('demo=portal-tour&sound=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag prøve av Film' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'prøve av filmstemmen' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lag prøve' }));
+    expect(await within(dialog).findByText(/Godkjenn kostnaden/)).toBeTruthy();
+    expect(writes()).toEqual([]);
+
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /høyst 1 USD/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lag prøve' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({
+      path: '/operator/demo-voices/elevenlabs-film/sample',
+      body: { costCapUsd: 1 },
+    });
   });
 });

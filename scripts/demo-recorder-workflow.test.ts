@@ -39,7 +39,7 @@ const { queue, voice, record } = workflow.jobs as { queue: Job; voice: Job; reco
 const jobs = [queue, voice, record];
 const list = queue.steps[0] as Step;
 
-const runList = (key: string, answer: string) => {
+const runList = (key: string, answer: string, samples = '{"data":[]}') => {
   const dir = mkdtempSync(join(tmpdir(), 'demo-recorder-'));
   try {
     const bin = join(dir, 'bin');
@@ -47,7 +47,7 @@ const runList = (key: string, answer: string) => {
     const curl = join(bin, 'curl');
     writeFileSync(
       curl,
-      `#!/usr/bin/env bash\ncat > "${dir}/headers"\necho "$@" > "${dir}/args"\nprintf '%s' '${answer}'\n`,
+      `#!/usr/bin/env bash\ncat > "${dir}/headers"\necho "$@" >> "${dir}/args"\ncase "$*" in *voice-samples*) printf '%s' '${samples}' ;; *) printf '%s' '${answer}' ;; esac\n`,
       {
         mode: 0o755,
       },
@@ -124,6 +124,26 @@ describe('the demo-recorder workflow', () => {
     const { output } = runList('k', '{"data":[{"id":"a","demo":"x"},{"id":"b","demo":"y"}]}');
 
     expect(output).toBe('count=2\n');
+  });
+
+  it('counts the queued voice samples with the queued recordings', () => {
+    const { output, args } = runList(
+      'k',
+      '{"data":[{"id":"a","demo":"x"}]}',
+      '{"data":[{"voice":"cedar"}]}',
+    );
+
+    expect(output).toBe('count=2\n');
+    expect(args).toContain('https://api.example/recorder/voice-samples?status=queued');
+  });
+
+  it('stores the voiced samples before it records, without letting them stop a recording', () => {
+    const samples = record.steps.find((s) => s.run === 'node scripts/demo.ts samples') as Step & {
+      'continue-on-error'?: boolean;
+    };
+    expect(samples['continue-on-error']).toBe(true);
+    expect(samples.env?.DEMO_RECORDER_KEY).toBe('${{ secrets.DEMO_RECORDER_KEY }}');
+    expect(record.steps.indexOf(samples)).toBeLessThan(record.steps.length - 1);
   });
 
   it('counts nothing and calls nobody when no recorder key is set', () => {

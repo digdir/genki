@@ -6,5 +6,6 @@ export const platformServiceSchemaLabels: SchemaLabels = {
   titles: {
     'builder-assistant': { nb: 'Byggeassistenten', en: 'The builder assistant' },
     optimiser: { nb: 'Forbedringsassistenten', en: 'The improvement assistant' },
+    'demo-writer': { nb: 'Demoregissøren', en: 'The demo writer' },
   },
 };

@@ -1,5 +1,12 @@
-import { voiceNeedsApproval, type DemoScene } from '@genai/contracts';
-import type { Demo, DemoRecording, DemoSettingsView, DemoSpec } from '../../api';
+import { demoVoices, voiceNeedsApproval, type DemoScene } from '@genai/contracts';
+import type {
+  Demo,
+  DemoDraft,
+  DemoRecording,
+  DemoSettingsView,
+  DemoSpec,
+  DemoVoiceSample,
+} from '../../api';
 import { timelineOf } from './film';
 
 const json = (body: unknown, status = 200) =>
@@ -433,9 +440,21 @@ export const demosMock = (
   actor = 'operator:Lise Dahl',
   now = () => new Date(),
   recorder: DemoSettingsView['recorder'] = 'job',
+  drafter: DemoDraft['drafter'] = 'model',
 ) => {
   let demos = data.demos;
   let recordings = data.recordings;
+  const versions = new Map<string, Demo[]>(demos.map((d) => [d.id, [d]]));
+  const samples = new Map<string, DemoVoiceSample['status']>([['nb-NO-PernilleNeural', 'ready']]);
+  const sampleOf = (voice: string): DemoVoiceSample => ({
+    voice,
+    status: samples.get(voice) ?? 'none',
+    needsApproval: voiceNeedsApproval(voice),
+  });
+  const changedSteps = (r: DemoRecording, now: Demo) => {
+    const then = versions.get(now.id)?.find((d) => d.version === r.demoVersion);
+    return then ? now.steps.flatMap((s, i) => (s.say === then.steps[i]?.say ? [] : [i + 1])) : [];
+  };
   let settings = { ...structuredClone(defaultSettings), recorder };
   const genkiVersion = '0.44.0';
   const newestFirst = (a: DemoRecording, b: DemoRecording) =>
@@ -496,7 +515,11 @@ export const demosMock = (
               ...found,
               genkiVersion,
               recorder: settings.recorder,
-              recordings: own(id),
+              recordings: own(id).map((r) =>
+                r.status === 'recorded' && r.upTo === undefined
+                  ? { ...r, changedSteps: changedSteps(r, found) }
+                  : r,
+              ),
             })
           : problem(404, 'about:blank', 'Not found');
       if (method === 'PUT') {
@@ -510,6 +533,7 @@ export const demosMock = (
           updatedAt: now().toISOString(),
         };
         demos = found ? demos.map((d) => (d.id === id ? next : d)) : [...demos, next];
+        versions.set(id, [...(versions.get(id) ?? []), next]);
         return json(next, found ? 200 : 201);
       }
     }
@@ -523,17 +547,23 @@ export const demosMock = (
       if (own(demo.id).some(isOpen))
         return problem(409, 'urn:genai:problem:recording-open', 'not finished', 'recording');
       const upTo = typeof body().upTo === 'number' ? (body().upTo as number) : undefined;
-      const { editOf, instruction, costCapUsd } = body() as {
+      const { editOf, instruction, costCapUsd, retakeOf, retakeSteps } = body() as {
         editOf?: string;
         instruction?: string;
         costCapUsd?: number;
+        retakeOf?: string;
+        retakeSteps?: number[];
       };
+      const retaken = recordings.find((r) => r.id === retakeOf);
+      if (retakeOf !== undefined && (!retaken || !retakeSteps?.length))
+        return problem(400, 'about:blank', 'retakeOf is not a recorded film', 'retakeOf');
       const source = recordings.find((r) => r.id === editOf);
       if (editOf !== undefined && (!source || !instruction))
         return problem(400, 'about:blank', 'editOf is not a recorded film', 'editOf');
       if (
         costCapUsd === undefined &&
-        (editOf !== undefined || (upTo === undefined && voiceNeedsApproval(demo.voice)))
+        (editOf !== undefined ||
+          (upTo === undefined && voiceNeedsApproval(retaken?.voice ?? demo.voice)))
       )
         return problem(400, 'about:blank', 'needs costCapUsd, the approved cost', 'costCapUsd');
       const queued: DemoRecording = {
@@ -549,6 +579,7 @@ export const demosMock = (
         files: [],
         requestedBy: actor,
         ...(source && instruction ? { editOf: source.id, instruction } : {}),
+        ...(retaken && retakeSteps ? { retakeOf: retaken.id, retakeSteps } : {}),
         ...(costCapUsd !== undefined ? { costCapUsd } : {}),
       };
       recordings = [...recordings, queued];
@@ -600,6 +631,70 @@ export const demosMock = (
       return new Response(new Uint8Array([0]), {
         headers: { 'content-type': name.endsWith('.mp3') ? 'audio/mpeg' : 'video/mp4' },
       });
+    }
+    if (path === '/operator/demo-drafts' && method === 'POST') {
+      const description = String(body().description ?? '').trim();
+      if (!description) return problem(400, 'about:blank', 'description is empty', 'description');
+      const lines = description
+        .split(/(?<=[.!?])\s+|\n+/)
+        .map((l) => l.replace(/^[-*]\s+/, '').trim())
+        .filter(Boolean)
+        .slice(0, 50);
+      const title = (lines[0] ?? description).replace(/[.!?]$/, '').slice(0, 80);
+      const app = /konsoll/i.test(description) ? 'console' : 'portal';
+      const current = demos.find((d) => d.id === body().demo);
+      if (current && drafter === 'model')
+        return json({
+          drafter,
+          model: 'foundry-openai/gpt-5.6-terra',
+          spec: {
+            ...current,
+            steps: [
+              ...current.steps.slice(0, -1),
+              { say: lines[0] ?? description },
+              ...lines.slice(1).map((say) => ({ say })),
+            ],
+          },
+        });
+      return json({
+        drafter,
+        spec: {
+          title,
+          description,
+          audience: [],
+          language: 'nb-NO',
+          voice: settings.voice,
+          viewport: settings.viewport,
+          app,
+          path: app === 'portal' ? '/#/' : '/',
+          steps: lines.map((say) => ({ say })),
+        },
+      });
+    }
+    if (method === 'GET' && path === '/operator/demo-voices')
+      return json({
+        recorder: settings.recorder,
+        data: demoVoices.map((v) => sampleOf(v.id)),
+      });
+    const sample = /^\/operator\/demo-voices\/([^/]+)\/sample$/.exec(path);
+    if (sample) {
+      const voice = decodeURIComponent(sample[1] ?? '');
+      if (!demoVoices.some((v) => v.id === voice)) return problem(404, 'about:blank', 'Not found');
+      if (method === 'GET')
+        return samples.get(voice) === 'ready'
+          ? new Response(new Uint8Array([0]), { headers: { 'content-type': 'audio/mpeg' } })
+          : problem(404, 'about:blank', 'Not found');
+      if (method === 'POST') {
+        if (!reason) return needReason();
+        if (settings.recorder === 'workflow')
+          return problem(503, 'urn:genai:problem:recorder-not-set-up', 'no recorder');
+        if (voiceNeedsApproval(voice) && body().costCapUsd === undefined)
+          return problem(400, 'about:blank', 'needs costCapUsd, the approved cost', 'costCapUsd');
+        if (samples.has(voice) && samples.get(voice) !== 'failed')
+          return problem(409, 'urn:genai:problem:voice-sample-exists', 'exists', 'voice');
+        samples.set(voice, 'queued');
+        return json(sampleOf(voice), 202);
+      }
     }
     if (path === '/operator/demo-settings') {
       if (method === 'GET') return json(settings);

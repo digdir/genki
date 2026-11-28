@@ -109,6 +109,7 @@ const strategyLabels: Record<string, SchemaLabels> = {
   'live-session': liveSessionSchemaLabels,
   'builder-assistant': platformServiceSchemaLabels,
   optimiser: platformServiceSchemaLabels,
+  'demo-writer': platformServiceSchemaLabels,
 };
 
 const text = (nb: string, en: string): UiText => ({ nb, en });

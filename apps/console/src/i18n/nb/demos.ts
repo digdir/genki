@@ -209,4 +209,13 @@ export const demos = defineNamespace({
   loudness: 'Lydnivå: stemme {voice}, musikk {music}, samlet {mix} LUFS.',
   voiceNone: 'Uten stemme',
   voiceNoneHelp: 'Bare teksting, og musikk om demoen har det.',
+  sampleQueued: 'Prøven lages',
+  sampleRetry: 'Prøven feilet',
+  sampleNone: 'Ingen prøve ennå',
+  sampleMake: 'Lag prøve',
+  sampleMakeOf: 'Lag prøve av {name}',
+  sampleMakeTitle: 'Lag en prøve av {name}',
+  sampleMakePaid: 'Stemmen koster penger. Prøven lages én gang og lagres.',
+  sampleMakeFree: 'Prøven lages én gang av opptakeren og lagres.',
+  sampleExists: 'Stemmen har allerede en prøve.',
 });

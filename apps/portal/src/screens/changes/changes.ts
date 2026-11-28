@@ -48,6 +48,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.operations.kind.delete': 'changes.operationKindDelete',
   'platform.demo.save': 'changes.demoSave',
   'platform.demo.recording.start': 'changes.demoRecordingStart',
+  'platform.demo.draft': 'changes.demoDraft',
   'platform.demo.recording.finish': 'changes.demoRecordingFinish',
   'platform.operations.processor-record': 'changes.processorRecord',
   'platform.operations.descriptor-upload': 'changes.descriptorUpload',
