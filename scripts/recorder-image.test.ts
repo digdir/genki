@@ -68,7 +68,7 @@ describe('the recorder image', () => {
     expect(listed().filter((p) => p.endsWith('.test.ts'))).toEqual([]);
   });
 
-  it('records the queue with Chrome and ffmpeg as the node user, voicing first', () => {
+  it('records the queue with Chrome and ffmpeg as the node user, voicing first and storing voice samples before recording', () => {
     const stage =
       read('Dockerfile').split('FROM ${NODE_IMAGE} AS recorder')[1]?.split('\nFROM ')[0] ?? '';
 
@@ -77,7 +77,7 @@ describe('the recorder image', () => {
     expect(stage).toContain('agent-browser@0.42.0');
     expect(stage).toContain('USER node');
     expect(stage).toContain(
-      'CMD ["sh", "-c", "node scripts/demo.ts queued && { node scripts/demo.ts voice --queued || true; exec node scripts/demo.ts recording --queued; }"]',
+      'CMD ["sh", "-c", "node scripts/demo.ts queued && { node scripts/demo.ts voice --queued || true; node scripts/demo.ts samples || true; exec node scripts/demo.ts recording --queued; }"]',
     );
   });
 });

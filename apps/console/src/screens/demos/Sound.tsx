@@ -7,8 +7,8 @@ import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
-import { specOnly } from './Editor';
-import { demoHref, editionsOf } from './shared';
+import { demoHref, editionsOf, specOnly } from './shared';
+import { useVoiceSamples, VoiceSample } from './VoiceSample';
 
 type Language = 'nb' | 'en';
 
@@ -66,6 +66,7 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
   );
   const [music, setMusic] = useState(demo.music);
   const [saving, setSaving] = useState(false);
+  const samples = useVoiceSamples(api);
   const changed = voice !== demo.voice || music !== demo.music;
   const latest = editionsOf(demo.recordings).at(-1);
   const sound = latest?.recording.sound;
@@ -181,14 +182,7 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
                       <span className="muted small">
                         {voice === v.id ? t('studio.chosen') : ''}
                       </span>
-                      <Button
-                        variant="secondary"
-                        data-size="sm"
-                        disabled
-                        aria-label={t('studio.listenTo', { name: v.name })}
-                      >
-                        {t('studio.listen')}
-                      </Button>
+                      <VoiceSample api={api} voice={v.id} name={v.name} samples={samples} />
                     </li>
                   ))}
                 </ul>
@@ -211,9 +205,6 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
               <span className="muted small">{voice === silentVoice ? t('studio.chosen') : ''}</span>
             </li>
           </ul>
-          <Paragraph data-size="sm" className="muted dp-body dp-foot">
-            {t('studio.listenLater')}
-          </Paragraph>
         </section>
         <div className="stack">
           <section className="dp" aria-labelledby="sound-music">

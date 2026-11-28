@@ -3,6 +3,7 @@ import {
   builderResultMime,
   builderStrategyId,
   optimiserStrategyId,
+  demoWriterStrategyId,
   serviceIntents,
   skillIntents,
   stepFlowIntents,
@@ -169,7 +170,7 @@ export const osloMidnight = (now: Date) => {
 const ownerName = (owner: string | undefined) =>
   !owner || owner.toLowerCase() === 'digdir' ? 'Digdir' : 'Virksomheten';
 
-const platformStrategies = new Set([builderStrategyId, optimiserStrategyId]);
+const platformStrategies = new Set([builderStrategyId, optimiserStrategyId, demoWriterStrategyId]);
 
 const sseFrame = ({ event, data }: AssistantSseEvent) =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;

@@ -735,6 +735,7 @@ export const demoErrors = {
   demoStepCount: 'the demo has {steps} steps',
   recordedByWorkflow: 'recordings are made by the demos workflow',
   recordingNotQueued: 'the recording could not be queued',
+  sampleQueueFailed: 'the sample could not be queued',
   statusMustBeQueued: 'status must be queued',
   editOfRecorded: 'editOf is a recorded recording of this demo with its capture and edit list',
   editNeedsInstruction: 'editOf and instruction go together',
@@ -742,6 +743,22 @@ export const demoErrors = {
   costCapForModelVoice: 'the voice is read by a model and needs costCapUsd, the approved cost',
   costCapForEdit: 'an edit calls the AI director and needs costCapUsd, the approved cost',
   trialNoCostCap: 'a trial is silent and takes no costCapUsd',
+  retakeOfRecorded: 'retakeOf is a recorded recording of this demo with its capture and edit list',
+  retakeStepCount:
+    'the film has {filmSteps} steps and the demo {demoSteps}; record it again in full',
+  sampleExists: 'the voice has a {status} sample',
+  sampleNotAsked: 'no sample of this voice was asked for',
+  sampleNotQueued: 'no sample of this voice is queued',
+  draftNotAScreen: 'not a screen of the demo app',
+  draftNotAStep: 'not a step of the stored demo',
+  draftNoLinks: 'a draft has no links',
+  writerBudgetSpent: 'the demo writer has used its {daily} tokens today',
+  writerNoAnswer: 'the demo writer did not answer',
+  retakeNeedsSteps: 'retakeOf and retakeSteps go together',
+  retakeWholeFilm: 'a retake replaces steps of a whole film, without upTo or editOf',
+  samplesByRecorder: 'samples are made by the demo recorder',
+  statusQueuedOrMissing: 'status must be queued or missing',
+  sampleTooLarge: 'a sample is at most {maxBytes} bytes',
 } satisfies Translation<typeof source.demoErrors>;
 
 export const hostnameErrors = {

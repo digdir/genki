@@ -121,6 +121,20 @@
             "en": "The improvement assistant"
           },
           "href": "/schemas/Strategy.optimiser%401"
+        },
+        {
+          "kind": "Strategy.demo-writer",
+          "version": "1",
+          "at": "spec.strategy.config",
+          "when": {
+            "field": "spec.strategy.id",
+            "equals": "demo-writer"
+          },
+          "title": {
+            "nb": "Demoregissøren",
+            "en": "The demo writer"
+          },
+          "href": "/schemas/Strategy.demo-writer%401"
         }
       ]
     }
@@ -1348,6 +1362,34 @@
       "x-label": {
         "nb": "Forbedringsassistenten",
         "en": "The improvement assistant"
+      }
+    },
+    "/schemas/Strategy.demo-writer%401": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt",
+          "x-right": "manage-services"
+        }
+      },
+      "required": ["instructions"],
+      "additionalProperties": false,
+      "x-right": "manage-services",
+      "$id": "/schemas/Strategy.demo-writer@1",
+      "x-label": {
+        "nb": "Demoregissøren",
+        "en": "The demo writer"
       }
     }
   }

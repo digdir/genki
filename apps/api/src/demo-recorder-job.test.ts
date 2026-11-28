@@ -255,6 +255,68 @@ describe('recording in the recorder job', () => {
     expect(started.status).toBe(409);
   });
 
+  it('starts the job for a queued voice sample, since no recording would bring it up', async () => {
+    const started: string[] = [];
+    const { send, call, token } = await boot({
+      job: async (what) => {
+        started.push(what);
+      },
+    });
+
+    const asked = await send('/operator/demo-voices/en-GB-RyanNeural/sample', 'operator', {
+      method: 'POST',
+      body: {},
+      reason: 'ny stemmeprøve til studioet',
+    });
+    const listed = await readJson<{ data: { voice: string }[] }>(
+      await call('/recorder/voice-samples?status=queued', await token()),
+    );
+
+    expect(asked.status).toBe(202);
+    expect(started).toEqual(['demo-voice-sample:en-GB-RyanNeural']);
+    expect(listed.data.map((s) => s.voice)).toEqual(['en-GB-RyanNeural']);
+  });
+
+  it('marks a voice sample failed and answers 503 when the job does not start', async () => {
+    const { send } = await boot({
+      job: async () => {
+        throw new Error('the recorder job did not start: 403');
+      },
+    });
+
+    const asked = await send('/operator/demo-voices/en-GB-RyanNeural/sample', 'operator', {
+      method: 'POST',
+      body: {},
+      reason: 'ny stemmeprøve til studioet',
+    });
+    const voices = await readJson<{ data: { voice: string; status: string }[] }>(
+      await send('/operator/demo-voices', 'operator'),
+    );
+
+    expect(asked.status).toBe(503);
+    expect(voices.data.find((v) => v.voice === 'en-GB-RyanNeural')?.status).toBe('failed');
+  });
+
+  it('queues no voice sample while the job has a recording open, since one job run takes the whole queue', async () => {
+    const started: string[] = [];
+    const { send, queue } = await boot({
+      job: async (what) => {
+        started.push(what);
+      },
+    });
+    await queue();
+
+    const asked = await send('/operator/demo-voices/en-GB-RyanNeural/sample', 'operator', {
+      method: 'POST',
+      body: {},
+      reason: 'ny stemmeprøve til studioet',
+    });
+
+    expect(asked.status).toBe(409);
+    expect((await readJson<{ type: string }>(asked)).type).toBe('urn:genai:problem:recording-open');
+    expect(started).toHaveLength(1);
+  });
+
   it('opens no route but the recorder routes with the recorder’s Entra token', async () => {
     const { call, token } = await boot({ job: async () => undefined });
     const bearer = await token();

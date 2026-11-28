@@ -743,6 +743,7 @@ export const demoErrors = defineNamespace({
   demoStepCount: 'demoen har {steps} steg',
   recordedByWorkflow: 'opptakene gjøres av arbeidsflyten demos',
   recordingNotQueued: 'opptaket kunne ikke settes i kø',
+  sampleQueueFailed: 'stemmeprøven kunne ikke settes i kø',
   statusMustBeQueued: 'status må være queued',
   editOfRecorded: 'editOf er et ferdig opptak av denne demoen med opptak og klippeliste',
   editNeedsInstruction: 'editOf og instruction hører sammen',
@@ -750,6 +751,22 @@ export const demoErrors = defineNamespace({
   costCapForModelVoice: 'stemmen leses av en modell og trenger costCapUsd, den godkjente kostnaden',
   costCapForEdit: 'en endring bruker KI-regissøren og trenger costCapUsd, den godkjente kostnaden',
   trialNoCostCap: 'en prøve er uten stemme og tar ikke costCapUsd',
+  retakeOfRecorded: 'retakeOf er et ferdig opptak av denne demoen med opptak og klippeliste',
+  retakeStepCount:
+    'filmen har {filmSteps} steg og demoen {demoSteps}; ta den opp på nytt i sin helhet',
+  sampleExists: 'stemmen har en prøve med status {status}',
+  sampleNotAsked: 'ingen har bedt om en prøve av denne stemmen',
+  sampleNotQueued: 'ingen prøve av denne stemmen står i kø',
+  draftNotAScreen: 'ikke en skjerm i demoappen',
+  draftNotAStep: 'ikke et steg i den lagrede demoen',
+  draftNoLinks: 'et utkast har ingen lenker',
+  writerBudgetSpent: 'demoregissøren har brukt sine {daily} tokens i dag',
+  writerNoAnswer: 'demoregissøren svarte ikke',
+  retakeNeedsSteps: 'retakeOf og retakeSteps hører sammen',
+  retakeWholeFilm: 'et nytt opptak av steg gjelder hele filmen, uten upTo eller editOf',
+  samplesByRecorder: 'prøvene lages av demoopptakeren',
+  statusQueuedOrMissing: 'status må være queued eller missing',
+  sampleTooLarge: 'en prøve er på høyst {maxBytes} byte',
 });
 
 export const hostnameErrors = defineNamespace({

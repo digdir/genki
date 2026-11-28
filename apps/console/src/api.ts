@@ -144,6 +144,9 @@ export interface DemoRecording {
   costUsd?: number;
   lines?: DemoLineScore[];
   sound?: { voice?: number; music?: number; mix: number; peak: number };
+  retakeOf?: string;
+  retakeSteps?: number[];
+  changedSteps?: number[];
 }
 
 export interface DemoLineScore {
@@ -232,6 +235,27 @@ export interface DemoSettingsView extends DemoSettings {
   updatedAt?: string;
   recorder: RecorderMode;
   sample?: { recording: string; file: string };
+}
+
+export interface DemoDraft {
+  drafter: 'model' | 'rules';
+  spec: DemoSpec;
+  model?: string;
+  usage?: { tokens: number; costNok: number; budgetLeftToday: number; dailyBudget: number };
+}
+
+export interface DemoVoiceSample {
+  voice: string;
+  status: 'none' | 'queued' | 'ready' | 'failed';
+  needsApproval: boolean;
+  costCapUsd?: number;
+  costUsd?: number;
+  failure?: string;
+}
+
+export interface DemoVoiceSamples {
+  recorder: RecorderMode;
+  data: DemoVoiceSample[];
 }
 
 export class ApiError extends Error {
@@ -729,6 +753,28 @@ export const createApiClient = ({
         body: { editOf, instruction, costCapUsd },
         headers: { 'change-reason': reason },
       }),
+    requestRetake: (
+      id: string,
+      reason: string,
+      retakeOf: string,
+      retakeSteps: number[],
+      costCapUsd?: number,
+    ) =>
+      call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
+        body: { retakeOf, retakeSteps, ...(costCapUsd === undefined ? {} : { costCapUsd }) },
+        headers: { 'change-reason': reason },
+      }),
+    draftDemo: (description: string, demo?: string) =>
+      call<DemoDraft>('POST', '/operator/demo-drafts', {
+        body: demo ? { description, demo } : { description },
+      }),
+    demoVoices: (signal?: AbortSignal) =>
+      call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
+    requestVoiceSample: (voice: string, reason: string, costCapUsd?: number) =>
+      call<DemoVoiceSample>('POST', `/operator/demo-voices/${encodeURIComponent(voice)}/sample`, {
+        body: costCapUsd === undefined ? {} : { costCapUsd },
+        headers: { 'change-reason': reason },
+      }),
     recording: (id: string, signal?: AbortSignal) =>
       call<DemoRecording>('GET', `/operator/recordings/${encodeURIComponent(id)}`, { signal }),
     cancelRecording: (id: string, reason: string) =>
@@ -742,6 +788,22 @@ export const createApiClient = ({
         body: settings,
         headers: { 'change-reason': reason, 'if-match': String(version) },
       }),
+    voiceSample: async (voice: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/demo-voices/${encodeURIComponent(voice)}/sample`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
     demoFile: async (recording: string, name: string, signal?: AbortSignal) => {
       const bearer = token();
       const response = await send(

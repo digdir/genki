@@ -63,7 +63,7 @@ COPY --from=recorder-files --chown=node:node /recorder/ ./
 RUN mkdir -p demos/out && chown node:node demos/out
 USER node
 RUN agent-browser install
-CMD ["sh", "-c", "node scripts/demo.ts queued && { node scripts/demo.ts voice --queued || true; exec node scripts/demo.ts recording --queued; }"]
+CMD ["sh", "-c", "node scripts/demo.ts queued && { node scripts/demo.ts voice --queued || true; node scripts/demo.ts samples || true; exec node scripts/demo.ts recording --queued; }"]
 
 FROM node-runtime AS worker
 CMD ["node", "apps/worker/dist/main.js"]

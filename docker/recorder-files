@@ -13,6 +13,7 @@ scripts/demo-files.ts
 scripts/demo-film.ts
 scripts/demo-pointer.ts
 scripts/demo-render.ts
+scripts/demo-retake.ts
 scripts/demo-scenes.ts
 scripts/demo-sound.ts
 scripts/demo-voice.ts

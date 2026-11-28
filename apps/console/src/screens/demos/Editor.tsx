@@ -26,6 +26,7 @@ import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
 import { commandsText, parseCommands } from './commands';
+import { DirectorDraft } from './StudioDirector';
 import {
   appLabel,
   audienceLabel,
@@ -33,7 +34,9 @@ import {
   clock,
   Crumbs,
   demoHref,
+  problemText,
   requestRecording,
+  specOnly,
 } from './shared';
 import { VoiceSelect } from './VoiceSelect';
 
@@ -83,36 +86,6 @@ const emptySpec = (voice: string, viewport: [number, number]): DemoSpec => ({
   steps: [{ say: '' }],
 });
 
-export const specOnly = (spec: DemoSpec): DemoSpec => ({
-  title: spec.title,
-  description: spec.description ?? '',
-  audience: spec.audience ?? [],
-  language: spec.language,
-  voice: spec.voice,
-  ...(spec.viewport ? { viewport: spec.viewport } : {}),
-  app: spec.app,
-  path: spec.path,
-  ...(spec.signedIn !== undefined ? { signedIn: spec.signedIn } : {}),
-  ...(spec.ready ? { ready: spec.ready } : {}),
-  ...(spec.intro ? { intro: spec.intro } : {}),
-  ...(spec.outro ? { outro: spec.outro } : {}),
-  ...(spec.respell ? { respell: spec.respell } : {}),
-  ...(spec.music ? { music: spec.music } : {}),
-  ...(spec.exampleData !== undefined ? { exampleData: spec.exampleData } : {}),
-  ...(spec.scrub ? { scrub: spec.scrub } : {}),
-  ...(spec.colorScheme ? { colorScheme: spec.colorScheme } : {}),
-  steps: spec.steps.map((s) => ({
-    say: s.say,
-    ...(s.do && s.do.length > 0 ? { do: s.do } : {}),
-    ...(s.hold !== undefined ? { hold: s.hold } : {}),
-    ...(s.chapter ? { chapter: s.chapter } : {}),
-    ...(s.focus ? { focus: s.focus } : {}),
-    ...(s.spoken ? { spoken: s.spoken } : {}),
-    ...(s.scene ? { scene: s.scene } : {}),
-    ...(s.page ? { page: s.page } : {}),
-  })),
-});
-
 type Built = { ok: true; spec: DemoSpec } | { ok: false; message: string };
 
 const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
@@ -124,15 +97,6 @@ const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
     steps.push({ ...step, ...(parsed.commands.length ? { do: parsed.commands } : { do: [] }) });
   }
   return { ok: true, spec: specOnly({ ...draft.spec, steps }) };
-};
-
-export const problemText = (error: unknown, t: ReturnType<typeof useT>) => {
-  if (error instanceof ApiError && error.status === 409) return t('demos.saveMoved');
-  if (error instanceof ApiError && error.problem?.errors?.length)
-    return `${t('demos.saveRefused')} ${error.problem.errors
-      .map((e) => (e.path ? `${e.path}: ${e.message}` : e.message))
-      .join('; ')}`;
-  return undefined;
 };
 
 export interface EditorState {
@@ -249,6 +213,7 @@ const EditorForm = ({
   const [yamlError, setYamlError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [trying, setTrying] = useState<number | undefined>();
+  const [directing, setDirecting] = useState(loaded.id === undefined);
   const id = loaded.id ?? (idTouched ? newId : slugOf(draft.spec.title));
   const built = useMemo(() => build(draft, t), [draft, t]);
   const dirty =
@@ -355,6 +320,35 @@ const EditorForm = ({
   };
 
   const steps = draft.spec.steps;
+  if (directing)
+    return (
+      <>
+        <Crumbs />
+        <div className="page-header">
+          <Heading level={1} data-size="lg">
+            {t('demos.editorNewTitle')}
+          </Heading>
+        </div>
+        <section aria-labelledby="demo-director-start" className="card stack director-first">
+          <Heading level={2} data-size="sm" id="demo-director-start">
+            {t('studio.director')}
+          </Heading>
+          <DirectorDraft
+            api={api}
+            current={[]}
+            onAccept={(spec) => {
+              setDraft(draftOf(spec));
+              setDirecting(false);
+            }}
+          />
+          <div>
+            <Button data-size="sm" variant="tertiary" onClick={() => setDirecting(false)}>
+              {t('studio.draftSkip')}
+            </Button>
+          </div>
+        </section>
+      </>
+    );
   return (
     <>
       <Crumbs
@@ -385,6 +379,11 @@ const EditorForm = ({
         >
           {yaml === undefined ? t('demos.showYaml') : t('demos.showForm')}
         </Button>
+        {loaded.id ? null : (
+          <Button data-size="sm" variant="tertiary" onClick={() => setDirecting(true)}>
+            {t('studio.draftAgain')}
+          </Button>
+        )}
         <Button asChild data-size="sm" variant="tertiary">
           <a href={loaded.id ? demoHref(loaded.id) : '#/demos'}>{t('demos.discard')}</a>
         </Button>
@@ -506,6 +505,7 @@ const EditorForm = ({
               ))}
             </Fieldset>
             <VoiceSelect
+              api={api}
               label={t('demos.fieldVoice')}
               description={t('demos.fieldVoiceHelp')}
               value={draft.spec.voice}

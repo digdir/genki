@@ -178,6 +178,8 @@ export const StudioInspector = ({
   onScene,
   onPage,
   music,
+  changedSince,
+  onRetake,
 }: {
   demo: DemoDetail;
   recording: DemoRecording | undefined;
@@ -191,6 +193,8 @@ export const StudioInspector = ({
   onScene: (step: number, scene: DemoScene) => void;
   onPage: (step: number, page: string) => void;
   music: string | undefined;
+  changedSince: ReadonlySet<number>;
+  onRetake: ((step: number) => void) | undefined;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -229,6 +233,16 @@ export const StudioInspector = ({
                 name: scene.name || t(sceneKindLabel[scene.kind]),
               })}
             </span>
+          ) : null}
+          {changedSince.has(n) ? (
+            <span className="script-changed">{t('studio.changedSince')}</span>
+          ) : null}
+          {onRetake ? (
+            <div>
+              <Button variant="secondary" data-size="sm" onClick={() => onRetake(n)}>
+                {t('studio.retake')}
+              </Button>
+            </div>
           ) : null}
         </Section>
         <Section>

@@ -1,4 +1,5 @@
-import { voiceNeedsApproval, type Principal } from '@genai/contracts';
+import { demoVoiceOf, demoVoices, voiceNeedsApproval, type Principal } from '@genai/contracts';
+import { isDeepStrictEqual } from 'node:util';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { actorOf, AdminRefused, routeOnlyActions } from './admin.js';
@@ -12,10 +13,12 @@ import {
   type ConfigEntryStore,
 } from './config-store.js';
 import {
+  demoDraftRequest,
   demoIdPattern,
   demoKind,
   demoSettings,
   demoSpec,
+  draftDemo,
   isEditSource,
   isOpen,
   isRecorderKey,
@@ -24,6 +27,7 @@ import {
   latestDemos,
   latestRecording,
   latestRecordings,
+  latestVoiceSample,
   mayEditDemos,
   mayViewDemos,
   problemsOf,
@@ -38,12 +42,20 @@ import {
   settingsId,
   settingsKind,
   settingsOf,
+  voiceSampleBlobPath,
+  voiceSampleCost,
+  voiceSampleFailure,
+  voiceSampleKind,
+  voiceSampleMaxBytes,
+  voiceSampleRequest,
   type DemoProblem,
   type DemoSettings,
   type DemoSpec,
   type RecordingSpec,
+  type VoiceSampleSpec,
 } from './demos.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { answerWithModel, demoWriterModel } from './demo-writer.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 
@@ -51,6 +63,7 @@ export const demoActions = [
   'platform.demo.save',
   'platform.demo.recording.start',
   'platform.demo.recording.finish',
+  'platform.demo.draft',
 ] as const;
 
 const titles = {
@@ -70,6 +83,8 @@ export const recordingFinishedType = 'urn:genai:problem:recording-finished';
 export const fileTooLargeType = 'urn:genai:problem:file-too-large';
 export const recorderNotSetUpType = 'urn:genai:problem:recorder-not-set-up';
 export const recordingOpenType = 'urn:genai:problem:recording-open';
+export const voiceSampleExistsType = 'urn:genai:problem:voice-sample-exists';
+export const voiceSampleNotRequestedType = 'urn:genai:problem:voice-sample-not-requested';
 
 export type RecorderMode = 'job' | 'scheduled' | 'workflow';
 
@@ -101,6 +116,16 @@ const newestFirst = (a: ConfigEntry<RecordingSpec>, b: ConfigEntry<RecordingSpec
   b.spec.startedAt.localeCompare(a.spec.startedAt);
 
 const isTrial = (r: ConfigEntry<RecordingSpec>) => r.spec.upTo !== undefined;
+
+const textOf = (step: DemoSpec['steps'][number] | undefined) =>
+  step ? { say: step.say, spoken: step.spoken ?? {} } : undefined;
+
+export const changedStepsOf = (recorded: DemoSpec | undefined, current: DemoSpec) =>
+  recorded
+    ? current.steps.flatMap((step, i) =>
+        isDeepStrictEqual(textOf(step), textOf(recorded.steps[i])) ? [] : [i + 1],
+      )
+    : [];
 
 export const recorderModeOf = (
   sendRecording: DemosOptions['sendRecording'],
@@ -248,11 +273,34 @@ export const createDemosModule =
           if ('response' in g) return g.response;
           const demo = await latestDemo(store, c.req.param('id') ?? '');
           if (!demo) return problem(c, 404);
+          const versions = (await store.history(
+            demoKind,
+            platformScope,
+            demo.id,
+          )) as ConfigEntry<DemoSpec>[];
+          const recordedSpec = (r: ConfigEntry<RecordingSpec>) =>
+            versions.find((v) => v.version === r.spec.demoVersion)?.spec;
+          const recordings = await recordingsOf(store, demo.id);
+          const changedOf = (r: ConfigEntry<RecordingSpec>, depth = 0): number[] => {
+            const own = changedStepsOf(recordedSpec(r), demo.spec);
+            const retaken = r.spec.retakeSteps;
+            const source = recordings.find((s) => s.id === r.spec.retakeOf);
+            if (!retaken) return own;
+            const kept = source && depth < 50 ? changedOf(source, depth + 1) : [];
+            return [
+              ...own.filter((n) => retaken.includes(n)),
+              ...kept.filter((n) => !retaken.includes(n)),
+            ].sort((a, b) => a - b);
+          };
           return c.json({
             ...demoView(demo),
             genkiVersion: deps.appVersion ?? null,
             recorder: mode,
-            recordings: (await recordingsOf(store, demo.id)).map(recordingView),
+            recordings: recordings.map((r) =>
+              r.spec.status === 'recorded' && !isTrial(r)
+                ? { ...recordingView(r), changedSteps: changedOf(r) }
+                : recordingView(r),
+            ),
           });
         });
 
@@ -336,8 +384,36 @@ export const createDemosModule =
           if (!demo) return problem(c, 404);
           const body = recordingRequest.safeParse(await c.req.json().catch(() => ({})));
           if (!body.success) return problem(c, 400, problemsOf(body.error));
-          const { upTo, editOf, instruction, costCapUsd } = body.data;
-          if (upTo === undefined && costCapUsd === undefined && voiceNeedsApproval(demo.spec.voice))
+          const { upTo, editOf, instruction, costCapUsd, retakeOf, retakeSteps } = body.data;
+          const retaken = retakeOf ? await latestRecording(store, retakeOf) : undefined;
+          if (
+            retakeOf &&
+            (!retaken || retaken.spec.demo !== demo.id || !isEditSource(retaken.spec))
+          )
+            return problem(c, 400, [
+              {
+                path: 'retakeOf',
+                message:
+                  'retakeOf is a recorded recording of this demo with its capture and edit list',
+              },
+            ]);
+          if (retaken && retaken.spec.steps !== demo.spec.steps.length) {
+            const filmSteps = retaken.spec.steps;
+            const demoSteps = demo.spec.steps.length;
+            return problem(c, 400, [
+              {
+                path: 'retakeOf',
+                message: `the film has ${filmSteps} steps and the demo ${demoSteps}; record it again in full`,
+              },
+            ]);
+          }
+          if (retakeSteps?.some((n) => n > demo.spec.steps.length))
+            return problem(c, 400, [
+              { path: 'retakeSteps', message: `the demo has ${demo.spec.steps.length} steps` },
+            ]);
+          const voice = retaken?.spec.voice ?? demo.spec.voice;
+          const silent = upTo !== undefined || (retaken !== undefined && !retaken.spec.narrated);
+          if (!silent && costCapUsd === undefined && voiceNeedsApproval(voice))
             return problem(c, 400, [
               {
                 path: 'costCapUsd',
@@ -389,6 +465,17 @@ export const createDemosModule =
                     ...(upTo !== undefined ? { upTo } : {}),
                     ...(costCapUsd !== undefined ? { costCapUsd } : {}),
                   };
+                  const retake = (from: ConfigEntry<RecordingSpec>, steps: number[]) => {
+                    const spec: RecordingSpec = {
+                      ...base,
+                      narrated: from.spec.narrated,
+                      retakeOf: from.id,
+                      retakeSteps: [...steps].sort((a, b) => a - b),
+                    };
+                    if (from.spec.voice) spec.voice = from.spec.voice;
+                    else delete spec.voice;
+                    return spec;
+                  };
                   return appendVersion<RecordingSpec>(store, {
                     kind: recordingKind,
                     scope: platformScope,
@@ -404,7 +491,9 @@ export const createDemosModule =
                             editOf: source.id,
                             instruction,
                           }
-                        : base,
+                        : retaken && retakeSteps
+                          ? retake(retaken, retakeSteps)
+                          : base,
                     deleted: false,
                     by: actorOf(g.principal),
                     reason,
@@ -566,6 +655,9 @@ export const createDemosModule =
               ...(r.spec.editOf
                 ? { editOf: r.spec.editOf, instruction: r.spec.instruction ?? '' }
                 : {}),
+              ...(r.spec.retakeOf
+                ? { retakeOf: r.spec.retakeOf, retakeSteps: r.spec.retakeSteps ?? [] }
+                : {}),
             }));
           return c.json({ data });
         });
@@ -599,7 +691,7 @@ export const createDemosModule =
           const found = await latestRecording(store, id);
           const file = found?.spec.files.find((f) => f.name === c.req.param('name'));
           const edited = (await recordingsOf(store)).some(
-            (r) => isOpen(r.spec) && r.spec.editOf === id,
+            (r) => isOpen(r.spec) && (r.spec.editOf === id || r.spec.retakeOf === id),
           );
           if (!found || !file || found.spec.status !== 'recorded' || !edited)
             return problem(c, 404);
@@ -785,6 +877,331 @@ export const createDemosModule =
             c.header('genai-task', done.task);
             return c.json(recordingView(done.value));
           } catch (error) {
+            return conflictOr(c, error);
+          }
+        });
+
+        app.post('/operator/demo-drafts', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          const body = demoDraftRequest.safeParse(await c.req.json().catch(() => undefined));
+          if (!body.success) return problem(c, 400, problemsOf(body.error));
+          const settings = await settingsOf(store);
+          const current = body.data.demo ? await latestDemo(store, body.data.demo) : undefined;
+          if (body.data.demo && !current) return problem(c, 404);
+          const model = await demoWriterModel(mounted);
+          if (model)
+            return answerWithModel(
+              c,
+              mounted,
+              g.principal,
+              model,
+              {
+                ...body.data,
+                ...(current ? { current: current.spec } : {}),
+              },
+              settings,
+              now(),
+            );
+          const ruled = draftDemo(body.data, settings);
+          const drafted = demoSpec.safeParse(
+            current ? { ...current.spec, steps: ruled.steps } : ruled,
+          );
+          if (!drafted.success) return problem(c, 400, problemsOf(drafted.error));
+          return c.json({ drafter: 'rules', spec: drafted.data });
+        });
+
+        const knownVoice = (c: Context) => demoVoiceOf(c.req.param('voice') ?? '');
+
+        const sampleView = async (voice: (typeof demoVoices)[number]) => {
+          const sample = await latestVoiceSample(store, voice.id);
+          return {
+            voice: voice.id,
+            status: sample?.spec.status ?? 'none',
+            needsApproval: voiceNeedsApproval(voice.id),
+            ...(sample?.spec.costCapUsd !== undefined
+              ? { costCapUsd: sample.spec.costCapUsd }
+              : {}),
+            ...(sample?.spec.costUsd !== undefined ? { costUsd: sample.spec.costUsd } : {}),
+            ...(sample?.spec.failure ? { failure: sample.spec.failure } : {}),
+          };
+        };
+
+        const saveSample = (
+          current: ConfigEntry<VoiceSampleSpec> | undefined,
+          spec: VoiceSampleSpec,
+          by: string,
+          reason: string,
+        ) =>
+          appendVersion<VoiceSampleSpec>(store, {
+            kind: voiceSampleKind,
+            scope: platformScope,
+            id: spec.voice,
+            spec,
+            deleted: false,
+            by,
+            reason,
+            ...(current ? { ifVersion: current.version } : {}),
+          });
+
+        app.get('/operator/demo-voices', async (c) => {
+          const g = await viewer(c, mounted);
+          if ('response' in g) return g.response;
+          return c.json({
+            recorder: mode,
+            data: await Promise.all(demoVoices.map(sampleView)),
+          });
+        });
+
+        app.get('/operator/demo-voices/:voice/sample', async (c) => {
+          const g = await viewer(c, mounted);
+          if ('response' in g) return g.response;
+          const voice = knownVoice(c);
+          const sample = voice ? await latestVoiceSample(store, voice.id) : undefined;
+          if (!voice || sample?.spec.status !== 'ready') return problem(c, 404);
+          const blob = await deps.blobs.get({ tenant, path: voiceSampleBlobPath(voice.id) });
+          if (!blob) return problem(c, 404);
+          return c.body(blob.body as Uint8Array<ArrayBuffer>, 200, {
+            'content-type': 'audio/mpeg',
+            'content-length': String(blob.body.byteLength),
+            'cache-control': 'private, max-age=300',
+          });
+        });
+
+        app.post('/operator/demo-voices/:voice/sample', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          const reason = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(reason))
+            return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
+          const voice = knownVoice(c);
+          if (!voice) return problem(c, 404);
+          const body = voiceSampleRequest.safeParse(await c.req.json().catch(() => ({})));
+          if (!body.success) return problem(c, 400, problemsOf(body.error));
+          const { costCapUsd } = body.data;
+          if (costCapUsd === undefined && voiceNeedsApproval(voice.id))
+            return problem(c, 400, [
+              {
+                path: 'costCapUsd',
+                message: 'the voice is read by a model and needs costCapUsd, the approved cost',
+              },
+            ]);
+          if (mode === 'workflow')
+            return problem(
+              c,
+              503,
+              [{ path: 'recorder', message: 'samples are made by the demo recorder' }],
+              recorderNotSetUpType,
+            );
+          try {
+            const done = await audited(
+              g.principal,
+              'platform.demo.recording.start',
+              reason,
+              `demo-voice-sample:${voice.id}`,
+              () =>
+                one(async () => {
+                  const current = await latestVoiceSample(store, voice.id);
+                  if (current && current.spec.status !== 'failed')
+                    throw new DemoRefused('voice', `the voice has a ${current.spec.status} sample`);
+                  if (mode === 'job') await refuseOpen(undefined);
+                  return saveSample(
+                    current,
+                    {
+                      voice: voice.id,
+                      status: 'queued',
+                      requestedBy: actorOf(g.principal),
+                      requestedAt: now().toISOString(),
+                      ...(costCapUsd !== undefined ? { costCapUsd } : {}),
+                    },
+                    actorOf(g.principal),
+                    reason,
+                  );
+                }),
+            );
+            try {
+              await sendRecording?.(`demo-voice-sample:${voice.id}`);
+            } catch {
+              await one(async () => {
+                const current = await latestVoiceSample(store, voice.id);
+                if (current?.spec.status === 'queued')
+                  await saveSample(
+                    current,
+                    {
+                      ...current.spec,
+                      status: 'failed',
+                      finishedAt: now().toISOString(),
+                      failure: 'the sample could not be handed to the job',
+                    },
+                    actorOf(g.principal),
+                    'not queued',
+                  );
+              });
+              return problem(
+                c,
+                503,
+                [{ path: 'recorder', message: 'the sample could not be queued' }],
+                recorderNotSetUpType,
+              );
+            }
+            c.header('genai-task', done.task);
+            return c.json(await sampleView(voice), 202);
+          } catch (error) {
+            if (error instanceof DemoRefused)
+              return problem(
+                c,
+                409,
+                [{ path: error.path, message: error.message }],
+                error.path === 'recording' ? recordingOpenType : voiceSampleExistsType,
+              );
+            return conflictOr(c, error);
+          }
+        });
+
+        app.get('/recorder/voice-samples', async (c) => {
+          const principal = await recorder(c);
+          if (!principal) return problem(c, 401, [], recorderKeyType);
+          const status = c.req.query('status');
+          if (status !== 'queued' && status !== 'missing')
+            return problem(c, 400, [
+              { path: 'status', message: 'status must be queued or missing' },
+            ]);
+          const samples = await Promise.all(
+            demoVoices.map(async (v) => ({
+              voice: v,
+              sample: await latestVoiceSample(store, v.id),
+            })),
+          );
+          const data =
+            status === 'queued'
+              ? samples
+                  .flatMap(({ sample }) => (sample?.spec.status === 'queued' ? [sample] : []))
+                  .sort((a, b) =>
+                    (a.spec.requestedAt ?? '').localeCompare(b.spec.requestedAt ?? ''),
+                  )
+                  .map((sample) => ({
+                    voice: sample.spec.voice,
+                    ...(sample.spec.costCapUsd !== undefined
+                      ? { costCapUsd: sample.spec.costCapUsd }
+                      : {}),
+                  }))
+              : samples
+                  .filter(({ voice, sample }) => !voiceNeedsApproval(voice.id) && !sample)
+                  .map(({ voice }) => ({ voice: voice.id }));
+          return c.json({ data });
+        });
+
+        app.put('/recorder/voice-samples/:voice', async (c) => {
+          const principal = await recorder(c);
+          if (!principal) return problem(c, 401, [], recorderKeyType);
+          const voice = knownVoice(c);
+          if (!voice) return problem(c, 404);
+          const cost = voiceSampleCost.optional().safeParse(c.req.query('costUsd'));
+          if (!cost.success) return problem(c, 400, problemsOf(cost.error));
+          const tooLarge = (ctx: Context) =>
+            problem(
+              ctx,
+              413,
+              [{ path: 'body', message: `a sample is at most ${voiceSampleMaxBytes} bytes` }],
+              fileTooLargeType,
+            );
+          if (Number(c.req.header('content-length')) > voiceSampleMaxBytes) return tooLarge(c);
+          let answer: Response | undefined;
+          const refused = await bodyLimit({ maxSize: voiceSampleMaxBytes, onError: tooLarge })(
+            c,
+            async () => {
+              const bytes = new Uint8Array(await c.req.arrayBuffer());
+              if (bytes.byteLength === 0) {
+                answer = problem(c, 400, [{ path: 'body', message: 'the file is empty' }]);
+                return;
+              }
+              try {
+                const done = await audited(
+                  principal,
+                  'platform.demo.recording.finish',
+                  'recorded by the demo recorder',
+                  `demo-voice-sample:${voice.id}`,
+                  () =>
+                    one(async () => {
+                      const current = await latestVoiceSample(store, voice.id);
+                      const requested = current?.spec.status === 'queued';
+                      const free =
+                        !voiceNeedsApproval(voice.id) && current?.spec.status !== 'ready';
+                      if (!requested && !free)
+                        throw new DemoRefused('voice', 'no sample of this voice was asked for');
+                      const info = await deps.blobs.put(
+                        { tenant, path: voiceSampleBlobPath(voice.id) },
+                        bytes,
+                        'audio/mpeg',
+                      );
+                      return saveSample(
+                        current,
+                        {
+                          ...(requested && current ? current.spec : {}),
+                          voice: voice.id,
+                          status: 'ready',
+                          size: info.size,
+                          finishedAt: now().toISOString(),
+                          ...(cost.data !== undefined ? { costUsd: cost.data } : {}),
+                        },
+                        `platform:${principal.subject}`,
+                        'sample',
+                      );
+                    }),
+                );
+                c.header('genai-task', done.task);
+                answer = c.json(await sampleView(voice));
+              } catch (error) {
+                answer =
+                  error instanceof DemoRefused
+                    ? problem(
+                        c,
+                        409,
+                        [{ path: error.path, message: error.message }],
+                        voiceSampleNotRequestedType,
+                      )
+                    : conflictOr(c, error);
+              }
+            },
+          );
+          return refused ?? answer ?? problem(c, 400);
+        });
+
+        app.post('/recorder/voice-samples/:voice/fail', async (c) => {
+          const principal = await recorder(c);
+          if (!principal) return problem(c, 401, [], recorderKeyType);
+          const voice = knownVoice(c);
+          if (!voice) return problem(c, 404);
+          const body = voiceSampleFailure.safeParse(await c.req.json().catch(() => undefined));
+          if (!body.success) return problem(c, 400, problemsOf(body.error));
+          try {
+            const done = await audited(
+              principal,
+              'platform.demo.recording.finish',
+              'recorded by the demo recorder',
+              `demo-voice-sample:${voice.id}`,
+              () =>
+                one(async () => {
+                  const current = await latestVoiceSample(store, voice.id);
+                  if (current?.spec.status !== 'queued')
+                    throw new DemoRefused('voice', 'no sample of this voice is queued');
+                  return saveSample(
+                    current,
+                    {
+                      ...current.spec,
+                      status: 'failed',
+                      finishedAt: now().toISOString(),
+                      failure: body.data.message,
+                    },
+                    `platform:${principal.subject}`,
+                    'failed',
+                  );
+                }),
+            );
+            c.header('genai-task', done.task);
+            return c.json(await sampleView(voice));
+          } catch (error) {
+            if (error instanceof DemoRefused) return finished(c);
             return conflictOr(c, error);
           }
         });
