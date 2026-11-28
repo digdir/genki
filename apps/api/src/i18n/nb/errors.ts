@@ -743,6 +743,7 @@ export const demoErrors = defineNamespace({
   demoStepCount: 'demoen har {steps} steg',
   recordedByWorkflow: 'opptakene gjøres av arbeidsflyten demos',
   recordingNotQueued: 'opptaket kunne ikke settes i kø',
+  sampleQueueFailed: 'stemmeprøven kunne ikke settes i kø',
   statusMustBeQueued: 'status må være queued',
   editOfRecorded: 'editOf er et ferdig opptak av denne demoen med opptak og klippeliste',
   editNeedsInstruction: 'editOf og instruction hører sammen',

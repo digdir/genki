@@ -7,8 +7,7 @@ import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
-import { specOnly } from './Editor';
-import { demoHref, editionsOf } from './shared';
+import { demoHref, editionsOf, specOnly } from './shared';
 import { useVoiceSamples, VoiceSample } from './VoiceSample';
 
 type Language = 'nb' | 'en';

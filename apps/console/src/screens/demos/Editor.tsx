@@ -34,7 +34,9 @@ import {
   clock,
   Crumbs,
   demoHref,
+  problemText,
   requestRecording,
+  specOnly,
 } from './shared';
 import { VoiceSelect } from './VoiceSelect';
 
@@ -84,36 +86,6 @@ const emptySpec = (voice: string, viewport: [number, number]): DemoSpec => ({
   steps: [{ say: '' }],
 });
 
-export const specOnly = (spec: DemoSpec): DemoSpec => ({
-  title: spec.title,
-  description: spec.description ?? '',
-  audience: spec.audience ?? [],
-  language: spec.language,
-  voice: spec.voice,
-  ...(spec.viewport ? { viewport: spec.viewport } : {}),
-  app: spec.app,
-  path: spec.path,
-  ...(spec.signedIn !== undefined ? { signedIn: spec.signedIn } : {}),
-  ...(spec.ready ? { ready: spec.ready } : {}),
-  ...(spec.intro ? { intro: spec.intro } : {}),
-  ...(spec.outro ? { outro: spec.outro } : {}),
-  ...(spec.respell ? { respell: spec.respell } : {}),
-  ...(spec.music ? { music: spec.music } : {}),
-  ...(spec.exampleData !== undefined ? { exampleData: spec.exampleData } : {}),
-  ...(spec.scrub ? { scrub: spec.scrub } : {}),
-  ...(spec.colorScheme ? { colorScheme: spec.colorScheme } : {}),
-  steps: spec.steps.map((s) => ({
-    say: s.say,
-    ...(s.do && s.do.length > 0 ? { do: s.do } : {}),
-    ...(s.hold !== undefined ? { hold: s.hold } : {}),
-    ...(s.chapter ? { chapter: s.chapter } : {}),
-    ...(s.focus ? { focus: s.focus } : {}),
-    ...(s.spoken ? { spoken: s.spoken } : {}),
-    ...(s.scene ? { scene: s.scene } : {}),
-    ...(s.page ? { page: s.page } : {}),
-  })),
-});
-
 type Built = { ok: true; spec: DemoSpec } | { ok: false; message: string };
 
 const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
@@ -125,15 +97,6 @@ const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
     steps.push({ ...step, ...(parsed.commands.length ? { do: parsed.commands } : { do: [] }) });
   }
   return { ok: true, spec: specOnly({ ...draft.spec, steps }) };
-};
-
-export const problemText = (error: unknown, t: ReturnType<typeof useT>) => {
-  if (error instanceof ApiError && error.status === 409) return t('demos.saveMoved');
-  if (error instanceof ApiError && error.problem?.errors?.length)
-    return `${t('demos.saveRefused')} ${error.problem.errors
-      .map((e) => (e.path ? `${e.path}: ${e.message}` : e.message))
-      .join('; ')}`;
-  return undefined;
 };
 
 export interface EditorState {

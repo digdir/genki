@@ -14,8 +14,7 @@ import { navigate } from '../../hooks';
 import { useT } from '../../i18n';
 import { minimumReasonLength } from '../../reason';
 import { DialogError, ReasonDialog } from '../../ui';
-import { problemText, specOnly } from './Editor';
-import { canRecord, queueing, type Edition } from './shared';
+import { canRecord, problemText, queueing, specOnly, type Edition } from './shared';
 import { hasEditList } from './useFilm';
 
 const suggestions = [

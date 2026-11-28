@@ -24,7 +24,6 @@ import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import { DialogError, Flash, ReasonDialog } from '../../ui';
-import { problemText, specOnly } from './Editor';
 import { chapterCardSeconds, chaptersOf, isFilmLook, scenesOf, type Chapter } from './film';
 import {
   canRecord,
@@ -47,6 +46,8 @@ import {
   workflowUrl,
   type DemoState,
   type Edition,
+  problemText,
+  specOnly,
 } from './shared';
 import { StudioDirector } from './StudioDirector';
 import { soundHref, StudioInspector } from './StudioInspector';

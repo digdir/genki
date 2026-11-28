@@ -735,6 +735,7 @@ export const demoErrors = {
   demoStepCount: 'the demo has {steps} steps',
   recordedByWorkflow: 'recordings are made by the demos workflow',
   recordingNotQueued: 'the recording could not be queued',
+  sampleQueueFailed: 'the sample could not be queued',
   statusMustBeQueued: 'status must be queued',
   editOfRecorded: 'editOf is a recorded recording of this demo with its capture and edit list',
   editNeedsInstruction: 'editOf and instruction go together',
