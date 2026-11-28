@@ -7,6 +7,8 @@ import { useT } from '../../i18n';
 import { DialogError, ReasonDialog } from '../../ui';
 import { canRecord, CostApproval } from './shared';
 
+const recordingOpenType = 'urn:genai:problem:recording-open';
+
 export interface VoiceSamplesState {
   samples: DemoVoiceSamples | undefined;
   refresh: () => void;
@@ -110,6 +112,8 @@ export const VoiceSample = ({
           try {
             await api.requestVoiceSample(voice, reason, sample.needsApproval ? cap : undefined);
           } catch (error) {
+            if (error instanceof ApiError && error.problem?.type === recordingOpenType)
+              throw new DialogError(t('demos.sampleRecorderBusy'));
             if (error instanceof ApiError && error.status === 409)
               throw new DialogError(t('demos.sampleExists'));
             if (error instanceof ApiError && error.status === 503)

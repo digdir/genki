@@ -218,4 +218,5 @@ export const demos = defineNamespace({
   sampleMakePaid: 'Stemmen koster penger. Prøven lages én gang og lagres.',
   sampleMakeFree: 'Prøven lages én gang av opptakeren og lagres.',
   sampleExists: 'Stemmen har allerede en prøve.',
+  sampleRecorderBusy: 'Opptakeren lager en film. Be om prøven når den er ferdig.',
 });

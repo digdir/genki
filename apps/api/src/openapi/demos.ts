@@ -29,11 +29,20 @@ const viewerOnly = {
 } as const;
 
 const recorderOnly = {
-  401: problem('urn:genai:problem:recorder-key: no valid recorder key in x-recorder-key'),
+  401: problem(
+    "urn:genai:problem:recorder-key: no valid recorder key in x-recorder-key and no Entra token of the recorder's workload identity",
+  ),
 } as const;
 
 const recorderKey = z.object({
-  'x-recorder-key': z.string().openapi({ description: "The recorder's key" }),
+  'x-recorder-key': z
+    .string()
+    .optional()
+    .openapi({ description: "The recorder's key, or instead an authorization header" }),
+  authorization: z.string().optional().openapi({
+    description:
+      "Bearer and an Entra application token of the recorder's workload identity for GENAI_DEMO_RECORDER_AUDIENCE",
+  }),
 });
 
 const idParam = z.object({
@@ -541,9 +550,11 @@ export const demoRoutes: RouteConfig[] = [
       ...viewerOnly,
       404: problem('No such voice'),
       409: problem(
-        'urn:genai:problem:voice-sample-exists: the voice has a sample or one is queued',
+        'urn:genai:problem:voice-sample-exists: the voice has a sample or one is queued; urn:genai:problem:recording-open: the recorder job has a recording open',
       ),
-      503: problem('urn:genai:problem:recorder-not-set-up: no recorder here'),
+      503: problem(
+        'urn:genai:problem:recorder-not-set-up: no recorder here, or the recorder job did not start',
+      ),
     },
   }),
   createRoute({

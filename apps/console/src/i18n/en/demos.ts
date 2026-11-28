@@ -219,4 +219,5 @@ export const demos = {
   sampleMakePaid: 'This voice costs money. The sample is made once and kept.',
   sampleMakeFree: 'The recorder makes the sample once and keeps it.',
   sampleExists: 'The voice already has a sample.',
+  sampleRecorderBusy: 'The recorder is making a film. Ask for the sample when it is done.',
 } satisfies Translation<typeof source>;

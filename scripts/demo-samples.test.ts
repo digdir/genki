@@ -11,6 +11,7 @@ import {
   sampleSpend,
   uploadSamples,
 } from './demo.ts';
+import { keyAuth } from './demo-auth.ts';
 import { approved } from './demo-voice.ts';
 
 const dirs: string[] = [];
@@ -47,7 +48,7 @@ describe('a queued retake', () => {
       });
     }) as typeof fetch;
 
-    const [queued] = await queuedOf('https://api.example', 'k', send);
+    const [queued] = await queuedOf('https://api.example', keyAuth('k'), send);
 
     expect(queued).toMatchObject({ voice: 'cedar', lines: [{ say: 'To.' }], costCapUsd: 1 });
   });
@@ -63,7 +64,7 @@ describe('voice samples in the recorder', () => {
   it('makes the samples that were asked for and of the Azure Speech voices without one, never a priced voice unasked', async () => {
     const samples = await queuedSamplesOf(
       'https://api.example',
-      'k',
+      keyAuth('k'),
       lists(
         [{ voice: 'elevenlabs-film', costCapUsd: 1 }, { voice: 'nb-NO-../x' }],
         [{ voice: 'en-GB-RyanNeural' }, { voice: 'cedar' }],
@@ -98,7 +99,7 @@ describe('voice samples in the recorder', () => {
 
     await uploadSamples(
       'https://api.example/',
-      'k',
+      keyAuth('k'),
       cache,
       [
         { ...made, requested: false },
