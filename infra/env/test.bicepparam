@@ -136,6 +136,10 @@ param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
 ]
+var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
+param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
+param blockOriginStage = empty(blockStage) ? 'none' : blockStage
+param blockOriginDnsZone = readEnvironmentVariable('BLOCK_ORIGIN_DNS_ZONE', '')
 // genki's platform login client for hosted Clients without oidc (infra/README.md, "Platform login").
 param platformLoginClientId = productionLogin ? 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5' : 'dde98722-c952-4172-a5d6-10bdf721680f'
 param platformLoginSecretName = productionLogin ? 'platform-login-client-secret-prod' : 'platform-login-client-secret'

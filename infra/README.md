@@ -434,6 +434,16 @@ curl -fsS -X PUT "$API/tenants/$PLATFORM_TENANT/clients/$(jq -r .metadata.id sha
 
 The next login on its hostname goes through `login.apps`. People's threads start fresh, since the platform login gives each person a subject of its own on every Client (ADR 0061). The service's own Ansattporten client, its redirect URIs on the hostname and its tenant secret are no longer used; delete them once the login works. To go back, put `oidc` back as it was. A Client that keeps `oidc` logs in with its own client as before.
 
+### Block origin
+
+Code blocks run in frames from the block origin ([ADR 0069](../docs/adr/0069-code-blocks-run-in-a-sandboxed-frame.md)), a hostname on a registrable domain of its own: never under `digdir.cloud`, genki's zones, `azurecontainerapps.io` or a hosted hostname, which the template refuses before Azure sees it and the API refuses at start. Three parameters, from GitHub variables in `test`:
+
+- `blockOriginHostname` (`BLOCK_ORIGIN_HOSTNAME`): the name, for example `test.<domain>`. Empty leaves code blocks off.
+- `blockOriginStage` (`BLOCK_ORIGIN_STAGE`): `none`, `hostnames` or `certificates`, as `CUSTOM_DOMAINS_STAGE`. The name is bound on the API app beside its own names, with a managed certificate in `<name>-env` at `certificates`. The API's listener hands every request for that host to the block frames before the BFF or any API route sees it. Only at `certificates` do the API (`GENAI_BLOCK_ORIGIN`, and `GENAI_BLOCK_FRAME_ANCESTORS` with the portal's origin), the portal and the assistant host (`GENAI_BLOCK_ORIGIN`, which adds it to their `frame-src`) get the origin, so code blocks turn on only once it answers over https.
+- `blockOriginDnsZone` (`BLOCK_ORIGIN_DNS_ZONE`): the registered domain. Set, the template creates an Azure DNS zone of that name with `CNAME <label>` to the API's generated host name and `TXT asuid.<label>` with the environment's verification id; the registrar delegates it to the name servers in the output `blockOrigin.nameServers`. Empty, the same records from `blockOrigin.dnsRecords` go where the domain is hosted. The name must be under the zone, not its apex.
+
+To turn it on: register the domain, set `BLOCK_ORIGIN_HOSTNAME` and `BLOCK_ORIGIN_DNS_ZONE` and deploy at `none`, delegate the zone, then deploy at `hostnames` and at `certificates`. Check with `curl -sI https://<name>/runtime/x.js`, which answers `404` with `nosniff` and no cookie. Turn `blockStudio` on for an organisation to let it build code blocks. Setting the stage back to `none` turns code blocks off again; pinned ones draw the placeholder. `scripts/block-origin-infra.test.ts` checks the template.
+
 ### Hostname binder
 
 The self-service side of hosted hostnames ([ADR 0062](../docs/adr/0062-a-service-owner-adds-a-hostname.md), "Self-service claims"). `hostnameBinderEnabled` turns it on (test only; it needs `assistantHostEnabled` and an existing host app), and the template then adds:
