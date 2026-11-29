@@ -14,6 +14,8 @@ import {
 import {
   AnswerActions,
   Approach,
+  BuiltInLookScope,
+  BuiltInTextScope,
   Composer,
   ComposerDisclaimer,
   Conversation,
@@ -65,6 +67,7 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
@@ -145,11 +148,18 @@ export interface AssistantProps extends AssistantOptions {
   frameWidth?: number | undefined;
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
   refBlocks?: RefBlocks | undefined;
+  looks?: BuiltInLooks | undefined;
 }
 
 /** The assistant a layout describes, live against the service through `api`. */
-export const Assistant = ({ mainId, frameWidth, refBlocks, ...options }: AssistantProps) => (
-  <AssistantView
+export const Assistant = ({ looks, ...props }: AssistantProps) => (
+  <BuiltInTextScope looks={looks}>
+    <LiveAssistant {...props} />
+  </BuiltInTextScope>
+);
+
+const LiveAssistant = ({ mainId, frameWidth, refBlocks, ...options }: AssistantProps) => (
+  <AssistantBody
     assistant={useAssistant(options)}
     mainId={mainId}
     frameWidth={frameWidth}
@@ -334,19 +344,30 @@ const approachOf = (
   );
 };
 
-export const AssistantView = ({
-  assistant: a,
-  mainId = 'main-content',
-  frameWidth,
-  refBlocks = {},
-  host,
-}: {
+interface AssistantViewProps {
   assistant: AssistantState;
   mainId?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
-}) => {
+}
+
+export const AssistantView = ({
+  looks,
+  ...props
+}: AssistantViewProps & { looks?: BuiltInLooks | undefined }) => (
+  <BuiltInLookScope looks={looks}>
+    <AssistantBody {...props} />
+  </BuiltInLookScope>
+);
+
+const AssistantBody = ({
+  assistant: a,
+  mainId = 'main-content',
+  frameWidth,
+  refBlocks = {},
+  host,
+}: AssistantViewProps) => {
   const t = useT();
   const approachHeadingId = useId();
   const chatZone = a.where('chat');

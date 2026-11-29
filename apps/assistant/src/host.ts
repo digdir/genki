@@ -1,5 +1,6 @@
 import type { Locale } from '@genai/i18n';
 import type { RefBlockPayload } from '@genai/ui-assembly';
+import type { BuiltInLooks } from '@genai/ui-blocks';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
 
 export type Text = string | { nb: string; en: string };
@@ -103,6 +104,8 @@ export const loadPage = async (fetcher: typeof fetch, hostname: string, id: stri
 export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
+  looks: BuiltInLooks;
+  looksCss: string | undefined;
 }
 
 /** The layout the service runs and its pinned blocks, read as the signed-in person through its first variant. */
@@ -117,8 +120,18 @@ export const loadLayout = async (
   );
   const model = models?.data.find((m) => m.id.startsWith(`${service}__`))?.id;
   if (!model) return undefined;
-  const shown = await found<{ layout?: AssistantLayout; blocks?: Record<string, RefBlockPayload> }>(
-    await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }),
-  );
-  return shown?.layout ? { layout: shown.layout, blocks: shown.blocks ?? {} } : undefined;
+  const shown = await found<{
+    layout?: AssistantLayout;
+    blocks?: Record<string, RefBlockPayload>;
+    looks?: { css?: string | null; blocks?: BuiltInLooks } | null;
+  }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
+  const css = shown?.looks?.css;
+  return shown?.layout
+    ? {
+        layout: shown.layout,
+        blocks: shown.blocks ?? {},
+        looks: shown.looks?.blocks ?? {},
+        looksCss: css && /^\/v1\/looks\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined,
+      }
+    : undefined;
 };

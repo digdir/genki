@@ -251,7 +251,8 @@ import { cachedOrganizationLookup, organizationLookup } from './organizations.js
 import { locationOf } from './residency.js';
 import { retiredModelMessage, serviceHealth, type ServiceModels } from './service-health.js';
 import { serviceDrafts } from './service-drafts.js';
-import { resolveInterfaceBlocks } from './interface-blocks.js';
+import { resolveInterfaceBlocks, resolveInterfaceLooks } from './interface-blocks.js';
+import { interfaceLooksOf, lookStylesheetsModule, lookStylesheetsOf } from './look-stylesheets.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
 import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
@@ -436,6 +437,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockCatalogueModule,
   blockArchiveModule,
   blockImportModule,
+  lookStylesheetsModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,
@@ -2796,7 +2798,11 @@ export const createPlatform = async (input: PlatformInput) => {
             async (publisher) =>
               (await directory.list()).find((t) => t.orgNumber === publisher)?.name,
           );
-          return { ...shown, blocks };
+          const looks = await interfaceLooksOf(
+            lookStylesheetsOf(configEntries),
+            await resolveInterfaceLooks(definitions, tenant, shown.layout),
+          );
+          return { ...shown, blocks, looks };
         },
         serviceSchema: async (entry) => {
           const [tenant, service] = entry.capability.split('/');

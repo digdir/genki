@@ -492,7 +492,7 @@ export const schemaRoutes: RouteConfig[] = [
       200: {
         content: { 'application/json': { schema: zo.record(zo.string(), zo.unknown()) } },
         description:
-          '`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`',
+          '`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`, and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`',
       },
       401: { content: v1ErrorContent, description: 'Invalid or missing credentials' },
       404: {

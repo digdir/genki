@@ -493,6 +493,30 @@ describe('the assistant host', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
 
+  it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
+    const css = `/v1/looks/${'a'.repeat(64)}.css`;
+    const drawWith = async (looks: unknown) => {
+      const fetcher = signedIn(nextLayout, {
+        '/api/v1/models/klarsprak__default/interface': () => json({ layout: nextLayout, looks }),
+      });
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+        </LocaleProvider>,
+      );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+      const links = [...document.querySelectorAll('link[rel=stylesheet]')].map((l) =>
+        l.getAttribute('href'),
+      );
+      cleanup();
+      return links;
+    };
+
+    expect(await drawWith({ css, blocks: {} })).toEqual([`/api${css}`]);
+    expect(await drawWith({ css: 'https://evil.example/x.css', blocks: {} })).toEqual([]);
+    expect(await drawWith(null)).toEqual([]);
+  });
+
   it('draws the reader for a login without a name, named by the organisation the login gave', async () => {
     const fetcher = signedIn(
       nextLayout,

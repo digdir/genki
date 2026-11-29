@@ -336,7 +336,7 @@ const saveBlock = studioTool({
     if (read.block.spec) read.block.spec.sharing = 'organisation';
     if (read.block.spec?.tier === 'built-in')
       return fail(
-        "Not saved: built-in design elements are genki's own, and only an operator publishes them.",
+        'Not saved: save_block does not save a built-in design element or its look. Make a look edition in Utforming.',
       );
     const result = await checked(client, read.block);
     if (!result.valid)

@@ -172,6 +172,8 @@ export const problems = defineNamespace({
   shareOperatorOnlyTitle: 'Bare operatører endrer deling',
   builtInBlockOperatorOnly:
     'Bare plattformoperatører publiserer innebygde blokker. De er genkis egne og deles med alle.',
+  lookShareOperatorOnly:
+    'Bare plattformoperatører deler et utseende for en innebygd blokk med alle. Del det med egen virksomhet.',
   codeBlockShareOperatorOnly:
     'Bare plattformoperatører deler en kodeblokk med alle, etter at en av dem har lest koden. Del den med egen virksomhet.',
   blockNotPinned: 'Blokken er ikke i testutgaven',

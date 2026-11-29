@@ -55,7 +55,7 @@ describe('Block definitions through the definition API', () => {
     });
   });
 
-  it("refuses a built-in block from anyone but an operator, since the built-in blocks are genki's", async () => {
+  it("refuses a built-in block in genki's own organisation from anyone but an operator", async () => {
     const { send, admin } = setup();
     const publish = publishing(send);
 
@@ -95,7 +95,7 @@ describe('Block definitions through the definition API', () => {
     expect((await publish('ola', block(), 'tar over chat')).status).toBe(403);
   });
 
-  it('refuses on validate, as on publish, a built-in block from anyone but an operator', async () => {
+  it("refuses on validate, as on publish, a built-in block in genki's own organisation from anyone but an operator", async () => {
     const { send } = setup();
 
     const byMember = await send('/definitions/validate', 'kari', { body: block() });
@@ -127,7 +127,7 @@ describe('Block definitions through the definition API', () => {
     expect(blockPublisherProblems(code('everyone'), operator)).toEqual([]);
   });
 
-  it('refuses an import with a built-in block from anyone but an operator, and writes nothing', async () => {
+  it("refuses an import with a built-in block in genki's own organisation from anyone but an operator, and writes nothing", async () => {
     const { send } = setup();
     const bundle = {
       format: 'genai-tenant-export/v1',

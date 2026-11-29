@@ -1,6 +1,6 @@
 import type { PublishedVersion, ServiceInterface } from '@genai/definitions';
 import { describe, expect, it } from 'vitest';
-import { resolveInterfaceBlocks } from './interface-blocks.js';
+import { resolveInterfaceBlocks, resolveInterfaceLooks } from './interface-blocks.js';
 
 const digdir = '991825827';
 const nav = '889640782';
@@ -156,5 +156,68 @@ describe('the blocks an interface pins, served with it', () => {
     );
 
     expect(blocks).toEqual({});
+  });
+});
+
+describe('the interface looks', () => {
+  const look = (publisher: string, sharing: string) =>
+    edition(publisher, 'kilder-ka', 1, {
+      tier: 'built-in',
+      builtIn: 'sources',
+      sharing,
+      look: { '--genai-sources-gap': 'size.4' },
+      texts: { nb: { 'sources.title': 'Kildeliste' }, nn: { 'sources.title': 'Kjeldeliste' } },
+    });
+  const pinned = (publisher: string) =>
+    ({
+      version: 1,
+      zones: {
+        primary: [],
+        main: [],
+        secondary: [{ block: 'sources', ref: `${publisher}/kilder-ka@1` }],
+      },
+    }) as ServiceInterface['layout'];
+
+  it('serves the look and words of a pinned built-in edition, keyed by the block it draws', async () => {
+    expect(
+      await resolveInterfaceLooks(store([look(nav, 'organisation')]), nav, pinned(nav)),
+    ).toEqual({
+      sources: {
+        variables: { '--genai-sources-gap': 'size.4' },
+        texts: { nb: { 'sources.title': 'Kildeliste' } },
+      },
+    });
+  });
+
+  it("serves no look of another organisation's edition it did not share with everyone", async () => {
+    expect(
+      await resolveInterfaceLooks(store([look(digdir, 'organisation')]), nav, pinned(digdir)),
+    ).toEqual({});
+  });
+
+  it('serves one look per built-in block, the first pinned edition, since the host draws each built-in once', async () => {
+    const two = {
+      version: 1,
+      zones: {
+        primary: [],
+        main: [{ block: 'sources', ref: `${nav}/kilder-ka@1` }],
+        secondary: [{ block: 'sources', ref: `${nav}/kilder-ka@2` }],
+      },
+    } as unknown as ServiceInterface['layout'];
+    const later = edition(nav, 'kilder-ka', 2, {
+      tier: 'built-in',
+      builtIn: 'sources',
+      sharing: 'organisation',
+      look: { '--genai-sources-gap': 'size.8' },
+    });
+    expect(
+      (await resolveInterfaceLooks(store([look(nav, 'organisation'), later]), nav, two)).sources
+        ?.variables,
+    ).toEqual({ '--genai-sources-gap': 'size.4' });
+  });
+
+  it('serves nothing for a built-in edition with no look', async () => {
+    const plain = edition(digdir, 'kilder-ka', 1, { tier: 'built-in', builtIn: 'sources' });
+    expect(await resolveInterfaceLooks(store([plain]), nav, pinned(digdir))).toEqual({});
   });
 });

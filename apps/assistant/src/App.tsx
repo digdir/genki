@@ -177,6 +177,8 @@ const AssistantPane = ({
     [layout, locale],
   );
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
+  const looks = layout.kind === 'ok' ? layout.value.looks : undefined;
+  const looksCss = layout.kind === 'ok' ? layout.value.looksCss : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -223,11 +225,13 @@ const AssistantPane = ({
   if (!shown || !api) return alone(<Paragraph>{t('host.noLayout')}</Paragraph>);
   return (
     <>
+      {looksCss ? <link rel="stylesheet" href={looksCss} /> : null}
       <div className="ah-assistant">
         <Assistant
           api={api}
           layout={shown}
           refBlocks={refBlocks}
+          looks={looks}
           service={host.service}
           tenant={host.tenant}
           profile={profile}

@@ -18,3 +18,4 @@ export * from './settings-schema.js';
 export * from './service-interface.js';
 export * from './block-template.js';
 export * from './block-code.js';
+export * from './block-look.js';

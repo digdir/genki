@@ -1,6 +1,47 @@
 {
   "openapi": "3.1.0",
   "paths": {
+    "/v1/looks/{file}": {
+      "get": {
+        "summary": "The stylesheet of a service's look editions by the SHA-256 of its bytes (public, immutable, cached a year)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "0000000000000000000000000000000000000000000000000000000000000000.css"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stylesheet",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No stylesheet has that hash",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
     "/v1/models/{id}/schema": {
       "get": {
         "summary": "The input form and the output shape of one service as JSON Schema 2020-12 with UI metadata",
@@ -78,7 +119,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`",
+            "description": "`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`, and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`",
             "content": {
               "application/json": {
                 "schema": {

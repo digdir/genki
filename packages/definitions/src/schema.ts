@@ -18,6 +18,7 @@ const validPattern = (pattern: string) => {
 };
 import { z } from 'zod';
 import { blockCode } from './block-code.js';
+import { blockLook } from './block-look.js';
 import { blockTemplate } from './block-template.js';
 import { flowSettingsSchema } from './flow-settings.js';
 import { serviceInterface } from './service-interface.js';
@@ -486,6 +487,7 @@ export const blockSpec = z
     texts: blockTexts.optional(),
     template: blockTemplate.optional(),
     code: blockCode.optional(),
+    look: blockLook.optional(),
   })
   .refine((spec) => (spec.tier === 'built-in') === (spec.builtIn !== undefined), {
     message: 'builtIn names the host block of a built-in block, and only a built-in block',
