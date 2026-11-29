@@ -65,6 +65,7 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
@@ -405,6 +406,7 @@ export const AssistantView = ({
         data={blockData(zone, turn, blockContext)}
         state={blockState(turn)}
         settings={placed.settings as Record<string, boolean | string> | undefined}
+        slots={placed.slots as TemplateSlotFills | undefined}
         level={level}
         locale={blockContext.locale}
         host={host}

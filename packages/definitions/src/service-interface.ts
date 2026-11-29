@@ -1,3 +1,4 @@
+import { templateNamePattern, templateSpecLimits } from '@genai/contracts/block-template';
 import { z } from 'zod';
 
 export const INTERFACE_MAX_BYTES = 256 * 1024;
@@ -162,6 +163,13 @@ const placed = z.strictObject({
       atMost(interfaceLimits.settingsPerBlock),
       `at most ${interfaceLimits.settingsPerBlock} settings`,
     )
+    .optional(),
+  slots: z
+    .record(
+      z.string().regex(templateNamePattern, 'must be the name of a slot of the block'),
+      z.array(z.unknown()).max(templateSpecLimits.slotDefault),
+    )
+    .refine(atMost(templateSpecLimits.slots), `at most ${templateSpecLimits.slots} slots`)
     .optional(),
 });
 
