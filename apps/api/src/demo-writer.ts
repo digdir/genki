@@ -4,7 +4,17 @@ import type { Context } from 'hono';
 import { demoDraftMime, demoWriterServiceId } from '@genai/strategy-builder';
 import { z } from 'zod';
 import { osloMidnight } from './assistant.js';
-import { demoApps, demoSpec, type DemoApp, type DemoSettings, type DemoSpec } from './demos.js';
+import {
+  demoApps,
+  demoCard,
+  demoScene,
+  demoSpec,
+  demoStep,
+  musicBeds,
+  type DemoApp,
+  type DemoSettings,
+  type DemoSpec,
+} from './demos.js';
 import { draftServiceOf } from './draft-runner.js';
 import type { MountDeps } from './platform-modules.js';
 import {
@@ -69,10 +79,28 @@ const plain = (max: number) =>
     .max(max)
     .refine((text) => !linkLike.test(text), 'a draft has no links');
 
+const textsOf = (value: unknown): string[] =>
+  typeof value === 'string'
+    ? [value]
+    : Array.isArray(value)
+      ? value.flatMap(textsOf)
+      : value && typeof value === 'object'
+        ? Object.values(value).flatMap(textsOf)
+        : [];
+
+const withoutLinks = <T extends z.ZodType>(schema: T) =>
+  schema.refine(
+    (value) => !textsOf(value).some((text) => linkLike.test(text)),
+    'a draft has no links',
+  );
+
 export const demoDraftReply = z.strictObject({
   title: plain(200),
   app: z.enum(demoApps),
   path: z.string().max(500),
+  intro: withoutLinks(demoCard).optional(),
+  outro: withoutLinks(demoCard).optional(),
+  music: z.enum([...musicBeds, 'none']).optional(),
   steps: z
     .array(
       z.strictObject({
@@ -80,6 +108,10 @@ export const demoDraftReply = z.strictObject({
         page: z.string().max(300).optional(),
         chapter: plain(60).optional(),
         keep: z.number().int().min(1).max(50).optional(),
+        scene: withoutLinks(demoScene).optional(),
+        focus: demoStep.shape.focus.refine((f) => f?.[0] !== 'css', {
+          message: 'the writer points at a role, a text or a label, never a selector',
+        }),
       }),
     )
     .min(1)
@@ -93,6 +125,30 @@ export type DraftCheck =
 
 const issuesOf = (error: z.ZodError) =>
   error.issues.map((i) => ({ path: i.path.join('.') || 'draft', message: i.message }));
+
+const spokenWords = (text: string) => text.toLowerCase().match(/[a-zæøå0-9]+/g) ?? [];
+
+const cuesOf = (scene: DemoSpec['steps'][number]['scene']) => {
+  const items =
+    scene?.template === 'title'
+      ? (scene.items ?? []).map((item, i) => ({ item, path: `items.${i}` }))
+      : scene?.template === 'board'
+        ? scene.columns.flatMap((column, c) =>
+            column.items.map((item, i) => ({ item, path: `columns.${c}.items.${i}` })),
+          )
+        : [];
+  return items.flatMap(({ item, path }) =>
+    typeof item === 'object' && item.cue ? [{ cue: item.cue, path: `${path}.cue` }] : [],
+  );
+};
+
+export const unspokenCues = (step: Pick<DemoSpec['steps'][number], 'say' | 'scene'>) => {
+  const words = spokenWords(step.say);
+  return cuesOf(step.scene).filter(({ cue }) => {
+    const wanted = spokenWords(cue)[0] ?? '';
+    return !wanted || !words.some((word) => word.startsWith(wanted));
+  });
+};
 
 export const specFromReply = (
   reply: unknown,
@@ -118,21 +174,38 @@ export const specFromReply = (
       errors.push({ path: `steps.${i}.keep`, message: 'not a step of the stored demo' });
     const carried = Object.fromEntries(
       Object.entries(kept ?? {}).filter(
-        ([key]) => !['say', 'spoken', 'chapter', 'page'].includes(key),
+        ([key]) =>
+          !['say', 'spoken', 'chapter', 'page'].includes(key) &&
+          (step.chapter !== undefined || !['music', 'cardEffect'].includes(key)),
       ),
     );
-    return {
+    const built = {
       ...carried,
       say: step.say,
       ...(kept?.spoken && kept.say === step.say ? { spoken: kept.spoken } : {}),
       ...(step.chapter ? { chapter: step.chapter } : {}),
       ...(step.page ? { page: step.page } : {}),
-    };
+      ...(step.scene ? { scene: step.scene } : {}),
+      ...(step.focus ? { focus: step.focus } : {}),
+    } as DemoSpec['steps'][number];
+    for (const { path: cuePath } of step.scene ? unspokenCues(built) : [])
+      errors.push({
+        path: `steps.${i}.scene.${cuePath}`,
+        message: 'a cue word is a word the step says',
+      });
+    return built;
   });
   if (errors.length > 0) return { ok: false, errors };
+  const look = {
+    ...(draft.intro ? { intro: draft.intro } : {}),
+    ...(draft.outro ? { outro: draft.outro } : {}),
+    ...(draft.music && draft.music !== 'none' ? { music: draft.music } : {}),
+  };
+  const kept = current ? { ...current } : undefined;
+  if (kept && draft.music === 'none') delete kept.music;
   const spec = demoSpec.safeParse(
-    current
-      ? { ...current, steps }
+    kept
+      ? { ...kept, ...look, steps }
       : {
           title: draft.title,
           language: 'nb-NO',
@@ -140,6 +213,7 @@ export const specFromReply = (
           viewport: settings.viewport,
           app,
           path,
+          ...look,
           steps,
         },
   );
@@ -187,6 +261,7 @@ export const writerTokensToday = async (deps: MountDeps, now: Date) => {
 export interface WriterRequest {
   description: string;
   app?: DemoApp | undefined;
+  minutes?: number | undefined;
   current?: DemoSpec | undefined;
 }
 
@@ -212,6 +287,7 @@ export const writeDemo = async (
     data: {
       description: request.description,
       ...(request.app ? { app: request.app } : {}),
+      ...(request.minutes ? { minutes: request.minutes } : {}),
       screens: demoScreens,
       ...(request.current
         ? {
@@ -219,10 +295,15 @@ export const writeDemo = async (
               title: request.current.title,
               app: request.current.app,
               path: request.current.path,
+              ...(request.current.intro ? { intro: request.current.intro } : {}),
+              ...(request.current.outro ? { outro: request.current.outro } : {}),
+              ...(request.current.music ? { music: request.current.music } : {}),
               steps: request.current.steps.map((s) => ({
                 say: s.say,
                 ...(s.chapter ? { chapter: s.chapter } : {}),
                 ...(s.page ? { page: s.page } : {}),
+                ...(s.scene ? { scene: s.scene } : {}),
+                ...(s.focus ? { focus: s.focus } : {}),
               })),
             },
           }
