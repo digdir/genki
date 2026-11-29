@@ -228,6 +228,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       ...(name ? { publishedByName: name } : {}),
       reason: version.reason,
       sharing: blockSpecOf(version).sharing,
+      ...(version.author ? { author: version.author } : {}),
     };
   };
 
@@ -258,7 +259,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       latest: {
         version: latest.version,
         publishedAt: latest.publishedAt,
-        ...(isFromClaude(latest.reason) ? { fromClaude: true } : {}),
+        ...(latest.author === 'claude' || isFromClaude(latest.reason) ? { fromClaude: true } : {}),
       },
       editions: block.editions.length,
       usedBy,

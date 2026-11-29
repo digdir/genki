@@ -25,6 +25,8 @@ To **create a service**, start from `new_service_template`, change `metadata.id`
 
 A design element is a `kind: Block` definition a service places in its interface. The tools answer only while Utforming is switched on for the person; if they say it is off, tell the person and stop. Prefer genki's own design elements, then one without code (`tier: declarative`).
 
+Through the remote design connector (claude.ai, Claude Desktop, or Claude Code with `/mcp/design`) the tools have other names and edit by patch: follow [design-connector.md](design-connector.md) instead.
+
 1. `list_blocks` and `get_block` to see what the organisation may already use.
 2. Write the YAML, or `import_design` with the design's HTML (`html`, or `htmlPath` when the person names a file) for a proposal. Read its report for what was dropped. A design that needs code is refused for now; say why. Never pass a URL.
 3. `validate_block` and `preview_block` until it is valid and the outline per state is what you meant.

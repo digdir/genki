@@ -100,6 +100,7 @@ export interface BlockEdition {
   publishedByName?: string | undefined;
   reason: string;
   sharing: BlockSharing;
+  author?: 'claude' | undefined;
 }
 
 export interface BlockUse {

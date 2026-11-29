@@ -75,6 +75,16 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-11-29: Claude edits design elements by patch
+
+- `POST /definitions` takes an optional `expectedLatest` in a JSON body and answers `409 urn:genai:problem:definition-stale` when that version is no longer the newest.
+- `GET /tenants/{tenant}/design-connector` adds `lastUsedAt` when the caller's connection in that organisation has called genki, so Utforming can show that it works.
+- A definition's versions carry `author: claude` when they were saved through the design connector; versions saved otherwise have no `author`.
+- `POST /mcp/design` adds the tools `get_design_context`, `validate_design_element`, `preview_design_element` and `edit_design_element`, and the resources under `genki://design/` ([ADR 0073](../adr/0073-design-connector-for-claude.md)). `import_design` saves nothing when the import would lose part of the design. `preview_design_element` adds pictures when `GENAI_BLOCK_PREVIEW_URL` and `GENAI_BLOCK_PREVIEW_TOKEN` point at the block preview renderer, and an MCP Apps view (`ui://genki-design/preview`).
+- `POST /mcp/design` also adds `get_design_request`, `edit_design_look`, `get_design_draft` and `propose_design_change` (posts to `POST .../draft/proposals`, ADR 0075, once the block drafts and co-editing changes are merged); `list_design_elements` lists the organisation's own, shared and built-in elements, 50 a page; `get_design_context` gives the open request, the organisation's elements with editions and use, ten a page (`genki://design/organisation{?page}`), and the theme layers; `import_design` takes up to ten `designs` and keeps `<svg data-genki-icon>` icons from the allow-list. `preview_design_element` sends `structuredContent.body` without CSS; the view carries the CSS.
+- New: `PUT`, `GET` and `DELETE /tenants/{tenant}/design-connector/request`, the prompt bar's hand-off to the person's own Claude (`PUT` and `DELETE` without a change reason), and `GET /tenants/{tenant}/design-connector/changes/{element}`, each change between two editions by JSON Pointer for «Nytt fra Claude».
+- A `409 urn:genai:problem:definition-stale` has its detail in the caller's language.
+
 ### 2026-11-28: retakes of single steps, voice samples and drafts of demos
 
 - `POST /operator/demos/{id}/recordings` takes `retakeOf` and `retakeSteps` together: a recording of only those steps on top of a recorded film, kept in a new edition. The recording and `GET /recorder/recordings?status=queued` carry both fields; `GET /recorder/recordings/{id}/files/{name}` also answers while an open retake points at the film. `GET /operator/demos/{id}` adds `changedSteps` to each finished full recording.

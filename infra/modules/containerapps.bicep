@@ -13,6 +13,12 @@ param keyVaultUri string
 param keyVaultSecretNames array
 @description('Gives the API the assistant host\'s proxy key, genai-proxy-key in Key Vault, which the BFF trusts the forwarded hostname by (ADR 0061).')
 param bffProxyKey bool = false
+
+@description('The Key Vault secret with the block preview renderer token (ADR 0073), given to the API only; empty while the renderer is off.')
+param blockPreviewTokenSecretName string = ''
+
+@description('The block preview renderer address, given to the API only; empty while the renderer is off.')
+param blockPreviewUrl string = ''
 @description('Reads the Key Vault secret named by platformLoginSecretName for the API: the secret of genki\'s own login client (ADR 0061).')
 param platformLoginSecret bool = false
 @description('The Key Vault secret that holds the platform login client\'s secret.')
@@ -252,6 +258,15 @@ var proxyKeySecret = bffProxyKey
   ? [{ name: 'genai-proxy-key', keyVaultUrl: '${keyVaultUri}secrets/genai-proxy-key', identity: identityId }]
   : []
 var proxyKeyEnv = bffProxyKey ? [{ name: 'GENAI_PROXY_KEY', secretRef: 'genai-proxy-key' }] : []
+var blockPreviewSecret = empty(blockPreviewTokenSecretName)
+  ? []
+  : [{ name: 'genai-block-preview-token', keyVaultUrl: '${keyVaultUri}secrets/${blockPreviewTokenSecretName}', identity: identityId }]
+var blockPreviewEnv = empty(blockPreviewTokenSecretName) || empty(blockPreviewUrl)
+  ? []
+  : [
+      { name: 'GENAI_BLOCK_PREVIEW_TOKEN', secretRef: 'genai-block-preview-token' }
+      { name: 'GENAI_BLOCK_PREVIEW_URL', value: blockPreviewUrl }
+    ]
 var platformLoginSecretRef = platformLoginSecret
   ? [{ name: 'platform-login-client-secret', keyVaultUrl: '${keyVaultUri}secrets/${platformLoginSecretName}', identity: identityId }]
   : []
@@ -295,7 +310,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
         traffic: apiTraffic
       }
       registries: [{ server: registryServer, identity: identityId }]
-      secrets: concat(secrets, proxyKeySecret, platformLoginSecretRef)
+      secrets: concat(secrets, proxyKeySecret, platformLoginSecretRef, blockPreviewSecret)
     }
     template: {
       revisionSuffix: empty(apiRevisionSuffix) ? null : apiRevisionSuffix
@@ -304,7 +319,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
           name: 'api'
           image: apiImage
           resources: { cpu: json(cpu), memory: memory }
-          env: concat([{ name: 'PORT', value: '8080' }, { name: 'APP_VERSION', value: appVersion }, { name: 'DATABASE_POOL_MAX', value: string(apiDatabasePoolMax) }], serverEnv, knowledgeEnv.api, proxyKeyEnv, platformLoginSecretEnv)
+          env: concat([{ name: 'PORT', value: '8080' }, { name: 'APP_VERSION', value: appVersion }, { name: 'DATABASE_POOL_MAX', value: string(apiDatabasePoolMax) }], serverEnv, knowledgeEnv.api, proxyKeyEnv, platformLoginSecretEnv, blockPreviewEnv)
           volumeMounts: dataMount
           probes: [
             { type: 'Liveness', httpGet: { path: '/health', port: 8080 }, periodSeconds: 30 }

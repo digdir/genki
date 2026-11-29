@@ -28,6 +28,7 @@ export interface PublishedVersion<D extends Definition = Definition> {
   publishedAt: string;
   reason: string;
   files: PromptFiles;
+  author?: 'claude';
 }
 
 export interface InvalidStoredDefinition {
@@ -126,6 +127,7 @@ export type PublishResult =
 
 export interface PublishOptions {
   expectedLatest?: number;
+  author?: 'claude';
   /** Ignored by the store. */
   publisher?: Principal;
 }
@@ -376,6 +378,7 @@ export class InMemoryDefinitionStore implements DefinitionStore {
       publishedAt: this.now().toISOString(),
       reason,
       files: structuredClone(files),
+      ...(options.author ? { author: options.author } : {}),
     };
     this.#definitions.set(key, [...history, stored]);
     return {

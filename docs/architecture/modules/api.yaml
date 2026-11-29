@@ -52,6 +52,7 @@ files:
   - apps/api/src/block-import-routes.ts
   - apps/api/src/block-reviews.ts
   - apps/api/src/design-connector/oauth.ts
+  - apps/api/src/design-connector/preview-page.ts
 input: Environment and catalogs at boot; HTTP at runtime
 output: A running platform on :8080
 replaces:
@@ -60,6 +61,13 @@ replaces:
   - module: setup
     how: Bootstrap and wiring
 edges:
+  - to: ui-blocks
+    label: Draws a design element's preview page with the declarative renderer
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/design-connector/preview-page.ts
+      imports: '@genai/ui-blocks'
   - to: operations
     label: Try a descriptor in review (raw tier)
     kind: call

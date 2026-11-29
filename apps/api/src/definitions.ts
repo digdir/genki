@@ -20,6 +20,7 @@ import type { ActorNames } from './actor-names.js';
 import {
   actorOf,
   blockPublisherProblems,
+  definitionStaleType,
   serviceIdTakenType,
   shareOperatorOnlyType,
   sharingRefused,
@@ -42,6 +43,7 @@ import { draftOutdatedTitle, draftOutdatedType, type ServiceDrafts } from './ser
 import { tenantNotRegistered } from './tenant-gate.js';
 import { environmentViews, type EnvironmentPointers } from './service-environments.js';
 import { withContentReason } from './openapi/content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
 
 export interface DefinitionsApiOptions {
   store: DefinitionStore;
@@ -77,6 +79,9 @@ const VersionSummary = z
     publishedByName: z.string().optional(),
     publishedAt: z.string(),
     reason: z.string(),
+    author: z.literal('claude').optional().openapi({
+      description: "Set when the version was saved through genki's design connector for Claude",
+    }),
   })
   .openapi('VersionSummary');
 
@@ -143,7 +148,7 @@ const ResolvedName = z
 const definitionBody = {
   required: true,
   description:
-    'A definition as JSON or YAML, or JSON {definition, files, draftRevision?, newService?} where definition may be YAML text, files maps prompts/<name>.md to its text, draftRevision marks a publish of the service draft, and newService: true publishes a new service, which only takes an id no service has',
+    'A definition as JSON or YAML, or JSON {definition, files, draftRevision?, newService?, expectedLatest?} where definition may be YAML text, files maps prompts/<name>.md to its text, draftRevision marks a publish of the service draft, newService: true publishes a new service, which only takes an id no service has, and expectedLatest publishes only while that version is still the newest',
   content: {
     'application/json': { schema: z.record(z.string(), z.unknown()) },
     'application/yaml': { schema: z.string() },
@@ -215,7 +220,7 @@ const routes = {
       },
       409: {
         content: problemContent,
-        description: `${draftOutdatedType}: the body's draftRevision names a draft started from an older version, and publishing it would undo newer published changes; rebase the draft first. ${serviceArchivedType}: the service is archived; restore it first. ${serviceIdTakenType}: the body has newService: true, and another service, archived ones too, already has the definition's id; the problem's id names it`,
+        description: `${draftOutdatedType}: the body's draftRevision names a draft started from an older version, and publishing it would undo newer published changes; rebase the draft first. ${serviceArchivedType}: the service is archived; restore it first. ${serviceIdTakenType}: the body has newService: true, and another service, archived ones too, already has the definition's id; the problem's id names it. ${definitionStaleType}: the body's expectedLatest is no longer the newest version`,
       },
       413: tooLarge,
       422: { content: problemContent, description: 'The definition is invalid' },
@@ -325,6 +330,7 @@ const summary = (v: PublishedVersion, names: Names = new Map()) => {
     ...(name ? { publishedByName: name } : {}),
     publishedAt: v.publishedAt,
     reason: reasonOf(v),
+    ...(v.author ? { author: v.author } : {}),
   };
 };
 
@@ -356,7 +362,7 @@ const bodyOf = async (c: Context) =>
   isYaml(c.req.header('content-type'))
     ? undefined
     : ((await c.req.json().catch(() => undefined)) as
-        { draftRevision?: unknown; newService?: unknown } | undefined);
+        { draftRevision?: unknown; newService?: unknown; expectedLatest?: unknown } | undefined);
 
 const draftRevisionOf = async (c: Context) => {
   const body = await bodyOf(c);
@@ -364,6 +370,11 @@ const draftRevisionOf = async (c: Context) => {
 };
 
 const newServiceOf = async (c: Context) => (await bodyOf(c))?.newService === true;
+
+const expectedLatestOf = async (c: Context) => {
+  const expected = (await bodyOf(c))?.expectedLatest;
+  return Number.isInteger(expected) && (expected as number) >= 0 ? (expected as number) : undefined;
+};
 
 const serviceIdTaken = (c: Context, id: string) =>
   c.json(
@@ -501,17 +512,31 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
       );
 
     const reason = changeReasonOf(c) ?? '';
+    const expectedLatest = await expectedLatestOf(c);
     const result = await admin.publish(acting, {
       definition: confirmedBy(validated.definition, acting, now()),
       files: read.files,
       reason,
       ...(newService ? { newService } : {}),
+      ...(expectedLatest === undefined ? {} : { expectedLatest }),
+      ...(connectorCaller(c.req.raw) ? { author: 'claude' as const } : {}),
     });
     c.header('genai-task', result.task);
     if (!result.ok && result.type === serviceIdTakenType) return serviceIdTaken(c, service);
     if (!result.ok && result.type === shareOperatorOnlyType)
       return sharingRefused(c, result.errors);
     if (!result.ok && result.type === serviceArchivedType) return serviceArchived(c);
+    if (!result.ok && result.type === definitionStaleType)
+      return c.json(
+        {
+          type: definitionStaleType,
+          title: t('problems.definitionStaleTitle'),
+          status: 409,
+          detail: t('problems.definitionStale', { expected: String(expectedLatest ?? 0) }),
+        },
+        409,
+        { 'content-type': 'application/problem+json' },
+      );
     if (!result.ok)
       return problem(c, 422, 'Invalid definition', { errors: redact(result.errors, tenant) });
     if (service && !fromDraft)

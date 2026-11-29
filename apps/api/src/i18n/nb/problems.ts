@@ -194,6 +194,12 @@ export const problems = defineNamespace({
   status409: 'Konflikt',
   serviceArchivedTitle: 'Tjenesten er arkivert',
   serviceIdTakenTitle: 'Navnet er i bruk',
+  definitionStaleTitle: 'En nyere versjon er publisert',
+  definitionStale: 'Noen har publisert en nyere versjon siden versjon {expected}.',
+  handoffPublisher: 'må være et organisasjonsnummer',
+  handoffEdition: 'må være et utgavenummer',
+  handoffSelection: 'må være høyst {max} JSON-pekere under /spec',
+  handoffText: 'må være tekst på høyst {max} tegn',
   newServiceIdTaken:
     'Tjenesten «{id}» finnes allerede, eventuelt arkivert. Gi den nye tjenesten et annet navn.',
   serviceNotArchivedTitle: 'Tjenesten er ikke arkivert',

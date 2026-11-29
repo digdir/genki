@@ -863,6 +863,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
         'assistant-host',
         'hostname-binder',
         'demo-recorder',
+        'block-preview',
       ].sort(),
     );
     for (const name of infrastructure)
@@ -871,6 +872,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
     expect(conditions['assistant-host']).toBe("[parameters('assistantHostEnabled')]");
     expect(conditions['hostname-binder']).toBe("[variables('binderJobOn')]");
     expect(conditions['demo-recorder']).toBe("[variables('recorderJobOn')]");
+    expect(conditions['block-preview']).toBe("[variables('blockPreviewOn')]");
   });
 
   it('reads no infrastructure module’s outputs unless it deploys the infrastructure', () => {
