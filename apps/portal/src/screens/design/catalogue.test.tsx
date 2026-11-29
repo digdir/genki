@@ -11,7 +11,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const cardNames = () =>
-  Array.from(document.querySelectorAll('.design-card h2')).map((h) => h.textContent);
+  Array.from(document.querySelectorAll('.design-card strong')).map((h) => h.textContent);
 
 describe('Block Studio’s catalogue at Utforming', () => {
   it('shows every block the organisation may use as a card that opens it', async () => {
@@ -19,61 +19,36 @@ describe('Block Studio’s catalogue at Utforming', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Utforming' })).toBeTruthy();
     const card = await screen.findByRole('link', { name: /Kildeliste kompakt/ });
     expect(card.getAttribute('href')).toBe('#/design/999888777/kildeliste-kompakt');
-    expect(within(card).getByText('v3')).toBeTruthy();
+    expect(card.textContent).toContain('Egen · v3 · i bruk i 1 tjeneste');
     expect(cardNames()).toContain('Samtale');
     expect(cardNames()).toContain('Kudos-dokumentkort');
   });
 
-  it('offers «Koble til Claude» with the connector address, and «Importer fra Claude»', async () => {
+  it('groups the cards by where they sit in the app', async () => {
     await studioAt('#/design');
-    const connect = await screen.findByRole('button', { name: 'Koble til Claude' });
-    expect(screen.queryByRole('link', { name: /Åpne i Claude/ })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Importer fra Claude' }).getAttribute('href')).toBe(
-      '#/design/import',
+    await screen.findByRole('link', { name: /Samtale/ });
+    const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(groups).toEqual(['Venstre panel 3', 'Innhold 7', 'Høyre panel 2']);
+    const left = screen.getByRole('region', { name: 'Venstre panel 3' });
+    expect(within(left).getByRole('link', { name: /Filter/ })).toBeTruthy();
+  });
+
+  it('shows a built-in element with our own look once, opening our look', async () => {
+    await studioAt('#/design');
+    const cards = await screen.findAllByRole('link', { name: /^Kilder/ });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.getAttribute('href')).toBe('#/design/999888777/kilder-testetaten');
+    expect(cards[0]?.textContent).toContain('Fra genki, innebygd · eget utseende v1');
+  });
+
+  it('links to the theme and to a new design element', async () => {
+    await studioAt('#/design');
+    expect((await screen.findByRole('link', { name: 'Tema' })).getAttribute('href')).toBe(
+      '#/design/theme',
     );
-    fireEvent.click(connect);
-    expect(connect.getAttribute('aria-expanded')).toBe('true');
-    expect(await screen.findByText('http://localhost:8080/mcp/design')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'claude mcp add --transport http genki-design http://localhost:8080/mcp/design',
-      ),
-    ).toBeTruthy();
-  });
-
-  it('ends every Claude connection from the guide', async () => {
-    await studioAt('#/design');
-    fireEvent.click(await screen.findByRole('button', { name: 'Koble til Claude' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Koble fra Claude' }));
-    expect(await screen.findByText('Koblet fra. Claude må koble til på nytt.')).toBeTruthy();
-  });
-
-  it('says Claude cannot connect yet where the API has no connector', async () => {
-    const base = mockFetch();
-    await studioAt('#/design', async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (new URL(url, 'http://mock').pathname.endsWith('/design-connector'))
-        return Response.json({ title: 'Not found', status: 404 }, { status: 404 });
-      return base(input, init);
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Koble til Claude' }));
-    expect(
-      await screen.findByText('Claude kan ikke kobles til her ennå. Bruk «Importer fra Claude».'),
-    ).toBeTruthy();
-  });
-
-  it('marks the block page «Fra Claude» when its edition came from Claude', async () => {
-    await studioAt('#/design/999888777/sporsmal-kort');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Spørsmålskort' })).toBeTruthy();
-    expect(screen.getAllByText('Fra Claude').length).toBeGreaterThan(0);
-  });
-
-  it('marks a design element whose newest edition came from Claude «Fra Claude»', async () => {
-    await studioAt('#/design');
-    const card = await screen.findByRole('link', { name: /Spørsmålskort/ });
-    expect(within(card).getByText('Fra Claude')).toBeTruthy();
-    const other = screen.getByRole('link', { name: /Kildeliste kompakt/ });
-    expect(within(other).queryByText('Fra Claude')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Nytt designelement' }).getAttribute('href')).toBe(
+      '#/design/new',
+    );
   });
 
   it('narrows the cards to genki’s, the organisation’s own or those shared by others', async () => {
@@ -82,14 +57,20 @@ describe('Block Studio’s catalogue at Utforming', () => {
     const show = screen.getByRole('group', { name: 'Vis' });
     fireEvent.click(within(show).getByRole('radio', { name: 'Fra genki' }));
     expect(cardNames()).toContain('Samtale');
+    expect(cardNames()).toContain('Kilder');
     expect(cardNames()).not.toContain('Kildeliste kompakt');
-    fireEvent.click(within(show).getAllByRole('radio')[2] as HTMLElement);
-    expect(cardNames()).toEqual(['Kildeliste kompakt', 'Figur i svaret', 'Spørsmålskort']);
+    fireEvent.click(within(show).getByRole('radio', { name: 'Egne' }));
+    expect(cardNames()).toEqual([
+      'Kildeliste',
+      'Kildeliste kompakt',
+      'Figur i svaret',
+      'Spørsmålskort',
+    ]);
     fireEvent.click(within(show).getByRole('radio', { name: 'Delt' }));
     expect(cardNames()).toEqual(['Kudos-dokumentkort']);
   });
 
-  it('finds a block by a word in its summary, and offers the import when nothing matches', async () => {
+  it('finds a block by a word in its summary or zone, and says so when nothing matches', async () => {
     await studioAt('#/design');
     await screen.findByRole('link', { name: /Samtale/ });
     const search = screen.getByRole('searchbox', { name: 'Søk i designelementene' });
@@ -98,12 +79,7 @@ describe('Block Studio’s catalogue at Utforming', () => {
     expect(cardNames().length).toBeGreaterThan(0);
     fireEvent.change(search, { target: { value: 'finnes ikke' } });
     expect(cardNames()).toEqual([]);
-    expect(
-      screen
-        .getAllByRole('link', { name: /Importer/ })
-        .at(-1)
-        ?.getAttribute('href'),
-    ).toBe('#/design/import');
+    expect(screen.getByText(/Ingen designelementer passer/)).toBeTruthy();
   });
 
   it('says so when the organisation may use no block at all', async () => {
@@ -148,7 +124,7 @@ describe('Utforming with blockStudio off', () => {
     await renderAt('#/design');
     expect(await screen.findByRole('heading', { level: 1, name: 'Fant ikke siden' })).toBeTruthy();
     cleanup();
-    await renderAt('#/design/999888777/kildeliste-kompakt/versions');
+    await renderAt('#/design/999888777/kildeliste-kompakt');
     expect(await screen.findByRole('heading', { level: 1, name: 'Fant ikke siden' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Slett designelementet' })).toBeNull();
   });

@@ -1,25 +1,29 @@
 import { blockFixtures } from '@genai/contracts/block-fixtures';
 import type {
   BlockDetail,
-  BlockEdition,
   BlockOrigin,
   BlockSharing,
   BlockState,
-  BlockSummary,
-  BlockUse,
   BlockZone,
   RefBlockPayload,
 } from '@genai/contracts/blocks';
 import { isFromClaude } from '@genai/contracts/blocks';
-import type { ImportResult } from '../api/design';
+import type {
+  ElementEdition,
+  ElementSummary,
+  ElementUse,
+  ImportResult,
+  OpenHandoff,
+} from '../api/design';
 import type { MockHandler, MockRequest } from '../mock';
 import { starterDeclarative, type BlockDraft } from '../screens/design/definitions';
+import { diffDocs, findNode, setIn, type Doc } from '../screens/design/studio-model';
 
 const ownTenant = '999888777';
 const genki = '991825827';
 const publisherNames: Record<string, string> = { [ownTenant]: 'Testetaten', [genki]: 'Digdir' };
 
-interface MockEdition extends BlockEdition {
+interface MockEdition extends ElementEdition {
   definition: BlockDraft;
   files: Record<string, string>;
 }
@@ -29,9 +33,138 @@ export interface MockBlock {
   id: string;
   builtIn?: boolean;
   editions: MockEdition[];
-  usedIn?: BlockUse[];
+  usedIn?: ElementUse[];
   review?: BlockDetail['review'];
 }
+
+const sourcesManifest = {
+  variables: {
+    '--genai-sources-head-color': { type: 'textColor', default: 'color.text-default' },
+    '--genai-sources-head-background': {
+      type: 'surfaceColor',
+      default: 'color.background-default',
+    },
+    '--genai-sources-head-gap': { type: 'size', default: 'size.2' },
+    '--genai-sources-body-background': { type: 'surfaceColor', default: 'color.background-tinted' },
+    '--genai-sources-body-border-color': { type: 'borderColor', default: 'color.border-subtle' },
+    '--genai-sources-body-gap': { type: 'size', default: 'size.4' },
+    '--genai-sources-body-padding': { type: 'fixed', default: 'var(--_body-padding)' },
+    '--genai-sources-caption-color': { type: 'textColor', default: 'color.text-subtle' },
+    '--genai-sources-caption-font-size': { type: 'fontSize', default: 'font-size.2' },
+    '--genai-sources-empty-color': { type: 'textColor', default: 'color.text-subtle' },
+    '--genai-sources-empty-gap': { type: 'size', default: 'size.2' },
+    '--genai-sources-subtitle-color': { type: 'textColor', default: 'color.text-subtle' },
+    '--genai-sources-disclaimer-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
+    '--genai-sources-documents-gap': { type: 'size', default: 'size.6' },
+    '--genai-sources-title-gap': { type: 'size', default: 'size.2' },
+    '--genai-sources-border-radius': { type: 'radius', default: 'radius.xl' },
+  },
+  texts: {
+    'sources.title': [],
+    'sources.noneTitle': [],
+    'sources.none': [],
+    'sources.unaskedTitle': [],
+    'sources.unasked': [],
+    'sources.loading': [],
+    'sources.failedTitle': [],
+    'sources.failed': [],
+    'sources.disclaimerNoCorpus': [],
+  },
+} as const;
+
+const manifests: Record<string, typeof sourcesManifest> = { sources: sourcesManifest };
+
+const sourcesLook = (
+  look: Record<string, string>,
+  texts: Record<string, Record<string, string>> = {},
+): BlockDraft =>
+  ({
+    apiVersion: 'genai/v1',
+    kind: 'Block',
+    metadata: { tenant: ownTenant, id: 'kilder-testetaten', name: 'Kilder' },
+    spec: {
+      tier: 'built-in',
+      builtIn: 'sources',
+      title: { nb: 'Kilder', en: 'Sources' },
+      zones: ['main', 'secondary'],
+      sharing: 'organisation',
+      look,
+      texts,
+    },
+  }) as unknown as BlockDraft;
+
+const kildelisteV2 = (uthevning: string, padding: string): BlockDraft =>
+  ({
+    apiVersion: 'genai/v1',
+    kind: 'Block',
+    metadata: { tenant: ownTenant, id: 'kildeliste', name: 'Kildeliste' },
+    spec: {
+      tier: 'declarative',
+      title: { nb: 'Kildeliste', en: 'Source list' },
+      zones: ['main'],
+      sharing: 'organisation',
+      events: ['open-document'],
+      states: ['empty', 'loading', 'filled'],
+      props: {
+        type: 'object',
+        properties: {
+          max: { type: 'integer', default: 5, minimum: 1, maximum: 20, 'x-label': 'Antall' },
+          compact: { type: 'boolean', default: false, 'x-label': 'Kompakt' },
+        },
+      },
+      texts: {
+        nb: { title: 'Kilder', empty: 'Ingen kilder funnet', open: 'Åpne kilde' },
+        en: { title: 'Sources', empty: 'No sources found', open: 'Open source' },
+      },
+      template: {
+        version: 1,
+        tokens: { cardGap: 'size.3' },
+        variants: {
+          uthevning: {
+            values: ['vanlig', 'tonet'],
+            default: uthevning,
+            apply: { tonet: { 'source-card': { variant: 'tinted' } } },
+          },
+          tetthet: { values: ['luftig', 'tett'], default: 'luftig', apply: {} },
+        },
+        states: {
+          empty: { type: 'alert', id: 'empty', color: 'info', text: { t: 'empty' } },
+        },
+        root: {
+          type: 'stack',
+          id: 'list',
+          look: { gap: 'cardGap' },
+          children: [
+            { type: 'heading', id: 'title', level: 3, size: 'xs', text: { t: 'title' } },
+            {
+              type: 'each',
+              id: 'rows',
+              of: 'sources',
+              as: 's',
+              max: 5,
+              children: [
+                {
+                  type: 'card',
+                  id: 'source-card',
+                  look: { padding, radius: 'radius.md' },
+                  children: [
+                    { type: 'paragraph', id: 'source-title', text: { bind: 's.title' } },
+                    {
+                      type: 'button',
+                      id: 'open',
+                      variant: 'tertiary',
+                      text: { t: 'open' },
+                      event: { name: 'open-document', source: 's.index' },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  }) as unknown as BlockDraft;
 
 const kildeliste = (sharing: BlockSharing, fields: string[]): BlockDraft => ({
   apiVersion: 'genai/v1',
@@ -126,11 +259,13 @@ const edition = (
   definition: BlockDraft,
   files: Record<string, string> = {},
   publishedByName = 'Kari Nordmann',
+  author: 'person' | 'claude' = 'person',
 ): MockEdition => ({
   version,
   publishedAt,
   publishedBy: 'employee:mock:kari',
   publishedByName,
+  author,
   reason,
   sharing: definition.spec.sharing ?? 'private',
   definition,
@@ -178,10 +313,63 @@ const builtIn = (
     service: `tjeneste-${i + 1}`,
     name: `Tjeneste ${i + 1}`,
     inUse: 1,
+    hasTest: true,
   })),
 });
 
 export const exampleDesignBlocks = (): MockBlock[] => [
+  {
+    publisher: ownTenant,
+    id: 'kildeliste',
+    editions: [
+      edition(
+        1,
+        '2026-11-24T09:00:00Z',
+        'Første utgave',
+        kildelisteV2('vanlig', 'size.4'),
+        {},
+        'Kari Nordmann',
+        'claude',
+      ),
+      edition(
+        2,
+        '2026-11-27T09:00:00Z',
+        'Tonet kort som standard',
+        kildelisteV2('tonet', 'size.4'),
+      ),
+    ],
+    usedIn: [
+      {
+        service: 'rapportassistenten',
+        name: 'Rapportassistenten',
+        draft: 2,
+        test: 2,
+        inUse: 1,
+        hasTest: true,
+      },
+    ],
+  },
+  {
+    publisher: ownTenant,
+    id: 'kilder-testetaten',
+    editions: [
+      edition(
+        1,
+        '2026-11-25T09:00:00Z',
+        'Eget utseende for Kilder',
+        sourcesLook({ '--genai-sources-body-background': 'color.background-default' }),
+      ),
+    ],
+    usedIn: [
+      {
+        service: 'rapportassistenten',
+        name: 'Rapportassistenten',
+        test: 1,
+        inUse: 1,
+        hasTest: true,
+      },
+    ],
+  },
   {
     publisher: ownTenant,
     id: 'kildeliste-kompakt',
@@ -192,7 +380,8 @@ export const exampleDesignBlocks = (): MockBlock[] => [
         'Første utgave',
         kildeliste('organisation', ['title', 'publisher']),
         {},
-        'Claude for Kari Nordmann',
+        'Kari Nordmann',
+        'claude',
       ),
       edition(
         2,
@@ -208,7 +397,14 @@ export const exampleDesignBlocks = (): MockBlock[] => [
       ),
     ],
     usedIn: [
-      { service: 'rapportassistenten', name: 'Rapportassistenten', draft: 2, test: 2, inUse: 2 },
+      {
+        service: 'rapportassistenten',
+        name: 'Rapportassistenten',
+        draft: 2,
+        test: 2,
+        inUse: 2,
+        hasTest: true,
+      },
     ],
   },
   {
@@ -308,7 +504,8 @@ export interface DesignMockOptions {
 const originOf = (tenant: string, block: MockBlock): BlockOrigin =>
   block.builtIn ? 'built-in' : block.publisher === tenant ? 'own' : 'shared';
 
-const editionOf = ({ definition: _d, files: _f, ...edition }: MockEdition): BlockEdition => edition;
+const editionOf = ({ definition: _d, files: _f, ...edition }: MockEdition): ElementEdition =>
+  edition;
 
 const visible = (tenant: string, block: MockBlock) =>
   block.publisher === tenant || block.builtIn
@@ -346,7 +543,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
   const find = (publisher: string, id: string) =>
     blocks.find((b) => b.publisher === publisher && b.id === id);
 
-  const summary = (tenant: string, block: MockBlock): BlockSummary | undefined => {
+  const summary = (tenant: string, block: MockBlock): ElementSummary | undefined => {
     const editions = visible(tenant, block);
     const latest = editions.at(-1);
     if (!latest) return undefined;
@@ -354,6 +551,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
       publisher: block.publisher,
       publisherName: publisherNames[block.publisher] ?? block.publisher,
       id: block.id,
+      ...(latest.definition.spec.builtIn ? { builtIn: latest.definition.spec.builtIn } : {}),
       tier: latest.definition.spec.tier,
       origin: originOf(tenant, block),
       title: latest.definition.spec.title,
@@ -441,7 +639,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
       ];
       block.usedIn = [
         ...(block.usedIn ?? []).filter((u) => u.service !== service),
-        { service, name: service, draft: body.version },
+        { service, name: service, draft: body.version, hasTest: true },
       ];
     } else if (block) block.usedIn = (block.usedIn ?? []).filter((u) => u.service !== service);
     const saved = await self(`${base}/draft`, {
@@ -501,7 +699,10 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
   const connector = (req: MockRequest, rest: string[]) => {
     const { method } = req;
     if (method === 'GET' && rest.length === 0)
-      return req.json({ url: 'http://localhost:8080/mcp/design' });
+      return req.json({
+        url: 'http://localhost:8080/mcp/design',
+        lastUsedAt: '2026-11-28T14:05:00.000Z',
+      });
     if (rest[0] === 'requests' && rest[1] === 'gone') return req.notFound();
     if (method === 'GET' && rest[0] === 'requests' && rest[1])
       return req.json({
@@ -524,9 +725,191 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     return req.notFound();
   };
 
+  let handoff: OpenHandoff | undefined;
+
+  const answer = (tenant: string, open: OpenHandoff) => {
+    const block = find(tenant, open.element) ?? find(open.publisher ?? tenant, open.element);
+    const from = block?.editions.find((e) => e.version === open.edition);
+    if (!block || !from) return undefined;
+    const before = structuredClone(from.definition) as unknown as Doc;
+    const selected = (open.selection ?? [])[0] ?? '';
+    let after: Doc;
+    if (from.definition.spec.tier === 'built-in') {
+      const variable = selected.split('/').at(-1) || '--genai-sources-caption-color';
+      after = setIn(before, ['spec', 'look', variable], 'color.text-default') as Doc;
+      after = setIn(after, ['spec', 'look', '--genai-sources-body-background'], '#f4f4f4') as Doc;
+    } else {
+      const node = findNode(before, 'source-card');
+      after = node ? (setIn(before, [...node.path, 'look', 'padding'], 'size.5') as Doc) : before;
+      const title = findNode(after, 'title');
+      if (title) after = setIn(after, [...title.path, 'size'], 'sm') as Doc;
+    }
+    const target = block.publisher === tenant ? block : undefined;
+    const own = target ?? { publisher: tenant, id: open.element, editions: [] };
+    if (!target) blocks.unshift(own);
+    const version = (own.editions.at(-1)?.version ?? 0) + 1;
+    own.editions.push(
+      edition(
+        version,
+        new Date().toISOString(),
+        `Fra Claude: ${open.text}`,
+        after as unknown as BlockDraft,
+        {},
+        'Kari Nordmann',
+        'claude',
+      ),
+    );
+    return version;
+  };
+
+  const handoffRoute = (req: MockRequest, tenant: string) => {
+    if (req.method === 'PUT') {
+      const body = req.body<OpenHandoff>();
+      handoff = { ...body, id: `h-${Date.now()}`, createdAt: new Date().toISOString() };
+      return req.json({
+        id: handoff.id,
+        prompt: `Hent forespørsel ${handoff.id} fra genki med get_request, og lag en ny utgave av ${body.element}.`,
+      });
+    }
+    if (req.method === 'DELETE') {
+      handoff = undefined;
+      return new Response(null, { status: 204 });
+    }
+    if (!handoff) return req.notFound();
+    if (!handoff.answered) {
+      const version = answer(tenant, handoff);
+      if (version) handoff.answered = { edition: version, at: new Date().toISOString() };
+    }
+    return req.json(handoff);
+  };
+
+  const changesRoute = (req: MockRequest, tenant: string, element: string) => {
+    const block = find(tenant, element);
+    const from = Number(req.url.searchParams.get('from'));
+    const to = Number(req.url.searchParams.get('to'));
+    const a = block?.editions.find((e) => e.version === from);
+    const b = block?.editions.find((e) => e.version === to);
+    if (!a || !b) return req.notFound();
+    return req.json({
+      element,
+      from,
+      to,
+      author: 'claude',
+      changes: diffDocs(a.definition.spec, b.definition.spec, '/spec'),
+    });
+  };
+
+  const environmentRoute = (req: MockRequest, match: RegExpExecArray) => {
+    const [, , service = '', environment = '', publisher = '', id = '', rollback] = match.map(
+      (m) => (m === undefined ? m : decodeURIComponent(m)),
+    );
+    if (!req.reason) return req.reasonMissing();
+    const block = find(publisher, id);
+    const use = block?.usedIn?.find((u) => u.service === service);
+    if (!block || !use) return req.notFound();
+    const { version } = req.body<{ version?: number }>();
+    const live = environment === 'prod';
+    if (rollback && !live)
+      return req.json({ title: 'Bare i bruk kan rulles tilbake', status: 422 }, 422);
+    const previous = (live ? use.inUse : use.test) ?? null;
+    const next = version ?? (rollback ? Math.max(1, (use.inUse ?? 1) - 1) : (previous ?? 1));
+    if (!block.editions.some((e) => e.version === next)) return req.notFound();
+    if (live) use.inUse = next;
+    else use.test = next;
+    return req.json({
+      environment,
+      version: next,
+      previousVersion: previous,
+      block: { publisher, id, version: next, previousVersion: previous },
+      published: [next],
+      latestVersion: next,
+    });
+  };
+
+  const cases = new Map<string, Map<string, Record<string, unknown>>>();
+  const personal = /\d{11}|@/;
+  const casesRoute = (req: MockRequest, element: string, slug: string | undefined) => {
+    const own = cases.get(element) ?? new Map<string, Record<string, unknown>>();
+    cases.set(element, own);
+    if (req.method === 'GET' && !slug) return req.json({ data: [...own.values()] });
+    if (req.method !== 'PUT' || !slug) return req.notFound();
+    const body = req.body<{
+      name: string;
+      state: string;
+      data: { question?: { text?: string }; answer?: { text?: string } };
+    }>();
+    const found = [
+      ['name', body.name],
+      ['data.question.text', body.data.question?.text],
+      ['data.answer.text', body.data.answer?.text],
+    ].filter(([, text]) => personal.test(String(text ?? '')));
+    if (found.length)
+      return req.json(
+        {
+          type: 'urn:genai:problem:block-case-personal-data',
+          title: 'Personal data in the case',
+          status: 422,
+          errors: found.map(([where]) => ({ path: where, message: 'Looks like personal data.' })),
+        },
+        422,
+      );
+    const saved = {
+      case: slug,
+      name: body.name,
+      state: body.state,
+      data: body.data,
+      version: ((own.get(slug)?.version as number | undefined) ?? 0) + 1,
+      updatedAt: '2026-11-29T10:00:00.000Z',
+    };
+    own.set(slug, saved);
+    return req.json(saved, 201);
+  };
+
   return (req) => {
     const { path, method } = req;
     if (method === 'POST' && path === '/definitions') return save(req);
+    const handing = /^\/tenants\/([^/]+)\/design-connector\/request$/.exec(path);
+    if (handing) return handoffRoute(req, handing[1] ?? '');
+    const changing = /^\/tenants\/([^/]+)\/design-connector\/changes\/([^/]+)$/.exec(path);
+    if (changing && method === 'GET')
+      return changesRoute(req, changing[1] ?? '', decodeURIComponent(changing[2] ?? ''));
+    const placing =
+      /^\/tenants\/([^/]+)\/services\/([^/]+)\/environments\/([^/]+)\/blocks\/([^/]+)\/([^/]+?)(\/rollback)?$/.exec(
+        path,
+      );
+    if (placing && (method === 'PUT' || (method === 'POST' && placing[6])))
+      return environmentRoute(req, placing);
+    const casing = /^\/tenants\/([^/]+)\/blocks\/([^/]+)\/([^/]+)\/cases(?:\/([^/]+))?$/.exec(path);
+    if (casing) return casesRoute(req, `${casing[2]}/${casing[3]}`, casing[4]);
+    const answers = /^\/tenants\/([^/]+)\/services\/([^/]+)\/real-answers$/.exec(path);
+    if (answers && method === 'GET')
+      return req.json({
+        service: { id: answers[2], name: answers[2] },
+        days: 7,
+        data: [
+          {
+            task: 'task-1',
+            at: '2026-11-28T10:00:00Z',
+            data: {
+              ...blockFixtures.filled,
+              sources: [
+                {
+                  index: 1,
+                  title: 'Forskrift om universell utforming av IKT-løsninger',
+                  publisher: 'Lovdata',
+                  publishedAt: '2023-01-01',
+                },
+                {
+                  index: 2,
+                  title: 'Veileder for tilgjengelighetserklæring',
+                  publisher: 'Uutilsynet',
+                  publishedAt: '2024-05-02',
+                },
+              ],
+            },
+          },
+        ],
+      });
     const connecting = /^\/tenants\/[^/]+\/design-connector(?:\/(.*))?$/.exec(path);
     if (connecting)
       return connector(
@@ -626,7 +1009,8 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
         usedIn: block.usedIn ?? [],
         ...(block.review && block.publisher === tenant ? { review: block.review } : {}),
       };
-      return req.json(detail);
+      const manifest = manifests[(definition.spec as { builtIn?: string }).builtIn ?? ''];
+      return req.json(manifest ? { ...detail, lookManifest: manifest } : detail);
     }
     return undefined;
   };

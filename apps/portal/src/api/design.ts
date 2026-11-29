@@ -1,14 +1,42 @@
 import type { BlockData } from '@genai/contracts/block-fields';
 import type {
   BlockDetail,
+  BlockEdition,
   BlockState,
   BlockSummary,
+  BlockUse,
   BlockZone,
   RefBlockPayload,
 } from '@genai/contracts/blocks';
 import type { ApiContext } from '../api';
 
 export type { BlockDetail, BlockSummary, RefBlockPayload };
+
+export type ElementUse = BlockUse & { hasTest?: boolean };
+
+export type ElementSummary = BlockSummary & { builtIn?: string };
+
+export const lookOf = (block: ElementSummary) => block.builtIn ?? block.id;
+
+export type ElementLooks = Record<
+  string,
+  { variables?: Record<string, string>; texts?: Record<string, Record<string, string>> }
+>;
+
+export const looksOf = (definition: Record<string, unknown>): ElementLooks => {
+  const spec = definition.spec as
+    | {
+        builtIn?: string;
+        look?: Record<string, string>;
+        texts?: Record<string, Record<string, string>>;
+      }
+    | undefined;
+  return spec?.builtIn
+    ? { [spec.builtIn]: { variables: spec.look ?? {}, texts: spec.texts ?? {} } }
+    : {};
+};
+
+export type ElementEdition = BlockEdition & { author?: 'person' | 'claude' };
 
 export interface FieldProblem {
   path: string;
@@ -61,13 +89,88 @@ export interface ConnectRequest {
 
 const why = (reason: string) => ({ 'change-reason': reason.trim() });
 
-export const designApi = ({ get, request, tenantPath }: ApiContext) => {
+export interface ElementPromotion {
+  environment: string;
+  version: number;
+  previousVersion: number | null;
+  block: { publisher: string; id: string; version: number; previousVersion: number | null };
+  published: number[];
+  latestVersion: number;
+  warnings?: FieldProblem[];
+}
+
+export interface RealAnswer {
+  task: string;
+  at: string;
+  data: BlockData;
+}
+
+export interface RealAnswers {
+  service: { id: string; name: string };
+  days: number;
+  data: RealAnswer[];
+}
+
+export interface BlockCase {
+  case: string;
+  name: string;
+  state: BlockState;
+  data: BlockData;
+  version: number;
+  updatedAt: string;
+}
+
+export interface BlockCaseInput {
+  name: string;
+  state: BlockState;
+  data: BlockData;
+  version?: number;
+}
+
+export interface HandoffRequest {
+  element: string;
+  publisher?: string;
+  edition: number;
+  selection?: string[];
+  text: string;
+}
+
+export interface OpenHandoff extends HandoffRequest {
+  id: string;
+  createdAt: string;
+  answered?: { edition: number; at: string };
+}
+
+export interface ElementChange {
+  path: string;
+  change: 'added' | 'removed' | 'changed';
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface ElementChanges {
+  element: string;
+  from: number;
+  to: number;
+  author: 'person' | 'claude';
+  changes: ElementChange[];
+}
+
+export const designApi = ({ get, request, tenantPath, send }: ApiContext) => {
   const blocks = (tenant: string) => `${tenantPath(tenant)}/blocks`;
+  const connector = (tenant: string) => `${tenantPath(tenant)}/design-connector`;
+  const envBlock = (
+    tenant: string,
+    service: string,
+    environment: string,
+    target: { publisher: string; id: string },
+  ) =>
+    `${tenantPath(tenant)}/services/${encodeURIComponent(service)}/environments/${encodeURIComponent(environment)}/blocks/${encodeURIComponent(target.publisher)}/${encodeURIComponent(target.id)}`;
   const pinPath = (tenant: string, service: string, publisher: string, id: string) =>
     `${tenantPath(tenant)}/services/${encodeURIComponent(service)}/draft/blocks/${encodeURIComponent(publisher)}/${encodeURIComponent(id)}`;
   return {
     list: async (tenant: string, signal?: AbortSignal) =>
-      (await get<{ data: BlockSummary[] }>(blocks(tenant), signal)).data,
+      (await get<{ data: ElementSummary[] }>(blocks(tenant), signal)).data,
     detail: (
       tenant: string,
       publisher: string,
@@ -110,7 +213,7 @@ export const designApi = ({ get, request, tenantPath }: ApiContext) => {
         why(reason),
       ),
     connector: (tenant: string, signal?: AbortSignal) =>
-      get<{ url: string }>(`${tenantPath(tenant)}/design-connector`, signal),
+      get<{ url: string; lastUsedAt?: string }>(`${tenantPath(tenant)}/design-connector`, signal),
     connectRequest: (tenant: string, pending: string, signal?: AbortSignal) =>
       get<ConnectRequest>(
         `${tenantPath(tenant)}/design-connector/requests/${encodeURIComponent(pending)}`,
@@ -160,6 +263,68 @@ export const designApi = ({ get, request, tenantPath }: ApiContext) => {
         pinPath(tenant, service, target.publisher, target.id),
         {},
         why(reason),
+      ),
+    putInEnvironment: (
+      tenant: string,
+      service: string,
+      environment: string,
+      target: { publisher: string; id: string },
+      body: { version: number; environmentVersion?: number },
+      reason: string,
+    ) =>
+      request<ElementPromotion>(
+        'PUT',
+        envBlock(tenant, service, environment, target),
+        body,
+        why(reason),
+      ),
+    rollbackInEnvironment: (
+      tenant: string,
+      service: string,
+      environment: string,
+      target: { publisher: string; id: string },
+      body: { version?: number; environmentVersion?: number },
+      reason: string,
+    ) =>
+      request<ElementPromotion>(
+        'POST',
+        `${envBlock(tenant, service, environment, target)}/rollback`,
+        body,
+        why(reason),
+      ),
+    realAnswers: (tenant: string, service: string, limit = 5, signal?: AbortSignal) =>
+      get<RealAnswers>(
+        `${tenantPath(tenant)}/services/${encodeURIComponent(service)}/real-answers?limit=${limit}`,
+        signal,
+      ),
+    cases: async (tenant: string, id: string, signal?: AbortSignal) =>
+      (
+        await get<{ data: BlockCase[] }>(
+          `${blocks(tenant)}/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/cases`,
+          signal,
+        )
+      ).data,
+    saveCase: (tenant: string, id: string, slug: string, body: BlockCaseInput, reason: string) =>
+      request<BlockCase>(
+        'PUT',
+        `${blocks(tenant)}/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/cases/${encodeURIComponent(slug)}`,
+        body,
+        why(reason),
+      ),
+    handOff: (tenant: string, body: HandoffRequest) =>
+      request<{ id: string; prompt: string }>('PUT', `${connector(tenant)}/request`, body),
+    openHandoff: async (tenant: string): Promise<OpenHandoff | undefined> => {
+      if (!send) return undefined;
+      const response = await send('GET', `${connector(tenant)}/request`, undefined);
+      return response.ok ? ((await response.json()) as OpenHandoff) : undefined;
+    },
+    dropHandoff: async (tenant: string) => {
+      if (send) await send('DELETE', `${connector(tenant)}/request`, undefined);
+    },
+    changes: (tenant: string, element: string, from: number, to: number, signal?: AbortSignal) =>
+      get<ElementChanges>(
+        `${connector(tenant)}/changes/${encodeURIComponent(element)}?from=${from}&to=${to}`,
+        signal,
       ),
   };
 };
