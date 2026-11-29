@@ -256,6 +256,12 @@ describe('where and how a pinned edition stands', () => {
         message: `setting count of ${digdir}/innstilt-chat@1 must be a number`,
       },
     ]);
+    expect(await errorsOf(await publish('ola', placed({ count: '0' })))).toEqual([
+      {
+        path: `${at}.count`,
+        message: `setting count of ${digdir}/innstilt-chat@1 must be at least 1`,
+      },
+    ]);
     expect(await errorsOf(await publish('ola', placed({ count: '51' })))).toEqual([
       {
         path: `${at}.count`,
