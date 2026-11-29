@@ -397,7 +397,7 @@ export const readDefinition = async (c: Context, plugins: PluginSchemas): Promis
 
 const takenBy = / is used by (Service|StepFlow):([^/]+)\/\S+$/;
 
-const redact = (errors: ValidationError[], tenant: string) =>
+export const redact = (errors: ValidationError[], tenant: string) =>
   errors.map((e) => {
     const match = takenBy.exec(e.message);
     return match && match[2] !== tenant
