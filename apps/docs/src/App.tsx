@@ -6,7 +6,7 @@ import {
   SunIcon,
 } from '@navikt/aksel-icons';
 import { useEffect, useState } from 'react';
-import { links } from '@genai/docs-content';
+import { elementDocs, links } from '@genai/docs-content';
 import {
   DocsPage,
   DocsSiteRoot,
@@ -113,6 +113,18 @@ export function App() {
                       </a>
                     </Dropdown.Button>
                   </Dropdown.Item>
+                </Dropdown.List>
+                <Dropdown.Heading>Designelementer</Dropdown.Heading>
+                <Dropdown.List>
+                  {elementDocs.map((element) => (
+                    <Dropdown.Item key={element.id}>
+                      <Dropdown.Button asChild>
+                        <a href={`${import.meta.env.BASE_URL}elements/${element.id}.html`}>
+                          {element.name.nb}
+                        </a>
+                      </Dropdown.Button>
+                    </Dropdown.Item>
+                  ))}
                 </Dropdown.List>
                 <Dropdown.Heading>Genki på GitHub</Dropdown.Heading>
                 <Dropdown.List>

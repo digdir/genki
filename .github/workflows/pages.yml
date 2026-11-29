@@ -7,6 +7,12 @@ on:
       - apps/docs/**
       - packages/docs-content/**
       - packages/docs-site/**
+      - packages/ui-blocks/**
+      - packages/contracts/**
+      - packages/definitions/src/**
+      - package.json
+      - scripts/element-docs*.ts
+      - scripts/tsconfig.element-docs.json
       - packages/i18n/**
       - package-lock.json
       - .github/workflows/pages.yml
