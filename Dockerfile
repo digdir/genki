@@ -7,6 +7,7 @@ WORKDIR /app
 COPY . .
 RUN npm ci --ignore-scripts --no-audit --no-fund
 RUN npx tsc -b apps/api apps/worker
+RUN node scripts/assembly-build.ts
 RUN mkdir -p /out && \
     for dir in packages/* apps/*; do \
       mkdir -p "/out/$dir" && cp "$dir/package.json" "/out/$dir/" && \

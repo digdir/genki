@@ -75,6 +75,11 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-11-29: the assistant assembly for a frontend that runs elsewhere
+
+- `GET /v1/models/{id}/interface` adds `assembly`: `{ version, script, styles }`, this deploy's assistant assembly. `script` and each entry of `styles` are `/v1/assembly/<sha256 of the bytes>.js` or `.css`. The field is left out where the API runs without a built assembly (`node scripts/assembly-build.ts`).
+- New, public: `GET /v1/assembly/{sha256}.{js|css}` with `text/javascript` or `text/css`, `Cache-Control: public, max-age=31536000, immutable` and never compressed; `404` `urn:genai:problem:assembly-not-found` for any other name. Every assembly a deploy built stays servable (see [frontend.md](frontend.md#genkis-assistant-in-a-frontend-of-your-own)).
+
 ### 2026-11-28: retakes of single steps, voice samples and drafts of demos
 
 - `POST /operator/demos/{id}/recordings` takes `retakeOf` and `retakeSteps` together: a recording of only those steps on top of a recorded film, kept in a new edition. The recording and `GET /recorder/recordings?status=queued` carry both fields; `GET /recorder/recordings/{id}/files/{name}` also answers while an open retake points at the film. `GET /operator/demos/{id}` adds `changedSteps` to each finished full recording.

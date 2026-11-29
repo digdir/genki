@@ -50,10 +50,12 @@ import type { TraceSinks, TracingOptions } from './trace-connections.js';
 import type { SinkLabels } from './sink-labels.js';
 import type { TrackedWork } from './tracked-work.js';
 import type { InboxItem } from './operator-inbox.js';
+import type { Assembly } from './assembly.js';
 
 export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   platformTenant: string;
   blockOrigin?: string;
+  assembly?: Assembly;
   catalog: CatalogRegistry;
   definitions: DefinitionStore;
   plugins: PluginSchemas;

@@ -62,6 +62,46 @@ const api = () => createGenkiApi({ baseUrl: '/genki', tenant: 'digdir' });
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("the host's fetch", () => {
+  it('sends every request through it, the stream and a write too, never through the global one', async () => {
+    const global = vi.fn(async () => json({}));
+    vi.stubGlobal('fetch', global);
+    const own = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith('/api/conversations')
+        ? json({ conversation: { id: 't1' } })
+        : String(url).endsWith('/chat/completions')
+          ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+          : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+      headers: () => ({ authorization: 'Bearer t' }),
+    });
+    await sent.loadModels();
+    const events: StreamEvent[] = [];
+    for await (const event of sent.ask({
+      question: 'Hei?',
+      model: 'ka__default',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      events.push(event);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+    await sent.renameThread({ id: 't1', title: 'Gammel' } as never, 'Ny');
+    expect(global).not.toHaveBeenCalled();
+    expect(own.mock.calls.map(([url]) => String(url))).toEqual([
+      '/genki/v1/models',
+      '/genki/api/conversations',
+      '/genki/v1/chat/completions',
+      '/genki/api/conversations/t1',
+    ]);
+    for (const [, init] of own.mock.calls as unknown as [string, RequestInit][])
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer t');
+  });
+});
+
 describe("a streamed answer's pages", () => {
   it('keeps the page of each excerpt and its link to that page, as a reloaded thread does', async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';

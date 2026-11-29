@@ -29,6 +29,19 @@ genki's assistant host draws a service on a hostname of its own (ADR 0061). It n
 2. `GET /v1/hosts/{hostname}/pages/{id}`: a page's title and Markdown body.
 3. After login with the named client: `GET /v1/models`, then `GET /v1/models/{id}/interface` for the layout, then the sequence above.
 
+## genki's assistant in a frontend of your own
+
+A frontend that runs elsewhere can draw the assistant with genki's own code instead of building it in (ADR 0061). It reads `assembly` in `GET /v1/models/{id}/interface`: `version`, a text to log; `script`, one ES module; and `styles`, the stylesheets of the blocks and the assembly. Each is at `/v1/assembly/{sha256}.{js|css}`, named by the SHA-256 of the bytes served, public, immutable and never compressed, so a server can check the bytes against the name. The files refer to no other file: a stylesheet holds only inline `data:` addresses. Designsystemet's own CSS and theme are not in them.
+
+The module carries its own React, Designsystemet components and icons, imports nothing, and exports:
+
+- `contract`, `1`. A change that breaks the options raises it, and must then serve the old module beside the new one for a while; today there is one.
+- `mountAssistant(element, options)`, which draws the assistant in a React root of its own in `element` and answers `{ unmount() }`. It reports a crash to `options.onError` and draws its crash page in `element`.
+
+`options` holds `baseUrl` and `fetch`, which send every call to genki; `tenant`, `service` and `model`; `layout`, `blocks` and `theme` from the interface answer, and optionally its `looks`, whose look editions' words and variables the blocks then draw; `profile`, the host's profile, whose menu entries name their icon (`book`, `file-text` or `external-link`); `threadInUrl` and `paths`; `storagePrefix` and `colorSchemeKey`, where the person's choices are kept in the browser; `onThreadChange` and `onError`; and `onRename`, `onDelete` and `onFeedback`, offered only when given. The theme's `colorScheme` sets `data-color-scheme` unless the person chose a scheme in «Innstillinger».
+
+One assembly is built per deploy, the same for every service and environment. An API keeps every assembly a deploy built in the platform tenant's blob store under `assembly/`, and serves an earlier one only while its bytes still match its name.
+
 ## Addresses for a hosted service
 
 A hostname is opened by an operator's parameter file or by a claim of the service owner (ADR 0062). A claim is served, and a signed-in page on it admitted, only while it is `active`.

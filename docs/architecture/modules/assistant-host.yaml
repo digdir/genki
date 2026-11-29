@@ -19,11 +19,13 @@ responsibilities:
   - Draw the menu and the service's Markdown pages
   - Draw the assistant from the layout in the reader's language
   - Sign the person in through the BFF, or in the browser where the host serves none
+  - Build the assistant assembly, mountAssistant in one ES module, for a frontend that runs elsewhere (ADR 0061)
 files:
   - apps/assistant/src/App.tsx
   - apps/assistant/src/host.ts
   - apps/assistant/src/login.ts
   - apps/assistant/src/bff.ts
+  - apps/assistant/src/assembly/mount.tsx
 input: The hostname and the person's questions
 output: Host lookups, chat requests
 edges:

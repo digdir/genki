@@ -422,6 +422,8 @@ export interface GenkiApiOptions {
   language?: string | undefined;
   /** The host's credentials, such as the person's Bearer token, asked for before every request. */
   headers?: (() => Record<string, string> | Promise<Record<string, string>>) | undefined;
+  /** Sends every request, the stream's too; the global `fetch` without it. */
+  fetch?: typeof fetch | undefined;
 }
 
 export interface GenkiApi extends AssistantApi {
@@ -460,13 +462,15 @@ export const createGenkiApi = ({
   profile,
   language = 'nb',
   headers,
+  fetch: given,
 }: GenkiApiOptions): GenkiApi => {
+  const request: typeof fetch = (input, init) => (given ?? fetch)(input, init);
   // Every request, the stream's too: the host's headers, with the request's own over them.
   const send: typeof fetch = async (input, init) => {
-    if (!headers) return fetch(input, init);
+    if (!headers) return request(input, init);
     const merged = new Headers(await headers());
     new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
-    return fetch(input, { ...init, headers: merged });
+    return request(input, { ...init, headers: merged });
   };
   const client = createClient({ baseUrl, fetch: send });
   const corpusProfile = (key: string | undefined) => (key ? profile?.corpora?.[key] : undefined);

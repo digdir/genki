@@ -252,6 +252,7 @@ import { locationOf } from './residency.js';
 import { retiredModelMessage, serviceHealth, type ServiceModels } from './service-health.js';
 import { serviceDrafts } from './service-drafts.js';
 import { resolveInterfaceBlocks } from './interface-blocks.js';
+import { assemblyAnswer, assemblyModule, type Assembly } from './assembly.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
 import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
@@ -436,6 +437,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockCatalogueModule,
   blockArchiveModule,
   blockImportModule,
+  assemblyModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,
@@ -593,6 +595,7 @@ export interface PlatformInput {
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
+  assembly?: Assembly | undefined;
   hostnames?: Omit<HostnameSetup, 'claims'> & { claims?: HostnameClaimStore };
   binder?: WorkloadTrust;
   documentFileOrigins?: readonly string[];
@@ -2317,6 +2320,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const moduleDeps: ModuleDeps = {
     platformTenant,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
+    ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
     catalog: config.catalog,
     definitions,
@@ -2796,7 +2800,11 @@ export const createPlatform = async (input: PlatformInput) => {
             async (publisher) =>
               (await directory.list()).find((t) => t.orgNumber === publisher)?.name,
           );
-          return { ...shown, blocks };
+          return {
+            ...shown,
+            blocks,
+            ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
+          };
         },
         serviceSchema: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
