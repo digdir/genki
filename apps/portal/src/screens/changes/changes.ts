@@ -31,6 +31,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.block.settings': 'changes.blockSettings',
   'platform.block.archive': 'changes.blockArchive',
   'platform.block-share.request': 'changes.blockShareRequest',
+  'platform.block-case.save': 'changes.blockCaseSave',
+  'platform.block-case.remove': 'changes.blockCaseRemove',
   'platform.block-share.approve': 'changes.blockShareApprove',
   'platform.block-share.decline': 'changes.blockShareDecline',
   'platform.catalog.delete': 'changes.catalogDelete',

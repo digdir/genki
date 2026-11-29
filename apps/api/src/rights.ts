@@ -176,6 +176,8 @@ export const adminActionRights: Readonly<
   'platform.block.request': byKind,
   'platform.block.settings': byKind,
   'platform.block-share.request': 'manage-services',
+  'platform.block-case.save': 'manage-services',
+  'platform.block-case.remove': 'manage-services',
   'platform.block-share.approve': 'operator',
   'platform.block-share.decline': 'operator',
   'platform.proposal.create': 'manage-services',

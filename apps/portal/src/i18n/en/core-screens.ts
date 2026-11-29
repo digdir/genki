@@ -197,6 +197,8 @@ export const changes = {
   designConnectorConnect: 'connected Claude to Design',
   designConnectorDisconnect: 'disconnected Claude from Design',
   blockShareRequest: 'asked to share the design element with everyone',
+  blockCaseSave: 'saved a case on the design element',
+  blockCaseRemove: 'removed a case from the design element',
   blockShareApprove: 'approved sharing the design element with everyone',
   blockShareDecline: 'declined sharing the design element with everyone',
   catalogDelete: 'deleted from the catalogue',

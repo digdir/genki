@@ -34,6 +34,8 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.block.request': 'audit.actionBlockRequest',
   'platform.block.settings': 'audit.actionBlockSettings',
   'platform.block-share.request': 'audit.actionBlockShareRequest',
+  'platform.block-case.save': 'audit.actionBlockCaseSave',
+  'platform.block-case.remove': 'audit.actionBlockCaseRemove',
   'platform.block-share.approve': 'audit.actionBlockShareApprove',
   'platform.block-share.decline': 'audit.actionBlockShareDecline',
   'platform.catalog.publish': 'audit.actionCatalogPublish',

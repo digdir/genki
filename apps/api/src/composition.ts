@@ -258,6 +258,8 @@ import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { blockCasesModule } from './block-cases.js';
+import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
 import { serviceSchemaOf } from './service-schema.js';
 import { problem } from './http.js';
@@ -436,6 +438,8 @@ export const platformModules: PlatformModuleFactory[] = [
   blockCatalogueModule,
   blockArchiveModule,
   blockImportModule,
+  blockCasesModule,
+  realAnswersModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,

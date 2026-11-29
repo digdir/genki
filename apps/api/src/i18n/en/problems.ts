@@ -258,4 +258,10 @@ export const problems = {
   blockShareStale:
     'A newer edition of the block has been saved since this request; the organisation must ask again',
   requestTooLarge: 'The request is larger than {limit}',
+  realAnswersLimit: 'The limit is a whole number from 1 to {max}',
+  realAnswersServiceNotFound: 'No service of the organisation has this id',
+  blockCasePersonalData: 'The case seems to hold personal data. Replace it with made-up values.',
+  blockCaseConflict: 'The case has changed since you read it. Read it again and retry.',
+  blockCaseLimit: 'A design element can have at most {max} saved cases',
+  blockCaseNotFound: 'No such case',
 } satisfies Translation<typeof source>;

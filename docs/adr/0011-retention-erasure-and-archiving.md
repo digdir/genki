@@ -1,6 +1,6 @@
 # 0011 Retention, erasure and archiving
 
-Status: accepted, 2026-10-12 (built; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; knowledge withdrawals proposed in ADR 0042, 2026-10-29; the outside-run log purged after the audit period, built, 2026-11-03; deleting an archived service keeps its runs, built, 2026-11-20). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; knowledge withdrawals proposed in ADR 0042, 2026-10-29; the outside-run log purged after the audit period, built, 2026-11-03; deleting an archived service keeps its runs, built, 2026-11-20; real answers and saved cases in the studio, built, 2026-11-29). Proposed 2026-10-06
 
 ## Decision
 
@@ -29,6 +29,27 @@ These rules extend the decision above once they are built. All are built except 
   - A delete that keeps failing is reported to operators.
   - Removing a sink connection marks everything sent through it for deletion, and the connection is gone only once every delete is confirmed.
 - **Judge reasons.** A judge's reason may quote the answer, so the eval run does not keep it: it stays only on the case's task, and the nightly purge clears it with the case's payload.
+
+## Real answers and saved cases in the studio (built, 2026-11-29)
+
+A designer previews a design element with a service's real answers and with saved cases. These rules say who sees which runs and what is kept:
+
+In short:
+
+|                | Real answers                                                                                          | Saved cases                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| What is stored | Nothing. Each read is built from the run and thrown away.                                             | The case's name, state and stage data, as `block-case` config entries with who saved it, when and why.       |
+| For how long   | As long as the run's payload: its retention class, at most 30 days back, and gone at once on erasure. | Until removed. Removing hides the case; like every config entry, its history stays in the database.          |
+| Who sees it    | People with Administrere tjenester in the organisation; operators only with the day's content reason. | The same.                                                                                                    |
+| Personal data  | Scrubbed before it leaves the API; names in free text are not caught.                                 | Not to be kept: a case the scrub rules find personal data in is refused, and names must be replaced by hand. |
+
+- **Who may read real answers.** `GET /tenants/{tenant}/services/{service}/real-answers` needs Administrere tjenester (`manage-services`) in the organisation, the same right the log needs to show a run's question and answer. Someone who cannot reach the organisation gets 404, a member without the right 403, and the route answers 404 while `blockStudio` is off. An operator acting for the platform needs the day's content reason (ADR 0072), and the read is in the organisation's audit log like every other content read.
+- **Which runs.** Only finished runs of the organisation's own published service, made by the organisation itself: the run's `tenant` and `owner` are both the organisation. Runs another organisation made with a shared service are left out, though the log shows them to the owner. Playground and other draft runs, failed or unfinished runs, runs older than 30 days, a hidden internal service and runs whose content is erased are left out too. At most 20 runs, newest first, taken from the organisation's 500 newest runs of the window.
+- **What a run gives.** Only what a block reads as stage data (`BlockData`): the question, the answer text, its sources (title, web address, type, publisher, date and excerpt) and the service's name. No prompts, instructions, tool calls, model messages or other events, and no person or key that started the run. Every text is scrubbed with the PII guardrail's rules (`redactPii` from `@genai/guardrails`) for every category, on top of the service's own `pii-out-of-log` categories that the log applies at write time. Nothing is stored: each read builds the data from the run, so a real answer lives as long as the run's payload and is gone once retention or erasure removes it.
+- **Saved cases are design data, never a copy of a run.** `PUT /tenants/{tenant}/blocks/{tenant}/{id}/cases/{case}` saves a named case (`name`, `state`, `data`) on the organisation's own design element (a published, not archived edition, or a working draft in the block draft store), as config entries of kind `block-case`. Listing, saving and removing need Administrere tjenester, the same right as reading real answers, since a case may start from one; saving and removing also need a change reason and go through the admin actions `platform.block-case.save` and `platform.block-case.remove`. An operator acting for the platform needs the day's content reason on all three. A case holds no run id and no link back to a run. Config entries keep their history, so the API refuses with 422 `urn:genai:problem:block-case-personal-data` a case in which the scrub rules find any personal data, naming the fields, the case id included; the scrubbed marks of a real answer (`[REDACTED:email]`) pass. Stage data outside the fields and limits a block reads is refused with 400, a stale `version` with 409 `urn:genai:problem:block-case-conflict`, and more than 20 cases on an element with 422 `urn:genai:problem:block-case-limit`.
+- **Never across organisations.** A case belongs to the organisation and its own element; another organisation gets 404 on its path and on the element's. Built-in and other publishers' elements take no cases.
+
+Left: the scrub rules find numbers, addresses and codes, not names in free text. A designer who turns a real answer into a saved case must replace names by hand.
 
 ## Why
 
