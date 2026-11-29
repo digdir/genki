@@ -32,6 +32,7 @@ responsibilities:
   - Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)
   - Serve the design connector for Claude: an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)
 files:
+  - apps/api/src/block-drafts.ts
   - apps/api/src/main.ts
   - apps/api/src/composition.ts
   - apps/api/src/app.ts
@@ -60,6 +61,13 @@ replaces:
   - module: setup
     how: Bootstrap and wiring
 edges:
+  - to: block-ops
+    label: Working drafts of design elements, edited by op
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/block-drafts.ts
+      imports: '@genai/block-ops'
   - to: operations
     label: Try a descriptor in review (raw tier)
     kind: call

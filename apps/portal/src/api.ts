@@ -3,6 +3,7 @@ import type { StepBlockSchema } from './data/step-blocks';
 import type { StepOperation } from './data/step-operations';
 import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
+import { blockDraftsApi } from './api/block-drafts';
 import { blocksApi } from './api/blocks';
 import { designApi } from './api/design';
 import { datasetsApi } from './api/datasets';
@@ -213,6 +214,7 @@ const featureClients = (ctx: ApiContext) => ({
   quotaRequests: quotaRequestsApi(ctx),
   accessPeople: accessApi(ctx),
   blocks: blocksApi(ctx),
+  blockDrafts: blockDraftsApi(ctx),
   design: designApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),

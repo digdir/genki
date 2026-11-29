@@ -490,10 +490,19 @@ export const createAdmin = (options: AdminOptions) => {
         actorOf(principal),
         input.reason,
         files,
-        { publisher: principal, ...(newService ? { expectedLatest: 0 } : {}) },
+        {
+          publisher: principal,
+          ...(newService
+            ? { expectedLatest: 0 }
+            : typeof input.expectedLatest === 'number'
+              ? { expectedLatest: input.expectedLatest }
+              : {}),
+        },
       );
       if (!result.ok && newService && result.stale)
         return { ok: false, errors: [], target: refusedTarget, type: serviceIdTakenType };
+      if (!result.ok && result.stale)
+        return { ok: false, errors: result.errors, target: refusedTarget, conflict: true };
       if (!result.ok)
         return {
           ok: false,
@@ -937,6 +946,7 @@ export const createAdmin = (options: AdminOptions) => {
         reason: string;
         /** Publish only as version 1: refused with serviceIdTakenType when the id has any version. */
         newService?: boolean;
+        expectedLatest?: number;
       },
     ) =>
       run<PublishedVersion>(principal, 'platform.service.publish', {

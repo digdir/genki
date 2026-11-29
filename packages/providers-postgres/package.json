@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@azure/identity": "^4.14.1",
+    "@genai/block-ops": "0.0.0",
     "@genai/contracts": "0.0.0",
     "@genai/conversations": "0.0.0",
     "@genai/definitions": "0.0.0",

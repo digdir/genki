@@ -23,6 +23,7 @@
 - kernel
 - definitions
 - block-import
+- block-ops
 - strategy-single-call
 - strategy-rag
 - strategy-agent-loop
