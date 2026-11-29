@@ -52,6 +52,7 @@ export interface DefinitionsApiOptions {
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: (tenant: string, service: string) => Promise<EnvironmentPointers>;
   unmaskedInput?: (definition: Definition) => Promise<UnmaskedInputUse[]>;
+  themeProblems?: (definition: Definition) => Promise<ValidationError[]>;
   names?: ActorNames;
   now?: () => Date;
   registered?: (tenant: string) => Promise<boolean>;
@@ -439,6 +440,7 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
       ...(validated.definition.kind === 'Service'
         ? await blockRefProblems(store, validated.definition)
         : []),
+      ...((await options.themeProblems?.(validated.definition)) ?? []),
     ];
     if (errors.length > 0)
       return problem(c, 422, 'Invalid definition', { errors, ...unmaskedInput });
