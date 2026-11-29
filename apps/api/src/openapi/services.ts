@@ -8,6 +8,7 @@ import { InputField } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
 import { blockReviewRoutes } from './block-reviews.js';
 import { blockRoutes } from './blocks.js';
+import { liveDraftRoutes } from './live-drafts.js';
 import { designConnectorRoutes } from './design-connector.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
 import { runSchema } from '../playground.js';
@@ -3269,6 +3270,7 @@ export const documentServiceRoutes = (app: unknown) => {
   for (const route of [
     ...serviceRoutes,
     ...blockRoutes,
+    ...liveDraftRoutes,
     ...blockReviewRoutes,
     ...designConnectorRoutes,
   ])

@@ -31,6 +31,8 @@ export const contentRoutes: ReadonlySet<string> = new Set([
   'POST /tenants/:tenant/tool-connections/:id/approve',
   'GET /tenants/:tenant/audit/:task',
   'GET /tenants/:tenant/access/people',
+  'GET /tenants/:tenant/blocks/:publisher/:id/draft/live',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/proposals',
   'GET /tenants/:tenant/access/services',
   'PUT /tenants/:tenant/access/services/:service',
   'GET /tenants/:tenant/datasets/:id/documents',

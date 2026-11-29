@@ -194,6 +194,8 @@ export const changes = {
   blockRequest: 'asked for approval of the part',
   blockSettings: 'changed the customisations of the part',
   blockArchive: 'deleted the design element',
+  blockPropose: 'proposed a change to the design element',
+  blockProposalClose: 'took or dismissed a proposed change',
   designConnectorConnect: 'connected Claude to Design',
   designConnectorDisconnect: 'disconnected Claude from Design',
   blockShareRequest: 'asked to share the design element with everyone',

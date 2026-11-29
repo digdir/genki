@@ -259,6 +259,9 @@ import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
 import { blockImportModule } from './block-import-routes.js';
+import { memoryLiveBus, type LiveBus } from './live-drafts/bus.js';
+import type { DraftLog, LiveLimits } from './live-drafts/hub.js';
+import { createLiveDrafts, liveDraftsModule } from './live-drafts/module.js';
 import { serviceSchemaOf } from './service-schema.js';
 import { problem } from './http.js';
 
@@ -436,6 +439,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockCatalogueModule,
   blockArchiveModule,
   blockImportModule,
+  liveDraftsModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,
@@ -626,6 +630,14 @@ export interface PlatformInput {
   ingestWorkingDirectory?: string;
   ingestParquetMaxBytes?: number;
   changes?: ChangeFeed;
+  liveDrafts?: {
+    log?: DraftLog;
+    bus?: LiveBus;
+    onError?: (error: unknown) => void;
+    limits?: Partial<LiveLimits>;
+    streamMs?: number;
+    heartbeatMs?: number;
+  };
   modules?: PlatformModuleFactory[];
   hookSender?: HookSender;
   verifyPluginsOnBoot?: boolean;
@@ -2314,6 +2326,20 @@ export const createPlatform = async (input: PlatformInput) => {
     envOn: input.envFlags ?? [],
     ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
   });
+  const liveDraftLog = input.liveDrafts?.log;
+  const liveDrafts =
+    input.liveDrafts && liveDraftLog
+      ? createLiveDrafts({
+          bus: input.liveDrafts.bus ?? memoryLiveBus(),
+          log: liveDraftLog,
+          configEntries: configurables.store,
+          ...(input.now ? { now: input.now } : {}),
+          ...(input.liveDrafts.limits ? { limits: input.liveDrafts.limits } : {}),
+          ...(input.liveDrafts.streamMs ? { streamMs: input.liveDrafts.streamMs } : {}),
+          ...(input.liveDrafts.heartbeatMs ? { heartbeatMs: input.liveDrafts.heartbeatMs } : {}),
+          ...(input.liveDrafts.onError ? { onError: input.liveDrafts.onError } : {}),
+        })
+      : undefined;
   const moduleDeps: ModuleDeps = {
     platformTenant,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
@@ -2387,6 +2413,7 @@ export const createPlatform = async (input: PlatformInput) => {
     webhooks,
     sync: resync,
     onChange: (topic, listener) => input.changes?.on(topic, listener) ?? (() => undefined),
+    ...(liveDrafts ? { liveDrafts } : {}),
     knowledgeAdapters,
     secrets: catalogSecrets,
     ...(input.tokenProviders ? { tokenProviders: input.tokenProviders } : {}),
@@ -3027,6 +3054,7 @@ export const createPlatform = async (input: PlatformInput) => {
     descriptors: runtime.descriptors,
     unmaskedInput,
     liveSessions: runtime.liveSessions,
+    liveDrafts: moduleDeps.liveDrafts,
     ingestion: config.ingestion,
     gates: configurables.gates,
     guardrailRules: configurables.rules,
