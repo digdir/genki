@@ -15,6 +15,10 @@ import { runInNewContext } from 'node:vm';
 import {
   apiKeyScript,
   browserLaunch,
+  commandKind,
+  freezeScript,
+  largeScript,
+  thawScript,
   clipOf,
   exampleBases,
   exampleSignIn,
@@ -29,6 +33,7 @@ import {
   scoreFile,
   scrubScript,
   speechConfigured,
+  toExample,
   withExampleData,
   cached,
   Cancelled,
@@ -903,6 +908,41 @@ describe('voicing and example data', () => {
     expect(withExampleData(real, {})).toBe(real);
   });
 
+  it('records a queued example data demo against the mock apps when the job knows the apps by other hostnames', () => {
+    const env = {
+      DEMO_PORTAL_URL: 'https://genai-test-portal.blue.azurecontainerapps.io/',
+      DEMO_CONSOLE_URL: 'https://genai-test-console.blue.azurecontainerapps.io',
+    };
+    const demo = demoOfRecording(
+      {
+        id: 'r1',
+        demo: 'walkthrough',
+        demoSpec: {
+          title: 'T',
+          language: 'nb-NO',
+          voice: 'nb-NO-PernilleNeural',
+          app: 'portal',
+          path: '/#/overview',
+          exampleData: true,
+          steps: [
+            {
+              say: 'En.',
+              do: [['open', 'https://genai-test-console.blue.azurecontainerapps.io/#/demos']],
+            },
+          ],
+        },
+        settings: { viewport: [1440, 900], tenant: null },
+      },
+      env,
+    );
+    const local = withExampleData(demo, env);
+    expect(local.start).toBe('http://portal.localhost:5173/#/overview');
+    expect(local.steps[0]?.do?.[0]).toEqual(['open', 'http://console.localhost:5174/#/demos']);
+    expect(
+      toExample('https://genai-test-portal.blue.azurecontainerapps.io.evil.example/', env),
+    ).toBe('https://genai-test-portal.blue.azurecontainerapps.io.evil.example/');
+  });
+
   it('hides retired and internal words in the page, with the words kept as data in the script', () => {
     const script = scrubScript(['Workspace', '</script><b>']);
     expect(script).toContain('"Workspace"');
@@ -1211,6 +1251,15 @@ describe('reporting to the demo library', () => {
       /mock apps/,
     );
     expect(storedProblem(stored([{ say: 'En.' }], { exampleData: true }), {})).toBeUndefined();
+    expect(
+      storedProblem(
+        stored([{ say: 'En.', scene: { template: 'diagram', centre: 'KI', parts: ['Drift'] } }]),
+        {},
+      ),
+    ).toBeUndefined();
+    expect(storedProblem(stored([{ say: 'En.', music: 'lift' }]), {})).toMatch(
+      /step 1: .*starts a chapter/,
+    );
     expect(storedProblem(stored([{ say: 'xi_9Fq2LmZ7tR4vB8nK1wP6sD3h' }]), {})).toMatch(
       /^steps\.0\.say looks like a key/,
     );
@@ -1454,5 +1503,139 @@ describe('the still of a recording', () => {
       '4',
       'poster.jpg',
     ]);
+  });
+});
+
+describe('walkthrough capture', () => {
+  const base = `title: T\nlanguage: nb-NO\nvoice: nb-NO-PernilleNeural\nstart: https://portal.genki.digdir.cloud/\n`;
+
+  it('takes a film style, a density and still steps, and refuses values it does not know', () => {
+    const demo = parseDemo(
+      `${base}style: walkthrough\ndensity: large\nsteps:\n  - say: Hei\n    still: true\n`,
+    );
+    expect(demo).toMatchObject({ style: 'walkthrough', density: 'large' });
+    expect(demo.steps[0]?.still).toBe(true);
+    expect(() => parseDemo(`${base}style: pink\nsteps:\n  - say: Hei\n`)).toThrow(
+      /style must be one of digdir, walkthrough/,
+    );
+    expect(() => parseDemo(`${base}density: huge\nsteps:\n  - say: Hei\n`)).toThrow(
+      /density must be one of/,
+    );
+    expect(() => parseDemo(`${base}steps:\n  - say: Hei\n    still: yes please\n`)).toThrow(
+      /still must be true or false/,
+    );
+    const sounded = parseDemo(
+      `${base}steps:\n  - say: Hei\n    chapter: Del 1\n    music: lift\n    cardEffect: none\n    effect: click\n`,
+    );
+    expect(sounded.steps[0]).toMatchObject({ music: 'lift', cardEffect: 'none', effect: 'click' });
+    const drawn = parseDemo(
+      `${base}steps:\n  - say: Hei\n    scene: { template: diagram, centre: KI, parts: [Drift] }\n`,
+    );
+    expect(drawn.steps[0]?.scene).toMatchObject({ template: 'diagram' });
+    expect(() => parseDemo(`${base}steps:\n  - say: Hei\n    music: lift\n`)).toThrow(
+      /starts a chapter/,
+    );
+    expect(() => parseDemo(`${base}steps:\n  - say: Hei\n    effect: boom\n`)).toThrow(
+      /effect must be one of/,
+    );
+  });
+
+  it('enlarges the app with data-size lg only when the demo asks for density large', () => {
+    const large = mkdtempSync(join(tmpdir(), 'demo-launch-'));
+    const args = browserLaunch('demo', large, 'nb-NO', undefined, [], 'light', 'large');
+    expect(args).toContain(join(large, 'density.js'));
+    expect(readFileSync(join(large, 'density.js'), 'utf8')).toBe(largeScript);
+    const plain = mkdtempSync(join(tmpdir(), 'demo-launch-'));
+    expect(browserLaunch('demo', plain, 'nb-NO').join(' ')).not.toContain('density.js');
+    const attributes = new Map<string, string>([['data-size', 'md']]);
+    class Observer {
+      observe() {
+        return undefined;
+      }
+    }
+    runInNewContext(largeScript, {
+      document: {
+        documentElement: {
+          getAttribute: (name: string) => attributes.get(name) ?? null,
+          setAttribute: (name: string, value: string) => attributes.set(name, value),
+        },
+      },
+      MutationObserver: Observer,
+    });
+    expect(attributes.get('data-size')).toBe('lg');
+  });
+
+  it('freezes animations, transitions and the caret for a still step, and thaws them after', () => {
+    const added: { id: string; textContent: string }[] = [];
+    const document = {
+      head: { appendChild: (el: { id: string; textContent: string }) => added.push(el) },
+      getElementById: (id: string) => {
+        const el = added.find((e) => e.id === id);
+        return el ? { ...el, remove: () => added.splice(added.indexOf(el), 1) } : null;
+      },
+      createElement: () => ({ id: '', textContent: '' }),
+    };
+    runInNewContext(freezeScript, { document });
+    expect(added).toHaveLength(1);
+    expect(added[0]?.textContent).toMatch(/animation-play-state:paused!important/);
+    expect(added[0]?.textContent).toMatch(/caret-color:transparent!important/);
+    expect(added[0]?.textContent).toMatch(/transition:none!important/);
+    runInNewContext(freezeScript, { document });
+    expect(added).toHaveLength(1);
+    runInNewContext(thawScript, { document });
+    expect(added).toHaveLength(0);
+  });
+
+  it('logs how long each typing and wait command took, for the cut to compress', () => {
+    let now = 0;
+    const ran: [string, number][] = [];
+    runStep(
+      {
+        say: 'Hei',
+        do: [
+          ['fill', '#q', 'Rapport'],
+          ['wait', '500'],
+          ['find', 'label', 'Navn', 'fill', 'Kari'],
+          ['click', '#go'],
+        ],
+      },
+      0,
+      (...command) => {
+        now += command[0] === 'wait' ? 500 : 1200;
+      },
+      15_000,
+      () => now,
+      () => undefined,
+      { ran: (command, seconds) => ran.push([commandKind(command) ?? 'other', seconds]) },
+    );
+    expect(ran).toEqual([
+      ['typing', 1.2],
+      ['wait', 0.5],
+      ['typing', 1.2],
+      ['other', 1.2],
+    ]);
+  });
+
+  it('keeps the style and density of a queued recording', () => {
+    const demo = demoOfRecording(
+      {
+        id: 'r1',
+        demo: 'walkthrough',
+        demoSpec: {
+          title: 'T',
+          language: 'nb-NO',
+          voice: 'nb-NO-PernilleNeural',
+          app: 'portal',
+          path: '/#/overview',
+          style: 'walkthrough',
+          density: 'large',
+          steps: [{ say: 'En.', still: true }],
+        },
+        settings: { viewport: [1440, 900], tenant: null },
+      },
+      { DEMO_PORTAL_URL: 'https://portal.example/' },
+    );
+    expect(demo).toMatchObject({ style: 'walkthrough', density: 'large' });
+    expect(demo.steps[0]?.still).toBe(true);
   });
 });

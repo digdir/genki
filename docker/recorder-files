@@ -3,6 +3,7 @@ node_modules/zod
 node_modules/yaml
 node_modules/@napi-rs
 scripts/demo.ts
+scripts/demo-apps.ts
 scripts/demo-auth.ts
 scripts/demo-camera.ts
 scripts/demo-director.ts
