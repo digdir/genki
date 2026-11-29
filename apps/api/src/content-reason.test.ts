@@ -171,6 +171,8 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/services/:id/environments',
   'POST /tenants/:tenant/services/:id/environments/:environment/promote',
   'POST /tenants/:tenant/services/:id/environments/:environment/rollback',
+  'PUT /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId',
+  'POST /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId/rollback',
   'POST /tenants/:tenant/services/:id/eval-runs/:runId/cancel',
   'POST /tenants/:tenant/services/:id/improvements/:pid/decision',
   'POST /tenants/:tenant/services/:id/risk-confirmations',

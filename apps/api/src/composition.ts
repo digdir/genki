@@ -380,6 +380,7 @@ import {
   serviceEnvironmentsModule,
   type EnvironmentChoice,
 } from './service-environments.js';
+import { environmentBlocksModule } from './environment-blocks.js';
 import { onboardingModule } from './onboarding.js';
 import { documentAccessRoutes } from './openapi/access.js';
 import { modelChoice } from './model-choice.js';
@@ -473,6 +474,7 @@ export const platformModules: PlatformModuleFactory[] = [
   serviceLifecycleModule,
   stepFlowArchiveModule,
   serviceEnvironmentsModule,
+  environmentBlocksModule,
   operatorModelsModule,
   platformSecretsModule,
   operatorOperationsModule,
