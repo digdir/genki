@@ -1,5 +1,5 @@
 import type { Locale } from '@genai/i18n';
-import type { RefBlockPayload } from '@genai/ui-assembly';
+import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
 
 export type Text = string | { nb: string; en: string };
@@ -19,6 +19,7 @@ export interface HostView {
     altinnResource: string | null;
   };
   languages?: Locale[];
+  theme?: HostTheme | null;
   icon?: string | null;
   menu: MenuItem[];
   pages: { id: string; title: Text }[];
@@ -34,6 +35,35 @@ export const showIcon = (icon: string | null | undefined) => {
   if (!icon?.startsWith('data:image/')) return;
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (link) link.href = icon;
+};
+
+export interface HostTheme {
+  css: string | null;
+  colorScheme: 'light' | 'dark' | 'auto';
+  shell?: ShellSizes | undefined;
+}
+
+export const themeStylesheet = (css: string) =>
+  /^\/v1\/themes\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined;
+
+export const showTheme = (
+  theme: HostTheme | null | undefined,
+  doc: Document,
+  chosenScheme: string | null,
+) => {
+  const href = theme?.css ? themeStylesheet(theme.css) : undefined;
+  const linked = doc.querySelector<HTMLLinkElement>('link[data-genki-theme]');
+  if (!href) {
+    linked?.remove();
+  } else if (linked?.getAttribute('href') !== href) {
+    const link = linked ?? doc.createElement('link');
+    link.rel = 'stylesheet';
+    link.dataset.genkiTheme = '';
+    link.href = href;
+    if (!linked) doc.head.append(link);
+  }
+  if (chosenScheme) return;
+  doc.documentElement.dataset.colorScheme = theme?.colorScheme ?? 'auto';
 };
 
 export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;

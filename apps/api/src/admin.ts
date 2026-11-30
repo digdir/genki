@@ -510,6 +510,7 @@ export const createAdmin = (options: AdminOptions) => {
           errors: result.errors,
           target: refusedTarget,
           type: definitionStaleType,
+          conflict: true,
         };
       if (!result.ok)
         return {

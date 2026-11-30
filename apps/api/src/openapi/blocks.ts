@@ -99,6 +99,7 @@ const BlockDetail = BlockSummary.omit({ editions: true })
         draft: z.number().int().optional(),
         test: z.number().int().optional(),
         inUse: z.number().int().optional(),
+        hasTest: z.boolean().describe('True when the service has a test environment'),
       }),
     ),
     review: z
