@@ -212,6 +212,16 @@ export const useRights = () => {
 export const needsRight = (right: PortalRight, t: T = nbT) =>
   t('common.needsRight', { right: rightLabel(t, right) });
 
+const FocusContext = createContext<(on: boolean) => void>(() => undefined);
+
+export const useFocusMode = () => {
+  const setFocus = useContext(FocusContext);
+  useEffect(() => {
+    setFocus(true);
+    return () => setFocus(false);
+  }, [setFocus]);
+};
+
 const UserNameContext = createContext('');
 
 export const useUserName = () => useContext(UserNameContext);
@@ -370,6 +380,13 @@ export const Shell = ({
   const [open, setOpen] = useState<'user' | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [focus, setFocus] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const focusMode = useCallback((on: boolean) => {
+    setFocus(on);
+    setFocusOpen(false);
+  }, []);
+  const folded = focus ? !focusOpen : collapsed;
   const closeAll = useCallback(() => {
     setOpen(undefined);
     setMenuOpen(false);
@@ -389,10 +406,12 @@ export const Shell = ({
     menuButton.current?.focus();
   }, []);
   const toggleCollapsed = () =>
-    setCollapsed((c) => {
-      storeCollapsed(!c);
-      return !c;
-    });
+    focus
+      ? setFocusOpen((o) => !o)
+      : setCollapsed((c) => {
+          storeCollapsed(!c);
+          return !c;
+        });
   useEscape(open !== undefined || menuOpen, closeToButton);
   useEffect(() => {
     if (open === 'user')
@@ -456,7 +475,7 @@ export const Shell = ({
   const brand = (
     <a className="brand" href="#/overview">
       <img src="/emblem-felleslosning.svg" alt="" width={32} height={32} />
-      {userInSidebar && collapsed ? (
+      {userInSidebar && folded ? (
         <span className="visually-hidden">{t('shell.brandFull')}</span>
       ) : (
         <span className="brand-text">
@@ -489,7 +508,7 @@ export const Shell = ({
         <Avatar data-size="sm" aria-hidden="true">
           {initials(session.name)}
         </Avatar>
-        {(narrow && !userInMenu) || (userInSidebar && collapsed) ? null : (
+        {(narrow && !userInMenu) || (userInSidebar && folded) ? null : (
           <span className="user-button-text">
             <span className="user-button-name">{session.name}</span>
             {userBelow ? <span className="user-button-org">{orgName}</span> : null}
@@ -632,7 +651,7 @@ export const Shell = ({
         {narrow || unregistered ? null : (
           <nav
             aria-label={t('shell.mainMenu')}
-            className={collapsed ? 'sidebar collapsed' : 'sidebar'}
+            className={folded ? 'sidebar collapsed' : 'sidebar'}
           >
             <div className="sidebar-top">
               {brand}
@@ -640,13 +659,13 @@ export const Shell = ({
                 variant="tertiary"
                 data-size="sm"
                 icon
-                aria-label={t(collapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
+                aria-label={t(folded ? 'shell.showSidebar' : 'shell.hideSidebar')}
                 onClick={toggleCollapsed}
               >
                 <Icon icon={SidebarLeftIcon} />
               </Button>
             </div>
-            <NavLinks path={path} onNavigate={closeAll} compact={collapsed} />
+            <NavLinks path={path} onNavigate={closeAll} compact={folded} />
             <div className="sidebar-account">{userMenu}</div>
           </nav>
         )}
@@ -666,7 +685,7 @@ export const Shell = ({
               <UserNameContext.Provider value={session.name}>
                 <RightsContext.Provider value={rights}>
                   <RightLabelsContext.Provider value={labels}>
-                    {children}
+                    <FocusContext.Provider value={focusMode}>{children}</FocusContext.Provider>
                   </RightLabelsContext.Provider>
                 </RightsContext.Provider>
               </UserNameContext.Provider>
