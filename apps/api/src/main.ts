@@ -870,6 +870,7 @@ const app = createApp(version, {
     drafts: platform.serviceDrafts,
     environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
     unmaskedInput: platform.unmaskedInput,
+    themeProblems: platform.themeProblems,
     names: actorNames(configEntries),
     lockdown,
     rightsFromEntraGroups: accessPeople.kind === 'entra-groups',

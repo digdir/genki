@@ -9,6 +9,7 @@ import { batchUi } from './build-batchUi';
 import { playgroundUi } from './build-playgroundUi';
 import { blocksUi } from './build-blocksUi';
 import { designUi } from './build-designUi';
+import { themeUi } from './build-themeUi';
 
 export const build = {
   ...servicesUi,
@@ -20,4 +21,5 @@ export const build = {
   ...assistantUi,
   ...blocksUi,
   ...designUi,
+  ...themeUi,
 } satisfies Translation<typeof source>;

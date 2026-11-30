@@ -35,7 +35,7 @@ import {
   type AssistantApi,
   type DatasetRef,
 } from './api.js';
-import { Assistant } from './Assistant.js';
+import { Assistant, type ShellSizes } from './Assistant.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
@@ -164,7 +164,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const draw = (layout: AssistantLayout, api: AssistantApi, threadInUrl = false) =>
+const draw = (
+  layout: AssistantLayout,
+  api: AssistantApi,
+  threadInUrl = false,
+  shellSizes?: ShellSizes,
+) =>
   render(
     <Assistant
       api={api}
@@ -173,6 +178,7 @@ const draw = (layout: AssistantLayout, api: AssistantApi, threadInUrl = false) =
       tenant="digdir"
       profile={{ assistantName: 'KA', suggestions: ['Hva er fast?'] }}
       threadInUrl={threadInUrl}
+      shellSizes={shellSizes}
     />,
   );
 
@@ -4411,6 +4417,7 @@ describe('Kilder in the next look', () => {
   const drawStored = (
     template: 'knowledge-assistant' | 'knowledge-assistant-next',
     citesExcerpts = true,
+    shellSizes?: ShellSizes,
   ) => {
     const { api } = fakeApi();
     api.loadThread = vi.fn(async () => ({
@@ -4433,7 +4440,7 @@ describe('Kilder in the next look', () => {
       ],
     }));
     history.replaceState(null, '', '/?t=t-old');
-    draw(fromTemplate(template).layout, api, true);
+    draw(fromTemplate(template).layout, api, true, shellSizes);
   };
   const showKilder = async () => {
     await waitFor(() => expect(document.querySelectorAll('.uib-answer-mark')).toHaveLength(1));
@@ -4528,6 +4535,20 @@ describe('Kilder in the next look', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alle utdrag' }));
     await waitFor(() => expect(mark.getAttribute('aria-current')).toBeNull());
     expect(screen.getByRole('list', { name: 'Utdrag i svaret' })).toBeTruthy();
+  });
+
+  it('draws the threads beside their filter, the tools and the main column at the theme’s shell sizes', async () => {
+    drawStored('knowledge-assistant-next', true, {
+      primaryWidth: 300,
+      secondaryWidth: 320,
+      mainMaxWidth: 960,
+    });
+    await showKilder();
+    const shell = document.querySelector<HTMLElement>('.uib-shell');
+    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 280}px`);
+    expect(shell?.style.getPropertyValue('--uib-shell-main-max-width')).toBe('960px');
+    const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
+    expect(edge.getAttribute('aria-valuenow')).toBe('320');
   });
 
   it('opens the tool panel 482 px wide in the next look, as dev-kilder-hoyre draws it', async () => {

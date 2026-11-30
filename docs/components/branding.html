@@ -121,6 +121,22 @@ npx @digdir/designsystemet tokens build -t ./design-tokens -o ./design-tokens-bu
           </div>
 
           <div class="wide">
+            <h2>In genki: theme layers</h2>
+            <p>
+              A service genki hosts needs no build of its own. Its theme is the same configuration
+              in layers: Digdir's default, then the organisation's theme, then the service's own
+              <code>spec.interface.theme</code>, each setting only what it changes. The API builds
+              the stylesheet with the pinned Designsystemet library, refuses too little contrast,
+              and the host loads it after Digdir's theme. Owners edit the layers, or paste a config
+              from the theme builder, under «Utforming», «Tema». The organisation's theme has a
+              Testutgave and an I bruk, with «Ta i bruk» and «Gå tilbake», like an element (<a
+                href="../adr/0063-a-service-theme-from-designsystemet.md"
+                >ADR 0063</a
+              >).
+            </p>
+          </div>
+
+          <div class="wide">
             <h2>2. Set the attributes</h2>
             <pre><code>&lt;html lang="nb" data-color-scheme="auto"&gt;
   &lt;body data-size="md" data-color="accent"&gt;</code></pre>

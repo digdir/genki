@@ -350,6 +350,7 @@ import { skillsModule } from './skills.js';
 import { createKeyPoliciesModule } from './key-policies.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { defaultReservedDomains, registerHostRoutes, type HostingRules } from './hosts.js';
+import { themeChecks, themesModule } from './themes.js';
 import {
   defaultHostnameLimit,
   defaultReservedLabels,
@@ -378,9 +379,11 @@ import { archivedPublishRefusal } from './archived-services.js';
 import {
   allowedEnvironments,
   chooseEnvironment,
+  productionEnvironment,
   serviceEnvironmentsModule,
   type EnvironmentChoice,
 } from './service-environments.js';
+import { environmentBlocksModule } from './environment-blocks.js';
 import { onboardingModule } from './onboarding.js';
 import { documentAccessRoutes } from './openapi/access.js';
 import { modelChoice } from './model-choice.js';
@@ -438,6 +441,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockArchiveModule,
   blockImportModule,
   assemblyModule,
+  themesModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,
@@ -475,6 +479,7 @@ export const platformModules: PlatformModuleFactory[] = [
   serviceLifecycleModule,
   stepFlowArchiveModule,
   serviceEnvironmentsModule,
+  environmentBlocksModule,
   operatorModelsModule,
   platformSecretsModule,
   operatorOperationsModule,
@@ -2528,6 +2533,7 @@ export const createPlatform = async (input: PlatformInput) => {
       return outcome;
     };
 
+  const hostThemes = themeChecks(configEntries);
   const mount = <E extends Env, S extends Schema, B extends string>(
     app: Hono<E, S, B>,
     admin?: Admin,
@@ -2540,6 +2546,7 @@ export const createPlatform = async (input: PlatformInput) => {
       issuer: input.endpoints?.issuer,
       altinnResource: input.endpoints?.altinnResource,
       platformLogin: input.platformLogin,
+      theme: hostThemes.hostTheme,
     });
     app.use('*', clientCors(clients));
     for (const path of [
@@ -2800,8 +2807,14 @@ export const createPlatform = async (input: PlatformInput) => {
             async (publisher) =>
               (await directory.list()).find((t) => t.orgNumber === publisher)?.name,
           );
+          const theme = await hostThemes.hostTheme(
+            tenant,
+            shown.theme,
+            entry.environment ?? productionEnvironment,
+          );
           return {
             ...shown,
+            theme,
             blocks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
           };
@@ -3034,6 +3047,8 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    themeProblems: async (d: Definition) =>
+      (await modules.find((m) => m.id === 'themes')?.checkPublish?.(d, d.metadata.tenant)) ?? [],
     liveSessions: runtime.liveSessions,
     ingestion: config.ingestion,
     gates: configurables.gates,
