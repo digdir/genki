@@ -205,7 +205,9 @@ describe('the organisation page', () => {
     await waitFor(() =>
       expect(screen.queryByText('Bjørn Aas publiserte Høringsanalyse, utgave 7')).toBeNull(),
     );
-    expect(screen.getByText('Jon Øien: «Sak DIG-4488, feil i Spør regelverket»')).toBeTruthy();
+    expect(
+      await screen.findByText('Jon Øien: «Sak DIG-4488, feil i Spør regelverket»'),
+    ).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Vis' })).toHaveProperty('value', 'digdir');
   });
 
@@ -260,6 +262,6 @@ describe('the organisation page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Se innholdet' }));
 
     const people = await screen.findByRole('region', { name: 'Personer' });
-    expect(within(people).getByText('Marte Solheim')).toBeTruthy();
+    expect(await within(people).findByText('Marte Solheim')).toBeTruthy();
   });
 });

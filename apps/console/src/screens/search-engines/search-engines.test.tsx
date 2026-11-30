@@ -51,7 +51,7 @@ describe('Søkemotorer', () => {
   it('lists endpoints with engine, location, what the search can do and status', async () => {
     await open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Søkemotorer' })).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Endepunkter' });
+    const table = await screen.findByRole('region', { name: 'Endepunkter' });
     const row = within(table).getByRole('link', { name: 'elastic-digdir' }).closest('tr');
     expect(row?.textContent).toContain('6 av 7: ikke lese avsnitt i rekkefølge');
     expect(row?.textContent).toContain('Data i Norge');
