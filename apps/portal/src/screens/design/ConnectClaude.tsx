@@ -1,4 +1,5 @@
-import { Button, Heading, Paragraph } from '@digdir/designsystemet-react';
+import { Heading, Paragraph } from '@digdir/designsystemet-react';
+import { useLocale } from '@genai/i18n/react';
 import { useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { BusyButton } from '../../components/BusyButton';
@@ -6,6 +7,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { Loading } from '../../states';
+import { dayOf } from './naming';
 import { Problems } from './Problems';
 
 /** «Koble til Claude»: the connector's address, what Claude may do, and how to add it. */
@@ -19,6 +21,7 @@ export const ConnectClaude = ({
   tenantName: string;
 }) => {
   const t = useT();
+  const { locale } = useLocale();
   const [state] = useAsync((signal) => api.design.connector(tenant, signal), [api, tenant]);
   const [busy, setBusy] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -30,7 +33,7 @@ export const ConnectClaude = ({
     ) : (
       <Problems error={state.error} />
     );
-  const { url } = state.data;
+  const { url, lastUsedAt } = state.data;
   const command = `claude mcp add --transport http genki-design ${url}`;
   const disconnect = async () => {
     setBusy(true);
@@ -55,6 +58,11 @@ export const ConnectClaude = ({
           <code>{url}</code>
           <CopyButton text={url} ariaLabel={t('design.copyAddress')} />
         </div>
+        {lastUsedAt && !ended ? (
+          <Paragraph data-size="sm" className="meta">
+            {t('design.connectLastUsed', { when: dayOf(lastUsedAt, locale) })}
+          </Paragraph>
+        ) : null}
       </div>
       <ol className="design-connect-steps">
         <li>{t('design.connectStep1')}</li>
@@ -91,26 +99,5 @@ export const ConnectClaude = ({
       </div>
       {error ? <Problems error={error} /> : null}
     </div>
-  );
-};
-
-/** The toggle in Block Studio's header that opens the guide. */
-export const ConnectClaudeToggle = ({
-  open,
-  onToggle,
-}: {
-  open: boolean;
-  onToggle: () => void;
-}) => {
-  const t = useT();
-  return (
-    <Button
-      variant="secondary"
-      aria-expanded={open}
-      aria-controls="design-connect-claude"
-      onClick={onToggle}
-    >
-      {t('design.connectClaude')}
-    </Button>
   );
 };
