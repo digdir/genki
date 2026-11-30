@@ -59,6 +59,8 @@ const tenantTables = [
   'bff_sessions',
   'request_leases',
   'hostname_claims',
+  'block_drafts',
+  'block_draft_entries',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -1250,6 +1252,28 @@ const migrations: string[] = [
      name text primary key,
      claimed_at timestamptz not null
    )`,
+  `create table if not exists block_drafts (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     base_version integer not null,
+     source text not null,
+     definition jsonb not null,
+     updated_by text not null,
+     updated_at text not null,
+     primary key (tenant, block)
+   )`,
+  ...tenantIsolation('block_drafts'),
+  `create table if not exists block_draft_entries (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     entry jsonb not null,
+     primary key (tenant, block, draft, revision)
+   )`,
+  ...tenantIsolation('block_draft_entries'),
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

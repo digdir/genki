@@ -35,6 +35,7 @@ responsibilities:
   - Stream a block's working draft to everyone editing it, with presence and proposals from Claude, over server-sent events fanned out across replicas by Postgres NOTIFY (ADR 0075)
   - Build theme layers (Digdir default, organisation, service) to CSS in process with the pinned Designsystemet library, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)
 files:
+  - apps/api/src/block-drafts.ts
   - apps/api/src/main.ts
   - apps/api/src/composition.ts
   - apps/api/src/app.ts
@@ -74,6 +75,13 @@ edges:
     witness:
       file: apps/api/src/design-connector/preview-page.ts
       imports: '@genai/ui-blocks'
+  - to: block-ops
+    label: Working drafts of design elements, edited by op
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/block-drafts.ts
+      imports: '@genai/block-ops'
   - to: operations
     label: Try a descriptor in review (raw tier)
     kind: call

@@ -814,7 +814,7 @@ export const sourceOf = async (
     documents: kudosDocuments(kudosClientFor(kudos, source.profile), source),
     profile: kudosProfileFor(kudos, source.profile),
     maxFileBytes: maxDocumentBytes,
-    fetchFile: (file) => fetchKudosFile(file, download),
+    fetchFile: async (file) => (await fetchKudosFile(file, download)).bytes,
     converter,
   });
 };
@@ -1122,12 +1122,13 @@ export const knowledgeListingOf = async (
     file: async (record, sha256) => {
       const file = ((record as KudosDocument).files ?? []).find((f) => f.sha256 === sha256);
       if (!file) throw new FileGone('the document no longer lists the file');
-      const bytes = await fetchKudosFile(file, download);
+      const fetched = await fetchKudosFile(file, download);
       return sameFile(
         {
           name: file.url?.split('/').pop() ?? `${sha256}.pdf`,
-          bytes,
+          bytes: fetched.bytes,
           ...(file.mimetype ? { mimetype: file.mimetype } : {}),
+          fetchedFrom: { url: fetched.url, via: fetched.via },
         },
         sha256,
       );
@@ -1138,7 +1139,7 @@ export const knowledgeListingOf = async (
           documents: [record as KudosDocument],
           profile,
           maxFileBytes: maxDocumentBytes,
-          fetchFile: (file) => fetchKudosFile(file, download),
+          fetchFile: async (file) => (await fetchKudosFile(file, download)).bytes,
           converter,
         }),
         'the document',

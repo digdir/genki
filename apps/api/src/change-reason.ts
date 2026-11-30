@@ -3,7 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { changeReasonOf, isReasonLongEnough, problem, reasonTooShort } from './http.js';
 
-export type ReasonFreeWrite = 'run' | 'check' | 'personal' | 'feedback' | 'application';
+export type ReasonFreeWrite = 'run' | 'check' | 'personal' | 'feedback' | 'application' | 'draft';
 
 export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'PUT /tenants/:tenant/me/preferences': 'personal',
@@ -32,6 +32,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /definitions/validate': 'check',
   'POST /tenants/:tenant/blocks/preview': 'check',
   'POST /tenants/:tenant/blocks/import': 'check',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/ops': 'draft',
   'POST /tenants/:tenant/themes/check': 'check',
   'POST /tenants/:tenant/tracing/connections/:id/check': 'check',
   'POST /tenants/:tenant/services/:id/batch-runs/estimate': 'check',

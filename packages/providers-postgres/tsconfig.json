@@ -12,6 +12,9 @@
       "path": "../contracts"
     },
     {
+      "path": "../block-ops"
+    },
+    {
       "path": "../kernel"
     },
     {

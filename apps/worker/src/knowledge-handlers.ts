@@ -848,6 +848,7 @@ export const knowledgeWork = (
     run: IngestionExecution,
     sender: IngestionExecution | undefined,
   ) {
+    let fetched: { file: DocumentFile; record: { dataset: string; id: string } };
     try {
       const waiter = sender
         ? { dataset: job.data.dataset, record: job.data.record }
@@ -858,10 +859,21 @@ export const knowledgeWork = (
         throw new Error(`record ${waiter.record} is not a record of its dataset`);
       const { listing } = await listingFor(deps, sender ?? run, job.signal, () => deps.converter);
       if (!listing.file) throw new Error(`the source of record ${waiter.record} fetches no file`);
-      return await listing.file(record.record, job.data.file);
+      fetched = { file: await listing.file(record.record, job.data.file), record };
     } catch (error) {
       throw new FetchFailed(error);
     }
+    // Where the bytes came from is kept with this record's file only, never with the conversion
+    // every organisation that holds the file shares (issue 631, ADR 0042). It is extra
+    // information: a failed write is logged by the error's name, and the conversion goes on.
+    const from = fetched.file.fetchedFrom;
+    if (from)
+      try {
+        await deps.records.fetched(fetched.record, job.data.file, from);
+      } catch (error) {
+        deps.log?.('fetched url could not be kept', { error: (error as Error).name });
+      }
+    return fetched.file;
   }
 
   /** The index job of a record whose wait a stored conversion ended. */

@@ -197,9 +197,18 @@ describe('the assistant host', () => {
 
   it('keeps a service in one language to it, with no language choice, whatever the browser asks for', async () => {
     const bokmal = { ...view, languages: ['nb'] };
+    const langWhenDrawn = new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('.ah-signin-page')) return;
+        observer.disconnect();
+        resolve(document.documentElement.lang);
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+    });
     draw('/', genki({ '/api/v1/hosts/ka.example.no': () => json(bokmal) }), 'en');
 
-    expect(await screen.findByRole('link', { name: 'Klarspråkassistenten' })).toBeTruthy();
+    expect(await langWhenDrawn).toBe('nb');
+    expect(screen.getByRole('link', { name: 'Klarspråkassistenten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Logg inn' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Språk / Language' })).toBeNull();
     expect(document.documentElement.lang).toBe('nb');

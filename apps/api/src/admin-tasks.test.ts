@@ -20,6 +20,9 @@ const reason = 'Endring i testen';
 const notAdminChanges = reasonFreeWrites;
 
 const throughAdminTasks = [
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/publish',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft',
   'POST /tenants/:tenant/design-connector/requests/:request',
   'POST /tenants/:tenant/blocks/:id/share-requests',
   'DELETE /tenants/:tenant/blocks/:id',

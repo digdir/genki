@@ -1,0 +1,52 @@
+apiVersion: genai/v1
+kind: Block
+metadata: { tenant: '991825827', id: source-list, name: Kildeliste }
+spec:
+  tier: declarative
+  title: { nb: Kildeliste, en: Source list }
+  zones: [main]
+  events: [open-document]
+  states: [empty, filled]
+
+  # Texts the designer keeps in one place
+  texts:
+    nb: { title: Kilder, empty: Ingen kilder funnet, open: Åpne kilde }
+    en: { title: Sources, empty: No sources found, open: Open source }
+  template:
+    version: 1
+    states:
+      empty: { type: alert, id: empty, color: info, text: { t: empty } }
+    slots:
+      footer: { allow: [tag, link, button], default: [] }
+    root:
+      type: stack
+      id: list
+      gap: md # the gap between cards
+      children:
+        - { type: heading, id: title, level: 3, text: { t: title } }
+
+        - type: each
+          id: rows
+          of: sources
+          as: s
+          max: 5
+          children:
+            - type: card
+              id: source-card
+              x-figma: { node: '12:34' }
+              children:
+                - { type: paragraph, id: source-title, text: { bind: s.title } }
+                - {
+                    type: paragraph,
+                    id: excerpt,
+                    size: sm,
+                    variant: subtle,
+                    text: { bind: s.excerpt },
+                  }
+                # The open button
+                - type: button
+                  id: open
+                  variant: tertiary
+                  text: { t: open }
+                  event: { name: open-document, source: s.index }
+        - { type: slot, id: footer, name: footer }
