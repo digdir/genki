@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { fromTemplate, type AssistantLayout } from '@genai/ui-blocks/builder';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../../App';
 import { mockAnsattporten } from '../../../auth';
 import { exampleServices, mockFetch } from '../../../mock';
 import { kari } from '../../../test-utils';
+import type { ApiClient } from '../../../api';
+import { usePinnedLooks } from './FromDesign';
 import { draftStart, storedLayout, withPinsOf } from './layoutStore';
 import { heldStudio, withStudio } from '../../design/studio.test-utils';
 
@@ -299,5 +309,42 @@ describe('the service’s Utforming tab with blockStudio off', () => {
     await openBlocks();
     await screen.findByRole('group', { name: 'Høyre' });
     expect(screen.queryByRole('region', { name: 'Fra Utforming' })).toBeNull();
+  });
+});
+
+describe('looks in the try view', () => {
+  it('reads each pinned look edition and draws it under its built-in block', async () => {
+    const asked: string[] = [];
+    const api = {
+      design: {
+        detail: async (_tenant: string, publisher: string, id: string, version?: number) => {
+          asked.push(`${publisher}/${id}@${version}`);
+          return {
+            edition: {
+              definition: {
+                spec: {
+                  tier: 'built-in',
+                  builtIn: 'sources',
+                  look: { '--genai-sources-title-gap': 'size.4' },
+                },
+              },
+            },
+          };
+        },
+      },
+    } as unknown as ApiClient;
+    const layout = {
+      zones: {
+        main: [{ block: 'chat' }],
+        secondary: [{ block: 'sources', ref: '999888777/kilder-ka@2' }],
+      },
+    };
+    const { result } = renderHook(() => usePinnedLooks(api, '999888777', layout));
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        sources: { variables: { '--genai-sources-title-gap': 'size.4' }, texts: {} },
+      }),
+    );
+    expect(asked).toEqual(['999888777/kilder-ka@2']);
   });
 });

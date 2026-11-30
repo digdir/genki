@@ -31,9 +31,6 @@ export const originColor: Record<BlockOrigin, 'info' | 'success' | 'warning'> = 
 export const designPath = (publisher: string, id: string) =>
   `/design/${encodeURIComponent(publisher)}/${encodeURIComponent(id)}`;
 
-export const versionsPath = (publisher: string, id: string) =>
-  `${designPath(publisher, id)}/versions`;
-
 /** A technical id made from a name: lower case, Norwegian letters spelled out, words joined by hyphens. */
 export const idFromName = (name: string) =>
   name

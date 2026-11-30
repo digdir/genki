@@ -11,6 +11,7 @@ import {
 } from '@genai/ui-blocks/builder';
 import '@genai/ui-blocks/styles.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ElementLooks } from '../../api/design';
 
 const service = 'forhandsvisning';
 const frameWidth = 1280;
@@ -99,7 +100,15 @@ export const previewLayout = (
   return { version: 1, look, zones };
 };
 
-const Live = ({ layout, state }: { layout: AssistantLayout; state: BlockState }) => {
+const Live = ({
+  layout,
+  state,
+  looks,
+}: {
+  layout: AssistantLayout;
+  state: BlockState;
+  looks: ElementLooks | undefined;
+}) => {
   const api = useMemo(() => fixtureApi(state), [state]);
   const assistant = useAssistant({ api, layout, service, tenant: service });
   const asked = useRef(false);
@@ -108,7 +117,14 @@ const Live = ({ layout, state }: { layout: AssistantLayout; state: BlockState })
     asked.current = true;
     assistant.send(question);
   }, [assistant, state]);
-  return <AssistantView assistant={assistant} frameWidth={frameWidth} host={service} />;
+  return (
+    <AssistantView
+      assistant={assistant}
+      frameWidth={frameWidth}
+      host={service}
+      {...(looks ? { looks } : {})}
+    />
+  );
 };
 
 /** One of genki's built-in blocks, drawn by the real host with genki's made-up answer. */
@@ -118,12 +134,14 @@ export const BuiltInPreview = ({
   settings,
   look,
   state,
+  looks,
 }: {
   block: string;
   zone: BlockZone;
   settings: BlockSettings;
   look: Look;
   state: BlockState;
+  looks?: ElementLooks | undefined;
 }) => {
   const layout = useMemo(
     () => previewLayout(block, zone, settings, look),
@@ -142,7 +160,7 @@ export const BuiltInPreview = ({
   }, []);
   return (
     <div ref={box} className="design-frame" style={{ width: frameWidth, zoom }}>
-      <Live key={state} layout={layout} state={state} />
+      <Live key={state} layout={layout} state={state} looks={looks} />
     </div>
   );
 };
