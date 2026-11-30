@@ -309,6 +309,11 @@ const writeRecord = async (
   const strategy = options.chunking.strategy;
   const parts = strategy.kind === 'parts-unit' ? partsChunksOf(document, strategy) : undefined;
   const prepared = parts ?? (await prepareDocument(document, options.chunking, 'pipeline'));
+  // Text that chunks to nothing leaves nothing to find, so it is a skip, not a stored document.
+  if (prepared.chunks.length === 0) {
+    applied(await options.records.replace(record, options.generation, { skip: 'no_chunks' }));
+    return 'skipped';
+  }
   // Each chunk names its file and pages, and takes its id from them (ADR 0042, "Identity and chunks").
   const indexed = toIndexDocument(record.id, prepared.doc, prepared.chunks, prepared.phrases);
   // The listed url stands when the stored fields name none, as Kudos's page does (issue 651).

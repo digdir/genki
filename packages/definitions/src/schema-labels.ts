@@ -257,6 +257,7 @@ const interfaceFields: Record<string, Pair> = {
     ['primary', 'main', 'secondary'].flatMap((zone): [string, Pair][] => [
       [`layout.zones.${zone}.block`, ['Designelement', 'Design element']],
       [`layout.zones.${zone}.settings`, ['Valg', 'Options']],
+      [`layout.zones.${zone}.slots`, ['Innhold i plassene', 'Slot content']],
       [
         `layout.zones.${zone}.ref`,
         ['Fast utgave av designelementet', 'Pinned design element edition'],

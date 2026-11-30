@@ -228,6 +228,9 @@ export const Library = ({ api }: { api: ApiClient }) => {
       </Heading>
       {actions ? (
         <div className="actions-row">
+          <Button asChild variant="tertiary" data-size="sm">
+            <a href="#/demo-connect">{t('demos.connectClaude')}</a>
+          </Button>
           <Button asChild variant="secondary" data-size="sm">
             <a href="#/demos?settings=1">{t('demos.settings')}</a>
           </Button>

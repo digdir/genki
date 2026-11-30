@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Details,
   Fieldset,
   FieldsetLegend,
   Heading,
@@ -25,7 +26,7 @@ import { navigate } from '../../hooks';
 import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
-import { commandsText, parseCommands } from './commands';
+import { commandsText, describeCommand, parseCommands } from './commands';
 import { DirectorDraft } from './StudioDirector';
 import {
   appLabel,
@@ -34,9 +35,11 @@ import {
   clock,
   Crumbs,
   demoHref,
+  failureText,
   problemText,
   requestRecording,
   specOnly,
+  useOnce,
 } from './shared';
 import { VoiceSelect } from './VoiceSelect';
 
@@ -104,6 +107,7 @@ export interface EditorState {
   version: number | undefined;
   recorder: RecorderMode;
   initial: DemoSpec;
+  ownDraft: boolean;
 }
 
 const useEditorState = (api: ApiClient, id: string | undefined) => {
@@ -127,6 +131,7 @@ const useEditorState = (api: ApiClient, id: string | undefined) => {
               version: demo.version,
               recorder: demo.recorder ?? 'workflow',
               initial: specOnly(demo),
+              ownDraft: demo.storyboard?.ownDraft ?? false,
             },
           });
         } else {
@@ -138,6 +143,7 @@ const useEditorState = (api: ApiClient, id: string | undefined) => {
               version: undefined,
               recorder: settings.recorder,
               initial: emptySpec(settings.voice, settings.viewport),
+              ownDraft: true,
             },
           });
         }
@@ -214,6 +220,8 @@ const EditorForm = ({
   const [saving, setSaving] = useState(false);
   const [trying, setTrying] = useState<number | undefined>();
   const [directing, setDirecting] = useState(loaded.id === undefined);
+  const [saveError, setSaveError] = useState<string | undefined>();
+  const [pending, once] = useOnce((error) => setSaveError(failureText(error, t)));
   const id = loaded.id ?? (idTouched ? newId : slugOf(draft.spec.title));
   const built = useMemo(() => build(draft, t), [draft, t]);
   const dirty =
@@ -335,7 +343,7 @@ const EditorForm = ({
           </Heading>
           <DirectorDraft
             api={api}
-            current={[]}
+            current={steps.filter((s) => s.say.trim())}
             onAccept={(spec) => {
               setDraft(draftOf(spec));
               setDirecting(false);
@@ -349,6 +357,17 @@ const EditorForm = ({
         </section>
       </>
     );
+  const saveOwn = () =>
+    once(async () => {
+      setSaveError(undefined);
+      const saved = await saveWith(t('studio.reasonOwnDraft'));
+      navigate('/demos', { demo: saved.id });
+    });
+  const tryStep = async (n: number, reason: string) => {
+    const saved = dirty ? await saveWith(reason) : undefined;
+    const started = await requestRecording(api, saved?.id ?? id, reason, t, n);
+    navigate('/demos', { recording: started.id });
+  };
   return (
     <>
       <Crumbs
@@ -368,7 +387,11 @@ const EditorForm = ({
         ) : null}
       </div>
       <div className="actions-row demo-editor-actions">
-        <Button data-size="sm" onClick={() => setSaving(true)} disabled={!dirty}>
+        <Button
+          data-size="sm"
+          onClick={() => (loaded.ownDraft ? saveOwn() : setSaving(true))}
+          disabled={!dirty || pending}
+        >
           {t('demos.save')}
         </Button>
         <Button
@@ -389,6 +412,7 @@ const EditorForm = ({
         </Button>
       </div>
       {!built.ok && yaml === undefined ? <Alert data-color="warning">{built.message}</Alert> : null}
+      {saveError ? <Alert data-color="danger">{saveError}</Alert> : null}
       <ReasonDialog
         open={saving}
         title={t('demos.saveTitle')}
@@ -406,12 +430,7 @@ const EditorForm = ({
         text={`${t('demos.tryStepText', { n: trying ?? 0 })}${dirty ? ` ${t('demos.tryStepSaveText')}` : ''}`}
         confirmLabel={dirty ? t('demos.tryStepConfirm') : t('demos.tryStepConfirmSaved')}
         onClose={() => setTrying(undefined)}
-        onConfirm={async (reason) => {
-          const n = trying ?? 1;
-          const saved = dirty ? await saveWith(reason) : undefined;
-          const started = await requestRecording(api, saved?.id ?? id, reason, t, n);
-          navigate('/demos', { recording: started.id });
-        }}
+        onConfirm={(reason) => tryStep(trying ?? 1, reason)}
       />
       <div className="demo-editor">
         <div className="stack">
@@ -546,6 +565,8 @@ const EditorForm = ({
               <ol className="demo-step-list">
                 {steps.map((s, i) => {
                   const n = i + 1;
+                  const read = parseCommands(draft.commands[i] ?? '');
+                  const clicks = read.ok ? read.commands : [];
                   return (
                     <li
                       key={i}
@@ -596,15 +617,30 @@ const EditorForm = ({
                         value={s.say}
                         onChange={(e) => setStep(i, { say: e.target.value })}
                       />
-                      <Textfield
-                        label={t('demos.stepDo')}
-                        description={t('demos.stepDoHelp')}
-                        multiline
-                        rows={Math.max(2, (draft.commands[i] ?? '').split('\n').length)}
-                        className="demo-commands"
-                        value={draft.commands[i] ?? ''}
-                        onChange={(e) => setCommands(i, e.target.value)}
-                      />
+                      {clicks.length ? (
+                        <div className="stack-sm">
+                          <span className="ds-label">{t('demos.stepDo')}</span>
+                          <ol className="demo-step-clicks">
+                            {clicks.map((command, j) => (
+                              <li key={j}>{describeCommand(command, t)}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      ) : null}
+                      <Details>
+                        <Details.Summary>{t('demos.advanced')}</Details.Summary>
+                        <Details.Content>
+                          <Textfield
+                            label={t('demos.stepDo')}
+                            description={t('demos.stepDoHelp')}
+                            multiline
+                            rows={Math.max(2, (draft.commands[i] ?? '').split('\n').length)}
+                            className="demo-commands"
+                            value={draft.commands[i] ?? ''}
+                            onChange={(e) => setCommands(i, e.target.value)}
+                          />
+                        </Details.Content>
+                      </Details>
                       <Textfield
                         label={t('demos.stepHold')}
                         type="number"
@@ -618,8 +654,12 @@ const EditorForm = ({
                         <Button
                           data-size="sm"
                           variant="secondary"
-                          disabled={!canRecord(loaded.recorder) || !built.ok}
-                          onClick={() => setTrying(n)}
+                          disabled={!canRecord(loaded.recorder) || !built.ok || pending}
+                          onClick={() =>
+                            loaded.ownDraft
+                              ? once(() => tryStep(n, t('studio.reasonTrialOwn', { n })))
+                              : setTrying(n)
+                          }
                         >
                           {t('demos.tryStep')}
                         </Button>

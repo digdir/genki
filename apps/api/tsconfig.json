@@ -21,6 +21,12 @@
       "path": "../../packages/block-import"
     },
     {
+      "path": "../../packages/block-ops"
+    },
+    {
+      "path": "../../packages/block-live"
+    },
+    {
       "path": "../../packages/kernel"
     },
     {

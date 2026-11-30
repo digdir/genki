@@ -20,9 +20,14 @@ const reason = 'Endring i testen';
 const notAdminChanges = reasonFreeWrites;
 
 const throughAdminTasks = [
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/publish',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft',
   'POST /tenants/:tenant/design-connector/requests/:request',
   'POST /tenants/:tenant/blocks/:id/share-requests',
   'DELETE /tenants/:tenant/blocks/:id',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/proposals',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft/proposals/:proposal',
   'PUT /tenants/:tenant/themes/organisation',
   'DELETE /tenants/:tenant/themes/organisation',
   'POST /tenants/:tenant/themes/organisation/promote',
@@ -106,6 +111,7 @@ const throughAdminTasks = [
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',
   'POST /operator/demos/:id/recordings',
+  'POST /operator/demos/:id/storyboard',
   'POST /operator/recordings/:id/cancel',
   'PUT /operator/demo-settings',
   'POST /operator/demo-voices/:voice/sample',

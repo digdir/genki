@@ -1,14 +1,26 @@
 import { blockFieldRoots, fieldOf, type BlockField } from '@genai/contracts/block-fields';
 import {
   isHttpsAddress,
+  isStyleLiteral,
+  isTemplateToken,
   templateAliasPattern,
+  templateBreakpoints,
   templateDrawn,
   templateElements,
+  templateExtensionPattern,
   templateIcons,
   templateLimits,
+  templateLook,
+  templateNamePattern,
+  templateNodeIdPattern,
   templatePagePattern,
   templatePathPattern,
+  templateSlotElements,
+  templateSpecLimits,
+  templateTokens,
   type BlockTemplate,
+  type TemplateLookProperty,
+  type TemplateTokenGroup,
   type TemplateAction,
   type TemplateCondition,
   type TemplateHref,
@@ -112,6 +124,12 @@ const action = z.discriminatedUnion('name', [
   }),
   z.strictObject({ name: z.literal('open-page'), page: pageId }),
   z.strictObject({ name: z.literal('notify'), text }),
+  z.strictObject({
+    name: z.literal('copy'),
+    text,
+    format: z.enum(['plain', 'markdown']).optional(),
+    done: text.optional(),
+  }),
 ]);
 
 const condition: z.ZodType<TemplateCondition> = z.lazy(
@@ -127,73 +145,141 @@ const condition: z.ZodType<TemplateCondition> = z.lazy(
     ]) as unknown as z.ZodType<TemplateCondition>,
 );
 
-const gap = z.enum(['none', 'sm', 'md', 'lg']).optional();
-const max = z.number().int().min(1).max(L.eachMax).optional();
+const S = templateSpecLimits;
+
+export const extensible = <Shape extends z.core.$ZodLooseShape>(shape: Shape) =>
+  z.looseObject(shape).superRefine((value, ctx) => {
+    const unknown = Object.keys(value).filter(
+      (key) => !Object.hasOwn(shape, key) && !templateExtensionPattern.test(key),
+    );
+    if (unknown.length > 0)
+      ctx.addIssue({ code: 'unrecognized_keys', keys: unknown, input: value });
+  });
+
+const gaps = ['none', 'sm', 'md', 'lg'] as const;
+const gap = z.enum(gaps).optional();
+const propKey = z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,63}$/, 'must be the name of a prop');
+const max = z
+  .union([z.number().int().min(1).max(L.eachMax), z.strictObject({ prop: propKey })])
+  .optional();
+const nodeId = z
+  .string()
+  .regex(
+    templateNodeIdPattern,
+    'must be lower case letters, digits and dashes, up to 32, not starting with x-',
+  );
+const name = z
+  .string()
+  .regex(templateNamePattern, 'must be a short name in lower camel case, up to 32');
+const valueName = z
+  .string()
+  .regex(
+    /^(?!x-)[a-z][a-zA-Z0-9-]{0,31}$/,
+    'must be letters, digits and dashes, up to 32, not starting with x-',
+  );
+const tokenRef = z.string().min(1).max(64);
+const look = z
+  .strictObject(
+    Object.fromEntries(
+      Object.keys(templateLook).map((key) => [key, tokenRef.optional()]),
+    ) as Record<TemplateLookProperty, z.ZodOptional<typeof tokenRef>>,
+  )
+  .optional();
+const base = { id: nodeId.optional(), look };
+
+const attributes = {
+  wrap: z.boolean().optional(),
+  align: z.enum(['start', 'center', 'end', 'baseline']).optional(),
+  cardVariant: z.enum(['default', 'tinted']).optional(),
+  open: z.boolean().optional(),
+  level: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+  headingSize: z.enum(['2xs', 'xs', 'sm', 'md']).optional(),
+  paragraphSize: z.enum(['sm', 'md']).optional(),
+  paragraphVariant: z.enum(['default', 'subtle']).optional(),
+  ordered: z.boolean().optional(),
+  buttonVariant: z.enum(['primary', 'secondary', 'tertiary']).optional(),
+  tagColor: z.enum(['neutral', 'info', 'success', 'warning', 'danger', 'accent']).optional(),
+  alertColor: z.enum(['info', 'success', 'warning', 'danger']),
+  skeletonVariant: z.enum(['text', 'rectangle', 'circle']).optional(),
+  rows: z.number().int().min(1).max(S.skeletonRows).optional(),
+};
+const A = attributes;
+
+const variantAttributes: Partial<Record<string, z.ZodType>> = {
+  stack: z.strictObject({ gap, look }),
+  row: z.strictObject({ gap, wrap: A.wrap, align: A.align, look }),
+  card: z.strictObject({ variant: A.cardVariant, look }),
+  details: z.strictObject({ open: A.open, look }),
+  heading: z.strictObject({ level: A.level.optional(), size: A.headingSize, look }),
+  paragraph: z.strictObject({ size: A.paragraphSize, variant: A.paragraphVariant, look }),
+  list: z.strictObject({ ordered: A.ordered, look }),
+  button: z.strictObject({ variant: A.buttonVariant, look }),
+  tag: z.strictObject({ color: A.tagColor, look }),
+  alert: z.strictObject({ color: A.alertColor.optional(), look }),
+  skeleton: z.strictObject({ variant: A.skeletonVariant, rows: A.rows, look }),
+  menu: z.strictObject({ variant: A.buttonVariant, look }),
+};
 
 const node: z.ZodType<TemplateNode> = z.lazy(
   () =>
     z.discriminatedUnion('type', [
-      z.strictObject({ type: z.literal('stack'), gap, children: z.array(node) }),
-      z.strictObject({
+      extensible({ type: z.literal('stack'), ...base, gap, children: z.array(node) }),
+      extensible({
         type: z.literal('row'),
+        ...base,
         gap,
-        wrap: z.boolean().optional(),
-        align: z.enum(['start', 'center', 'end', 'baseline']).optional(),
+        wrap: A.wrap,
+        align: A.align,
         children: z.array(node),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('card'),
-        variant: z.enum(['default', 'tinted']).optional(),
+        ...base,
+        variant: A.cardVariant,
         children: z.array(node),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('details'),
+        ...base,
         summary: text,
-        open: z.boolean().optional(),
+        open: A.open,
         children: z.array(node),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('heading'),
-        level: z.union([z.literal(2), z.literal(3), z.literal(4)]),
-        size: z.enum(['2xs', 'xs', 'sm', 'md']).optional(),
+        ...base,
+        level: A.level,
+        size: A.headingSize,
         text,
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('paragraph'),
-        size: z.enum(['sm', 'md']).optional(),
-        variant: z.enum(['default', 'subtle']).optional(),
+        ...base,
+        size: A.paragraphSize,
+        variant: A.paragraphVariant,
         text,
       }),
-      z.strictObject({
-        type: z.literal('list'),
-        ordered: z.boolean().optional(),
-        items: z.array(node),
-      }),
-      z.strictObject({ type: z.literal('link'), href, text }),
-      z.strictObject({
+      extensible({ type: z.literal('list'), ...base, ordered: A.ordered, items: z.array(node) }),
+      extensible({ type: z.literal('link'), ...base, href, text }),
+      extensible({
         type: z.literal('button'),
-        variant: z.enum(['primary', 'secondary', 'tertiary']).optional(),
+        ...base,
+        variant: A.buttonVariant,
         text,
         event: action,
       }),
-      z.strictObject({
-        type: z.literal('tag'),
-        color: z.enum(['neutral', 'info', 'success', 'warning', 'danger', 'accent']).optional(),
-        text,
-      }),
-      z.strictObject({
-        type: z.literal('alert'),
-        color: z.enum(['info', 'success', 'warning', 'danger']),
-        text,
-      }),
-      z.strictObject({ type: z.literal('divider') }),
-      z.strictObject({
+      extensible({ type: z.literal('tag'), ...base, color: A.tagColor, text }),
+      extensible({ type: z.literal('alert'), ...base, color: A.alertColor, text }),
+      extensible({ type: z.literal('divider'), ...base }),
+      extensible({
         type: z.literal('icon'),
+        ...base,
         name: z.enum(templateIcons),
         label: text.optional(),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('table'),
+        ...base,
         rows: path,
         as: alias,
         max,
@@ -202,33 +288,104 @@ const node: z.ZodType<TemplateNode> = z.lazy(
           .min(1)
           .max(L.columns),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('keyValue'),
+        ...base,
         items: z
           .array(z.strictObject({ key: text, value: text }))
           .min(1)
           .max(L.keyValueItems),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('each'),
+        ...base,
         of: path,
         as: alias,
         max,
         children: z.array(node),
       }),
-      z.strictObject({
+      extensible({
         type: z.literal('if'),
+        ...base,
         when: condition,
         then: z.array(node),
         else: z.array(node).optional(),
       }),
+      extensible({
+        type: z.literal('skeleton'),
+        ...base,
+        variant: A.skeletonVariant,
+        rows: A.rows,
+      }),
+      extensible({ type: z.literal('slot'), ...base, name }),
+      extensible({
+        type: z.literal('menu'),
+        ...base,
+        label: text,
+        variant: A.buttonVariant,
+        items: z
+          .array(z.strictObject({ text, event: action }))
+          .min(1)
+          .max(S.menuItems),
+      }),
     ]) as unknown as z.ZodType<TemplateNode>,
 );
 
-const templateShape = z.strictObject({
+const atMost = (limit: number, what: string) =>
+  [(record: object) => Object.keys(record).length <= limit, `at most ${limit} ${what}`] as const;
+
+const variant = extensible({
+  values: z
+    .array(valueName)
+    .min(2)
+    .max(S.variantValues)
+    .refine((values) => new Set(values).size === values.length, 'values must differ'),
+  default: valueName,
+  apply: z
+    .record(
+      valueName,
+      z.record(nodeId, z.record(z.string(), z.unknown())).refine(...atMost(S.applyNodes, 'nodes')),
+    )
+    .optional(),
+}).refine((axis) => axis.values.includes(axis.default), {
+  message: 'the default must be one of the values',
+  path: ['default'],
+});
+
+const slot = extensible({
+  allow: z.array(z.enum(templateSlotElements)).min(1),
+  default: z.array(node).max(S.slotDefault).optional(),
+});
+
+const responsiveRule = z.strictObject({
+  hide: z.array(nodeId).max(S.responsiveNodes).optional(),
+  gap: z
+    .record(nodeId, z.enum(gaps))
+    .refine(...atMost(S.responsiveNodes, 'nodes'))
+    .optional(),
+  columns: z
+    .record(nodeId, z.number().int().min(1).max(S.columns))
+    .refine(...atMost(S.responsiveNodes, 'nodes'))
+    .optional(),
+});
+
+export const blockTemplateShape = extensible({
   version: z.literal(1),
   root: node,
   states: z.partialRecord(z.enum(blockStates), node).optional(),
+  variants: z
+    .record(name, variant)
+    .refine(...atMost(S.variants, 'variants'))
+    .optional(),
+  tokens: z
+    .record(name, tokenRef)
+    .refine(...atMost(S.tokens, 'tokens'))
+    .optional(),
+  slots: z
+    .record(name, slot)
+    .refine(...atMost(S.slots, 'slots'))
+    .optional(),
+  responsive: z.partialRecord(z.enum(templateBreakpoints), responsiveRule).optional(),
 });
 
 /** The declarative tier's template: bounded by a pre-pass, then parsed. */
@@ -238,7 +395,7 @@ export const blockTemplate = z
     const refused = templatePrePass(value);
     if (refused) ctx.addIssue({ code: 'custom', message: refused });
   })
-  .pipe(templateShape) as unknown as z.ZodType<BlockTemplate>;
+  .pipe(blockTemplateShape) as unknown as z.ZodType<BlockTemplate>;
 
 interface Scope {
   alias: string;
@@ -269,6 +426,11 @@ const lookup = (scope: Scope | undefined, name: string) => {
 const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
   const errors: ValidationError[] = [];
   const reads = new Set<string>();
+  const keys = new Set<string>();
+  const propsRead = new Set<string>();
+  const statesUsed = new Set<string>();
+  const literals: string[] = [];
+  const ids = new Map<string, TemplateNode>();
   let paths = 0;
   const fail = (at: string, message: string) => errors.push({ path: at, message });
 
@@ -284,6 +446,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
           ? spec.props.properties[key]
           : undefined;
       if (!prop) return void fail(at, `${p} is not a prop of the block`);
+      propsRead.add(key as string);
       return { kind: 'value', canonical: p, type: String(prop.type ?? 'string'), prop: true };
     }
     if (!item && !roots.has(head)) return void fail(at, `${p} is not a field a block may read`);
@@ -325,11 +488,12 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
 
   const textKeyIn = (key: string, at: string) => {
     const nb = spec?.texts?.nb ?? {};
+    keys.add(key);
     if (spec && !Object.hasOwn(nb, key)) fail(at, `${key} is not a text in bokmål`);
   };
 
   const part = (one: TextPart, scope: Scope | undefined, at: string) => {
-    if (typeof one === 'string') return;
+    if (typeof one === 'string') return void (one.trim() && literals.push(at));
     if ('t' in one) {
       const args = one.args ?? {};
       if (Object.hasOwn(args, 'count') && typeof args.count === 'object') {
@@ -365,7 +529,8 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
     if (spec && !(spec.events ?? []).includes(a.name))
       fail(`${at}.name`, `${a.name} is not one of the events the block declares`);
     if (a.name === 'ask') textOf(a.question, scope, `${at}.question`);
-    if (a.name === 'notify') textOf(a.text, scope, `${at}.text`);
+    if (a.name === 'notify' || a.name === 'copy') textOf(a.text, scope, `${at}.text`);
+    if (a.name === 'copy' && a.done) textOf(a.done, scope, `${at}.done`);
     if (a.name === 'open-document') {
       const found = value(a.source, scope, `${at}.source`);
       if (found && found.canonical !== 'sources.index')
@@ -379,6 +544,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
   };
 
   const stateIn = (state: string, at: string) => {
+    statesUsed.add(state);
     if (spec && !(spec.states ?? []).includes(state))
       fail(at, `${state} is not one of the states the block declares`);
   };
@@ -411,35 +577,116 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
     return { alias: name, list: listPath, parent: scope };
   };
 
+  const tokens = template.tokens ?? {};
+  const tokenGroup = (value: string): TemplateTokenGroup | string => {
+    if (isStyleLiteral(value))
+      return `${value} is a value, not a token; name a Designsystemet token such as size.4`;
+    const alias = value.includes('.')
+      ? value
+      : Object.hasOwn(tokens, value)
+        ? tokens[value]
+        : undefined;
+    if (alias === undefined)
+      return `${value} is not a Designsystemet token or one of the template's tokens`;
+    if (!isTemplateToken(alias)) return `${alias} is not a Designsystemet token`;
+    return alias.slice(0, alias.indexOf('.'));
+  };
+  const isGroup = (found: string): found is TemplateTokenGroup =>
+    Object.hasOwn(templateTokens, found);
+
+  const lookOf = (n: TemplateNode, at: string) => {
+    for (const [property, value] of Object.entries(n.look ?? {})) {
+      const rule = templateLook[property as TemplateLookProperty];
+      const where = `${at}.look.${property}`;
+      if (!(rule.on as readonly string[]).includes(n.type)) {
+        fail(where, `a ${n.type} takes no ${property}`);
+        continue;
+      }
+      const found = tokenGroup(String(value));
+      if (!isGroup(found)) fail(where, found);
+      else if (found !== rule.group)
+        fail(where, `${property} takes a ${rule.group} token, not ${String(value)}`);
+    }
+  };
+
+  const maxOf = (m: unknown, at: string) => {
+    if (typeof m !== 'object' || m === null || !('prop' in m)) return;
+    const key = String(m.prop);
+    const prop =
+      spec?.props && Object.hasOwn(spec.props.properties, key)
+        ? spec.props.properties[key]
+        : undefined;
+    if (spec && !(prop && (prop.type === 'integer' || prop.type === 'number')))
+      fail(`${at}.max.prop`, `${key} is not a number prop of the block`);
+    else propsRead.add(key);
+  };
+
   if (templateDrawn(template) > L.drawn)
     fail('spec.template', `a template draws at most ${L.drawn} elements once its lists repeat`);
-  const stack: { node: TemplateNode; at: string; scope: Scope | undefined; nested: number }[] = [];
-  const push = (nodes: TemplateNode[], at: string, scope: Scope | undefined, nested: number) =>
-    nodes.forEach((child, i) => stack.push({ node: child, at: `${at}[${i}]`, scope, nested }));
+  type Entry = {
+    node: TemplateNode;
+    at: string;
+    scope: Scope | undefined;
+    nested: number;
+    depth: number;
+    inSlot: boolean;
+  };
+  const stack: Entry[] = [];
+  const push = (
+    nodes: TemplateNode[],
+    at: string,
+    from: Entry,
+    scope = from.scope,
+    nested = from.nested,
+  ) =>
+    nodes.forEach((child, i) =>
+      stack.push({
+        node: child,
+        at: `${at}[${i}]`,
+        scope,
+        nested,
+        depth: from.depth + 1,
+        inSlot: from.inSlot,
+      }),
+    );
+  const top = (n: TemplateNode, at: string): Entry => ({
+    node: n,
+    at,
+    scope: undefined,
+    nested: 0,
+    depth: 1,
+    inSlot: false,
+  });
 
-  stack.push({ node: template.root, at: 'spec.template.root', scope: undefined, nested: 0 });
+  stack.push(top(template.root, 'spec.template.root'));
   for (const [state, branch] of Object.entries(template.states ?? {})) {
     stateIn(state, `spec.template.states.${state}`);
-    if (branch)
-      stack.push({
-        node: branch,
-        at: `spec.template.states.${state}`,
-        scope: undefined,
-        nested: 0,
-      });
+    if (branch) stack.push(top(branch, `spec.template.states.${state}`));
   }
+  const placed = new Set<string>();
+  const slots = template.slots ?? {};
 
   while (stack.length > 0) {
-    const { node: n, at, scope, nested } = stack.pop() as (typeof stack)[number];
+    const entry = stack.pop() as Entry;
+    const { node: n, at, scope, nested } = entry;
+    if (entry.depth > L.depth) {
+      fail(at, `a template nests at most ${L.depth} nodes deep`);
+      continue;
+    }
+    if (n.id !== undefined) {
+      if (ids.has(n.id)) fail(`${at}.id`, `${n.id} names another node too; a node id is used once`);
+      else ids.set(n.id, n);
+    }
+    lookOf(n, at);
     switch (n.type) {
       case 'stack':
       case 'row':
       case 'card':
-        push(n.children, `${at}.children`, scope, nested);
+        push(n.children, `${at}.children`, entry);
         break;
       case 'details':
         textOf(n.summary, scope, `${at}.summary`);
-        push(n.children, `${at}.children`, scope, nested);
+        push(n.children, `${at}.children`, entry);
         break;
       case 'heading':
       case 'paragraph':
@@ -448,7 +695,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
         textOf(n.text, scope, `${at}.text`);
         break;
       case 'list':
-        push(n.items, `${at}.items`, scope, nested);
+        push(n.items, `${at}.items`, entry);
         break;
       case 'link':
         hrefOf(n.href, scope, `${at}.href`);
@@ -471,6 +718,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
       case 'table': {
         const over = n.type === 'each' ? n.of : n.rows;
         const where = `${at}.${n.type === 'each' ? 'of' : 'rows'}`;
+        maxOf(n.max, at);
         if (nested + 1 > L.listNesting) {
           fail(at, `each and table nest at most ${L.listNesting} deep`);
           break;
@@ -478,7 +726,7 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
         const found = list(over, scope, where);
         if (!found) break;
         const inner = bind(n.as, found.canonical, scope, `${at}.as`);
-        if (n.type === 'each') push(n.children, `${at}.children`, inner, nested + 1);
+        if (n.type === 'each') push(n.children, `${at}.children`, entry, inner, nested + 1);
         else
           n.columns.forEach((column, i) => {
             textOf(column.header, scope, `${at}.columns[${i}].header`);
@@ -487,20 +735,126 @@ const analyse = (template: BlockTemplate, spec: TemplateSpec | undefined) => {
               at: `${at}.columns[${i}].cell`,
               scope: inner,
               nested: nested + 1,
+              depth: entry.depth + 1,
+              inSlot: entry.inSlot,
             });
           });
         break;
       }
       case 'if':
         conditionOf(n.when, scope, `${at}.when`);
-        push(n.then, `${at}.then`, scope, nested);
-        if (n.else) push(n.else, `${at}.else`, scope, nested);
+        push(n.then, `${at}.then`, entry);
+        if (n.else) push(n.else, `${at}.else`, entry);
+        break;
+      case 'slot': {
+        const own = Object.hasOwn(slots, n.name) ? slots[n.name] : undefined;
+        if (entry.inSlot) fail(at, 'a slot cannot stand in the default of another slot');
+        else if (!own) fail(`${at}.name`, `${n.name} is not one of the template's slots`);
+        else if (placed.has(n.name)) fail(`${at}.name`, `the slot ${n.name} is placed once`);
+        else {
+          placed.add(n.name);
+          const where = `spec.template.slots.${n.name}.default`;
+          (own.default ?? []).forEach((child, i) => {
+            if (!(own.allow as readonly string[]).includes(child.type))
+              fail(`${where}[${i}].type`, `the slot ${n.name} does not take a ${child.type}`);
+          });
+          push(own.default ?? [], where, { ...entry, inSlot: true });
+        }
+        break;
+      }
+      case 'menu':
+        textOf(n.label, scope, `${at}.label`);
+        n.items.forEach((item, i) => {
+          textOf(item.text, scope, `${at}.items[${i}].text`);
+          event(item.event, scope, `${at}.items[${i}].event`);
+        });
         break;
       case 'divider':
+      case 'skeleton':
         break;
     }
   }
-  return { errors, reads };
+
+  for (const slotName of Object.keys(slots))
+    if (!placed.has(slotName))
+      fail(`spec.template.slots.${slotName}`, `the slot ${slotName} is not placed in the template`);
+
+  for (const [tokenName, value] of Object.entries(tokens)) {
+    const where = `spec.template.tokens.${tokenName}`;
+    if (isStyleLiteral(value))
+      fail(where, `${value} is a value, not a token; name a Designsystemet token such as size.4`);
+    else if (!isTemplateToken(value)) fail(where, `${value} is not a Designsystemet token`);
+  }
+
+  for (const [axis, variant] of Object.entries(template.variants ?? {})) {
+    const where = `spec.template.variants.${axis}`;
+    const prop =
+      spec?.props && Object.hasOwn(spec.props.properties, axis)
+        ? spec.props.properties[axis]
+        : undefined;
+    const choices = Array.isArray(prop?.enum) ? (prop.enum as unknown[]) : [];
+    if (
+      prop &&
+      !(
+        prop.type === 'string' &&
+        choices.length === variant.values.length &&
+        variant.values.every((value) => choices.includes(value))
+      )
+    )
+      fail(
+        where,
+        `${axis} is a prop too, so it must be a text prop whose enum is the variant's values`,
+      );
+    for (const [value, nodes] of Object.entries(variant.apply ?? {})) {
+      if (!variant.values.includes(value)) {
+        fail(`${where}.apply.${value}`, `${value} is not one of the values of ${axis}`);
+        continue;
+      }
+      for (const [id, attrs] of Object.entries(nodes)) {
+        const at = `${where}.apply.${value}.${id}`;
+        const target = ids.get(id);
+        if (!target) {
+          fail(at, `${id} is not the id of a node in the template`);
+          continue;
+        }
+        const schema = variantAttributes[target.type];
+        const checked = schema?.safeParse(attrs);
+        if (!checked?.success) {
+          fail(
+            at,
+            `a variant sets only the look of a ${target.type}: ${Object.keys(attrs).join(', ')} is not allowed`,
+          );
+          continue;
+        }
+        if (attrs.look) lookOf({ type: target.type, look: attrs.look } as TemplateNode, at);
+      }
+    }
+  }
+
+  for (const breakpoint of templateBreakpoints) {
+    const rule = template.responsive?.[breakpoint];
+    if (!rule) continue;
+    const where = `spec.template.responsive.${breakpoint}`;
+    (rule.hide ?? []).forEach((id, i) => {
+      const target = ids.get(id);
+      if (!target) fail(`${where}.hide[${i}]`, `${id} is not the id of a node in the template`);
+      else if (target.type === 'each' || target.type === 'if' || target.type === 'slot')
+        fail(`${where}.hide[${i}]`, `a ${target.type} draws no element of its own to hide`);
+    });
+    for (const verb of ['gap', 'columns'] as const)
+      for (const id of Object.keys(rule[verb] ?? {})) {
+        const target = ids.get(id);
+        if (!target)
+          fail(`${where}.${verb}.${id}`, `${id} is not the id of a node in the template`);
+        else if (target.type !== 'stack' && target.type !== 'row')
+          fail(
+            `${where}.${verb}.${id}`,
+            `${verb} applies to a stack or a row, not a ${target.type}`,
+          );
+      }
+  }
+
+  return { errors, reads, keys, propsRead, statesUsed, literals };
 };
 
 /** Every rule of the declarative tier: bindings in the field list, declared events, states and texts, the limits. */
@@ -516,4 +870,45 @@ export const templateReads = (template: BlockTemplate | undefined): string[] => 
   if (!template) return [];
   const all = [...analyse(template, undefined).reads];
   return all.filter((p) => !all.some((other) => other.startsWith(`${p}.`))).sort();
+};
+
+export const blockLintRules = ['no-literals', 'text-keys', 'props-used', 'states-present'] as const;
+
+export type BlockLintRule = (typeof blockLintRules)[number];
+
+export interface BlockLint {
+  rule: BlockLintRule;
+  path: string;
+  message: string;
+}
+
+export const lintBlockTemplate = (
+  spec: TemplateSpec & { template?: BlockTemplate | undefined },
+): BlockLint[] => {
+  if (!spec.template) return [];
+  const found = analyse(spec.template, spec);
+  const lint: BlockLint[] = [];
+  const add = (rule: BlockLintRule, path: string, message: string) =>
+    lint.push({ rule, path, message });
+  for (const at of found.literals)
+    add('no-literals', at, 'a literal text cannot be translated; put it in texts');
+  const texts = spec.texts ?? {};
+  for (const [language, own] of Object.entries(texts)) {
+    if (!own) continue;
+    if (language !== 'nb')
+      for (const key of found.keys)
+        if (!Object.hasOwn(own, key))
+          add('text-keys', `spec.texts.${language}`, `${key} has no text in ${language}`);
+    for (const key of Object.keys(own))
+      if (!found.keys.has(key))
+        add('text-keys', `spec.texts.${language}.${key}`, `${key} is not used by the template`);
+  }
+  const axes = new Set(Object.keys(spec.template.variants ?? {}));
+  for (const key of Object.keys(spec.props?.properties ?? {}))
+    if (!found.propsRead.has(key) && !axes.has(key))
+      add('props-used', `spec.props.properties.${key}`, `${key} is not used by the template`);
+  for (const state of spec.states ?? [])
+    if (state !== 'filled' && !found.statesUsed.has(state))
+      add('states-present', 'spec.template.states', `${state} has no node in the template`);
+  return lint;
 };

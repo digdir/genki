@@ -1,90 +1,118 @@
-import {
-  Button,
-  Details,
-  Field,
-  Heading,
-  Input,
-  Label,
-  Paragraph,
-  Select,
-  Switch,
-  Tag,
-  ToggleGroup,
-} from '@digdir/designsystemet-react';
-import { blockFixtures } from '@genai/contracts/block-fixtures';
-import type { BlockDetail, BlockEvent, BlockState, RefBlockPayload } from '@genai/contracts/blocks';
+import { Button } from '@digdir/designsystemet-react';
+import type { BlockData } from '@genai/contracts/block-fields';
+import type { BlockDetail, BlockState } from '@genai/contracts/blocks';
 import { useLocale } from '@genai/i18n/react';
-import { RefBlock } from '@genai/ui-assembly';
-import '@genai/ui-assembly/styles.css';
-import type { Look } from '@genai/ui-blocks/builder';
-import '@genai/ui-blocks/styles.css';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ApiClient } from '../../api';
-import type { FieldProblem } from '../../api/design';
-import { BusyButton } from '../../components/BusyButton';
-import { useAsync } from '../../hooks';
-import { useT, type PlainKey } from '../../i18n';
+import {
+  ArrowUndoIcon,
+  ArrowRedoIcon,
+  ChevronLeftIcon,
+  ChevronDownIcon,
+} from '@navikt/aksel-icons';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, type ApiClient } from '../../api';
+import { lookOf } from '../../api/design';
+import { navigate, useAsync } from '../../hooks';
+import { useT } from '../../i18n';
 import type { ScreenProps } from '../../screen';
-import { useRights } from '../../Shell';
+import { useFocusMode, useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
-import { BuiltInPreview } from './BuiltInPreview';
-import { StudioActionsFor } from './StudioActions';
-import { CodeUpload } from './CodeUpload';
-import { measure, type Measured } from './contrast';
-import {
-  asBlockDraft,
-  bundlePath,
-  sourcePrefix,
-  type BlockDraft,
-  type Bundle,
-} from './definitions';
-import { dayOf, titleOf, versionName, versionsPath } from './naming';
-import { BlockTags, Crumbs, Panel, Summary, Toast } from './parts';
+import { AdjustPanel } from './AdjustPanel';
+import { ClaudeMenu, sendToClaude, useClaudeAnswer } from './ClaudeHandoff';
+import { CodePane } from './CodePane';
+import { axesOf, type LookManifest } from './look';
+import { titleOf } from './naming';
+import { Palette, type Command } from './Palette';
+import { Crumbs } from './parts';
 import { Problems } from './Problems';
+import { Stage } from './Stage';
 import {
-  choicesOf,
-  coreIssueLink,
-  defaultsOf,
-  labelOf,
-  missingFields,
-  propsOf,
-  withDefaults,
-  type PropValue,
-} from './props';
-import { StructureEditor } from './StructureEditor';
+  Studio,
+  type Claude,
+  type CodeTab,
+  type Kind,
+  type Pop,
+  type Problem,
+  type Selection,
+  type StageView,
+  type StudioContext,
+  type StudioUi,
+  type Toast,
+} from './studio-context';
+import {
+  applyToHistory,
+  getIn,
+  redoHistory,
+  replaceInHistory,
+  setIn,
+  startHistory,
+  undoHistory,
+  type Doc,
+  type History,
+  type Op,
+  type Origin,
+} from './studio-model';
+import { IssueDialog, SaveCaseDialog, StudioToast } from './StudioDialogs';
+import { EditionsMenu, UseMenu } from './Versions';
+import { nameOf, stateKey } from './labels';
 
-const stateKey: Record<BlockState, PlainKey> = {
-  filled: 'design.stateFilled',
-  empty: 'design.stateEmpty',
-  loading: 'design.stateLoading',
-  error: 'design.stateError',
-  partial: 'design.statePartial',
-  disabled: 'design.stateDisabled',
-};
-
-const builtInStates: BlockState[] = ['filled', 'empty', 'loading', 'error'];
+const lookStates: BlockState[] = ['filled', 'empty', 'loading', 'error'];
 const stateOrder: BlockState[] = ['filled', 'empty', 'loading', 'error', 'partial', 'disabled'];
 
-/** The states the stage offers: «Innhold» first, then each the block declares. */
-export const stagesOf = (detail: Pick<BlockDetail, 'tier'>, declared: readonly BlockState[]) =>
-  detail.tier === 'built-in'
-    ? builtInStates
-    : stateOrder.filter((s) => s === 'filled' || declared.includes(s));
+export const stagesOf = (kind: Kind, declared: readonly BlockState[]) =>
+  kind === 'look' ? lookStates : stateOrder.filter((s) => s === 'filled' || declared.includes(s));
 
-interface Stage {
-  state: BlockState;
-  dark: boolean;
-  size: 'sm' | 'md';
-  look: Look;
+export const kindOf = (detail: Pick<BlockDetail, 'tier'>): Kind =>
+  detail.tier === 'built-in' ? 'look' : detail.tier === 'declarative' ? 'block' : 'code';
+
+const builtInOf = (detail: BlockDetail) =>
+  ((detail.edition.definition.spec as { builtIn?: string } | undefined)?.builtIn ??
+    detail.id) as string;
+
+const manifestOf = (detail: BlockDetail) =>
+  (detail as BlockDetail & { lookManifest?: LookManifest }).lookManifest;
+
+const freshLook = (tenant: string, detail: BlockDetail, builtIn: string): Doc => ({
+  apiVersion: 'genai/v1',
+  kind: 'Block',
+  metadata: { tenant, id: builtIn, name: detail.title.nb ?? builtIn },
+  spec: {
+    tier: 'built-in',
+    builtIn,
+    title: detail.title,
+    zones: detail.zones,
+    sharing: 'organisation',
+    look: {},
+    texts: {},
+  },
+});
+
+interface Loaded {
+  detail: BlockDetail;
+  own: BlockDetail | undefined;
 }
 
-interface Saved {
-  kind: 'own' | 'pin';
-  version?: number;
-  service?: { id: string; name: string };
-}
+const loadElement = async (
+  api: ApiClient,
+  tenant: string,
+  publisher: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<Loaded> => {
+  const detail = await api.design.detail(tenant, publisher, id, undefined, signal);
+  if (detail.tier !== 'built-in' || publisher === tenant) return { detail, own: undefined };
+  const builtIn = builtInOf(detail);
+  const found = (await api.design.list(tenant, signal)).find(
+    (b) => b.publisher === tenant && b.tier === 'built-in' && lookOf(b) === builtIn,
+  );
+  const own = found
+    ? await api.design.detail(tenant, tenant, found.id, undefined, signal).catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 404) return undefined;
+        throw e;
+      })
+    : undefined;
+  return { detail, own };
+};
 
-/** Block Studio for one block: the live stage on the left, props, a11y, changelog and users on the right. */
 export const BlockStudio = ({
   api,
   tenant,
@@ -93,752 +121,610 @@ export const BlockStudio = ({
   id,
 }: ScreenProps & { publisher: string; id: string }) => {
   const t = useT();
-  const { locale } = useLocale();
-  const [stage, setStage] = useState<Stage>({
-    state: 'filled',
-    dark: false,
-    size: 'sm',
-    look: 'current',
-  });
-  const [saved, setSaved] = useState<Saved | undefined>(undefined);
+  useFocusMode();
   const [state, retry] = useAsync(
-    (signal) => api.design.detail(tenant, publisher, id, undefined, signal),
+    (signal) => loadElement(api, tenant, publisher, id, signal),
     [api, tenant, publisher, id],
     { keepPreviousFor: `${tenant}/${publisher}/${id}` },
   );
-  const crumbs = (name?: string) => (
-    <Crumbs
-      items={[{ label: t('design.title'), href: '#/design' }, ...(name ? [{ label: name }] : [])]}
-    />
-  );
-  if (state.status === 'loading')
+  const last = useRef<{ key: string; data: Loaded } | null>(null);
+  const key = `${tenant}/${publisher}/${id}`;
+  if (state.status === 'ready') last.current = { key, data: state.data };
+  const kept = last.current?.key === key ? last.current.data : undefined;
+  if (state.status === 'error' && kept)
     return (
-      <div className="design-page">
-        {crumbs()}
-        <Loading label={t('design.loading')} shape="detail" onRetry={retry} />
-      </div>
-    );
-  if (state.status === 'error')
-    return (
-      <div className="design-page">
-        {crumbs()}
-        <ErrorState error={state.error} onRetry={retry} />
-      </div>
-    );
-  const detail = state.data;
-  const name = titleOf(detail.title, locale);
-  return (
-    <div className="design-page">
-      <div className="stack-xs">
-        {crumbs(name)}
-        <div className="design-head">
-          <div className="stack-xs">
-            <Heading level={1} data-size="lg">
-              {name}
-            </Heading>
-            <div className="design-lead">
-              <Summary detail={detail} />
-              <BlockTags detail={detail} />
-            </div>
-          </div>
-          <StudioActionsFor
-            api={api}
-            tenant={tenant}
-            tenantName={tenantName}
-            versions={`#${versionsPath(detail.publisher, detail.id)}`}
-          />
-        </div>
-      </div>
-      <Studio
-        key={detail.edition.version}
+      <Editor
         api={api}
         tenant={tenant}
-        detail={detail}
-        stage={stage}
-        onStage={setStage}
-        saved={saved}
-        onSaved={(next) => {
-          setSaved(next);
-          retry();
-        }}
+        tenantName={tenantName}
+        loaded={kept}
+        refresh={retry}
+        loadError={state.error}
       />
-    </div>
+    );
+  if (state.status !== 'ready')
+    return (
+      <div className="design-page">
+        <Crumbs items={[{ label: t('design.title'), href: '#/design' }]} />
+        {state.status === 'loading' ? (
+          <Loading label={t('design.loading')} shape="detail" onRetry={retry} />
+        ) : (
+          <ErrorState error={state.error} onRetry={retry} />
+        )}
+      </div>
+    );
+  return (
+    <Editor api={api} tenant={tenant} tenantName={tenantName} loaded={state.data} refresh={retry} />
   );
 };
 
-const Studio = ({
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
+
+const Editor = ({
   api,
   tenant,
-  detail,
-  stage,
-  onStage,
-  saved,
-  onSaved,
+  tenantName,
+  loaded,
+  refresh,
+  loadError,
 }: {
   api: ApiClient;
   tenant: string;
-  detail: BlockDetail;
-  stage: Stage;
-  onStage: (stage: Stage) => void;
-  saved: Saved | undefined;
-  onSaved: (saved: Saved) => void;
+  tenantName: string;
+  loaded: Loaded;
+  refresh: () => void;
+  loadError?: unknown;
 }) => {
   const t = useT();
   const { locale } = useLocale();
   const manage = useRights().has('manage-services');
-  const base = useMemo(() => asBlockDraft(detail.edition.definition), [detail]);
-  const props = useMemo(() => propsOf(detail.edition.definition), [detail]);
-  const defaults = useMemo(() => defaultsOf(props), [props]);
-  const [values, setValues] = useState(defaults);
-  const [structure, setStructure] = useState<BlockDraft | 'not-yaml' | undefined>(undefined);
-  const [bundle, setBundle] = useState<CodeEdit | undefined>(undefined);
-  const [live, setLive] = useState<{ render?: RefBlockPayload; errors: FieldProblem[] }>({
-    errors: [],
-  });
-  const own = detail.origin === 'own' && detail.tier !== 'built-in' && manage;
-  const newest = detail.edition.version === detail.latest.version;
-  const changedProps = Object.keys(values).filter((k) => values[k] !== defaults[k]);
-  const name = titleOf(detail.title, locale);
-
-  const edited = useMemo((): BlockDraft | undefined => {
-    if (!own) return undefined;
-    const from = structure && structure !== 'not-yaml' ? structure : base;
-    return {
-      ...from,
-      spec: {
-        ...from.spec,
-        ...(Object.keys(props).length
-          ? {
-              props: {
-                ...from.spec.props,
-                type: 'object',
-                properties: withDefaults(props, values),
-              } as NonNullable<BlockDraft['spec']['props']>,
-            }
-          : {}),
-      },
-    };
-  }, [own, structure, base, props, values]);
-
-  useEffect(() => {
-    if (!own || !structure || structure === 'not-yaml' || !edited) return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      api.design
-        .preview(tenant, edited as unknown as Record<string, unknown>)
-        .then((result) => {
-          if (!alive) return;
-          setLive({
-            ...(result.render ? { render: result.render } : {}),
-            errors: result.valid ? [] : (result.errors ?? []),
-          });
-        })
-        .catch(() => undefined);
-    }, 500);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [api, tenant, own, structure, edited]);
-
-  const missing = missingFields(live.errors);
-  const changes = [
-    ...changedProps.map((k) => labelOf(k, props[k] ?? {}, locale)),
-    ...(structure ? [t('design.structure')] : []),
-    ...(bundle?.bundle ? [t('design.newBundle')] : []),
-  ];
-  const lane: 'none' | 'draft' | 'core' = missing.length
-    ? 'core'
-    : changes.length
-      ? 'draft'
-      : 'none';
-  const payload = live.render ?? detail.edition.render;
-  const states = stagesOf(detail, payload?.states ?? []);
-  const shown = states.includes(stage.state) ? stage.state : 'filled';
-  const settingsKey = JSON.stringify(changedProps.map((k) => [k, values[k]]));
-  const settings = useMemo(
-    () => Object.fromEntries(JSON.parse(settingsKey) as [string, PropValue][]),
-    [settingsKey],
+  const base = loaded.detail;
+  const kind = kindOf(base);
+  const builtIn = kind === 'look' ? builtInOf(base) : '';
+  const shown = loaded.own ?? base;
+  const manifest = manifestOf(base) ?? manifestOf(shown);
+  const name = titleOf(base.title, locale);
+  const editable = manage && kind !== 'code' && (kind === 'look' || base.origin === 'own');
+  const startDoc = useMemo(
+    () =>
+      kind === 'look' && !loaded.own && base.publisher !== tenant
+        ? freshLook(tenant, base, builtIn)
+        : shown.edition.definition,
+    [kind, loaded.own, base, tenant, builtIn, shown],
   );
-  const stageRef = useRef<HTMLDivElement>(null);
-  const measured = useMeasure(stageRef, [
-    shown,
-    stage.dark,
-    stage.size,
-    stage.look,
-    values,
-    payload,
-  ]);
-
-  return (
-    <div className="design-studio">
-      <div className="design-stage-col">
-        <div className="design-stage-tools">
-          <Tool label={t('design.stateLabel')}>
-            <ToggleGroup
-              data-size="sm"
-              variant="secondary"
-              aria-label={t('design.stateLabel')}
-              value={shown}
-              onChange={(v) => onStage({ ...stage, state: v as BlockState })}
-            >
-              {states.map((s) => (
-                <ToggleGroup.Item key={s} value={s}>
-                  {t(stateKey[s])}
-                </ToggleGroup.Item>
-              ))}
-            </ToggleGroup>
-          </Tool>
-          <Tool label={t('design.themeLabel')}>
-            <ToggleGroup
-              data-size="sm"
-              variant="secondary"
-              aria-label={t('design.themeLabel')}
-              value={stage.dark ? 'dark' : 'light'}
-              onChange={(v) => onStage({ ...stage, dark: v === 'dark' })}
-            >
-              <ToggleGroup.Item value="light">{t('design.light')}</ToggleGroup.Item>
-              <ToggleGroup.Item value="dark">{t('design.dark')}</ToggleGroup.Item>
-            </ToggleGroup>
-          </Tool>
-          <Tool label={t('design.sizeLabel')}>
-            <ToggleGroup
-              data-size="sm"
-              variant="secondary"
-              aria-label={t('design.sizeLabel')}
-              value={stage.size}
-              onChange={(v) => onStage({ ...stage, size: v as Stage['size'] })}
-            >
-              <ToggleGroup.Item value="sm">{t('design.sizeSmall')}</ToggleGroup.Item>
-              <ToggleGroup.Item value="md">{t('design.sizeMedium')}</ToggleGroup.Item>
-            </ToggleGroup>
-          </Tool>
-          {detail.tier === 'built-in' ? (
-            <Tool label={t('design.lookLabel')} row>
-              <ToggleGroup
-                data-size="sm"
-                variant="secondary"
-                aria-label={t('design.lookLabel')}
-                value={stage.look}
-                onChange={(v) => onStage({ ...stage, look: v as Look })}
-              >
-                <ToggleGroup.Item value="next">{t('design.lookNext')}</ToggleGroup.Item>
-                <ToggleGroup.Item value="current">{t('design.lookCurrent')}</ToggleGroup.Item>
-              </ToggleGroup>
-            </Tool>
-          ) : null}
-        </div>
-        <div className="design-stage">
-          <div
-            ref={stageRef}
-            className="design-stage-inner"
-            data-color-scheme={stage.dark ? 'dark' : 'light'}
-            data-size={stage.size}
-            data-tier={detail.tier}
-          >
-            {detail.tier === 'built-in' ? (
-              <BuiltInPreview
-                block={(base.spec as { builtIn?: string }).builtIn ?? detail.id}
-                zone={detail.zones[0] ?? 'main'}
-                settings={settings}
-                look={stage.look}
-                state={shown}
-              />
-            ) : payload ? (
-              <RefBlock
-                payload={payload}
-                data={blockFixtures[shown] ?? {}}
-                state={shown}
-                settings={values}
-                locale={locale}
-                level={2}
-              />
-            ) : (
-              <Paragraph>{t('design.noPreview')}</Paragraph>
-            )}
-          </div>
-        </div>
-        <Paragraph data-size="sm" className="meta">
-          {t('design.fixtures')}
-        </Paragraph>
-        {own && newest && detail.tier === 'declarative' ? (
-          <Details className="design-more">
-            <Details.Summary>{t('design.structure')}</Details.Summary>
-            <Details.Content>
-              <StructureEditor base={base} errors={live.errors} onChange={setStructure} />
-            </Details.Content>
-          </Details>
-        ) : null}
-        {own && newest && detail.tier === 'code' ? (
-          <Details className="design-more">
-            <Details.Summary>{t('design.newBundle')}</Details.Summary>
-            <Details.Content>
-              <CodeEditor base={base} onChange={setBundle} />
-            </Details.Content>
-          </Details>
-        ) : null}
-      </div>
-      <div className="design-side">
-        <Panel
-          title={t('design.props')}
-          aside={
-            <Tag
-              data-size="sm"
-              data-color={lane === 'none' ? 'neutral' : 'warning'}
-              className={lane === 'draft' ? 'design-pill-filled' : undefined}
-            >
-              {t(
-                lane === 'core'
-                  ? 'design.laneCore'
-                  : lane === 'draft'
-                    ? 'design.laneDraft'
-                    : 'design.laneNone',
-              )}
-            </Tag>
-          }
-        >
-          <PropControls props={props} values={values} onChange={setValues} readOnly={!manage} />
-          {manage ? (
-            <SaveDraft
-              api={api}
-              tenant={tenant}
-              detail={detail}
-              own={own}
-              newest={newest}
-              lane={lane}
-              missing={missing}
-              changes={changes}
-              edited={edited}
-              structureBroken={structure === 'not-yaml' || live.errors.length > 0}
-              bundle={bundle}
-              settings={settings}
-              saved={saved}
-              onSaved={onSaved}
-              onReset={() => setValues(defaults)}
-              name={name}
-            />
-          ) : null}
-        </Panel>
-        <A11yPanel measured={measured} state={shown} />
-        <Panel title={t('design.changelog')}>
-          <ul className="design-log">
-            {[...detail.editions].reverse().map((e) => (
-              <li key={e.version}>
-                <time dateTime={e.publishedAt}>{dayOf(e.publishedAt, locale)}</time>
-                {versionName(t, e.version)}: {e.reason}
-              </li>
-            ))}
-          </ul>
-        </Panel>
-        <Panel title={t('design.usedBy')}>
-          {detail.usedIn.length ? (
-            <ul className="design-log">
-              {detail.usedIn.map((u) => (
-                <li key={u.service}>
-                  <a href={`#/services/${encodeURIComponent(u.service)}/interface`}>{u.name}</a>
-                  <span className="meta">
-                    {t('design.usedLine', {
-                      test: versionName(t, u.draft ?? u.test) || t('design.notInUse'),
-                      prod: versionName(t, u.inUse) || t('design.notInUse'),
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Paragraph data-size="sm" className="meta">
-              {t('design.usedNone')}
-            </Paragraph>
-          )}
-        </Panel>
-      </div>
-    </div>
-  );
-};
-
-const Tool = ({
-  label,
-  row = false,
-  children,
-}: {
-  label: string;
-  row?: boolean;
-  children: ReactNode;
-}) => (
-  <div className={row ? 'design-tool design-tool-row' : 'design-tool'}>
-    <span className="design-tool-label" aria-hidden="true">
-      {label}
-    </span>
-    {children}
-  </div>
-);
-
-const PropControls = ({
-  props,
-  values,
-  onChange,
-  readOnly,
-}: {
-  props: Record<string, Record<string, unknown>>;
-  values: Record<string, PropValue>;
-  onChange: (values: Record<string, PropValue>) => void;
-  readOnly: boolean;
-}) => {
-  const t = useT();
-  const { locale } = useLocale();
-  const ids = useId();
-  const entries = Object.entries(props);
-  if (entries.length === 0)
-    return (
-      <Paragraph data-size="sm" className="meta">
-        {t('design.noProps')}
-      </Paragraph>
-    );
-  const set = (key: string, value: PropValue) => onChange({ ...values, [key]: value });
-  return (
-    <div className="design-props">
-      {entries.map(([key, schema]) => {
-        const label = labelOf(key, schema, locale);
-        const choices = choicesOf(schema);
-        const value = values[key];
-        if (schema.type === 'boolean')
-          return (
-            <div className="design-prop" key={key}>
-              <Switch
-                label={label}
-                position="end"
-                checked={value === true}
-                aria-disabled={readOnly || undefined}
-                onChange={() => !readOnly && set(key, value !== true)}
-              />
-            </div>
-          );
-        if (choices)
-          return (
-            <div className="design-prop" key={key}>
-              <span id={`${ids}-${key}`}>{label}</span>
-              <ToggleGroup
-                data-size="sm"
-                variant="secondary"
-                aria-labelledby={`${ids}-${key}`}
-                value={String(value ?? '')}
-                onChange={(v) => !readOnly && set(key, v)}
-              >
-                {choices.map((c) => (
-                  <ToggleGroup.Item key={c} value={c}>
-                    {labelOf(key, schema, locale, c)}
-                  </ToggleGroup.Item>
-                ))}
-              </ToggleGroup>
-            </div>
-          );
-        return (
-          <Field className="design-prop" key={key}>
-            <Label htmlFor={`${ids}-${key}`}>{label}</Label>
-            <Input
-              id={`${ids}-${key}`}
-              data-size="sm"
-              value={String(value ?? '')}
-              readOnly={readOnly}
-              onChange={(e) => set(key, e.target.value)}
-            />
-          </Field>
-        );
-      })}
-    </div>
-  );
-};
-
-const SaveDraft = ({
-  api,
-  tenant,
-  detail,
-  own,
-  newest,
-  lane,
-  missing,
-  changes,
-  edited,
-  structureBroken,
-  bundle,
-  settings,
-  saved,
-  onSaved,
-  onReset,
-  name,
-}: {
-  api: ApiClient;
-  tenant: string;
-  detail: BlockDetail;
-  own: boolean;
-  newest: boolean;
-  lane: 'none' | 'draft' | 'core';
-  missing: string[];
-  changes: string[];
-  edited: BlockDraft | undefined;
-  structureBroken: boolean;
-  bundle: CodeEdit | undefined;
-  settings: Record<string, PropValue>;
-  saved: Saved | undefined;
-  onSaved: (saved: Saved) => void;
-  onReset: () => void;
-  name: string;
-}) => {
-  const t = useT();
-  const selectId = useId();
-  const [service, setService] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<{ definition: Doc; version: number }>(() => ({
+    definition: startDoc,
+    version: kind === 'look' && !loaded.own && base.publisher !== tenant ? 0 : shown.latest.version,
+  }));
+  const [history, setHistory] = useState<History>(() => startHistory(startDoc));
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [problems, setProblems] = useState<Problem[]>([]);
+  const [claude, setClaude] = useState<Claude | null>(null);
+  const [compare, setCompare] = useState<StudioContext['compare']>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [madeNow, setMadeNow] = useState(false);
+  const [savedAt, setSavedAt] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
-  const [services] = useAsync(
-    async (signal) => (own ? [] : (await api.services(tenant, signal)).data),
-    [api, tenant, own],
+  const [ui, setUi] = useState<StudioUi>({
+    view: 'filled',
+    dark: false,
+    width: 'w1280',
+    app: base.usedIn[0]?.service ?? '',
+    real: false,
+    dataCase: null,
+    saveCase: false,
+    pop: null,
+    code: false,
+    codeTab: 'source',
+    palette: false,
+    editing: null,
+    issue: false,
+    prompt: '',
+  });
+  const set = useCallback((patch: Partial<StudioUi>) => setUi((u) => ({ ...u, ...patch })), []);
+  const definition = history.draft.definition;
+  const ownLatest =
+    kind === 'look' && !loaded.own && base.publisher !== tenant ? 0 : shown.latest.version;
+  const nextVersion = Math.max(saved.version, ownLatest) + 1;
+  const dirty = JSON.stringify(definition) !== JSON.stringify(saved.definition);
+  const states = stagesOf(
+    kind,
+    ((definition.spec as { states?: BlockState[] } | undefined)?.states ?? []) as BlockState[],
   );
-  const list = services.status === 'ready' ? services.data : [];
-  const blocked = lane !== 'draft' || structureBroken || (own && !newest) || (!own && !service);
+
+  const [real] = useAsync(
+    async (signal): Promise<BlockData | undefined> =>
+      ui.real && ui.app
+        ? (await api.design.realAnswers(tenant, ui.app, 1, signal)).data[0]?.data
+        : undefined,
+    [api, tenant, ui.real, ui.app],
+  );
+  const ownElement = kind !== 'look' && base.publisher === tenant && manage;
+  const [caseList, reloadCases] = useAsync(
+    (signal) => (ownElement ? api.design.cases(tenant, base.id, signal) : Promise.resolve([])),
+    [api, tenant, base.id, ownElement],
+  );
+  const cases = caseList.status === 'ready' ? caseList.data : [];
+  const picked = cases.find((c) => c.case === ui.dataCase);
+  const realData = ui.real && real.status === 'ready' ? real.data : undefined;
+  const data = picked ? picked.data : realData;
+
+  const apply = useCallback((ops: Op[], label: string, origin: Origin) => {
+    setHistory((h) => applyToHistory(h, ops, label, origin));
+    setMadeNow(false);
+  }, []);
+  const undo = () => setHistory(undoHistory);
+  const redo = () => setHistory(redoHistory);
+  const say = (next: Toast) => setToast(next);
+
+  const changeLabels = history.past
+    .slice(savedAt)
+    .map((e) => e.label)
+    .filter((l, i, all) => all.indexOf(l) === i);
+
   const save = async () => {
-    setBusy(true);
+    if (!dirty || !editable || saving) return;
+    setSaving(true);
     setError(undefined);
     try {
-      if (own && edited) {
-        const carried = await api.design.files(tenant, detail.id, detail.edition.version);
-        const files = bundle?.bundle
-          ? {
-              ...Object.fromEntries(
-                Object.entries(carried).filter(([p]) => !p.startsWith(sourcePrefix)),
-              ),
-              [bundlePath]: bundle.bundle.text,
-              ...Object.fromEntries(
-                Object.entries(bundle.sources).map(([n, v]) => [`${sourcePrefix}${n}`, v]),
-              ),
-            }
-          : carried;
-        const reviewed =
-          edited.spec.tier === 'code' && edited.spec.sharing === 'everyone'
-            ? { ...edited, spec: { ...edited.spec, sharing: 'organisation' as const } }
-            : edited;
-        const definition = bundle?.bundle
-          ? {
-              ...reviewed,
-              spec: {
-                ...reviewed.spec,
-                events: bundle.events,
-                code: {
-                  ...reviewed.spec.code,
-                  sha256: bundle.bundle.sha256,
-                  bytes: bundle.bundle.bytes,
-                  reads: bundle.reads,
-                },
-              },
-            }
-          : reviewed;
-        const result = await api.design.save(
-          definition as unknown as Record<string, unknown>,
-          files,
-          t('design.savedReason', { changes: changes.join(', ') }),
-        );
-        onSaved({ kind: 'own', version: result.version });
-      } else {
-        const chosen = list.find((s) => s.id === service);
-        await api.design.pin(
-          tenant,
-          service,
-          { publisher: detail.publisher, id: detail.id },
-          { version: detail.latest.version, settings },
-          t('design.pinSettingsReason', { name }),
-        );
-        onSaved({ kind: 'pin', service: { id: service, name: chosen?.name ?? service } });
-      }
+      const own = loaded.own ?? (base.publisher === tenant ? base : undefined);
+      const files =
+        own && saved.version > 0 ? await api.design.files(tenant, own.id, saved.version) : {};
+      const latest = (loaded.own ?? base).sharing;
+      const keepsSharing =
+        kind !== 'look' &&
+        getIn(definition, ['spec', 'sharing']) === getIn(saved.definition, ['spec', 'sharing']);
+      const result = await api.design.save(
+        keepsSharing ? (setIn(definition, ['spec', 'sharing'], latest) as Doc) : definition,
+        files,
+        t('studio.saveReason', { version: nextVersion, changes: changeLabels.join(', ') || name }),
+      );
+      setSaved({ definition, version: result.version });
+      setSavedAt(history.past.length);
+      setMadeNow(true);
+      say({ text: t('studio.madeEdition', { version: result.version }) });
+      refresh();
     } catch (e) {
       setError(e);
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
-  return (
-    <div className="stack-sm design-save">
-      <Paragraph data-size="sm" className="meta">
-        {own
-          ? lane === 'draft'
-            ? t('design.laneChangedOwn', { version: detail.latest.version + 1 })
-            : t('design.laneHelpOwn')
-          : t('design.laneHelpPin')}
-      </Paragraph>
-      {missing.length ? (
-        <div className="design-core" role="note">
-          <Paragraph data-size="sm">
-            <strong>{t('design.coreTitle')}</strong>{' '}
-            {t('design.coreBody', { fields: missing.join(', ') })}
-          </Paragraph>
-          <a
-            className="ds-button"
-            data-variant="secondary"
-            data-size="sm"
-            href={coreIssueLink(t('design.coreIssueTitle', { name }), missing.join('\n'))}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {t('design.coreIssue')}
-          </a>
-        </div>
-      ) : null}
-      {!own ? (
-        <Field data-size="sm">
-          <Label htmlFor={selectId}>{t('design.service')}</Label>
-          <Select id={selectId} value={service} onChange={(e) => setService(e.target.value)}>
-            <Select.Option value="" disabled>
-              {t('design.chooseService')}
-            </Select.Option>
-            {list.map((s) => (
-              <Select.Option key={s.id} value={s.id}>
-                {s.name}
-              </Select.Option>
-            ))}
-          </Select>
-        </Field>
-      ) : null}
-      <div className="design-actions">
-        <BusyButton
-          data-size="sm"
-          busy={busy}
-          busyLabel={t('design.saving')}
-          aria-disabled={blocked || undefined}
-          onClick={() => !blocked && void save()}
-        >
-          {t('design.saveDraft')}
-        </BusyButton>
-        <Button variant="tertiary" data-size="sm" onClick={onReset}>
-          {t('design.reset')}
-        </Button>
-      </div>
-      {saved ? (
-        <Toast>
-          {saved.kind === 'own' ? (
-            <>
-              {t('design.savedOwn', { version: saved.version ?? 0 })}{' '}
-              <a href={`#${versionsPath(detail.publisher, detail.id)}`}>
-                {t('design.seeVersions')}
-              </a>
-            </>
-          ) : (
-            <>
-              {t('design.savedPin', { service: saved.service?.name ?? '' })}{' '}
-              <a href={`#/services/${encodeURIComponent(saved.service?.id ?? '')}/interface`}>
-                {t('design.seeOnTest')}
-              </a>
-            </>
-          )}
-        </Toast>
-      ) : null}
-      {error ? <Problems error={error} /> : null}
-    </div>
-  );
-};
 
-/** Re-measures the stage whenever what it draws changes, including after the host finishes drawing. */
-const useMeasure = (ref: React.RefObject<HTMLDivElement | null>, deps: unknown[]) => {
-  const [measured, setMeasured] = useState<Measured | undefined>(undefined);
-  const run = useCallback(() => {
-    if (!ref.current) return;
-    const next = measure(ref.current);
-    setMeasured((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
-  }, [ref]);
-  useEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    let timer = setTimeout(run, 150);
-    const observer = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(run, 150);
-    });
-    observer.observe(root, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-    });
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, [run, ...deps]);
-  return measured;
-};
-
-const Check = ({ ok, children }: { ok: boolean; children: ReactNode }) => (
-  <li>
-    <span className="design-check" data-ok={ok} aria-hidden="true">
-      {ok ? '✓' : '!'}
-    </span>
-    <span>{children}</span>
-  </li>
-);
-
-const A11yPanel = ({ measured, state }: { measured: Measured | undefined; state: BlockState }) => {
-  const t = useT();
-  const ratio = (n: number) => n.toFixed(1);
-  return (
-    <Panel title={t('design.a11y')}>
-      {measured ? (
-        <ul className="design-checks-list">
-          {measured.text !== undefined ? (
-            <Check ok={measured.text >= 4.5}>
-              {t('design.a11yText', { ratio: ratio(measured.text) })}
-            </Check>
-          ) : null}
-          {measured.subtle !== undefined ? (
-            <Check ok={measured.subtle >= 4.5}>
-              {t('design.a11ySubtle', { ratio: ratio(measured.subtle) })}
-            </Check>
-          ) : null}
-          {measured.accent !== undefined ? (
-            <Check ok={measured.accent >= 3}>
-              {t('design.a11yAccent', { ratio: ratio(measured.accent) })}
-            </Check>
-          ) : null}
-          <Check ok={measured.iconsHidden}>{t('design.a11yIconHidden')}</Check>
-          {state === 'loading' ? <Check ok={measured.live}>{t('design.a11yLive')}</Check> : null}
-          {state === 'error' ? <Check ok={measured.alert}>{t('design.a11yAlert')}</Check> : null}
-        </ul>
-      ) : null}
-    </Panel>
-  );
-};
-
-interface CodeEdit {
-  bundle: Bundle | undefined;
-  reads: string[];
-  events: BlockEvent[];
-  sources: Record<string, string>;
-}
-
-const CodeEditor = ({
-  base,
-  onChange,
-}: {
-  base: BlockDraft;
-  onChange: (edit: CodeEdit) => void;
-}) => {
-  const [edit, setEdit] = useState<CodeEdit>({
-    bundle: undefined,
-    reads: base.spec.code?.reads ?? [],
-    events: base.spec.events ?? [],
-    sources: {},
-  });
-  const update = (next: Partial<CodeEdit>) => {
-    const merged = { ...edit, ...next };
-    setEdit(merged);
-    onChange(merged);
+  const codeSaved = (version: number) => {
+    setSaved({ definition, version });
+    say({ text: t('studio.madeEdition', { version }) });
+    setMadeNow(true);
+    refresh();
   };
+
+  const setSource = (text: string, next: Doc | undefined) => {
+    setHistory((h) =>
+      next
+        ? replaceInHistory(h, { definition: next, source: text }, t('studio.logCode'), 'code')
+        : h,
+    );
+  };
+
+  const answered = useCallback(
+    (next: Claude) => {
+      setClaude(next);
+      refresh();
+    },
+    [refresh],
+  );
+  useClaudeAnswer(api, tenant, claude, answered, setError);
+
+  const ctx: StudioContext = {
+    api,
+    tenant,
+    tenantName,
+    detail: loaded.own ?? base,
+    kind,
+    builtIn,
+    manifest,
+    name,
+    editable,
+    definition,
+    source: history.draft.source,
+    saved: saved.definition,
+    version: saved.version,
+    dirty,
+    view: ui.view,
+    states,
+    dark: ui.dark,
+    width: ui.width,
+    app: ui.app,
+    data,
+    selection,
+    editing: ui.editing,
+    problems,
+    claude,
+    compare,
+    set,
+    apply,
+    select: (next) => {
+      setSelection(next);
+      set({ editing: null });
+    },
+    toast: say,
+    refresh,
+    cases,
+    dataCase: picked ? picked.case : null,
+    canSaveCase: ownElement && realData !== undefined,
+  };
+
+  const askClaude = () => {
+    set({ pop: null });
+    document.getElementById('studio-ask')?.focus();
+  };
+
+  const send = async () => {
+    const text = ui.prompt.trim();
+    if (!text) return;
+    try {
+      const sent = await sendToClaude(ctx, text, t);
+      setClaude(sent);
+      set({ prompt: '' });
+    } catch (e) {
+      setError(e);
+    }
+  };
+
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keyRef.current = (e: KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === 'k') {
+      e.preventDefault();
+      set({ palette: !ui.palette });
+      return;
+    }
+    if (ui.palette) return;
+    if (mod && key === 's') {
+      e.preventDefault();
+      void save();
+      return;
+    }
+    if (mod && key === 'e' && kind !== 'code') {
+      e.preventDefault();
+      set({ code: !ui.code });
+      return;
+    }
+    if (mod && key === 'j') {
+      e.preventDefault();
+      askClaude();
+      return;
+    }
+    if (typing(e.target)) return;
+    if (mod && key === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod) return;
+    if (key === 'escape') {
+      setSelection(null);
+      setCompare(null);
+      set({ pop: null, editing: null });
+      return;
+    }
+    const n = Number.parseInt(key, 10);
+    if (n >= 1 && n <= states.length) set({ view: states[n - 1] as StageView });
+    else if (n === states.length + 1) set({ view: 'all' });
+    else if (key === 'd') set({ dark: !ui.dark });
+    else if (key === 'm') set({ width: ui.width === 'mobile' ? 'w1280' : 'mobile' });
+  };
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  const commands: Command[] = [
+    ...axisCommands(ctx),
+    ...states.map((s, i) => ({
+      label: t('studio.cmdState', { state: t(stateKey[s]) }),
+      hint: String(i + 1),
+      run: () => set({ view: s }),
+    })),
+    { label: t('studio.cmdAll'), hint: String(states.length + 1), run: () => set({ view: 'all' }) },
+    { label: t('studio.cmdDark'), hint: 'D', run: () => set({ dark: true }) },
+    { label: t('studio.cmdLight'), hint: 'D', run: () => set({ dark: false }) },
+    { label: t('studio.cmdMobile'), hint: 'M', run: () => set({ width: 'mobile' }) },
+    { label: t('studio.cmdWide'), hint: 'M', run: () => set({ width: 'w1280' }) },
+    ...base.usedIn.map((u) => ({
+      label: t('studio.cmdShowIn', { name: u.name }),
+      run: () => set({ app: u.service }),
+    })),
+    ...(kind !== 'code'
+      ? [
+          {
+            label: ui.code ? t('studio.cmdHideCode') : t('studio.cmdShowCode'),
+            hint: '⌘E',
+            run: () => set({ code: !ui.code }),
+          },
+        ]
+      : []),
+    ...(editable
+      ? [
+          { label: t('studio.sendToClaude'), hint: '⌘J', run: askClaude },
+          {
+            label: t('studio.makeEdition', { version: nextVersion }),
+            hint: '⌘S',
+            run: () => void save(),
+          },
+        ]
+      : []),
+    { label: t('studio.useInService'), run: () => set({ pop: 'use' }) },
+    { label: t('studio.undo'), hint: '⌘Z', run: undo },
+    { label: t('studio.redo'), hint: '⇧⌘Z', run: redo },
+    { label: t('studio.needsCode'), run: () => set({ issue: true }) },
+    { label: t('studio.theme'), run: () => navigate('/design/theme') },
+  ];
+
+  const showSave = editable && dirty;
+  const showUse = !dirty && madeNow;
+  const togglePop = (pop: Pop) => set({ pop: ui.pop === pop ? null : pop });
+
   return (
-    <CodeUpload
-      bundle={edit.bundle}
-      reads={edit.reads}
-      events={edit.events}
-      sources={edit.sources}
-      onBundle={(bundle) => update({ bundle })}
-      onReads={(reads) => update({ reads })}
-      onEvents={(events) => update({ events })}
-      onSources={(sources) => update({ sources })}
-    />
+    <Studio.Provider value={ctx}>
+      <div className="studio" data-code={ui.code && kind !== 'code' ? 'on' : 'off'}>
+        <header className="studio-top">
+          <a className="ds-button" data-variant="tertiary" data-size="sm" href="#/design">
+            <ChevronLeftIcon aria-hidden />
+            <span className="studio-wide-only">{t('design.title')}</span>
+          </a>
+          <h1 className="studio-name">{name}</h1>
+          <span className="studio-pop-anchor">
+            <Button
+              variant="secondary"
+              data-size="sm"
+              aria-expanded={ui.pop === 'history'}
+              onClick={() => togglePop('history')}
+            >
+              {saved.version
+                ? t('studio.editionsLabel', { version: saved.version })
+                : t('studio.editionsNone')}
+              <ChevronDownIcon aria-hidden />
+            </Button>
+            {ui.pop === 'history' ? (
+              <EditionsMenu
+                onCompare={(version, def) => {
+                  setCompare({ version, definition: def, picture: true });
+                  set({ pop: null, view: ui.view === 'all' ? 'filled' : ui.view });
+                }}
+                onStartFrom={(version, def) => {
+                  apply(
+                    [
+                      {
+                        op: 'setField',
+                        path: ['spec'],
+                        value: {
+                          ...(def.spec as Doc),
+                          sharing: getIn(definition, ['spec', 'sharing']),
+                        },
+                      },
+                    ],
+                    t('studio.logStartFrom', { version }),
+                    'panel',
+                  );
+                  set({ pop: null });
+                  say({ text: t('studio.startedFrom', { version }), undo: true });
+                }}
+              />
+            ) : null}
+          </span>
+          <span className="studio-origin studio-wide-only">{originText(ctx, t)}</span>
+          <span className="studio-grow" />
+          {showSave ? (
+            <span className="studio-dirty studio-wide-only" role="status">
+              {t('studio.draftChanges', { count: changeLabels.length || 1 })}
+            </span>
+          ) : null}
+          <Button
+            variant="tertiary"
+            data-size="sm"
+            icon
+            className="studio-wide-only"
+            aria-label={t('studio.undoKey')}
+            title={t('studio.undoKey')}
+            aria-disabled={history.past.length === 0 || undefined}
+            onClick={undo}
+          >
+            <ArrowUndoIcon aria-hidden />
+          </Button>
+          <Button
+            variant="tertiary"
+            data-size="sm"
+            icon
+            className="studio-wide-only"
+            aria-label={t('studio.redoKey')}
+            title={t('studio.redoKey')}
+            aria-disabled={history.future.length === 0 || undefined}
+            onClick={redo}
+          >
+            <ArrowRedoIcon aria-hidden />
+          </Button>
+          <Button
+            variant="tertiary"
+            data-size="sm"
+            className="studio-wide-only"
+            onClick={() => set({ palette: true })}
+          >
+            <span className="studio-cmdlabel">{t('studio.commands')}</span>{' '}
+            <kbd className="studio-kbd">⌘K</kbd>
+          </Button>
+          {kind !== 'code' ? (
+            <Button
+              variant="secondary"
+              data-size="sm"
+              className="studio-wide-only"
+              aria-pressed={ui.code}
+              title={t('studio.codeKey')}
+              onClick={() => set({ code: !ui.code })}
+            >
+              {t('studio.code')}
+            </Button>
+          ) : null}
+          {editable ? (
+            <span className="studio-pop-anchor studio-wide-only">
+              <Button
+                variant="secondary"
+                data-size="sm"
+                aria-expanded={ui.pop === 'claude'}
+                onClick={() => togglePop('claude')}
+              >
+                <span aria-hidden className="studio-claude-dot" />
+                Claude
+              </Button>
+              {ui.pop === 'claude' ? (
+                <ClaudeMenu
+                  onAsk={askClaude}
+                  onWeb={() => {
+                    setClaude({ phase: 'web' });
+                    set({ pop: null });
+                  }}
+                  onConnect={() => {
+                    setClaude({ phase: 'connect' });
+                    set({ pop: null });
+                  }}
+                />
+              ) : null}
+            </span>
+          ) : null}
+          {showSave ? (
+            <Button
+              data-size="sm"
+              className="studio-wide-only"
+              title="⌘S"
+              aria-disabled={saving || undefined}
+              onClick={() => void save()}
+            >
+              {saving ? t('design.saving') : t('studio.makeEdition', { version: nextVersion })}
+            </Button>
+          ) : null}
+          {saved.version > 0 ? (
+            <span className="studio-pop-anchor">
+              <Button
+                variant={showUse ? 'primary' : 'secondary'}
+                data-size="sm"
+                aria-expanded={ui.pop === 'use'}
+                onClick={() => togglePop('use')}
+              >
+                {showUse ? t('studio.useInService') : t('studio.inUse')}
+                {!showUse ? (
+                  <span className="studio-sub studio-wide-only">{liveLine(ctx, t)}</span>
+                ) : null}
+              </Button>
+              {ui.pop === 'use' ? <UseMenu version={saved.version} onChanged={refresh} /> : null}
+            </span>
+          ) : null}
+        </header>
+        {(error ?? loadError) ? (
+          <div className="studio-error">
+            <Problems error={error ?? loadError} />
+          </div>
+        ) : null}
+        <div className="studio-body">
+          <Stage
+            prompt={ui.prompt}
+            onPrompt={(prompt) => set({ prompt })}
+            onSend={() => void send()}
+            onProblems={setProblems}
+            pop={ui.pop}
+            onPop={togglePop}
+            real={ui.real}
+            onCompareDone={() => setCompare(null)}
+            onComparePicture={(picture) => compare && setCompare({ ...compare, picture })}
+            onClaudeView={(before) =>
+              claude?.phase === 'review' && setClaude({ ...claude, before })
+            }
+          />
+          {ui.code && kind !== 'code' ? (
+            <CodePane
+              tab={ui.codeTab}
+              onTab={(codeTab: CodeTab) => set({ codeTab })}
+              onSource={setSource}
+            />
+          ) : null}
+          <AdjustPanel
+            log={history.past.slice(-5).reverse()}
+            onClaude={setClaude}
+            onNeedCode={() => set({ issue: true })}
+            onAsk={askClaude}
+            {...(manage ? { onCodeSaved: codeSaved } : {})}
+          />
+        </div>
+        {ui.palette ? (
+          <Palette commands={commands} onClose={() => set({ palette: false })} />
+        ) : null}
+        {ui.issue ? <IssueDialog onClose={() => set({ issue: false })} /> : null}
+        {ui.saveCase && realData ? (
+          <SaveCaseDialog
+            from={realData}
+            onClose={() => set({ saveCase: false })}
+            onSaved={(saved) => {
+              set({ saveCase: false, real: false, dataCase: saved.case, view: 'filled' });
+              say({ text: t('studio.caseSaved', { name: saved.name }) });
+              reloadCases();
+            }}
+          />
+        ) : null}
+        {toast ? (
+          <StudioToast
+            toast={toast}
+            onUndo={() => {
+              undo();
+              setToast(null);
+            }}
+            onClose={() => setToast(null)}
+          />
+        ) : null}
+      </div>
+    </Studio.Provider>
   );
 };
+
+const axisCommands = (ctx: StudioContext): Command[] =>
+  ctx.kind === 'block' && ctx.editable
+    ? axesOf(ctx.definition).flatMap((axis) =>
+        axis.values.map((value) => ({
+          label: `${nameOf(axis.name)}: ${nameOf(value)}`,
+          run: () =>
+            ctx.apply(
+              [
+                {
+                  op: 'setField',
+                  path: ['spec', 'template', 'variants', axis.name, 'default'],
+                  value,
+                },
+              ],
+              nameOf(axis.name),
+              'keyboard',
+            ),
+        })),
+      )
+    : [];
+
+const originText = (ctx: StudioContext, t: ReturnType<typeof useT>) =>
+  ctx.kind === 'look'
+    ? t('studio.originLook', { org: ctx.tenantName })
+    : ctx.detail.origin === 'own'
+      ? ctx.kind === 'block'
+        ? t('studio.originOwn')
+        : t('studio.originCode')
+      : t('design.sharedFrom', { org: ctx.detail.publisherName });
+
+const liveLine = (ctx: StudioContext, t: ReturnType<typeof useT>) =>
+  ctx.detail.usedIn
+    .map((u) =>
+      u.inUse === undefined
+        ? t('studio.usedNotLive', { name: u.name })
+        : t('studio.usedLive', { name: u.name, version: u.inUse }),
+    )
+    .join(' · ');

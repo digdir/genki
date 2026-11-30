@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { mediaAttachments, mediaRefKind } from '@genai/kernel';
+import type { Part } from '@genai/contracts';
 import {
   ToolError,
   ToolRegistry,
@@ -174,6 +176,39 @@ describe('the tool block', () => {
 
     await expect(started$.result).rejects.toThrow();
     expect((await kernel.task(kari, started$.task)).status).toBe('cancelled');
+  });
+
+  it('keeps no media from another tenant in a step-flow result', async () => {
+    const ref = (tenant: string, path: string) => ({
+      kind: mediaRefKind,
+      mediaType: 'image/png',
+      bytes: 3,
+      sha256: '0'.repeat(64),
+      tenant,
+      path,
+    });
+    const tools = registry(
+      source(() => ({
+        parts: [
+          {
+            mime: 'application/json',
+            body: {
+              kind: 'json',
+              json: {
+                count: 2,
+                own: ref('991825827', 'runs/egen/a'),
+                other: ref('889640782', 'runs/annen/b'),
+              },
+            },
+          },
+        ],
+      })),
+    );
+
+    const { result, events } = await run({ flows: [call()], entry: 'flyt@1', tools, config });
+
+    expect(mediaAttachments(result as Part[]).map((a) => a.tenant)).toEqual(['991825827']);
+    expect(JSON.stringify(notices(events))).not.toContain('889640782');
   });
 
   it('checks the arguments of a literal tool step when the flow is published', () => {

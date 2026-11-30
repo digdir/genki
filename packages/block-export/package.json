@@ -1,0 +1,30 @@
+{
+  "name": "@genai/block-export",
+  "version": "0.0.0",
+  "description": "Writes a declarative block as React a developer can copy into an app (genki#1133)",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@genai/contracts": "0.0.0",
+    "prettier": "^3.9.9"
+  },
+  "devDependencies": {
+    "@digdir/designsystemet-react": "^1.23.0",
+    "@genai/ui-blocks": "0.0.0",
+    "@navikt/aksel-icons": "^8.18.0",
+    "@testing-library/react": "^16.3.3",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

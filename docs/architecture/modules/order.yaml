@@ -23,6 +23,9 @@
 - kernel
 - definitions
 - block-import
+- block-ops
+- block-live
+- block-export
 - strategy-single-call
 - strategy-rag
 - strategy-agent-loop

@@ -129,7 +129,7 @@ Each environment has a knowledge server of its own (ADR 0042), set up as its pla
 
 ### Disk tier
 
-`knowledgePostgresPerformanceTier` sets the disk's performance tier. Empty, the default, sends no tier, as the template did before it had one. What Azure then does to a tier raised by hand is not documented; in test, three deploys that sent no tier kept the hand-raised P30 (2026-11-14 17:00 and 17:21, 2026-11-15 06:53 UTC). Test sets `P30` (issue 599); prod sets none.
+`knowledgePostgresPerformanceTier` sets the disk's performance tier. Empty, the default, sends no tier, as the template did before it had one. What Azure then does to a tier raised by hand is not documented; in test, three deploys that sent no tier kept the hand-raised P30 (2026-11-14 17:00 and 17:21, 2026-11-15 06:53 UTC). Test sets `P20` (issue 599); prod sets none.
 
 A disk's size sets its lowest tier, and a 128 GB disk can go up to P50 ([Azure: performance tiers](https://learn.microsoft.com/en-us/azure/virtual-machines/disks-change-performance)). At 128 GB ([Azure: disk targets](https://learn.microsoft.com/en-us/azure/virtual-machines/disks-scalability-targets)):
 
@@ -143,6 +143,8 @@ A disk's size sets its lowest tier, and a 128 GB disk can go up to P50 ([Azure: 
 The server's compute has limits of its own: `Standard_D2ds_v5` (prod) supports at most 3,750 IOPS and 85 MiB/s, `Standard_E4ds_v5` (test) 6,400 IOPS and 145 MiB/s ([Azure: compute](https://learn.microsoft.com/en-us/azure/postgresql/compute-storage/concepts-compute)). The page does not say how they combine with the disk's, and the recall check below reads past both.
 
 Disks of the P20 size and smaller burst on credits, to 3,500 IOPS and 170 MB/s for up to 30 minutes ([Azure: disk bursting](https://learn.microsoft.com/en-us/azure/virtual-machines/disk-bursting)); whether a disk raised to a higher tier still bursts is not documented. In test, the Kudos fill ran out of burst credits on 2026-11-14, and at P30 on 2026-11-15 it read at hourly maxima of 3,600 to 4,200 IOPS.
+
+Test's `P20` comes from 16 to 30 November 2026 at P30 (Azure Monitor `disk_iops_consumed_percentage` and `disk_bandwidth_consumed_percentage`, busiest minute per hour): 321 of 329 hours stayed under 20 % of P30's IOPS. The busiest hours, mostly 11:00 to 17:00 UTC, reached 43 % of P30's IOPS (about 2,150) and 54 % of its bandwidth (about 108 MB/s). At P20 that is about 93 % of its IOPS, above the 90 % line in issue 599's acceptance criteria; P20 was chosen anyway, and the week at P20 that the criteria ask for shows whether it holds. Which of these hours were search, refreshes or fills run by hand is not known. On 25 November from 08:13 to 08:15 UTC a read of about 6,000 IOPS with almost no writes filled even P30; what it was is not known. **If search in test gets slow,** set `P30` back in `test.bicepparam`, merge to main, and run infra. A raise needs no 12-hour wait; how long it takes to take effect is not documented.
 
 **For a full fill or a new embedding model,** raise the tier first and step it back afterwards:
 
@@ -434,6 +436,16 @@ curl -fsS -X PUT "$API/tenants/$PLATFORM_TENANT/clients/$(jq -r .metadata.id sha
 
 The next login on its hostname goes through `login.apps`. People's threads start fresh, since the platform login gives each person a subject of its own on every Client (ADR 0061). The service's own Ansattporten client, its redirect URIs on the hostname and its tenant secret are no longer used; delete them once the login works. To go back, put `oidc` back as it was. A Client that keeps `oidc` logs in with its own client as before.
 
+### Block origin
+
+Code blocks run in frames from the block origin ([ADR 0069](../docs/adr/0069-code-blocks-run-in-a-sandboxed-frame.md)), a hostname on a registrable domain of its own: never under `digdir.cloud`, genki's zones, `azurecontainerapps.io` or a hosted hostname, which the template refuses before Azure sees it and the API refuses at start. Three parameters, from GitHub variables in `test`:
+
+- `blockOriginHostname` (`BLOCK_ORIGIN_HOSTNAME`): the name, for example `test.<domain>`. Empty leaves code blocks off.
+- `blockOriginStage` (`BLOCK_ORIGIN_STAGE`): `none`, `hostnames` or `certificates`, as `CUSTOM_DOMAINS_STAGE`. The name is bound on the API app beside its own names, with a managed certificate in `<name>-env` at `certificates`. The API's listener hands every request for that host to the block frames before the BFF or any API route sees it. Only at `certificates` do the API (`GENAI_BLOCK_ORIGIN`, and `GENAI_BLOCK_FRAME_ANCESTORS` with the portal's origin), the portal and the assistant host (`GENAI_BLOCK_ORIGIN`, which adds it to their `frame-src`) get the origin, so code blocks turn on only once it answers over https.
+- `blockOriginDnsZone` (`BLOCK_ORIGIN_DNS_ZONE`): the registered domain. Set, the template creates an Azure DNS zone of that name with `CNAME <label>` to the API's generated host name and `TXT asuid.<label>` with the environment's verification id; the registrar delegates it to the name servers in the output `blockOrigin.nameServers`. Empty, the same records from `blockOrigin.dnsRecords` go where the domain is hosted. The name must be under the zone, not its apex.
+
+To turn it on: register the domain, set `BLOCK_ORIGIN_HOSTNAME` and `BLOCK_ORIGIN_DNS_ZONE` and deploy at `none`, delegate the zone, then deploy at `hostnames` and at `certificates`. Check with `curl -sI https://<name>/runtime/x.js`, which answers `404` with `nosniff` and no cookie. Turn `blockStudio` on for an organisation to let it build code blocks. Setting the stage back to `none` turns code blocks off again; pinned ones draw the placeholder. `scripts/block-origin-infra.test.ts` checks the template.
+
 ### Hostname binder
 
 The self-service side of hosted hostnames ([ADR 0062](../docs/adr/0062-a-service-owner-adds-a-hostname.md), "Self-service claims"). `hostnameBinderEnabled` turns it on (test only; it needs `assistantHostEnabled` and an existing host app), and the template then adds:
@@ -452,7 +464,7 @@ The self-service side of hosted hostnames ([ADR 0062](../docs/adr/0062-a-service
 
 The recorder in genki's own environment ([ADR 0059](../docs/adr/0059-demos-are-records-in-the-api.md)), test only. `demoRecorderEnabled` (GitHub variable `DEMO_RECORDER_JOB_ENABLED=true`) adds the identity `<name>-recorder-id`, and once `demoRecorderAudience` is set (`DEMO_RECORDER_AUDIENCE`, else `HOSTNAME_BINDER_AUDIENCE`) the template adds:
 
-- the job `<name>-demo-recorder` in `<name>-env`: the `genai-recorder` image (Chrome by agent-browser, ffmpeg and `scripts/demo.ts`, built and attested by the images workflow), started by hand only, one replica, at most an hour, never retried, 2 CPU and 4 GiB, with no ingress, no secret and only the recorder identity. Each run lists the queue, voices its lines and records every queued recording in turn; in `job` mode the API queues one recording at a time, so two runs never voice the same one
+- the job `<name>-demo-recorder` in `<name>-env`: the `genai-recorder` image (Chrome by agent-browser, ffmpeg, `scripts/demo.ts`, and the portal and console built in mock mode for example-data demos, built and attested by the images workflow), started by hand only, one replica, at most an hour, never retried, 2 CPU and 4 GiB, with no ingress, no secret and only the recorder identity. Each run lists the queue, voices its lines and records every queued recording in turn; in `job` mode the API queues one recording at a time, so two runs never voice the same one
 - AcrPull for that identity on genki's registry, and Key Vault Secrets User on each secret `demoRecorderSettings` names (`elevenLabsKeySecret`, `signInKeySecret`), not on the vault. A named secret must exist before the deploy
 - `GENAI_DEMO_RECORDER_PRINCIPAL_ID`, `_AUDIENCE`, `_TENANT_ID` and `GENAI_DEMO_RECORDER_JOB` on the API: it accepts the recorder identity's Entra token on `/recorder/*` and, with `GENAI_DEMO_RECORDER=job` (`DEMO_RECORDER_MODE=job`), starts the job when a recording is queued
 

@@ -64,7 +64,12 @@ import type { PolicyDecisionPoint } from '@genai/kernel';
 import { documentConverterFrom, phraseArchiveFrom } from './document-converter.js';
 import { evalSlotLimitsFromEnv, shutdownGraceFromEnv } from './eval-slots.js';
 import { drainBeforeExit } from './shutdown.js';
-import { blockOriginFrom, blockPortFrom, frameAncestorsFrom } from './block-origin.js';
+import {
+  blockOriginFrom,
+  blockOriginRouter,
+  blockPortFrom,
+  frameAncestorsFrom,
+} from './block-origin.js';
 import { assemblyVersion, defaultAssemblyDir, readAssembly } from './assembly.js';
 import { createBlockFrames } from './block-frames.js';
 import { createAdmin, platformActor, type AuditEntry } from './admin.js';
@@ -709,6 +714,11 @@ const platform = await createPlatform({
   log: baseLog,
   ...(traces ? { observe: (l: EventLog) => observedEventLog(l, traces) } : {}),
   tasks,
+  ...(db?.blockDrafts ? { blockDrafts: db.blockDrafts } : {}),
+  liveDrafts: {
+    ...(db ? { bus: db.broadcast } : {}),
+    onError: (error) => log('live drafts failed', { error: String(error) }),
+  },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
@@ -1053,28 +1063,43 @@ const bff = createBff({
   log,
 });
 
+const blockFrames =
+  blockOrigin &&
+  createBlockFrames({
+    origin: blockOrigin,
+    store: platform.definitions,
+    frameAncestors: frameAncestorsFrom(process.env, hosting),
+  });
+const apiFetch = (request: Request, env?: object) =>
+  designConnector?.handles(new URL(request.url))
+    ? designConnector.fetch(request, env)
+    : bff.handle(request, (r) => app.fetch(r, env));
 const server = serve(
   {
-    fetch: (request, env) =>
-      designConnector?.handles(new URL(request.url))
-        ? designConnector.fetch(request, env)
-        : bff.handle(request, (r) => app.fetch(r, env)),
+    fetch: blockOriginRouter(blockOrigin, blockFrames ? blockFrames.fetch : undefined, apiFetch),
     port,
   },
   (info) => {
     log('api listening', { port: info.port, version, mockLogin: Boolean(mock) });
   },
 );
-attachSessionUpgrade(server as unknown as Server, app, platform.liveSessions);
+const upgradeFetch = (request: Request) => app.fetch(request);
+attachSessionUpgrade(
+  server as unknown as Server,
+  {
+    fetch: blockOriginRouter(
+      blockOrigin,
+      blockFrames ? blockFrames.fetch : undefined,
+      upgradeFetch,
+    ),
+  },
+  platform.liveSessions,
+);
 const blockServer =
-  blockOrigin &&
+  blockFrames &&
   serve(
     {
-      fetch: createBlockFrames({
-        origin: blockOrigin,
-        store: platform.definitions,
-        frameAncestors: frameAncestorsFrom(process.env, hosting),
-      }).fetch,
+      fetch: blockFrames.fetch,
       port: blockPortFrom(process.env),
     },
     (info) => log('block origin listening', { port: info.port, origin: blockOrigin }),

@@ -589,6 +589,22 @@ export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: Que
 export const buildFailedMessage = (generation: string) =>
   `the generation ${generation} was not built: its build job ended without attaching it; retry the switch`;
 
+export const nothingSearchableMessage =
+  'the run wrote nothing searchable: every document it indexed was skipped or failed';
+
+/**
+ * Whether a run wrote nothing anyone can find (issue 426): it had documents to index, stored none,
+ * and its generation holds no chunks, whether its documents were skipped or ended as dead letters.
+ * A run that skips one changed document of a dataset that still holds its earlier ones is not such
+ * a run, and neither is one that had nothing to index.
+ */
+const nothingSearchable = async (deps: HeavyDeps, run: IngestionExecution, generation: string) => {
+  const indexed = (run.report?.new ?? 0) + (run.report?.changed ?? 0) + (run.report?.skipped ?? 0);
+  return (
+    indexed > 0 && (run.report?.stored ?? 0) === 0 && (await deps.server.chunks(generation)) === 0
+  );
+};
+
 /**
  * The reconciler's last step of a run whose jobs have ended, on the generation the run wrote: its
  * own, or else the dataset's active one. A standalone generation is built and attached, at once at
@@ -610,6 +626,9 @@ export const finishRun =
     try {
       const state = await deps.server.state(generation);
       if (state === undefined) return true;
+      // An empty generation needs no build or VACUUM, and a switch that wrote it must not go on.
+      if (!run.cancelRequestedAt && (await nothingSearchable(deps, run, generation)))
+        return { error: nothingSearchableMessage };
       if (state === 'standalone') {
         // A cancelled switch's generation is dropped, not built; the catalog's own is still needed.
         if (run.cancelRequestedAt && run.generation) return true;

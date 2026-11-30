@@ -1,4 +1,5 @@
 import { checkBlockFiles, isBlockFile } from './block-code.js';
+import { checkBlockSource } from './block-source.js';
 import type { Definition } from './schema.js';
 import type { ValidationError } from './validate.js';
 
@@ -30,7 +31,8 @@ export const checkPromptFiles = (definition: Definition, files: PromptFiles): Va
     referenced.add(file);
     if (!(file in files)) errors.push({ path, message: `missing prompt file ${file}` });
   }
-  if (definition.kind === 'Block') errors.push(...checkBlockFiles(definition.spec, files));
+  if (definition.kind === 'Block')
+    errors.push(...checkBlockFiles(definition.spec, files), ...checkBlockSource(definition, files));
   for (const [name, content] of Object.entries(files)) {
     if (definition.kind === 'Block' && isBlockFile(name)) continue;
     if (!promptPath.test(name) || name.includes('..'))

@@ -326,4 +326,91 @@ describe('importDesign', () => {
 
     expect(json(importDesign(html, options))).toBe(json(importDesign(html, options)));
   });
+
+  it('maps spacing, radius, shadow and colour roles in the CSS to Designsystemet tokens and says so', () => {
+    const result = importDesign(
+      `<style>.box { padding: 16px; border-radius: var(--ds-border-radius-lg); box-shadow: 0 1px 2px black }</style>
+       <div class="ds-card box"><h2 style="color: var(--ds-color-accent-text-default)">Kilder</h2><p>Tekst</p></div>
+       <div style="display: flex; gap: 0.5rem"><span class="ds-tag">A</span><span class="ds-tag">B</span></div>`,
+      options,
+    );
+    const template = json(result.definition.spec.template);
+
+    expect(template).toContain(
+      '"look":{"padding":"size.4","radius":"radius.lg","shadow":"shadow.sm"}',
+    );
+    expect(template).toContain('"look":{"color":"color.accent"}');
+    expect(template).toContain('"look":{"gap":"size.2"}');
+    expect(result.report.filter((n) => n.code === 'mappedToken').map((n) => n.values)).toEqual([
+      { property: 'color', token: 'color.accent' },
+      { property: 'padding', token: 'size.4' },
+      { property: 'radius', token: 'radius.lg' },
+      { property: 'shadow', token: 'shadow.sm' },
+      { property: 'gap', token: 'size.2' },
+    ]);
+    expect(codes(result)).not.toContain('droppedStyle');
+    expect(validateDefinition(result.definition, noPlugins).ok).toBe(true);
+  });
+
+  it('never turns a hex colour into a token, and notes the colours follow the theme', () => {
+    const result = importDesign(
+      '<div class="ds-card" style="background: #ff0000; color: #fff"><p>Hei</p></div>',
+      options,
+    );
+
+    expect(json(result.definition.spec.template)).not.toContain('look');
+    expect(codes(result)).toEqual(expect.arrayContaining(['droppedStyle', 'colours']));
+  });
+
+  it('gives every imported node a stable id', () => {
+    const template = json(
+      importDesign(fixture('sources-card.html'), options).definition.spec.template,
+    );
+    const nodes = template.match(/"type":"/g)?.length ?? 0;
+
+    expect(template.match(/"id":"[a-z]+-\d+"/g)?.length).toBe(nodes);
+  });
+
+  it('reads a long style sheet in linear time', () => {
+    const css = `.a { padding: ${'1'.repeat(100_000)}px; ${'gap: 1px;'.repeat(20_000)} }`;
+    const started = performance.now();
+    importDesign(`<style>${css}</style><div class="a"><p>A</p><p>B</p></div>`, options);
+    const repeated = `.a { ${Array.from({ length: 5_000 }, (_, i) => `p${i}: 1;`).join(' ')} }${' .a {}'.repeat(20_000)}`;
+    importDesign(`<style>${repeated}</style><div class="a"><p>A</p></div>`, options);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('reports each token it maps once, with the token it chose', () => {
+    const result = importDesign(
+      '<div class="ds-card" style="padding: 16px"><p>A</p></div><div class="ds-card" style="padding: 32px"><p>B</p></div><div class="ds-card" style="padding: 1rem"><p>C</p></div>',
+      options,
+    );
+    expect(result.report.filter((n) => n.code === 'mappedToken')).toEqual([
+      {
+        kind: 'converted',
+        code: 'mappedToken',
+        where: 'padding size.4',
+        values: { property: 'padding', token: 'size.4', count: 2 },
+      },
+      {
+        kind: 'converted',
+        code: 'mappedToken',
+        where: 'padding size.8',
+        values: { property: 'padding', token: 'size.8' },
+      },
+    ]);
+  });
+
+  it('notes a style it could map but has nowhere to put as dropped', () => {
+    for (const html of [
+      '<div style="padding: 16px"><p>Hei</p></div>',
+      '<p style="padding: 16px">Hei</p><p>Hallo</p>',
+      '<p>Hei <span style="color: var(--ds-color-accent-text-default)">du</span></p>',
+      '<div class="ds-card" style="color: var(--ds-color-danger-text-default); background: var(--ds-color-accent-surface-default)"><p>Hei</p></div>',
+      '<style>.unused { padding: 8px }</style><p>Hei</p>',
+      '<p style="display:none">Hei</p><p>Hallo</p>',
+      '<div style="display: grid"><p>Hei</p></div>',
+    ])
+      expect(codes(importDesign(html, options)), html).toContain('droppedStyle');
+  });
 });

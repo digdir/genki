@@ -14,6 +14,7 @@ export default defineConfig({
       cssFileName: 'assembly',
     },
     cssCodeSplit: false,
+    rollupOptions: { output: { inlineDynamicImports: true } },
     assetsInlineLimit: () => true,
     emptyOutDir: true,
     reportCompressedSize: false,

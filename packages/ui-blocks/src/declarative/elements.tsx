@@ -4,33 +4,123 @@ import {
   Card,
   Details,
   Divider,
+  Dropdown,
   Heading,
   Link,
   List,
   Paragraph,
+  Skeleton,
   Table,
   Tag,
 } from '@digdir/designsystemet-react';
 import {
+  isTemplateToken,
+  templateBreakpoints,
   templateLimits,
+  templateLook,
   templatePagePattern,
+  templateSpecLimits,
+  templateVariantAttributes,
+  type BlockTemplate,
   type TemplateAction,
+  type TemplateLookProperty,
+  type TemplateMax,
   type TemplateCondition,
   type TemplateEvent,
   type TemplateNode,
   type TemplateText,
 } from '@genai/contracts/block-template';
 import type { BlockState, BlockTexts } from '@genai/contracts/blocks';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { templateIconComponents } from './icons.js';
-import { hrefOf, listAt, textOf, valueAt, type BlockLocale, type Scope } from './text.js';
+import {
+  hrefOf,
+  listAt,
+  plainFromMarkdown,
+  textOf,
+  valueAt,
+  type BlockLocale,
+  type Scope,
+} from './text.js';
 
 export interface DrawContext {
   texts: BlockTexts | undefined;
   locale: BlockLocale;
   state: BlockState;
   onEvent: (event: TemplateEvent) => void;
+  template: BlockTemplate;
+  applied: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+  inSlot?: boolean;
 }
+
+const variantKeys = new Set<string>(templateVariantAttributes);
+
+export const appliedVariants = (
+  template: BlockTemplate,
+  chosen: Readonly<Record<string, unknown>>,
+): Map<string, Record<string, unknown>> => {
+  const applied = new Map<string, Record<string, unknown>>();
+  for (const [axis, variant] of Object.entries(template.variants ?? {})) {
+    const wanted = Object.hasOwn(chosen, axis) ? chosen[axis] : undefined;
+    const value =
+      typeof wanted === 'string' && variant.values.includes(wanted) ? wanted : variant.default;
+    const nodes = variant.apply && Object.hasOwn(variant.apply, value) ? variant.apply[value] : {};
+    for (const [id, attrs] of Object.entries(nodes ?? {})) {
+      const own = Object.fromEntries(Object.entries(attrs).filter(([key]) => variantKeys.has(key)));
+      const before = applied.get(id) ?? {};
+      const look = { ...(before.look as object), ...(own.look as object) };
+      applied.set(id, { ...before, ...own, ...(Object.keys(look).length > 0 ? { look } : {}) });
+    }
+  }
+  return applied;
+};
+
+const withVariant = (node: TemplateNode, ctx: DrawContext): TemplateNode => {
+  const found = node.id === undefined ? undefined : ctx.applied.get(node.id);
+  if (!found) return node;
+  const { rows, ...attrs } = found;
+  const look = { ...node.look, ...(attrs.look as object) };
+  return {
+    ...node,
+    ...attrs,
+    ...(node.type === 'skeleton' && rows !== undefined ? { rows } : {}),
+    look,
+  } as TemplateNode;
+};
+
+const lookAttribute = {
+  gap: 'data-space',
+  padding: 'data-pad',
+  radius: 'data-radius',
+  shadow: 'data-shadow',
+  color: 'data-color',
+} as const;
+
+const marksOf = (node: TemplateNode, ctx: DrawContext): Record<string, string> => {
+  const marks: Record<string, string> = {};
+  if (node.id !== undefined) marks['data-node'] = node.id;
+  const tokens = ctx.template.tokens ?? {};
+  for (const [property, value] of Object.entries(node.look ?? {})) {
+    const rule = templateLook[property as TemplateLookProperty] as
+      (typeof templateLook)[TemplateLookProperty] | undefined;
+    if (!rule || !(rule.on as readonly string[]).includes(node.type)) continue;
+    const alias = value.includes('.') ? value : Object.hasOwn(tokens, value) ? tokens[value] : '';
+    if (!isTemplateToken(alias) || !alias.startsWith(`${rule.group}.`)) continue;
+    marks[lookAttribute[property as TemplateLookProperty]] = alias.slice(rule.group.length + 1);
+  }
+  if (node.id === undefined) return marks;
+  for (const breakpoint of templateBreakpoints) {
+    const rule = ctx.template.responsive?.[breakpoint];
+    if (!rule) continue;
+    if (rule.hide?.includes(node.id)) marks[`data-${breakpoint}-hide`] = 'true';
+    const gap = rule.gap && Object.hasOwn(rule.gap, node.id) ? rule.gap[node.id] : undefined;
+    if (gap) marks[`data-${breakpoint}-gap`] = gap;
+    const columns =
+      rule.columns && Object.hasOwn(rule.columns, node.id) ? rule.columns[node.id] : undefined;
+    if (typeof columns === 'number') marks[`data-${breakpoint}-columns`] = String(columns);
+  }
+  return marks;
+};
 
 const withItem = (scope: Scope, alias: string, item: unknown): Scope => ({
   ...scope,
@@ -57,8 +147,14 @@ const holds = (
   return condition.state === state;
 };
 
-const itemsOf = (path: string, max: number | undefined, scope: Scope) =>
-  listAt(path, scope).slice(0, Math.min(max ?? templateLimits.eachDefault, templateLimits.eachMax));
+const rowsOf = (max: TemplateMax | undefined, scope: Scope) => {
+  if (typeof max === 'number') return max;
+  const set = max && Object.hasOwn(scope.props, max.prop) ? Number(scope.props[max.prop]) : NaN;
+  return Number.isInteger(set) && set >= 1 ? set : templateLimits.eachDefault;
+};
+
+const itemsOf = (path: string, max: TemplateMax | undefined, scope: Scope) =>
+  listAt(path, scope).slice(0, Math.min(rowsOf(max, scope), templateLimits.eachMax));
 
 const eventOf = (
   action: TemplateAction,
@@ -73,6 +169,17 @@ const eventOf = (
     }
     case 'notify':
       return { name: 'notify', text: text(action.text) };
+    case 'copy': {
+      const format = action.format ?? 'plain';
+      const raw = text(action.text);
+      const done = action.done ? text(action.done) : '';
+      return {
+        name: 'copy',
+        text: format === 'plain' ? plainFromMarkdown(raw) : raw,
+        format,
+        ...(done ? { done } : {}),
+      };
+    }
     case 'open-page':
       return templatePagePattern.test(action.page)
         ? { name: 'open-page', page: action.page }
@@ -95,9 +202,51 @@ const eventOf = (
 
 const gapOf = (gap: string | undefined) => (gap && gap !== 'md' ? { 'data-gap': gap } : {});
 
+const Menu = ({
+  label,
+  variant,
+  items,
+  marks,
+}: {
+  label: string;
+  variant: 'primary' | 'secondary' | 'tertiary';
+  items: { text: string; choose: () => void }[];
+  marks: Record<string, string>;
+}) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dropdown.TriggerContext>
+      <Dropdown.Trigger variant={variant} data-size="sm" {...marks}>
+        {label}
+      </Dropdown.Trigger>
+      <Dropdown
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        data-size="sm"
+      >
+        <Dropdown.List>
+          {items.map((item, i) => (
+            <Dropdown.Item key={i}>
+              <Dropdown.Button
+                onClick={() => {
+                  setOpen(false);
+                  item.choose();
+                }}
+              >
+                {item.text}
+              </Dropdown.Button>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.List>
+      </Dropdown>
+    </Dropdown.TriggerContext>
+  );
+};
+
 /** One node of a template, drawn with its Designsystemet component. */
 export const Node = ({
-  node,
+  node: raw,
   scope,
   ctx,
   depth,
@@ -108,6 +257,8 @@ export const Node = ({
   depth: number;
 }): ReactNode => {
   if (depth > templateLimits.depth) return null;
+  const node = withVariant(raw, ctx);
+  const marks = marksOf(node, ctx);
   const text = (t: TemplateText) => textOf(t, scope, ctx.texts, ctx.locale);
   const children = (nodes: TemplateNode[], inner: Scope = scope) =>
     nodes.map((child, i) => (
@@ -116,7 +267,7 @@ export const Node = ({
   switch (node.type) {
     case 'stack':
       return (
-        <div className="uib-declarative-stack" {...gapOf(node.gap)}>
+        <div className="uib-declarative-stack" {...gapOf(node.gap)} {...marks}>
           {children(node.children)}
         </div>
       );
@@ -127,22 +278,27 @@ export const Node = ({
           {...gapOf(node.gap)}
           {...(node.wrap ? { 'data-wrap': 'true' } : {})}
           {...(node.align ? { 'data-align': node.align } : {})}
+          {...marks}
         >
           {children(node.children)}
         </div>
       );
     case 'card':
-      return <Card data-variant={node.variant ?? 'default'}>{children(node.children)}</Card>;
+      return (
+        <Card data-variant={node.variant ?? 'default'} {...marks}>
+          {children(node.children)}
+        </Card>
+      );
     case 'details':
       return (
-        <Details {...(node.open ? { defaultOpen: true } : {})}>
+        <Details {...(node.open ? { defaultOpen: true } : {})} {...marks}>
           <Details.Summary>{text(node.summary)}</Details.Summary>
           <Details.Content>{children(node.children)}</Details.Content>
         </Details>
       );
     case 'heading':
       return (
-        <Heading level={node.level} data-size={node.size ?? 'xs'}>
+        <Heading level={node.level} data-size={node.size ?? 'xs'} {...marks}>
           {text(node.text)}
         </Heading>
       );
@@ -151,6 +307,7 @@ export const Node = ({
         <Paragraph
           data-size={node.size ?? 'md'}
           {...(node.variant === 'subtle' ? { className: 'uib-declarative-subtle' } : {})}
+          {...marks}
         >
           {text(node.text)}
         </Paragraph>
@@ -158,7 +315,7 @@ export const Node = ({
     case 'list': {
       const Of = node.ordered ? List.Ordered : List.Unordered;
       return (
-        <Of>
+        <Of {...marks}>
           {node.items.flatMap((item, i) =>
             item.type === 'each'
               ? itemsOf(item.of, item.max, scope).map((one, j) => (
@@ -174,13 +331,15 @@ export const Node = ({
     case 'link': {
       const href = hrefOf(node.href, scope);
       const label = text(node.text);
-      if (!href) return <span>{label}</span>;
+      if (!href) return <span {...marks}>{label}</span>;
       return href.startsWith('https://') ? (
-        <Link href={href} rel="noopener noreferrer" target="_blank">
+        <Link href={href} rel="noopener noreferrer" target="_blank" {...marks}>
           {label}
         </Link>
       ) : (
-        <Link href={href}>{label}</Link>
+        <Link href={href} {...marks}>
+          {label}
+        </Link>
       );
     }
     case 'button':
@@ -189,6 +348,7 @@ export const Node = ({
           type="button"
           variant={node.variant ?? 'secondary'}
           data-size="sm"
+          {...marks}
           onClick={() => {
             const event = eventOf(node.event, scope, ctx);
             if (event) ctx.onEvent(event);
@@ -198,11 +358,19 @@ export const Node = ({
         </Button>
       );
     case 'tag':
-      return <Tag data-color={node.color ?? 'neutral'}>{text(node.text)}</Tag>;
+      return (
+        <Tag {...marks} data-color={node.color ?? 'neutral'}>
+          {text(node.text)}
+        </Tag>
+      );
     case 'alert':
-      return <Alert data-color={node.color}>{text(node.text)}</Alert>;
+      return (
+        <Alert {...marks} data-color={node.color}>
+          {text(node.text)}
+        </Alert>
+      );
     case 'divider':
-      return <Divider />;
+      return <Divider {...marks} />;
     case 'icon': {
       const Icon = templateIconComponents[node.name];
       if (!Icon) return null;
@@ -215,7 +383,7 @@ export const Node = ({
     }
     case 'table':
       return (
-        <Table data-size="sm">
+        <Table data-size="sm" {...marks}>
           <Table.Head>
             <Table.Row>
               {node.columns.map((column, i) => (
@@ -238,7 +406,7 @@ export const Node = ({
       );
     case 'keyValue':
       return (
-        <dl className="uib-declarative-key-value">
+        <dl className="uib-declarative-key-value" {...marks}>
           {node.items.map((item, i) => (
             <div key={i}>
               <dt>{text(item.key)}</dt>
@@ -265,6 +433,47 @@ export const Node = ({
       );
     case 'if':
       return <>{children(holds(node.when, scope, ctx.state) ? node.then : (node.else ?? []))}</>;
+    case 'menu':
+      return (
+        <Menu
+          label={text(node.label)}
+          variant={node.variant ?? 'secondary'}
+          marks={marks}
+          items={node.items.map((item) => ({
+            text: text(item.text),
+            choose: () => {
+              const event = eventOf(item.event, scope, ctx);
+              if (event) ctx.onEvent(event);
+            },
+          }))}
+        />
+      );
+    case 'skeleton': {
+      const rows = Math.min(Math.max(node.rows ?? 1, 1), templateSpecLimits.skeletonRows);
+      const variant = node.variant ?? 'text';
+      return (
+        <div className="uib-declarative-skeleton" {...marks}>
+          {Array.from({ length: rows }, (_, i) => (
+            <div key={i}>
+              <Skeleton variant={variant} {...(variant === 'text' ? { width: 40 } : {})} />
+            </div>
+          ))}
+        </div>
+      );
+    }
+    case 'slot': {
+      const slots = ctx.template.slots;
+      const own = slots && Object.hasOwn(slots, node.name) ? slots[node.name] : undefined;
+      if (ctx.inSlot || !own?.default) return null;
+      const inner = { ...ctx, inSlot: true };
+      return (
+        <>
+          {own.default.map((child, i) => (
+            <Node key={i} node={child} scope={scope} ctx={inner} depth={depth + 1} />
+          ))}
+        </>
+      );
+    }
     default:
       return null;
   }

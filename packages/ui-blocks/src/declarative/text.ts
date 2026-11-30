@@ -119,3 +119,9 @@ export const hrefOf = (href: TemplateHref, scope: Scope): string | undefined => 
     ? value
     : undefined;
 };
+
+export const plainFromMarkdown = (markdown: string) =>
+  markdown
+    .replace(/!?\[([^\]\n]{0,500})\]\([^)\s]{0,2000}\)/g, '$1')
+    .replace(/^ {0,3}(?:#{1,6}|>|[-*+]|\d{1,9}[.)]) {1,4}/gm, '')
+    .replace(/\*\*|__|`/g, '');

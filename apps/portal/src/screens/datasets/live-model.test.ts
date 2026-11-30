@@ -262,6 +262,15 @@ describe('a file skipped for having no readable text', () => {
   });
 });
 
+describe('a document skipped for chunking to nothing', () => {
+  it.each(['nb', 'en'] as const)('has its own reason, not the default, in %s', (locale) => {
+    const t = translator(locale);
+
+    expect(reasonText(t, 'no_chunks')).not.toBe(reasonText(t, 'unknown'));
+    expect(reasonText(t, 'no_chunks')).not.toBe(reasonText(t, 'no_text'));
+  });
+});
+
 describe('dates in the dataset list', () => {
   const now = new Date('2026-11-19T10:00:00Z');
 

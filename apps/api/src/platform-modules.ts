@@ -1,3 +1,4 @@
+import type { BlockDraftStore } from '@genai/block-ops';
 import type {
   EnvironmentTier,
   Flags,
@@ -51,6 +52,7 @@ import type { SinkLabels } from './sink-labels.js';
 import type { TrackedWork } from './tracked-work.js';
 import type { InboxItem } from './operator-inbox.js';
 import type { Assembly } from './assembly.js';
+import type { LiveDrafts } from './live-drafts/module.js';
 
 export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   platformTenant: string;
@@ -61,6 +63,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  blockDrafts: BlockDraftStore;
   flags: Flags;
   models: ModelRouter;
   knowledge: KnowledgeRouter;
@@ -122,6 +125,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   webhooks: ReturnType<typeof createWebhooks>;
   sync(): Promise<void>;
   onChange(topic: ChangeTopic, listener: () => void | Promise<void>): () => void;
+  liveDrafts?: LiveDrafts;
   ingestSources?: IngestSourceConfig;
   vault?: {
     set(tenant: string, name: string, value: string, hosts?: readonly string[]): Promise<string>;

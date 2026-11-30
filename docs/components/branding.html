@@ -56,7 +56,7 @@
         </div>
         <div class="component-body">
           <div class="wide">
-            <h2>Three levers, from broad to narrow</h2>
+            <h2>Four levers, from broad to narrow</h2>
             <ol>
               <li>
                 <strong>A theme</strong> changes every block, and the rest of the app, at once.
@@ -69,6 +69,14 @@
                 <strong>A block's own variable</strong>,
                 <code>--genai-&lt;block&gt;-&lt;element&gt;-&lt;property&gt;</code>, changes one
                 detail of one block.
+              </li>
+              <li>
+                <strong>A look edition</strong> of a built-in block is an organisation's own edition
+                of it: a map of the block's declared <code>--genai-</code> variables to
+                Designsystemet tokens, and its own words for the block's texts. «Bruk i tjeneste»
+                pins it to a service. The interface answer names one stylesheet of the variables,
+                <code>/v1/looks/&lt;sha256&gt;.css</code>. The hosted assistant loads the look's
+                code and that stylesheet only for a service that has a look, before it draws.
               </li>
             </ol>
           </div>
@@ -227,6 +235,11 @@ npx @digdir/designsystemet tokens build -t ./design-tokens -o ./design-tokens-bu
                 The <code>--genai-</code> prefix follows the package's scope, and is to be agreed
                 with genki's maintainers before the first release. After it, renaming a variable
                 breaks the apps that set it.
+              </li>
+              <li>
+                The <code>--genai-</code> names are also stored in look editions and in each
+                built-in block's manifest, so a rename breaks the editions that map them, not only
+                the apps that set them.
               </li>
             </ul>
           </div>

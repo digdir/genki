@@ -16,6 +16,8 @@
     "@genai/adapter-openai": "0.0.0",
     "@genai/adapter-rest": "0.0.0",
     "@genai/block-import": "0.0.0",
+    "@genai/block-live": "0.0.0",
+    "@genai/block-ops": "0.0.0",
     "@genai/composition": "0.0.0",
     "@genai/contracts": "0.0.0",
     "@genai/conversations": "0.0.0",

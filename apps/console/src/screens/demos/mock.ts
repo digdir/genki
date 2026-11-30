@@ -1,13 +1,15 @@
-import { demoVoices, voiceNeedsApproval, type DemoScene } from '@genai/contracts';
+import { demoVoices, stepSoundProblem, voiceNeedsApproval, type DemoScene } from '@genai/contracts';
 import type {
   Demo,
   DemoDraft,
   DemoRecording,
   DemoSettingsView,
   DemoSpec,
+  DemoStoryboard,
   DemoVoiceSample,
 } from '../../api';
 import { timelineOf } from './film';
+import { specOnly } from './shared';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -37,7 +39,7 @@ const steps = (lines: string[]): DemoSpec['steps'] =>
 const base = (id: string, spec: Partial<DemoSpec>, version = 1): Demo => ({
   id,
   version,
-  updatedBy: 'operator:Lise Dahl',
+  updatedBy: 'operator:Kari Nordmann',
   updatedAt: '2026-11-10T09:00:00.000Z',
   title: '',
   description: '',
@@ -141,6 +143,9 @@ const filmOf = (demo: Demo) => {
         ...(title ? { title } : {}),
         ...(step.chapter ? { chapter: step.chapter } : {}),
         ...(step.scene ? { scene: step.scene } : {}),
+        ...(demo.id === 'genki-walkthrough' && i === demo.steps.length - 1
+          ? { typing: [{ at: i * 10 + 3, seconds: 2 }] }
+          : {}),
         moves: [],
         clicks: [],
         scrolls: [],
@@ -437,14 +442,47 @@ const isOpen = (r: DemoRecording) => r.status === 'queued' || r.status === 'runn
 
 export const demosMock = (
   data = exampleDemoData(),
-  actor = 'operator:Lise Dahl',
+  actorOf: string | (() => string) = 'operator:Lise Dahl',
   now = () => new Date(),
   recorder: DemoSettingsView['recorder'] = 'job',
   drafter: DemoDraft['drafter'] = 'model',
 ) => {
+  const actor = () => (typeof actorOf === 'function' ? actorOf() : actorOf);
   let demos = data.demos;
   let recordings = data.recordings;
   const versions = new Map<string, Demo[]>(demos.map((d) => [d.id, [d]]));
+  const approvals = new Map<string, number>(demos.map((d) => [d.id, d.version]));
+  const claude = new Set<string>();
+  const fromClaudeOf = (demo: Demo) => {
+    const history = versions.get(demo.id) ?? [];
+    if (!claude.has(`${demo.id}:${demo.version}`)) return {};
+    const undo = history.findLast((v) => !claude.has(`${demo.id}:${v.version}`));
+    return { fromClaude: { version: demo.version, ...(undo ? { undo: specOnly(undo) } : {}) } };
+  };
+  const contentOf = (d: Demo) =>
+    JSON.stringify([
+      d.title,
+      d.app,
+      d.path,
+      d.scrub,
+      d.exampleData,
+      d.claims,
+      d.intro,
+      d.outro,
+      d.steps.map((s) => [s.say, s.spoken, s.chapter, s.page, s.focus, s.scene]),
+    ]);
+  const storyboardOf = (demo: Demo): DemoStoryboard => {
+    const approved = approvals.get(demo.id) ?? 0;
+    const history = versions.get(demo.id) ?? [];
+    const since = history.filter((v) => v.version > approved);
+    const approvedDemo = history.find((v) => v.version === approved);
+    return {
+      approved: approvedDemo !== undefined && contentOf(approvedDemo) === contentOf(demo),
+      ownDraft:
+        history.at(-1)?.updatedBy === actor() && since.every((v) => v.updatedBy === actor()),
+      ...(approved ? { approvedVersion: approved } : {}),
+    };
+  };
   const samples = new Map<string, DemoVoiceSample['status']>([['nb-NO-PernilleNeural', 'ready']]);
   const sampleOf = (voice: string): DemoVoiceSample => ({
     voice,
@@ -503,7 +541,9 @@ export const demosMock = (
       return json({
         genkiVersion,
         recorder: settings.recorder,
-        data: demos.map(inLibrary).sort((a, b) => a.title.localeCompare(b.title, 'nb')),
+        data: demos
+          .map((d) => ({ ...inLibrary(d), storyboard: storyboardOf(d) }))
+          .sort((a, b) => a.title.localeCompare(b.title, 'nb')),
       });
     const demoPath = /^\/operator\/demos\/([^/]+)$/.exec(path);
     if (demoPath) {
@@ -515,6 +555,8 @@ export const demosMock = (
               ...found,
               genkiVersion,
               recorder: settings.recorder,
+              storyboard: storyboardOf(found),
+              ...fromClaudeOf(found),
               recordings: own(id).map((r) =>
                 r.status === 'recorded' && r.upTo === undefined
                   ? { ...r, changedSteps: changedSteps(r, found) }
@@ -527,15 +569,32 @@ export const demosMock = (
         const spec = body() as unknown as DemoSpec;
         if (!spec.title || !Array.isArray(spec.steps) || spec.steps.length === 0)
           return problem(400, 'about:blank', 'steps must list at least one step', 'steps');
+        const loud = spec.steps.findIndex((s) => stepSoundProblem(s));
+        if (loud >= 0)
+          return problem(
+            400,
+            'about:blank',
+            stepSoundProblem(spec.steps[loud] ?? {}) ?? '',
+            `steps.${loud}`,
+          );
         const next = {
           ...base(id, spec, (found?.version ?? 0) + 1),
-          updatedBy: actor,
+          updatedBy: actor(),
           updatedAt: now().toISOString(),
         };
         demos = found ? demos.map((d) => (d.id === id ? next : d)) : [...demos, next];
         versions.set(id, [...(versions.get(id) ?? []), next]);
+        if (reason.startsWith('Fra Claude')) claude.add(`${id}:${next.version}`);
         return json(next, found ? 200 : 201);
       }
+    }
+    const storyboard = /^\/operator\/demos\/([^/]+)\/storyboard$/.exec(path);
+    if (storyboard && method === 'POST') {
+      if (!reason) return needReason();
+      const demo = demos.find((d) => d.id === decodeURIComponent(storyboard[1] ?? ''));
+      if (!demo) return problem(404, 'about:blank', 'Not found');
+      approvals.set(demo.id, demo.version);
+      return json(storyboardOf(demo));
     }
     const request = /^\/operator\/demos\/([^/]+)\/recordings$/.exec(path);
     if (request && method === 'POST') {
@@ -544,9 +603,24 @@ export const demosMock = (
       if (!demo) return problem(404, 'about:blank', 'Not found');
       if (settings.recorder === 'workflow')
         return problem(503, 'urn:genai:problem:recorder-not-set-up', 'no recorder job');
+      const asked = body().retakeSteps;
+      const everyStep =
+        Array.isArray(asked) && demo.steps.every((_, i) => (asked as unknown[]).includes(i + 1));
+      const full =
+        body().upTo === undefined &&
+        body().editOf === undefined &&
+        (body().retakeOf === undefined || everyStep);
+      if (full && !storyboardOf(demo).approved)
+        return problem(
+          409,
+          'urn:genai:problem:storyboard-not-approved',
+          'not approved',
+          'storyboard',
+        );
       if (own(demo.id).some(isOpen))
         return problem(409, 'urn:genai:problem:recording-open', 'not finished', 'recording');
       const upTo = typeof body().upTo === 'number' ? (body().upTo as number) : undefined;
+      if (upTo === demo.steps.length) approvals.set(demo.id, demo.version);
       const { editOf, instruction, costCapUsd, retakeOf, retakeSteps } = body() as {
         editOf?: string;
         instruction?: string;
@@ -577,7 +651,7 @@ export const demosMock = (
         ...(upTo === undefined ? { voice: demo.voice } : { upTo }),
         startedAt: now().toISOString(),
         files: [],
-        requestedBy: actor,
+        requestedBy: actor(),
         ...(source && instruction ? { editOf: source.id, instruction } : {}),
         ...(retaken && retakeSteps ? { retakeOf: retaken.id, retakeSteps } : {}),
         ...(costCapUsd !== undefined ? { costCapUsd } : {}),
@@ -603,7 +677,7 @@ export const demosMock = (
         ...found,
         status: 'cancelled',
         finishedAt: now().toISOString(),
-        cancelledBy: actor,
+        cancelledBy: actor(),
       };
       replace(next);
       return json(next);
@@ -704,7 +778,7 @@ export const demosMock = (
           ...settings,
           ...(body() as Partial<DemoSettingsView>),
           version: settings.version + 1,
-          updatedBy: actor,
+          updatedBy: actor(),
           updatedAt: now().toISOString(),
         };
         return json(settings);

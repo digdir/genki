@@ -126,6 +126,9 @@ export const catalogErrors = defineNamespace({
   blockRefSettingBoolean: 'innstillingen {key} for {ref} må være true eller false',
   blockRefSettingText: 'innstillingen {key} for {ref} må være en tekst',
   blockRefSettingEnum: 'innstillingen {key} for {ref} må være en av {allowed}',
+  blockRefSettingNumber: 'innstillingen {key} for {ref} må være et tall',
+  blockRefSettingMin: 'innstillingen {key} for {ref} må være minst {minimum}',
+  blockRefSettingMax: 'innstillingen {key} for {ref} må være høyst {maximum}',
   hostedServiceOwnBlock:
     'utformingen til tjenesten har vertens eget designelement ({block}), som genkis assistentvert ikke tegner',
   noSuchClient: 'klienten finnes ikke',
@@ -332,6 +335,8 @@ export const knowledgeErrors = defineNamespace({
     'dokumentsamlingen {dataset} byttes til en annen søkemotor ({engineSwitch}); innlesingene kjører igjen når byttet er klart, tatt i bruk eller avsluttet',
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
+  nothingSearchable:
+    'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });
 
 export const blockErrors = defineNamespace({
@@ -741,6 +746,27 @@ export const demoErrors = defineNamespace({
   demoIsMapping: 'en demo er en YAML-mapping',
   notSlug: 'ikke en slug med små bokstaver',
   demoStepCount: 'demoen har {steps} steg',
+  demoStillTrue: 'still er true eller utelatt',
+  demoUnknownScreen: 'ikke en kjent skjerm i appen demoen viser',
+  demoCueUnsaid: 'et stikkord er et ord steget sier',
+  demoClaimSource: 'en påstand trenger en kilde',
+  demoApproveIfMatch: 'if-match er utgaven av demoen du godkjenner',
+  demoStoryboardFirst:
+    'ta et stille opptak av hvert steg i utgave {version}, eller godkjenn dreieboken, før et fullt opptak',
+  demoConnectorApprove: 'Claude Code kan ikke godkjenne en dreiebok',
+  sceneReveal: 'reveal må være true eller false',
+  sceneRevealLogo: 'reveal tegner inn logoen, så den trenger logo: true',
+  sceneSeries: 'series er {n, of}: idé n av høyst 8',
+  sceneDiagramCentre: 'et diagram har en midte på høyst {length} og en tittel på høyst 80 tegn',
+  sceneDiagramParts: 'et diagram har 1 til 6 deler rundt midten, hver på høyst {length} tegn',
+  sceneDiagramGroups:
+    'et diagram har høyst 6 grupper som hver bygger de samme delene, hver på høyst {length} tegn',
+  demoStyle: 'style må være en av {values}',
+  demoDensity: 'density må være en av {values}',
+  stepMusic: 'music må være en av {values}',
+  stepEffect: 'effect må være en av {values}',
+  stepCardEffect: 'cardEffect må være en av {values}',
+  stepSoundOnChapter: 'music og cardEffect hører til et steg som starter et kapittel',
   recordedByWorkflow: 'opptakene gjøres av arbeidsflyten demos',
   recordingNotQueued: 'opptaket kunne ikke settes i kø',
   sampleQueueFailed: 'stemmeprøven kunne ikke settes i kø',

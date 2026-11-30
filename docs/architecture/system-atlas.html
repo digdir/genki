@@ -1585,6 +1585,7 @@
               'Issue and revoke tenant API keys',
             ],
             files: [
+              'apps/portal/src/block-draft.ts',
               'apps/portal/src/App.tsx',
               'apps/portal/src/api.ts',
               'apps/portal/src/bff-login.ts',
@@ -1597,6 +1598,13 @@
               { module: 'playground', how: 'Service testing before publish' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'The draft session behind the element studio',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/portal/src/block-draft.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'i18n',
                 label: 'Language state and choice',
@@ -2360,9 +2368,11 @@
                 'Serve the design connector for Claude':
                   "an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)",
               },
+              "Stream a block's working draft to everyone editing it, with presence and proposals from Claude, over server-sent events fanned out across replicas by Postgres NOTIFY (ADR 0075)",
               "Build theme layers (Digdir default, organisation, service) to CSS in process with the pinned Designsystemet library, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)",
             ],
             files: [
+              'apps/api/src/block-drafts.ts',
               'apps/api/src/main.ts',
               'apps/api/src/composition.ts',
               'apps/api/src/app.ts',
@@ -2384,6 +2394,8 @@
               'apps/api/src/block-import-routes.ts',
               'apps/api/src/block-reviews.ts',
               'apps/api/src/design-connector/oauth.ts',
+              'apps/api/src/live-drafts/module.ts',
+              'apps/api/src/live-drafts/hub.ts',
             ],
             input: 'Environment and catalogs at boot; HTTP at runtime',
             output: 'A running platform on :8080',
@@ -2392,6 +2404,13 @@
               { module: 'setup', how: 'Bootstrap and wiring' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'Working drafts of design elements, edited by op',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/block-drafts.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'operations',
                 label: 'Try a descriptor in review (raw tier)',
@@ -2545,6 +2564,13 @@
                   file: 'apps/api/src/block-import-routes.ts',
                   imports: '@genai/block-import',
                 },
+              },
+              {
+                to: 'block-live',
+                label: 'Streams draft revisions, presence and proposals',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/live-drafts/hub.ts', imports: '@genai/block-live' },
               },
               {
                 to: 'definitions',
@@ -4134,6 +4160,18 @@
                                               ],
                                             },
                                           },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
+                                            },
+                                          },
                                         },
                                         required: ['block'],
                                         additionalProperties: false,
@@ -4167,6 +4205,18 @@
                                               ],
                                             },
                                           },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
+                                            },
+                                          },
                                         },
                                         required: ['block'],
                                         additionalProperties: false,
@@ -4198,6 +4248,18 @@
                                                 { type: 'boolean' },
                                                 { type: 'string', maxLength: 1000 },
                                               ],
+                                            },
+                                          },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
                                             },
                                           },
                                         },
@@ -4994,6 +5056,7 @@
                               'open-page',
                               'notify',
                               'resize',
+                              'copy',
                             ],
                           },
                         },
@@ -5034,9 +5097,17 @@
                           required: ['sha256', 'bytes'],
                           additionalProperties: false,
                         },
+                        look: {
+                          type: 'object',
+                          propertyNames: {
+                            type: 'string',
+                            pattern: '^--genai-[a-z0-9]+(?:-[a-z0-9]+)*$',
+                          },
+                          additionalProperties: { type: 'string', maxLength: 64 },
+                        },
                       },
                       required: ['tier', 'title', 'zones'],
-                      additionalProperties: false,
+                      additionalProperties: {},
                     },
                   },
                   required: ['apiVersion', 'kind', 'metadata', 'spec'],
@@ -5095,6 +5166,113 @@
               },
             ],
             keywords: 'import design html claude artifact block template designelement utforming',
+            schemas: [],
+          },
+          {
+            id: 'block-ops',
+            plane: 'runtime',
+            name: 'Block ops',
+            note: 'One edit language for design elements',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-ops'],
+            summary:
+              'Edits a design element by stable node id, in its data and its YAML together, so the stage, the YAML pane and Claude share one draft.',
+            description:
+              "An edit is an op on a node id (set, setText, insert, move, remove, setField). Ops apply to the definition and to the YAML document at once, so only the touched lines change and comments stay. A YAML pane edit is diffed back to ops by node id. Every op has an inverse for undo, and two people's ops are rebased per node, with an edit to the same key reported as a conflict and never resolved silently. The server step, the draft session for the portal and the store contract live here too.",
+            responsibilities: [
+              'Apply ops to the definition and the YAML text together, keeping formatting and comments',
+              'Turn a YAML pane edit into ops by node id, and fill and re-mint node ids',
+              'Rebase ops per node and report conflicts, with inverse ops for undo',
+              'Answer a draft write on the server, and keep a framework-free draft session for clients',
+            ],
+            files: [
+              'packages/block-ops/src/index.ts',
+              'packages/block-ops/src/apply.ts',
+              'packages/block-ops/src/source.ts',
+              'packages/block-ops/src/diff.ts',
+              'packages/block-ops/src/rebase.ts',
+              'packages/block-ops/src/session.ts',
+              'packages/block-ops/src/server.ts',
+              'packages/block-ops/src/store.ts',
+            ],
+            input: 'A draft (definition and YAML) and ops, or edited YAML',
+            output: 'The next draft, the inverse ops and any conflicts',
+            replaces: [],
+            edges: [],
+            keywords:
+              'block draft yaml ops undo rebase conflict co-editing designelement utforming utkast',
+            schemas: [],
+          },
+          {
+            id: 'block-live',
+            plane: 'runtime',
+            name: 'Block live',
+            note: 'Co-editing protocol and client',
+            icon: 'network',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-live'],
+            summary:
+              "The wire protocol for co-editing a block's working draft, and the client that follows it and says where its person is.",
+            description:
+              "Shared by the API's live-drafts module and the frontends (ADR 0075). The client reads the server-sent event stream, hands each committed revision in order to the draft session, reconnects from the revision it has, sends where its person is, and takes or dismisses proposals. It knows nothing about the ops themselves.",
+            responsibilities: [
+              'Define the events of the live draft stream',
+              'Follow the stream in revision order and reconnect from the revision the session has',
+              'Send presence on a timer and on every new selection',
+              'Take a proposal into the draft session, or dismiss it',
+            ],
+            files: [
+              'packages/block-live/src/protocol.ts',
+              'packages/block-live/src/live-draft.ts',
+              'packages/block-live/src/use-live-draft.ts',
+            ],
+            input: 'The live draft stream',
+            output: 'Entries for the draft session, presence and proposals',
+            replaces: [],
+            edges: [],
+            keywords: 'live co-editing presence realtime sse draft block utforming claude proposal',
+            schemas: [],
+          },
+          {
+            id: 'block-export',
+            plane: 'runtime',
+            name: 'Block export',
+            note: 'Declarative block to React',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-export'],
+            summary:
+              'Writes a declarative block as one React file a developer can copy into an app, drawn exactly like the stage.',
+            description:
+              "Read only, from the element's spec (ADR 0067). The file imports the same Designsystemet components and Aksel icons as the stage, holds the element's texts, and carries the stage's text, link and condition rules, so data stays text and links stay https or the host's own pages. Every text and path from the element is written as a JSON literal. Tests type-check the file under strict settings and render it against the stage for the bundled examples.",
+            responsibilities: [
+              'Write a declarative block as a React component with its texts, states and events',
+              "Keep the stage's rules for text, links, conditions and lists in the written file",
+            ],
+            files: [
+              'packages/block-export/src/react-export.ts',
+              'packages/block-export/src/runtime.ts',
+            ],
+            input: 'A declarative Block definition',
+            output: 'A formatted .tsx file',
+            replaces: [],
+            edges: [
+              {
+                to: 'kernel',
+                label: 'The template language',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/block-export/src/react-export.ts',
+                  imports: '@genai/contracts',
+                },
+              },
+            ],
+            keywords: 'export react code developer copy block template designelement utforming',
             schemas: [],
           },
           {
@@ -10968,8 +11146,10 @@
               'Tenancy, RLS and content keys, wrapped by versioned master keys (ADR 0070)',
               'Rate-limit windows shared by every API replica',
               'The last good model listing per connection and the claim on the next re-list',
+              'A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)',
             ],
             files: [
+              'packages/providers-postgres/src/block-drafts.ts',
               'packages/providers-postgres/src/event-log.ts',
               'packages/providers-postgres/src/schema.ts',
               'packages/providers-postgres/src/tenancy.ts',
@@ -10979,6 +11159,7 @@
               'packages/providers-postgres/src/provider-objects.ts',
               'packages/providers-postgres/src/job-runs.ts',
               'packages/providers-postgres/src/models.ts',
+              'packages/providers-postgres/src/broadcast.ts',
             ],
             input: 'Store calls',
             output: 'SQL',
@@ -10986,6 +11167,16 @@
               { module: 'data', how: 'Datahike over Postgres, now plain Postgres with RLS' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'Stores block drafts and their op log',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/providers-postgres/src/block-drafts.ts',
+                  imports: '@genai/block-ops',
+                },
+              },
               {
                 to: 'port-usage',
                 label: 'Stores usage buckets and currency rates',

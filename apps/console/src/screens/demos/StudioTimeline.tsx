@@ -1,3 +1,4 @@
+import { useFormat } from '@genai/i18n/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient, DemoLineScore, DemoRecording } from '../../api';
 import { useT, type PlainKey } from '../../i18n';
@@ -5,6 +6,7 @@ import type { Chapter, Cue, Scene, SceneKind, Timeline } from './film';
 import { clock, hasFile, toneOf, useFileUrl } from './shared';
 
 export type Selection =
+  | { kind: 'film' }
   | { kind: 'line'; step: number }
   | { kind: 'scene'; n: number }
   | { kind: 'chapter'; n: number }
@@ -20,6 +22,7 @@ export const sceneKindLabel: Record<SceneKind, PlainKey> = {
   board: 'studio.sceneBoard',
   code: 'studio.sceneCode',
   close: 'studio.sceneClose',
+  diagram: 'studio.sceneDiagram',
   chapter: 'studio.sceneChapter',
 };
 
@@ -152,6 +155,7 @@ export const StudioTimeline = ({
   playing: boolean;
 }) => {
   const t = useT();
+  const f = useFormat();
   const length = timeline?.length ?? cues.at(-1)?.to ?? 0;
   const scroller = useRef<HTMLDivElement>(null);
   const [pps, setPps] = useState<number | undefined>(undefined);
@@ -331,10 +335,8 @@ export const StudioTimeline = ({
               </li>
             )),
           )}
-          {track(
-            'scenes',
-            t('studio.trackScenes'),
-            scenes.map((s) => {
+          {track('scenes', t('studio.trackScenes'), [
+            ...scenes.map((s) => {
               const w = x(s.to - s.from) - 2;
               const first = s.steps[0];
               return (
@@ -367,7 +369,16 @@ export const StudioTimeline = ({
                 </li>
               );
             }),
-          )}
+            ...(timeline?.cuts ?? []).map((c, i) => (
+              <li key={`cut${i}`} className="tl-cut" style={{ left: x(c.at) }}>
+                <span
+                  role="img"
+                  aria-label={t('studio.cutMark', { seconds: f.decimal(c.seconds, 1) })}
+                  title={t('studio.cutMark', { seconds: f.decimal(c.seconds, 1) })}
+                />
+              </li>
+            )),
+          ])}
           {track(
             'voice',
             t('studio.trackVoice'),

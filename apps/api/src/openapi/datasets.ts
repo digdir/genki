@@ -182,6 +182,7 @@ const SkippedDocument = z.object({
   document: z.string(),
   reason: z.enum([
     'no_text',
+    'no_chunks',
     'unsupported_type',
     'outside_access',
     'conversion_failed',

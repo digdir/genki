@@ -1,4 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -573,5 +574,203 @@ describe('document records on the knowledge server', () => {
       [name],
     );
     expect(rows[0]?.owners).toEqual(['kudos']);
+  });
+});
+
+describe("a document's fetched URL (issue 631)", () => {
+  const fetchFrom = async (name: string, id: string) =>
+    (
+      await admin.query<{ file: string; sha256: string; fetch_from: Record<string, unknown> }>(
+        `select file, sha256, fetch_from from src_files where dataset = $1 and document = $2`,
+        [name, id],
+      )
+    ).rows.map((r) => r.fetch_from);
+
+  const write = async (name: string, generation: string, document: ListedDocument) =>
+    records.apply(
+      {
+        dataset: name,
+        pipeline: 'docs',
+        generation,
+        plan: plan([{ kind: 'changed', listed: document, metadataHash: `m-${Math.random()}` }]),
+      },
+      noSend,
+    );
+
+  const fetched = { url: 'https://kudos.dfo.no/files/a.pdf', via: 'direct' as const };
+
+  it("a fetched URL survives a rewrite of the document's files", async () => {
+    const name = 'digdir/fetched-survives';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+
+    await write(name, generation, { ...listed('a'), metadata: { path: '/docs/ny.md' } });
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+  });
+
+  it("a fetched URL is dropped when the file's sha256 changes", async () => {
+    const name = 'digdir/fetched-dropped';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+
+    await write(name, generation, listed('a', 'a-2'));
+
+    expect(await fetchFrom(name, 'a')).toEqual([{}]);
+  });
+
+  it("a fetched URL is dropped when the file's name changes", async () => {
+    const name = 'digdir/fetched-renamed';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+
+    await write(name, generation, {
+      ...listed('a'),
+      files: [{ name: 'nytt-navn.md', sha256: 'a-1' }],
+    });
+
+    expect(await fetchFrom(name, 'a')).toEqual([{}]);
+  });
+
+  it('a refused URL leaves the URL an earlier fetch of the same file stored', async () => {
+    const name = 'digdir/fetched-refused-keeps';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', {
+      url: `https://kudos.dfo.no/files/a.pdf?token=${randomBytes(6).toString('hex')}`,
+      via: 'direct',
+    });
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+  });
+
+  it('a fetched URL for a sha256 the document no longer holds is not stored', async () => {
+    const name = 'digdir/fetched-stale';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+
+    await records.fetched({ dataset: name, id: 'a' }, 'a-0', fetched);
+
+    expect(await fetchFrom(name, 'a')).toEqual([{}]);
+  });
+
+  it('a fetched URL is kept only on the document that fetched the file, not on another document of the dataset', async () => {
+    const name = 'digdir/fetched-one-document';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      {
+        dataset: name,
+        pipeline: 'docs',
+        generation,
+        plan: plan(
+          ['a', 'b'].map((id) => ({
+            kind: 'new' as const,
+            listed: listed(id, 'felles-1'),
+            metadataHash: `m-${id}`,
+          })),
+          ['a', 'b'],
+        ),
+      },
+      noSend,
+    );
+
+    await records.fetched({ dataset: name, id: 'a' }, 'felles-1', fetched);
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+    expect(await fetchFrom(name, 'b')).toEqual([{}]);
+  });
+
+  it("a fetched URL written while a rewrite of the document's files is open is kept", async () => {
+    const name = 'digdir/fetched-during-rewrite';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    const rewrite = await admin.connect();
+    try {
+      await rewrite.query('begin');
+      await rewrite.query(
+        `create temp table kept on commit drop as
+           select * from src_files where dataset = $1 and document = 'a'`,
+        [name],
+      );
+      await rewrite.query(`delete from src_files where dataset = $1 and document = 'a'`, [name]);
+      await rewrite.query(`insert into src_files select * from kept`);
+
+      const writing = records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+      for (let i = 0; i < 200; i++) {
+        const { rows } = await admin.query(
+          `select 1 from pg_stat_activity
+            where wait_event_type = 'Lock' and query like 'update src_files%'`,
+        );
+        if (rows.length > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await rewrite.query('commit');
+      await writing;
+    } finally {
+      rewrite.release();
+    }
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+  });
+
+  it('a fetched URL is stored without userinfo', async () => {
+    const name = 'digdir/fetched-userinfo';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    const password = randomBytes(6).toString('hex');
+
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', {
+      url: `https://bruker:${password}@kudos.dfo.no/files/a.pdf`,
+      via: 'citation_pdf_url',
+    });
+
+    expect(await fetchFrom(name, 'a')).toEqual([
+      { url: 'https://kudos.dfo.no/files/a.pdf', via: 'citation_pdf_url' },
+    ]);
+  });
+
+  it('a fetched URL whose query holds a token-like parameter is not stored', async () => {
+    const name = 'digdir/fetched-token';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    const value = randomBytes(6).toString('hex');
+
+    for (const param of ['token', 'sig', 'X-Amz-Signature', 'access_token', 'api_key'])
+      await records.fetched({ dataset: name, id: 'a' }, 'a-1', {
+        url: `https://kudos.dfo.no/files/a.pdf?id=7&${param}=${value}`,
+        via: 'direct',
+      });
+
+    expect(await fetchFrom(name, 'a')).toEqual([{}]);
   });
 });
