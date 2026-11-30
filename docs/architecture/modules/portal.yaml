@@ -16,6 +16,7 @@ responsibilities:
   - Browse datasets and facets
   - Issue and revoke tenant API keys
 files:
+  - apps/portal/src/block-draft.ts
   - apps/portal/src/App.tsx
   - apps/portal/src/api.ts
   - apps/portal/src/bff-login.ts
@@ -28,6 +29,13 @@ replaces:
   - module: playground
     how: Service testing before publish
 edges:
+  - to: block-ops
+    label: The draft session behind the element studio
+    kind: call
+    target: call
+    witness:
+      file: apps/portal/src/block-draft.ts
+      imports: '@genai/block-ops'
   - to: i18n
     label: Language state and choice
     kind: call

@@ -1,0 +1,36 @@
+id: block-ops
+plane: runtime
+name: Block ops
+note: One edit language for design elements
+icon: config
+color: '#46d7c8'
+status: Library
+packages:
+  - '@genai/block-ops'
+summary: Edits a design element by stable node id, in its data and its YAML together, so the stage, the YAML pane and Claude share one draft.
+description:
+  An edit is an op on a node id (set, setText, insert, move, remove, setField). Ops apply to the
+  definition and to the YAML document at once, so only the touched lines change and comments
+  stay. A YAML pane edit is diffed back to ops by node id. Every op has an inverse for undo, and
+  two people's ops are rebased per node, with an edit to the same key reported as a conflict and
+  never resolved silently. The server step, the draft session for the portal and the store
+  contract live here too.
+responsibilities:
+  - Apply ops to the definition and the YAML text together, keeping formatting and comments
+  - Turn a YAML pane edit into ops by node id, and fill and re-mint node ids
+  - Rebase ops per node and report conflicts, with inverse ops for undo
+  - Answer a draft write on the server, and keep a framework-free draft session for clients
+files:
+  - packages/block-ops/src/index.ts
+  - packages/block-ops/src/apply.ts
+  - packages/block-ops/src/source.ts
+  - packages/block-ops/src/diff.ts
+  - packages/block-ops/src/rebase.ts
+  - packages/block-ops/src/session.ts
+  - packages/block-ops/src/server.ts
+  - packages/block-ops/src/store.ts
+input: A draft (definition and YAML) and ops, or edited YAML
+output: The next draft, the inverse ops and any conflicts
+replaces: []
+edges: []
+keywords: block draft yaml ops undo rebase conflict co-editing designelement utforming utkast
