@@ -29,6 +29,7 @@ import { SinkLabelsRefused, type SinkLabels } from '../sink-labels.js';
 import { isOperator } from '../rights.js';
 import { actsAsOperator } from '../content-reason.js';
 import { AuditFilter, auditMatches } from '../audit-filter.js';
+import { shownReason } from '../system-reasons.js';
 
 const OperatorAuditQuery = AuditFilter.extend({
   tenant: z
@@ -686,7 +687,8 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
     const names = (await deps.names?.namesOf(entries.map((e) => e.actor))) ?? new Map();
     const data = entries.map((e) => {
       const actorName = names.get(e.actor);
-      return actorName ? { ...e, actorName } : e;
+      const shown = { ...e, ...shownReason(e.reason) };
+      return actorName ? { ...shown, actorName } : shown;
     });
     return c.json({ data, total: kept.length });
   });

@@ -301,7 +301,14 @@ const asAccessRequest = (o: OnboardingRequest): AccessRequest => ({
   status: o.steps.access.doneAt ? 'approved' : 'pending',
   ...(o.steps.terms.doneAt ? { terms: { at: o.steps.terms.doneAt } } : {}),
   ...(o.steps.access.doneAt
-    ? { decision: { by: o.steps.access.doneBy ?? 'Digdir', at: o.steps.access.doneAt, reason: '' } }
+    ? {
+        decision: {
+          by: 'operator:entra:lise',
+          ...(o.steps.access.doneBy ? { byName: o.steps.access.doneBy } : {}),
+          at: o.steps.access.doneAt,
+          reason: '',
+        },
+      }
     : {}),
 });
 

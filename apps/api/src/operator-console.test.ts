@@ -162,6 +162,25 @@ describe('operator inbox', () => {
   });
 });
 
+describe("an operator's name", () => {
+  it('never names an operator to the organisation, even a name stored with a decision', async () => {
+    const { ask, send } = await boot();
+    const { id } = await readJson<{ id: string }>(await ask());
+    await send(`/operator/quota-requests/${other}/${id}/decision`, 'drift', {
+      body: { decision: 'approved' },
+      reason: 'Godkjent etter avtale',
+      headers: { 'actor-name': encodeURIComponent('Ola Drift') },
+    });
+
+    const asTenant = await send(`/tenants/${other}/quota-requests`, 'ola');
+    const asOperator = await send('/operator/quota-requests', 'drift');
+
+    expect(asTenant.status).toBe(200);
+    expect(await asTenant.text()).not.toContain('Ola Drift');
+    expect(await asOperator.text()).toContain('Ola Drift');
+  });
+});
+
 describe('postponing a quota request', () => {
   it("takes the request out of the inbox until the date, keeps it from the tenant, and audits it in the platform's log only", async () => {
     const { ask, decide, send, inbox, admin } = await boot();
@@ -350,6 +369,21 @@ describe('audit filters', () => {
     expect(page.total).toBeGreaterThan(1);
     expect((await send('/operator/audit?by=everyone', 'drift')).status).toBe(400);
     expect((await send('/operator/audit', 'ola')).status).toBe(403);
+  });
+
+  it("gives the whole log's system reasons in the reader's language, marked as such", async () => {
+    const { flag, send } = await boot();
+    await flag(other, { on: true }, 'Utkast lagret fra byggeren');
+
+    const { data } = await readJson<{ data: (Entry & { systemReason?: true })[] }>(
+      await send(`/operator/audit?tenant=${other}&action=platform.flag`, 'drift', {
+        headers: { 'accept-language': 'en' },
+      }),
+    );
+
+    expect(data.map((e) => [e.reason, e.systemReason])).toEqual([
+      ['Draft saved from the builder', true],
+    ]);
   });
 
   it("keeps another tenant's log closed whatever the filter", async () => {

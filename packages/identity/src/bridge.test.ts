@@ -89,6 +89,18 @@ describe('Entra ID operators', () => {
     expect(principal.tenant).toBeUndefined();
   });
 
+  it('names an Entra operator by name or given and family names, never by username or email', async () => {
+    const name = async (claims: JWTPayload) =>
+      (await verifier().verify(await sign(operatorClaims(claims)))).principal.name;
+
+    expect(await name({ name: 'Ola Drift' })).toBe('Ola Drift');
+    expect(await name({ given_name: 'Ola', family_name: 'Drift' })).toBe('Ola Drift');
+    expect(
+      await name({ preferred_username: 'ola@digdir.example', email: 'ola@digdir.example' }),
+    ).toBeUndefined();
+    expect(await name({ name: 'ola@digdir.example' })).toBeUndefined();
+  });
+
   it.each([
     [
       'another Entra tenant',

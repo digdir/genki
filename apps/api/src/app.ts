@@ -12,7 +12,11 @@ import { refuseWritesToArchived } from './archived-services.js';
 import { publicSkipped, skippedEntries, type SkippedSource } from './catalog-health.js';
 import { requireChangeReason } from './change-reason.js';
 import { requireContentReason } from './content-reason.js';
-import { rememberActorNames, type ActorNames } from './actor-names.js';
+import {
+  rememberActorNames,
+  showOperatorNamesToOperators,
+  type ActorNames,
+} from './actor-names.js';
 import { createAdmin, type Admin, type AdminOptions, type ModelAdmin } from './admin.js';
 import { acceptDecodedIds } from './decoded-ids.js';
 import { registerDefinitionRoutes, type DefinitionsApiOptions } from './definitions.js';
@@ -270,6 +274,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       ? { caller: given.caller, auth: withoutApiKeys(given.caller) }
       : { caller: (r: Request) => given.auth.authenticate(r), auth: given.auth };
 
+  if (authentication) app.use('*', showOperatorNamesToOperators(authentication.auth));
   if (options.platform?.names && authentication)
     app.use('*', rememberActorNames(authentication.auth, options.platform.names));
 

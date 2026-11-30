@@ -18,8 +18,8 @@ const access = {
   altinnStale:
     'You see the rights as they were {at}. Changes made in Altinn since then are not shown yet.',
   altinnNoList: 'So we cannot show who has which rights right now.',
-  altinnNotConnected: 'Altinn is not connected yet.',
-  altinnNotConnectedText: "So you do not see your colleagues' rights here. You see them in Altinn.",
+  altinnNotConnected: 'The colleague list from Altinn is not connected yet.',
+  altinnNotConnectedText: "You see your colleagues' rights in Altinn.",
   fromGroups: 'Who has access is decided in Entra ID.',
   fromGroupsText: 'So you only see your own rights here.',
   loadingPeople: 'Fetching the rights',

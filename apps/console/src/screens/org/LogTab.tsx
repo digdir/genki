@@ -107,9 +107,7 @@ export const LogTab = ({ api, tenant }: { api: ApiClient; tenant: string; name: 
                 </span>
                 {line.reason || line.who ? (
                   <span className="reason">
-                    {[line.who, line.reason ? `«${line.reason}»` : undefined]
-                      .filter(Boolean)
-                      .join(': ')}
+                    {[line.who, line.reasonText].filter(Boolean).join(': ')}
                   </span>
                 ) : null}
               </span>

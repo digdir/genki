@@ -220,6 +220,7 @@ export interface AuditEntry {
   outcome: 'applied' | 'rejected';
   target: string;
   reason: string;
+  systemReason?: true;
   actorName?: string;
   actorOrg?: string;
   tenantName?: string;

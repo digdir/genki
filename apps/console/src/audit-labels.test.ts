@@ -3,6 +3,19 @@ import { translator } from './i18n';
 import { labelOf, targetTextOf } from './screens/Audit';
 import type { AuditEntry } from './types';
 
+const apiSources = import.meta.glob<string>(
+  ['../../api/src/**/*.ts', '!../../api/src/**/*.test.ts'],
+  { query: '?raw', import: 'default', eager: true },
+);
+
+const apiActions = [
+  ...new Set(
+    Object.values(apiSources).flatMap((source) =>
+      [...source.matchAll(/'(platform\.[a-z0-9.-]+)'/g)].map((m) => m[1] ?? ''),
+    ),
+  ),
+].sort();
+
 const entry = (action: string, target = ''): AuditEntry => ({
   task: 't1',
   tenant: '991825827',
@@ -35,6 +48,20 @@ const operationActions = [
 ] as const;
 
 describe('audit labels', () => {
+  it.each(['nb', 'en'] as const)(
+    'every audit action the API can write has its own label in %s',
+    (locale) => {
+      const t = translator(locale);
+      expect(apiActions.length).toBeGreaterThan(50);
+      const unlabelled = apiActions.filter(
+        (action) => labelOf(entry(action), t) === t('audit.otherAction'),
+      );
+      expect(unlabelled).toEqual([]);
+      for (const action of apiActions)
+        expect(labelOf(entry(action), t), action).not.toMatch(/platform\.|audit\./);
+    },
+  );
+
   it.each(['nb', 'en'] as const)(
     'Logg names every ADR 0047 and ADR 0048 action in plain words in %s',
     (locale) => {

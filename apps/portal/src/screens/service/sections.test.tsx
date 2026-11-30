@@ -335,7 +335,7 @@ describe('the change log in live mode', () => {
     expect(items[1]?.textContent).toContain('publiserte');
   });
 
-  it("shows the person's name for a change, and Digdir for an operator", async () => {
+  it("shows the person's name for a change, and never an operator's name, only genki-administrator", async () => {
     const { api } = platform({
       [`GET /tenants/${tenant}/audit`]: () => ({
         data: [
@@ -368,7 +368,7 @@ describe('the change log in live mode', () => {
     render(asManager(<LiveChanges api={api} tenant={tenant} />));
 
     const items = await screen.findAllByRole('listitem');
-    expect(items[0]?.textContent).toMatch(/^Digdir publiserte utgave 3 av klarsprak/);
+    expect(items[0]?.textContent).toMatch(/^genki-administrator publiserte utgave 3 av klarsprak/);
     expect(items[1]?.textContent).toMatch(/^Kari Nordmann lagret testsettet kjerne, utgave 2/);
     expect(screen.queryByText(/Ansatt i virksomheten/)).toBeNull();
   });

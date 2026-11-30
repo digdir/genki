@@ -3,6 +3,9 @@ import type { common as source } from '../nb/common';
 
 export const common = {
   allTenants: 'All organisations',
+  someoneAtDigdir: 'Someone at Digdir',
+  thePlatform: 'The platform',
+  unnamedPerson: 'A person in the organisation',
   orgNumberName: 'Org. no. {number}',
   reason: 'Reason',
   close: 'Close',

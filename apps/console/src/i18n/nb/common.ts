@@ -2,6 +2,9 @@ import { defineNamespace } from '@genai/i18n';
 
 export const common = defineNamespace({
   allTenants: 'Alle virksomheter',
+  someoneAtDigdir: 'En i Digdir',
+  thePlatform: 'Plattformen',
+  unnamedPerson: 'En person i virksomheten',
   orgNumberName: 'Org.nr. {number}',
   reason: 'Begrunnelse',
   close: 'Lukk',

@@ -25,7 +25,7 @@ const enFormat = createFormat('en');
 describe('shared helpers in English', () => {
   it('words statuses, actors, rights and reasons in English', () => {
     expect(statusOf('failed', en)).toEqual({ text: 'Failed', color: 'danger' });
-    expect(actorLabel('operator:ola', en)).toBe('Digdir');
+    expect(actorLabel('operator:ola', en)).toBe('genki administrator');
     expect(actorLabel('user:kari', en)).toBe('Employee at the organisation');
     expect(rightLabel(en, 'manage-services')).toBe('Manage services');
     expect(needsRight('view-usage', en)).toBe('You need the right "See usage and cost".');

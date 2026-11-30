@@ -22,6 +22,7 @@ import { useFormat } from '@genai/i18n/react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useT, type T } from '../../i18n';
+import { personOf } from '../queue/lanes';
 import { navigate, splitRoute, useAsync, useHashRoute } from '../../hooks';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import type { ConfigEntry, Tenant, ValidationProblem } from '../../types';
@@ -57,8 +58,7 @@ interface Props {
   filter?: (entry: ConfigEntry) => boolean;
 }
 
-const who = (actor?: string) =>
-  actor ? actor.replace(/^(operator|employee):(entra:|ansattporten:|[^:]+:)?/, '') : '–';
+const who = (actor: string | undefined, t: T) => (actor ? personOf(actor, t) : '–');
 
 export const localId = (entry: ConfigEntry) =>
   entry.scope && entry.scope !== 'platform' && entry.id.startsWith(`${entry.scope}/`)
@@ -184,7 +184,7 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
             </Tag>
           ) : null}{' '}
           <span className="meta">
-            {formatWhen(v.at, f, t)} · {who(v.by)}
+            {formatWhen(v.at, f, t)} · {who(v.by, t)}
             {v.reason ? ` · ${v.reason}` : ''}
           </span>
         </li>
@@ -495,7 +495,7 @@ export const Registry = ({
                   <TableCell>{r.version}</TableCell>
                   <TableCell className="sm">
                     {r.at
-                      ? `${formatWhen(r.at, f, t)} · ${who(r.by)}`
+                      ? `${formatWhen(r.at, f, t)} · ${who(r.by, t)}`
                       : t('config.fromConfigFileCell')}
                   </TableCell>
                   <TableCell>

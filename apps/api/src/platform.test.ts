@@ -878,6 +878,74 @@ describe("a tenant's change list", () => {
       actorName: 'Kristin Entra',
     });
   });
+
+  it('names an operator in the organisation log to operators, never to the organisation', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+
+    const asOperator = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'operator'),
+    );
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asOperator[0]).toMatchObject({ actor: 'operator:test:drift', actorName: 'Ola Drift' });
+    expect(asTenant[0]?.actor).toBe('operator:test:drift');
+    expect(asTenant[0]).not.toHaveProperty('actorName');
+  });
+
+  it('never names an operator to the organisation, on any route, and names them to operators', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+    const paths = [
+      `/tenants/${digdir}/definitions/services/klarsprak`,
+      `/tenants/${digdir}/definitions/services/klarsprak/versions/1`,
+      `/tenants/${digdir}/audit`,
+    ];
+
+    for (const path of paths) {
+      const asTenant = await send(path, 'kari');
+      const asOperator = await send(path, 'operator');
+      expect(asTenant.status, path).toBe(200);
+      expect(await asTenant.text(), path).not.toContain('Ola Drift');
+      expect(await asOperator.text(), path).toContain('Ola Drift');
+    }
+  });
+
+  it("gives a reason the portal wrote in the reader's language and marks it, and a typed reason as written", async () => {
+    const { app, send } = setup();
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'Utkast lagret fra byggeren',
+    });
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'rettet en skrivefeil',
+    });
+    const read = async (language: string) =>
+      listed<{ reason: string; systemReason?: true }>(
+        await app.request(`/tenants/${digdir}/audit`, {
+          headers: { authorization: 'Bearer kari', 'accept-language': language },
+        }),
+      );
+
+    const english = await read('en');
+    const bokmal = await read('nb');
+
+    expect(english.map((e) => [e.reason, e.systemReason])).toEqual([
+      ['Draft saved from the builder', true],
+      ['rettet en skrivefeil', undefined],
+    ]);
+    expect(bokmal[0]).toMatchObject({ reason: 'Utkast lagret fra byggeren', systemReason: true });
+  });
 });
 
 describe('the signed-in person', () => {

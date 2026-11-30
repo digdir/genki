@@ -34,7 +34,9 @@ export const FlagsTab = ({
     return <Loading label={t('org.loading')} shape="table" onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const changed = (row: FlagRowView | null) =>
-    row ? t('org.byAt', { name: row.byName ?? personOf(row.by), date: shortDay(row.at, f) }) : '';
+    row
+      ? t('org.byAt', { name: row.byName ?? personOf(row.by, t), date: shortDay(row.at, f) })
+      : '';
   const expiry = (row: FlagRowView | null) =>
     row?.expiresAt ? shortDay(row.expiresAt, f) : t('org.none');
   const confirm = async (
