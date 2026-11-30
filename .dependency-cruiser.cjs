@@ -35,6 +35,14 @@ module.exports = {
       to: { path: '^(node:)?(child_process|vm|worker_threads)$' },
     },
     {
+      name: 'designsystemet-cli-only-in-tests',
+      comment:
+        'the theme CSS is built from our own template; the Designsystemet CLI package is a dev dependency for the differential tests',
+      severity: 'error',
+      from: { pathNot: ['\\.test\\.tsx?$', '^scripts/theme-template\\.ts$'] },
+      to: { path: 'node_modules/@digdir/designsystemet/' },
+    },
+    {
       name: 'vendor-sdks-only-in-providers',
       comment:
         'model, search, database and document library clients may only be imported by provider packages',

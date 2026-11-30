@@ -559,7 +559,14 @@ describe('theme stylesheets', () => {
     ).toHaveLength(1);
   });
 
-  it('keeps the library’s progress lines out of the API log', async () => {
+  it('refuses to build a stylesheet for a theme outside genki’s own input', async () => {
+    const injected = { ...digdirTheme, typography: { fontFamily: 'x;}body{' } };
+    await expect(buildThemeCss(injected as unknown as EffectiveTheme)).rejects.toThrow(
+      /theme refused/,
+    );
+  });
+
+  it('logs nothing while it builds a stylesheet', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       await buildThemeCss(effectiveTheme({ borderRadius: 2 }));
@@ -570,7 +577,7 @@ describe('theme stylesheets', () => {
   });
 
   it('hashes with the library version genki pins exactly', () => {
-    expect(apiPackage.dependencies['@digdir/designsystemet']).toBe(themeLibraryVersion);
+    expect(apiPackage.devDependencies['@digdir/designsystemet']).toBe(themeLibraryVersion);
   });
 });
 
@@ -580,9 +587,22 @@ describe('contrast', () => {
     expect(contrastPairs(digdirTheme).some((p) => !p.required && !p.ok)).toBe(true);
   });
 
-  it('refuses a theme the pinned schema refuses even past genki’s own rules', () => {
-    const broken = { ...digdirTheme, colors: { ...digdirTheme.colors, accent: 'nope' } };
-    expect(themeProblems(broken, 'theme')[0]?.path).toBe('theme');
+  it.each([
+    [
+      'a colour that is not #rrggbb',
+      { colors: { ...digdirTheme.colors, accent: 'nope' } },
+      'colors.accent',
+    ],
+    ['a radius above 24', { borderRadius: 25 }, 'borderRadius'],
+    ['a radius that is not whole', { borderRadius: 2.5 }, 'borderRadius'],
+    [
+      'a font outside the allowlist',
+      { typography: { fontFamily: 'Comic Sans' } },
+      'typography.fontFamily',
+    ],
+  ])('refuses a stored theme with %s before measuring contrast', (_, change, path) => {
+    const broken = { ...digdirTheme, ...change } as EffectiveTheme;
+    expect(themeProblems(broken, 'theme').map((p) => p.path)).toEqual([`theme.${path}`]);
   });
 });
 

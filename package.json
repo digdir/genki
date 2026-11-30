@@ -39,7 +39,8 @@
     "content:rewrap": "tsx --conditions=source scripts/content-rewrap.ts",
     "conversions:check": "tsx --conditions=source scripts/conversions-check.ts",
     "conversions:seed": "tsx --conditions=source scripts/conversions-seed.ts",
-    "service:pull": "tsx --conditions=source scripts/service-pull.ts"
+    "service:pull": "tsx --conditions=source scripts/service-pull.ts",
+    "theme:template": "tsx --conditions=source scripts/theme-template.ts"
   },
   "engines": {
     "node": ">=24"
