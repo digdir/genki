@@ -8,11 +8,16 @@ import {
   Tag,
 } from '@digdir/designsystemet-react';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
-import type { BlockSummary, BlockZone, RefBlockPayload } from '@genai/contracts/blocks';
+import {
+  isRefBlockId,
+  type BlockSummary,
+  type BlockZone,
+  type RefBlockPayload,
+} from '@genai/contracts/blocks';
 import { useLocale } from '@genai/i18n/react';
 import { useId, useState } from 'react';
 import type { ApiClient } from '../../../api';
-import type { PinnedDraft } from '../../../api/design';
+import { looksOf, type ElementLooks, type PinnedDraft } from '../../../api/design';
 import { useAsync } from '../../../hooks';
 import { useT } from '../../../i18n';
 import { designPath, titleOf, versionName, zoneKey } from '../../design/naming';
@@ -55,6 +60,37 @@ export const usePinnedBlocks = (api: ApiClient, tenant: string, pinned: readonly
     [api, tenant, key],
   );
   return state.status === 'ready' ? state.data : undefined;
+};
+
+const lookRefs = (layout: unknown) =>
+  Object.values((layout as { zones?: Record<string, unknown[]> } | undefined)?.zones ?? {})
+    .flat()
+    .flatMap((placed) => {
+      const { block, ref } = (placed ?? {}) as { block?: unknown; ref?: unknown };
+      return typeof block === 'string' && !isRefBlockId(block) && typeof ref === 'string'
+        ? [ref]
+        : [];
+    });
+
+export const usePinnedLooks = (api: ApiClient, tenant: string, layout: unknown) => {
+  const key = lookRefs(layout).join('\n');
+  const [state] = useAsync(
+    async (signal) => {
+      const found = await Promise.all(
+        (key ? key.split('\n') : []).map(async (ref) => {
+          const target = parseRef(ref);
+          if (!target) return {};
+          const detail = await api.design
+            .detail(tenant, target.publisher, target.id, target.version, signal)
+            .catch(() => undefined);
+          return detail ? looksOf(detail.edition.definition) : {};
+        }),
+      );
+      return Object.assign({}, ...found) as ElementLooks;
+    },
+    [api, tenant, key],
+  );
+  return state.status === 'ready' && Object.keys(state.data).length > 0 ? state.data : undefined;
 };
 
 export interface PinActions {

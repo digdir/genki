@@ -10,6 +10,7 @@ import { profileIn, zones, type AssistantLayout } from '@genai/ui-blocks/builder
 import '@genai/ui-blocks/styles.css';
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiClient } from '../../../api';
+import type { ElementLooks } from '../../../api/design';
 import { useT } from '../../../i18n';
 import { draftChannels } from './channels';
 import { createDraftApi } from './draftApi';
@@ -25,6 +26,7 @@ export interface TryRun {
   source?: DraftSource | undefined;
   pinned?: readonly PinnedRef[] | undefined;
   refBlocks?: RefBlocks | undefined;
+  looks?: ElementLooks | undefined;
 }
 
 /** Why the thread's answer failed, or without a thread why the draft was refused; or nothing. */
@@ -127,6 +129,7 @@ export const TryView = ({
       channels={draftChannels}
       frameWidth={previewWidth}
       refBlocks={run.refBlocks}
+      {...(run.looks ? { looks: run.looks } : {})}
       onThreadChange={onThreadChange}
     />
   );
