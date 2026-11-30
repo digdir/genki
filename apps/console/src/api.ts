@@ -1,5 +1,15 @@
 import type { FlagState } from '@genai/contracts/flags';
-import type { ColorScheme, DemoScene, DemoVoiceProvider } from '@genai/contracts';
+import type {
+  ColorScheme,
+  CardEffect,
+  DemoClaim,
+  DemoDensity,
+  DemoVoiceProvider,
+  FilmScene,
+  FilmStyle,
+  SectionMusic,
+  StepEffect,
+} from '@genai/contracts';
 import { translator, type Locale, type T } from './i18n';
 import { definitionKindSegments } from './definition-kinds';
 import type {
@@ -166,8 +176,12 @@ export interface DemoStep {
   chapter?: string;
   focus?: string[];
   spoken?: Partial<Record<DemoVoiceProvider, string>>;
-  scene?: DemoScene;
+  scene?: FilmScene;
   page?: string;
+  still?: true;
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
 }
 
 export interface DemoCard {
@@ -194,12 +208,16 @@ export interface DemoSpec {
   exampleData?: boolean;
   scrub?: string[];
   colorScheme?: ColorScheme;
+  style?: FilmStyle;
+  density?: DemoDensity;
+  claims?: DemoClaim[];
   steps: DemoStep[];
 }
 
 export interface Demo extends DemoSpec {
   id: string;
   version: number;
+  storyboard?: DemoStoryboard;
   updatedBy?: string;
   updatedAt: string;
   latest?: DemoRecording;
@@ -214,9 +232,19 @@ export interface DemoLibrary {
   data: Demo[];
 }
 
+export interface DemoStoryboard {
+  approved: boolean;
+  ownDraft: boolean;
+  approvedVersion?: number;
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
 export interface DemoDetail extends Demo {
   genkiVersion: string | null;
   recorder?: RecorderMode;
+  storyboard?: DemoStoryboard;
+  fromClaude?: { version: number; undo?: DemoSpec };
   recordings: DemoRecording[];
 }
 
@@ -733,6 +761,10 @@ export const createApiClient = ({
           'change-reason': reason,
           ...(version === undefined ? {} : { 'if-match': String(version) }),
         },
+      }),
+    approveStoryboard: (id: string, reason: string, version: number) =>
+      call<DemoStoryboard>('POST', `/operator/demos/${encodeURIComponent(id)}/storyboard`, {
+        headers: { 'change-reason': reason, 'if-match': String(version) },
       }),
     requestRecording: (id: string, reason: string, upTo?: number, costCapUsd?: number) =>
       call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {

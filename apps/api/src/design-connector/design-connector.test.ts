@@ -4,6 +4,7 @@ import type { BlockDetail, BlockSummary, Principal } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { InMemoryBffSessions } from '../bff/sessions.js';
 import { platformModules } from '../composition.js';
+import { liveDraftsModule } from '../live-drafts/module.js';
 import { maskinportenClientsModule } from '../maskinporten-clients.js';
 import { onboardingModule } from '../onboarding.js';
 import { bundleText, codeBlock } from '../block-code.test-utils.js';
@@ -94,7 +95,7 @@ const boot = async ({
     people,
     ...(blockOrigin ? { blockOrigin } : {}),
     modules: [
-      ...platformModules,
+      ...(stubs.length ? platformModules.filter((m) => m !== liveDraftsModule) : platformModules),
       onboardingModule,
       maskinportenClientsModule,
       designConnectorModule(connector, settings),

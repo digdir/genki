@@ -12,17 +12,25 @@ const currentStep = z.object({
   say: z.string(),
   chapter: z.string().optional(),
   page: z.string().optional(),
+  scene: z.record(z.string(), z.unknown()).optional(),
+  focus: z.array(z.string()).optional(),
 });
+
+const card = z.object({ title: z.string(), subtitle: z.string().optional() });
 
 export const demoWriterInput = z.object({
   description: z.string().min(1).max(2000),
   app: z.enum(['portal', 'console']).optional(),
+  minutes: z.number().int().min(1).max(5).optional(),
   screens: z.record(z.string(), z.array(z.string())),
   current: z
     .object({
       title: z.string(),
       app: z.string(),
       path: z.string(),
+      intro: card.optional(),
+      outro: card.optional(),
+      music: z.string().optional(),
       steps: z.array(currentStep).max(50),
     })
     .optional(),
@@ -41,6 +49,7 @@ export const demoWriterSystem = (instructions: string, screens: DemoWriterInput[
 export const demoWriterRequest = (input: DemoWriterInput) =>
   [
     ...(input.app ? [`Appen demoen bør vise: ${input.app}`] : []),
+    ...(input.minutes ? [`Filmen bør vare omtrent ${input.minutes} min.`] : []),
     `Beskrivelsen fra operatøren:\n${untrusted('description', input.description)}`,
     ...(input.current
       ? [`Demoen slik den er lagret nå:\n${untrusted('current', input.current)}`]

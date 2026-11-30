@@ -85,6 +85,16 @@ param dnsZoneName string = ''
 @description('The zone the names were under before dnsZoneName. Its names stay bound with their certificates, and each answers 301 to its new name once that has a certificate, the API excepted (infra/README.md, "Moving to a new zone").')
 param previousDnsZoneName string = ''
 
+@description('The block origin\'s hostname (ADR 0069), on a registrable domain of its own: never under digdir.cloud, genki\'s zones or a hosted hostname. Bound on the API app. Empty: code blocks stay off.')
+param blockOriginHostname string = ''
+
+@description('The block origin\'s stage, as customDomainsStage. Only at certificates do the API, the portal and the assistant host get GENAI_BLOCK_ORIGIN, so code blocks turn on once the name has its certificate.')
+@allowed(['none', 'hostnames', 'certificates'])
+param blockOriginStage string = 'none'
+
+@description('Creates an Azure DNS zone of this name with the block origin\'s CNAME and asuid TXT, to delegate from the registrar. Empty: write the records from the output blockOrigin.dnsRecords where the domain is hosted.')
+param blockOriginDnsZone string = ''
+
 @description('Key Vault secret names the api reads. Each becomes an env var and resolves as secret://env/<name>.')
 param keyVaultSecretNames array = []
 param keyVaultPublicNetworkAccess string = 'Enabled'
@@ -338,6 +348,20 @@ var recorderOn = demoRecorderEnabled
 var recorderJobOn = recorderOn && !empty(demoRecorderAudience)
 var recorderJobId = resourceId('Microsoft.App/jobs', '${baseName}-demo-recorder')
 var suffix = uniqueString(resourceGroup().id)
+var blockHost = toLower(blockOriginHostname)
+var blockTaken = filter(
+  concat(['digdir.cloud', 'azurecontainerapps.io'], empty(dnsZoneName) ? [] : [toLower(dnsZoneName)], empty(previousDnsZoneName) ? [] : [toLower(previousDnsZoneName)], map(allServedNames, h => h.hostname)),
+  domain => blockHost == domain || endsWith(blockHost, '.${domain}')
+)
+var blockZone = toLower(blockOriginDnsZone)
+var blockOriginName = empty(blockHost)
+  ? (blockOriginStage != 'none' ? fail('blockOriginStage needs blockOriginHostname') : '')
+  : !empty(blockTaken)
+      ? fail('blockOriginHostname must be on a site of its own, not under ${blockTaken[0]}')
+      : !empty(blockZone) && !endsWith(blockHost, '.${blockZone}')
+          ? fail('blockOriginHostname must be a name under blockOriginDnsZone, not its apex')
+          : blockHost
+var blockOrigin = !empty(blockOriginName) && blockOriginStage == 'certificates' ? 'https://${blockOriginName}' : ''
 var allTags = union(tags, { system: 'genki', environment: environmentName })
 var postgresServerName = '${baseName}-pg-${suffix}'
 var registryName = take('${namePrefix}${environmentName}${suffix}', 50)
@@ -695,6 +719,8 @@ module apps 'modules/containerapps.bicep' = {
     hostnames: hostnames
     previousHostnames: previousHostnames
     customDomainsStage: customDomainsStage
+    blockOriginHostname: blockOriginName
+    blockOriginStage: blockOriginStage
     existingCertificates: existingCertificates
     postgresHost: infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
     postgresDatabase: platformDatabase
@@ -768,6 +794,7 @@ module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled) 
     bffProxyKey: assistantBffEnabled
     hostedHostnames: concat(servedNames, loginNames, previousHosted)
     redirectHosts: hostRedirects
+    blockOrigin: blockOrigin
     keptDomains: keptOn ? existingHost.properties.configuration.ingress.?customDomains ?? [] : []
   }
 }
@@ -958,6 +985,21 @@ module dns 'modules/dns.bicep' = if (createDnsZone && !empty(dnsZoneName) && inf
   }
 }
 
+module blockOriginDns 'modules/dns.bicep' = if (!empty(blockZone) && !empty(blockOriginName) && infra) {
+  name: 'block-origin-dns'
+  params: {
+    zoneName: blockZone
+    tags: allTags
+    verificationId: apps.outputs.verificationId
+    records: [
+      {
+        label: substring(blockOriginName, 0, length(blockOriginName) - length('.${blockZone}'))
+        target: apps.outputs.fqdn
+      }
+    ]
+  }
+}
+
 output apiUrl string = 'https://${apps.outputs.fqdn}'
 output apiCandidateUrl string = apps.outputs.apiCandidateUrl
 output apiCandidateRevision string = apps.outputs.apiCandidateRevision
@@ -1007,6 +1049,18 @@ output demoRecorder object = recorderOn
       principalId: recorderIdentity!.properties.principalId
     }
   : {}
+output blockOrigin object = empty(blockOriginName)
+  ? {}
+  : {
+      origin: blockOrigin
+      hostname: blockOriginName
+      stage: blockOriginStage
+      nameServers: !empty(blockZone) && infra ? blockOriginDns!.outputs.nameServers : []
+      dnsRecords: [
+        { type: 'CNAME', name: blockOriginName, value: apps.outputs.fqdn }
+        { type: 'TXT', name: 'asuid.${blockOriginName}', value: apps.outputs.verificationId }
+      ]
+    }
 @description('Whether this deploy applied the infrastructure, and the fingerprint it applied: deploy.yml compares the last full deploy\'s fingerprint with its own.')
 output infrastructureDeployed bool = infra
 output infraFingerprint string = infraFingerprint

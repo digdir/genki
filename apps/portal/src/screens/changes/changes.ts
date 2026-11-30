@@ -30,6 +30,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.block.request': 'changes.blockRequest',
   'platform.block.settings': 'changes.blockSettings',
   'platform.block.archive': 'changes.blockArchive',
+  'platform.block.propose': 'changes.blockPropose',
+  'platform.block.proposal-close': 'changes.blockProposalClose',
   'platform.theme.organisation.set': 'changes.themeSet',
   'platform.theme.organisation.remove': 'changes.themeRemove',
   'platform.theme.organisation.promote': 'changes.themePromote',

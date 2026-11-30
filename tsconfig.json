@@ -23,6 +23,12 @@
       "path": "packages/block-import"
     },
     {
+      "path": "packages/block-live"
+    },
+    {
+      "path": "packages/block-export"
+    },
+    {
       "path": "packages/providers-postgres"
     },
     {

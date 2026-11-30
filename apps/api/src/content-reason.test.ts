@@ -47,6 +47,8 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/blocks',
   'GET /tenants/:tenant/blocks/:id/share-requests',
   'GET /tenants/:tenant/blocks/:publisher/:id',
+  'PUT /tenants/:tenant/blocks/:publisher/:id/draft/presence',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft/proposals/:proposal',
   'GET /tenants/:tenant/building-blocks',
   'GET /tenants/:tenant/building-blocks/:kind/:id',
   'GET /tenants/:tenant/building-blocks/:kind/:id/versions',
@@ -230,6 +232,7 @@ const tenantRoutes = async () => {
     definitions: (p) => new InMemoryDefinitionStore(p),
     policy: { decide: async () => ({ allow: true }) },
     authenticate: async () => undefined,
+    liveDrafts: { log: { get: async () => undefined, since: async () => [] } },
     modules: [
       ...platformModules,
       createAccessPeopleModule({ kind: 'not-configured', key: personKeys('test-person-key') }),
