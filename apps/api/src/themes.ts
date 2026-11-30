@@ -1,18 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
-  configSchema,
-  formatThemeCSS,
-  generateColorScale,
-  getContrastFromHex,
-  validateConfig,
-  type CssColor,
-} from '@digdir/designsystemet/internal';
-import {
   digdirTheme,
   effectiveTheme,
   isDefaultTheme,
   isShellMainInverted,
   themeColorNames,
+  themeFonts,
   themeLayer,
   themeLayerFromConfig,
   type EffectiveTheme,
@@ -22,6 +15,7 @@ import {
   type ValidationError,
 } from '@genai/definitions';
 import type { Context } from 'hono';
+import { z } from 'zod';
 import { enterTenant } from './access.js';
 import { actorOf, AdminRefused, refusedBy, routeOnlyActions } from './admin.js';
 import {
@@ -32,14 +26,17 @@ import {
   type ConfigEntryStore,
 } from './config-store.js';
 import { requireFlag } from './feature-flags.js';
+import { generateColorScale, getContrastFromHex } from './color-scale.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
 import { documentThemeRoutes } from './openapi/themes.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { productionEnvironment } from './service-environments.js';
 import { serviceDrafts } from './service-drafts.js';
+import { themeCss } from './theme-css.js';
+import { themeTemplateVersion } from './theme-template.js';
 
-export const themeLibraryVersion = '1.24.0';
+export const themeLibraryVersion = themeTemplateVersion;
 export const organisationThemeKind = 'theme';
 export const organisationThemeId = 'organisation';
 export const organisationInUseThemeId = 'organisation-in-use';
@@ -81,18 +78,16 @@ const requiredOnBackground: readonly ThemeColorName[] = ['accent', 'neutral'];
 
 export const contrastPairs = (theme: EffectiveTheme): ContrastPair[] =>
   (['light', 'dark'] as const).flatMap((scheme) => {
-    const surface = generateColorScale(theme.colors.neutral as CssColor, scheme)[
-      'background-default'
-    ].hex;
+    const surface = generateColorScale(theme.colors.neutral, scheme)['background-default'];
     return themeColorNames.flatMap((color) => {
-      const scale = generateColorScale(theme.colors[color] as CssColor, scheme);
-      const base = scale['base-default'].hex;
+      const scale = generateColorScale(theme.colors[color], scheme);
+      const base = scale['base-default'];
       const pairs: [ContrastPairName, string, string, boolean][] = [
         ['base-on-background', base, surface, requiredOnBackground.includes(color)],
-        ['text-on-base', scale['base-contrast-default'].hex, base, true],
+        ['text-on-base', scale['base-contrast-default'], base, true],
       ];
       return pairs.map(([pair, foreground, background, required]): ContrastPair => {
-        const ratio = getContrastFromHex(foreground as CssColor, background as CssColor);
+        const ratio = getContrastFromHex(foreground, background);
         const minimum = contrastMinimum[pair];
         return {
           color,
@@ -115,13 +110,28 @@ const configOf = (theme: EffectiveTheme) => ({
   typography: { fontFamily: theme.typography.fontFamily },
 });
 
-const pinnedSchemaProblem = (theme: EffectiveTheme, path: string): ValidationError[] => {
-  try {
-    validateConfig(configSchema, { themes: { service: configOf(theme) } });
-    return [];
-  } catch (error) {
-    return [{ path, message: error instanceof Error ? error.message : String(error) }];
-  }
+const layerColors = themeLayer.shape.colors.unwrap().shape;
+
+export const themeInput = z.strictObject({
+  colors: z.strictObject({
+    accent: layerColors.accent.unwrap(),
+    neutral: layerColors.neutral.unwrap(),
+    brand1: layerColors.brand1.unwrap(),
+    brand2: layerColors.brand2.unwrap(),
+    brand3: layerColors.brand3.unwrap(),
+  }),
+  borderRadius: themeLayer.shape.borderRadius.unwrap(),
+  typography: z.strictObject({ fontFamily: z.enum(themeFonts) }),
+});
+
+const inputProblems = (theme: EffectiveTheme, path: string): ValidationError[] => {
+  const parsed = themeInput.safeParse(configOf(theme));
+  return parsed.success
+    ? []
+    : parsed.error.issues.map((issue) => ({
+        path: [path, ...issue.path.map(String)].join('.'),
+        message: issue.message,
+      }));
 };
 
 const contrastPrefix = 'theme-contrast: ';
@@ -174,7 +184,7 @@ export const givenLayer = (body: {
 };
 
 export const themeProblems = (theme: EffectiveTheme, path: string): ValidationError[] => {
-  const refused = pinnedSchemaProblem(theme, path);
+  const refused = inputProblems(theme, path);
   const shell = isShellMainInverted(theme.shell)
     ? [{ path: `${path}.shell.mainMaxWidth`, message: t('problems.themeShellMain') }]
     : [];
@@ -188,28 +198,11 @@ export const themeHash = (theme: EffectiveTheme) =>
 
 export const stylesheetPath = (hash: string) => `/v1/themes/${hash}.css`;
 
-const jsonLinesOnly =
-  (write: typeof console.log) =>
-  (...args: unknown[]) => {
-    if (typeof args[0] === 'string' && args[0].startsWith('{')) write(...args);
-  };
-
-const oneBuildAtATime = serialized();
-
-export const buildThemeCss = (theme: EffectiveTheme): Promise<string> =>
-  oneBuildAtATime(async () => {
-    const config = validateConfig(configSchema, { themes: { service: configOf(theme) } });
-    const service = config.themes?.service;
-    if (!service) throw new Error('the pinned schema dropped the theme');
-    const log = console.log;
-    console.log = jsonLinesOnly(log);
-    try {
-      const files = await formatThemeCSS({ name: 'service', ...service }, { verbose: false });
-      return files.map((f) => f.output).join('\n');
-    } finally {
-      console.log = log;
-    }
-  });
+export const buildThemeCss = async (theme: EffectiveTheme): Promise<string> => {
+  const problems = inputProblems(theme, 'theme');
+  if (problems.length > 0) throw new Error(`theme refused: ${JSON.stringify(problems)}`);
+  return themeCss(theme);
+};
 
 interface StoredStylesheet {
   version: string;
