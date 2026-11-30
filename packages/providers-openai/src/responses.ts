@@ -6,14 +6,14 @@ import {
   type ChatResult,
   type DeploymentConfig,
 } from '@genai/port-model';
+import { z } from 'zod';
 import type {
   Response,
-  ResponseCreateParamsBase,
+  ResponseCreateParams,
   ResponseInputItem,
   ResponseOutputItem,
   ResponseStreamEvent,
-} from 'openai/resources/responses/responses';
-import { z } from 'zod';
+} from './wire.js';
 
 const reasoningSchema = z.object({
   type: z.literal('reasoning'),
@@ -106,7 +106,7 @@ export const responsesParams = (
   model: DeploymentConfig,
   request: ChatRequest,
   omitTemperature: boolean,
-): ResponseCreateParamsBase => {
+): ResponseCreateParams => {
   const input: ResponseInputItem[] = [];
   for (const message of request.messages) {
     if (message.role === 'tool') {

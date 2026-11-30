@@ -122,7 +122,7 @@ Typed chat and decide calls carry the connection's processor record to the gate,
 
 ## OpenAI-compatible APIs
 
-`openai/chat-completions@1` and `openai/responses@1` run on the same base, including Azure AI Foundry's `/openai/v1`. Credentials, SDK retries, timeouts and cancellation apply to both.
+`openai/chat-completions@1` and `openai/responses@1` run on the same base, including Azure AI Foundry's `/openai/v1`. Credentials, retries, timeouts and cancellation apply to both, through the provider client in `packages/port-model/src/http.ts`.
 
 Model `options` are validated strictly against the options the bound APIs declare:
 
