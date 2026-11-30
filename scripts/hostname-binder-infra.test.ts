@@ -118,7 +118,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the hostname binder in the template'
     expect(built().main.variables?.binderOn).toBe(
       "[and(parameters('assistantHostEnabled'), parameters('hostnameBinderEnabled'))]",
     );
-    expect(binder().condition).toBe("[variables('binderJobOn')]");
+    expect(binder().condition).toBe(
+      "[and(variables('binderJobOn'), not(parameters('candidate')))]",
+    );
     expect(built().main.variables?.binderJobOn).toBe(
       "[and(variables('binderOn'), not(empty(parameters('hostnameBinderAudience'))))]",
     );

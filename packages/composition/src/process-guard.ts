@@ -2,11 +2,27 @@ import type { ApiLog } from './failure-log.js';
 
 type Target = Pick<NodeJS.Process, 'on' | 'exit'>;
 
+/**
+ * A setting the process refuses at start. Its log line names the setting and what it allows, never
+ * the value it got, so a refusal says why without logging what was set (issue 947).
+ */
+export class SettingError extends Error {
+  override readonly name = 'SettingError';
+  constructor(
+    readonly setting: string,
+    readonly allowed: string,
+    value: string,
+  ) {
+    super(`${setting} must be ${allowed}, not "${value}"`);
+  }
+}
+
 const reasonFields = (reason: unknown) => {
   const code = (reason as { code?: unknown } | null)?.code;
   return {
     error: reason instanceof Error ? reason.name : typeof reason,
     ...(typeof code === 'string' ? { code } : {}),
+    ...(reason instanceof SettingError ? { setting: reason.setting, allowed: reason.allowed } : {}),
   };
 };
 

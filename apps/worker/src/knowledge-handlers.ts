@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SettingError } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import {
   chunkingOf,
@@ -304,9 +305,7 @@ export const indexConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 8;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_INDEX_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_INDEX_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 
@@ -319,9 +318,7 @@ export const convertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 2;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_CONVERT_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_CONVERT_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 

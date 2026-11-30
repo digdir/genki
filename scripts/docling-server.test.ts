@@ -254,12 +254,13 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     const { env: worker, url } = workerDocling();
     // The internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001 (issue 867).
     expect(worker).toContain(`{"name":"DOCLING_URL","value":"[variables('doclingUrl')]"}`);
-    expect(url).toBe("[format('http://{0}:5001', format('{0}-docling', parameters('name')))]");
+    expect(url).toBe("[format('http://{0}-docling:5001', parameters('name'))]");
     expect(read('infra/modules/containerapps.bicep')).toContain(`name: '\${name}-docling'`);
     // No switch: the same template gives both environments the server.
     for (const file of ['test', 'prod'])
       expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(/docling/i);
-    expect(docling().condition).toBeUndefined();
+    // Only the deploy's candidate step leaves it out, so it keeps the image and settings it runs (issue 947).
+    expect(docling().condition).toBe("[not(parameters('candidate'))]");
   });
 
   it("turns off the Docling server's docs, version, capabilities and metrics routes and logs at WARNING", () => {

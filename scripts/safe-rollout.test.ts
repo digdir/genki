@@ -57,6 +57,19 @@ describe('a deploy to genki-test', () => {
     );
   });
 
+  it("the candidate deploy leaves the kept apps out, and users' deploy and infra.yml deploy every app", () => {
+    // The candidate keeps the worker, web apps, Docling and their jobs on the images they run, so it
+    // must not write the new commit's settings onto them either (issue 947).
+    expect(step(job('candidate'), 'deploy').run).toContain(' candidate=true');
+    const others = [
+      step(job('deploy-test'), 'deploy').run,
+      ...(job('deploy-prod').steps ?? []).map((s) => s.run),
+      ...(workflow('infra.yml').jobs.apply?.steps ?? []).map((s) => s.run),
+    ].join('\n');
+    expect(others).toContain('az deployment group');
+    expect(others).not.toMatch(/\bcandidate=/);
+  });
+
   it('keeps the worker reporting the version it runs while the candidate is checked', () => {
     expect(step(job('candidate'), 'deploy').run).toContain(
       'workerVersion="${{ steps.plan.outputs.worker_version }}"',
@@ -799,6 +812,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
   let variables: Record<string, string> = {};
   let conditions: Record<string, string> = {};
   let expressions: string[] = [];
+  let template: { resources: unknown[] } = { resources: [] };
   beforeAll(() => {
     const built = JSON.parse(
       execFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep'), '--stdout'], {
@@ -817,6 +831,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
         };
       }[];
     };
+    template = built;
     const module = built.resources.find((r) => r.name === 'containerapps')?.properties?.template;
     resources = (module?.resources ?? []).filter((r) => r.type === 'Microsoft.App/containerApps');
     variables = module?.variables ?? {};
@@ -836,6 +851,43 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
         .map((r) => [r.name, r.condition ?? '']),
     );
   }, 120_000);
+
+  it("leaves every app whose image the candidate keeps out of the candidate's template", () => {
+    // Every container app or job, in main.bicep or a module it calls, with the conditions it sits under.
+    interface Node {
+      type: string;
+      name: string;
+      condition?: string | boolean;
+      properties?: {
+        template?: { containers?: { image?: string }[]; resources?: Node[] | Record<string, Node> };
+      };
+    }
+    const walk = (nodes: Node[] | Record<string, Node>, under: string[]): [Node, string[]][] =>
+      Object.values(nodes).flatMap((node) => {
+        const at = [...under, String(node.condition ?? '')];
+        const inner = node.properties?.template?.resources;
+        return [
+          [node, at] as [Node, string[]],
+          ...(node.type === 'Microsoft.Resources/deployments' && inner ? walk(inner, at) : []),
+        ];
+      });
+    const apps = walk(template.resources as unknown as Node[], []).filter(([node]) =>
+      ['Microsoft.App/containerApps', 'Microsoft.App/jobs'].includes(node.type),
+    );
+    const left = (conditions: string[]) =>
+      conditions.some((c) => c.includes("not(parameters('candidate'))"));
+    const images = (node: Node) =>
+      (node.properties?.template?.containers ?? []).map((c) => c.image ?? '');
+    const runsApi = (node: Node) =>
+      images(node).length > 0 && images(node).every((i) => i === "[parameters('apiImage')]");
+    const kept = apps.filter(([node]) => !runsApi(node));
+    expect(kept.length).toBeGreaterThanOrEqual(8);
+    for (const [node, conditions] of kept)
+      expect({ name: node.name, left: left(conditions) }).toEqual({ name: node.name, left: true });
+    const api = apps.filter(([node]) => runsApi(node));
+    expect(api.map(([node]) => node.name)).toEqual(["[format('{0}-api', parameters('name'))]"]);
+    for (const [, conditions] of api) expect(left(conditions)).toBe(false);
+  });
 
   it('deploys the container apps alone, and no infrastructure, when deployInfrastructure is false', () => {
     const infrastructure = [
@@ -870,10 +922,18 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
     for (const name of infrastructure)
       expect(conditions[name], name).toContain("variables('infra')");
     expect(conditions.containerapps).toBe('');
-    expect(conditions['assistant-host']).toBe("[parameters('assistantHostEnabled')]");
-    expect(conditions['hostname-binder']).toBe("[variables('binderJobOn')]");
-    expect(conditions['demo-recorder']).toBe("[variables('recorderJobOn')]");
-    expect(conditions['block-preview']).toBe("[variables('blockPreviewOn')]");
+    expect(conditions['assistant-host']).toBe(
+      "[and(parameters('assistantHostEnabled'), not(parameters('candidate')))]",
+    );
+    expect(conditions['hostname-binder']).toBe(
+      "[and(variables('binderJobOn'), not(parameters('candidate')))]",
+    );
+    expect(conditions['demo-recorder']).toBe(
+      "[and(variables('recorderJobOn'), not(parameters('candidate')))]",
+    );
+    expect(conditions['block-preview']).toBe(
+      "[and(variables('blockPreviewOn'), not(parameters('candidate')))]",
+    );
   });
 
   it('reads no infrastructure module’s outputs unless it deploys the infrastructure', () => {
