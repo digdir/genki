@@ -93,5 +93,22 @@ export const services = defineNamespace({
     'Tjenesten har bare utgaven i bruk. Publiser en tidligere utgave på nytt i stedet for å publisere fra testutgaven eller angre publisering.',
   environmentPinNotAllowed:
     'Versjon {version} kjører ikke i noe miljø denne nøkkelen eller frontenden kan bruke.',
+  environmentBlockUnknown:
+    'Fant ikke designelementet {block} i den utgaven, eller organisasjonen kan ikke bruke det.',
+  environmentBlockNotPlaced:
+    'Versjonen miljøet {environment} kjører, bruker ikke designelementet {block}.',
+  environmentBlockSame: 'Miljøet {environment} bruker allerede utgave {edition} av {block}.',
+  environmentBlockNoEarlier:
+    'Miljøet {environment} har ingen tidligere utgave av {block} å rulle tilbake til.',
+  environmentBlockEdition: 'Oppgi utgaven av designelementet som et positivt heltall.',
+  environmentBlockKeepsLatest:
+    'Samme som versjon {version}, siden {block} bare ble byttet i miljøet {environment}: {reason}',
+  environmentBlockRollbackLive: 'Bare utgaven i bruk kan gå tilbake. Testutgaven blir der den er.',
+  environmentBlockEnvironmentVersion: 'Oppgi versjonen miljøet kjører, som et positivt heltall.',
+  environmentBlockLatestMoved:
+    'Den nyeste versjonen er nå versjon {version}, og miljøene som fulgte publiseringer, er låst der de var. Publiser testutgaven på nytt.',
+  environmentBlockDraftFollowed: 'Fulgte publisert versjon {version}: {reason}',
+  environmentPublishedMeanwhile:
+    'Tjenesten ble publisert mens endringen ble laget. Last inn versjonene og prøv igjen.',
   costBasisRecentRuns: 'snittet av kjøringene hos eieren de siste 30 dagene, avrundet',
 });

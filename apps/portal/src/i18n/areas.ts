@@ -59,6 +59,11 @@ export const parts = {
     () => import('./nb/build-designUi'),
     () => import('./en/build-designUi'),
   ),
+  themeUi: lane(
+    'themeUi',
+    () => import('./nb/build-themeUi'),
+    () => import('./en/build-themeUi'),
+  ),
   blocksLane: lane(
     'blocksLane',
     () => import('./nb/data-blocks'),
@@ -148,7 +153,7 @@ export const areas = {
   ],
   contact: [],
   dataHandling: [],
-  design: ['designUi'],
+  design: ['designUi', 'themeUi'],
   datasets: ['serviceUi', 'playgroundUi', 'configLane'],
   developerTools: [
     'serviceUi',

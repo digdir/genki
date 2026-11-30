@@ -12,7 +12,7 @@ import type { ApiContext } from '../api';
 
 export type { BlockDetail, BlockSummary, RefBlockPayload };
 
-export type ElementUse = BlockUse & { hasTest?: boolean };
+export type ElementUse = BlockUse;
 
 export type ElementSummary = BlockSummary & { builtIn?: string };
 
