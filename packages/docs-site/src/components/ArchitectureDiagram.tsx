@@ -15,7 +15,6 @@ import {
   TestFlaskIcon,
   WrenchIcon,
 } from '@navikt/aksel-icons';
-import { motion } from 'motion/react';
 import {
   useEffect,
   useRef,
@@ -417,14 +416,11 @@ export function ArchitectureDiagram({
             const chip = n.chip && !narrow ? t(n.chip) : undefined;
             const small = n.w < 200;
             return (
-              <motion.g
+              <g
                 key={n.id}
                 data-key={n.id}
                 onFocus={nav ? () => setCursor(n.id) : undefined}
                 className={`node ${n.kind}${isActive ? ' active' : ''}${dim ? ' dim' : ''}`}
-                initial={false}
-                animate={{ opacity: dim ? 0.7 : 1, y: 0 }}
-                transition={{ duration: 0.2 }}
                 tabIndex={interactive ? 0 : -1}
                 role={interactive ? 'button' : undefined}
                 aria-label={interactive ? t('docsFigure.showDetails', { name }) : name}
@@ -485,16 +481,11 @@ export function ArchitectureDiagram({
                     ) : null}
                   </>
                 )}
-              </motion.g>
+              </g>
             );
           })}
 
-          <motion.g
-            className={`hosts${hasActive && !active.has('infra') ? ' dim' : ''}`}
-            initial={false}
-            animate={{ opacity: hasActive && !active.has('infra') ? 0.7 : 1 }}
-            transition={{ duration: 0.2 }}
-          >
+          <g className={`hosts${hasActive && !active.has('infra') ? ' dim' : ''}`}>
             {hosts.map((h) => {
               const I = narrow ? undefined : h.icon;
               const label = t(h.label);
@@ -568,7 +559,7 @@ export function ArchitectureDiagram({
                 </g>
               );
             })}
-          </motion.g>
+          </g>
         </g>
       </svg>
 

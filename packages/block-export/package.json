@@ -16,8 +16,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@genai/contracts": "0.0.0",
-    "prettier": "^3.9.9"
+    "@genai/contracts": "0.0.0"
   },
   "devDependencies": {
     "@digdir/designsystemet-react": "^1.23.0",

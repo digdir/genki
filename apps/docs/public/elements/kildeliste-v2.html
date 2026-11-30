@@ -17,14 +17,14 @@ import { Fragment } from 'react';
 
 const texts: Texts = {
   nb: {
-    title: 'Kilder',
-    empty: 'Ingen kilder funnet',
-    open: 'Åpne kilde',
+    title: &quot;Kilder&quot;,
+    empty: &quot;Ingen kilder funnet&quot;,
+    open: &quot;Åpne kilde&quot;,
   },
   en: {
-    title: 'Sources',
-    empty: 'No sources found',
-    open: 'Open source',
+    title: &quot;Sources&quot;,
+    empty: &quot;No sources found&quot;,
+    open: &quot;Open source&quot;,
   },
 };
 
@@ -140,9 +140,7 @@ const partOf = (part: TextPart, scope: Scope, locale: Locale): string =&gt; {
     }
   }
   const key =
-    count === undefined
-      ? part.t
-      : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
+    count === undefined ? part.t : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
   const template = textIn(locale, key) ?? textIn(locale, `${part.t}.other`) ?? '';
   return template.replace(
     /\{([a-zA-Z][a-zA-Z0-9]{0,31})\}/g,
@@ -173,10 +171,7 @@ const hrefOf = (href: Href, scope: Scope): string | undefined =&gt; {
 };
 
 const isEmpty = (value: unknown) =&gt;
-  value === undefined ||
-  value === null ||
-  value === '' ||
-  (Array.isArray(value) &amp;&amp; value.length === 0);
+  value === undefined || value === null || value === '' || (Array.isArray(value) &amp;&amp; value.length === 0);
 
 const holds = (condition: Condition, scope: Scope, state: string, depth = 0): boolean =&gt; {
   if (depth &gt; 3) return false;
@@ -202,8 +197,7 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
       return typeof index === 'number' ? { name: 'open-document', index } : undefined;
     }
     case 'set-filter': {
-      const values =
-        typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
+      const values = typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
       return {
         name: 'set-filter',
         field: action.field,
@@ -218,7 +212,7 @@ const rowsOf = (prop: string, scope: Scope): number | undefined =&gt; {
   return Number.isInteger(set) &amp;&amp; set &gt;= 1 ? set : undefined;
 };
 
-export type KildelisteV2State = 'filled' | 'empty' | 'loading';
+export type KildelisteV2State = &quot;filled&quot; | &quot;empty&quot; | &quot;loading&quot;;
 
 export interface KildelisteV2Props {
   data: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
@@ -238,50 +232,38 @@ export const KildelisteV2 = ({
   const scope0: Scope = { data, props, items: new Map() };
   return (
     &lt;div className=&quot;uib-declarative&quot;&gt;
-      {state === 'loading' ? (
+      {state === &quot;loading&quot; ? (
         &lt;&gt;&lt;/&gt;
-      ) : state === 'empty' ? (
+      ) : state === &quot;empty&quot; ? (
         &lt;&gt;
-          &lt;Alert data-color={'info'}&gt;{textOf({ t: 'empty' }, scope0, locale)}&lt;/Alert&gt;
+          &lt;Alert data-color={&quot;info&quot;}&gt;{textOf({ t: &quot;empty&quot; }, scope0, locale)}&lt;/Alert&gt;
         &lt;/&gt;
       ) : (
         &lt;&gt;
           &lt;div className=&quot;uib-declarative-stack&quot;&gt;
-            &lt;Heading level={3} data-size={'xs'}&gt;
-              {textOf({ t: 'title' }, scope0, locale)}
-            &lt;/Heading&gt;
-            {listAt('sources', scope0)
-              .slice(0, Math.min(rowsOf('max', scope0) ?? 10, 50))
-              .map((item, i) =&gt; {
-                const scope1 = withItem(scope0, 's', item);
-                return (
-                  &lt;Fragment key={i}&gt;
-                    &lt;Card data-variant={'default'}&gt;
-                      &lt;Paragraph data-size={'md'}&gt;
-                        {textOf({ bind: 's.title' }, scope1, locale)}
-                      &lt;/Paragraph&gt;
-                      &lt;Paragraph data-size={'sm'} className=&quot;uib-declarative-subtle&quot;&gt;
-                        {textOf({ bind: 's.excerpt' }, scope1, locale)}
-                      &lt;/Paragraph&gt;
-                      &lt;Button
-                        type=&quot;button&quot;
-                        variant={'tertiary'}
-                        data-size=&quot;sm&quot;
-                        onClick={() =&gt; {
-                          const event = eventOf(
-                            { name: 'open-document', source: 's.index' },
-                            scope1,
-                            locale,
-                          );
-                          if (event) onEvent(event);
-                        }}
-                      &gt;
-                        {textOf({ t: 'open' }, scope1, locale)}
-                      &lt;/Button&gt;
-                    &lt;/Card&gt;
-                  &lt;/Fragment&gt;
-                );
-              })}
+            &lt;Heading level={3} data-size={&quot;xs&quot;}&gt;{textOf({ t: &quot;title&quot; }, scope0, locale)}&lt;/Heading&gt;
+            {listAt(&quot;sources&quot;, scope0).slice(0, Math.min(rowsOf(&quot;max&quot;, scope0) ?? 10, 50)).map((item, i) =&gt; {
+              const scope1 = withItem(scope0, &quot;s&quot;, item);
+              return (
+                &lt;Fragment key={i}&gt;
+                  &lt;Card data-variant={&quot;default&quot;}&gt;
+                    &lt;Paragraph data-size={&quot;md&quot;}&gt;{textOf({ bind: &quot;s.title&quot; }, scope1, locale)}&lt;/Paragraph&gt;
+                    &lt;Paragraph data-size={&quot;sm&quot;} className=&quot;uib-declarative-subtle&quot;&gt;{textOf({ bind: &quot;s.excerpt&quot; }, scope1, locale)}&lt;/Paragraph&gt;
+                    &lt;Button
+                      type=&quot;button&quot;
+                      variant={&quot;tertiary&quot;}
+                      data-size=&quot;sm&quot;
+                      onClick={() =&gt; {
+                        const event = eventOf({ name: &quot;open-document&quot;, source: &quot;s.index&quot; }, scope1, locale);
+                        if (event) onEvent(event);
+                      }}
+                    &gt;
+                      {textOf({ t: &quot;open&quot; }, scope1, locale)}
+                    &lt;/Button&gt;
+                  &lt;/Card&gt;
+                &lt;/Fragment&gt;
+              );
+            })}
           &lt;/div&gt;
         &lt;/&gt;
       )}

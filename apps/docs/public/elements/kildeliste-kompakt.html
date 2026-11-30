@@ -16,16 +16,16 @@
 
 const texts: Texts = {
   nb: {
-    'heading.one': '{count} kilde',
-    'heading.other': '{count} kilder',
-    open: 'Åpne',
-    none: 'Ingen kilder',
+    &quot;heading.one&quot;: &quot;{count} kilde&quot;,
+    &quot;heading.other&quot;: &quot;{count} kilder&quot;,
+    open: &quot;Åpne&quot;,
+    none: &quot;Ingen kilder&quot;,
   },
   en: {
-    'heading.one': '{count} source',
-    'heading.other': '{count} sources',
-    open: 'Open',
-    none: 'No sources',
+    &quot;heading.one&quot;: &quot;{count} source&quot;,
+    &quot;heading.other&quot;: &quot;{count} sources&quot;,
+    open: &quot;Open&quot;,
+    none: &quot;No sources&quot;,
   },
 };
 
@@ -141,9 +141,7 @@ const partOf = (part: TextPart, scope: Scope, locale: Locale): string =&gt; {
     }
   }
   const key =
-    count === undefined
-      ? part.t
-      : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
+    count === undefined ? part.t : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
   const template = textIn(locale, key) ?? textIn(locale, `${part.t}.other`) ?? '';
   return template.replace(
     /\{([a-zA-Z][a-zA-Z0-9]{0,31})\}/g,
@@ -174,10 +172,7 @@ const hrefOf = (href: Href, scope: Scope): string | undefined =&gt; {
 };
 
 const isEmpty = (value: unknown) =&gt;
-  value === undefined ||
-  value === null ||
-  value === '' ||
-  (Array.isArray(value) &amp;&amp; value.length === 0);
+  value === undefined || value === null || value === '' || (Array.isArray(value) &amp;&amp; value.length === 0);
 
 const holds = (condition: Condition, scope: Scope, state: string, depth = 0): boolean =&gt; {
   if (depth &gt; 3) return false;
@@ -203,8 +198,7 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
       return typeof index === 'number' ? { name: 'open-document', index } : undefined;
     }
     case 'set-filter': {
-      const values =
-        typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
+      const values = typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
       return {
         name: 'set-filter',
         field: action.field,
@@ -214,7 +208,7 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
   }
 };
 
-export type KildelisteKompaktState = 'filled' | 'empty';
+export type KildelisteKompaktState = &quot;filled&quot; | &quot;empty&quot;;
 
 export interface KildelisteKompaktProps {
   data: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
@@ -234,58 +228,36 @@ export const KildelisteKompakt = ({
   const scope0: Scope = { data, props, items: new Map() };
   return (
     &lt;div className=&quot;uib-declarative&quot;&gt;
-      {state === 'empty' ? (
+      {state === &quot;empty&quot; ? (
         &lt;&gt;
-          &lt;Paragraph data-size={'md'} className=&quot;uib-declarative-subtle&quot;&gt;
-            {textOf({ t: 'none' }, scope0, locale)}
-          &lt;/Paragraph&gt;
+          &lt;Paragraph data-size={&quot;md&quot;} className=&quot;uib-declarative-subtle&quot;&gt;{textOf({ t: &quot;none&quot; }, scope0, locale)}&lt;/Paragraph&gt;
         &lt;/&gt;
       ) : (
         &lt;&gt;
-          &lt;Card data-variant={'default'}&gt;
-            &lt;Heading level={3} data-size={'xs'}&gt;
-              {textOf({ t: 'heading', args: { count: { count: 'sources' } } }, scope0, locale)}
-            &lt;/Heading&gt;
+          &lt;Card data-variant={&quot;default&quot;}&gt;
+            &lt;Heading level={3} data-size={&quot;xs&quot;}&gt;{textOf({ t: &quot;heading&quot;, args: { count: { count: &quot;sources&quot; } } }, scope0, locale)}&lt;/Heading&gt;
             &lt;List.Ordered&gt;
-              {listAt('sources', scope0)
-                .slice(0, 10)
-                .map((item, i) =&gt; {
-                  const scope1 = withItem(scope0, 'source', item);
-                  return (
-                    &lt;List.Item key={i}&gt;
-                      &lt;div className=&quot;uib-declarative-row&quot;&gt;
-                        &lt;Paragraph data-size={'sm'}&gt;
-                          {textOf(
-                            [
-                              { bind: 'source.title' },
-                              ', ',
-                              { bind: 'source.publisher' },
-                              ', ',
-                              { bind: 'source.publishedAt', format: 'date' },
-                            ],
-                            scope1,
-                            locale,
-                          )}
-                        &lt;/Paragraph&gt;
-                        &lt;Button
-                          type=&quot;button&quot;
-                          variant={'tertiary'}
-                          data-size=&quot;sm&quot;
-                          onClick={() =&gt; {
-                            const event = eventOf(
-                              { name: 'open-document', source: 'source.index' },
-                              scope1,
-                              locale,
-                            );
-                            if (event) onEvent(event);
-                          }}
-                        &gt;
-                          {textOf({ t: 'open' }, scope1, locale)}
-                        &lt;/Button&gt;
-                      &lt;/div&gt;
-                    &lt;/List.Item&gt;
-                  );
-                })}
+              {listAt(&quot;sources&quot;, scope0).slice(0, 10).map((item, i) =&gt; {
+                const scope1 = withItem(scope0, &quot;source&quot;, item);
+                return (
+                  &lt;List.Item key={i}&gt;
+                    &lt;div className=&quot;uib-declarative-row&quot;&gt;
+                      &lt;Paragraph data-size={&quot;sm&quot;}&gt;{textOf([{ bind: &quot;source.title&quot; }, &quot;, &quot;, { bind: &quot;source.publisher&quot; }, &quot;, &quot;, { bind: &quot;source.publishedAt&quot;, format: &quot;date&quot; }], scope1, locale)}&lt;/Paragraph&gt;
+                      &lt;Button
+                        type=&quot;button&quot;
+                        variant={&quot;tertiary&quot;}
+                        data-size=&quot;sm&quot;
+                        onClick={() =&gt; {
+                          const event = eventOf({ name: &quot;open-document&quot;, source: &quot;source.index&quot; }, scope1, locale);
+                          if (event) onEvent(event);
+                        }}
+                      &gt;
+                        {textOf({ t: &quot;open&quot; }, scope1, locale)}
+                      &lt;/Button&gt;
+                    &lt;/div&gt;
+                  &lt;/List.Item&gt;
+                );
+              })}
             &lt;/List.Ordered&gt;
           &lt;/Card&gt;
         &lt;/&gt;

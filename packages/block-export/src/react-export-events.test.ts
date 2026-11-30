@@ -16,7 +16,7 @@ const pressAll = () => {
 };
 
 describe('React export events', () => {
-  it('sends the same events as the stage when every button is pressed', async () => {
+  it('sends the same events as the stage when every button is pressed', () => {
     const fromStage: unknown[] = [];
     render(
       createElement(Render, {
@@ -30,7 +30,7 @@ describe('React export events', () => {
     );
     pressAll();
     cleanup();
-    const result = await exportReact(everyElement);
+    const result = exportReact(everyElement);
     if (!result) throw new Error('not exported');
     const Exported = load(result.source)[result.componentName] as ComponentType<
       Record<string, unknown>

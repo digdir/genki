@@ -3,7 +3,7 @@ import { blockById, caseById, malbilde } from '@genai/docs-content';
 import { LocaleProvider } from '@genai/i18n/react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ArchitectureDiagram } from './components/ArchitectureDiagram';
 import { Figure } from './components/Figure';
 import { HeroStack } from './components/HeroStack';
@@ -189,6 +189,35 @@ describe('flow page', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Neste steg' }), { key: 'ArrowRight' });
 
     expect(screen.getByText(`Steg 2 av ${flow.steps.length}`)).toBeTruthy();
+  });
+
+  it('lets the old step card leave before the next one enters', () => {
+    vi.useFakeTimers();
+    try {
+      openFlow();
+      const card = () => defined(document.querySelector('.flow-swap') ?? undefined);
+      const first = defined(flow.steps[0]).title;
+      const second = defined(flow.steps[1]).title;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Neste steg' }));
+
+      expect(card().classList.contains('leaving')).toBe(true);
+      expect(card().textContent).toContain(first);
+      act(() => vi.advanceTimersByTime(250));
+      expect(card().classList.contains('leaving')).toBe(false);
+      expect(card().textContent).toContain(second);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('runs the progress bar only while playing', () => {
+    openFlow();
+    const bar = () => defined(document.querySelector('.progress > div') ?? undefined);
+
+    expect(bar().classList.contains('playing')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Spill av' }));
+    expect(bar().classList.contains('playing')).toBe(true);
   });
 });
 

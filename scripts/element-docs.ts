@@ -493,8 +493,7 @@ export const generateElementDocs = async (
   const { entries: all, builtIns } = await allEntries(definitions);
   const exporter = await readExporter();
   const sources = new Map<string, ReactSource | undefined>();
-  for (const definition of definitions)
-    sources.set(definition.metadata.id, await exporter?.(definition));
+  for (const definition of definitions) sources.set(definition.metadata.id, exporter?.(definition));
   const files = new Map<string, string>();
   files.set(join(elementPagesDir, 'elements.css'), elementCss());
   for (const language of languages) {

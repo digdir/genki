@@ -16,12 +16,12 @@
 
 const texts: Texts = {
   nb: {
-    label: 'Spørsmålet ditt:',
-    again: 'Spør igjen',
+    label: &quot;Spørsmålet ditt:&quot;,
+    again: &quot;Spør igjen&quot;,
   },
   en: {
-    label: 'Your question:',
-    again: 'Ask again',
+    label: &quot;Your question:&quot;,
+    again: &quot;Ask again&quot;,
   },
 };
 
@@ -137,9 +137,7 @@ const partOf = (part: TextPart, scope: Scope, locale: Locale): string =&gt; {
     }
   }
   const key =
-    count === undefined
-      ? part.t
-      : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
+    count === undefined ? part.t : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
   const template = textIn(locale, key) ?? textIn(locale, `${part.t}.other`) ?? '';
   return template.replace(
     /\{([a-zA-Z][a-zA-Z0-9]{0,31})\}/g,
@@ -170,10 +168,7 @@ const hrefOf = (href: Href, scope: Scope): string | undefined =&gt; {
 };
 
 const isEmpty = (value: unknown) =&gt;
-  value === undefined ||
-  value === null ||
-  value === '' ||
-  (Array.isArray(value) &amp;&amp; value.length === 0);
+  value === undefined || value === null || value === '' || (Array.isArray(value) &amp;&amp; value.length === 0);
 
 const holds = (condition: Condition, scope: Scope, state: string, depth = 0): boolean =&gt; {
   if (depth &gt; 3) return false;
@@ -199,8 +194,7 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
       return typeof index === 'number' ? { name: 'open-document', index } : undefined;
     }
     case 'set-filter': {
-      const values =
-        typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
+      const values = typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
       return {
         name: 'set-filter',
         field: action.field,
@@ -210,7 +204,7 @@ const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | und
   }
 };
 
-export type SporsmalKortState = 'filled';
+export type SporsmalKortState = &quot;filled&quot;;
 
 export interface SporsmalKortProps {
   data: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
@@ -230,24 +224,18 @@ export const SporsmalKort = ({
   const scope0: Scope = { data, props, items: new Map() };
   return (
     &lt;div className=&quot;uib-declarative&quot;&gt;
-      &lt;Card data-variant={'tinted'}&gt;
-        &lt;Paragraph data-size={'md'}&gt;
-          {textOf([{ t: 'label' }, ' ', { bind: 'question.text' }], scope0, locale)}
-        &lt;/Paragraph&gt;
+      &lt;Card data-variant={&quot;tinted&quot;}&gt;
+        &lt;Paragraph data-size={&quot;md&quot;}&gt;{textOf([{ t: &quot;label&quot; }, &quot; &quot;, { bind: &quot;question.text&quot; }], scope0, locale)}&lt;/Paragraph&gt;
         &lt;Button
           type=&quot;button&quot;
-          variant={'secondary'}
+          variant={&quot;secondary&quot;}
           data-size=&quot;sm&quot;
           onClick={() =&gt; {
-            const event = eventOf(
-              { name: 'ask', question: { bind: 'question.text' } },
-              scope0,
-              locale,
-            );
+            const event = eventOf({ name: &quot;ask&quot;, question: { bind: &quot;question.text&quot; } }, scope0, locale);
             if (event) onEvent(event);
           }}
         &gt;
-          {textOf({ t: 'again' }, scope0, locale)}
+          {textOf({ t: &quot;again&quot; }, scope0, locale)}
         &lt;/Button&gt;
       &lt;/Card&gt;
     &lt;/div&gt;

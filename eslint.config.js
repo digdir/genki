@@ -1,5 +1,4 @@
 import js from '@eslint/js';
-import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -8,7 +7,15 @@ export default tseslint.config(
   ...tseslint.configs.strict,
   {
     files: ['**/*.cjs'],
-    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        __dirname: 'readonly',
+        __filename: 'readonly',
+        console: 'readonly',
+        process: 'readonly',
+      },
+    },
   },
   {
     rules: {

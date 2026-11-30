@@ -237,9 +237,9 @@ export interface ReactSource {
 
 export const readExporter = async (
   load: ModuleLoader = importModule,
-): Promise<((block: unknown) => Promise<ReactSource | undefined>) | undefined> => {
+): Promise<((block: unknown) => ReactSource | undefined) | undefined> => {
   const loaded = await loadOptional<{
-    exportReact?: (block: unknown) => Promise<ReactSource | undefined>;
+    exportReact?: (block: unknown) => ReactSource | undefined;
   }>(load, exportModule);
   return loaded?.exportReact;
 };

@@ -283,6 +283,10 @@ Model provider APIs and catalog options are documented in [providers.md](provide
 
 Vendor SDKs live only in `packages/providers-*`, and only composition roots may import those providers. `npm run boundaries` enforces both.
 
+### Dependencies
+
+A dependency has to earn its place ([ADR 0076](adr/0076-dependencies-earn-their-place.md)). Node 24 and the browser come first. A small library we use a sliver of becomes a small function of our own with tests. Libraries stay for parsing untrusted input, crypto, protocols and the frameworks genki is built on. Dev tools such as prettier are dev dependencies, never `dependencies` of a package other code imports. A pull request that adds a dependency says why.
+
 ## Quality
 
 ```sh
