@@ -101,6 +101,8 @@ export const adminActionRights: Readonly<
   'platform.service.delete': 'manage-services',
   'platform.step-flow.archive': 'manage-services',
   'platform.block.archive': 'manage-services',
+  'platform.block.propose': 'manage-services',
+  'platform.block.proposal-close': 'manage-services',
   'platform.theme.organisation.set': 'manage-services',
   'platform.theme.organisation.remove': 'manage-services',
   'platform.theme.organisation.promote': 'manage-services',

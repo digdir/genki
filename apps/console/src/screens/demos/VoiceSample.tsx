@@ -1,11 +1,12 @@
 import { Button } from '@digdir/designsystemet-react';
 import { approvalUsd, sampleCostUsd } from '@genai/contracts';
+import { useFormat } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, type ApiClient, type DemoVoiceSample, type DemoVoiceSamples } from '../../api';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { DialogError, ReasonDialog } from '../../ui';
-import { canRecord, CostApproval } from './shared';
+import { canRecord } from './shared';
 
 const recordingOpenType = 'urn:genai:problem:recording-open';
 
@@ -42,9 +43,9 @@ export const VoiceSample = ({
   samples: VoiceSamplesState;
 }) => {
   const t = useT();
+  const f = useFormat();
   const sample: DemoVoiceSample | undefined = samples.samples?.data.find((s) => s.voice === voice);
   const [asking, setAsking] = useState(false);
-  const [approved, setApproved] = useState(false);
   const [failed, setFailed] = useState(false);
   const url = useRef<string | undefined>(undefined);
   useEffect(
@@ -54,7 +55,16 @@ export const VoiceSample = ({
     [],
   );
   if (!sample) return null;
-  const cap = approvalUsd(sampleCostUsd(voice));
+  const estimate = sampleCostUsd(voice);
+  const cap = approvalUsd(estimate);
+  const price = {
+    name,
+    usd: f.number(estimate, { maximumFractionDigits: 2 }),
+    cap: f.number(cap, { maximumFractionDigits: 2 }),
+  };
+  const makeLabel = sample.needsApproval
+    ? t('demos.sampleMakePriced', price)
+    : t('demos.sampleMake');
 
   const listen = async () => {
     setFailed(false);
@@ -91,24 +101,23 @@ export const VoiceSample = ({
         <Button
           variant="tertiary"
           data-size="sm"
-          aria-label={t('demos.sampleMakeOf', { name })}
-          onClick={() => {
-            setApproved(false);
-            setAsking(true);
-          }}
+          aria-label={
+            sample.needsApproval
+              ? t('demos.sampleMakeOfPriced', price)
+              : t('demos.sampleMakeOf', { name })
+          }
+          onClick={() => setAsking(true)}
         >
-          {t('demos.sampleMake')}
+          {makeLabel}
         </Button>
       ) : null}
       <ReasonDialog
         open={asking}
         title={t('demos.sampleMakeTitle', { name })}
         text={sample.needsApproval ? t('demos.sampleMakePaid') : t('demos.sampleMakeFree')}
-        confirmLabel={t('demos.sampleMake')}
+        confirmLabel={makeLabel}
         onClose={() => setAsking(false)}
         onConfirm={async (reason) => {
-          if (sample.needsApproval && !approved)
-            throw new DialogError(t('demos.costApprovalMissing'));
           try {
             await api.requestVoiceSample(voice, reason, sample.needsApproval ? cap : undefined);
           } catch (error) {
@@ -123,11 +132,7 @@ export const VoiceSample = ({
           setAsking(false);
           samples.refresh();
         }}
-      >
-        {sample.needsApproval ? (
-          <CostApproval usd={cap} required checked={approved} onChange={setApproved} />
-        ) : null}
-      </ReasonDialog>
+      />
     </span>
   );
 };

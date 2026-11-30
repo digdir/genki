@@ -4,6 +4,7 @@ import type { ConnectionRegistry } from '@genai/providers-mcp-client';
 import type { CatalogRegistry } from './catalog-registry.js';
 import { connectorMappingKind, connectorSecretName } from './connectors.js';
 import { seeingInternalServices } from './internal-services.js';
+import { blockProposalKind } from './live-drafts/proposals.js';
 
 export interface SecretUse {
   kind: string;
@@ -34,7 +35,7 @@ export const secretUses =
     const uses = new Map<string, SecretUse>();
     const add = (kind: string, id: string) => uses.set(`${kind}/${id}`, { kind, id });
     for (const entry of await sources.configEntries.latest({ scope: tenant })) {
-      if (entry.deleted) continue;
+      if (entry.deleted || entry.kind === blockProposalKind) continue;
       const proposal = (entry.spec as { proposal?: unknown } | undefined)?.proposal;
       if (
         refers(entry.spec, refs, name) ||
@@ -74,7 +75,7 @@ export const platformSecretUses =
       const uses = new Map<string, SecretUse>();
       const add = (kind: string, id: string) => uses.set(`${kind}/${id}`, { kind, id });
       for (const entry of await sources.configEntries.latest()) {
-        if (entry.deleted) continue;
+        if (entry.deleted || entry.kind === blockProposalKind) continue;
         const bare = entry.scope === sources.platformScope ? name : '';
         if (refers(entry.spec, refs, bare)) add(entry.kind, entry.id);
       }

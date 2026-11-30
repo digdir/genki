@@ -57,7 +57,7 @@ const fileParams = z.object({
     .string()
     .openapi({ param: { name: 'name', in: 'path' }, example: 'demo.mp4' })
     .describe(
-      'demo.mp4, demo.srt, poster.jpg, sample.mp3, step-{n}.png after each step, failed-step-{n}.png, capture.mp4, events.json, edl.json, edl-round-{0-3}.json, review-round-{1-3}.json, voice-{hash}.mp3 or voice-{hash}.words.json',
+      'demo.mp4, demo.srt, poster.jpg, contact.jpg, sample.mp3, step-{n}.png after each step, failed-step-{n}.png, capture.mp4, events.json, edl.json, edl-round-{0-3}.json, review-round-{1-3}.json, voice-{hash}.mp3 or voice-{hash}.words.json',
     ),
 });
 
@@ -169,6 +169,28 @@ const Settings = demoSettings
   })
   .openapi('DemoSettings');
 
+const Storyboard = z
+  .object({
+    approved: z
+      .boolean()
+      .describe(
+        'The stored storyboard is approved, by a person starting a silent recording of every step or by the approve route; a full recording needs this',
+      ),
+    ownDraft: z
+      .boolean()
+      .describe(
+        'The caller saved the latest version and every version since the approved one, so the console acts on it without asking for a reason',
+      ),
+    approvedVersion: z
+      .number()
+      .int()
+      .optional()
+      .describe('The newest approved version; a version saved by the seeding counts as approved'),
+    approvedBy: z.string().optional(),
+    approvedAt: z.string().optional(),
+  })
+  .openapi('DemoStoryboard');
+
 const Demo = demoFields
   .extend({
     id: z.string(),
@@ -179,6 +201,7 @@ const Demo = demoFields
   .openapi('Demo');
 
 const DemoInLibrary = Demo.extend({
+  storyboard: Storyboard,
   latest: Recording.optional().describe(
     'The newest full recording that ended, whatever its result',
   ),
@@ -189,6 +212,8 @@ const DemoInLibrary = Demo.extend({
     .int()
     .describe('How many full recordings finished as recorded, edits of a film included'),
 });
+
+const Problem = z.object({ path: z.string(), message: z.string() });
 
 const genkiVersion = z
   .string()
@@ -212,7 +237,19 @@ export const demoRoutes: RouteConfig[] = [
     request: { params: idParam },
     responses: {
       200: json(
-        Demo.extend({ genkiVersion, recorder, recordings: z.array(RecordingInDemo) }),
+        Demo.extend({
+          genkiVersion,
+          recorder,
+          storyboard: Storyboard,
+          fromClaude: z
+            .object({
+              version: z.number().int(),
+              undo: demoFields.optional().describe('The newest version not saved by Claude Code'),
+            })
+            .optional()
+            .describe('The latest version was saved by Claude Code through the demo connector'),
+          recordings: z.array(RecordingInDemo),
+        }),
         'The demo',
       ),
       ...viewerOnly,
@@ -250,6 +287,56 @@ export const demoRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'post',
+    path: '/operator/demos/validate',
+    summary:
+      'Check a full demo, as JSON or as the YAML of demos/*.yaml, without saving it (demo editors, not audited)',
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': { schema: demoSpec },
+          'application/yaml': { schema: z.string() },
+        },
+      },
+    },
+    responses: {
+      200: json(
+        z.object({
+          valid: z.boolean().describe('PUT /operator/demos/{id} would take it'),
+          spec: demoSpec.optional().describe('The demo as it would be stored'),
+          errors: z.array(Problem).optional().describe('Why PUT would refuse it'),
+          warnings: z
+            .array(Problem)
+            .describe(
+              'Allowed but likely wrong: a path or page outside the known screens, a cue word the step does not say, or a claim without a source',
+            ),
+        }),
+        'The result of the check',
+      ),
+      ...viewerOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/demos/{id}/storyboard',
+    summary:
+      'Approve the storyboard of a stored demo version, which a full recording needs (demo editors, audited as platform.demo.save)',
+    request: {
+      params: idParam,
+      headers: changeReason.extend({
+        'if-match': z.string().openapi({ description: 'The demo version you approve' }),
+      }),
+    },
+    responses: {
+      200: json(Storyboard, 'Approved'),
+      400: problem('No if-match or missing reason'),
+      ...viewerOnly,
+      404: problem('No such demo'),
+      409: problem('The demo moved past the version in if-match'),
+    },
+  }),
+  createRoute({
+    method: 'post',
     path: '/operator/demos/{id}/recordings',
     summary:
       'Queue a recording of the demo as it is stored now, a silent trial of its first steps, an edit of a recorded film by an instruction, or a retake of some steps of a recorded film that keeps the others (demo editors, audited as platform.demo.recording.start)',
@@ -265,7 +352,9 @@ export const demoRoutes: RouteConfig[] = [
       ),
       ...viewerOnly,
       404: problem('No such demo'),
-      409: problem('urn:genai:problem:recording-open: the demo has a recording that has not ended'),
+      409: problem(
+        'urn:genai:problem:recording-open: the demo has a recording that has not ended; urn:genai:problem:storyboard-not-approved: a full recording (no upTo or editOf, and no retakeOf unless it retakes every step) of a version whose storyboard is not approved; urn:genai:problem:claim-without-source: a voiced recording of a demo with a claim that has no source',
+      ),
       503: problem(
         'urn:genai:problem:recorder-not-set-up: no recorder here; record with the demos workflow',
       ),

@@ -854,6 +854,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
       'files-backup',
       'platform-backup',
       'dns',
+      'block-origin-dns',
       'assistant-host-infra',
     ];
     expect(Object.keys(conditions).sort()).toEqual(
