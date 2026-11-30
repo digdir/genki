@@ -32,7 +32,7 @@ The code follows these standards, and CI refuses a change that breaks them:
 - **Boundaries:** dependency-cruiser rules in `.dependency-cruiser.cjs` (`npm run boundaries`).
 - **Compatibility:** no unannounced breaking change to the public `/v1` API (`npm run api:compat`), and every stored definition still validates (`npm run definitions:compat`). See [API changes](docs/api/README.md#api-changes).
 
-Docker must be running: the Postgres and pgvector suites start containers with Testcontainers. While you work, run `npx vitest run --changed origin/main` or `npx vitest run <paths>` from the repository root, plus `npm run typecheck` (it also checks test files, which `tsc -b` does not) and `npx eslint <files>`. Pull request CI runs `scripts/ci-scope.ts` to choose its jobs: prettier and gitleaks on every pull request; for code, also eslint, `npm run typecheck`, boundaries and compatibility; the tests split over four runners, only the affected ones when every change is TypeScript, JavaScript or CSS source; the size budgets and the Docker image build when the change ships them; and the Docling middleware tests. The merge queue runs everything.
+Docker must be running: the Postgres and pgvector suites start containers with Testcontainers. While you work, run `npx vitest run --changed origin/main` or `npx vitest run <paths>` from the repository root, plus `npm run typecheck` (it also checks test files, which `tsc -b` does not) and `npx eslint <files>`. Pull request CI runs `scripts/ci-scope.ts` to choose its jobs: prettier and gitleaks on every pull request; for code, also eslint, `npm run typecheck`, boundaries and compatibility; the tests split over four runners, only the affected ones when every change is TypeScript, JavaScript or CSS source; the size budgets and the Docker image build when the change ships them; and the Docling middleware tests, plus a check that the model review ran ([docs/review.md](docs/review.md)). The merge queue runs everything else.
 
 ## Repository rules
 
@@ -103,7 +103,7 @@ The pull request says how risky it is and how to undo it.
 
 ### Review and dependency updates
 
-Every pull request gets a model review against [REVIEW.md](REVIEW.md) when it opens; run the same review before you open it. How the review, the cross-model review, the weekly security sweep and Renovate work, and what they cost, is in [docs/review.md](docs/review.md).
+Every pull request gets one model review against [REVIEW.md](REVIEW.md), and the required check fails until it has had one; run the same review before you open it. How the review, the cross-model review, the weekly security sweep and Renovate work, and what they cost, is in [docs/review.md](docs/review.md).
 
 ## Who maintains genki
 

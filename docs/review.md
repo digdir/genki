@@ -8,12 +8,15 @@ Renovate opens updates every Monday, once a release is three days old; security 
 
 ## Automated review
 
-Every pull request from this repository gets one review by a model when it opens, following [REVIEW.md](../REVIEW.md) and the procedure in [.claude/skills/review-change/SKILL.md](../.claude/skills/review-change/SKILL.md). It never approves, blocks or merges.
+Every pull request from this repository gets one review by a model, following [REVIEW.md](../REVIEW.md) and the procedure in [.claude/skills/review-change/SKILL.md](../.claude/skills/review-change/SKILL.md). It never approves or merges, and its findings never block.
+
+- **Once per pull request.** The `gate` job in [`review.yml`](../.github/workflows/review.yml) starts the review on the first event of a ready pull request that has no review yet: opened, reopened, ready for review, or a push. GitHub runs no pull request workflow while a pull request has a merge conflict, so for one opened with a conflict the first run comes from the push that resolves it. A review counts when a `review` job of the pull request succeeded, also in the silent group. While one is running, or after one failed, only the label `review again` starts another. Drafts, forks and Renovate are left out.
+- **A check that it ran.** The `reviewed` job in [`ci.yml`](../.github/workflows/ci.yml) is part of the required `check`. On a ready pull request from this repository that is not from Renovate, it waits for a running review, and fails when no review has succeeded. It then says to add the label `review again` and re-run the check. It reads the review workflow's runs and jobs with a token that can only read.
 
 - **One summary comment** at the top of the pull request: what it changes, every finding with its status, and a prompt you can give your coding agent to fix the open ones.
 - **One review** with all findings at once, as Important, Nit or Pre-existing, each naming the rule in REVIEW.md it rests on. Most have a suggestion you can commit from the pull request. When the change alters what CI runs, the review reads whatever checks have finished and treats pending ones as unknown, not as missing or failed. It reports a CI wiring problem only when it can show it from the workflow file or a finished run.
 - **One size note** when the pull request is large: above 3000 changed lines or 50 files, not counting lockfiles, `docs/architecture/system-atlas.html` and snapshots. A step in the workflow measures it, not the model, and the note says what it measured and suggests a split. It is a plain comment, not a finding, and does not block the merge. Of the 200 pull requests merged up to #453, half changed under 300 lines and these limits would have flagged about one in seven.
-- **After each push**, a cheaper model checks the open findings against the new code. Fixed ones are answered with the commit and resolved, and the summary is updated. A push never brings new findings.
+- **After each push**, a cheaper model checks the open findings against the new code. Fixed ones are answered with the commit and resolved, and the summary is updated. A push never brings new findings, unless the pull request had no review yet; then it gets its first one.
 
 Run the same review before you open the pull request, so the one in CI finds nothing: `/review-change` in Claude Code, or ask another agent to follow that procedure.
 
