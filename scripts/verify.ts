@@ -318,22 +318,25 @@ const main = () => {
   const changedFiles = changes
     .map((change) => change.path)
     .filter((path) => existsSync(join(root, path)));
-  const [load = 0] = loadavg();
   const cores = availableParallelism();
-  const maxWorkers = vitestWorkers(load, cores);
-  const passedOnRerun: string[] = [];
-  for (const step of verifySteps({
+  const plan: Plan = {
     scope,
     base,
     staticOnly,
     changedFiles,
     fileReadingTests: staticOnly ? [] : fileReadingTests(root),
-    maxWorkers,
-  })) {
-    if (step.name !== 'tests') {
-      run(root, step);
+    maxWorkers: vitestWorkers(0, cores),
+  };
+  const passedOnRerun: string[] = [];
+  for (const planned of verifySteps(plan)) {
+    if (planned.name !== 'tests') {
+      run(root, planned);
       continue;
     }
+    // The load right before the tests, after the static steps, is what they run under.
+    const [load = 0] = loadavg();
+    const maxWorkers = vitestWorkers(load, cores);
+    const step = verifySteps({ ...plan, maxWorkers }).find((s) => s.name === 'tests') ?? planned;
     console.log(`\nload ${load.toFixed(1)} on ${cores} cores: ${maxWorkers} vitest worker(s)`);
     const settled = runTests(reportPath(root), step, (s, env) => spawnStep(root, s, env));
     if ('fail' in settled) fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
