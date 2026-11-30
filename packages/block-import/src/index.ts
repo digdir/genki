@@ -1,9 +1,18 @@
 import type { BlockEvent } from '@genai/contracts/blocks';
-import { templateLimits, type BlockTemplate } from '@genai/contracts/block-template';
+import { templateLimits, withNodeIds, type BlockTemplate } from '@genai/contracts/block-template';
 import { validateDefinition, type PluginSchemas } from '@genai/definitions';
 import { parse } from 'parse5';
 import { bodyNodes, textKeys, zonesFor, type Context } from './declarative.js';
 import { findings, type Findings, type ImportFinding } from './report.js';
+import {
+  classesIn,
+  declarationsFor,
+  hasMappedStyle,
+  inlineDrops,
+  sheetDrops,
+  styleSheetOf,
+  type StyleSheet,
+} from './style.js';
 import {
   attr,
   childrenOf,
@@ -129,19 +138,22 @@ const sizeOver = (root: Element, max: number) => {
 interface Scan {
   nodes: number;
   depth: number;
-  styled?: boolean;
+  dropped?: boolean;
   coloured?: boolean;
+  sheet?: StyleSheet;
+  pending: Set<Element>;
   external?: boolean;
   trigger?: string | undefined;
 }
 
 /** One pass over the design: its size, and the first thing only code can draw. */
 const scan = (document: ParentNode, body: Element, notes: Findings): Scan => {
-  const result: Scan = { nodes: 0, depth: 0 };
+  const result: Scan = { nodes: 0, depth: 0, pending: new Set() };
   const triggered = (what: string) => {
     result.trigger ??= what;
   };
   let coloured = false;
+  let css = '';
   walk(document, (el) => {
     if (el.tagName === 'script' && attr(el, 'src') !== undefined) {
       result.external = true;
@@ -152,17 +164,25 @@ const scan = (document: ParentNode, body: Element, notes: Findings): Scan => {
     if (el.tagName === 'link') notes.add('dropped', 'droppedStylesheet', el.tagName);
     if (el.tagName === 'base') notes.add('dropped', 'droppedBase', el.tagName);
     if (el.tagName === 'style') {
-      result.styled = true;
-      const css = childrenOf(el)
+      const own = childrenOf(el)
         .filter(isText)
         .map((t) => t.value)
         .join('');
-      if (motion.test(css)) triggered('animation');
-      coloured ||= hexColour.test(css);
+      if (motion.test(own)) triggered('animation');
+      coloured ||= hexColour.test(own);
+      css += `${own}\n`;
     }
   });
+  const sheet = styleSheetOf(css);
+  result.sheet = sheet;
+  if (sheetDrops(sheet)) result.dropped = true;
+  const classes = new Set<string>();
   walk(body, (el, depth) => {
     result.nodes += 1;
+    const className = attr(el, 'class');
+    classesIn(className).forEach((name) => classes.add(name));
+    if (hasMappedStyle(declarationsFor(className, attr(el, 'style'), sheet)))
+      result.pending.add(el);
     result.depth = Math.max(result.depth, depth);
     if (triggerTags.has(el.tagName)) triggered(el.tagName);
     if (el.tagName === 'svg') {
@@ -174,12 +194,14 @@ const scan = (document: ParentNode, body: Element, notes: Findings): Scan => {
       notes.add('dropped', 'droppedHandler', el.tagName);
     const style = attr(el, 'style');
     if (style !== undefined) {
-      result.styled = true;
+      if (inlineDrops(style)) result.dropped = true;
       if (motion.test(style)) triggered('animation');
       coloured ||= hexColour.test(style);
     }
   });
   result.coloured = coloured;
+  for (const [name, declarations] of sheet.classes)
+    if (!classes.has(name) && hasMappedStyle(declarations)) result.dropped = true;
   return result;
 };
 
@@ -196,9 +218,12 @@ const declarative = (
   options: ImportOptions,
   title: string,
   notes: Findings,
+  scanned: Scan,
 ): ImportedBlock | { invalid: string } => {
   const ctx: Context = {
     notes,
+    sheet: scanned.sheet,
+    pending: scanned.pending,
     texts: textKeys(),
     events: new Set(),
     reads: new Set(),
@@ -221,7 +246,7 @@ const declarative = (
       events: [...ctx.events],
       states: [],
       ...(Object.keys(texts).length > 0 ? { texts: { nb: texts } } : {}),
-      template: { version: 1, root },
+      template: withNodeIds({ version: 1, root }),
     },
   };
   const checked = validateDefinition(definition, noPlugins);
@@ -251,14 +276,14 @@ export const importDesign = (html: string, options: ImportOptions): ImportPropos
   if (textOf(body).trim() === '' && !childrenOf(body).some(isElement)) throw nothing;
   if (scanned.nodes > importLimits.nodes || scanned.depth > importLimits.depth)
     throw new ImportRefused('codeLimits', { nodes: scanned.nodes, depth: scanned.depth });
-  const result = declarative(body, options, title, notes);
+  const result = declarative(body, options, title, notes, scanned);
   if ('invalid' in result)
     throw result.invalid === 'empty'
       ? nothing
       : result.invalid === 'texts'
         ? new ImportRefused('tooMuchText')
         : new ImportRefused('codeInvalid', { path: result.invalid });
-  if (scanned.styled) notes.add('dropped', 'droppedStyle', 'style');
+  if (scanned.dropped || scanned.pending.size > 0) notes.add('dropped', 'droppedStyle', 'style');
   if (scanned.coloured) notes.add('dropped', 'colours', 'style');
   if (result.spec.texts) notes.add('text', 'englishLeftOut', 'spec.texts');
   notes.add('converted', 'convertedDeclarative', 'body');

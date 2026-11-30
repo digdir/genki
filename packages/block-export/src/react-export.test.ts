@@ -151,6 +151,39 @@ describe('React export', () => {
     expect((globalThis as { hacked?: number }).hacked).toBeUndefined();
   });
 
+  it('repeats an each as often as its prop says, like the stage', async () => {
+    const block: ExportableBlock = {
+      metadata: { id: 'rader' },
+      spec: {
+        tier: 'declarative',
+        template: {
+          root: {
+            type: 'each',
+            of: 'sources',
+            as: 's',
+            max: { prop: 'max' },
+            children: [{ type: 'paragraph', text: { bind: 's.title' } }],
+          },
+        } as BlockTemplate,
+      },
+    };
+    const result = await exportReact(block);
+    if (!result) throw new Error('not exported');
+    expect(typeErrors(result.fileName, result.source)).toEqual([]);
+    const component = load(result.source)[result.componentName];
+    for (const props of [{ max: 2 }, { max: '1' }, { max: 'mange' }, {}]) {
+      const drawn = (type: unknown) =>
+        renderToStaticMarkup(
+          React.createElement(type as React.ComponentType<Record<string, unknown>>, {
+            data: everyElementData,
+            props,
+            ...(type === Render ? { template: block.spec?.template, texts: {} } : {}),
+          }),
+        );
+      expect(drawn(component)).toBe(drawn(Render));
+    }
+  }, 60_000);
+
   it('names the component from the element id, never from free text', () => {
     expect(componentNameOf('sporsmal-kort')).toBe('SporsmalKort');
     expect(componentNameOf('2-kolonner')).toBe('Block2Kolonner');

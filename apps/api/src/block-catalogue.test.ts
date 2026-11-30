@@ -185,8 +185,28 @@ describe('the blocks an organisation may use', () => {
 
     expect(chat?.usedBy).toBe(1);
     expect(detail.usedIn).toEqual([
-      { service: 'var-tjeneste', name: 'Klarspråk', test: 1, inUse: 1 },
+      { service: 'var-tjeneste', name: 'Klarspråk', test: 1, inUse: 1, hasTest: false },
     ]);
+  });
+
+  it('says which services using a block have a test environment', async () => {
+    const { publish, send } = await boot();
+    const pinned = [{ block: 'chat', ref: `${digdir}/chat@1` }];
+    await publish('ola', withLayout('med-test', other, pinned));
+    await publish('ola', withLayout('uten-test', other, pinned));
+    const added = await send(`/tenants/${other}/services/med-test/environments`, 'ola', {
+      body: { name: 'test' },
+      reason: 'prøver før bruk',
+    });
+    const detail = (await (
+      await send(`/tenants/${other}/blocks/${digdir}/chat`, 'ola')
+    ).json()) as { usedIn: { service: string; hasTest: boolean }[] };
+
+    expect(added.status).toBe(201);
+    expect(Object.fromEntries(detail.usedIn.map((use) => [use.service, use.hasTest]))).toEqual({
+      'med-test': true,
+      'uten-test': false,
+    });
   });
 });
 
@@ -307,6 +327,40 @@ describe("a block in a service's testutgave", () => {
       { block: 'chat', ref: `${digdir}/chat@2` },
       { block: 'chat', ref: `${digdir}/kort@1` },
     ]);
+  });
+
+  it('keeps a placement’s slot fills when it moves to another edition', async () => {
+    const { seed, publish, pin, draftOf } = await boot();
+    const kilder = {
+      ...block(digdir, 'kilder'),
+      spec: {
+        tier: 'declarative',
+        title: { nb: 'Kilder', en: 'Sources' },
+        zones: ['main'],
+        sharing: 'everyone',
+        states: ['filled'],
+        texts: { nb: { title: 'Kilder' } },
+        template: {
+          version: 1,
+          slots: { footer: { allow: ['tag'], default: [] } },
+          root: { type: 'stack', children: [{ type: 'slot', name: 'footer' }] },
+        },
+      },
+    };
+    await seed(kilder);
+    await seed(kilder);
+    const slots = { footer: [{ type: 'tag', text: { t: 'title' } }] };
+    await publish(
+      'ola',
+      withLayout('klarsprak', other, [{ block: 'ref', ref: `${digdir}/kilder@1`, slots }]),
+    );
+
+    const moved = await pin('ola', other, 'klarsprak', `${digdir}/kilder`, { version: 2 });
+
+    expect(moved.status).toBe(200);
+    expect(
+      (await draftOf(other, 'klarsprak'))?.definition.spec.interface.layout.zones.main,
+    ).toEqual([{ block: 'ref', ref: `${digdir}/kilder@2`, slots }]);
   });
 
   it('counts a block in the testutgave as used in the draft', async () => {

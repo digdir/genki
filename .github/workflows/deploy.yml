@@ -102,6 +102,9 @@ jobs:
       OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
       CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
       HOSTNAMES_STAGE: ${{ vars.HOSTNAMES_STAGE }}
+      BLOCK_ORIGIN_HOSTNAME: ${{ vars.BLOCK_ORIGIN_HOSTNAME }}
+      BLOCK_ORIGIN_STAGE: ${{ vars.BLOCK_ORIGIN_STAGE }}
+      BLOCK_ORIGIN_DNS_ZONE: ${{ vars.BLOCK_ORIGIN_DNS_ZONE }}
       FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
       FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
       LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
@@ -252,7 +255,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -377,6 +380,9 @@ jobs:
           OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
           CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
           HOSTNAMES_STAGE: ${{ vars.HOSTNAMES_STAGE }}
+          BLOCK_ORIGIN_HOSTNAME: ${{ vars.BLOCK_ORIGIN_HOSTNAME }}
+          BLOCK_ORIGIN_STAGE: ${{ vars.BLOCK_ORIGIN_STAGE }}
+          BLOCK_ORIGIN_DNS_ZONE: ${{ vars.BLOCK_ORIGIN_DNS_ZONE }}
           FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
           FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
           LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
@@ -462,7 +468,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - id: login
         if: vars.AZURE_REVIEW_FOUNDRY_RESOURCE != ''
         continue-on-error: true
@@ -499,8 +505,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           name: deploy-changelog

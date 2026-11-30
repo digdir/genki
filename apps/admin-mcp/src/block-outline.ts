@@ -2,6 +2,7 @@ export interface OutlinePayload {
   tier: 'declarative' | 'code';
   reads: string[];
   texts?: Record<string, Record<string, string>> | undefined;
+  props?: { properties?: Record<string, Record<string, unknown>> } | undefined;
   template?: unknown;
 }
 
@@ -12,6 +13,8 @@ const isRecord = (value: unknown): value is Tree =>
 
 const maxLines = 200;
 const shownRows = 3;
+const defaultRows = 10;
+const mostRows = 50;
 
 interface Scope {
   data: Tree;
@@ -86,6 +89,18 @@ export const blockOutline = (payload: OutlinePayload, data: Tree, state: string)
     if ('not' in when) return !holds(when.not, scope);
     return false;
   };
+  const props = payload.props?.properties ?? {};
+  const rowsOf = (max: unknown) => {
+    if (typeof max === 'number') return max;
+    const prop = isRecord(max) && typeof max.prop === 'string' ? props[max.prop] : undefined;
+    const given = prop && typeof prop.default === 'number' ? prop.default : defaultRows;
+    return Math.min(Math.max(1, Math.trunc(given)), mostRows);
+  };
+  const lookOf = (node: Tree) => {
+    const look = isRecord(node.look) ? Object.entries(node.look) : [];
+    const id = typeof node.id === 'string' ? ` #${node.id}` : '';
+    return `${id}${look.length ? ` (${look.map(([k, v]) => `${k} ${plain(v)}`).join(', ')})` : ''}`;
+  };
   const out: string[] = [];
   const stack: { node: unknown; depth: number; scope: Scope }[] = [];
   const push = (nodes: unknown, depth: number, scope: Scope) => {
@@ -94,15 +109,37 @@ export const blockOutline = (payload: OutlinePayload, data: Tree, state: string)
   };
   const template = isRecord(payload.template) ? payload.template : {};
   const states = isRecord(template.states) ? template.states : {};
+  const slots = isRecord(template.slots) ? template.slots : {};
+  const named = (record: unknown) => (isRecord(record) ? Object.entries(record) : []);
+  for (const [axis, variant] of named(template.variants))
+    if (isRecord(variant) && Array.isArray(variant.values))
+      out.push(
+        `variant ${axis}: ${variant.values.map((v) => (v === variant.default ? `${plain(v)} (default)` : plain(v))).join(', ')}`,
+      );
+  for (const [alias, token] of named(template.tokens)) out.push(`token ${alias}: ${plain(token)}`);
+  for (const [name, slot] of named(slots))
+    if (isRecord(slot) && Array.isArray(slot.allow))
+      out.push(`slot ${name} takes ${slot.allow.map(plain).join(', ')}`);
+  for (const [breakpoint, rule] of named(template.responsive))
+    for (const [verb, value] of named(rule))
+      out.push(
+        `${breakpoint}: ${verb} ${
+          Array.isArray(value)
+            ? value.map(plain).join(', ')
+            : named(value)
+                .map(([id, v]) => `${id} ${plain(v)}`)
+                .join(', ')
+        }`,
+      );
   push([states[state] ?? template.root], 0, { data, items: new Map() });
   while (stack.length > 0 && out.length < maxLines) {
     const { node, depth, scope } = stack.pop() as (typeof stack)[number];
     if (!isRecord(node)) continue;
-    const line = (text: string) => out.push(`${'  '.repeat(depth)}- ${text}`);
+    const line = (text: string) => out.push(`${'  '.repeat(depth)}- ${text}${lookOf(node)}`);
     switch (node.type) {
       case 'each': {
         const rows = listAt(String(node.of), scope);
-        const max = typeof node.max === 'number' ? node.max : 10;
+        const max = rowsOf(node.max);
         const drawn = rows.slice(0, Math.min(max, shownRows));
         line(`each ${String(node.of)}: ${Math.min(rows.length, max)} rows`);
         for (let i = drawn.length - 1; i >= 0; i -= 1)
@@ -150,6 +187,28 @@ export const blockOutline = (payload: OutlinePayload, data: Tree, state: string)
         break;
       case 'divider':
         line('divider');
+        break;
+      case 'skeleton':
+        line(
+          `skeleton ${plain(node.variant) || 'text'}${typeof node.rows === 'number' ? `, ${node.rows} rows` : ''}`,
+        );
+        break;
+      case 'slot': {
+        const own =
+          typeof node.name === 'string' && Object.hasOwn(slots, node.name)
+            ? slots[node.name]
+            : undefined;
+        line(`slot ${plain(node.name)}`);
+        push(isRecord(own) ? own.default : undefined, depth + 1, scope);
+        break;
+      }
+      case 'menu':
+        line(`menu: ${textOf(node.label, scope)}`);
+        for (const item of Array.isArray(node.items) ? node.items : [])
+          if (isRecord(item) && out.length < maxLines)
+            out.push(
+              `${'  '.repeat(depth + 1)}- ${textOf(item.text, scope)} (${isRecord(item.event) ? String(item.event.name) : ''})`,
+            );
         break;
       case 'icon':
         line(`icon ${String(node.name)}`);

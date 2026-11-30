@@ -10,6 +10,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@digdir/designsystemet": "1.24.0",
     "@genai/adapter-a2a": "0.0.0",
     "@genai/adapter-mcp": "0.0.0",
     "@genai/adapter-openai": "0.0.0",

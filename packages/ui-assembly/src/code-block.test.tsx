@@ -77,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   cleanup();
 });
 
@@ -348,6 +349,52 @@ describe('a code block in the host', () => {
     act(() => void vi.advanceTimersByTime(1_000));
     notify('Etter et sekund');
     expect(screen.getByRole('status').textContent).toBe('Etter et sekund');
+  });
+
+  it('copies text the block asks for and reads its done notice out, at most once a second', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<CodeBlock payload={payload({ events: ['copy'] })} data={data} state="filled" />);
+    const port = connect();
+    const copy = (text: string) =>
+      fromPort(port, { genki: 1, type: 'event', name: 'copy', payload: { text, done: 'Kopiert' } });
+
+    copy('# Svar');
+    copy('Igjen');
+    await act(async () => {});
+    expect(writeText.mock.calls).toEqual([['# Svar']]);
+    expect(screen.getByRole('status').textContent).toBe('Kopiert');
+  });
+
+  it('copies nothing for a block that does not declare copy', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<CodeBlock payload={payload()} data={data} state="filled" />);
+    fromPort(connect(), { genki: 1, type: 'event', name: 'copy', payload: { text: '# Svar' } });
+    await act(async () => {});
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('sends the prop defaults under the placement settings', () => {
+    render(
+      <CodeBlock
+        payload={payload({
+          props: {
+            type: 'object',
+            properties: {
+              count: { type: 'number', default: 3 },
+              tone: { type: 'string', default: 'plain' },
+            },
+          },
+        })}
+        data={data}
+        state="filled"
+        settings={{ tone: 'tinted' }}
+      />,
+    );
+    const port = connect();
+    const [[message]] = rendered(port) as unknown as [[{ props: unknown }]];
+    expect(message.props).toEqual({ count: 3, tone: 'tinted' });
   });
 
   it('names the publisher under a block from another organisation only', () => {

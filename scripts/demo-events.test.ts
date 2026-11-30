@@ -116,6 +116,35 @@ describe('event log', () => {
     steps: [{ ...log.steps[0], voice: { file, seconds: 3 } }],
   });
 
+  it('reads back a capture log with a film style, a density, still steps, typing, waits and step sounds', () => {
+    const step = log.steps[0];
+    const rich = {
+      ...log,
+      style: 'walkthrough',
+      density: 'large',
+      steps: [
+        {
+          ...step,
+          still: true,
+          typing: [{ at: 1, seconds: 2 }],
+          waits: [{ at: 3, seconds: 0.5 }],
+          scene: { template: 'diagram', centre: 'KI', parts: ['Drift'] },
+          music: 'silent',
+          effect: 'click',
+          cardEffect: 'none',
+        },
+      ],
+    };
+    const read = parseCaptureLog(rich);
+    expect(read).toMatchObject({ style: 'walkthrough', density: 'large' });
+    expect(read.steps[0]).toMatchObject({ still: true, typing: [{ at: 1, seconds: 2 }] });
+    expect(() => parseCaptureLog({ ...rich, style: 'pink' })).toThrow();
+    expect(() => parseCaptureLog({ ...rich, density: 'huge' })).toThrow();
+    expect(read.steps[0]).toMatchObject({ music: 'silent', effect: 'click', cardEffect: 'none' });
+    const loud = { ...rich, steps: [{ ...rich.steps[0], music: 'loud' }] };
+    expect(() => parseCaptureLog(loud)).toThrow();
+  });
+
   it('reads an event log the recorder wrote', () => {
     expect(parseCaptureLog(log).steps[0]?.voice.file).toBe('77789712ea682d2a.mp3');
   });

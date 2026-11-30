@@ -2,6 +2,7 @@ import {
   templateLimits,
   type BlockTemplate,
   type TemplateIcon,
+  type TemplateMax,
   type TemplateNode,
 } from '@genai/contracts/block-template';
 import type { BlockTexts } from '@genai/contracts/blocks';
@@ -59,8 +60,10 @@ export const componentNameOf = (id: string) => {
   return /^[A-Z]/.test(name) ? name : `Block${name}`;
 };
 
-const capped = (max: number | undefined) =>
-  Math.min(max ?? templateLimits.eachDefault, templateLimits.eachMax);
+const capped = (max: TemplateMax | undefined, scope: string) =>
+  typeof max === 'object'
+    ? `Math.min(rowsOf(${literal(max.prop)}, ${scope}) ?? ${templateLimits.eachDefault}, ${templateLimits.eachMax})`
+    : String(Math.min(max ?? templateLimits.eachDefault, templateLimits.eachMax));
 
 const gapAttr = (gap: string | undefined) =>
   gap && gap !== 'md' ? ` data-gap={${literal(gap)}}` : '';
@@ -91,12 +94,12 @@ class Writer {
   each(
     of: string,
     as: string,
-    max: number | undefined,
+    max: TemplateMax | undefined,
     scope: string,
     body: (inner: string) => string,
   ) {
     const inner = this.newScope();
-    return `{listAt(${literal(of)}, ${scope}).slice(0, ${capped(max)}).map((item, i) => {
+    return `{listAt(${literal(of)}, ${scope}).slice(0, ${capped(max, scope)}).map((item, i) => {
       const ${inner} = withItem(${scope}, ${literal(as)}, item);
       return (${body(inner)});
     })}`;
@@ -238,6 +241,7 @@ export const exportReact = async (block: ExportableBlock): Promise<ReactExport |
   const icons = [...writer.icons].sort();
   const needsIcon = chosen.includes('<IconOf');
   const needsLink = chosen.includes('<LinkTo');
+  const needsRows = chosen.includes('rowsOf(');
   const reactImports = [
     ...(chosen.includes('<Fragment') ? ['Fragment'] : []),
     ...(needsIcon ? ['type ComponentType', 'type SVGProps'] : []),
@@ -252,6 +256,13 @@ export const exportReact = async (block: ExportableBlock): Promise<ReactExport |
     `const texts: Texts = ${JSON.stringify(spec.texts ?? {}, null, 2)};`,
     '',
     runtimeSource,
+    needsRows
+      ? `const rowsOf = (prop: string, scope: Scope): number | undefined => {
+  const set = Object.hasOwn(scope.props, prop) ? Number(scope.props[prop]) : NaN;
+  return Number.isInteger(set) && set >= 1 ? set : undefined;
+};
+`
+      : '',
     needsLink
       ? `const LinkTo = ({ href, label }: { href: string | undefined; label: string }) => {
   if (!href) return <span>{label}</span>;
@@ -286,7 +297,7 @@ export const exportReact = async (block: ExportableBlock): Promise<ReactExport |
     '  data: Readonly<Record<string, unknown>>;',
     '  locale?: Locale;',
     `  state?: ${componentName}State;`,
-    '  props?: Readonly<Record<string, boolean | string>>;',
+    '  props?: Readonly<Record<string, boolean | string | number>>;',
     '  onEvent?: (event: BlockEvent) => void;',
     '}',
     '',

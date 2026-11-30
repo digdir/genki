@@ -59,6 +59,12 @@ param hostnames object
 @allowed(['none', 'hostnames', 'certificates'])
 param customDomainsStage string
 
+@description('The block origin\'s hostname (ADR 0069), bound on the API app beside its own names. Empty: none.')
+param blockOriginHostname string = ''
+
+@allowed(['none', 'hostnames', 'certificates'])
+param blockOriginStage string = 'none'
+
 @description('The name each app had before hostnames, by app: bound with its certificate at any stage. Once the new name has its own, the web apps answer 301 from the old one.')
 param previousHostnames object = {}
 
@@ -142,6 +148,33 @@ resource certificates 'Microsoft.App/managedEnvironments/managedCertificates@202
   }
 }]
 
+var blockOn = !empty(blockOriginHostname) && blockOriginStage != 'none'
+var blockCertified = blockOn && blockOriginStage == 'certificates'
+var blockCertificateName = replace(blockOriginHostname, '.', '-')
+
+resource blockCertificate 'Microsoft.App/managedEnvironments/managedCertificates@2025-02-02-preview' = if (blockCertified) {
+  parent: environment
+  name: blockCertificateName
+  location: location
+  tags: tags
+  properties: {
+    subjectName: blockOriginHostname
+    domainControlValidation: 'CNAME'
+  }
+}
+
+var blockDomains = blockOn
+  ? [
+      {
+        name: blockOriginHostname
+        bindingType: blockCertified ? 'SniEnabled' : 'Disabled'
+        certificateId: blockCertified
+          ? resourceId('Microsoft.App/managedEnvironments/managedCertificates', environment.name, blockCertificateName)
+          : null
+      }
+    ]
+  : []
+
 var withPrevious = filter(appNames, app => !empty(previousHostnames[?app] ?? ''))
 
 resource previousCertificates 'Microsoft.App/managedEnvironments/managedCertificates@2025-02-02-preview' = [for app in withPrevious: {
@@ -184,6 +217,15 @@ var liveHostnames = toObject(appNames, app => app, app => !empty(previousHostnam
 var redirects = toObject(appNames, app => app, app => !empty(previousHostnames[?app] ?? '') && customDomainsStage == 'certificates'
   ? '${previousHostnames[app]}=${hostnames[app]}'
   : '')
+
+var blockOrigin = blockCertified ? 'https://${blockOriginHostname}' : ''
+var portalOrigin = empty(liveHostnames.portal) ? 'https://${name}-portal.${environment.properties.defaultDomain}' : 'https://${liveHostnames.portal}'
+var blockEnv = blockCertified
+  ? [
+      { name: 'GENAI_BLOCK_ORIGIN', value: blockOrigin }
+      { name: 'GENAI_BLOCK_FRAME_ANCESTORS', value: portalOrigin }
+    ]
+  : []
 
 var secretEnv = [for secret in keyVaultSecretNames: {
   name: toUpper(replace(replace(secret, '-', '_'), '.', '_'))
@@ -276,7 +318,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
   name: '${name}-api'
   location: location
   tags: tags
-  dependsOn: [certificates, previousCertificates]
+  dependsOn: [certificates, previousCertificates, blockCertificate]
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: union({ '${identityId}': {} }, knowledgeIdentity.api)
@@ -291,7 +333,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
         targetPort: 8080
         transport: 'auto'
         allowInsecure: false
-        customDomains: customDomains.api
+        customDomains: concat(customDomains.api, blockDomains)
         traffic: apiTraffic
       }
       registries: [{ server: registryServer, identity: identityId }]
@@ -304,7 +346,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
           name: 'api'
           image: apiImage
           resources: { cpu: json(cpu), memory: memory }
-          env: concat([{ name: 'PORT', value: '8080' }, { name: 'APP_VERSION', value: appVersion }, { name: 'DATABASE_POOL_MAX', value: string(apiDatabasePoolMax) }], serverEnv, knowledgeEnv.api, proxyKeyEnv, platformLoginSecretEnv)
+          env: concat([{ name: 'PORT', value: '8080' }, { name: 'APP_VERSION', value: appVersion }, { name: 'DATABASE_POOL_MAX', value: string(apiDatabasePoolMax) }], serverEnv, knowledgeEnv.api, proxyKeyEnv, platformLoginSecretEnv, blockEnv)
           volumeMounts: dataMount
           probes: [
             { type: 'Liveness', httpGet: { path: '/health', port: 8080 }, periodSeconds: 30 }
@@ -626,7 +668,9 @@ var webProxyKeyEnv = platformAppsBff ? proxyKeyEnv : []
 var webApps = [
   {
     app: 'portal'
-    env: {}
+    env: {
+      GENAI_BLOCK_ORIGIN: blockOrigin
+    }
   }
   {
     app: 'console'
