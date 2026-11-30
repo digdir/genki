@@ -818,6 +818,17 @@ module hostnameBinder 'modules/hostname-binder.bicep' = if (binderJobOn && !cand
     audience: hostnameBinderAudience
     dnsZoneName: createDnsZone ? dnsZoneName : ''
     reservedHostnames: map(concat(servedNames, loginNames, previousHosted), h => h.hostname)
+  }
+}
+
+// Written with the infrastructure, not with the binder's job, which the candidate leaves out (issue 947).
+module hostnameBinderAlerts 'modules/hostname-binder-alerts.bicep' = if (binderJobOn && alertsEnabled && infra) {
+  name: 'hostname-binder-alerts'
+  params: {
+    name: baseName
+    tags: allTags
+    identityClientId: binderOn ? binderIdentity!.properties.clientId : ''
+    identityPrincipalId: binderOn ? binderIdentity!.properties.principalId : ''
     actionGroupId: alertsEnabled && infra ? alerts!.outputs.actionGroupId : ''
     mailWrites: 2 <= alertMailMaxSeverity
   }

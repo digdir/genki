@@ -889,6 +889,53 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
     for (const [, conditions] of api) expect(left(conditions)).toBe(false);
   });
 
+  it('passes the candidate switch into every module that reads it', () => {
+    // A module that reads `candidate` but is not given it falls back to false, and the candidate writes its apps again.
+    const modules = (
+      template.resources as {
+        name: string;
+        type: string;
+        properties?: {
+          parameters?: Record<string, { value?: unknown }>;
+          template?: { parameters?: Record<string, unknown> };
+        };
+      }[]
+    ).filter(
+      (r) =>
+        r.type === 'Microsoft.Resources/deployments' &&
+        r.properties?.template?.parameters?.candidate,
+    );
+    expect(modules.map((m) => m.name)).toContain('containerapps');
+    for (const m of modules)
+      expect({ module: m.name, candidate: m.properties?.parameters?.candidate?.value }).toEqual({
+        module: m.name,
+        candidate: "[parameters('candidate')]",
+      });
+  });
+
+  it('the candidate leaves out no module that takes a value only the infrastructure deploy gives', () => {
+    // The candidate is the only deploy.yml step that applies the infrastructure, so what it leaves out must not
+    // be the only place an infrastructure-only resource is written (the hostname binder's alerts).
+    const left = (
+      template.resources as {
+        name: string;
+        type: string;
+        condition?: string;
+        properties?: { parameters?: Record<string, unknown> };
+      }[]
+    ).filter(
+      (r) =>
+        r.type === 'Microsoft.Resources/deployments' &&
+        (r.condition ?? '').includes("not(parameters('candidate'))"),
+    );
+    expect(left.length).toBeGreaterThanOrEqual(3);
+    for (const m of left)
+      expect({
+        module: m.name,
+        readsInfra: JSON.stringify(m.properties?.parameters ?? {}).includes("variables('infra')"),
+      }).toEqual({ module: m.name, readsInfra: false });
+  });
+
   it('deploys the container apps alone, and no infrastructure, when deployInfrastructure is false', () => {
     const infrastructure = [
       'network',
@@ -908,6 +955,7 @@ describe.skipIf(!hasAz && !process.env.CI)('API revisions in the template', () =
       'dns',
       'block-origin-dns',
       'assistant-host-infra',
+      'hostname-binder-alerts',
     ];
     expect(Object.keys(conditions).sort()).toEqual(
       [
