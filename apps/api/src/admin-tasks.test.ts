@@ -108,6 +108,7 @@ const throughAdminTasks = [
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',
   'POST /operator/demos/:id/recordings',
+  'POST /operator/demos/:id/storyboard',
   'POST /operator/recordings/:id/cancel',
   'PUT /operator/demo-settings',
   'POST /operator/demo-voices/:voice/sample',

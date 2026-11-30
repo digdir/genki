@@ -1,7 +1,7 @@
-import { Alert, Button, Checkbox, Textarea, Textfield } from '@digdir/designsystemet-react';
+import { Alert, Button, Textarea } from '@digdir/designsystemet-react';
 import { approvalUsd, editCostUsd } from '@genai/contracts';
 import { useFormat } from '@genai/i18n/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ApiError,
   type ApiClient,
@@ -10,11 +10,9 @@ import {
   type DemoRecording,
   type DemoSpec,
 } from '../../api';
-import { navigate } from '../../hooks';
 import { useT } from '../../i18n';
-import { minimumReasonLength } from '../../reason';
 import { DialogError, ReasonDialog } from '../../ui';
-import { canRecord, problemText, queueing, specOnly, type Edition } from './shared';
+import { canRecord, failureText, problemText, queueing, specOnly, type Edition } from './shared';
 import { hasEditList } from './useFilm';
 
 const suggestions = [
@@ -145,6 +143,8 @@ export const DirectorDraft = ({
   );
 };
 
+const withoutCards = ({ intro: _intro, outro: _outro, music: _music, ...rest }: DemoDetail) => rest;
+
 const RedraftSteps = ({
   api,
   demo,
@@ -156,6 +156,43 @@ const RedraftSteps = ({
 }) => {
   const t = useT();
   const [accepted, setAccepted] = useState<DemoSpec | undefined>();
+  const [failed, setFailed] = useState<string | undefined>();
+  const saving = useRef(false);
+  const use = async (spec: DemoSpec | undefined, reason: string) => {
+    try {
+      await api.saveDemo(
+        demo.id,
+        specOnly(
+          spec
+            ? {
+                ...withoutCards(demo),
+                steps: spec.steps,
+                ...(spec.intro ? { intro: spec.intro } : {}),
+                ...(spec.outro ? { outro: spec.outro } : {}),
+                ...(spec.music ? { music: spec.music } : {}),
+              }
+            : demo,
+        ),
+        reason,
+        demo.version,
+      );
+    } catch (error) {
+      const text = problemText(error, t);
+      if (text) throw new DialogError(text);
+      throw error;
+    }
+    setAccepted(undefined);
+    onSaved();
+  };
+  const acceptOwn = (spec: DemoSpec) => {
+    if (saving.current) return;
+    saving.current = true;
+    void use(spec, t('studio.reasonOwnDraft'))
+      .catch((error: unknown) => setFailed(failureText(error, t)))
+      .finally(() => {
+        saving.current = false;
+      });
+  };
   return (
     <>
       <DirectorDraft
@@ -163,30 +200,20 @@ const RedraftSteps = ({
         api={api}
         demo={demo.id}
         current={demo.steps}
-        onAccept={setAccepted}
+        onAccept={(spec) => (demo.storyboard?.ownDraft ? acceptOwn(spec) : setAccepted(spec))}
       />
+      {failed ? (
+        <Alert data-color="danger" data-size="sm">
+          {failed}
+        </Alert>
+      ) : null}
       <ReasonDialog
         open={accepted !== undefined}
         title={t('studio.draftUseTitle')}
         text={t('studio.draftUseText')}
         confirmLabel={t('studio.draftUse')}
         onClose={() => setAccepted(undefined)}
-        onConfirm={async (reason) => {
-          try {
-            await api.saveDemo(
-              demo.id,
-              specOnly({ ...demo, steps: accepted?.steps ?? demo.steps }),
-              reason,
-              demo.version,
-            );
-          } catch (error) {
-            const text = problemText(error, t);
-            if (text) throw new DialogError(text);
-            throw error;
-          }
-          setAccepted(undefined);
-          onSaved();
-        }}
+        onConfirm={(reason) => use(accepted, reason)}
       />
     </>
   );
@@ -209,12 +236,11 @@ export const StudioDirector = ({
   const f = useFormat();
   const [ask, setAsk] = useState('');
   const [planned, setPlanned] = useState<string | undefined>();
-  const [approved, setApproved] = useState(false);
-  const [reason, setReason] = useState('');
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [rewriting, setRewriting] = useState(false);
-  const usd = (value: number) => f.decimal(value, 2);
+  const usd = (value: number) => f.number(value, { maximumFractionDigits: 2 });
   const number = (id: string) => editions.find((e) => e.recording.id === id)?.n;
   const past = demo.recordings.filter((r) => r.editOf && r.instruction && r.status === 'recorded');
   const editable = recording && hasEditList(recording) && canRecord(demo.recorder);
@@ -222,12 +248,11 @@ export const StudioDirector = ({
   const estimate = recording ? editCostUsd(recording.steps) : 0;
   const cap = approvalUsd(estimate);
 
-  const send = () => {
+  const plan = () => {
     const text = ask.trim();
     if (!text) return;
     setPlanned(text);
     setAsk('');
-    setApproved(false);
     setError(undefined);
   };
 
@@ -242,19 +267,22 @@ export const StudioDirector = ({
       </>
     );
 
+  const priced = { n: next, usd: usd(estimate), cap: usd(cap) };
+  const send = async (reason: string) => {
+    if (!recording || !planned) return;
+    await queueing(t, () => api.requestEdit(demo.id, reason, recording.id, planned, cap));
+    onSaved();
+  };
   const make = async () => {
-    if (!recording || !planned || !approved) return;
-    if (reason.trim().length < minimumReasonLength) {
-      setError(t('studio.reasonShort', { min: minimumReasonLength }));
+    if (busy) return;
+    if (!demo.storyboard?.ownDraft) {
+      setAsking(true);
       return;
     }
     setBusy(true);
     setError(undefined);
     try {
-      const queued = await queueing(t, () =>
-        api.requestEdit(demo.id, reason.trim(), recording.id, planned, cap),
-      );
-      navigate('/demos', { recording: queued.id });
+      await send(t('studio.reasonEdit', priced));
     } catch (failure) {
       setError(failure instanceof DialogError ? failure.message : t('studio.editFailed'));
     } finally {
@@ -264,6 +292,14 @@ export const StudioDirector = ({
 
   return (
     <div className="director">
+      <ReasonDialog
+        open={asking}
+        title={t('studio.editTitle', { n: next })}
+        text={t('studio.editText')}
+        confirmLabel={t('studio.editPriced', priced)}
+        onClose={() => setAsking(false)}
+        onConfirm={send}
+      />
       <Button data-size="sm" variant="tertiary" onClick={() => setRewriting(true)}>
         {t('studio.draftRewrite')}
       </Button>
@@ -315,23 +351,23 @@ export const StudioDirector = ({
                   ) : null}
                 </dl>
                 <div className="plan-ok">
-                  <Checkbox
-                    label={t('demos.costApprove', { usd: cap })}
-                    checked={approved}
-                    onChange={(e) => setApproved(e.target.checked)}
-                  />
-                  <Textfield
-                    label={t('studio.reason')}
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
                   {error ? (
                     <Alert data-color="danger" data-size="sm">
                       {error}
                     </Alert>
                   ) : null}
-                  <Button data-size="sm" disabled={!approved || busy} onClick={() => void make()}>
-                    {t('studio.makeEdition', { n: next })}
+                  <Button data-size="sm" disabled={busy} onClick={() => void make()}>
+                    {t('studio.editPriced', priced)}
+                  </Button>
+                  <Button
+                    data-size="sm"
+                    variant="tertiary"
+                    onClick={() => {
+                      setPlanned(undefined);
+                      setError(undefined);
+                    }}
+                  >
+                    {t('studio.draftDiscard')}
                   </Button>
                 </div>
               </section>
@@ -352,7 +388,7 @@ export const StudioDirector = ({
             className="chat-ask"
             onSubmit={(e) => {
               e.preventDefault();
-              send();
+              plan();
             }}
           >
             <Textarea
