@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-// The knowledge server's disk performance tier (issue 599): test's was raised to P30 by hand for the Kudos fill, then
-// stepped down to P20 from two weeks of measured load.
+// The knowledge server's disk performance tier (issue 599); see infra/README.md, "Disk tier".
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -72,7 +71,7 @@ describe.skipIf(!hasAz && !process.env.CI)("the knowledge server's disk tier", (
     expect(storage('knowledge-postgres')).toContain(
       "createObject('tier', parameters('performanceTier'))",
     );
-    // Chosen from two weeks of Kudos searches and nightly refreshes at P30 (issue 599).
+    // Chosen from two weeks of measured load at P30 (issue 599).
     expect(testTier).toBe('P20');
   });
 

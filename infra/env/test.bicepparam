@@ -27,9 +27,7 @@ param knowledgeServerStage = empty(knowledgeStage) ? 'none' : knowledgeStage
 param knowledgePostgresSkuName = 'Standard_E4ds_v5'
 param knowledgePostgresSkuTier = 'MemoryOptimized'
 param knowledgePostgresStorageSizeGB = 128
-// Raised to P30 by hand when the Kudos fill ran out of disk burst on 2026-11-14 (issue 599). Stepped down to P20
-// after two weeks of Kudos searches and nightly refreshes, whose busiest hours reached 43 % of P30's IOPS
-// (about 93 % of P20's); see infra/README.md, "Disk tier". Raise it back to P30 for a full fill.
+// P30 by hand for the Kudos fill on 2026-11-14 (issue 599), then P20 from measured load; see infra/README.md, "Disk tier".
 param knowledgePostgresPerformanceTier = 'P20'
 param knowledgePostgresVCores = 4
 param knowledgePostgresBackupRetentionDays = 7
