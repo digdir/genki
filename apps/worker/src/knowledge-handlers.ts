@@ -864,9 +864,15 @@ export const knowledgeWork = (
       throw new FetchFailed(error);
     }
     // Where the bytes came from is kept with this record's file only, never with the conversion
-    // every organisation that holds the file shares (issue 631, ADR 0042).
+    // every organisation that holds the file shares (issue 631, ADR 0042). It is extra
+    // information: a failed write is logged by the error's name, and the conversion goes on.
     const from = fetched.file.fetchedFrom;
-    if (from) await deps.records.fetched(fetched.record, job.data.file, from);
+    if (from)
+      try {
+        await deps.records.fetched(fetched.record, job.data.file, from);
+      } catch (error) {
+        deps.log?.('fetched url could not be kept', { error: (error as Error).name });
+      }
     return fetched.file;
   }
 

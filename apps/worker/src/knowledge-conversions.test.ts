@@ -239,6 +239,8 @@ interface ScenarioOptions {
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
   /** Where a convert job's fetch says it got the file, as a Kudos listing says it (issue 631). */
   fetchedFrom?: FetchedFrom;
+  /** An error the records' write of a fetched URL throws (issue 631). */
+  fetchedWriteError?: Error;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -294,7 +296,13 @@ const scenario = async (options: ScenarioOptions = {}) => {
     },
   };
   const deps: Parameters<typeof knowledgeWork>[0] = {
-    records: knowledgeRecordsOf(writer()),
+    records: options.fetchedWriteError
+      ? Object.assign(knowledgeRecordsOf(writer()), {
+          fetched: async () => {
+            throw options.fetchedWriteError;
+          },
+        })
+      : knowledgeRecordsOf(writer()),
     conversions,
     converter,
     ...(options.nativeOutputs ? { nativeOutputs: options.nativeOutputs } : {}),
@@ -501,7 +509,6 @@ const stored = async (sha256?: string) =>
 const sha = async (bytes: Uint8Array) =>
   (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
 
-/** The dead letters of the convert queue an organisation's console would read. */
 /** The fetched URLs kept with a scenario's document files (issue 631). */
 const fetchFromOf = async (s: Scenario) =>
   (
@@ -511,6 +518,7 @@ const fetchFromOf = async (s: Scenario) =>
     )
   ).rows.map((r) => r.fetch_from);
 
+/** The dead letters of the convert queue an organisation's console would read. */
 const deadLettersFor = async (tenant: string) => {
   const client = await writer().connect();
   try {
@@ -1568,6 +1576,27 @@ describe('stored conversions', () => {
     await drain(s);
 
     expect(await fetchFromOf(s)).toEqual([fetchedFrom]);
+  }, 60_000);
+
+  it('a conversion is stored when the fetched URL cannot be written, and the error is logged by its name', async () => {
+    await clearConvertJobs();
+    const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+    const failure = Object.assign(new Error('connection reset'), { name: 'RecordsDown' });
+    const s = await scenario({
+      fetchedFrom: { url: 'https://kudos.dfo.no/files/nede.pdf', via: 'direct' },
+      fetchedWriteError: failure,
+      log: (msg, fields) => logged.push({ msg, fields }),
+    });
+    await s.file('nede.pdf', pdfBytes([['Rapport som hentes mens adressen ikke kan lagres.']]));
+    await ingest(s);
+    await drain(s);
+
+    expect(s.converted).toEqual(['nede.pdf']);
+    expect(await fetchFromOf(s)).toEqual([{}]);
+    expect(logged).toContainEqual({
+      msg: 'fetched url could not be kept',
+      fields: { error: 'RecordsDown' },
+    });
   }, 60_000);
 
   it('a fetched URL is never read by another dataset that holds the same file', async () => {

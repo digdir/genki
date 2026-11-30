@@ -27,6 +27,15 @@ describe('storableFetchUrl (issue 631)', () => {
       );
   });
 
+  it('drops the fragment from a fetched URL', () => {
+    expect(storableFetchUrl(`https://kudos.dfo.no/pdf/a.pdf#access_token=${secret()}`)).toBe(
+      'https://kudos.dfo.no/pdf/a.pdf',
+    );
+    expect(storableFetchUrl('https://kudos.dfo.no/pdf/a.pdf?id=7#page=1')).toBe(
+      'https://kudos.dfo.no/pdf/a.pdf?id=7',
+    );
+  });
+
   it('keeps a plain URL as it is, and refuses one that is no http URL', () => {
     expect(storableFetchUrl('https://kudos.dfo.no/pdf/abc.pdf?page=2')).toBe(
       'https://kudos.dfo.no/pdf/abc.pdf?page=2',

@@ -198,11 +198,15 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
   fetched: async (record, sha256, from) => {
     const url = storableFetchUrl(from.url);
     if (url === undefined) return;
-    await writer.query(
-      `update src_files set fetch_from = $4
-        where dataset = $1 and document = $2 and sha256 = $3`,
-      [record.dataset, record.id, sha256, JSON.stringify({ url, via: from.via })],
-    );
+    const write = () =>
+      writer.query(
+        `update src_files set fetch_from = $4
+          where dataset = $1 and document = $2 and sha256 = $3`,
+        [record.dataset, record.id, sha256, JSON.stringify({ url, via: from.via })],
+      );
+    // An update that waited on an open rewrite of the document's files finds the rows it waited
+    // on deleted, and cannot see the ones the rewrite put back; once more, it sees them.
+    if ((await write()).rowCount === 0) await write();
   },
 
   owned: async (dataset, pipeline, generation) => {

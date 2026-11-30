@@ -641,6 +641,68 @@ describe("a document's fetched URL (issue 631)", () => {
     expect(await fetchFrom(name, 'a')).toEqual([{}]);
   });
 
+  it('a fetched URL is kept only on the document that fetched the file, not on another document of the dataset', async () => {
+    const name = 'digdir/fetched-one-document';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      {
+        dataset: name,
+        pipeline: 'docs',
+        generation,
+        plan: plan(
+          ['a', 'b'].map((id) => ({
+            kind: 'new' as const,
+            listed: listed(id, 'felles-1'),
+            metadataHash: `m-${id}`,
+          })),
+          ['a', 'b'],
+        ),
+      },
+      noSend,
+    );
+
+    await records.fetched({ dataset: name, id: 'a' }, 'felles-1', fetched);
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+    expect(await fetchFrom(name, 'b')).toEqual([{}]);
+  });
+
+  it("a fetched URL written while a rewrite of the document's files is open is kept", async () => {
+    const name = 'digdir/fetched-during-rewrite';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    const rewrite = await admin.connect();
+    try {
+      await rewrite.query('begin');
+      await rewrite.query(
+        `create temp table kept on commit drop as
+           select * from src_files where dataset = $1 and document = 'a'`,
+        [name],
+      );
+      await rewrite.query(`delete from src_files where dataset = $1 and document = 'a'`, [name]);
+      await rewrite.query(`insert into src_files select * from kept`);
+
+      const writing = records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+      for (let i = 0; i < 200; i++) {
+        const { rows } = await admin.query(
+          `select 1 from pg_stat_activity
+            where wait_event_type = 'Lock' and query like 'update src_files%'`,
+        );
+        if (rows.length > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await rewrite.query('commit');
+      await writing;
+    } finally {
+      rewrite.release();
+    }
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+  });
+
   it('a fetched URL is stored without userinfo', async () => {
     const name = 'digdir/fetched-userinfo';
     const generation = await freshGeneration(name);

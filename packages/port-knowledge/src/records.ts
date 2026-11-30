@@ -34,7 +34,8 @@ const credentialParam =
 
 /**
  * The URL as it may be stored with a document's file, or undefined: never with a user or password
- * in it, and never when a query parameter looks like it carries a credential (issue 631).
+ * or a fragment in it, and never when a query parameter looks like it carries a credential
+ * (issue 631). A citation adds its own fragment, such as `#page=N`.
  */
 export const storableFetchUrl = (raw: string): string | undefined => {
   let url: URL;
@@ -47,6 +48,7 @@ export const storableFetchUrl = (raw: string): string | undefined => {
   for (const name of url.searchParams.keys()) if (credentialParam.test(name)) return undefined;
   url.username = '';
   url.password = '';
+  url.hash = '';
   return url.toString();
 };
 
@@ -215,8 +217,9 @@ export interface DocumentRecords {
   /**
    * Keeps where this document's own fetch got the file with this sha256, on that document's file
    * only, never on the stored conversion other documents share (issue 631). Stored through
-   * `storableFetchUrl`: a URL it refuses leaves the file with none. A file the document no longer
-   * holds with this sha256 is left as it is.
+   * `storableFetchUrl`: a URL it refuses is not written, and the file keeps any URL an earlier
+   * fetch of the same bytes stored. A file the document no longer holds with this sha256 is left
+   * as it is.
    */
   fetched(
     record: { dataset: string; id: string },

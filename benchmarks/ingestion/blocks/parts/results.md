@@ -1,6 +1,6 @@
 # Conversion parts in the Docling export of KUDOS
 
-The four scripts here read a sample of the Docling 2.123.1 export of KUDOS PDFs (`<2 hex>/<sha256>/docling.json`) and measure the facts ADR 0055 rests on. Each script sorts the export's files by path and then draws its sample with `random.sample` and a seed, so the same seed gives the same files. Run on 13 November 2026. No document text is in this file.
+The four scripts in the table read a sample of the Docling 2.123.1 export of KUDOS PDFs (`<2 hex>/<sha256>/docling.json`) and measure the facts ADR 0055 rests on. Each script sorts the export's files by path and then draws its sample with `random.sample` and a seed, so the same seed gives the same files. Run on 13 November 2026. `landing_pages.py` asks KUDOS itself for its file URLs (below). No document text is in this file.
 
 | Script              | Files | Seed 7 pages | Seed 11 pages |
 | :------------------ | ----: | -----------: | ------------: |
@@ -95,7 +95,7 @@ Adding the number without a rewrite, tried by hand in a throwaway PostgreSQL 17 
 
 ## Landing pages behind KUDOS file URLs (`landing_pages.py`)
 
-Run on 30 November 2026 (issue 631): 1,000 file URLs, 942 main files and 58 attachments, taken at random from 40 listing pages of 50 documents spread over all 924 pages of the KUDOS listing (seed 7). Each URL was asked for its first 2,048 bytes only, and nothing was stored.
+Run on 30 November 2026 (issue 631): 1,000 file URLs, 942 main files and 58 attachments, taken at random from 40 listing pages of 50 documents spread over all 924 pages of the KUDOS listing (seed 7). Only the first 2,048 bytes of each answer were read, and nothing was stored.
 
 | Host that answered | Answer                          | Files | Redirected | `Content-Disposition` |
 | ------------------ | ------------------------------- | ----: | ---------: | --------------------- |
@@ -115,8 +115,8 @@ PARTS_DSN='host=127.0.0.1 port=<port> user=postgres password=x dbname=postgres' 
 docker rm -f parts-measure
 ```
 
+Use seed 11 for the second sample. `storage.py` drops and creates its own tables, so run it only against a throwaway database.
+
 ```sh
 python3 -I landing_pages.py 1000 7 > <scratch dir>/landing_pages.jsonl
 ```
-
-Use seed 11 for the second sample. `storage.py` drops and creates its own tables, so run it only against a throwaway database.
