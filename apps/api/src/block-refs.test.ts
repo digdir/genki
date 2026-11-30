@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   blockCatalogue,
@@ -7,13 +8,14 @@ import {
   settingsSchema,
 } from '@genai/ui-blocks/builder';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   localDefinitionSources,
   readGitDefinitions,
   seedDefinitions,
 } from './definition-sources.js';
 import type { PublishedVersion } from '@genai/definitions';
-import { blockRefProblems } from './interface-catalogue.js';
+import { blockRefProblems, interfaceCatalogueProblems } from './interface-catalogue.js';
 import { bootPlatform, digdir, files, other, principals, testService } from './testkit.js';
 
 const block = (tenant: string, id: string, spec: Record<string, unknown> = {}) => ({
@@ -231,6 +233,7 @@ describe('where and how a pinned edition stands', () => {
           properties: {
             copy: { type: 'boolean' },
             tone: { type: 'string', enum: ['formell', 'uformell'] },
+            count: { type: 'integer', minimum: 1, maximum: 50 },
           },
         },
       }),
@@ -247,7 +250,84 @@ describe('where and how a pinned edition stands', () => {
       { path: `${at}.fargerik`, message: `${digdir}/innstilt-chat@1 has no setting fargerik` },
     ]);
     expect((await errorsOf(wrongType)).map((e) => e.path)).toEqual([`${at}.copy`, `${at}.tone`]);
+    expect(await errorsOf(await publish('ola', placed({ count: 'fem' })))).toEqual([
+      {
+        path: `${at}.count`,
+        message: `setting count of ${digdir}/innstilt-chat@1 must be a number`,
+      },
+    ]);
+    expect(await errorsOf(await publish('ola', placed({ count: '0' })))).toEqual([
+      {
+        path: `${at}.count`,
+        message: `setting count of ${digdir}/innstilt-chat@1 must be at least 1`,
+      },
+    ]);
+    expect(await errorsOf(await publish('ola', placed({ count: '51' })))).toEqual([
+      {
+        path: `${at}.count`,
+        message: `setting count of ${digdir}/innstilt-chat@1 must be at most 50`,
+      },
+    ]);
+    expect((await publish('ola', placed({ count: '5' }))).status).toBe(201);
     expect(allowed.status).toBe(201);
+  });
+
+  it('fills the slots of a declarative edition from the placement, checked like the template', async () => {
+    const definition = parse(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../../packages/definitions/src/fixtures/blocks/kildeliste-v2.yaml',
+        ),
+        'utf8',
+      ),
+    ) as { metadata: { tenant: string }; spec: Record<string, unknown> };
+    const shared = { ...definition, spec: { ...definition.spec, sharing: 'everyone' } };
+    const ref = `${definition.metadata.tenant}/kildeliste-v2@1`;
+    const placed = (slots: Record<string, unknown>) =>
+      blockRefProblems(
+        {
+          versions: async () => [{ version: 1, definition: shared } as unknown as PublishedVersion],
+        },
+        pinning('klarsprak', other, [{ block: 'ref', ref, slots }]) as never,
+      );
+    const at = 'spec.interface.layout.zones.main[0].slots';
+
+    expect(await placed({ footer: [{ type: 'tag', text: { t: 'title' } }] })).toEqual([]);
+    expect(await placed({ header: [] })).toEqual([
+      { path: `${at}.header`, message: 'header is not a slot of the block' },
+    ]);
+    expect(await placed({ footer: [{ type: 'heading', level: 3, text: { t: 'title' } }] })).toEqual(
+      [
+        {
+          path: `${at}.footer[0].type`,
+          message: 'the slot footer does not take a heading',
+        },
+      ],
+    );
+    expect(
+      (await placed({ footer: [{ type: 'tag', text: { t: 'missing' } }] })).map((e) => e.path),
+    ).toEqual([`${at}.footer[0].text.t`]);
+    expect(await placed({ footer: [{ type: 'tag', text: { bind: 'question.text' } }] })).toEqual([
+      {
+        path: at,
+        message: 'question.text is not a field the block reads, so a slot fill cannot show it',
+      },
+    ]);
+  });
+
+  it('refuses slot fills on a block that is not a ref', () => {
+    expect(
+      interfaceCatalogueProblems(
+        pinning('klarsprak', other, [{ block: 'chat', slots: { footer: [] } }]) as never,
+        true,
+      ),
+    ).toEqual([
+      {
+        path: 'spec.interface.layout.zones.main[0].slots',
+        message: 'only a declarative block has slots to fill',
+      },
+    ]);
   });
 
   it('draws a declarative or code edition only as block ref', async () => {

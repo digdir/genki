@@ -5,6 +5,7 @@ spec:
   tier: declarative
   title: { nb: Kildeliste, en: Source list }
   zones: [main]
+  events: [open-document]
   states: [empty, filled]
 
   # Texts the designer keeps in one place

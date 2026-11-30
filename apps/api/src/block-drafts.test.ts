@@ -1,5 +1,4 @@
 import type { Principal } from '@genai/contracts';
-import { blockDefinition } from '@genai/definitions';
 import { describe, expect, it } from 'vitest';
 import { bootPlatform, digdir, other } from './testkit.js';
 
@@ -38,18 +37,6 @@ spec:
       type: card
       children: []
 `;
-
-const idsAccepted = blockDefinition.safeParse({
-  apiVersion: 'genai/v1',
-  kind: 'Block',
-  metadata: { tenant: digdir, id: 'kort' },
-  spec: {
-    tier: 'declarative',
-    title: { nb: 'Kort' },
-    zones: ['main'],
-    template: { version: 1, root: { type: 'card', id: 'card-1', children: [] } },
-  },
-}).success;
 
 interface DraftView {
   draft: string;
@@ -389,26 +376,23 @@ describe('the working draft of a design element', () => {
     expect(body.latestVersion).toBe(1);
   });
 
-  it.skipIf(!idsAccepted)(
-    'publishes the draft as an edition that keeps its YAML, and ends the draft',
-    async () => {
-      const { started, ops, send, path } = await boot();
-      const draft = await started();
-      const edited = (await (
-        await ops('kari', { draft: draft.draft, revision: 0, ops: [rename('Kildekort')] })
-      ).json()) as DraftView;
+  it('publishes the draft as an edition that keeps its YAML, and ends the draft', async () => {
+    const { started, ops, send, path } = await boot();
+    const draft = await started();
+    const edited = (await (
+      await ops('kari', { draft: draft.draft, revision: 0, ops: [rename('Kildekort')] })
+    ).json()) as DraftView;
 
-      const response = await send(`${path}/publish`, 'kari', {
-        body: { draft: draft.draft, revision: 1 },
-        reason,
-      });
-      const latest = (await (
-        await send(`/tenants/${digdir}/definitions/blocks/kort/versions/1`, 'kari')
-      ).json()) as { files?: Record<string, string> };
+    const response = await send(`${path}/publish`, 'kari', {
+      body: { draft: draft.draft, revision: 1 },
+      reason,
+    });
+    const latest = (await (
+      await send(`/tenants/${digdir}/definitions/blocks/kort/versions/1`, 'kari')
+    ).json()) as { files?: Record<string, string> };
 
-      expect(response.status).toBe(201);
-      expect(latest.files?.['block/spec.yaml']).toBe(edited.source);
-      expect((await send(path, 'kari')).status).toBe(404);
-    },
-  );
+    expect(response.status).toBe(201);
+    expect(latest.files?.['block/spec.yaml']).toBe(edited.source);
+    expect((await send(path, 'kari')).status).toBe(404);
+  });
 });

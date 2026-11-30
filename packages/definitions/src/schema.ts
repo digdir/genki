@@ -18,7 +18,7 @@ const validPattern = (pattern: string) => {
 };
 import { z } from 'zod';
 import { blockCode } from './block-code.js';
-import { blockTemplate } from './block-template.js';
+import { blockTemplate, extensible } from './block-template.js';
 import { flowSettingsSchema } from './flow-settings.js';
 import { serviceInterface } from './service-interface.js';
 
@@ -418,7 +418,14 @@ export { blockEvents, blockSharings, blockStates, blockTiers, blockZones };
 export const BLOCK_PROPS_MAX_BYTES = 32 * 1024;
 export const BLOCK_TEXTS_MAX_BYTES = 64 * 1024;
 
-export const blockLimits = { title: 80, summary: 500, text: 1_000, props: 32, texts: 200 } as const;
+export const blockLimits = {
+  title: 80,
+  summary: 500,
+  text: 1_000,
+  props: 32,
+  texts: 200,
+  extensionBytes: 16 * 1024,
+} as const;
 
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -472,21 +479,26 @@ const blockTexts = z
     `at most ${BLOCK_TEXTS_MAX_BYTES} bytes as JSON`,
   );
 
-export const blockSpec = z
-  .strictObject({
-    tier: z.enum(blockTiers),
-    builtIn: slug.optional(),
-    title: languageMap(blockLimits.title),
-    summary: languageMap(blockLimits.summary).optional(),
-    zones: z.array(z.enum(blockZones)).min(1).refine(unique, 'zones must differ'),
-    sharing: z.enum(blockSharings).default('private'),
-    props: blockProps.optional(),
-    events: z.array(z.enum(blockEvents)).default([]).refine(unique, 'events must differ'),
-    states: z.array(z.enum(blockStates)).default([]).refine(unique, 'states must differ'),
-    texts: blockTexts.optional(),
-    template: blockTemplate.optional(),
-    code: blockCode.optional(),
-  })
+export const blockSpec = extensible({
+  tier: z.enum(blockTiers),
+  builtIn: slug.optional(),
+  title: languageMap(blockLimits.title),
+  summary: languageMap(blockLimits.summary).optional(),
+  zones: z.array(z.enum(blockZones)).min(1).refine(unique, 'zones must differ'),
+  sharing: z.enum(blockSharings).default('private'),
+  props: blockProps.optional(),
+  events: z.array(z.enum(blockEvents)).default([]).refine(unique, 'events must differ'),
+  states: z.array(z.enum(blockStates)).default([]).refine(unique, 'states must differ'),
+  texts: blockTexts.optional(),
+  template: blockTemplate.optional(),
+  code: blockCode.optional(),
+})
+  .refine(
+    (spec) =>
+      jsonBytes(Object.entries(spec).filter(([key]) => key.startsWith('x-'))) <=
+      blockLimits.extensionBytes,
+    `x- keys hold at most ${blockLimits.extensionBytes} bytes as JSON`,
+  )
   .refine((spec) => (spec.tier === 'built-in') === (spec.builtIn !== undefined), {
     message: 'builtIn names the host block of a built-in block, and only a built-in block',
     path: ['builtIn'],

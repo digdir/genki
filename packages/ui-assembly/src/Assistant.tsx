@@ -65,6 +65,7 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   useEffect,
@@ -120,9 +121,17 @@ const oneColumnTicks = {
 
 // The next look's threads and its settings menu: 252 wide, the board's 220 and a size-8 more so
 // a title and a page's line fit; the threads at most 400 (kunnskapsassistenten#263, #264).
-const sideWidth = 252;
-const threadsWidth = { width: sideWidth, minWidth: sideWidth, maxWidth: 400 };
+const nextSideWidth = 252;
+const nextToolsWidth = 482;
+const toolsFloor = 336;
 const filterWidth = 280;
+
+export interface ShellSizes {
+  primaryWidth?: number | undefined;
+  secondaryWidth?: number | undefined;
+  mainMinWidth?: number | undefined;
+  mainMaxWidth?: number | undefined;
+}
 
 // The next look's footnote marks at 16 px (dev-kilder-hoyre), and the question a lighter grey.
 const nextFootnotes = {
@@ -145,16 +154,24 @@ export interface AssistantProps extends AssistantOptions {
   frameWidth?: number | undefined;
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
   refBlocks?: RefBlocks | undefined;
+  shellSizes?: ShellSizes | undefined;
 }
 
 /** The assistant a layout describes, live against the service through `api`. */
-export const Assistant = ({ mainId, frameWidth, refBlocks, ...options }: AssistantProps) => (
+export const Assistant = ({
+  mainId,
+  frameWidth,
+  refBlocks,
+  shellSizes,
+  ...options
+}: AssistantProps) => (
   <AssistantView
     assistant={useAssistant(options)}
     mainId={mainId}
     frameWidth={frameWidth}
     refBlocks={refBlocks}
     host={options.tenant}
+    shellSizes={shellSizes}
   />
 );
 
@@ -340,12 +357,14 @@ export const AssistantView = ({
   frameWidth,
   refBlocks = {},
   host,
+  shellSizes = {},
 }: {
   assistant: AssistantState;
   mainId?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
+  shellSizes?: ShellSizes | undefined;
 }) => {
   const t = useT();
   const approachHeadingId = useId();
@@ -405,6 +424,7 @@ export const AssistantView = ({
         data={blockData(zone, turn, blockContext)}
         state={blockState(turn)}
         settings={placed.settings as Record<string, boolean | string> | undefined}
+        slots={placed.slots as TemplateSlotFills | undefined}
         level={level}
         locale={blockContext.locale}
         host={host}
@@ -468,6 +488,19 @@ export const AssistantView = ({
   // The next look draws the filter as its own panel beside the threads, in their card
   // (dev-filter-panel; «9 · Filtrering» A), not as a second view of the same panel.
   const filterPanel = next && threadsOn && filterZone === 'primary' && !filtersBeside;
+  const sideWidth = shellSizes.primaryWidth ?? nextSideWidth;
+  const threadsWidth = {
+    width: sideWidth,
+    minWidth: sideWidth,
+    maxWidth: Math.max(400, sideWidth),
+  };
+  const sizedSide = next || shellSizes.primaryWidth !== undefined;
+  const toolsWidth = shellSizes.secondaryWidth ?? (next ? nextToolsWidth : undefined);
+  const mainSize = {
+    ...(filterPanel ? { minWidth: 600 } : {}),
+    ...(shellSizes.mainMinWidth === undefined ? {} : { minWidth: shellSizes.mainMinWidth }),
+    ...(shellSizes.mainMaxWidth === undefined ? {} : { maxWidth: shellSizes.mainMaxWidth }),
+  };
   const twoViews = threadsOn && filterZone === 'primary' && !filtersBeside && !filterPanel;
 
   const [atEnd, setAtEnd] = useState(true);
@@ -934,7 +967,7 @@ export const AssistantView = ({
   const footPart: Partial<ShellPanel> = foot ? { foot, footPinned: true } : {};
 
   // The next look's sizes: threads 252 (dev-navbar's 220 + 32), tools 482 (dev-kilder-hoyre at 1440).
-  const nextPrimary: Partial<ShellPanel> = next
+  const nextPrimary: Partial<ShellPanel> = sizedSide
     ? { size: threadsWidth, ...profileFoot }
     : profileFoot;
   const threadsTitle = next ? { title: t('threads.heading') } : {};
@@ -1296,9 +1329,10 @@ export const AssistantView = ({
           ...(chatZone === 'secondary' ? { defaultCollapsed: false } : {}),
           // The next look titles the panel by how many tools it has: the tool's name for one
           // (dev-verktoy-1), else «Verktøy» with the switcher under it; 482 wide, as dev-kilder-hoyre.
-          ...(next
-            ? { title: singleTool ? singleTool.label : t('shell.tools'), size: { width: 482 } }
-            : {}),
+          ...(next ? { title: singleTool ? singleTool.label : t('shell.tools') } : {}),
+          ...(toolsWidth === undefined
+            ? {}
+            : { size: { width: toolsWidth, minWidth: Math.min(toolsWidth, toolsFloor) } }),
         }
       : undefined;
 
@@ -1457,7 +1491,7 @@ export const AssistantView = ({
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both
       // panels stay open there.
-      {...(filterPanel ? { mainSize: { minWidth: 600 } } : {})}
+      {...(Object.keys(mainSize).length > 0 ? { mainSize } : {})}
       mainId={mainId}
       frameWidth={frameWidth}
       initialLayout={a.shellLayout}

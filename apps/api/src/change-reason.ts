@@ -30,6 +30,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /tenants/:tenant/blocks/preview': 'check',
   'POST /tenants/:tenant/blocks/import': 'check',
   'POST /tenants/:tenant/blocks/:publisher/:id/draft/ops': 'draft',
+  'POST /tenants/:tenant/themes/check': 'check',
   'POST /tenants/:tenant/tracing/connections/:id/check': 'check',
   'POST /tenants/:tenant/services/:id/batch-runs/estimate': 'check',
   'POST /tenants/:tenant/services/:id/assistant/turns': 'run',

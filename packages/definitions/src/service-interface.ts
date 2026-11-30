@@ -1,4 +1,6 @@
+import { templateNamePattern, templateSpecLimits } from '@genai/contracts/block-template';
 import { z } from 'zod';
+import { themeLayer } from './theme.js';
 
 export const INTERFACE_MAX_BYTES = 256 * 1024;
 export const PROFILE_MAX_BYTES = 32 * 1024;
@@ -163,6 +165,13 @@ const placed = z.strictObject({
       `at most ${interfaceLimits.settingsPerBlock} settings`,
     )
     .optional(),
+  slots: z
+    .record(
+      z.string().regex(templateNamePattern, 'must be the name of a slot of the block'),
+      z.array(z.unknown()).max(templateSpecLimits.slotDefault),
+    )
+    .refine(atMost(templateSpecLimits.slots), `at most ${templateSpecLimits.slots} slots`)
+    .optional(),
 });
 
 const zone = z.array(placed).max(interfaceLimits.blocksPerZone);
@@ -223,6 +232,7 @@ const reserved = new Set(['api', 'auth', 'assets', 'innstillinger', 'callback', 
 export const serviceInterface = z
   .strictObject({
     layout: assistantLayout.optional(),
+    theme: themeLayer.optional(),
     icon: z
       .string()
       .max(ICON_MAX_LENGTH)

@@ -6,6 +6,7 @@ import { buildingBlocksApi } from './api/building-blocks';
 import { blockDraftsApi } from './api/block-drafts';
 import { blocksApi } from './api/blocks';
 import { designApi } from './api/design';
+import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
 import { environmentsApi } from './api/environments';
 import { keyPoliciesApi } from './api/key-policies';
@@ -216,6 +217,7 @@ const featureClients = (ctx: ApiContext) => ({
   blocks: blocksApi(ctx),
   blockDrafts: blockDraftsApi(ctx),
   design: designApi(ctx),
+  themes: themesApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),
 });
