@@ -1,4 +1,11 @@
-import { demoVoiceOf, demoVoices, voiceNeedsApproval, type Principal } from '@genai/contracts';
+import {
+  claimsWithoutSource,
+  demoVoiceOf,
+  demoVoices,
+  voiceNeedsApproval,
+  type Principal,
+} from '@genai/contracts';
+import { connectorCaller } from './design-connector/acting.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -55,7 +62,19 @@ import {
   type VoiceSampleSpec,
 } from './demos.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
-import { answerWithModel, demoWriterModel } from './demo-writer.js';
+import { answerWithModel, demoScreens, demoWriterModel, unspokenCues } from './demo-writer.js';
+import {
+  latestStoryboard,
+  storyboardKind,
+  storyboardNotApprovedType,
+  claimWithoutSourceType,
+  claudeReason,
+  claudeSaveKind,
+  claudeSavesOf,
+  type ClaudeSaveSpec,
+  storyboardOf,
+  type StoryboardSpec,
+} from './demo-storyboard.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 
@@ -219,6 +238,22 @@ export const createDemosModule =
       return { found };
     };
 
+    const demoVersions = async (id: string) =>
+      (await store.history(demoKind, platformScope, id)) as ConfigEntry<DemoSpec>[];
+
+    const fromClaudeOf = async (versions: readonly ConfigEntry<DemoSpec>[]) => {
+      const latest = versions.at(-1);
+      if (!latest) return undefined;
+      const saves = new Set((await claudeSavesOf(store, latest.id)).map((s) => s.spec.demoVersion));
+      const fromClaude = (v: ConfigEntry<DemoSpec>) => saves.has(v.version);
+      if (!fromClaude(latest)) return undefined;
+      const before = versions.findLast((v) => !fromClaude(v));
+      return { version: latest.version, ...(before ? { undo: before.spec } : {}) };
+    };
+
+    const storyboardFor = async (id: string, actor: string) =>
+      storyboardOf(await demoVersions(id), await latestStoryboard(store, id), actor);
+
     const conflictOr = (c: Context, error: unknown) => {
       if (error instanceof VersionConflict)
         return problem(c, 409, [{ path: 'version', message: error.message }]);
@@ -249,7 +284,14 @@ export const createDemosModule =
           const g = await viewer(c, mounted);
           if ('response' in g) return g.response;
           const recordings = await recordingsOf(store);
-          const data = (await latestDemos(store))
+          const actor = actorOf(g.principal);
+          const demos = await latestDemos(store);
+          const storyboards = new Map(
+            await Promise.all(
+              demos.map(async (d) => [d.id, await storyboardFor(d.id, actor)] as const),
+            ),
+          );
+          const data = demos
             .sort((a, b) => a.spec.title.localeCompare(b.spec.title, 'nb'))
             .map((demo) => {
               const own = recordings.filter((r) => r.spec.demo === demo.id);
@@ -259,6 +301,7 @@ export const createDemosModule =
               const open = own.find((r) => isOpen(r.spec));
               return {
                 ...demoView(demo),
+                storyboard: storyboards.get(demo.id),
                 editions: full.filter((r) => r.spec.status === 'recorded').length,
                 ...(latest ? { latest: recordingView(latest) } : {}),
                 ...(recorded ? { recorded: recordingView(recorded) } : {}),
@@ -273,11 +316,8 @@ export const createDemosModule =
           if ('response' in g) return g.response;
           const demo = await latestDemo(store, c.req.param('id') ?? '');
           if (!demo) return problem(c, 404);
-          const versions = (await store.history(
-            demoKind,
-            platformScope,
-            demo.id,
-          )) as ConfigEntry<DemoSpec>[];
+          const versions = await demoVersions(demo.id);
+          const fromClaude = await fromClaudeOf(versions);
           const recordedSpec = (r: ConfigEntry<RecordingSpec>) =>
             versions.find((v) => v.version === r.spec.demoVersion)?.spec;
           const recordings = await recordingsOf(store, demo.id);
@@ -296,6 +336,12 @@ export const createDemosModule =
             ...demoView(demo),
             genkiVersion: deps.appVersion ?? null,
             recorder: mode,
+            ...(fromClaude ? { fromClaude } : {}),
+            storyboard: storyboardOf(
+              versions,
+              await latestStoryboard(store, demo.id),
+              actorOf(g.principal),
+            ),
             recordings: recordings.map((r) =>
               r.spec.status === 'recorded' && !isTrial(r)
                 ? { ...recordingView(r), changedSteps: changedOf(r) }
@@ -304,15 +350,95 @@ export const createDemosModule =
           });
         });
 
+        app.post('/operator/demos/validate', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          const body = await bodyOf(c);
+          if (!body.ok) return c.json({ valid: false, errors: body.errors, warnings: [] });
+          const spec = body.spec;
+          const screens = new Set(demoScreens[spec.app]);
+          const warnings: DemoProblem[] = [
+            ...(screens.has(spec.path)
+              ? []
+              : [{ path: 'path', message: 'not a known screen of the demo app' }]),
+            ...spec.steps.flatMap((step, i) => [
+              ...(step.page && !screens.has(step.page)
+                ? [{ path: `steps.${i}.page`, message: 'not a known screen of the demo app' }]
+                : []),
+              ...unspokenCues(step).map((cue) => ({
+                path: `steps.${i}.scene.${cue.path}`,
+                message: 'a cue word is a word the step says',
+              })),
+            ]),
+            ...claimsWithoutSource(spec.claims).map((i) => ({
+              path: `claims.${i}.source`,
+              message: 'a claim needs a source',
+            })),
+          ];
+          return c.json({ valid: true, spec, warnings });
+        });
+
+        app.post('/operator/demos/:id/storyboard', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          if (connectorCaller(c.req.raw))
+            return problem(c, 403, [
+              { path: 'storyboard', message: 'Claude Code cannot approve a storyboard' },
+            ]);
+          const reason = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(reason))
+            return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
+          const id = c.req.param('id') ?? '';
+          const ifMatch = Number(c.req.header('if-match')?.replace(/"/g, ''));
+          if (!Number.isInteger(ifMatch) || ifMatch < 1)
+            return problem(c, 400, [
+              { path: 'if-match', message: 'if-match is the demo version you approve' },
+            ]);
+          if (!(await latestDemo(store, id))) return problem(c, 404);
+          try {
+            const done = await audited(
+              g.principal,
+              'platform.demo.save',
+              reason,
+              `demo-storyboard:${id}`,
+              () =>
+                one(async () => {
+                  const latest = await latestDemo(store, id);
+                  if (latest?.version !== ifMatch)
+                    throw new VersionConflict(latest?.version ?? 0, ifMatch);
+                  const approval = await latestStoryboard(store, id);
+                  if (approval?.spec.demoVersion !== ifMatch)
+                    await appendVersion<StoryboardSpec>(store, {
+                      kind: storyboardKind,
+                      scope: platformScope,
+                      id,
+                      spec: { demoVersion: ifMatch },
+                      deleted: false,
+                      by: actorOf(g.principal),
+                      reason,
+                      ifVersion: approval?.version ?? 0,
+                    });
+                  return storyboardFor(id, actorOf(g.principal));
+                }),
+            );
+            c.header('genai-task', done.task);
+            return c.json(done.value);
+          } catch (error) {
+            return conflictOr(c, error);
+          }
+        });
+
         app.put('/operator/demos/:id', async (c) => {
           const g = await viewer(c, mounted, true);
           if ('response' in g) return g.response;
           const id = c.req.param('id') ?? '';
           if (!demoIdPattern.test(id))
             return problem(c, 400, [{ path: 'id', message: 'a demo id is a lowercase slug' }]);
-          const reason = changeReasonOf(c) ?? '';
-          if (!isReasonLongEnough(reason))
+          const given = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(given))
             return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
+          const viaConnector = connectorCaller(c.req.raw) !== undefined;
+          const reason = claudeReason(given, viaConnector);
           const body = await bodyOf(c);
           if (!body.ok) return problem(c, 400, body.errors);
           const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
@@ -327,8 +453,8 @@ export const createDemosModule =
               reason,
               `demo:${id}`,
               () =>
-                one(() =>
-                  appendVersion<DemoSpec>(store, {
+                one(async () => {
+                  const saved = await appendVersion<DemoSpec>(store, {
                     kind: demoKind,
                     scope: platformScope,
                     id,
@@ -337,8 +463,22 @@ export const createDemosModule =
                     by: actorOf(g.principal),
                     reason,
                     ...(expected !== undefined ? { ifVersion: expected } : {}),
-                  }),
-                ),
+                  });
+                  if (viaConnector) {
+                    const saves = await claudeSavesOf(store, id);
+                    await appendVersion<ClaudeSaveSpec>(store, {
+                      kind: claudeSaveKind,
+                      scope: platformScope,
+                      id,
+                      spec: { demoVersion: saved.version },
+                      deleted: false,
+                      by: actorOf(g.principal),
+                      reason,
+                      ifVersion: saves.at(-1)?.version ?? 0,
+                    });
+                  }
+                  return saved;
+                }),
             );
             c.header('genai-task', done.task);
             return c.json(demoView(done.value), existed ? 200 : 201);
@@ -433,6 +573,35 @@ export const createDemosModule =
                   'editOf is a recorded recording of this demo with its capture and edit list',
               },
             ]);
+          const unsourced = claimsWithoutSource(demo.spec.claims);
+          if (!silent && unsourced.length > 0)
+            return problem(
+              c,
+              409,
+              unsourced.map((i) => ({
+                path: `claims.${i}.source`,
+                message: 'a claim needs a source',
+              })),
+              claimWithoutSourceType,
+            );
+          const viaConnector = connectorCaller(c.req.raw) !== undefined;
+          const wholeRetake =
+            retakeOf !== undefined && new Set(retakeSteps ?? []).size === demo.spec.steps.length;
+          if (upTo === undefined && !editOf && (!retakeOf || wholeRetake)) {
+            const storyboard = await storyboardFor(demo.id, actorOf(g.principal));
+            if (!storyboard.approved)
+              return problem(
+                c,
+                409,
+                [
+                  {
+                    path: 'storyboard',
+                    message: `record a silent recording of every step of version ${demo.version}, or approve its storyboard, before a full recording`,
+                  },
+                ],
+                storyboardNotApprovedType,
+              );
+          }
           if (mode === 'workflow')
             return problem(
               c,
@@ -525,6 +694,21 @@ export const createDemosModule =
                 recorderNotSetUpType,
               );
             }
+            if (upTo === demo.spec.steps.length && !viaConnector)
+              await one(async () => {
+                const approval = await latestStoryboard(store, demo.id);
+                if (approval?.spec.demoVersion !== demo.version)
+                  await appendVersion<StoryboardSpec>(store, {
+                    kind: storyboardKind,
+                    scope: platformScope,
+                    id: demo.id,
+                    spec: { demoVersion: demo.version },
+                    deleted: false,
+                    by: actorOf(g.principal),
+                    reason,
+                    ifVersion: approval?.version ?? 0,
+                  });
+              });
             c.header('genai-task', done.task);
             return c.json(recordingView(done.value), 202);
           } catch (error) {

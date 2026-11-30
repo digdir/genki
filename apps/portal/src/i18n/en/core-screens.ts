@@ -194,6 +194,8 @@ export const changes = {
   blockRequest: 'asked for approval of the part',
   blockSettings: 'changed the customisations of the part',
   blockArchive: 'deleted the design element',
+  blockPropose: 'proposed a change to the design element',
+  blockProposalClose: 'took or dismissed a proposed change',
   themeSet: 'saved the theme in the test edition',
   themeRemove: 'removed the theme in the test edition',
   themePromote: 'took the theme into use',

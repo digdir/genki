@@ -23,7 +23,15 @@ import {
   Textfield,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ApiError, type ApiClient } from '../api';
 import { ApiCall } from '../api-call';
 import { navigate, useAsync } from '../hooks';
@@ -632,7 +640,7 @@ const DecisionDialog = ({
   const [busy, setBusy] = useState(false);
   const expired = Boolean(initial?.expired);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setReason(initial?.reason ?? '');
     setCaseNo(initial?.caseNo ?? '');

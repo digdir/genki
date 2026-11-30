@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { defaultDemoSettings, demoKind, readDemo } from './demos.js';
-import { specFromReply } from './demo-writer.js';
+import { specFromReply, unspokenCues } from './demo-writer.js';
 import { platformScope } from './config-store.js';
 import { bootPlatform, digdir, fakeModels, principals, readJson } from './testkit.js';
 
@@ -14,6 +14,11 @@ afterEach(async () => {
 });
 
 const config = join(import.meta.dirname, '..', 'config', 'local');
+
+const filmReply = readFileSync(
+  join(import.meta.dirname, 'fixtures', 'demo-writer-film.json'),
+  'utf8',
+);
 
 const storedDemo = `title: Prøv en tjeneste
 description: For kommuner som vurderer genki.
@@ -26,7 +31,9 @@ steps:
   - say: Først velger vi hva vi vil prøve.
     do: [[click, 'text=Prøv']]
   - say: Så stiller vi et spørsmål.
+    scene: { template: screen, title: Spør tjenesten }
   - say: Til slutt leser vi svaret, med kildene under.
+music: pulse
 `;
 
 const drafted = {
@@ -173,7 +180,7 @@ describe('the demo writer', () => {
     expect(body.spec).toMatchObject({ description: 'For kommuner som vurderer genki.' });
     expect(body.spec.steps).toEqual([
       { say: 'Først velger vi hva vi vil prøve.', do: [['click', 'text=Prøv']] },
-      { say: 'Så spør vi.' },
+      { say: 'Så spør vi.', scene: { template: 'screen', title: 'Spør tjenesten' } },
       { say: 'Til slutt viser vi konsollet.', page: '/#/statistics' },
     ]);
   });
@@ -186,6 +193,20 @@ describe('the demo writer', () => {
       JSON.stringify({ ...drafted, steps: [...drafted.steps, { say: 'Se https://x.no' }] }),
       JSON.stringify({ ...drafted, steps: [{ say: 'Hemmelig side.', page: '/#/admin/keys' }] }),
       JSON.stringify({ ...drafted, steps: [{ say: 'Beholdt.', keep: 4 }] }),
+      JSON.stringify({ ...drafted, steps: [{ say: 'Se.', scene: { template: 'screen' } }] }),
+      JSON.stringify({
+        ...drafted,
+        steps: [{ say: 'Se.', scene: { template: 'video', title: 'X' } }],
+      }),
+      JSON.stringify({ ...drafted, music: 'disco' }),
+      JSON.stringify({ ...drafted, intro: { title: 'Intro', html: '<b>x</b>' } }),
+      JSON.stringify({ ...drafted, steps: [{ say: 'Se her.', focus: ['css', '.secret'] }] }),
+      JSON.stringify({ ...drafted, intro: { title: 'Se https://evil.example' } }),
+      JSON.stringify({ ...drafted, outro: { title: 'Slutt', presenter: 'www.x.no' } }),
+      JSON.stringify({
+        ...drafted,
+        steps: [{ say: 'Se.', scene: { template: 'screen', title: 'Les på https://x.no' } }],
+      }),
     ];
     const { draft, stored } = await booted(outside);
     const before = await stored();
@@ -198,6 +219,178 @@ describe('the demo writer', () => {
       expect(body.spec).toBeUndefined();
     }
     expect(await stored()).toBe(before);
+  });
+
+  it('writes the film look from a recorded reply: intro, outro, music, scenes, focus and cue words', async () => {
+    const { draft } = await booted([filmReply]);
+
+    const response = await draft({ description: 'En film om å lage en tjeneste fra en mal.' });
+    const body = await readJson<{ spec: Record<string, unknown> & { steps: unknown[] } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(body.spec).toMatchObject({
+      intro: { title: 'En tjeneste fra mal til publisert' },
+      outro: { title: 'Prøv selv i genki' },
+      music: 'pulse',
+    });
+    expect(body.spec.steps).toHaveLength(5);
+    expect(body.spec.steps[0]).toMatchObject({
+      scene: { template: 'title', items: [{ text: 'Innlogging', cue: 'innlogging' }, {}, {}] },
+    });
+    expect(body.spec.steps[1]).toMatchObject({
+      scene: { template: 'screen', question: 'Hvor begynner man?' },
+      focus: ['role', 'heading', 'Tjenester'],
+    });
+    expect(body.spec.steps[4]).toMatchObject({ scene: { template: 'close' } });
+  });
+
+  it('tells the writer how long the film should be when the operator says so', async () => {
+    const { draft, seen } = await booted([JSON.stringify(drafted)]);
+
+    expect((await draft({ description: 'Vis tjenestene.', minutes: 2 })).status).toBe(200);
+    expect(seen[0]?.messages[1]?.content).toContain('omtrent 2 min');
+    expect((await draft({ description: 'Vis tjenestene.', minutes: 9 })).status).toBe(400);
+  });
+
+  it('refuses a cue word the step does not say, naming the item', () => {
+    const reply = JSON.parse(filmReply) as {
+      steps: { scene: { items: { text: string; cue: string }[] } }[];
+    };
+    const first = reply.steps[0] as { scene: { items: { text: string; cue: string }[] } };
+    first.scene.items[2] = { text: 'Drift', cue: 'avtaler' };
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined);
+
+    expect(checked).toEqual({
+      ok: false,
+      errors: [
+        { path: 'steps.0.scene.items.2.cue', message: 'a cue word is a word the step says' },
+      ],
+    });
+  });
+
+  it('keeps the writer to the scenes the console draws, without the recorder-only diagram', () => {
+    const reply = JSON.parse(filmReply) as { steps: { scene?: unknown }[] };
+    (reply.steps[0] as { scene?: unknown }).scene = {
+      template: 'diagram',
+      centre: 'KI',
+      parts: ['Innlogging'],
+    };
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined);
+
+    expect(checked.ok ? [] : checked.errors.map((e) => e.path)).toEqual(['steps.0.scene']);
+  });
+
+  it('rewrites the line of a kept step whose stored scene has a cue word the new line does not say', () => {
+    const stored = {
+      title: 'Logg inn',
+      description: '',
+      audience: [],
+      language: 'nb-NO',
+      voice: 'cedar',
+      app: 'portal' as const,
+      path: '/#/',
+      steps: [
+        {
+          say: 'Først innlogging.',
+          scene: {
+            template: 'title' as const,
+            title: 'Logg inn',
+            items: [{ text: 'Innlogging', cue: 'innlogging' }],
+          },
+        },
+      ],
+    };
+
+    const checked = specFromReply(
+      {
+        title: 'Logg inn',
+        app: 'portal',
+        path: '/#/',
+        steps: [{ say: 'Kortere replikk.', keep: 1 }],
+      },
+      defaultDemoSettings,
+      stored as Parameters<typeof specFromReply>[2],
+    );
+
+    expect(checked.ok).toBe(true);
+  });
+
+  it('drops the chapter music and card sound of a kept step that no longer starts a chapter', () => {
+    const stored = {
+      title: 'Logg inn',
+      description: '',
+      audience: [],
+      language: 'nb-NO',
+      voice: 'cedar',
+      app: 'portal' as const,
+      path: '/#/',
+      steps: [
+        { say: 'Først.', chapter: 'Del 1', music: 'lift' as const, cardEffect: 'none' as const },
+      ],
+    };
+
+    const checked = specFromReply(
+      { title: 'Logg inn', app: 'portal', path: '/#/', steps: [{ say: 'Hei igjen.', keep: 1 }] },
+      defaultDemoSettings,
+      stored as Parameters<typeof specFromReply>[2],
+    );
+
+    expect(checked.ok && checked.spec.steps[0]).toEqual({ say: 'Hei igjen.' });
+  });
+
+  it('matches a cue word by the start of a spoken word, like the renderer', () => {
+    expect(
+      unspokenCues({
+        say: 'Tjenesten svarer fra kommunens egne dokumenter.',
+        scene: {
+          template: 'board',
+          title: 'Kilder',
+          columns: [
+            {
+              title: 'Nå',
+              mark: 'now',
+              items: [{ text: 'Dokumenter', cue: 'dokument' }, 'Uten stikkord'],
+            },
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it('keeps the stored scene of a kept step unless it writes a new one, and drops the music on none', async () => {
+    const { draft, seen } = await booted([
+      JSON.stringify({
+        title: 'Prøv en tjeneste',
+        app: 'portal',
+        path: '/#/playground',
+        music: 'none',
+        steps: [
+          {
+            say: 'Først velger vi hva vi vil prøve.',
+            keep: 1,
+            scene: { template: 'screen', title: 'Velg' },
+          },
+          { say: 'Så stiller vi et spørsmål.', keep: 2 },
+        ],
+      }),
+    ]);
+
+    const response = await draft({ description: 'Ta bort musikken.', demo: 'playground' });
+    const body = await readJson<{ spec: { steps: unknown[]; music?: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(seen[0]?.messages[1]?.content).toContain('Spør tjenesten');
+    expect(body.spec.music).toBeUndefined();
+    expect(body.spec.steps).toEqual([
+      {
+        say: 'Først velger vi hva vi vil prøve.',
+        do: [['click', 'text=Prøv']],
+        scene: { template: 'screen', title: 'Velg' },
+      },
+      { say: 'Så stiller vi et spørsmål.', scene: { template: 'screen', title: 'Spør tjenesten' } },
+    ]);
   });
 
   it('refuses a draft once the demo writer has used its daily tokens, before calling the model', async () => {
