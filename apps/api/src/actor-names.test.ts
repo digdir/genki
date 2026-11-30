@@ -1,7 +1,7 @@
 import type { Principal } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { actorNames, personNameOf } from './actor-names.js';
-import { InMemoryConfigEntryStore } from './config-store.js';
+import { actorNameKind, actorNames, personNameOf } from './actor-names.js';
+import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
 
 const kari: Principal = {
   kind: 'employee',
@@ -21,15 +21,30 @@ describe('actor names', () => {
     expect(personNameOf(kari, 'Kari Nordmann')).toBe('Kari Nordmann');
   });
 
-  it('keeps the email when nothing better is known', () => {
-    expect(personNameOf(kari, 'kari.nordmann@example.no')).toBe('kari.nordmann@example.no');
+  it('an email is never a name, from the token or the sign-in', () => {
+    expect(personNameOf(kari, 'kari.nordmann@example.no')).toBeUndefined();
+    expect(personNameOf(kari, undefined)).toBeUndefined();
   });
 
-  it('a stored email is replaced by the real name at the next sign-in', async () => {
+  it('never stores an email as a name, so it cannot replace a real one', async () => {
     const names = actorNames(new InMemoryConfigEntryStore());
+    await names.remember(kari, 'Kari Nordmann');
     await names.remember(kari, 'kari.nordmann@example.no');
-    await names.remember(kari, personNameOf(kari, 'Kari Nordmann') ?? '');
     expect(await names.nameOf('employee:https://login.example:kari')).toBe('Kari Nordmann');
+  });
+
+  it('reads an email stored as a name before as no name', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await appendVersion(store, {
+      kind: actorNameKind,
+      scope: 'platform',
+      id: 'employee:https://login.example:kari',
+      spec: { name: 'kari.nordmann@example.no' },
+      deleted: false,
+      by: 'employee:https://login.example:kari',
+      reason: 'test',
+    });
+    expect(await actorNames(store).nameOf('employee:https://login.example:kari')).toBeUndefined();
   });
 
   it('asks the store again for a person without a name only after a while', async () => {

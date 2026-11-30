@@ -456,7 +456,9 @@ export const RecordingScreen = ({ api, id }: { api: ApiClient; id: string }) => 
         <Failed api={api} recording={found} demo={demo} />
       ) : found.status === 'cancelled' ? (
         <EmptyState title={t('demos.cancelledTitle')}>
-          <Paragraph>{t('demos.cancelledText', { who: actorName(found.cancelledBy) })}</Paragraph>
+          <Paragraph>
+            {t('demos.cancelledText', { who: actorName(found.cancelledBy, t) })}
+          </Paragraph>
           <Link href={demoHref(found.demo)}>{t('demos.toDemo')}</Link>
         </EmptyState>
       ) : (

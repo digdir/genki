@@ -165,7 +165,9 @@ describe('Tilgang: personer', () => {
   it('says Altinn is not connected, and shows your own rights, when no connection is configured', async () => {
     await renderAt('#/access', withAccess({ altinn: 'not-configured' }));
     expect(
-      await screen.findByRole('heading', { name: 'Altinn er ikke koblet til ennå.' }),
+      await screen.findByRole('heading', {
+        name: 'Kollegalisten fra Altinn er ikke koblet til ennå.',
+      }),
     ).toBeTruthy();
     expect(screen.queryByText('Vi fikk ikke kontakt med Altinn.')).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Kari Nordmann' })).toBeTruthy();
@@ -257,7 +259,9 @@ describe('Tilgang: tjenester', () => {
     await renderAt('#/access/services', withAccess({ altinn: 'not-configured', limits: [] }));
     const mode = await openService('Postsortering');
     fireEvent.click(within(mode).getByRole('radio', { name: 'Bare utvalgte personer' }));
-    expect(screen.getByRole('heading', { name: 'Altinn er ikke koblet til ennå.' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Kollegalisten fra Altinn er ikke koblet til ennå.' }),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         'Derfor er det ingen å velge blant her ennå. Når Altinn er koblet til, kan du velge hvem som får bruke tjenesten.',

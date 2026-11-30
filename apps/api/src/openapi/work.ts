@@ -2926,6 +2926,12 @@ const AuditRecord = z
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
     reason: z.string(),
+    systemReason: z
+      .literal(true)
+      .optional()
+      .describe(
+        "The reason matches one the platform or the portal writes itself, shown in the caller's language",
+      ),
     flag: z
       .object({
         key: z.string(),

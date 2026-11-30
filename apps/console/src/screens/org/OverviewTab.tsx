@@ -1,7 +1,7 @@
 import { useFormat } from '@genai/i18n/react';
 import { useT } from '../../i18n';
 import type { TenantOverview } from '../../operator-types';
-import { auditLine } from './audit-line';
+import { auditLine, fromDigdir } from './audit-line';
 import { kroner, millions, orgHref, shortDay } from './parts';
 
 export const OverviewTab = ({ overview }: { overview: TenantOverview }) => {
@@ -70,7 +70,7 @@ export const OverviewTab = ({ overview }: { overview: TenantOverview }) => {
                   <span className="when">{shortDay(e.at, f)}</span>
                   <span className="grow">
                     {line.sentence}
-                    {line.who && line.reason ? `: «${line.reason}»` : ''}
+                    {fromDigdir(e) && line.reasonText ? `: ${line.reasonText}` : ''}
                     {line.who ? <span className="org-subtle"> · {line.who}</span> : null}
                   </span>
                 </li>

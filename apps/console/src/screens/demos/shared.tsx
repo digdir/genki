@@ -11,7 +11,8 @@ import {
   type DemoSpec,
   type RecorderMode,
 } from '../../api';
-import { useT, type PlainKey } from '../../i18n';
+import { useT, type PlainKey, type T } from '../../i18n';
+import { personOf } from '../queue/lanes';
 import { DialogError, useFlash } from '../../ui';
 
 export type DemoState = 'ready' | 'outdated' | 'failed' | 'none';
@@ -72,8 +73,7 @@ export const canRecord = (recorder: RecorderMode | undefined) =>
 export const isOpen = (recording: Pick<DemoRecording, 'status'>) =>
   recording.status === 'queued' || recording.status === 'running';
 
-export const actorName = (actor: string | undefined) =>
-  (actor ?? '').replace(/^(operator|employee|platform):(test:)?/, '');
+export const actorName = (actor: string | undefined, t: T) => personOf(actor, t);
 
 export const demoHref = (id: string) => `#/demos?demo=${encodeURIComponent(id)}`;
 export const recordingHref = (id: string) => `#/demos?recording=${encodeURIComponent(id)}`;

@@ -173,8 +173,6 @@ const stateTag: Record<StepState, [PlainKey, 'success' | 'info' | 'warning' | 'n
   later: ['onboarding.stateLater', 'neutral'],
 };
 
-const personOf = (actor: string) => actor.replace(/^operator:(entra:)?/, '');
-
 export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowUp[] => {
   const servicesOf = (org: string) => tenants.find((t) => t.orgNumber === org)?.services ?? 0;
   const asked = new Set(requests.map((r) => r.org));
@@ -184,7 +182,7 @@ export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowU
       org: r.org,
       name: tenants.find((t) => t.orgNumber === r.org)?.name ?? r.orgName ?? r.org,
       contact: r.contactName ?? r.requestedBy,
-      ...(r.decision ? { registeredBy: personOf(r.decision.by) } : {}),
+      ...(r.decision?.byName ? { registeredBy: r.decision.byName } : {}),
       registeredAt: r.decision?.at,
       services: servicesOf(r.org),
     }));

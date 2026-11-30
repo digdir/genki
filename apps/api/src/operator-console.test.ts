@@ -352,6 +352,21 @@ describe('audit filters', () => {
     expect((await send('/operator/audit', 'ola')).status).toBe(403);
   });
 
+  it("gives the whole log's system reasons in the reader's language, marked as such", async () => {
+    const { flag, send } = await boot();
+    await flag(other, { on: true }, 'Utkast lagret fra byggeren');
+
+    const { data } = await readJson<{ data: (Entry & { systemReason?: true })[] }>(
+      await send(`/operator/audit?tenant=${other}&action=platform.flag`, 'drift', {
+        headers: { 'accept-language': 'en' },
+      }),
+    );
+
+    expect(data.map((e) => [e.reason, e.systemReason])).toEqual([
+      ['Draft saved from the builder', true],
+    ]);
+  });
+
   it("keeps another tenant's log closed whatever the filter", async () => {
     const { send } = await boot();
 

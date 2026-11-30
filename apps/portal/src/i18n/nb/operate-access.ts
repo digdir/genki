@@ -17,8 +17,8 @@ const access = defineNamespace({
   altinnStale:
     'Du ser rettighetene slik de var {at}. Endringer gjort i Altinn etter det vises ikke ennå.',
   altinnNoList: 'Derfor kan vi ikke vise hvem som har hvilke rettigheter akkurat nå.',
-  altinnNotConnected: 'Altinn er ikke koblet til ennå.',
-  altinnNotConnectedText: 'Derfor ser du ikke kollegenes rettigheter her. Du ser dem i Altinn.',
+  altinnNotConnected: 'Kollegalisten fra Altinn er ikke koblet til ennå.',
+  altinnNotConnectedText: 'Kollegenes rettigheter ser du i Altinn.',
   fromGroups: 'Hvem som har tilgang, bestemmes i Entra ID.',
   fromGroupsText: 'Derfor ser du bare dine egne rettigheter her.',
   loadingPeople: 'Henter rettighetene',

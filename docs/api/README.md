@@ -75,6 +75,12 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-11-30: names and system reasons in the audit log
+
+- `GET /tenants/{tenant}/audit` gives `actorName` for an operator's entries when an operator reads it; the organisation's own people still get none. A name is never an email.
+- `GET /tenants/{tenant}/audit`, `GET /operator/audit` and `latestAudit` in `GET /operator/tenants/{tenant}` give a reason that matches one the platform or the portal writes itself in the reader's language, with the new `systemReason: true`.
+- An `actor-name` header that is an email is ignored.
+
 ### 2026-11-29: storyboard approval and checking a demo
 
 - New: `POST /operator/demos/{id}/storyboard` (demo editors, change reason, `if-match`) approves the stored version's storyboard. `GET /operator/demos` and `GET /operator/demos/{id}` give each demo `storyboard` with `approved`, `approvedVersion`, `approvedBy`, `approvedAt` and `ownDraft`.

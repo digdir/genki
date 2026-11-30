@@ -878,6 +878,52 @@ describe("a tenant's change list", () => {
       actorName: 'Kristin Entra',
     });
   });
+
+  it('names an operator in the organisation log to operators, never to the organisation', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+
+    const asOperator = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'operator'),
+    );
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asOperator[0]).toMatchObject({ actor: 'operator:test:drift', actorName: 'Ola Drift' });
+    expect(asTenant[0]?.actor).toBe('operator:test:drift');
+    expect(asTenant[0]).not.toHaveProperty('actorName');
+  });
+
+  it("gives a reason the portal wrote in the reader's language and marks it, and a typed reason as written", async () => {
+    const { app, send } = setup();
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'Utkast lagret fra byggeren',
+    });
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'rettet en skrivefeil',
+    });
+    const read = async (language: string) =>
+      listed<{ reason: string; systemReason?: true }>(
+        await app.request(`/tenants/${digdir}/audit`, {
+          headers: { authorization: 'Bearer kari', 'accept-language': language },
+        }),
+      );
+
+    const english = await read('en');
+    const bokmal = await read('nb');
+
+    expect(english.map((e) => [e.reason, e.systemReason])).toEqual([
+      ['Draft saved from the builder', true],
+      ['rettet en skrivefeil', undefined],
+    ]);
+    expect(bokmal[0]).toMatchObject({ reason: 'Utkast lagret fra byggeren', systemReason: true });
+  });
 });
 
 describe('the signed-in person', () => {

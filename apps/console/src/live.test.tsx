@@ -329,7 +329,12 @@ describe('live mode without invented data', () => {
       requestedAt: '2026-10-07T08:00:00Z',
       status: 'approved',
       terms: { accepted: true, version: 'utkast', at: '2026-10-07T08:00:00Z' },
-      decision: { by: 'operator:entra:ola', at: '2026-10-08T09:00:00Z', reason: 'ok' },
+      decision: {
+        by: 'operator:entra:ola',
+        byName: 'Ola Drift',
+        at: '2026-10-08T09:00:00Z',
+        reason: 'ok',
+      },
     };
     const waiting = {
       id: 'req-2',
@@ -347,7 +352,7 @@ describe('live mode without invented data', () => {
 
     const card = await screen.findByRole('article', { name: 'Brønnøysundregistrene' });
     expect(within(card).getByText(/kontaktperson Ida Moe/)).toBeTruthy();
-    expect(within(card).getAllByRole('listitem')[0]?.textContent).toMatch(/ola, Digdir/);
+    expect(within(card).getAllByRole('listitem')[0]?.textContent).toMatch(/Ola Drift, Digdir/);
     expect(screen.queryByRole('article', { name: 'Digdir' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Registrer virksomhet' })).toBeTruthy();
   });

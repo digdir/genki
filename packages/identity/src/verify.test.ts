@@ -127,3 +127,29 @@ describe('the email of an employee login', () => {
     }
   });
 });
+
+describe('the name of an employee login', () => {
+  it('names an Ansattporten login by its name, else its given and family names, never by its email', async () => {
+    const named = await verifier().verify(
+      await sign({ client_id: 'genki-portal', name: 'Kari Nordmann', given_name: 'K' }),
+    );
+    const parts = await verifier().verify(
+      await sign({ client_id: 'genki-portal', given_name: 'Kari', family_name: 'Nordmann' }),
+    );
+    const unnamed = await verifier().verify(
+      await sign({ client_id: 'genki-portal', email: 'kari@digdir.no' }),
+    );
+
+    expect(named.principal.name).toBe('Kari Nordmann');
+    expect(parts.principal.name).toBe('Kari Nordmann');
+    expect(unnamed.principal).not.toHaveProperty('name');
+  });
+
+  it('takes no email-shaped name claim as a name', async () => {
+    const { principal } = await verifier().verify(
+      await sign({ client_id: 'genki-portal', name: 'kari@digdir.no' }),
+    );
+
+    expect(principal).not.toHaveProperty('name');
+  });
+});

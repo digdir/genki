@@ -55,7 +55,8 @@ import { t } from './i18n/index.js';
 import { readOnlyInLockdown } from './lockdown.js';
 import { onlyTypes, toTimeline, type TaskReader } from './timeline.js';
 import { withContentReason } from './openapi/content-reason.js';
-import type { ActorNames } from './actor-names.js';
+import { isPersonActor, type ActorNames } from './actor-names.js';
+import { shownReason } from './system-reasons.js';
 import type { ServiceDrafts } from './service-drafts.js';
 
 const draftOriginNames: Record<DraftOrigin, () => string> = {
@@ -230,6 +231,12 @@ const AuditEntry = z
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
     reason: z.string(),
+    systemReason: z
+      .literal(true)
+      .optional()
+      .describe(
+        "The reason matches one the platform or the portal writes itself, shown in the caller's language",
+      ),
     flag: z
       .object({
         key: z.string(),
@@ -1437,15 +1444,18 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
     const entries = paged
       ? shown.reverse().slice(offset ?? 0, (offset ?? 0) + (limit ?? shown.length))
       : shown;
+    const named = (actor: string) =>
+      actor.startsWith('employee:') || (principal.kind === 'operator' && isPersonActor(actor));
     const names = await options.names?.namesOf(
-      entries.filter((e) => e.actor.startsWith('employee:')).map((e) => e.actor),
+      entries.filter((e) => named(e.actor)).map((e) => e.actor),
     );
     const detailed = await withFlagDetails(entries, { events: admin.events, names: options.names });
     return c.json(
       {
         data: detailed.map((e) => {
-          const actorName = e.actor.startsWith('employee:') ? names?.get(e.actor) : undefined;
-          return actorName ? { ...e, actorName } : e;
+          const actorName = named(e.actor) ? names?.get(e.actor) : undefined;
+          const shown = { ...e, ...shownReason(e.reason) };
+          return actorName ? { ...shown, actorName } : shown;
         }),
         total: shown.length,
       },

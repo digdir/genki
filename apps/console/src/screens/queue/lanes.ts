@@ -53,8 +53,13 @@ const outcomes: Record<string, Outcome> = {
 
 const outcomeOf = (status: string | undefined) => (status ? outcomes[status] : undefined);
 
-export const personOf = (actor: string | undefined) =>
-  (actor ?? '').replace(/^(operator|employee):([a-z0-9-]+:)?/i, '');
+/** A readable stand-in for a person whose name is not known; never the stored id. */
+export const personOf = (actor: string | undefined, t?: T) => {
+  if (!actor || !t) return '';
+  if (actor.startsWith('operator:')) return t('common.someoneAtDigdir');
+  if (/^(platform|worker):/.test(actor)) return t('common.thePlatform');
+  return t('common.unnamedPerson');
+};
 
 const kindLabels: Record<string, PlainKey> = {
   model: 'queue.kindModel',
@@ -132,7 +137,7 @@ export const lanes: Lane[] = [
             version: String(s.version),
             org: s.tenant,
             orgName: tenantLabel(s.tenant, s.tenantName, t),
-            by: s.byName ?? personOf(s.by),
+            by: s.byName ?? personOf(s.by, t),
             at: s.at,
             reason: s.reason ?? '',
             skill: s,
@@ -159,7 +164,7 @@ export const lanes: Lane[] = [
           orgName: tenantLabel(p.tenant, p.tenantName, t),
           by:
             p.createdBy && p.createdBy !== 'assistant'
-              ? personOf(p.createdBy)
+              ? (p.requestedByName ?? personOf(p.createdBy, t))
               : (p.requestedByName ?? ''),
           ...(p.createdBy && p.createdBy !== 'assistant' ? {} : { assistant: true }),
           at: p.createdAt,
@@ -231,7 +236,7 @@ export const decisionLabel = (row: Row): [PlainKey, 'success' | 'danger' | 'info
       : [row.kind === 'proposals' ? 'queue.decDeclined' : 'queue.decRejected', 'danger'];
 
 export const deciderOf = (decision: Decision | undefined, t: T) => {
-  const name = decision?.byName ?? personOf(decision?.by);
+  const name = decision?.byName ?? personOf(decision?.by, t);
   return name ? t('queue.decider', { name }) : t('queue.deciderUnknown');
 };
 

@@ -15,6 +15,10 @@ export interface ActorNames {
 
 const unknownForMs = 5 * 60 * 1000;
 
+const looksLikeEmail = (value: string) => /^[^\s@]+@[^\s@]+$/.test(value);
+
+export const isPersonActor = (actor: string) => /^(employee|operator):/.test(actor);
+
 const createActorNames = (store: ConfigEntryStore, now: () => number): ActorNames => {
   const known = new Map<string, string>();
   const unknown = new Map<string, number>();
@@ -25,7 +29,7 @@ const createActorNames = (store: ConfigEntryStore, now: () => number): ActorName
     if (missedAt !== undefined && now() - missedAt < unknownForMs) return undefined;
     const latest = (await store.history(actorNameKind, scope, actor)).at(-1);
     const name = latest && !latest.deleted ? (latest.spec as { name?: unknown }).name : undefined;
-    if (typeof name !== 'string' || !name) {
+    if (typeof name !== 'string' || !name || looksLikeEmail(name)) {
       unknown.set(actor, now());
       return undefined;
     }
@@ -37,6 +41,7 @@ const createActorNames = (store: ConfigEntryStore, now: () => number): ActorName
     remember: async (principal, name) => {
       const person = principal.actor ?? principal;
       if (person.kind !== 'employee' && person.kind !== 'operator') return;
+      if (!name.trim() || looksLikeEmail(name.trim())) return;
       const actor = actorOf(person);
       if ((await nameOf(actor)) === name) return;
       known.set(actor, name);
@@ -70,15 +75,12 @@ export const actorNames = (store: ConfigEntryStore, now = () => Date.now()): Act
   return created;
 };
 
-const looksLikeEmail = (value: string) => /^[^\s@]+@[^\s@]+$/.test(value);
-
-/** The token's own name wins; an email standing in for a name gives way to the sign-in name. */
+/** The token's own name wins, then the sign-in name; an email is never a name. */
 export const personNameOf = (principal: Principal, header: string | undefined) => {
-  const person = principal.actor ?? principal;
-  const claimed = person.name;
+  const claimed = (principal.actor ?? principal).name;
   if (claimed && !looksLikeEmail(claimed)) return claimed;
   if (header && !looksLikeEmail(header)) return header;
-  return claimed ?? header;
+  return undefined;
 };
 
 export const rememberActorNames =

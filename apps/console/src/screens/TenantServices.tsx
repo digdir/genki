@@ -21,13 +21,14 @@ import type { TenantDefinition } from '../types';
 import { formatWhen, PageHeader, TableRegion } from '../ui';
 import { toYaml } from '../yaml';
 import { formatOrgNumber } from './Tenants';
+import { personOf } from './queue/lanes';
 
 const actor = (who: string, name: string | undefined, t: T) =>
   name ??
   (who.startsWith('platform:')
     ? t('tenantServices.byConfigFile')
-    : /^(operator|employee):/.test(who) && !who.includes('http')
-      ? who.replace(/^(operator|employee):(entra:|ansattporten:)?/, '')
+    : /^(operator|employee):/.test(who)
+      ? personOf(who, t)
       : t('tenantServices.byUnknown'));
 
 const withoutVersion = (definition: Record<string, unknown>) => {
