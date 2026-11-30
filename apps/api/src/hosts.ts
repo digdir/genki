@@ -1,4 +1,9 @@
-import type { DefinitionStore, ServiceDefinition, ServiceInterface } from '@genai/definitions';
+import type {
+  DefinitionStore,
+  ServiceDefinition,
+  ServiceInterface,
+  ThemeLayer,
+} from '@genai/definitions';
 import type { HostnameClaimStore } from '@genai/kernel';
 import {
   isHostname,
@@ -13,6 +18,7 @@ import { t } from './i18n/index.js';
 import { isHiddenService } from './internal-services.js';
 import { environmentsOf, pointerOf } from './service-environments.js';
 import { lifecycleOf } from './service-lifecycle.js';
+import type { HostTheme } from './themes.js';
 
 /** The hostnames an operator has opened to hosting, each for one tenant: `host=tenant,host=tenant`. */
 export const hostedHostnamesFrom = (env: NodeJS.ProcessEnv): Map<string, string> =>
@@ -151,8 +157,7 @@ export interface HostView {
     altinnResource: string | null;
   };
   languages: HostLanguage[];
-  /** Designsystemet's default (Digdir) theme until a service's own is built (ADR 0063). */
-  theme: null;
+  theme: HostTheme | null;
   icon: string | null;
   menu: ({ label: Text; page: string } | { label: Text; href: string })[];
   pages: { id: string; title: Text }[];
@@ -167,6 +172,13 @@ export interface HostDeps {
   altinnResource?: string | undefined;
   /** genki's own login client, for a hosted Client without `oidc` (ADR 0061). */
   platformLogin?: { clientId: string; audience: string } | undefined;
+  theme?:
+    | ((
+        tenant: string,
+        own: ThemeLayer | undefined,
+        environment: string,
+      ) => Promise<HostTheme | null>)
+    | undefined;
 }
 
 export interface HostRedirect {
@@ -240,7 +252,7 @@ const resolve = async (
       altinnResource: deps.altinnResource ?? null,
     },
     languages: languagesOf(definition.spec.languages),
-    theme: null,
+    theme: (await deps.theme?.(tenant, shown.theme, environment).catch(() => null)) ?? null,
     icon: shown.icon ?? null,
     menu: (shown.menu ?? []).map((item) =>
       'page' in item

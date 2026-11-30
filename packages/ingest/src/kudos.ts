@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { FetchedFrom } from '@genai/port-knowledge';
 import { processKudosLimiter, type KudosRateLimiter } from './kudos-rate.js';
 
 export interface KudosProfile {
@@ -542,10 +543,21 @@ export const verifyKudosFile = (file: KudosFile, bytes: Uint8Array, source: stri
 
 const deterministicStatuses = new Set([404, 410]);
 
+/**
+ * A Kudos file's verified bytes, with the URL they came from and how: the listed URL itself
+ * (`direct`), or the PDF a landing page names in `citation_pdf_url` (issue 631). A caller that
+ * wants only the bytes reads `.bytes`.
+ */
+export interface FetchedKudosFile {
+  bytes: Uint8Array;
+  url: string;
+  via: FetchedFrom['via'];
+}
+
 export const fetchKudosFile = async (
   file: KudosFile,
   getBytes: (url: string) => Promise<Uint8Array>,
-): Promise<Uint8Array> => {
+): Promise<FetchedKudosFile> => {
   const get = async (url: string) => {
     try {
       return await getBytes(url);
@@ -562,7 +574,7 @@ export const fetchKudosFile = async (
   if (!file.url) throw new FileUnreachable('Kudos lists the file with no url');
   const url = file.url;
   const body = await get(url);
-  if (isPdf(body)) return verifyKudosFile(file, body, 'direct');
+  if (isPdf(body)) return { bytes: verifyKudosFile(file, body, 'direct'), url, via: 'direct' };
   const html = new TextDecoder().decode(body);
   const hop = citationPdfUrl(html);
   if (!hop) {
@@ -574,7 +586,12 @@ export const fetchKudosFile = async (
       `The indexed url ${file.url} served a landing page with no citation_pdf_url`,
     );
   }
-  const hopped = await get(new URL(hop, url).toString());
+  const pdfUrl = new URL(hop, url).toString();
+  const hopped = await get(pdfUrl);
   if (!isPdf(hopped)) throw new Error(`citation_pdf_url ${hop} did not yield a PDF`);
-  return verifyKudosFile(file, hopped, 'citation_pdf_url');
+  return {
+    bytes: verifyKudosFile(file, hopped, 'citation_pdf_url'),
+    url: pdfUrl,
+    via: 'citation_pdf_url',
+  };
 };

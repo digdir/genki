@@ -1284,8 +1284,6 @@ describe('a new service saved as a draft on the server', () => {
         calls.push({ url, method: 'PUT', body: undefined });
         return new Promise<Response>(() => undefined);
       }
-      if (url.includes('/tenants/999777666/definitions/template'))
-        await new Promise((resolve) => setTimeout(resolve, 50));
       return base(input, init);
     };
     const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
@@ -1301,6 +1299,31 @@ describe('a new service saved as a draft on the server', () => {
 
     expect(draftWrites(calls, 'PUT').filter((c) => c.url.includes('/tenants/999777666/'))).toEqual(
       [],
+    );
+  });
+
+  it('saves the new service in the organisation the address names when the address changes it', async () => {
+    const { calls, fetch: base } = quiet();
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === 'PUT' && url.includes('/tenants/999888777/') && draftPath.test(url)) {
+        calls.push({ url, method: 'PUT', body: undefined });
+        return new Promise<Response>(() => undefined);
+      }
+      return base(input, init);
+    };
+    const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
+    await auth.login();
+    window.location.hash = '#/services/new';
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(draftWrites(calls, 'PUT')).toHaveLength(1));
+
+    window.location.hash = '#/services/new?org=999777666';
+
+    await waitFor(() =>
+      expect(
+        draftWrites(calls, 'PUT').filter((c) => c.url.includes('/tenants/999777666/')),
+      ).toHaveLength(1),
     );
   });
 

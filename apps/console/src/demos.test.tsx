@@ -94,6 +94,13 @@ const library = {
 const cards = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 
 describe('the demo library', () => {
+  it('links to the page that connects and disconnects Claude Code', async () => {
+    render(<Demos api={apiFor({ '/operator/demos': library })} />);
+
+    const link = await screen.findByRole('link', { name: 'Koble til Claude Code' });
+    expect(link.getAttribute('href')).toBe('#/demo-connect');
+  });
+
   it('marks a demo recorded on another genki version as out of date, and a failed one as failed', async () => {
     render(<Demos api={apiFor({ '/operator/demos': library })} />);
 
@@ -151,7 +158,7 @@ describe('a demo', () => {
     const detail = { ...demo(), genkiVersion: '0.43.0', recordings: [recording()] };
     render(<Demos api={apiFor({ '/operator/demos/playground': detail })} demo="playground" />);
 
-    expect(await screen.findByRole('textbox', { name: 'Vist tekst, replikk 2' })).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: 'Replikk, steg 2' })).toBeTruthy();
     expect(await screen.findByText('1:05')).toBeTruthy();
   });
 

@@ -18,6 +18,7 @@ import {
   pipelineSpec,
   ResponseTooLarge,
   type DocumentConverter,
+  type PdfLayout,
   type PipelineSpec,
 } from '@genai/ingest';
 import {
@@ -45,11 +46,13 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsLevelledDerivation,
   textLayerDerivation,
   textLayerPartsDerivation,
   type AcceptedConverter,
   type ConversionUnit,
   type DatasetConfig,
+  type FetchedFrom,
   type StoredConversion,
   type StoredConversions,
 } from '@genai/port-knowledge';
@@ -81,6 +84,7 @@ import {
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { nothingSearchableMessage } from './heavy-work.js';
 import { givingWayMs, knowledgeWork, replacementRuns } from './knowledge-handlers.js';
 import { conversionRunJobs } from './knowledge-jobs.js';
 
@@ -232,6 +236,12 @@ interface ScenarioOptions {
   chunking?: Record<string, unknown>;
   /** Whether the chunk columns of parts can be added; they can when left out (issue 635). */
   chunkColumns?: () => Promise<boolean>;
+  /** Reads a PDF's outline and text sizes for Docling's parts (issue 516). */
+  pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
+  /** Where a convert job's fetch says it got the file, as a Kudos listing says it (issue 631). */
+  fetchedFrom?: FetchedFrom;
+  /** An error the records' write of a fetched URL throws (issue 631). */
+  fetchedWriteError?: Error;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -287,10 +297,17 @@ const scenario = async (options: ScenarioOptions = {}) => {
     },
   };
   const deps: Parameters<typeof knowledgeWork>[0] = {
-    records: knowledgeRecordsOf(writer()),
+    records: options.fetchedWriteError
+      ? Object.assign(knowledgeRecordsOf(writer()), {
+          fetched: async () => {
+            throw options.fetchedWriteError;
+          },
+        })
+      : knowledgeRecordsOf(writer()),
     conversions,
     converter,
     ...(options.nativeOutputs ? { nativeOutputs: options.nativeOutputs } : {}),
+    ...(options.pdfLayout ? { pdfLayout: options.pdfLayout } : {}),
     ...(options.log ? { log: options.log } : {}),
     ...(options.bound ? { bound: options.bound } : {}),
     chunkColumns: options.chunkColumns ?? (() => addChunkColumns(owner())),
@@ -321,15 +338,19 @@ const scenario = async (options: ScenarioOptions = {}) => {
         scope,
         s,
       );
-      const { fetchError, fetchedMimetype } = options;
+      const { fetchError, fetchedMimetype, fetchedFrom } = options;
       const file = listing.file?.bind(listing);
-      if ((!fetchError && !fetchedMimetype) || !file) return listing;
+      if ((!fetchError && !fetchedMimetype && !fetchedFrom) || !file) return listing;
       return Object.assign(listing, {
         file: async (record: unknown, sha256: string) => {
           const error = fetchError?.();
           if (error) throw error;
           const fetched = await file(record as never, sha256);
-          return fetchedMimetype ? { ...fetched, mimetype: fetchedMimetype } : fetched;
+          return {
+            ...fetched,
+            ...(fetchedMimetype ? { mimetype: fetchedMimetype } : {}),
+            ...(fetchedFrom ? { fetchedFrom } : {}),
+          };
         },
       });
     },
@@ -412,15 +433,16 @@ const ingest = async (s: Scenario, admittedAt?: Date) => {
 };
 
 /** Ends a run as the reconciler would once its jobs have ended. */
-const endRun = async (run: string) => {
+const endRun = async (
+  run: string,
+  outcome: Parameters<typeof runRecords.end>[1] = {
+    status: 'succeeded',
+    report: { failedDocuments: 0 },
+  },
+) => {
   const record = await runRecords.find(run);
   if (record)
-    await runRecords.end(
-      record,
-      { status: 'succeeded', report: { failedDocuments: 0 } },
-      new Date().toISOString(),
-      { expiredError: 'expired' },
-    );
+    await runRecords.end(record, outcome, new Date().toISOString(), { expiredError: 'expired' });
 };
 
 /** Works the jobs a scenario sent, convert and index, until none is left. */
@@ -488,6 +510,15 @@ const stored = async (sha256?: string) =>
 
 const sha = async (bytes: Uint8Array) =>
   (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
+
+/** The fetched URLs kept with a scenario's document files (issue 631). */
+const fetchFromOf = async (s: Scenario) =>
+  (
+    await admin.query<{ fetch_from: Record<string, unknown> }>(
+      `select fetch_from from src_files where dataset = $1 order by document, file`,
+      [s.dataset.id],
+    )
+  ).rows.map((r) => r.fetch_from);
 
 /** The dead letters of the convert queue an organisation's console would read. */
 const deadLettersFor = async (tenant: string) => {
@@ -1538,6 +1569,55 @@ describe('stored conversions', () => {
     ]);
   }, 60_000);
 
+  it("a convert job keeps the URL it fetched the file from on its own document's file", async () => {
+    await clearConvertJobs();
+    const fetchedFrom = { url: 'https://kudos.dfo.no/files/egen.pdf', via: 'direct' as const };
+    const s = await scenario({ fetchedFrom });
+    await s.file('egen.pdf', pdfBytes([['Egen rapport om hentet adresse.']]));
+    await ingest(s);
+    await drain(s);
+
+    expect(await fetchFromOf(s)).toEqual([fetchedFrom]);
+  }, 60_000);
+
+  it('a conversion is stored when the fetched URL cannot be written, and the error is logged by its name', async () => {
+    await clearConvertJobs();
+    const logged: { msg: string; fields: Record<string, unknown> }[] = [];
+    const failure = Object.assign(new Error('connection reset'), { name: 'RecordsDown' });
+    const s = await scenario({
+      fetchedFrom: { url: 'https://kudos.dfo.no/files/nede.pdf', via: 'direct' },
+      fetchedWriteError: failure,
+      log: (msg, fields) => logged.push({ msg, fields }),
+    });
+    await s.file('nede.pdf', pdfBytes([['Rapport som hentes mens adressen ikke kan lagres.']]));
+    await ingest(s);
+    await drain(s);
+
+    expect(s.converted).toEqual(['nede.pdf']);
+    expect(await fetchFromOf(s)).toEqual([{}]);
+    expect(logged).toContainEqual({
+      msg: 'fetched url could not be kept',
+      fields: { error: 'RecordsDown' },
+    });
+  }, 60_000);
+
+  it('a fetched URL is never read by another dataset that holds the same file', async () => {
+    await clearConvertJobs();
+    const fetchedFrom = { url: 'https://kudos.dfo.no/files/felles.pdf', via: 'direct' as const };
+    const a = await scenario({ fetchedFrom });
+    const b = await scenario({ tenant: OTHER_ORG, fetchedFrom });
+    const pdf = pdfBytes([['Felles rapport med adresse fra den ene.']]);
+    await a.file('felles.pdf', pdf);
+    await b.file('felles.pdf', pdf);
+    await ingest(a);
+    await ingest(b);
+    await drain(a, b);
+
+    expect([...a.converted, ...b.converted]).toEqual(['felles.pdf']);
+    expect(await fetchFromOf(a)).toEqual([fetchedFrom]);
+    expect(await fetchFromOf(b)).toEqual([{}]);
+  }, 60_000);
+
   it('a conversion with native output writes it to the native output store and keeps its path', async () => {
     await clearConvertJobs();
     const container = new InMemoryNativeOutputContainer();
@@ -1587,8 +1667,8 @@ const seedBatch = (prefix: string) => ({
   settings: settingsHash(docling.settings),
 });
 
-/** A DoclingDocument with one body paragraph per page. */
-const doclingJson = (pages: string[]) => ({
+/** A DoclingDocument with one body paragraph per page, or one item of each of `labels`. */
+const doclingJson = (pages: string[], labels: string[] = []) => ({
   schema_name: 'DoclingDocument',
   version: '1.10.0',
   body: { self_ref: '#/body', children: pages.map((_, i) => ({ $ref: `#/texts/${i}` })) },
@@ -1597,7 +1677,7 @@ const doclingJson = (pages: string[]) => ({
     parent: { $ref: '#/body' },
     children: [],
     content_layer: 'body',
-    label: 'text',
+    label: labels[i] ?? 'text',
     prov: [
       {
         page_no: i + 1,
@@ -1711,6 +1791,25 @@ describe('seeded conversions', () => {
     expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain(
       'Docling leste baksiden.',
     );
+  }, 60_000);
+
+  it('a seeded file has no fetched URL', async () => {
+    await clearConvertJobs();
+    const report = reportOf('seeded-url');
+    const file = await sha(report);
+    const blob = seedContainer();
+    await blob.put(file, ['Docling leste forsiden.']);
+    const s = await scenario({
+      nativeOutputs: blob.store,
+      fetchedFrom: { url: 'https://kudos.dfo.no/files/seeded.pdf', via: 'direct' },
+    });
+    await seed(s, file.slice(0, 2));
+    await s.file('rapport.pdf', report);
+    await ingest(s);
+    await drain(s);
+
+    expect(s.converted).toEqual([]);
+    expect(await fetchFromOf(s)).toEqual([{}]);
   }, 60_000);
 
   it("a seeded conversion's pages can be made again from its Blob copy alone", async () => {
@@ -2250,6 +2349,37 @@ describe('replacement runs', () => {
     expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain(
       'Skannet side lest med OCR.',
     );
+  }, 60_000);
+
+  it('a file whose text layer chunks to nothing is skipped as no_chunks in the fill, which fails and still gets a Docling conversion', async () => {
+    await clearConvertJobs();
+    const docling: { current?: DocumentConverter } = {};
+    const server = await doclingServer(() =>
+      doclingRead(['Docling leser hele brevet, som er langt nok til et avsnitt for seg selv.']),
+    );
+    // A minimum the text layer's one short line never reaches, and Docling's line does.
+    const s = await scenario({ docling, now: () => night, chunking: { minimumLength: 40 } });
+    const pdf = pdfBytes([['Kort brev.']]);
+    await s.file('brev.pdf', pdf);
+    const done = await ingest(s);
+    await drain(s);
+    const states = () =>
+      admin.query(`select state, reason from src_documents where dataset = $1`, [s.dataset.id]);
+    expect((await states()).rows).toEqual([{ state: 'skipped', reason: 'no_chunks' }]);
+    // Its file's next conversion indexes the skipped record again, as it would a no_text one.
+    expect(await conversions.holding(s.dataset.id, 'docs', await sha(pdf))).toHaveLength(1);
+    // The fill wrote nothing searchable, so it ends failed, as finishRun ends it.
+    await admin.query(
+      `delete from pgboss.job where name = 'knowledge.index' and data ->> 'run' = $1`,
+      [done.run],
+    );
+    await endRun(done.run, { status: 'failed', error: nothingSearchableMessage });
+
+    docling.current = doclingFor(server.url);
+    expect(await replace(s, done.run)).toBeDefined();
+    await drain(s);
+
+    expect((await states()).rows).toEqual([{ state: 'stored', reason: null }]);
   }, 60_000);
 
   it('a Docling conversion of another version or settings counts as Docling: the seeded ones are not converted again', async () => {
@@ -2814,6 +2944,20 @@ describe('short Docling conversions', () => {
     const s = await scenario({ nativeOutputs: blob.store, now: () => night });
     const file = await shortReport(s, 'kort', blob);
     await filled(s);
+
+    expect(await shortFiles(s)).toEqual([file]);
+  }, 60_000);
+
+  it('a short file whose record was skipped as no_chunks is still short', async () => {
+    await clearConvertJobs();
+    const blob = seedContainer();
+    const s = await scenario({ nativeOutputs: blob.store, now: () => night });
+    const file = await shortReport(s, 'ingen-biter', blob);
+    await filled(s);
+    await admin.query(
+      `update src_documents set state = 'skipped', reason = 'no_chunks' where dataset = $1`,
+      [s.dataset.id],
+    );
 
     expect(await shortFiles(s)).toEqual([file]);
   }, 60_000);
@@ -3515,6 +3659,85 @@ describe('conversion parts', () => {
       ['Baksiden.'],
     ]);
     expect(parts?.outputPath).toBe((await conversions.find(file, acceptedConverters))?.outputPath);
+  }, 60_000);
+
+  /** Docling's answer with a heading a page: an unnumbered chapter, a heading under it, and its section 3.2. */
+  const headed = () => ({
+    status: 200,
+    body: JSON.stringify({
+      status: 'success',
+      errors: [],
+      document: {
+        filename: 'document.pdf',
+        json_content: doclingJson(
+          ['Tildeling', 'Hvem kan søke', '3.2 Søknad'],
+          ['section_header', 'section_header', 'section_header'],
+        ),
+      },
+    }),
+  });
+  const outline = {
+    outline: [
+      { title: 'Tildeling', level: 1, page: 1 },
+      { title: '3.2 Søknad', level: 2, page: 3 },
+    ],
+    runs: [],
+  };
+  const levelled: AcceptedConverter[] = [
+    { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
+  ];
+
+  it("a Docling convert job stores docling-parts 2, with heading levels from the PDF's outline", async () => {
+    await clearConvertJobs();
+    const server = await doclingServer(headed);
+    const read: Uint8Array[] = [];
+    const s = await scenario({
+      docling: { current: doclingFor(server.url) },
+      nativeOutputs: seedContainer().store,
+      pdfLayout: async (bytes) => {
+        read.push(bytes);
+        return outline;
+      },
+    });
+    const pdf = reportOf('niva');
+    const file = await sha(pdf);
+    await s.file('niva.pdf', pdf);
+
+    await ingest(s);
+    await drain(s);
+
+    expect(read.map((bytes) => Buffer.from(bytes).equals(Buffer.from(pdf)))).toEqual([true]);
+    const parts = (await conversions.find(file, levelled))?.units?.flatMap((u) => u.parts);
+    expect(parts?.map((p) => [p.level, p.headingPath])).toEqual([
+      [1, []],
+      [2, ['Tildeling']],
+      [2, ['Tildeling']],
+    ]);
+    expect(await conversions.find(file, doclingPartsOnly)).toBeUndefined();
+  }, 60_000);
+
+  it('a Docling convert job whose PDF layout cannot be read stores docling-parts 1', async () => {
+    await clearConvertJobs();
+    const server = await doclingServer(headed);
+    const logged: string[] = [];
+    const s = await scenario({
+      docling: { current: doclingFor(server.url) },
+      nativeOutputs: seedContainer().store,
+      pdfLayout: async () => {
+        throw new TypeError('broken outline');
+      },
+      log: (msg) => logged.push(msg),
+    });
+    const pdf = reportOf('uten-niva');
+    const file = await sha(pdf);
+    await s.file('uten-niva.pdf', pdf);
+
+    await ingest(s);
+    await drain(s);
+
+    expect(await conversions.find(file, levelled)).toBeUndefined();
+    expect((await conversions.find(file, doclingPartsOnly))?.units).toHaveLength(3);
+    expect(logged).toContain('pdf layout could not be read');
   }, 60_000);
 
   it('text-layer-parts gives parts to PDFs only', async () => {
@@ -4356,6 +4579,42 @@ describe('parts chunking (issue 635)', () => {
     expect((await partsChunks(s.generation)).map((c) => c.text)).toEqual(pages);
   }, 60_000);
 
+  it('a parts pipeline reads docling-parts 2 before docling-parts 1 of the same file, also in a generation that recorded only version 1', async () => {
+    await clearConvertJobs();
+    const s = await scenario({ chunking: partsChunking });
+    const report = reportOf('begge-versjoner');
+    const file = await sha(report);
+    await conversions.store(partsConversion(file, ['Versjon én.']), noIndex);
+    await conversions.store(
+      { ...partsConversion(file, ['Versjon to.']), derivation: doclingPartsLevelledDerivation },
+      noIndex,
+    );
+    const levelledParts = await conversions.find(file, [
+      { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
+    ]);
+    await s.file('rapport.pdf', report);
+
+    await ingest(s);
+    // A generation made before version 2: its recipe reads version 1 and the text layer's parts.
+    await admin.query(
+      `update kn_generations
+          set recipe = jsonb_set(recipe, '{chunking,docs,reads}', $2::jsonb)
+        where generation = $1`,
+      [
+        s.generation,
+        JSON.stringify([
+          { converter: 'docling', derivation: 'docling-parts', version: 1 },
+          { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
+        ]),
+      ],
+    );
+    await drain(s);
+
+    expect((await partsChunks(s.generation)).map((c) => [c.text, c.conversion])).toEqual([
+      ['Versjon to.', levelledParts?.id],
+    ]);
+  }, 60_000);
+
   it('the recipe records the derivations a parts chunking reads', async () => {
     await clearConvertJobs();
     const s = await scenario({ chunking: partsChunking });
@@ -4369,6 +4628,7 @@ describe('parts chunking (issue 635)', () => {
     expect(rows[0]?.chunking).toMatchObject({
       strategy: { kind: 'parts-unit', splitMaxLength: 4000 },
       reads: [
+        { converter: 'docling', derivation: 'docling-parts', version: 2 },
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
       ],

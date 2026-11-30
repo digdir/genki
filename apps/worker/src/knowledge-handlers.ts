@@ -28,6 +28,7 @@ import {
   type DocumentRecords,
   type KnowledgeListingScope,
   type Listing,
+  type PdfLayout,
   type PipelineSpec,
   type RecordTransaction,
 } from '@genai/ingest';
@@ -53,6 +54,7 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsLevelledDerivation,
   isPartsKey,
   GenerationBusy,
   textLayerDerivation,
@@ -100,6 +102,12 @@ export interface KnowledgeHandlerDeps {
    * file it refuses, a file that is not a PDF among them, goes to the text layer in the same job.
    */
   docling?: DocumentConverter;
+  /**
+   * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
+   * parts as `docling-parts` 2, with heading levels (issue 516). Without it, or when it fails, the
+   * parts are version 1.
+   */
+  pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
   /**
    * The Blob container for converters' native output (#473), keyed by file sha256; the text layer
    * has none, so nothing is written there until Docling.
@@ -840,6 +848,7 @@ export const knowledgeWork = (
     run: IngestionExecution,
     sender: IngestionExecution | undefined,
   ) {
+    let fetched: { file: DocumentFile; record: { dataset: string; id: string } };
     try {
       const waiter = sender
         ? { dataset: job.data.dataset, record: job.data.record }
@@ -850,10 +859,21 @@ export const knowledgeWork = (
         throw new Error(`record ${waiter.record} is not a record of its dataset`);
       const { listing } = await listingFor(deps, sender ?? run, job.signal, () => deps.converter);
       if (!listing.file) throw new Error(`the source of record ${waiter.record} fetches no file`);
-      return await listing.file(record.record, job.data.file);
+      fetched = { file: await listing.file(record.record, job.data.file), record };
     } catch (error) {
       throw new FetchFailed(error);
     }
+    // Where the bytes came from is kept with this record's file only, never with the conversion
+    // every organisation that holds the file shares (issue 631, ADR 0042). It is extra
+    // information: a failed write is logged by the error's name, and the conversion goes on.
+    const from = fetched.file.fetchedFrom;
+    if (from)
+      try {
+        await deps.records.fetched(fetched.record, job.data.file, from);
+      } catch (error) {
+        deps.log?.('fetched url could not be kept', { error: (error as Error).name });
+      }
+    return fetched.file;
   }
 
   /** The index job of a record whose wait a stored conversion ended. */
@@ -916,6 +936,20 @@ export const knowledgeWork = (
     if (looksLikePdf(file.bytes))
       await storeParts(conversions, target, textLayerPartsDerivation, () => textLayerParts(pages));
     await conversions.store({ ...target, derivation: textLayerDerivation, pages }, sendIndex);
+  }
+
+  /**
+   * A PDF's outline and text sizes for its heading levels (issue 516), or undefined for a file that
+   * is no PDF or that the reader fails on: its parts are then version 1, and the job goes on.
+   */
+  async function layoutOf(file: DocumentFile) {
+    if (!deps.pdfLayout || !looksLikePdf(file.bytes)) return undefined;
+    try {
+      return await deps.pdfLayout(file.bytes);
+    } catch (error) {
+      deps.log?.('pdf layout could not be read', { error: (error as Error).name });
+      return undefined;
+    }
   }
 
   /**
@@ -1051,11 +1085,13 @@ export const knowledgeWork = (
           ...(conversion.output ? { output: conversion.output } : {}),
         };
         const output = conversion.output;
-        if (made.name === doclingIdentity.name && output)
+        if (made.name === doclingIdentity.name && output) {
+          const layout = await layoutOf(file);
           parts = {
-            derivation: doclingPartsDerivation,
-            derive: () => doclingParts(readDoclingOutput(output)).units,
+            derivation: layout ? doclingPartsLevelledDerivation : doclingPartsDerivation,
+            derive: () => doclingParts(readDoclingOutput(output), layout ? { layout } : {}).units,
           };
+        }
         // By its bytes, not its name or media type: a source can pass on a server's Content-Type,
         // such as application/octet-stream for a PDF.
         else if (made.name === textLayer.name && looksLikePdf(file.bytes))

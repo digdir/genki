@@ -35,7 +35,6 @@ export {
   SettingsBeta,
   SettingsGeneral,
   SettingsPrivacy,
-  experimentsOn,
   type AnswerLanguage,
   type AnswerLength,
   type OpenWith,
@@ -49,6 +48,7 @@ export {
   type SettingsSharedThread,
   type TextSize,
 } from './SettingsPages.js';
+export { experimentsOn } from './experiments.js';
 export { generalRowsOf, settingsGeneralRows, type SettingsGeneralRow } from './general.js';
 export { colorSchemes, isColorScheme, type ColorScheme } from './colorScheme.js';
 export { displayLevels, isDisplayLevel, type DisplayLevel } from './displayLevel.js';

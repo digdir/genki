@@ -17,7 +17,9 @@ responsibilities:
   - Tenancy, RLS and content keys, wrapped by versioned master keys (ADR 0070)
   - Rate-limit windows shared by every API replica
   - The last good model listing per connection and the claim on the next re-list
+  - A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)
 files:
+  - packages/providers-postgres/src/block-drafts.ts
   - packages/providers-postgres/src/event-log.ts
   - packages/providers-postgres/src/schema.ts
   - packages/providers-postgres/src/tenancy.ts
@@ -27,12 +29,20 @@ files:
   - packages/providers-postgres/src/provider-objects.ts
   - packages/providers-postgres/src/job-runs.ts
   - packages/providers-postgres/src/models.ts
+  - packages/providers-postgres/src/broadcast.ts
 input: Store calls
 output: SQL
 replaces:
   - module: data
     how: Datahike over Postgres, now plain Postgres with RLS
 edges:
+  - to: block-ops
+    label: Stores block drafts and their op log
+    kind: call
+    target: call
+    witness:
+      file: packages/providers-postgres/src/block-drafts.ts
+      imports: '@genai/block-ops'
   - to: port-usage
     label: Stores usage buckets and currency rates
     kind: call

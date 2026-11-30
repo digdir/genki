@@ -91,5 +91,24 @@ export const services = {
     'The service has only the edition in use. Publish an earlier edition again instead of publishing from the test edition or undoing publishing.',
   environmentPinNotAllowed:
     'Version {version} does not run in any environment this key or frontend may use.',
+  environmentBlockUnknown:
+    'The design element {block} was not found in that edition, or the organisation may not use it.',
+  environmentBlockNotPlaced:
+    'The version the environment {environment} runs does not use the design element {block}.',
+  environmentBlockSame: 'The environment {environment} already uses edition {edition} of {block}.',
+  environmentBlockNoEarlier:
+    'The environment {environment} has no earlier edition of {block} to roll back to.',
+  environmentBlockEdition: 'Give the edition of the design element as a positive whole number.',
+  environmentBlockKeepsLatest:
+    'Same as version {version}, since {block} changed only in the environment {environment}: {reason}',
+  environmentBlockRollbackLive:
+    'Only the edition in use can go back. The test edition stays where it is.',
+  environmentBlockEnvironmentVersion:
+    'Give the version the environment runs as a positive whole number.',
+  environmentBlockLatestMoved:
+    'The latest version is now version {version}, and the environments that followed publishes are pinned where they were. Publish the test edition again.',
+  environmentBlockDraftFollowed: 'Followed published version {version}: {reason}',
+  environmentPublishedMeanwhile:
+    'The service was published while the change was made. Reload the versions and try again.',
   costBasisRecentRuns: "the average of the owner's runs in the last 30 days, rounded",
 } satisfies Translation<typeof source>;

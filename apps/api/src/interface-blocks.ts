@@ -1,4 +1,6 @@
-import { isRefBlockId, type RefBlockPayload } from '@genai/contracts';
+import { isBuiltInBlockId, isRefBlockId, type RefBlockPayload } from '@genai/contracts';
+import type { BuiltInLook, BuiltInLooks } from '@genai/contracts/block-looks';
+import { withoutExtensions } from '@genai/contracts/block-template';
 import {
   parseBlockRef,
   templateReads,
@@ -40,7 +42,7 @@ export const refBlockPayload = (
     ...(spec.props ? { props: spec.props } : {}),
     ...(spec.texts ? { texts: spec.texts } : {}),
     reads: spec.tier === 'code' ? (spec.code?.reads ?? []) : templateReads(spec.template),
-    ...(spec.template ? { template: spec.template } : {}),
+    ...(spec.template ? { template: withoutExtensions(spec.template) } : {}),
     ...(frameUrl && spec.code
       ? {
           frame: {
@@ -84,4 +86,40 @@ export const resolveInterfaceBlocks = async (
     if (payload) blocks[ref] = payload;
   }
   return blocks;
+};
+
+export const resolveInterfaceLooks = async (
+  store: Pick<DefinitionStore, 'get'>,
+  tenant: string,
+  layout: ServiceInterface['layout'],
+): Promise<BuiltInLooks> => {
+  const looks: BuiltInLooks = {};
+  const pinned = zones.flatMap((zone) =>
+    (layout?.zones[zone] ?? []).flatMap((placed) =>
+      isBuiltInBlockId(placed.block) && placed.ref
+        ? [{ block: placed.block, ref: placed.ref }]
+        : [],
+    ),
+  );
+  for (const { block, ref } of pinned) {
+    const target = parseBlockRef(ref);
+    if (!target || Object.hasOwn(looks, block)) continue;
+    const found = await store.get('Block', target.publisher, target.id, target.version);
+    if (!found || !mayUseEdition(tenant, target.publisher, found)) continue;
+    const spec = blockSpecOf(found);
+    if (spec.tier !== 'built-in' || spec.builtIn !== block) continue;
+    const look: BuiltInLook = {
+      ...(spec.look ? { variables: spec.look } : {}),
+      ...(spec.texts?.nb || spec.texts?.en
+        ? {
+            texts: {
+              ...(spec.texts.nb ? { nb: spec.texts.nb } : {}),
+              ...(spec.texts.en ? { en: spec.texts.en } : {}),
+            },
+          }
+        : {}),
+    };
+    if (look.variables || look.texts) looks[block] = look;
+  }
+  return looks;
 };

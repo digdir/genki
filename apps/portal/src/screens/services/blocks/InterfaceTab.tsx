@@ -24,7 +24,7 @@ import {
   type PinnedRef,
 } from './layoutStore';
 import type { PinnedDraft } from '../../../api/design';
-import { FromLibrary, usePinnedBlocks, type PinActions } from './FromDesign';
+import { FromLibrary, usePinnedBlocks, usePinnedLooks, type PinActions } from './FromDesign';
 import { useFlag, useFlags } from '../../../flags';
 import type { TryRun } from './TryView';
 
@@ -92,9 +92,10 @@ export const InterfaceTab = ({
     return found && found !== 'foreign' ? (found.pinned ?? []) : [];
   }, [storedJson, studio]);
   const refBlocks = usePinnedBlocks(api, tenant, pinned);
+  const looks = usePinnedLooks(api, tenant, stored);
   const run = useMemo(
-    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks }),
-    [api, tenant, definition, files, pinned, refBlocks],
+    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks }),
+    [api, tenant, definition, files, pinned, refBlocks, looks],
   );
   // The address Åpne tjenesten opens; a service never published has none to look up yet.
   const { address: serviceUrl } = useServiceAddress(api, tenant, service, published);

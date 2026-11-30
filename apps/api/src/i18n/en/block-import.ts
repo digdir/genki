@@ -29,6 +29,7 @@ export const blockImport = {
   droppedStyle: 'Removed styles; the design element uses Designsystemet',
   droppedElement: 'Removed the element <{element}>',
   colours: 'The colours follow the theme',
+  mappedToken: 'Turned {property} into the Designsystemet token {token}',
   englishLeftOut: 'The texts are in bokmål only; add English in Design',
   buttonWithoutEvent: 'A button without data-genki-event became text',
   linkAsText: 'A link inside running text became text',

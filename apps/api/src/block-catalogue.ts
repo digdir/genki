@@ -11,6 +11,7 @@ import {
   type BlockUse,
   type BlockZone,
   type Principal,
+  isBuiltInBlockId,
   isFromClaude,
 } from '@genai/contracts';
 import {
@@ -20,6 +21,7 @@ import {
   type ServiceDefinition,
   type ValidationError,
 } from '@genai/definitions';
+import { builtInLookOf } from '@genai/contracts/block-look-manifests';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorNames } from './actor-names.js';
@@ -111,7 +113,12 @@ const withPin = (
     layout.zones[zone] = layout.zones[zone].filter((p) => !isPinOf(p, pin.publisher, pin.id));
   const zone = pin.zone ?? first?.zone ?? pin.fallback;
   const settings = pin.entry.settings ?? first?.placed.settings;
-  const entry = { ...pin.entry, ...(settings === undefined ? {} : { settings }) };
+  const slots = first?.placed.slots;
+  const entry = {
+    ...pin.entry,
+    ...(settings === undefined ? {} : { settings }),
+    ...(slots === undefined ? {} : { slots }),
+  };
   const index = first && first.zone === zone ? first.index : layout.zones[zone].length;
   layout.zones[zone].splice(index, 0, entry);
   return { definition: next, at: `spec.interface.layout.zones.${zone}[${index}]` };
@@ -206,7 +213,11 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       };
       const keys = new Set([...pinned.draft.keys(), ...pinned.test.keys(), ...pinned.inUse.keys()]);
       for (const key of keys) {
-        const use: BlockUse = { service: entry.id, name };
+        const use: BlockUse = {
+          service: entry.id,
+          name,
+          hasTest: Object.hasOwn(environments, testEnvironment),
+        };
         const draftEdition = pinned.draft.get(key);
         const testEdition = pinned.test.get(key);
         const inUseEdition = pinned.inUse.get(key);
@@ -250,6 +261,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       publisherName: publisherNames.get(block.publisher) ?? block.publisher,
       id: block.id,
       tier: spec.tier,
+      ...(isBuiltInBlockId(spec.builtIn) ? { builtIn: spec.builtIn } : {}),
       origin,
       title: spec.title,
       ...(spec.summary ? { summary: spec.summary } : {}),
@@ -351,6 +363,8 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
             : undefined,
           summary.publisherName,
         );
+        const lookManifest =
+          spec.tier === 'built-in' ? builtInLookOf(spec.builtIn ?? '') : undefined;
         const detail: BlockDetail = {
           ...summary,
           editions: editions.map((v) => editionOf(v, byName)),
@@ -360,6 +374,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
             ...(render ? { render } : {}),
           },
           usedIn,
+          ...(lookManifest ? { lookManifest } : {}),
         };
         const review =
           studio && publisher === guard.tenant
@@ -392,7 +407,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
           return c.json({ valid: false, errors: validated.errors, reads: [], fixtures });
         const definition = validated.definition as BlockDefinition;
         const errors: ValidationError[] = [
-          ...blockPublisherProblems(definition, guard.principal),
+          ...blockPublisherProblems(definition, guard.principal, deps.platformTenant),
           ...(await mounted.admin.check(definition, read.files, guard.principal)),
         ];
         if (errors.length > 0) return c.json({ valid: false, errors, reads: [], fixtures });

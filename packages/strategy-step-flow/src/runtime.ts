@@ -149,10 +149,11 @@ export const resultParts = (value: unknown): Part[] => {
   return [{ mime: 'application/json', body: { kind: 'json', json: value } }];
 };
 
-const withMedia = (parts: Part[], progress: Progress): Part[] => {
-  const returned = new Set(mediaAttachments(parts).map((a) => `${a.tenant}/${a.path}`));
+const withMedia = (result: Part[], progress: Progress, tenant: string): Part[] => {
+  const parts = result.filter((p) => mediaAttachments([p]).every((a) => a.tenant === tenant));
+  const returned = new Set(mediaAttachments(parts).map((a) => a.path));
   const made = mediaRefsIn(Object.values(progress.done).map((r) => r.output)).filter(
-    (ref) => !returned.has(`${ref.tenant}/${ref.path}`),
+    (ref) => ref.tenant === tenant && !returned.has(ref.path),
   );
   return made.length ? [...parts, ...made.map(mediaPart)] : parts;
 };
@@ -254,7 +255,9 @@ class Runner {
     frame.steps[step.id] = record;
     this.progress.done[key] = record;
     await this.save();
-    const media = step.block ? mediaRefsIn(record.output) : [];
+    const media = step.block
+      ? mediaRefsIn(record.output).filter((ref) => ref.tenant === this.ctx.tenant)
+      : [];
     yield this.notice(step, key, action, record.status, Date.now() - started, media);
     return record.output;
   }
@@ -514,7 +517,7 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
             steps: frame.steps,
           })
         : last;
-      yield { type: 'kernel.result', data: withMedia(resultParts(value), progress) };
+      yield { type: 'kernel.result', data: withMedia(resultParts(value), progress, ctx.tenant) };
     } catch (error) {
       if (error instanceof Paused) return;
       throw error;

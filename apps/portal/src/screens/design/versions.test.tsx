@@ -46,67 +46,13 @@ const recording = (
 };
 
 const open = async (path: string, fetch?: typeof globalThis.fetch) => {
-  await studioAt(`#/design/${path}/versions`, fetch);
-  return screen.findByRole('heading', { level: 1 });
+  await studioAt(`#/design/${path}`, fetch);
+  const heading = await screen.findByRole('heading', { level: 1 }, { timeout: 5000 });
+  fireEvent.click(screen.getByText('Mer'));
+  return heading;
 };
 
-const pinned = () => Response.json({ definition: {}, files: {}, baseVersion: null, checks: [] });
-
-describe('Utgaver og deling', () => {
-  it('shows the newest edition in the test edition and the edition in use', async () => {
-    expect((await open('999888777/kildeliste-kompakt')).textContent).toBe('Kildeliste kompakt v3');
-    const test = screen.getByRole('region', { name: 'Testutgave' });
-    expect(within(test).getByText('v3')).toBeTruthy();
-    const prod = screen.getByRole('region', { name: 'I bruk' });
-    expect(within(prod).getByText('v2')).toBeTruthy();
-    expect(within(prod).getByText('I bruk i én tjeneste.')).toBeTruthy();
-  });
-
-  it('puts the newest edition into the testutgave of a service that has an older one', async () => {
-    const { fetch, sent } = recording((one) => (one.method === 'PUT' ? pinned() : undefined));
-    await open('999888777/kildeliste-kompakt', fetch);
-    const table = screen.getByRole('region', { name: 'Hva tjenestene får' });
-    fireEvent.click(
-      within(table).getAllByRole('button', { name: 'Legg v3 i test' })[0] as HTMLElement,
-    );
-    expect(await screen.findByText(/Lagt i testutgaven/)).toBeTruthy();
-    const pin = sent.find((s) => s.method === 'PUT');
-    expect(pin?.path).toMatch(
-      /\/services\/rapportassistenten\/draft\/blocks\/999888777\/kildeliste-kompakt$/,
-    );
-    expect(pin?.body).toEqual({ version: 3 });
-  });
-
-  it('puts the newest edition in use for a service that has it in its test edition, with a reason', async () => {
-    const blocks = exampleDesignBlocks();
-    const own = blocks.find((b) => b.id === 'kildeliste-kompakt');
-    if (own)
-      own.usedIn = [
-        { service: 'rapportassistenten', name: 'Rapportassistenten', test: 3, inUse: 2 },
-      ];
-    const { fetch, sent } = recording(
-      (one) =>
-        one.path.endsWith('/promote')
-          ? Response.json({ environments: [], latestVersion: 3 })
-          : undefined,
-      blocks,
-    );
-    await open('999888777/kildeliste-kompakt', fetch);
-    const panel = screen.getByRole('region', { name: 'Ta v3 i bruk' });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Ta i bruk' }));
-    expect(await within(panel).findByText(/minst 10 tegn/)).toBeTruthy();
-    expect(sent.filter((s) => s.path.endsWith('/promote'))).toEqual([]);
-    fireEvent.change(within(panel).getByRole('textbox', { name: 'Grunn' }), {
-      target: { value: 'Godkjent i testutgaven' },
-    });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Ta i bruk' }));
-    expect(await within(panel).findByText(/Rapportassistenten/)).toBeTruthy();
-    const promote = sent.find((s) => s.path.endsWith('/promote'));
-    expect(promote?.path).toMatch(/\/services\/rapportassistenten\/environments\/prod\/promote$/);
-    expect(promote?.body).toEqual({ from: 'test' });
-    expect(promote?.reason).toBe('Godkjent i testutgaven');
-  });
-
+describe('Deling', () => {
   it('saves a new sharing for a block without code as the next edition', async () => {
     const { fetch, sent } = recording();
     await open('999888777/sporsmal-kort', fetch);
@@ -134,14 +80,6 @@ describe('Utgaver og deling', () => {
     expect(request?.body).toEqual({ version: 1 });
     expect(request?.reason).toBe('Andre etater vil vise figurer');
     expect(sent.filter((s) => s.path.endsWith('/definitions'))).toEqual([]);
-  });
-
-  it('lists each saved edition in Revisjon with who saved it and why', async () => {
-    await open('999888777/kildeliste-kompakt');
-    const audit = screen.getByRole('region', { name: 'Revisjon' });
-    expect(
-      within(audit).getByText(/Kari Nordmann lagret v3\. Grunn: «Dato i stedet for utgiver»/),
-    ).toBeTruthy();
   });
 });
 
@@ -183,7 +121,7 @@ describe('Slett designelementet', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Slett' }));
     const refused = await within(confirm).findByRole('alert');
     expect(refused.textContent).toContain('Rapportassistenten');
-    expect(window.location.hash).toBe('#/design/999888777/kildeliste-kompakt/versions');
+    expect(window.location.hash).toBe('#/design/999888777/kildeliste-kompakt');
   });
 
   it('is not offered for a genki block', async () => {

@@ -1,6 +1,6 @@
 # Conversion parts in the Docling export of KUDOS
 
-The four scripts here read a sample of the Docling 2.123.1 export of KUDOS PDFs (`<2 hex>/<sha256>/docling.json`) and measure the facts ADR 0055 rests on. Each script sorts the export's files by path and then draws its sample with `random.sample` and a seed, so the same seed gives the same files. Run on 13 November 2026. No document text is in this file.
+The four scripts in the table read a sample of the Docling 2.123.1 export of KUDOS PDFs (`<2 hex>/<sha256>/docling.json`) and measure the facts ADR 0055 rests on. Each script sorts the export's files by path and then draws its sample with `random.sample` and a seed, so the same seed gives the same files. Run on 13 November 2026. `landing_pages.py` asks KUDOS itself for its file URLs (below). No document text is in this file.
 
 | Script              | Files | Seed 7 pages | Seed 11 pages |
 | :------------------ | ----: | -----------: | ------------: |
@@ -93,6 +93,17 @@ PostgreSQL 17.11 in a throwaway container, 300 files, seed 7: 18,199 pages and 2
 
 Adding the number without a rewrite, tried by hand in a throwaway PostgreSQL 17 container on 16 November 2026: a table of 45,000 conversions with 60 pages each (202 MB), in one transaction with a 5-second lock timeout. `add column id bigint`, a sequence as its default, a unique index on it (12 ms) and `src_conversion_units` with its foreign key all ran, and the table kept its file node. A row inserted afterwards got a number; the earlier rows have none. `create unique index concurrently` in the transaction failed, as PostgreSQL documents.
 
+## Landing pages behind KUDOS file URLs (`landing_pages.py`)
+
+Run on 30 November 2026 (issue 631): 1,000 file URLs, 942 main files and 58 attachments, taken at random from 40 listing pages of 50 documents spread over all 924 pages of the KUDOS listing (seed 7). Only the first 2,048 bytes of each answer were read, and nothing was stored.
+
+| Host that answered | Answer                          | Files | Redirected | `Content-Disposition` |
+| ------------------ | ------------------------------- | ----: | ---------: | --------------------- |
+| `kudos.dfo.no`     | PDF (`%PDF` in the first bytes) | 1,000 |          0 | `inline`: 1,000       |
+| any                | landing page or other HTML      |     0 |          0 |                       |
+
+No file URL answered with a landing page, and none was redirected; with the 300 of 300 of the first probe on 16 November 2026, 1,300 of 1,300. So a seeded file's link is the file URL KUDOS lists, and every PDF opens in the browser, where `#page=N` works. The fetch still follows `citation_pdf_url` if KUDOS ever answers with a landing page.
+
 ## How to run
 
 ```sh
@@ -105,3 +116,7 @@ docker rm -f parts-measure
 ```
 
 Use seed 11 for the second sample. `storage.py` drops and creates its own tables, so run it only against a throwaway database.
+
+```sh
+python3 -I landing_pages.py 1000 7 > <scratch dir>/landing_pages.jsonl
+```

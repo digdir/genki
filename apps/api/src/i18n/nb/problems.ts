@@ -172,6 +172,8 @@ export const problems = defineNamespace({
   shareOperatorOnlyTitle: 'Bare operatører endrer deling',
   builtInBlockOperatorOnly:
     'Bare plattformoperatører publiserer innebygde blokker. De er genkis egne og deles med alle.',
+  lookShareOperatorOnly:
+    'Bare plattformoperatører deler et utseende for en innebygd blokk med alle. Del det med egen virksomhet.',
   codeBlockShareOperatorOnly:
     'Bare plattformoperatører deler en kodeblokk med alle, etter at en av dem har lest koden. Del den med egen virksomhet.',
   blockNotPinned: 'Blokken er ikke i testutgaven',
@@ -260,4 +262,19 @@ export const problems = defineNamespace({
   blockShareStale:
     'En nyere utgave av designelementet er lagret etter denne forespørselen, så virksomheten må spørre på nytt',
   requestTooLarge: 'Forespørselen er større enn {limit}',
+  themeContrastBase:
+    'Fargen {color} har kontrast {ratio}:1 mot bakgrunnen i {scheme} fargemodus, men må ha minst {minimum}:1',
+  themeContrastText:
+    'Teksten på fargen {color} har kontrast {ratio}:1 i {scheme} fargemodus, men må ha minst {minimum}:1',
+  themeSchemeLight: 'lys',
+  themeSchemeDark: 'mørk',
+  themeShellMain: 'Hovedkolonnens største bredde kan ikke være mindre enn den minste.',
+  themeContrastTitle: 'Temaet har for lav kontrast',
+  themeInvalidTitle: 'Temaet er ugyldig',
+  themeConflictTitle: 'Temaet er endret av noen andre siden du hentet det',
+  themeVersionNumber: 'Må være et heltall.',
+  themeVersionMissing: 'Temaet har ingen slik versjon',
+  themeConfigInvalid: 'Konfigurasjonen er ikke et tema fra Designsystemet.',
+  themeConfigUnknown: 'Ukjent farge: {names}. Bruk accent, neutral, brand1, brand2 og brand3.',
+  themeConfigFont: 'Skriften {font} kan ikke brukes. Bruk Inter.',
 });

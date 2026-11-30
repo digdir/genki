@@ -383,6 +383,7 @@ const StartDraft = ({ api, tenant }: Pick<ScreenProps, 'api' | 'tenant'>) => {
   const reason = t('services.draftSavedReason');
   // One draft per visit and tenant: React may run the effect twice in development.
   const started = useRef<{ tenant: string; id: Promise<string> }>(undefined);
+  const opened = useRef(tenant);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -391,12 +392,13 @@ const StartDraft = ({ api, tenant }: Pick<ScreenProps, 'api' | 'tenant'>) => {
     };
   }, []);
   const [state, retry] = useAsync(() => {
+    // Switching organisation leaves this screen; save nothing for the one switched to.
+    if (tenant !== opened.current) return new Promise<string>(() => undefined);
     if (started.current?.tenant !== tenant)
       started.current = {
         tenant,
         id: (async () => {
           const template = await api.definitionTemplate(tenant, 'Service');
-          // Switching organisation leaves this screen; save nothing for the one switched to.
           if (!mounted.current) throw new Error('left Ny tjeneste');
           const id = newDraftId();
           const { definition } = newServiceInit('answers', '', '', true, template);
@@ -451,7 +453,10 @@ const ServiceScreens = (props: ScreenProps) => {
       </div>
     );
   if (building) {
-    if (props.live) return <StartDraft api={props.api} tenant={props.tenant} />;
+    if (props.live)
+      return (
+        <StartDraft key={route.query.get('org') ?? ''} api={props.api} tenant={props.tenant} />
+      );
     return (
       <Builder
         key="new"

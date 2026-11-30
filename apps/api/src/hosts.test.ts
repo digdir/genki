@@ -1,12 +1,18 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { effectiveTheme, InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
 import { actorNames } from './actor-names.js';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
-import { InMemoryConfigEntryStore } from './config-store.js';
+import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
 import { defaultReservedDomains, hostNotFoundType } from './hosts.js';
+import {
+  organisationInUseThemeId,
+  organisationThemeId,
+  organisationThemeKind,
+  themeHash,
+} from './themes.js';
 import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
 import { digdir, fakeModels, files, other, principals, testService } from './testkit.js';
 
@@ -115,7 +121,7 @@ const boot = async (
     platform.definitions.publish(definition, 'test', 'test', files);
   const saveClient = (id: string, body: unknown, as = 'kari', tenant = digdir) =>
     call(`/tenants/${tenant}/clients/${id}`, { method: 'PUT', as, body });
-  return { admin, call, publish, saveClient };
+  return { admin, call, publish, saveClient, configEntries };
 };
 
 const errorsOf = async (res: Response) =>
@@ -171,6 +177,53 @@ describe('the assistant host', () => {
       menu: shown.menu,
       pages: [{ id: 'om', title: 'Om tjenesten' }],
     });
+  });
+
+  it('gives a service without a theme Designsystemet’s default', async () => {
+    const { call, publish, saveClient } = await boot();
+    expect((await publish(service('klarsprak', shown))).ok).toBe(true);
+    expect((await saveClient('klarsprak-host', client())).status).toBe(200);
+
+    expect(
+      ((await (await call('/v1/hosts/ka.example.no')).json()) as { theme: unknown }).theme,
+    ).toBe(null);
+  });
+
+  it('gives a prod host the organisation’s theme in use with the service’s own on top, as a stylesheet anyone can load and the shell’s sizes', async () => {
+    const { call, publish, saveClient, configEntries } = await boot();
+    await appendVersion(configEntries, {
+      kind: organisationThemeKind,
+      scope: digdir,
+      id: organisationInUseThemeId,
+      spec: {
+        layer: {
+          colors: { accent: '#1A6B3F' },
+          colorScheme: 'light',
+          shell: { mainMaxWidth: 960 },
+        },
+        from: 1,
+      },
+      deleted: false,
+      by: 'kari',
+      reason: 'Virksomheten får egne farger',
+    });
+    const own = { colors: { brand1: '#7A2E8E' }, shell: { primaryWidth: 300 } };
+    expect((await publish(service('klarsprak', { ...shown, theme: own }))).ok).toBe(true);
+    expect((await saveClient('klarsprak-host', client())).status).toBe(200);
+
+    const { theme } = (await (await call('/v1/hosts/ka.example.no')).json()) as {
+      theme: { css: string; colorScheme: string };
+    };
+
+    const hash = themeHash(effectiveTheme({ colors: { accent: '#1A6B3F' } }, own));
+    expect(theme).toEqual({
+      css: `/v1/themes/${hash}.css`,
+      colorScheme: 'light',
+      shell: { primaryWidth: 300, mainMaxWidth: 960 },
+    });
+    const css = await call(theme.css);
+    expect(css.status).toBe(200);
+    expect(await css.text()).toContain('--ds-');
   });
 
   it('gives the service’s icon for the browser tab before login', async () => {
@@ -428,7 +481,7 @@ describe('a service’s interface (/v1/models/{id}/interface)', () => {
     const own = await call('/v1/models/klarsprak__default/interface', { as: 'kari' });
     expect(own.status).toBe(200);
     expect(own.headers.get('cache-control')).toBe('private, no-store');
-    expect(await own.json()).toEqual({ ...shown, blocks: {} });
+    expect(await own.json()).toEqual({ ...shown, theme: null, blocks: {}, looks: null });
 
     const otherTenant = await call('/v1/models/klarsprak__default/interface', { as: 'ola' });
     expect(otherTenant.status).toBe(404);
@@ -440,6 +493,57 @@ describe('a service’s interface (/v1/models/{id}/interface)', () => {
     const bare = await call('/v1/models/nynorsk__default/interface', { as: 'kari' });
     expect(bare.status).toBe(404);
     expect(await bare.json()).toMatchObject({ error: { code: 'interface_not_found' } });
+  });
+
+  it('answers the effective theme of the version each environment runs, as a stylesheet path, never the raw layer', async () => {
+    const { call, publish, configEntries } = await boot();
+    const organisation = (id: string, spec: unknown) =>
+      appendVersion(configEntries, {
+        kind: organisationThemeKind,
+        scope: digdir,
+        id,
+        spec,
+        deleted: false,
+        by: 'kari',
+        reason: 'Virksomheten får egne farger',
+      });
+    const inUse = { colors: { accent: '#1A6B3F' }, colorScheme: 'light' as const };
+    const tested = { colors: { accent: '#7A2E8E' }, colorScheme: 'dark' as const };
+    await organisation(organisationThemeId, tested);
+    await organisation(organisationInUseThemeId, { layer: inUse, from: 1 });
+    const first = { colors: { brand1: '#2B5B84' } };
+    const second = { colors: { brand2: '#8A5A00' } };
+    expect((await publish(service('klarsprak', { ...shown, theme: first }))).ok).toBe(true);
+    const added = await call(`/tenants/${digdir}/services/klarsprak/environments`, {
+      method: 'POST',
+      as: 'kari',
+      body: { name: 'test' },
+    });
+    expect(added.status).toBe(201);
+    expect((await publish(service('klarsprak', { ...shown, theme: second }))).ok).toBe(true);
+    const themeIn = async (headers: Record<string, string>) => {
+      const res = await call('/v1/models/klarsprak__default/interface', { as: 'kari', headers });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { theme: unknown }).theme;
+    };
+
+    expect(await themeIn({})).toEqual({
+      css: `/v1/themes/${themeHash(effectiveTheme(inUse, first))}.css`,
+      colorScheme: 'light',
+      shell: {},
+    });
+    expect(await themeIn({ 'GenAI-Environment': 'test' })).toEqual({
+      css: `/v1/themes/${themeHash(effectiveTheme(tested, second))}.css`,
+      colorScheme: 'dark',
+      shell: {},
+    });
+  });
+
+  it('answers a null theme for a service on Digdir’s default', async () => {
+    const { call, publish } = await boot();
+    expect((await publish(service('klarsprak', shown))).ok).toBe(true);
+    const res = await call('/v1/models/klarsprak__default/interface', { as: 'kari' });
+    expect(((await res.json()) as { theme: unknown }).theme).toBeNull();
   });
 });
 

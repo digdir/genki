@@ -108,9 +108,12 @@
                 <a href="declarative.html"><code>Render</code></a
                 >: <code>ask</code> sends the question, <code>open-document</code> opens the source,
                 <code>set-filter</code> sets the filter, <code>open-page</code> opens a page of the
-                service, and <code>notify</code> stays in the block as a status line under it. An
-                event the block did not declare is dropped. A code edition, and a ref the interface
-                did not serve, is the placeholder.
+                service, and <code>notify</code> stays in the block as a status line under it, as
+                does the <code>done</code> text of <code>copy</code>, whose text goes to the
+                clipboard. The block gets its props' defaults under the placement's settings, and a
+                placement's slot fills in place of the slots' defaults. An event the block did not
+                declare is dropped. A code edition, and a ref the interface did not serve, is the
+                placeholder.
               </li>
               <li>
                 Each layout entry is looked up in the block registry (<code>registry.tsx</code>),
@@ -354,6 +357,12 @@
                 <code>frameWidth</code>: the assistant is drawn in a host's preview of that width,
                 on the host's page, so it draws no <code>h1</code> of its own and passes the width
                 to the shell.
+              </li>
+              <li>
+                <code>shellSizes</code>: the theme's sizes for the shell (ADR 0063), the side
+                panels' widths and the main column's floor and reading width in CSS pixels. Each one
+                left out keeps the look's own; the points where the shell folds its panels follow
+                from them.
               </li>
             </ul>
             <h2>For a host that only tries it</h2>

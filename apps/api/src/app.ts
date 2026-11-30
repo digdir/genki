@@ -155,6 +155,7 @@ export type PlatformOptions = Authentication & {
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: DefinitionsApiOptions['environments'];
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
+  themeProblems?: DefinitionsApiOptions['themeProblems'];
   names?: ActorNames;
   now?: () => Date;
   lockdown?: boolean;
@@ -326,6 +327,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       ...(options.platform.drafts ? { drafts: options.platform.drafts } : {}),
       ...(options.platform.environments ? { environments: options.platform.environments } : {}),
       ...(options.platform.unmaskedInput ? { unmaskedInput: options.platform.unmaskedInput } : {}),
+      ...(options.platform.themeProblems ? { themeProblems: options.platform.themeProblems } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
       ...(options.platform.registered ? { registered: options.platform.registered } : {}),
     });

@@ -51,6 +51,11 @@ export const blankEndOf = (pages: readonly string[]) =>
 export const textLayerDerivation: Derivation = { name: 'text-layer', version: 1 };
 export const doclingPagesDerivation: Derivation = { name: 'docling-pages', version: 1 };
 export const doclingPartsDerivation: Derivation = { name: 'docling-parts', version: 1 };
+/**
+ * `docling-parts` 2: version 1's parts with heading levels from the PDF's outline, section numbers
+ * and text sizes (issue 516). Made where the PDF's bytes are at hand; version 1 stays for the rest.
+ */
+export const doclingPartsLevelledDerivation: Derivation = { name: 'docling-parts', version: 2 };
 export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', version: 1 };
 
 /**
@@ -58,6 +63,7 @@ export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', 
  * one ends only the waits on parts, which a pipeline with a parts chunking makes (issue 635).
  */
 export const partsDerivations: readonly Derivation[] = [
+  doclingPartsLevelledDerivation,
   doclingPartsDerivation,
   textLayerPartsDerivation,
 ];
@@ -76,9 +82,11 @@ export const acceptedConverters: AcceptedConverter[] = [
 
 /**
  * The converters a pipeline with a parts chunking accepts, in order (issue 635): Docling's parts,
- * kept, then a PDF's text layer's, replaced. A file with neither waits on a parts convert job.
+ * version 2 with its heading levels before version 1 (issue 516), kept, then a PDF's text layer's,
+ * replaced. A file with none of them waits on a parts convert job.
  */
 export const acceptedPartsConverters: AcceptedConverter[] = [
+  { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsDerivation, kept: true },
   { converter: 'text-layer', derivation: textLayerPartsDerivation, kept: false },
 ];
@@ -248,7 +256,7 @@ export interface StoredConversions {
    * A pipeline's records in a dataset after record number `after`, at most `limit`, whose files have a
    * conversion with pages only from accepted converters that are replaced, and no conversion from
    * a kept one, refusals included: what a replacement run converts again (ADR 0042, "Conversion").
-   * Only stored records and those skipped as `no_text`, in record order.
+   * Only stored records and those skipped as `no_text` or `no_chunks`, in record order.
    */
   replaceable(
     dataset: string,
@@ -265,8 +273,8 @@ export interface StoredConversions {
    * them again with `current`, the worker's own kept converter, so a file is no longer short once it
    * has a second kept conversion, refusals included, or its one is `current`'s (issue 749). Reads only
    * the page counts and blank ends kept with each conversion, never its pages, so a conversion not yet
-   * measured (`measure`) is not short. Only stored records and those skipped as `no_text`, in record
-   * order.
+   * measured (`measure`) is not short. Only stored records and those skipped as `no_text` or `no_chunks`,
+   * in record order.
    */
   short(
     dataset: string,
@@ -284,9 +292,9 @@ export interface StoredConversions {
    */
   measure(): Promise<number>;
   /**
-   * The records of a pipeline in a dataset, stored or skipped as `no_text`, that hold a file and wait
-   * on no conversion: the documents a replacement's new conversion is indexed for, beside those
-   * whose wait it ended.
+   * The records of a pipeline in a dataset, stored or skipped as `no_text` or `no_chunks`, that hold
+   * a file and wait on no conversion: the documents a replacement's new conversion is indexed for,
+   * beside those whose wait it ended.
    */
   holding(dataset: string, pipeline: string, sha256: string): Promise<string[]>;
 }

@@ -43,6 +43,7 @@ const datasets = {
   notAvailable: 'Not available',
   skipNoText: 'The file has no text we can read, such as a scanned document.',
   skipUnsupported: 'The file type is not supported. Use PDF, Word (docx), text, Markdown or HTML.',
+  skipNoChunks: 'The document has text, but no part long enough to be searchable.',
   skipConversion: 'Could not read the document.',
   skipOutsideAccess: 'The document is outside what the platform has access to.',
   skipTooLarge: 'The file is larger than 50 MB.',

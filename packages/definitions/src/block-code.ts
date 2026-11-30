@@ -23,6 +23,8 @@ export type BlockCode = z.output<typeof blockCode>;
 
 export const isBlockFile = (name: string) => name.startsWith('block/');
 
+const isSourceFile = (name: string) => name === 'block/spec.yaml';
+
 const sourcePath =
   /^block\/source\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}(\/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}){0,4}$/;
 
@@ -40,7 +42,7 @@ const codeFileProblems = (code: BlockCode | undefined, files: PromptFiles): Vali
   const errors: ValidationError[] = [];
   const sources = Object.keys(files).filter((name) => name.startsWith(blockFilePaths.sourcePrefix));
   for (const name of Object.keys(files).filter(isBlockFile)) {
-    if (name === blockFilePaths.bundle) continue;
+    if (name === blockFilePaths.bundle || isSourceFile(name)) continue;
     if (!sourcePath.test(name) || name.includes('..'))
       errors.push({
         path: `files.${name}`,
@@ -89,7 +91,7 @@ export const checkBlockFiles = (
   spec?.tier === 'code'
     ? codeFileProblems(spec.code, files)
     : Object.keys(files)
-        .filter(isBlockFile)
+        .filter((name) => isBlockFile(name) && !isSourceFile(name))
         .map((name) => ({
           path: `files.${name}`,
           message: 'a file under block/ belongs only to a code block',

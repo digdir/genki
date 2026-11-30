@@ -27,9 +27,8 @@ param knowledgeServerStage = empty(knowledgeStage) ? 'none' : knowledgeStage
 param knowledgePostgresSkuName = 'Standard_E4ds_v5'
 param knowledgePostgresSkuTier = 'MemoryOptimized'
 param knowledgePostgresStorageSizeGB = 128
-// Raised to P30 by hand when the Kudos fill ran out of disk burst on 2026-11-14 (issue 599), and set here so infra
-// leaves it there. The tier test steps down to waits for a week of Kudos searches; see infra/README.md, "Disk tier".
-param knowledgePostgresPerformanceTier = 'P30'
+// P30 by hand for the Kudos fill on 2026-11-14 (issue 599), then P20 from measured load; see infra/README.md, "Disk tier".
+param knowledgePostgresPerformanceTier = 'P20'
 param knowledgePostgresVCores = 4
 param knowledgePostgresBackupRetentionDays = 7
 param knowledgePostgresGeoRedundantBackup = 'Disabled'
@@ -136,6 +135,10 @@ param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
 ]
+var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
+param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
+param blockOriginStage = empty(blockStage) ? 'none' : blockStage
+param blockOriginDnsZone = readEnvironmentVariable('BLOCK_ORIGIN_DNS_ZONE', '')
 // genki's platform login client for hosted Clients without oidc (infra/README.md, "Platform login").
 param platformLoginClientId = productionLogin ? 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5' : 'dde98722-c952-4172-a5d6-10bdf721680f'
 param platformLoginSecretName = productionLogin ? 'platform-login-client-secret-prod' : 'platform-login-client-secret'

@@ -78,7 +78,11 @@ export const blockImportModule: PlatformModuleFactory = () => ({
           return problem(c, 422, message, { errors: [{ path: 'html', message }] });
         }
         const problems = [
-          ...blockPublisherProblems(proposal.definition, entered.principal),
+          ...blockPublisherProblems(
+            proposal.definition,
+            entered.principal,
+            mounted.admin.platformTenant,
+          ),
           ...(await mounted.admin.check(proposal.definition, proposal.files, entered.principal)),
         ];
         if (problems.length > 0)

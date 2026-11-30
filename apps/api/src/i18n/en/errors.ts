@@ -129,6 +129,9 @@ export const catalogErrors = {
   blockRefSettingBoolean: 'setting {key} of {ref} must be true or false',
   blockRefSettingText: 'setting {key} of {ref} must be a text',
   blockRefSettingEnum: 'setting {key} of {ref} must be one of {allowed}',
+  blockRefSettingNumber: 'setting {key} of {ref} must be a number',
+  blockRefSettingMin: 'setting {key} of {ref} must be at least {minimum}',
+  blockRefSettingMax: 'setting {key} of {ref} must be at most {maximum}',
   hostedServiceOwnBlock:
     "the service's interface has a host's own block ({block}), which genki's assistant host does not draw",
   riskConfirm:
@@ -331,6 +334,8 @@ export const knowledgeErrors = {
     'the dataset {dataset} is being switched to another search engine ({engineSwitch}); its pipelines run again once the switch is ready, active or ended',
   generationNotBuilt:
     'the generation {generation} was not built: its build job ended without attaching it; retry the switch',
+  nothingSearchable:
+    'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;
 
 export const blockErrors = {
@@ -733,6 +738,29 @@ export const demoErrors = {
   demoIsMapping: 'a demo is a YAML mapping',
   notSlug: 'not a lowercase slug',
   demoStepCount: 'the demo has {steps} steps',
+  demoStillTrue: 'still is true or left out',
+  demoUnknownScreen: 'not a known screen of the demo app',
+  demoCueUnsaid: 'a cue word is a word the step says',
+  demoClaimSource: 'a claim needs a source',
+  demoApproveIfMatch: 'if-match is the demo version you approve',
+  demoStoryboardFirst:
+    'record a silent recording of every step of version {version}, or approve its storyboard, before a full recording',
+  demoConnectorApprove: 'Claude Code cannot approve a storyboard',
+  sceneReveal: 'reveal must be true or false',
+  sceneRevealLogo: 'reveal wipes in the logo, so it needs logo: true',
+  sceneSeries: 'series is {n, of}: idea n of at most 8',
+  sceneDiagramCentre:
+    'a diagram has a centre of at most {length} and a title of at most 80 characters',
+  sceneDiagramParts:
+    'a diagram has 1 to 6 parts around its centre, each of at most {length} characters',
+  sceneDiagramGroups:
+    'a diagram has at most 6 groups that each build the same parts, each of at most {length} characters',
+  demoStyle: 'style must be one of {values}',
+  demoDensity: 'density must be one of {values}',
+  stepMusic: 'music must be one of {values}',
+  stepEffect: 'effect must be one of {values}',
+  stepCardEffect: 'cardEffect must be one of {values}',
+  stepSoundOnChapter: 'music and cardEffect belong on a step that starts a chapter',
   recordedByWorkflow: 'recordings are made by the demos workflow',
   recordingNotQueued: 'the recording could not be queued',
   sampleQueueFailed: 'the sample could not be queued',
