@@ -16,12 +16,14 @@ import { templateErrors as enTemplateErrors } from './en/block-template.js';
 import { content as enContent } from './en/content.js';
 import { designConnector as enDesignConnector } from './en/design-connector.js';
 import { errors as enErrors } from './en/errors.js';
+import { liveDrafts as enLiveDrafts } from './en/live-drafts.js';
 import { problems as enProblems } from './en/problems.js';
 import { blockImport } from './nb/block-import.js';
 import { templateErrors } from './nb/block-template.js';
 import { content } from './nb/content.js';
 import { designConnector } from './nb/design-connector.js';
 import { errors } from './nb/errors.js';
+import { liveDrafts } from './nb/live-drafts.js';
 import { problems } from './nb/problems.js';
 
 export const nb = defineCatalogue({
@@ -30,6 +32,7 @@ export const nb = defineCatalogue({
   templateErrors,
   blockImport,
   designConnector,
+  liveDrafts,
   ...content,
 });
 export const en = {
@@ -38,6 +41,7 @@ export const en = {
   templateErrors: enTemplateErrors,
   blockImport: enBlockImport,
   designConnector: enDesignConnector,
+  liveDrafts: enLiveDrafts,
   ...enContent,
 } satisfies Translation<typeof nb>;
 export type ApiKey = MessageKey<typeof nb>;

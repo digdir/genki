@@ -23,6 +23,8 @@ const throughAdminTasks = [
   'POST /tenants/:tenant/design-connector/requests/:request',
   'POST /tenants/:tenant/blocks/:id/share-requests',
   'DELETE /tenants/:tenant/blocks/:id',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/proposals',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft/proposals/:proposal',
   'PUT /tenants/:tenant/themes/organisation',
   'DELETE /tenants/:tenant/themes/organisation',
   'POST /tenants/:tenant/themes/organisation/promote',

@@ -2357,6 +2357,7 @@
                 'Serve the design connector for Claude':
                   "an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)",
               },
+              "Stream a block's working draft to everyone editing it, with presence and proposals from Claude, over server-sent events fanned out across replicas by Postgres NOTIFY (ADR 0075)",
               "Build theme layers (Digdir default, organisation, service) to CSS in process with the pinned Designsystemet library, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)",
             ],
             files: [
@@ -2381,6 +2382,8 @@
               'apps/api/src/block-import-routes.ts',
               'apps/api/src/block-reviews.ts',
               'apps/api/src/design-connector/oauth.ts',
+              'apps/api/src/live-drafts/module.ts',
+              'apps/api/src/live-drafts/hub.ts',
             ],
             input: 'Environment and catalogs at boot; HTTP at runtime',
             output: 'A running platform on :8080',
@@ -2542,6 +2545,13 @@
                   file: 'apps/api/src/block-import-routes.ts',
                   imports: '@genai/block-import',
                 },
+              },
+              {
+                to: 'block-live',
+                label: 'Streams draft revisions, presence and proposals',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/live-drafts/hub.ts', imports: '@genai/block-live' },
               },
               {
                 to: 'definitions',
@@ -5129,6 +5139,76 @@
               },
             ],
             keywords: 'import design html claude artifact block template designelement utforming',
+            schemas: [],
+          },
+          {
+            id: 'block-live',
+            plane: 'runtime',
+            name: 'Block live',
+            note: 'Co-editing protocol and client',
+            icon: 'network',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-live'],
+            summary:
+              "The wire protocol for co-editing a block's working draft, and the client that follows it and says where its person is.",
+            description:
+              "Shared by the API's live-drafts module and the frontends (ADR 0075). The client reads the server-sent event stream, hands each committed revision in order to the draft session, reconnects from the revision it has, sends where its person is, and takes or dismisses proposals. It knows nothing about the ops themselves.",
+            responsibilities: [
+              'Define the events of the live draft stream',
+              'Follow the stream in revision order and reconnect from the revision the session has',
+              'Send presence on a timer and on every new selection',
+              'Take a proposal into the draft session, or dismiss it',
+            ],
+            files: [
+              'packages/block-live/src/protocol.ts',
+              'packages/block-live/src/live-draft.ts',
+              'packages/block-live/src/use-live-draft.ts',
+            ],
+            input: 'The live draft stream',
+            output: 'Entries for the draft session, presence and proposals',
+            replaces: [],
+            edges: [],
+            keywords: 'live co-editing presence realtime sse draft block utforming claude proposal',
+            schemas: [],
+          },
+          {
+            id: 'block-export',
+            plane: 'runtime',
+            name: 'Block export',
+            note: 'Declarative block to React',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-export'],
+            summary:
+              'Writes a declarative block as one React file a developer can copy into an app, drawn exactly like the stage.',
+            description:
+              "Read only, from the element's spec (ADR 0067). The file imports the same Designsystemet components and Aksel icons as the stage, holds the element's texts, and carries the stage's text, link and condition rules, so data stays text and links stay https or the host's own pages. Every text and path from the element is written as a JSON literal. Tests type-check the file under strict settings and render it against the stage for the bundled examples.",
+            responsibilities: [
+              'Write a declarative block as a React component with its texts, states and events',
+              "Keep the stage's rules for text, links, conditions and lists in the written file",
+            ],
+            files: [
+              'packages/block-export/src/react-export.ts',
+              'packages/block-export/src/runtime.ts',
+            ],
+            input: 'A declarative Block definition',
+            output: 'A formatted .tsx file',
+            replaces: [],
+            edges: [
+              {
+                to: 'kernel',
+                label: 'The template language',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/block-export/src/react-export.ts',
+                  imports: '@genai/contracts',
+                },
+              },
+            ],
+            keywords: 'export react code developer copy block template designelement utforming',
             schemas: [],
           },
           {
@@ -11002,6 +11082,7 @@
               'Tenancy, RLS and content keys, wrapped by versioned master keys (ADR 0070)',
               'Rate-limit windows shared by every API replica',
               'The last good model listing per connection and the claim on the next re-list',
+              'A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)',
             ],
             files: [
               'packages/providers-postgres/src/event-log.ts',
@@ -11013,6 +11094,7 @@
               'packages/providers-postgres/src/provider-objects.ts',
               'packages/providers-postgres/src/job-runs.ts',
               'packages/providers-postgres/src/models.ts',
+              'packages/providers-postgres/src/broadcast.ts',
             ],
             input: 'Store calls',
             output: 'SQL',

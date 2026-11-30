@@ -707,6 +707,10 @@ const platform = await createPlatform({
   log: baseLog,
   ...(traces ? { observe: (l: EventLog) => observedEventLog(l, traces) } : {}),
   tasks,
+  liveDrafts: {
+    ...(db ? { bus: db.broadcast } : {}),
+    onError: (error) => log('live drafts failed', { error: String(error) }),
+  },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],

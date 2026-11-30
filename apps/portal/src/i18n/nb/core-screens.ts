@@ -183,6 +183,8 @@ export const changes = defineNamespace({
   blockRequest: 'ba om godkjenning av delen',
   blockSettings: 'endret tilpasningene for delen',
   blockArchive: 'slettet designelementet',
+  blockPropose: 'foreslo en endring i designelementet',
+  blockProposalClose: 'tok imot eller avviste en foreslått endring',
   themeSet: 'lagret temaet i testutgaven',
   themeRemove: 'fjernet temaet i testutgaven',
   themePromote: 'tok temaet i bruk',
