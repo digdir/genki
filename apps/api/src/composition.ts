@@ -1,3 +1,4 @@
+import { InMemoryBlockDrafts, type BlockDraftStore } from '@genai/block-ops';
 import { throughGatewayConnections, type UsageReads } from '@genai/port-usage';
 import type { DescriptorRegistry } from '@genai/operations';
 import {
@@ -255,6 +256,7 @@ import { resolveInterfaceBlocks } from './interface-blocks.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
 import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
+import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
@@ -443,6 +445,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockReviewsModule,
   blockCatalogueModule,
   blockArchiveModule,
+  blockDraftsModule,
   blockImportModule,
   blockCasesModule,
   realAnswersModule,
@@ -574,6 +577,7 @@ export interface PlatformInput {
   envFlags?: readonly FlagKey[];
   observe?: (log: EventLog) => EventLog;
   blobStore?: BlobStore;
+  blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
   catalogSkips?: string[];
@@ -2358,6 +2362,7 @@ export const createPlatform = async (input: PlatformInput) => {
     plugins,
     settings,
     configEntries: configurables.store,
+    blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,
     knowledge,
