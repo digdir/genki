@@ -332,6 +332,8 @@ export const knowledgeErrors = defineNamespace({
     'dokumentsamlingen {dataset} byttes til en annen søkemotor ({engineSwitch}); innlesingene kjører igjen når byttet er klart, tatt i bruk eller avsluttet',
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
+  nothingSearchable:
+    'innlesingen hoppet over alle dokumentene den leste og skrev ingenting som er søkbart; se dokumentene som ble hoppet over og hvorfor',
 });
 
 export const blockErrors = defineNamespace({

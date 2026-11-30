@@ -179,4 +179,56 @@ describe('the knowledge reconciler', () => {
       },
     ]);
   });
+
+  const endOf = async (ended: IngestionExecution, chunks: number) => {
+    const heavy = {
+      server: {
+        state: async () => 'attached',
+        chunks: async () => chunks,
+        vacuum: async () => ({ rebuilt: false }),
+      },
+      datasets: () => [],
+      threshold: () => 10_000,
+      window: () => '01:00-06:00',
+    } as unknown as HeavyDeps;
+    const outcomes: { status: string; error?: string }[] = [];
+    await reconcileKnowledgeRuns({
+      records: {
+        ...records([]),
+        open: async () => [ended],
+        find: async () => ended,
+        end: async (r, outcome) => {
+          outcomes.push({
+            status: outcome.status,
+            ...(outcome.error ? { error: outcome.error } : {}),
+          });
+          return { ended: r };
+        },
+      },
+      servers: [server(async () => 0)],
+      lockdown: false,
+      finishing: finishRun(heavy, async () => undefined),
+    });
+    return outcomes;
+  };
+
+  it('a run that skipped every document and left its generation without chunks is not a success', async () => {
+    const skipped = {
+      ...run,
+      generation: 'g-20261130-1a2b3c',
+      report: { stored: 0, skipped: 4, failed: [] },
+    };
+    expect(await endOf(skipped, 0)).toEqual([
+      { status: 'failed', error: expect.stringContaining('nothing searchable') },
+    ]);
+  });
+
+  it('a run that skipped its one changed document succeeds while its generation still holds chunks', async () => {
+    const update = {
+      ...run,
+      generation: 'g-20261130-4d5e6f',
+      report: { stored: 0, skipped: 1, failed: [], changed: 1 },
+    };
+    expect(await endOf(update, 120)).toEqual([{ status: 'succeeded' }]);
+  });
 });

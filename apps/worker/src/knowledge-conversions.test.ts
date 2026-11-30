@@ -2257,6 +2257,27 @@ describe('replacement runs', () => {
     );
   }, 60_000);
 
+  it('a file whose text layer chunks to nothing is skipped as no_chunks in the fill and gets a Docling conversion', async () => {
+    await clearConvertJobs();
+    const docling: { current?: DocumentConverter } = {};
+    const server = await doclingServer(() =>
+      doclingRead(['Docling leser hele brevet, som er langt nok til et avsnitt for seg selv.']),
+    );
+    // A minimum the text layer's one short line never reaches, and Docling's line does.
+    const s = await scenario({ docling, now: () => night, chunking: { minimumLength: 40 } });
+    await s.file('brev.pdf', pdfBytes([['Kort brev.']]));
+    const run = await fill(s);
+    const states = () =>
+      admin.query(`select state, reason from src_documents where dataset = $1`, [s.dataset.id]);
+    expect((await states()).rows).toEqual([{ state: 'skipped', reason: 'no_chunks' }]);
+
+    docling.current = doclingFor(server.url);
+    await replace(s, run);
+    await drain(s);
+
+    expect((await states()).rows).toEqual([{ state: 'stored', reason: null }]);
+  }, 60_000);
+
   it('a Docling conversion of another version or settings counts as Docling: the seeded ones are not converted again', async () => {
     await clearConvertJobs();
     const docling: { current?: DocumentConverter } = {};
