@@ -33,6 +33,7 @@ Run every command through the Node that mise pins (`mise exec -- <command>` if y
 - **Component pages.** Each building block (chat, approach, sources and the rest) has a page in `docs/components`. A change to one updates its page in the same pull request: phase, variants, what we learned, open questions, and a line in the landing page's change log.
 - **Atlas.** A new module or cross-package import updates `docs/architecture/modules/*.yaml`; run `npm run atlas:build` (verify runs it with `--check`).
 - **Docs say only what the code does.** Change the doc or ADR in the same pull request, with an honest status.
+- **Dependencies earn their place** ([ADR 0076](docs/adr/0076-dependencies-earn-their-place.md)). Before adding a package, use Node 24 and the browser, or write the sliver you need as a small tested function. Keep libraries for parsing untrusted input, crypto, protocols and our core frameworks; vendor SDKs only in `packages/providers-*`. A pull request that adds one says why.
 - **English in code,** bokmål and English for users, through the i18n catalogues. No em-dashes in copy or docs.
 
 ## Before you push

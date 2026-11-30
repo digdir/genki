@@ -11,7 +11,8 @@ summary: Writes a declarative block as one React file a developer can copy into 
 description: Read only, from the element's spec (ADR 0067). The file imports the same Designsystemet
   components and Aksel icons as the stage, holds the element's texts, and carries the stage's text,
   link and condition rules, so data stays text and links stay https or the host's own pages. Every
-  text and path from the element is written as a JSON literal. Tests type-check the file under
+  text and path from the element is written as a literal whose strings and odd keys are JSON
+  strings, without a formatter. Tests type-check the file under
   strict settings and render it against the stage for the bundled examples.
 responsibilities:
   - Write a declarative block as a React component with its texts, states and events

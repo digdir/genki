@@ -1,17 +1,18 @@
 import { Button, Card, Heading, Link, Paragraph, ToggleGroup } from '@digdir/designsystemet-react';
 import { ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon } from '@navikt/aksel-icons';
-import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { useContentLang, useDocumentTitle } from '../document';
 import { ArchitectureDiagram, toneForBlock, type NodeId } from '../components/ArchitectureDiagram';
 import { BackLink } from '../components/BackLink';
 import { Figure } from '../components/Figure';
+import { useExitThenEnter } from '../components/useExitThenEnter';
 import { BlockIcon } from '../components/icons';
 import { blockById, caseById } from '@genai/docs-content';
 import { href } from '../router';
 import { useT } from '../i18n';
 
 const STEP_MS = 4500;
+const SWAP_MS = 250;
 
 export function CaseFlow({
   id,
@@ -48,6 +49,7 @@ export function CaseFlow({
   };
   const step = flowSteps[i];
   const block = step ? blockById(step.block) : undefined;
+  const card = useExitThenEnter(`${part}-${step?.id}`, { step, block, i }, SWAP_MS);
 
   useEffect(() => {
     if (!playing) return;
@@ -144,59 +146,48 @@ export function CaseFlow({
         </Paragraph>
       </div>
       <div className="progress" aria-hidden>
-        <motion.div
+        <div
           key={`${i}-${playing}`}
-          initial={{ width: '0%' }}
-          animate={{ width: playing ? '100%' : '0%' }}
-          transition={{
-            duration: playing ? STEP_MS / 1000 : 0,
-            ease: 'linear',
-          }}
+          className={playing ? 'playing' : undefined}
+          style={{ animationDuration: `${STEP_MS}ms` }}
         />
       </div>
     </>
   );
+  const shown =
+    card.value.step && card.value.block
+      ? { step: card.value.step, block: card.value.block, i: card.value.i }
+      : { step, block, i };
   const stepCard = (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={`${part}-${step.id}`}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -10 }}
-        transition={{ duration: 0.25 }}
-      >
-        <Card className="fig flow-card" data-tone={toneForBlock[block.id]}>
-          <Card.Block>
-            <div className="block-card-head">
-              <span className="block-icon toned">
-                <BlockIcon id={block.id} />
-              </span>
-              <div>
-                <Paragraph
-                  data-size="xs"
-                  style={{ margin: 0, color: 'var(--ds-color-text-subtle)' }}
-                >
-                  {t('docsFlow.stepIn', { step: i + 1, block: block.name })}
-                </Paragraph>
-                <Heading level={2} data-size="sm" style={{ margin: 0 }} lang={lang}>
-                  {step.title}
-                </Heading>
-              </div>
+    <div key={card.key} className={`flow-swap${card.leaving ? ' leaving' : ''}`}>
+      <Card className="fig flow-card" data-tone={toneForBlock[shown.block.id]}>
+        <Card.Block>
+          <div className="block-card-head">
+            <span className="block-icon toned">
+              <BlockIcon id={shown.block.id} />
+            </span>
+            <div>
+              <Paragraph data-size="xs" style={{ margin: 0, color: 'var(--ds-color-text-subtle)' }}>
+                {t('docsFlow.stepIn', { step: shown.i + 1, block: shown.block.name })}
+              </Paragraph>
+              <Heading level={2} data-size="sm" style={{ margin: 0 }} lang={lang}>
+                {shown.step.title}
+              </Heading>
             </div>
-          </Card.Block>
-          <Card.Block>
-            <Paragraph style={{ margin: 0 }} lang={lang}>
-              {step.text}
-            </Paragraph>
-          </Card.Block>
-          <Card.Block>
-            <Link href={href({ page: 'byggeklosser', id: block.id })}>
-              {t('docsFlow.moreAbout', { name: block.name })}
-            </Link>
-          </Card.Block>
-        </Card>
-      </motion.div>
-    </AnimatePresence>
+          </div>
+        </Card.Block>
+        <Card.Block>
+          <Paragraph style={{ margin: 0 }} lang={lang}>
+            {shown.step.text}
+          </Paragraph>
+        </Card.Block>
+        <Card.Block>
+          <Link href={href({ page: 'byggeklosser', id: shown.block.id })}>
+            {t('docsFlow.moreAbout', { name: shown.block.name })}
+          </Link>
+        </Card.Block>
+      </Card>
+    </div>
   );
   const stepList = (
     <ol className="flow-steps" aria-label={t('docsFlow.steps')}>

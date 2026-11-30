@@ -136,9 +136,9 @@ describe('the design element docs', () => {
     ),
   )(
     'shows the exported React source of %s in %s when the exporter exists',
-    async (_id, language, definition) => {
+    (_id, language, definition) => {
       if (!exporter || definition.spec.tier !== 'declarative') return;
-      const source = await exporter(definition);
+      const source = exporter(definition);
       expect(source).toBeDefined();
       const page = elementPage(definition, language, source);
       expect(page).toContain('data-section="source"');
