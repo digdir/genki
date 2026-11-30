@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   allEntries,
   builtInPage,
@@ -15,7 +15,12 @@ import {
   readElements,
   type Language,
 } from './element-docs.js';
-import { readBuiltIns, readExporter } from './element-docs-builtin.js';
+import {
+  builtInExamples,
+  readBuiltIns,
+  readExporter,
+  type LookManifest,
+} from './element-docs-builtin.js';
 
 const definitions = readElements();
 const { entries } = await allEntries(definitions);
@@ -168,5 +173,62 @@ describe('the design element docs', () => {
     hostile.spec.title = { nb: '<img src=x onerror=alert(1)>' };
     expect(elementPage(hostile, 'nb')).not.toContain('<img src=x');
     expect(elementEntry(hostile).name.nb).toContain('<img');
+  });
+});
+
+describe('built-in pages and optional modules', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const manifest: LookManifest = {
+    variables: { accent: { type: 'color', default: '#0a0' } },
+    texts: { 'threads.title': ['heading'] },
+  };
+
+  it.each(languages)(
+    'documents every variable and text of an inline manifest in %s',
+    (language) => {
+      const page = builtInPage({ id: 'threads', manifest }, language);
+      expect(page).toContain('<code>accent</code>');
+      expect(page).toContain('<code>threads.title</code>');
+    },
+  );
+
+  it.each(languages)('renders the threads example the same on any day in %s', (language) => {
+    const on = (date: string) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(date));
+      return builtInExamples('threads', language);
+    };
+    const first = on('2026-11-29T10:00:00Z');
+    expect(first).toContain('Klarspråk i offentlig sektor');
+    expect(on('2027-06-15T10:00:00Z')).toBe(first);
+  });
+
+  it.each([
+    ['readBuiltIns', () => readBuiltIns(() => Promise.reject(new SyntaxError('boom')))],
+    ['readExporter', () => readExporter(() => Promise.reject(new SyntaxError('boom')))],
+  ])('%s rethrows a loader error that is not a missing module', async (_name, read) => {
+    await expect(read()).rejects.toThrow('boom');
+  });
+
+  it('treats a missing module as absent', async () => {
+    const missing = (specifier: string) =>
+      Promise.reject(
+        Object.assign(new Error(`Cannot find package '${specifier}'`), {
+          code: 'ERR_MODULE_NOT_FOUND',
+        }),
+      );
+    expect(await readBuiltIns(missing)).toEqual([]);
+    expect(await readExporter(missing)).toBeUndefined();
+  });
+
+  it('rethrows a missing module that the loaded module itself imports', async () => {
+    const inner = () =>
+      Promise.reject(
+        Object.assign(new Error("Cannot find package 'left-pad'"), {
+          code: 'ERR_MODULE_NOT_FOUND',
+        }),
+      );
+    await expect(readExporter(inner)).rejects.toThrow('left-pad');
   });
 });

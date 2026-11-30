@@ -48,13 +48,38 @@ const names: Record<string, Localised> = {
 
 const manifestModule = '@genai/contracts/block-look-manifests';
 
-export const readBuiltIns = async (): Promise<BuiltInElement[]> => {
-  let loaded: { builtInLooks?: Record<string, LookManifest> };
+export type ModuleLoader = (specifier: string) => Promise<unknown>;
+
+const importModule: ModuleLoader = (specifier) => import(specifier);
+
+const notFoundCodes = ['ERR_MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'];
+
+const isNotFound = (error: unknown, specifier: string): boolean => {
+  if (!(error instanceof Error)) return false;
+  const { code } = error as { code?: string };
+  const missing =
+    (code !== undefined && notFoundCodes.includes(code)) ||
+    /is not exported under the conditions|Cannot find (package|module)/.test(error.message);
+  return missing && error.message.includes(specifier.split('/').pop() ?? specifier);
+};
+
+const loadOptional = async <T>(load: ModuleLoader, specifier: string): Promise<T | undefined> => {
   try {
-    loaded = (await import(manifestModule)) as typeof loaded;
-  } catch {
-    return [];
+    return (await load(specifier)) as T;
+  } catch (error) {
+    if (isNotFound(error, specifier)) return undefined;
+    throw error;
   }
+};
+
+export const readBuiltIns = async (
+  load: ModuleLoader = importModule,
+): Promise<BuiltInElement[]> => {
+  const loaded = await loadOptional<{ builtInLooks?: Record<string, LookManifest> }>(
+    load,
+    manifestModule,
+  );
+  if (!loaded) return [];
   return Object.entries(loaded.builtInLooks ?? {})
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([id, manifest]) => ({ id, manifest }));
@@ -103,8 +128,8 @@ const exampleOf = (id: string): ReactElement | undefined => {
     case 'threads':
       return createElement(Threads, {
         threads: [
-          { id: '1', title: 'Klarspråk i offentlig sektor', updatedAt: '2026-11-21T09:00:00Z' },
-          { id: '2', title: 'Universell utforming', updatedAt: '2026-11-20T14:30:00Z' },
+          { id: '1', title: 'Klarspråk i offentlig sektor', updatedAt: '2024-11-21T09:00:00Z' },
+          { id: '2', title: 'Universell utforming', updatedAt: '2024-11-20T14:30:00Z' },
         ],
         currentId: '1',
         threadHref: () => '#',
@@ -210,15 +235,11 @@ export interface ReactSource {
   source: string;
 }
 
-export const readExporter = async (): Promise<
-  ((block: unknown) => Promise<ReactSource | undefined>) | undefined
-> => {
-  try {
-    const loaded = (await import(exportModule)) as {
-      exportReact?: (block: unknown) => Promise<ReactSource | undefined>;
-    };
-    return loaded.exportReact;
-  } catch {
-    return undefined;
-  }
+export const readExporter = async (
+  load: ModuleLoader = importModule,
+): Promise<((block: unknown) => Promise<ReactSource | undefined>) | undefined> => {
+  const loaded = await loadOptional<{
+    exportReact?: (block: unknown) => Promise<ReactSource | undefined>;
+  }>(load, exportModule);
+  return loaded?.exportReact;
 };
