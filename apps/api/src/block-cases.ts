@@ -205,7 +205,7 @@ export const createBlockCasesModule =
           const id = caseParam(c);
           if (!id)
             return problem(c, 400, t('problems.invalidRequest'), {
-              errors: [{ path: 'case', message: 'lowercase letters, digits and dashes' }],
+              errors: [{ path: 'case', message: t('problems.blockCaseId') }],
             });
           const parsed = CaseBody.safeParse(await c.req.json().catch(() => undefined));
           if (!parsed.success)

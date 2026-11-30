@@ -226,6 +226,16 @@ describe('saved cases on a design element', () => {
     expect((await put('Store-Bokstaver', { name: 'Feil', data: {} })).status).toBe(400);
   });
 
+  it('says in the catalogue language what a case id may hold', async () => {
+    const { save, put } = await boot();
+    await save('ola', block(other, 'kort'));
+    const response = await put('Store-Bokstaver', { name: 'Feil', data: {} });
+    const body = (await response.json()) as { errors: { path: string; message: string }[] };
+    expect(body.errors).toEqual([
+      { path: 'case', message: 'Id-en kan bare ha små bokstaver, tall og bindestrek' },
+    ]);
+  });
+
   it(`refuses more than ${blockCaseMax} cases on one element`, async () => {
     const { save, put } = await boot();
     await save('ola', block(other, 'kort'));

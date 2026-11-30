@@ -261,6 +261,7 @@ export const problems = {
   realAnswersLimit: 'The limit is a whole number from 1 to {max}',
   realAnswersServiceNotFound: 'No service of the organisation has this id',
   blockCasePersonalData: 'The case seems to hold personal data. Replace it with made-up values.',
+  blockCaseId: 'The id can only have lowercase letters, digits and dashes',
   blockCaseConflict: 'The case has changed since you read it. Read it again and retry.',
   blockCaseLimit: 'A design element can have at most {max} saved cases',
   blockCaseNotFound: 'No such case',

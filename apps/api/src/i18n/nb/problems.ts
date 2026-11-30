@@ -264,6 +264,7 @@ export const problems = defineNamespace({
   realAnswersServiceNotFound: 'Fant ingen tjeneste i virksomheten med denne id-en',
   blockCasePersonalData:
     'Tilfellet ser ut til å inneholde personopplysninger. Bytt dem ut med oppdiktede verdier.',
+  blockCaseId: 'Id-en kan bare ha små bokstaver, tall og bindestrek',
   blockCaseConflict: 'Tilfellet er endret siden du hentet det. Hent det på nytt og prøv igjen.',
   blockCaseLimit: 'Et designelement kan ha høyst {max} lagrede tilfeller',
   blockCaseNotFound: 'Fant ikke tilfellet',
