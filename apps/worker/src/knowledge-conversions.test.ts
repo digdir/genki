@@ -46,12 +46,14 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
   textLayerDerivation,
   textLayerPartsDerivation,
   type AcceptedConverter,
   type ConversionUnit,
   type DatasetConfig,
+  type Derivation,
   type FetchedFrom,
   type StoredConversion,
   type StoredConversions,
@@ -3684,10 +3686,10 @@ describe('conversion parts', () => {
     runs: [],
   };
   const levelled: AcceptedConverter[] = [
-    { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
+    { converter: 'docling', derivation: doclingPartsHeadersDerivation, kept: true },
   ];
 
-  it("a Docling convert job stores docling-parts 2, with heading levels from the PDF's outline", async () => {
+  it("a Docling convert job stores docling-parts 3, with heading levels from the PDF's outline", async () => {
     await clearConvertJobs();
     const server = await doclingServer(headed);
     const read: Uint8Array[] = [];
@@ -3714,6 +3716,40 @@ describe('conversion parts', () => {
       [2, ['Tildeling']],
     ]);
     expect(await conversions.find(file, doclingPartsOnly)).toBeUndefined();
+  }, 60_000);
+
+  it('a Docling convert job stores docling-parts 3 without running headers, and version 2 beside it', async () => {
+    await clearConvertJobs();
+    const title = 'Rapport om tilskudd 2025';
+    // Docling marks the running title a page header on page 1 and body text on page 2, at the same height.
+    const json = doclingJson([title, title, 'Innholdet.'], ['page_header', 'text', 'text']);
+    (json.texts[0] as { content_layer: string }).content_layer = 'furniture';
+    const server = await doclingServer(() => ({
+      status: 200,
+      body: JSON.stringify({
+        status: 'success',
+        errors: [],
+        document: { filename: 'document.pdf', json_content: json },
+      }),
+    }));
+    const s = await scenario({
+      docling: { current: doclingFor(server.url) },
+      nativeOutputs: seedContainer().store,
+      pdfLayout: async () => ({ outline: [], runs: [] }),
+    });
+    const pdf = reportOf('topptekst');
+    const file = await sha(pdf);
+    await s.file('topptekst.pdf', pdf);
+
+    await ingest(s);
+    await drain(s);
+
+    const layers = async (derivation: Derivation) =>
+      (await conversions.find(file, [{ converter: 'docling', derivation, kept: true }]))?.units
+        ?.flatMap((u) => u.parts)
+        .map((p) => p.layer);
+    expect(await layers(doclingPartsHeadersDerivation)).toEqual(['furniture', 'furniture', 'body']);
+    expect(await layers(doclingPartsLevelledDerivation)).toEqual(['furniture', 'body', 'body']);
   }, 60_000);
 
   it('a Docling convert job whose PDF layout cannot be read stores docling-parts 1', async () => {
@@ -4615,6 +4651,33 @@ describe('parts chunking (issue 635)', () => {
     ]);
   }, 60_000);
 
+  it('a parts pipeline reads docling-parts 3 before docling-parts 2 of the same file', async () => {
+    await clearConvertJobs();
+    const s = await scenario({ chunking: partsChunking });
+    const report = reportOf('tre-versjoner');
+    const file = await sha(report);
+    // Version 3 first, so the newest does not win by age.
+    await conversions.store(
+      { ...partsConversion(file, ['Versjon tre.']), derivation: doclingPartsHeadersDerivation },
+      noIndex,
+    );
+    await conversions.store(
+      { ...partsConversion(file, ['Versjon to.']), derivation: doclingPartsLevelledDerivation },
+      noIndex,
+    );
+    const third = await conversions.find(file, [
+      { converter: 'docling', derivation: doclingPartsHeadersDerivation, kept: true },
+    ]);
+    await s.file('rapport.pdf', report);
+
+    await ingest(s);
+    await drain(s);
+
+    expect((await partsChunks(s.generation)).map((c) => [c.text, c.conversion])).toEqual([
+      ['Versjon tre.', third?.id],
+    ]);
+  }, 60_000);
+
   it('the recipe records the derivations a parts chunking reads', async () => {
     await clearConvertJobs();
     const s = await scenario({ chunking: partsChunking });
@@ -4628,6 +4691,7 @@ describe('parts chunking (issue 635)', () => {
     expect(rows[0]?.chunking).toMatchObject({
       strategy: { kind: 'parts-unit', splitMaxLength: 4000 },
       reads: [
+        { converter: 'docling', derivation: 'docling-parts', version: 3 },
         { converter: 'docling', derivation: 'docling-parts', version: 2 },
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
