@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseNameStatus, scopeOf, type Change, type Scope } from './ci-scope.ts';
@@ -37,8 +37,12 @@ export const workingTree = (root: string): string => {
   }
 };
 
-export const stampPath = (root: string) =>
-  resolve(root, git(root, ['rev-parse', '--git-dir']), 'genki-verify-ok');
+const inGitDir = (root: string, name: string) =>
+  resolve(root, git(root, ['rev-parse', '--git-dir']), name);
+
+export const stampPath = (root: string) => inGitDir(root, 'genki-verify-ok');
+
+export const reportPath = (root: string) => inGitDir(root, 'genki-verify-report.json');
 
 export const readStamp = (root: string): string | undefined => {
   const path = stampPath(root);
@@ -93,7 +97,16 @@ export interface Plan {
   staticOnly: boolean;
   changedFiles: string[];
   fileReadingTests: string[];
+  maxWorkers: number;
 }
+
+// vitest's default is one worker per core but one. Each verify that already
+// runs on the machine shows in the load, so the tests get fewer workers and
+// time out less often when two or three verify runs overlap.
+export const vitestWorkers = (load: number, cores: number) =>
+  Math.max(1, Math.min(cores - 1, Math.floor(cores - load)));
+
+export const testReporter = './scripts/verify-reporter.ts';
 
 export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: Plan): Step[] => {
   const steps: Step[] = [npmStep('format', ['run', 'format:check'])];
@@ -117,6 +130,9 @@ export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: 
         'related',
         '--run',
         '--passWithNoTests',
+        `--maxWorkers=${rest.maxWorkers}`,
+        '--reporter=default',
+        `--reporter=${testReporter}`,
         ...new Set([
           ...changedFiles.filter((path) => !rerunsEverything.test(path)),
           ...rest.fileReadingTests,
@@ -125,6 +141,55 @@ export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: 
     );
   return steps;
 };
+
+export interface TestReport {
+  files: { file: string; errors: string[] }[];
+  unhandled: string[];
+}
+
+const timedOut = /^(Test|Hook) timed out in \d+ms/;
+const firstLine = (message: string) => message.split('\n')[0];
+
+export type Verdict = { rerun: string[] } | { fail: string };
+
+// Only a file whose every error is a test or hook timeout gets a rerun. Any
+// other error, an unhandled one, or a failure verify cannot read fails at once.
+export const timedOutFiles = (report: TestReport | undefined): Verdict => {
+  if (!report)
+    return { fail: 'vitest wrote no report, so verify cannot tell a timeout from a failure' };
+  if (report.unhandled.length)
+    return {
+      fail: `${report.unhandled.length} unhandled error(s), the first: ${firstLine(report.unhandled[0] ?? '')}`,
+    };
+  if (!report.files.length) return { fail: 'vitest failed, but no test file did' };
+  const other = report.files.find(
+    ({ errors }) => !errors.length || !errors.every((error) => timedOut.test(error)),
+  );
+  if (other)
+    return {
+      fail: `${other.file}: ${firstLine(other.errors.find((error) => !timedOut.test(error)) ?? 'failed without an error')}`,
+    };
+  return { rerun: report.files.map(({ file }) => file) };
+};
+
+export type Settled = { passedOnRerun: string[] } | { fail: string };
+
+// Each file that only timed out runs once more, on its own. vitest's retry
+// option would retry inside the same loaded run, which is what timed out.
+export const settleTests = (
+  report: TestReport | undefined,
+  rerun: (file: string) => boolean,
+): Settled => {
+  const verdict = timedOutFiles(report);
+  if ('fail' in verdict) return verdict;
+  const failedAgain = verdict.rerun.filter((file) => !rerun(file));
+  return failedAgain.length
+    ? { fail: `failed again when run on its own: ${failedAgain.join(', ')}` }
+    : { passedOnRerun: verdict.rerun };
+};
+
+export const rerunStep = (file: string): Step =>
+  npmStep('rerun', ['exec', '--', 'vitest', 'run', file]);
 
 const majorOf = (version: string) => version.replace(/^v/, '').split('.')[0];
 
@@ -177,15 +242,35 @@ const fail = (message: string): never => {
   process.exit(1);
 };
 
-const run = (root: string, step: Step) => {
+const rerunHint = (step: Step) =>
+  step.display.length > 200
+    ? `Rerun the command printed after "> ${step.name}:" above.`
+    : `Rerun it with: ${step.display}`;
+
+const spawnStep = (root: string, step: Step, env = process.env) => {
   console.log(`\n> ${step.name}: ${step.display}`);
-  const result = spawnSync(step.command, step.args, { cwd: root, stdio: 'inherit' });
-  if (result.status !== 0)
-    fail(
-      step.display.length > 200
-        ? `${step.name}. Rerun the command printed after "> ${step.name}:" above.`
-        : `${step.name}. Rerun it with: ${step.display}`,
-    );
+  return spawnSync(step.command, step.args, { cwd: root, stdio: 'inherit', env }).status === 0;
+};
+
+const run = (root: string, step: Step) => {
+  if (!spawnStep(root, step)) fail(`${step.name}. ${rerunHint(step)}`);
+};
+
+const readReport = (path: string): TestReport | undefined => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as TestReport;
+  } catch {
+    return undefined;
+  }
+};
+
+const runTests = (root: string, step: Step): string[] => {
+  const report = reportPath(root);
+  rmSync(report, { force: true });
+  if (spawnStep(root, step, { ...process.env, GENKI_VERIFY_REPORT: report })) return [];
+  const settled = settleTests(readReport(report), (file) => spawnStep(root, rerunStep(file)));
+  if ('fail' in settled) return fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
+  return settled.passedOnRerun;
 };
 
 export interface Options {
@@ -233,14 +318,25 @@ const main = () => {
   const changedFiles = changes
     .map((change) => change.path)
     .filter((path) => existsSync(join(root, path)));
+  const [load = 0] = loadavg();
+  const cores = availableParallelism();
+  const maxWorkers = vitestWorkers(load, cores);
+  const passedOnRerun: string[] = [];
   for (const step of verifySteps({
     scope,
     base,
     staticOnly,
     changedFiles,
     fileReadingTests: staticOnly ? [] : fileReadingTests(root),
-  }))
-    run(root, step);
+    maxWorkers,
+  })) {
+    if (step.name !== 'tests') {
+      run(root, step);
+      continue;
+    }
+    console.log(`\nload ${load.toFixed(1)} on ${cores} cores: ${maxWorkers} vitest worker(s)`);
+    passedOnRerun.push(...runTests(root, step));
+  }
 
   if (staticOnly) return;
 
@@ -255,6 +351,10 @@ const main = () => {
 
   if (workingTree(root) !== tree) fail('the working tree changed while verify ran; run it again.');
   writeStamp(root, tree);
+  if (passedOnRerun.length)
+    console.log(
+      `\nThese test files timed out in the full run and passed only on a rerun on their own:\n  ${passedOnRerun.join('\n  ')}`,
+    );
   console.log(`\nverify green ${tree}`);
 };
 
