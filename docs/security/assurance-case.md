@@ -16,6 +16,7 @@ genki aims to keep each organisation's services, data and secrets apart from eve
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Prompts, answers and conversations | Personal data, and possibly case documents under offentleglova ([ADR 0011](../adr/0011-retention-erasure-and-archiving.md)) |
 | Uploaded documents and datasets    | An organisation's own content, sometimes not public                                                                         |
+| A user's kept documents            | Private to that user, also inside the organisation ([ADR 0076](../adr/0076-one-upload-intake-two-destinations.md))          |
 | Tenant secrets                     | Credentials for an organisation's own tools, models and databases ([ADR 0015](../adr/0015-tenant-tools-and-secrets.md))     |
 | Platform secrets                   | Model keys, the Altinn and Maskinporten keys, and the content master key, all in Key Vault                                  |
 | API keys and access tokens         | They act for an organisation or a person                                                                                    |
@@ -155,6 +156,7 @@ These are proposed or decided but not built, and must be closed before productio
 - Operators are recognised by membership of an Entra group that Digdir IT set up (`OPERATOR_ENTRA_GROUPS`), read only from a token with `acr=entraid`, logging in through the clients in `OPERATOR_CLIENT_IDS` or the platform login in a portal or console session ([ADR 0033](../adr/0033-locked-test-environment.md#rights-from-entra-groups)), with or without lockdown. Audited break-glass access is not built yet ([ADR 0035](../adr/0035-operator-login.md)).
 - In the API, the kernel shares the runtime database role with the API's own queries, and deployed apps can still switch back to the owner role ([ADR 0022](../adr/0022-tenant-isolation-in-postgres.md)).
 - The usage in the log of calls outside a run (`outside-run:<tenant>:<day>`) is not in the portal's usage figures ([ADR 0047](../adr/0047-one-governed-path-for-model-operations.md)).
+- The per-user boundary for kept documents («Mine dokumenter») is decided, not built: a private space per organisation whose read function refuses any scope the connection did not take from the verified login ([ADR 0076](../adr/0076-one-upload-intake-two-destinations.md), [#1169](https://github.com/digdir/genki/issues/1169)).
 - Budgets in money are not built ([#24](https://github.com/digdir/genki/issues/24)).
 - A deploy reuses the Docling image under its tree-and-week tag when its build attestation is from `images.yml` on `main`, without tying it to a commit, so someone who may push to the test registry could deploy an older Docling image that workflow built ([Checking an image against the source](README.md#checking-an-image-against-the-source)).
 
