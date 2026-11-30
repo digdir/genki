@@ -1,6 +1,47 @@
 {
   "openapi": "3.1.0",
   "paths": {
+    "/v1/themes/{file}": {
+      "get": {
+        "summary": "A theme stylesheet by the SHA-256 of its configuration and library version (public, immutable, cached a year)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "0000000000000000000000000000000000000000000000000000000000000000.css"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stylesheet",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No stylesheet has that hash",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
     "/v1/models/{id}/schema": {
       "get": {
         "summary": "The input form and the output shape of one service as JSON Schema 2020-12 with UI metadata",
@@ -78,7 +119,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`",
+            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }`, or `null` for Digdir's default; and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`",
             "content": {
               "application/json": {
                 "schema": {
@@ -607,8 +648,51 @@
                           "description": "The service's languages the host's own words come in, in the service's order; bokmål when none do"
                         },
                         "theme": {
-                          "type": "null",
-                          "description": "Designsystemet's default (Digdir) theme, until a service's own is built"
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "css": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The effective theme's stylesheet under the API, /v1/themes/{hash}.css, loaded after Designsystemet's default"
+                            },
+                            "colorScheme": {
+                              "type": "string",
+                              "enum": [
+                                "light",
+                                "dark",
+                                "auto"
+                              ]
+                            },
+                            "shell": {
+                              "type": "object",
+                              "properties": {
+                                "primaryWidth": {
+                                  "type": "integer"
+                                },
+                                "secondaryWidth": {
+                                  "type": "integer"
+                                },
+                                "mainMinWidth": {
+                                  "type": "integer"
+                                },
+                                "mainMaxWidth": {
+                                  "type": "integer"
+                                }
+                              },
+                              "description": "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels"
+                            }
+                          },
+                          "required": [
+                            "css",
+                            "colorScheme",
+                            "shell"
+                          ],
+                          "description": "The organisation's and the service's theme over Digdir's default (ADR 0063), or null when neither has one"
                         },
                         "icon": {
                           "type": [

@@ -6,6 +6,7 @@ import { parse as parseYaml } from 'yaml';
 import type { z } from 'zod';
 import { isSchemaWidget, missingLabels, schemaProperties, type Principal } from '@genai/contracts';
 import {
+  blockDefinition,
   platformSettings,
   serviceDefinition,
   skillDefinition,
@@ -201,6 +202,30 @@ describe('configuration schemas (ADR 0030)', () => {
       'x-group': { nb: 'Svar', en: 'Answers' },
     });
     expect(schema.properties['assistant.model']).toMatchObject({ 'x-widget': 'model' });
+  });
+
+  it('serves the Block JSON Schema, which takes the bundled blocks and refuses an unknown key', async () => {
+    const { send } = await boot();
+    const response = await send('/schemas/Block@v1', 'kari');
+    expect(response.status).toBe(200);
+    const schema = (await response.json()) as Json;
+    const blocks = [
+      ...yamlFiles(join(repo, 'packages', 'definitions', 'src', 'fixtures', 'blocks')),
+      ...yamlFiles(join(local, 'blocks')),
+    ];
+    expect(blocks.length).toBeGreaterThan(5);
+    for (const { file, value } of blocks) {
+      expect(agrees(blockDefinition, schema, value, file), file).toBe(true);
+      const spec = (value as { spec: Json }).spec;
+      expect(
+        agrees(
+          blockDefinition,
+          schema,
+          { ...(value as Json), spec: { ...spec, surprise: true } },
+          file,
+        ),
+      ).toBe(false);
+    }
   });
 
   it('a served schema accepts and rejects the same examples as the zod schema behind it', async () => {

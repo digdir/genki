@@ -71,10 +71,18 @@ import {
 import { secretPathIn } from '../packages/contracts/src/demo-secrets.ts';
 import {
   colorSchemes,
+  densityProblem,
+  filmStyleProblem,
   pageProblem,
   sceneProblem,
+  stepSoundProblem,
+  type CardEffect,
   type ColorScheme,
-  type DemoScene,
+  type SectionMusic,
+  type StepEffect,
+  type DemoDensity,
+  type FilmScene,
+  type FilmStyle,
 } from '../packages/contracts/src/demo-scenes.ts';
 import { identityTokenUrl, recorderAuthOf, signInKeyOf, type RecorderAuth } from './demo-auth.ts';
 import { elevenLabsKeyOf, elevenLabsRead } from './demo-elevenlabs.ts';
@@ -83,6 +91,7 @@ import {
   landmarkScript,
   type Card,
   type CaptureLog,
+  type Interval,
   type Landmark,
   type StepLog,
 } from './demo-events.ts';
@@ -100,8 +109,12 @@ export interface DemoStep {
   chapter?: string;
   focus?: string[];
   spoken?: Spoken;
-  scene?: DemoScene;
+  scene?: FilmScene;
   page?: string;
+  still?: boolean;
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
 }
 
 export interface Demo {
@@ -119,6 +132,8 @@ export interface Demo {
   exampleData?: boolean;
   scrub?: string[];
   colorScheme?: ColorScheme;
+  style?: FilmStyle;
+  density?: DemoDensity;
   steps: DemoStep[];
 }
 
@@ -182,6 +197,22 @@ export const lightScript =
 
 export const schemeScripts: Record<ColorScheme, string> = { dark: darkScript, light: lightScript };
 
+export const largeScript =
+  "(()=>{const large=()=>{const r=document.documentElement;if(r&&r.getAttribute('data-size')!=='lg')r.setAttribute('data-size','lg')};new MutationObserver(large).observe(document,{childList:true});new MutationObserver(large).observe(document.documentElement||document,{attributes:true,attributeFilter:['data-size']});large()})();";
+
+export const freezeScript =
+  "(()=>{let s=document.getElementById('genki-still');if(!s){s=document.createElement('style');s.id='genki-still';(document.head||document.documentElement).appendChild(s)}s.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}'})()";
+
+export const thawScript = "document.getElementById('genki-still')?.remove()";
+
+export const typingCommands = ['fill', 'type', 'keyboard'];
+
+export const commandKind = (command: string[]) => {
+  const name = command[0] === 'find' ? (command[3] ?? 'click') : command[0];
+  if (typingCommands.includes(name ?? '')) return 'typing';
+  return name === 'wait' ? 'wait' : undefined;
+};
+
 export interface DemoApps {
   portal: string;
   console: string;
@@ -230,11 +261,16 @@ export const browserLaunch = (
   signIn?: { key: string; apps: DemoApps },
   scrub: readonly string[] = demoScrubbedWords,
   scheme: ColorScheme = 'dark',
+  density: DemoDensity = 'default',
 ) => {
   const init = [join(dir, 'language.js'), join(dir, 'scheme.js'), join(dir, 'scrub.js')];
   writeFileSync(join(dir, 'language.js'), languageScript(language), { flag: 'wx', mode: 0o600 });
   writeFileSync(join(dir, 'scheme.js'), schemeScripts[scheme], { flag: 'wx', mode: 0o600 });
   writeFileSync(join(dir, 'scrub.js'), scrubScript(scrub), { flag: 'wx', mode: 0o600 });
+  if (density === 'large') {
+    init.push(join(dir, 'density.js'));
+    writeFileSync(join(dir, 'density.js'), largeScript, { flag: 'wx', mode: 0o600 });
+  }
   if (signIn) {
     const script = apiKeyScript(signIn.key, signIn.apps);
     init.push(join(dir, 'api-key.js'));
@@ -330,6 +366,8 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     'exampleData',
     'scrub',
     'colorScheme',
+    'style',
+    'density',
     'steps',
   ];
   for (const key of Object.keys(raw)) if (!known.includes(key)) fail(`unknown field ${key}`);
@@ -349,6 +387,10 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     !(colorSchemes as readonly unknown[]).includes(raw.colorScheme)
   )
     fail(`colorScheme must be ${colorSchemes.join(' or ')}`);
+  const style = filmStyleProblem(raw.style);
+  if (style) fail(style);
+  const density = densityProblem(raw.density);
+  if (density) fail(density);
   if (
     raw.scrub !== undefined &&
     !(
@@ -387,9 +429,28 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     const at = `step ${i + 1}`;
     const step = (value ?? {}) as Record<string, unknown>;
     for (const key of Object.keys(step))
-      if (!['say', 'do', 'hold', 'chapter', 'focus', 'spoken', 'scene', 'page'].includes(key))
+      if (
+        ![
+          'say',
+          'do',
+          'hold',
+          'chapter',
+          'focus',
+          'spoken',
+          'scene',
+          'page',
+          'still',
+          'music',
+          'effect',
+          'cardEffect',
+        ].includes(key)
+      )
         fail(`${at}: unknown field ${key}`);
-    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene);
+    if (step.still !== undefined && typeof step.still !== 'boolean')
+      fail(`${at}: still must be true or false`);
+    const sound = stepSoundProblem(step);
+    if (sound) fail(`${at}: ${sound}`);
+    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene, 'recorder');
     if (scene) fail(`${at}: ${scene}`);
     const code = step.scene as { template?: string; definition?: string } | undefined;
     if (code?.template === 'code' && !exampleExists(code.definition ?? ''))
@@ -564,6 +625,7 @@ export interface StepHooks {
   point?: (command: string[]) => void;
   navigate?: () => void;
   cue?: () => void;
+  ran?: (command: string[], seconds: number) => void;
 }
 
 export const runStep = (
@@ -589,8 +651,10 @@ export const runStep = (
     try {
       hooks.point?.(command);
       if (i === leave) hooks.navigate?.();
+      const began = now();
       if (retried.has(command[0] ?? '')) retrying(() => browser(...command), timeoutMs, now, pause);
       else browser(...command);
+      hooks.ran?.(command, (now() - began) / 1000);
     } catch (error) {
       throw stepFailure(index, step, command, error);
     }
@@ -1419,18 +1483,26 @@ export const onTarget = (url: string, bases: Record<(typeof appNames)[number], s
     : url;
 };
 
+export const toExample = (url: string, env: NodeJS.ProcessEnv) => {
+  const bases = exampleBases(env);
+  const parsed = new URL(url);
+  const app = appNames.find((a) => new URL(appBases(env)[a]).origin === parsed.origin);
+  return app
+    ? `${bases[app].replace(/\/$/, '')}${parsed.pathname}${parsed.search}${parsed.hash}`
+    : onTarget(url, bases);
+};
+
 export const withExampleData = (demo: Demo, env: NodeJS.ProcessEnv): Demo => {
   if (!demo.exampleData) return demo;
-  const bases = exampleBases(env);
   return {
     ...demo,
-    start: onTarget(demo.start, bases),
+    start: toExample(demo.start, env),
     steps: demo.steps.map((step) =>
       step.do
         ? {
             ...step,
             do: step.do.map((c) =>
-              c[0] === 'open' && c[1] ? ['open', onTarget(c[1], bases), ...c.slice(2)] : c,
+              c[0] === 'open' && c[1] ? ['open', toExample(c[1], env), ...c.slice(2)] : c,
             ),
           }
         : step,
@@ -1469,12 +1541,14 @@ export const storedProblem = (stored: StoredRecording, env: NodeJS.ProcessEnv) =
   if (spec.exampleData && env.CI === 'true' && !env.DEMO_EXAMPLE_PORTAL_URL)
     return 'example data is recorded against the mock apps, which this run does not start';
   for (const [i, step] of spec.steps.entries()) {
-    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene);
+    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene, 'recorder');
     if (scene) return `step ${i + 1}: ${scene}`;
     if (step.scene?.template === 'code' && !exampleExists(step.scene.definition))
       return `step ${i + 1}: there is no example definition ${step.scene.definition}`;
     const page = step.page === undefined ? undefined : pageProblem(step.page);
     if (page) return `step ${i + 1}: ${page}`;
+    const sound = stepSoundProblem(step);
+    if (sound) return `step ${i + 1}: ${sound}`;
   }
   return undefined;
 };
@@ -1497,6 +1571,8 @@ export const demoOfRecording = (stored: StoredRecording, env: NodeJS.ProcessEnv)
     ...(rest.exampleData ? { exampleData: true } : {}),
     ...(rest.scrub ? { scrub: rest.scrub } : {}),
     ...(rest.colorScheme ? { colorScheme: rest.colorScheme } : {}),
+    ...(rest.style ? { style: rest.style } : {}),
+    ...(rest.density ? { density: rest.density } : {}),
     steps,
   };
 };
@@ -2097,6 +2173,7 @@ async function capture(
         signIn,
         [...demoScrubbedWords, ...(demo.scrub ?? [])],
         demo.colorScheme,
+        demo.density,
       ),
     );
     if (signIn) signInBrowser(signIn.apps, Date.now(), ab);
@@ -2122,6 +2199,8 @@ async function capture(
         let at = start;
         let leftAt: number | undefined;
         let area: Box | undefined;
+        const typing: Interval[] = [];
+        const waits: Interval[] = [];
         const seen: { page: ReturnType<typeof pageOf> } = { page: { landmarks: [] } };
         console.log(`${name}: step ${i + 1}/${demo.steps.length}`);
         try {
@@ -2132,9 +2211,16 @@ async function capture(
             },
             cue: () => {
               if (step.do?.length || step.page) pointer.settle();
+              if (step.still) quietly('eval', freezeScript);
               if (step.focus) area = pointer.area(step.focus);
               seen.page = pageOf(ab);
               at = clock();
+            },
+            ran: (command, seconds) => {
+              const kind = commandKind(command);
+              const interval = { at: Math.max(0, clock() - seconds), seconds };
+              if (kind === 'typing') typing.push(interval);
+              else if (kind === 'wait') waits.push(interval);
             },
           });
         } catch (error) {
@@ -2146,6 +2232,7 @@ async function capture(
         if (cached(shot)) await upload(shot, `step-${i + 1}.png`);
         const elapsed = clock() - at;
         if (again(i + 1)) sleep((clip.seconds + (step.hold ?? 0.6) - elapsed) * 1000);
+        if (step.still) quietly('eval', thawScript);
         steps.push({
           say: step.say,
           start,
@@ -2161,6 +2248,12 @@ async function capture(
           ...(step.chapter ? { chapter: step.chapter } : {}),
           ...(step.hold !== undefined ? { hold: step.hold } : {}),
           ...(step.scene ? { scene: step.scene } : {}),
+          ...(step.still ? { still: true } : {}),
+          ...(step.music ? { music: step.music } : {}),
+          ...(step.effect ? { effect: step.effect } : {}),
+          ...(step.cardEffect ? { cardEffect: step.cardEffect } : {}),
+          ...(typing.length ? { typing } : {}),
+          ...(waits.length ? { waits } : {}),
         });
       }
     } finally {
@@ -2180,6 +2273,8 @@ async function capture(
     ...(demo.outro ? { outro: demo.outro } : {}),
     ...(demo.music ? { music: demo.music } : {}),
     ...(demo.exampleData ? { exampleData: true } : {}),
+    ...(demo.style ? { style: demo.style } : {}),
+    ...(demo.density ? { density: demo.density } : {}),
     steps,
   };
   let log = fresh;

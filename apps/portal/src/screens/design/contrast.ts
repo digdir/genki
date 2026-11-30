@@ -69,3 +69,8 @@ export const measure = (root: HTMLElement): Measured => {
     live: root.querySelector('[aria-live], [role="status"], [aria-busy="true"]') !== null,
   };
 };
+
+export type ContrastLevel = 'passed' | 'largeOnly' | 'notText';
+
+export const contrastLevel = (ratio: number): ContrastLevel =>
+  ratio >= 4.5 ? 'passed' : ratio >= 3 ? 'largeOnly' : 'notText';

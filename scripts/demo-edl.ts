@@ -1,6 +1,6 @@
 // The edit decision list: what the film shows when, decided from a capture and checked against a rubric.
 import { z } from 'zod';
-import { sentencesOf, type CaptureLog, type StepLog } from './demo-events.ts';
+import { sentencesOf, type CaptureLog, type Interval, type StepLog } from './demo-events.ts';
 import type { Box } from './demo-pointer.ts';
 import { wordsOf } from './demo-voice.ts';
 
@@ -141,6 +141,38 @@ export const filmEdl = (edl: Edl, log: Pick<CaptureLog, 'steps'>): Edl =>
       }
     : edl;
 
+export const typingKept = 0.4;
+
+export const deadTimeOf = (step: Pick<StepLog, 'typing' | 'waits'>): [number, number][] =>
+  [
+    ...(step.waits ?? [])
+      .filter((w) => w.seconds >= loadingWorthCutting)
+      .map((w): [number, number] => [w.at + 0.15, w.at + w.seconds - 0.15]),
+    ...(step.typing ?? [])
+      .filter((w: Interval) => w.seconds > 3 * typingKept)
+      .map((w): [number, number] => [w.at + typingKept, w.at + w.seconds - typingKept]),
+  ].sort((a, b) => a[0] - b[0]);
+
+export const withoutDeadTime = <P extends { from: number; to: number }>(
+  piece: P,
+  dead: [number, number][],
+): P[] => {
+  const out: P[] = [];
+  let from = piece.from;
+  for (const [a, b] of dead) {
+    if (b <= from || a >= piece.to) continue;
+    if (a > from) out.push({ ...piece, from, to: a });
+    from = Math.max(from, b);
+  }
+  if (from < piece.to) out.push({ ...piece, from, to: piece.to });
+  return out.map((p, i) => (i === 0 ? p : { ...p, transition: 'cut' }));
+};
+
+export const heldSource = (log: Pick<CaptureLog, 'steps'>, source: number) => {
+  const step = log.steps.find((s) => s.still && source >= s.cue && source <= s.end);
+  return step ? Math.min(step.end, step.cue + 0.1) : source;
+};
+
 export const segmentsOf = (edl: Edl, log: CaptureLog): Segment[] => {
   const pieces: Omit<Segment, 'at'>[] = [];
   const film = isFilmLook(log);
@@ -172,10 +204,17 @@ export const segmentsOf = (edl: Edl, log: CaptureLog): Segment[] => {
   });
   let at = edl.intro?.seconds ?? 0;
   const segments: Segment[] = [];
-  for (const p of pieces) {
+  const cut = pieces.flatMap((p) => withoutDeadTime(p, deadTimeOf(log.steps[p.step - 1] ?? {})));
+  let skipped: { step: number; transition: Segment['transition'] } | undefined;
+  for (const piece of cut) {
+    const p = skipped?.step === piece.step ? { ...piece, transition: skipped.transition } : piece;
+    skipped = undefined;
     const last = segments.at(-1);
     const from = last ? Math.max(p.from, last.to) : p.from;
-    if (p.to - from < 0.2) continue;
+    if (p.to - from < 0.2) {
+      skipped = { step: p.step, transition: p.transition };
+      continue;
+    }
     const card =
       film && log.steps[p.step - 1]?.chapter && last?.step !== p.step ? chapterCardSeconds : 0;
     at += card;

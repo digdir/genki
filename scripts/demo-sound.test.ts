@@ -1,11 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  barSeconds,
+  clickSound,
+  sectionAt,
+  sectionGain,
   duckDb,
   duckGain,
+  effectsTrack,
+  lastBar,
+  popSound,
+  whooshSound,
   gainTo,
   loudnessTargets,
   mixArgs,
@@ -138,4 +146,133 @@ describe('the film sound', () => {
     },
     30_000,
   );
+});
+
+const energy = (x: Float32Array, from: number, to: number) => {
+  let sum = 0;
+  for (let i = at(from); i < at(to); i++) sum += (x[i] ?? 0) ** 2;
+  return sum / Math.max(1, at(to) - at(from));
+};
+
+describe('music sections and sound effects', () => {
+  it('ends the music on a bar of 2.4 seconds at 100 bpm', () => {
+    expect(barSeconds).toBeCloseTo(2.4, 5);
+    expect(lastBar(30)).toBeCloseTo(26.4, 5);
+    expect(lastBar(1)).toBeCloseTo(barSeconds, 5);
+  });
+
+  it('keeps a pad under the opening and starts the beat at the first chapter', () => {
+    const [left] = pulseBed(20, 1, [], { beatFrom: 8 });
+    const opening = energy(left, 2, 7.5);
+    const beat = energy(left, 9, 14);
+    expect(opening).toBeGreaterThan(0);
+    expect(beat).toBeGreaterThan(opening * 1.5);
+  });
+
+  it('is silent after the last bar has rung out', () => {
+    const [left] = pulseBed(20, 1, [], { beatFrom: 4 });
+    expect(energy(left, 19.9, 20)).toBeLessThan(1e-4);
+  });
+
+  it('lifts the melody an octave into the close', () => {
+    const [a] = pulseBed(20, 1, [], { beatFrom: 4 });
+    const [b] = pulseBed(20, 1, [], { beatFrom: 4, liftFrom: 10 });
+    expect(Buffer.from(a.buffer, 0, at(9) * 4).equals(Buffer.from(b.buffer, 0, at(9) * 4))).toBe(
+      true,
+    );
+    expect(Buffer.from(a.buffer).equals(Buffer.from(b.buffer))).toBe(false);
+  });
+
+  it('generates a short pop and a soft whoosh, the same every time, with no samples', () => {
+    expect(popSound().length).toBe(at(0.14));
+    expect(whooshSound().length).toBe(at(0.6));
+    expect(Buffer.from(whooshSound().buffer).equals(Buffer.from(whooshSound().buffer))).toBe(true);
+    const w = whooshSound();
+    expect(Math.abs(w[0] ?? 1)).toBeLessThan(1e-6);
+    expect(Math.abs(w.at(-1) ?? 1)).toBeLessThan(1e-3);
+  });
+
+  it('places a pop on its time and a whoosh so that it peaks on the chapter change', () => {
+    const track = effectsTrack(6, [
+      { at: 1, kind: 'pop' },
+      { at: 4, kind: 'whoosh' },
+    ]);
+    expect(energy(track, 0, 0.95)).toBe(0);
+    expect(energy(track, 1, 1.1)).toBeGreaterThan(0);
+    expect(energy(track, 3.6, 4.4)).toBeGreaterThan(0);
+    expect(energy(track, 2, 3.6)).toBe(0);
+  });
+});
+
+describe('the effects stem', () => {
+  it.skipIf(!hasFfmpeg)(
+    'adds the sound effects as their own stem, with or without music, and nothing without effects',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'genki-effects-'));
+      const effects = [
+        { at: 1, kind: 'pop' as const },
+        { at: 4, kind: 'whoosh' as const },
+      ];
+      const scored = { clips: [], talk: [], length: 6, kickFrom: 0, accents: [], effects };
+      mixSound({ ...scored, music: 'pulse' }, dir);
+      expect(existsSync(join(dir, 'effects-stem.wav'))).toBe(true);
+      const bare = mkdtempSync(join(tmpdir(), 'genki-effects-'));
+      expect(mixSound(scored, bare)).toBeDefined();
+      expect(existsSync(join(bare, 'music-stem.wav'))).toBe(false);
+      const quiet = mkdtempSync(join(tmpdir(), 'genki-effects-'));
+      expect(mixSound({ ...scored, effects: [] }, quiet)).toBeUndefined();
+      expect(existsSync(join(quiet, 'effects-stem.wav'))).toBe(false);
+    },
+    30_000,
+  );
+});
+
+describe('music sections', () => {
+  const sections = [
+    { from: 10, music: 'silent' as const },
+    { from: 20, music: 'lift' as const },
+  ];
+
+  it('plays the pulse before the first section, fades out a silent chapter and back in after it', () => {
+    expect(sectionAt(sections, 5)).toBe('pulse');
+    expect(sectionAt(sections, 12)).toBe('silent');
+    expect(sectionAt(sections, 25)).toBe('lift');
+    expect(sectionGain(sections, 5)).toBe(1);
+    expect(sectionGain(sections, 10.2)).toBeCloseTo(0.5, 5);
+    expect(sectionGain(sections, 15)).toBe(0);
+    expect(sectionGain(sections, 20.2)).toBeCloseTo(0.5, 5);
+    expect(sectionGain(sections, 21)).toBe(1);
+    expect(sectionGain(undefined, 15)).toBe(1);
+  });
+
+  it('keeps a silent chapter silent in the bed and plays the rest', () => {
+    const [left] = pulseBed(30, 0, [], { beatFrom: 2, sections });
+    const peak = (from: number, to: number) => {
+      let p = 0;
+      for (let i = Math.round(from * sampleRate); i < Math.round(to * sampleRate); i++)
+        p = Math.max(p, Math.abs(left[i] ?? 0));
+      return p;
+    };
+    expect(peak(11, 19)).toBe(0);
+    expect(peak(4, 9)).toBeGreaterThan(0.01);
+    expect(peak(21, 26)).toBeGreaterThan(0.01);
+  });
+
+  it('lifts the melody an octave in a lift chapter and leaves the music before it as it was', () => {
+    const [plain] = pulseBed(20, 1, [], { beatFrom: 4 });
+    const [lifted] = pulseBed(20, 1, [], { beatFrom: 4, sections: [{ from: 10, music: 'lift' }] });
+    const at = (s: number) => Math.round(s * sampleRate);
+    expect(Array.from(lifted.slice(at(5), at(9)))).toEqual(Array.from(plain.slice(at(5), at(9))));
+    expect(Array.from(lifted.slice(at(11), at(15)))).not.toEqual(
+      Array.from(plain.slice(at(11), at(15))),
+    );
+  });
+
+  it('places a short click where a step asks for one', () => {
+    expect(clickSound().length).toBeLessThan(0.05 * sampleRate);
+    const track = effectsTrack(2, [{ at: 1, kind: 'click' }]);
+    const at = Math.round(sampleRate);
+    expect(Math.max(...track.slice(at, at + 200).map(Math.abs))).toBeGreaterThan(0);
+    expect(Math.max(...track.slice(0, at - 10).map(Math.abs))).toBe(0);
+  });
 });

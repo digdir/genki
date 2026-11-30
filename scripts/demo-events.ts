@@ -1,6 +1,19 @@
 // What the recorder saw: the event log of a capture and the spoken words with their timings.
 import { z } from 'zod';
-import { sceneProblem, type DemoScene } from '../packages/contracts/src/demo-scenes.ts';
+import {
+  cardEffects,
+  demoDensities,
+  filmStyles,
+  sectionMusics,
+  stepEffects,
+  type CardEffect,
+  type SectionMusic,
+  type StepEffect,
+  sceneProblem,
+  type DemoDensity,
+  type FilmScene,
+  type FilmStyle,
+} from '../packages/contracts/src/demo-scenes.ts';
 import { sameWord, wordsOf } from './demo-voice.ts';
 import type { Box, Point } from './demo-pointer.ts';
 import { musicBeds, type MusicBed } from './demo-sound.ts';
@@ -52,7 +65,18 @@ export interface StepLog {
   scrolls: { at: number; seconds: number }[];
   chapter?: string;
   hold?: number;
-  scene?: DemoScene;
+  scene?: FilmScene;
+  still?: boolean;
+  typing?: Interval[];
+  waits?: Interval[];
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
+}
+
+export interface Interval {
+  at: number;
+  seconds: number;
 }
 
 export interface CaptureLog {
@@ -64,6 +88,8 @@ export interface CaptureLog {
   outro?: Card;
   music?: MusicBed;
   exampleData?: boolean;
+  style?: FilmStyle;
+  density?: DemoDensity;
   steps: StepLog[];
 }
 
@@ -101,7 +127,19 @@ const stepLogSchema = z.strictObject({
   scrolls: z.array(z.strictObject({ at: time, seconds: time })).max(1000),
   chapter: text(200).optional(),
   hold: time.optional(),
-  scene: z.custom<DemoScene>((v) => sceneProblem(v) === undefined).optional(),
+  scene: z.custom<FilmScene>((v) => sceneProblem(v, 'recorder') === undefined).optional(),
+  still: z.boolean().optional(),
+  typing: z
+    .array(z.strictObject({ at: time, seconds: time }))
+    .max(200)
+    .optional(),
+  waits: z
+    .array(z.strictObject({ at: time, seconds: time }))
+    .max(200)
+    .optional(),
+  music: z.enum(sectionMusics).optional(),
+  effect: z.enum(stepEffects).optional(),
+  cardEffect: z.enum(cardEffects).optional(),
 });
 
 export const captureLogSchema = z.strictObject({
@@ -113,6 +151,8 @@ export const captureLogSchema = z.strictObject({
   outro: card.optional(),
   music: z.enum(musicBeds).optional(),
   exampleData: z.boolean().optional(),
+  style: z.enum(filmStyles).optional(),
+  density: z.enum(demoDensities).optional(),
   steps: z.array(stepLogSchema).min(1).max(200),
 });
 

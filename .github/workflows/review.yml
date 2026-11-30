@@ -37,7 +37,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Take the review scripts from the base branch
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -75,7 +75,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_REVIEW_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: claude
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -179,7 +179,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Take the review scripts from the base branch
         run: |
           git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q --no-tags --depth=1 origin "$BASE"
@@ -253,7 +253,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Take the review scripts from the base branch
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -273,7 +273,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_REVIEW_SUBSCRIPTION_ID }}
       - id: claude
         if: steps.open.outputs.count != '0'
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           ANTHROPIC_FOUNDRY_RESOURCE: ${{ vars.AZURE_REVIEW_FOUNDRY_RESOURCE }}
         with:
@@ -309,7 +309,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - name: Take the review scripts from the base branch
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

@@ -3,6 +3,7 @@ import { BlockStudio } from './BlockStudio';
 import { Catalogue } from './Catalogue';
 import { ConnectRequest } from './ConnectRequest';
 import { ImportWizard } from './ImportWizard';
+import { Theme } from './Theme';
 import { Versions } from './Versions';
 import './design.css';
 
@@ -12,6 +13,7 @@ const dotSegment = (segment: string | undefined) => segment === '.' || segment =
 export const Design = (props: ScreenProps) => {
   const [, first, second, third] = props.route.segments;
   if (first === 'import' || first === 'new') return <ImportWizard {...props} />;
+  if (first === 'theme' && !second) return <Theme {...props} />;
   if (first === 'connect' && second && !dotSegment(second))
     return <ConnectRequest key={second} {...props} pending={second} />;
   if (first && second && !dotSegment(first) && !dotSegment(second)) {

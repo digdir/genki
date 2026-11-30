@@ -42,10 +42,18 @@ export const environmentActions = [
 ] as const;
 export type EnvironmentAction = (typeof environmentActions)[number];
 
+export interface BlockChange {
+  publisher: string;
+  id: string;
+  version: number;
+  previousVersion: number;
+}
+
 export interface EnvironmentChange {
   action: EnvironmentAction;
   environment: string;
   from?: string;
+  block?: BlockChange;
 }
 
 export interface EnvironmentEvent {
@@ -54,6 +62,7 @@ export interface EnvironmentEvent {
   version: number | null;
   previousVersion: number | null;
   from?: string;
+  block?: BlockChange;
   at: string;
   by: string;
   reason: string;
@@ -173,6 +182,16 @@ const savedPointers = (spec: unknown, deleted: boolean): EnvironmentPointers => 
   };
 };
 
+const isBlockChange = (value: unknown): value is BlockChange => {
+  const block = value as Partial<BlockChange> | undefined;
+  return (
+    typeof block?.publisher === 'string' &&
+    typeof block.id === 'string' &&
+    Number.isInteger(block.version) &&
+    Number.isInteger(block.previousVersion)
+  );
+};
+
 const recordedChange = (spec: unknown): EnvironmentChange | undefined => {
   const change = (spec as { change?: Partial<EnvironmentChange> } | undefined)?.change;
   return change &&
@@ -195,6 +214,7 @@ export const environmentEvents = (
       environment: string,
       action: EnvironmentEvent['action'],
       from?: string,
+      block?: BlockChange,
     ): EnvironmentEvent => {
       const pointer = pointerOf(after, environment);
       return {
@@ -206,11 +226,20 @@ export const environmentEvents = (
             ? (pointerOf(before, environment)?.version ?? null)
             : (pointer?.previousVersion ?? null),
         ...(from ? { from } : {}),
+        ...(block ? { block } : {}),
         ...stamp,
       };
     };
-    if (change) events.push(event(change.environment, change.action, change.from));
-    else
+    if (change) {
+      const block = isBlockChange(change.block) ? change.block : undefined;
+      events.push(event(change.environment, change.action, change.from, block));
+      if (block)
+        for (const name of Object.keys(after)) {
+          const was = pointerOf(before, name);
+          if (name !== change.environment && was && was.version !== after[name]?.version)
+            events.push(event(name, 'changed'));
+        }
+    } else
       for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
         const was = pointerOf(before, name);
         const now = pointerOf(after, name);
@@ -287,9 +316,19 @@ const publishedVersion = async (
   version: number,
 ) => (await definitions.get('Service', tenant, service, version))?.version === version;
 
+const writesByStore = new WeakMap<ConfigEntryStore, ReturnType<typeof serialized>>();
+
+export const environmentWrites = (entries: ConfigEntryStore) => {
+  const known = writesByStore.get(entries);
+  if (known) return known;
+  const made = serialized();
+  writesByStore.set(entries, made);
+  return made;
+};
+
 export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
   const entries = deps.configEntries;
-  const writes = serialized();
+  const writes = environmentWrites(entries);
 
   const change = (
     kind: EnvironmentAction,
