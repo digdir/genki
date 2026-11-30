@@ -185,8 +185,9 @@ export const blockArchiveModule: PlatformModuleFactory = (deps) => {
         return writes(async () => {
           const latest = (await deps.definitions.versions('Block', tenant, id)).at(-1);
           const builtIn =
+            tenant === deps.platformTenant &&
             (latest?.definition as { spec?: { tier?: string } } | undefined)?.spec?.tier ===
-            'built-in';
+              'built-in';
           if (
             !latest ||
             builtIn ||

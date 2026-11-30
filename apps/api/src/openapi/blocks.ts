@@ -1,5 +1,13 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { blockEvents, blockSharings, blockStates, blockTiers, blockZones } from '@genai/contracts';
+import {
+  blockEvents,
+  blockSharings,
+  blockStates,
+  blockTiers,
+  blockZones,
+  builtInBlockIds,
+} from '@genai/contracts';
+import { lookVariableTypes } from '@genai/contracts/block-look-manifests';
 import { changeReason, problemContent } from '../http.js';
 
 const pathParam = (name: string, example: string) =>
@@ -53,6 +61,10 @@ const BlockSummary = z
     publisherName: z.string(),
     id: z.string(),
     tier: z.enum(blockTiers),
+    builtIn: z.enum(builtInBlockIds).optional().openapi({
+      description:
+        'The built-in block a built-in edition draws, so a look edition matches its block',
+    }),
     origin: z.enum(['own', 'built-in', 'shared']),
     title: languageMap,
     summary: languageMap.optional(),
@@ -82,8 +94,22 @@ const BlockEdition = z
   })
   .openapi('BlockEdition');
 
+const LookManifest = z
+  .object({
+    variables: z.record(
+      z.string(),
+      z.object({ type: z.enum(lookVariableTypes as [string, ...string[]]), default: z.string() }),
+    ),
+    texts: z.record(z.string(), z.array(z.string())),
+  })
+  .openapi({
+    description:
+      'For a built-in block: every --genai- variable its CSS reads with the token type and default, and each text key an edition may set with the params and tags it may use',
+  });
+
 const BlockDetail = BlockSummary.omit({ editions: true })
   .extend({
+    lookManifest: LookManifest.optional(),
     editions: z.array(BlockEdition),
     edition: BlockEdition.extend({
       definition: z.record(z.string(), z.unknown()),

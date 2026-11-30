@@ -601,6 +601,65 @@ describe('the assistant host', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
 
+  it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
+    const css = `/v1/looks/${'a'.repeat(64)}.css`;
+    const drawWith = async (looks: unknown, linked = true) => {
+      const fetcher = signedIn(nextLayout, {
+        '/api/v1/models/klarsprak__default/interface': () => json({ layout: nextLayout, looks }),
+      });
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+        </LocaleProvider>,
+      );
+      if (linked)
+        fireEvent.load(
+          await vi.waitFor(() => {
+            const found = document.querySelector<HTMLLinkElement>('link[data-genki-look]');
+            if (!found) throw new Error('no look stylesheet yet');
+            return found;
+          }),
+        );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+      const links = [...document.querySelectorAll('link[rel=stylesheet]')].map((l) =>
+        l.getAttribute('href'),
+      );
+      cleanup();
+      return links;
+    };
+
+    expect(await drawWith({ css, blocks: {} })).toEqual([`/api${css}`]);
+    expect(document.querySelector('link[data-genki-look]')).toBeNull();
+    expect(await drawWith({ css: 'https://evil.example/x.css', blocks: {} }, false)).toEqual([]);
+    expect(await drawWith(null, false)).toEqual([]);
+  });
+
+  it('draws the assistant only once the look stylesheet has loaded, in the look’s words', async () => {
+    const css = `/v1/looks/${'b'.repeat(64)}.css`;
+    const looks = {
+      css,
+      blocks: { threads: { texts: { nb: { 'threads.heading': 'Mine samtaler' } } } },
+    };
+    const fetcher = signedIn(nextLayout, {
+      '/api/v1/models/klarsprak__default/interface': () => json({ layout: nextLayout, looks }),
+    });
+    render(
+      <LocaleProvider preference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    const link = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLLinkElement>('link[data-genki-look]');
+      if (!found) throw new Error('no look stylesheet yet');
+      return found;
+    });
+    expect(screen.queryByRole('button', { name: 'Kari Nordmann' })).toBeNull();
+    fireEvent.load(link);
+    await screen.findByRole('button', { name: 'Kari Nordmann' });
+    expect(document.body.textContent).toContain('Mine samtaler');
+  });
+
   it('draws the shell at the sizes the service’s theme sets', async () => {
     const theme = { css: null, colorScheme: 'auto', shell: { primaryWidth: 320 } };
     const fetcher = signedIn(nextLayout, {
@@ -729,6 +788,31 @@ describe('the assistant host', () => {
     const language = screen.getByRole('group', { name: 'Språk' });
     fireEvent.click(within(language).getByRole('radio', { name: 'Engelsk' }));
     expect(chosen).toEqual(['en']);
+    history.replaceState(null, '', '/');
+  });
+
+  it('loads «Innstillinger» when it is opened and draws it in the reader’s language', async () => {
+    history.replaceState(null, '', '/innstillinger');
+    const fetcher = signedIn(
+      {
+        ...nextLayout,
+        zones: { ...nextLayout.zones, primary: [{ block: 'threads' }, { block: 'settings' }] },
+      },
+      { '/api/v1/hosts/ka.example.no': () => json({ ...view, languages: ['nb', 'en'] }) },
+    );
+    render(
+      <LocaleProvider preference="en">
+        <App
+          hostname="ka.example.no"
+          path="/innstillinger"
+          signIn={browser().signIn}
+          fetcher={fetcher}
+        />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'General' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Language' })).toBeTruthy();
     history.replaceState(null, '', '/');
   });
 
