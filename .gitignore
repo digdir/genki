@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/docs/public/elements/elements.css
 coverage/
 *.tsbuildinfo
 .env

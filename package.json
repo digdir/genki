@@ -32,6 +32,7 @@
     "api:compat": "node scripts/openapi-compat.ts",
     "definitions:compat": "tsx --conditions=source scripts/definition-compat.ts",
     "parity": "npm run parity --workspace apps/parity --",
+    "elements:build": "tsx --tsconfig scripts/tsconfig.element-docs.json --conditions=source scripts/element-docs.ts",
     "atlas:build": "tsx --conditions=source scripts/build-atlas.ts",
     "atlas:test": "vitest run scripts/",
     "verify": "node scripts/verify.ts",

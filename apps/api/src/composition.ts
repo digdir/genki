@@ -262,6 +262,8 @@ import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { blockCasesModule } from './block-cases.js';
+import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
 import { memoryLiveBus, type LiveBus } from './live-drafts/bus.js';
 import type { DraftLog, LiveLimits } from './live-drafts/hub.js';
@@ -449,6 +451,8 @@ export const platformModules: PlatformModuleFactory[] = [
   blockImportModule,
   assemblyModule,
   lookStylesheetsModule,
+  blockCasesModule,
+  realAnswersModule,
   liveDraftsModule,
   themesModule,
   skillsModule,

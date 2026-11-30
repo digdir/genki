@@ -195,6 +195,8 @@ export const changes = defineNamespace({
   designConnectorConnect: 'koblet Claude til Utforming',
   designConnectorDisconnect: 'koblet Claude fra Utforming',
   blockShareRequest: 'ba om å dele designelementet med alle',
+  blockCaseSave: 'lagret et tilfelle på designelementet',
+  blockCaseRemove: 'fjernet et tilfelle fra designelementet',
   blockShareApprove: 'godkjente deling av designelementet med alle',
   blockShareDecline: 'avviste deling av designelementet med alle',
   catalogDelete: 'slettet fra katalogen',
