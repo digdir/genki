@@ -898,6 +898,28 @@ describe("a tenant's change list", () => {
     expect(asTenant[0]).not.toHaveProperty('actorName');
   });
 
+  it('never names an operator to the organisation, on any route, and names them to operators', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+    const paths = [
+      `/tenants/${digdir}/definitions/services/klarsprak`,
+      `/tenants/${digdir}/definitions/services/klarsprak/versions/1`,
+      `/tenants/${digdir}/audit`,
+    ];
+
+    for (const path of paths) {
+      const asTenant = await send(path, 'kari');
+      const asOperator = await send(path, 'operator');
+      expect(asTenant.status, path).toBe(200);
+      expect(await asTenant.text(), path).not.toContain('Ola Drift');
+      expect(await asOperator.text(), path).toContain('Ola Drift');
+    }
+  });
+
   it("gives a reason the portal wrote in the reader's language and marks it, and a typed reason as written", async () => {
     const { app, send } = setup();
     await send('/definitions', 'kari', {

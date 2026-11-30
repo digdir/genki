@@ -68,6 +68,9 @@ export const createLiveDrafts = (input: {
 
 const personOf = (principal: Principal) => principal.actor ?? principal;
 
+const shownName = (person: Principal) =>
+  person.name && person.kind !== 'operator' ? { name: person.name } : {};
+
 export const ownerOf = (tenant: string, principal: Principal) =>
   createHash('sha256')
     .update(`${tenant}\u0000${actorOf(personOf(principal))}`)
@@ -233,7 +236,7 @@ export const liveDraftsModule: PlatformModuleFactory = () => ({
         const owner = ownerOf(entered.tenant, entered.principal);
         const shown = await live.hub.present(entered.tenant, entered.block, {
           peer: `${owner}.${parsed.data.tab}`,
-          ...(person.name ? { name: person.name } : {}),
+          ...shownName(person),
           kind: kindOf(c),
           selection: parsed.data.selection,
           at: live.now(),
@@ -292,7 +295,7 @@ export const liveDraftsModule: PlatformModuleFactory = () => ({
                 baseRevision: parsed.data.baseRevision,
                 ops: parsed.data.ops,
                 kind,
-                ...(person.name ? { name: person.name } : {}),
+                ...shownName(person),
                 ...(parsed.data.summary ? { summary: parsed.data.summary } : {}),
                 by: actorOf(person),
                 reason,

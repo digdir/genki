@@ -12,6 +12,7 @@ import { fakeDraftLog, type FakeOp } from './live.test-utils.js';
 const people: Record<string, Principal> = {
   kari: { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir, name: 'Kari' },
   per: { kind: 'employee', issuer: 'test', subject: 'per', tenant: digdir, name: 'Per' },
+  drift: { kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir, name: 'Ola Drift' },
 };
 
 type Doc = Record<string, Record<string, unknown>>;
@@ -121,7 +122,7 @@ const boot = async () => {
     );
     expect(response.status).toBe(201);
   };
-  return { person, log, propose };
+  return { person, log, propose, app: booted.app };
 };
 
 const until = async (check: () => boolean) => {
@@ -216,5 +217,25 @@ describe('co-editing one draft', () => {
     kari.live.select(['card-1']);
     await until(() => per.live.getState().others.some((p) => p.selection.includes('card-1')));
     expect(per.live.getState().others).toMatchObject([{ name: 'Kari', selection: ['card-1'] }]);
+  });
+
+  it("never shows an operator's name to the organisation's people editing beside them", async () => {
+    const { person, app } = await boot();
+    const reason = await app.request(`/operator/tenants/${digdir}/content-reason`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer drift', 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'hjelper med kortet etter avtale' }),
+    });
+    expect(reason.status).toBe(201);
+    const drift = person('drift');
+    const per = person('per');
+    drift.live.start();
+    per.live.start();
+    await until(
+      () => drift.live.getState().status === 'live' && per.live.getState().status === 'live',
+    );
+    drift.live.select(['card-1']);
+    await until(() => per.live.getState().others.some((p) => p.selection.includes('card-1')));
+    expect(JSON.stringify(per.live.getState().others)).not.toContain('Ola Drift');
   });
 });

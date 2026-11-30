@@ -1,6 +1,12 @@
 import type { Principal } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { actorNameKind, actorNames, personNameOf } from './actor-names.js';
+import {
+  actorNameKind,
+  actorNames,
+  personNameOf,
+  withNameViewer,
+  withoutOperatorNames,
+} from './actor-names.js';
 import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
 
 const kari: Principal = {
@@ -64,5 +70,49 @@ describe('actor names', () => {
     await names.nameOf('employee:x:ola');
 
     expect(asked).toBe(2);
+  });
+
+  it("hides an operator's stored name from a viewer who is not an operator, and shows an employee's", async () => {
+    const names = actorNames(new InMemoryConfigEntryStore());
+    const drift: Principal = { kind: 'operator', issuer: 'test', subject: 'drift' };
+    await names.remember(drift, 'Ola Drift');
+    await names.remember({ ...kari, name: 'Kari Nordmann' }, 'Kari Nordmann');
+    const actors = ['operator:test:drift', 'employee:https://login.example:kari'];
+
+    const asTenant = await withNameViewer(
+      async () => false,
+      () => names.namesOf(actors),
+    );
+    const asOperator = await withNameViewer(
+      async () => true,
+      () => names.namesOf(actors),
+    );
+
+    expect([...asTenant.values()]).toEqual(['Kari Nordmann']);
+    expect([...asOperator.values()]).toEqual(['Ola Drift', 'Kari Nordmann']);
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.nameOf(actors[0] ?? ''),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('drops a name stored beside an operator and keeps one beside an employee', () => {
+    expect(
+      withoutOperatorNames({
+        data: [
+          { by: 'operator:test:drift', byName: 'Ola Drift', reason: 'ok' },
+          { publishedBy: 'employee:test:kari', publishedByName: 'Kari Nordmann' },
+          { operator: 'operator:test:drift', operatorName: 'Ola Drift' },
+        ],
+      }),
+    ).toEqual({
+      data: [
+        { by: 'operator:test:drift', reason: 'ok' },
+        { publishedBy: 'employee:test:kari', publishedByName: 'Kari Nordmann' },
+        { operator: 'operator:test:drift' },
+      ],
+    });
   });
 });

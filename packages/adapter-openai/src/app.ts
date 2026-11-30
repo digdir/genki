@@ -691,15 +691,17 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
   );
   app.get('/v1/tasks/:task/media/:id', async (c) => {
     const notFound = () => fail(c, 'not_found', 'No such media for this caller', 404);
-    let found: Part[] | undefined;
+    let task: Task;
     try {
-      found = (await kernel.task(c.get('principal'), c.req.param('task'))).result;
+      task = await kernel.task(c.get('principal'), c.req.param('task'));
     } catch (error) {
       if (error instanceof KernelError && ['not_found', 'forbidden'].includes(error.code))
         return notFound();
       throw error;
     }
-    const attachment = mediaAttachments(found ?? []).find((a) => a.id === c.req.param('id'));
+    const attachment = mediaAttachments(task.result ?? []).find(
+      (a) => a.id === c.req.param('id') && a.tenant === task.tenant,
+    );
     const blob = attachment && (await options.media?.get(attachment.tenant, attachment.path));
     if (!attachment || !blob) return notFound();
     return new Response(blob.body as Uint8Array<ArrayBuffer>, {

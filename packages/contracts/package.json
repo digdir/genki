@@ -25,6 +25,16 @@
       "types": "./dist/block-fields.d.ts",
       "default": "./dist/block-fields.js"
     },
+    "./block-looks": {
+      "source": "./src/block-looks.ts",
+      "types": "./dist/block-looks.d.ts",
+      "default": "./dist/block-looks.js"
+    },
+    "./block-look-manifests": {
+      "source": "./src/block-looks/index.ts",
+      "types": "./dist/block-looks/index.d.ts",
+      "default": "./dist/block-looks/index.js"
+    },
     "./block-fixtures": {
       "source": "./src/block-fixtures.ts",
       "types": "./dist/block-fixtures.d.ts",

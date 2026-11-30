@@ -1,3 +1,4 @@
+import type { BlockDraftStore } from '@genai/block-ops';
 import type {
   EnvironmentTier,
   Flags,
@@ -60,6 +61,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  blockDrafts: BlockDraftStore;
   flags: Flags;
   models: ModelRouter;
   knowledge: KnowledgeRouter;

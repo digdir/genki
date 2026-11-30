@@ -162,6 +162,25 @@ describe('operator inbox', () => {
   });
 });
 
+describe("an operator's name", () => {
+  it('never names an operator to the organisation, even a name stored with a decision', async () => {
+    const { ask, send } = await boot();
+    const { id } = await readJson<{ id: string }>(await ask());
+    await send(`/operator/quota-requests/${other}/${id}/decision`, 'drift', {
+      body: { decision: 'approved' },
+      reason: 'Godkjent etter avtale',
+      headers: { 'actor-name': encodeURIComponent('Ola Drift') },
+    });
+
+    const asTenant = await send(`/tenants/${other}/quota-requests`, 'ola');
+    const asOperator = await send('/operator/quota-requests', 'drift');
+
+    expect(asTenant.status).toBe(200);
+    expect(await asTenant.text()).not.toContain('Ola Drift');
+    expect(await asOperator.text()).toContain('Ola Drift');
+  });
+});
+
 describe('postponing a quota request', () => {
   it("takes the request out of the inbox until the date, keeps it from the tenant, and audits it in the platform's log only", async () => {
     const { ask, decide, send, inbox, admin } = await boot();

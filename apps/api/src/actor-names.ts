@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Principal } from '@genai/contracts';
 import type { MiddlewareHandler } from 'hono';
 import { actorOf } from './admin.js';
@@ -18,6 +19,16 @@ const unknownForMs = 5 * 60 * 1000;
 const looksLikeEmail = (value: string) => /^[^\s@]+@[^\s@]+$/.test(value);
 
 export const isPersonActor = (actor: string) => /^(employee|operator):/.test(actor);
+
+const viewers = new AsyncLocalStorage<() => Promise<boolean>>();
+
+/** Outside a request, as in jobs, every name is shown; in one, an operator's only to an operator. */
+const operatorNamesShown = () => viewers.getStore()?.() ?? Promise.resolve(true);
+
+export const withNameViewer = <T>(viewerIsOperator: () => Promise<boolean>, work: () => T): T => {
+  let asked: Promise<boolean> | undefined;
+  return viewers.run(() => (asked ??= viewerIsOperator().catch(() => false)), work);
+};
 
 const createActorNames = (store: ConfigEntryStore, now: () => number): ActorNames => {
   const known = new Map<string, string>();
@@ -56,9 +67,14 @@ const createActorNames = (store: ConfigEntryStore, now: () => number): ActorName
         reason: 'Navn fra innloggingen',
       });
     },
-    nameOf,
+    nameOf: async (actor) =>
+      actor.startsWith('operator:') && !(await operatorNamesShown()) ? undefined : nameOf(actor),
     namesOf: async (actors) => {
-      const unique = [...new Set(actors)];
+      const all = [...new Set(actors)];
+      const unique =
+        all.some((a) => a.startsWith('operator:')) && !(await operatorNamesShown())
+          ? all.filter((a) => !a.startsWith('operator:'))
+          : all;
       const found = await Promise.all(unique.map(nameOf));
       return new Map(unique.flatMap((actor, i) => (found[i] ? [[actor, found[i]] as const] : [])));
     },
@@ -82,6 +98,49 @@ export const personNameOf = (principal: Principal, header: string | undefined) =
   if (header && !looksLikeEmail(header)) return header;
   return undefined;
 };
+
+const isOperatorActor = (value: unknown) =>
+  typeof value === 'string' && value.startsWith('operator:');
+
+/** Drops a name kept beside an operator's actor id, such as `byName` beside `by`, and `operatorName`. */
+export const withoutOperatorNames = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutOperatorNames);
+  if (!value || typeof value !== 'object') return value;
+  const entries = Object.entries(value as Record<string, unknown>);
+  const hidden = new Set(entries.flatMap(([key, v]) => (isOperatorActor(v) ? [`${key}Name`] : [])));
+  return Object.fromEntries(
+    entries
+      .filter(([key]) => key !== 'operatorName' && !hidden.has(key))
+      .map(([key, v]) => [key, withoutOperatorNames(v)]),
+  );
+};
+
+export const showOperatorNamesToOperators =
+  (auth: Authenticator): MiddlewareHandler =>
+  async (c, next) => {
+    let asked: Promise<boolean> | undefined;
+    const isOperator = () =>
+      (asked ??= auth
+        .authenticate(c.req.raw)
+        .then((principal) => principal?.kind === 'operator')
+        .catch(() => false));
+    await withNameViewer(isOperator, next);
+    if (!/application\/json/.test(c.res.headers.get('content-type') ?? '')) return;
+    const text = await c.res.clone().text();
+    if (!text.includes('"operator:') || (await isOperator())) return;
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return;
+    }
+    const headers = new Headers(c.res.headers);
+    headers.delete('content-length');
+    c.res = new Response(JSON.stringify(withoutOperatorNames(body)), {
+      status: c.res.status,
+      headers,
+    });
+  };
 
 export const rememberActorNames =
   (auth: Authenticator, names: ActorNames): MiddlewareHandler =>

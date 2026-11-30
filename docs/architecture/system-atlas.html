@@ -1583,6 +1583,7 @@
               'Issue and revoke tenant API keys',
             ],
             files: [
+              'apps/portal/src/block-draft.ts',
               'apps/portal/src/App.tsx',
               'apps/portal/src/api.ts',
               'apps/portal/src/bff-login.ts',
@@ -1595,6 +1596,13 @@
               { module: 'playground', how: 'Service testing before publish' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'The draft session behind the element studio',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/portal/src/block-draft.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'i18n',
                 label: 'Language state and choice',
@@ -2361,6 +2369,7 @@
               "Build theme layers (Digdir default, organisation, service) to CSS in process with the pinned Designsystemet library, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)",
             ],
             files: [
+              'apps/api/src/block-drafts.ts',
               'apps/api/src/main.ts',
               'apps/api/src/composition.ts',
               'apps/api/src/app.ts',
@@ -2392,6 +2401,13 @@
               { module: 'setup', how: 'Bootstrap and wiring' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'Working drafts of design elements, edited by op',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/block-drafts.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'operations',
                 label: 'Try a descriptor in review (raw tier)',
@@ -5078,6 +5094,14 @@
                           required: ['sha256', 'bytes'],
                           additionalProperties: false,
                         },
+                        look: {
+                          type: 'object',
+                          propertyNames: {
+                            type: 'string',
+                            pattern: '^--genai-[a-z0-9]+(?:-[a-z0-9]+)*$',
+                          },
+                          additionalProperties: { type: 'string', maxLength: 64 },
+                        },
                       },
                       required: ['tier', 'title', 'zones'],
                       additionalProperties: {},
@@ -5139,6 +5163,43 @@
               },
             ],
             keywords: 'import design html claude artifact block template designelement utforming',
+            schemas: [],
+          },
+          {
+            id: 'block-ops',
+            plane: 'runtime',
+            name: 'Block ops',
+            note: 'One edit language for design elements',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-ops'],
+            summary:
+              'Edits a design element by stable node id, in its data and its YAML together, so the stage, the YAML pane and Claude share one draft.',
+            description:
+              "An edit is an op on a node id (set, setText, insert, move, remove, setField). Ops apply to the definition and to the YAML document at once, so only the touched lines change and comments stay. A YAML pane edit is diffed back to ops by node id. Every op has an inverse for undo, and two people's ops are rebased per node, with an edit to the same key reported as a conflict and never resolved silently. The server step, the draft session for the portal and the store contract live here too.",
+            responsibilities: [
+              'Apply ops to the definition and the YAML text together, keeping formatting and comments',
+              'Turn a YAML pane edit into ops by node id, and fill and re-mint node ids',
+              'Rebase ops per node and report conflicts, with inverse ops for undo',
+              'Answer a draft write on the server, and keep a framework-free draft session for clients',
+            ],
+            files: [
+              'packages/block-ops/src/index.ts',
+              'packages/block-ops/src/apply.ts',
+              'packages/block-ops/src/source.ts',
+              'packages/block-ops/src/diff.ts',
+              'packages/block-ops/src/rebase.ts',
+              'packages/block-ops/src/session.ts',
+              'packages/block-ops/src/server.ts',
+              'packages/block-ops/src/store.ts',
+            ],
+            input: 'A draft (definition and YAML) and ops, or edited YAML',
+            output: 'The next draft, the inverse ops and any conflicts',
+            replaces: [],
+            edges: [],
+            keywords:
+              'block draft yaml ops undo rebase conflict co-editing designelement utforming utkast',
             schemas: [],
           },
           {
@@ -11085,6 +11146,7 @@
               'A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)',
             ],
             files: [
+              'packages/providers-postgres/src/block-drafts.ts',
               'packages/providers-postgres/src/event-log.ts',
               'packages/providers-postgres/src/schema.ts',
               'packages/providers-postgres/src/tenancy.ts',
@@ -11102,6 +11164,16 @@
               { module: 'data', how: 'Datahike over Postgres, now plain Postgres with RLS' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'Stores block drafts and their op log',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/providers-postgres/src/block-drafts.ts',
+                  imports: '@genai/block-ops',
+                },
+              },
               {
                 to: 'port-usage',
                 label: 'Stores usage buckets and currency rates',

@@ -22,7 +22,7 @@ export const config = defineNamespace({
   gatesLabel: 'Krav til kvalitet',
   gateAtLeast: 'minst {threshold}',
   gateNoRegression: 'ingen tilbakegang',
-  actorOperator: 'Digdir',
+  actorOperator: 'genki-administrator',
   actorEmployee: 'Ansatt i virksomheten',
   platform: 'Plattformen',
   noResponse: 'Plattformen svarte ikke. Prøv igjen.',

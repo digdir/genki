@@ -41,7 +41,7 @@ export const batchUi = {
     itemNotFound: 'Ikke funnet',
     truncated: 'Avkortet',
     unknown: 'Ukjent',
-    actorOperator: 'Digdir',
+    actorOperator: 'genki-administrator',
     actorEmployee: 'Ansatt i virksomheten',
     fieldType: 'Type dokument',
     fieldYear: 'År',

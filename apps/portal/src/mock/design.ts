@@ -7,7 +7,7 @@ import type {
   BlockZone,
   RefBlockPayload,
 } from '@genai/contracts/blocks';
-import { isFromClaude } from '@genai/contracts/blocks';
+import { isBuiltInBlockId, isFromClaude } from '@genai/contracts/blocks';
 import type {
   ElementEdition,
   ElementSummary,
@@ -551,7 +551,9 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
       publisher: block.publisher,
       publisherName: publisherNames[block.publisher] ?? block.publisher,
       id: block.id,
-      ...(latest.definition.spec.builtIn ? { builtIn: latest.definition.spec.builtIn } : {}),
+      ...(isBuiltInBlockId(latest.definition.spec.builtIn)
+        ? { builtIn: latest.definition.spec.builtIn }
+        : {}),
       tier: latest.definition.spec.tier,
       origin: originOf(tenant, block),
       title: latest.definition.spec.title,

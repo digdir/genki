@@ -208,4 +208,4 @@ export const versionText = (t: T, item: CatalogItem) =>
     : item.version.charAt(0).toLowerCase() + item.version.slice(1);
 
 export const approverName = (t: T, approver?: string) =>
-  !approver || approver === 'digdir' ? t('common.actorOperator') : approver;
+  !approver || approver === 'digdir' ? t('common.approverDigdir') : approver;

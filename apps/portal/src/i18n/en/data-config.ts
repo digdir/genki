@@ -23,7 +23,7 @@ export const config = {
   gatesLabel: 'Quality requirements',
   gateAtLeast: 'at least {threshold}',
   gateNoRegression: 'no regression',
-  actorOperator: 'Digdir',
+  actorOperator: 'genki administrator',
   actorEmployee: 'Employee of the organisation',
   platform: 'The platform',
   noResponse: 'The platform did not respond. Try again.',

@@ -18,6 +18,7 @@ const validPattern = (pattern: string) => {
 };
 import { z } from 'zod';
 import { blockCode } from './block-code.js';
+import { blockLook } from './block-look.js';
 import { blockTemplate, extensible } from './block-template.js';
 import { flowSettingsSchema } from './flow-settings.js';
 import { serviceInterface } from './service-interface.js';
@@ -492,6 +493,7 @@ export const blockSpec = extensible({
   texts: blockTexts.optional(),
   template: blockTemplate.optional(),
   code: blockCode.optional(),
+  look: blockLook.optional(),
 })
   .refine(
     (spec) =>

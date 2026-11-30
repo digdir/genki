@@ -319,7 +319,7 @@ describe('the design element tools against the API', () => {
     expect(sent).toEqual([]);
   });
 
-  it("refuses to save a built-in block, since those are genki's own", async () => {
+  it('refuses to save a built-in block or its look, which Utforming makes', async () => {
     const { call, sent } = await boot();
 
     const refused = await call('save_block', {

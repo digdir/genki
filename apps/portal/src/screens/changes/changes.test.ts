@@ -74,14 +74,14 @@ describe('change texts', () => {
     );
   });
 
-  it("an operator's content read reads as Digdir seeing content, without the route it read", () => {
+  it("an operator's content read reads as a genki administrator seeing content, without the route it read", () => {
     const read = {
       ...row('platform.content.read', 'content:GET /tenants/991825827/tasks/t1/timeline'),
       actor: 'operator:test:drift',
     };
 
     expect(`${actorOf(read, translator('nb'))} ${changeText(read, translator('nb'))}`).toBe(
-      'Digdir så innhold',
+      'genki-administrator så innhold',
     );
     expect(changeText(read, translator('en'))).toBe('viewed content');
   });
