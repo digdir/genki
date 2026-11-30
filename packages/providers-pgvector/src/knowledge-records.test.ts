@@ -628,6 +628,40 @@ describe("a document's fetched URL (issue 631)", () => {
     expect(await fetchFrom(name, 'a')).toEqual([{}]);
   });
 
+  it("a fetched URL is dropped when the file's name changes", async () => {
+    const name = 'digdir/fetched-renamed';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+
+    await write(name, generation, {
+      ...listed('a'),
+      files: [{ name: 'nytt-navn.md', sha256: 'a-1' }],
+    });
+
+    expect(await fetchFrom(name, 'a')).toEqual([{}]);
+  });
+
+  it('a refused URL leaves the URL an earlier fetch of the same file stored', async () => {
+    const name = 'digdir/fetched-refused-keeps';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'docs', generation, plan: newDocs('a') },
+      noSend,
+    );
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', fetched);
+
+    await records.fetched({ dataset: name, id: 'a' }, 'a-1', {
+      url: `https://kudos.dfo.no/files/a.pdf?token=${randomBytes(6).toString('hex')}`,
+      via: 'direct',
+    });
+
+    expect(await fetchFrom(name, 'a')).toEqual([fetched]);
+  });
+
   it('a fetched URL for a sha256 the document no longer holds is not stored', async () => {
     const name = 'digdir/fetched-stale';
     const generation = await freshGeneration(name);

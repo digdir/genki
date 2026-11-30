@@ -112,8 +112,9 @@ const lockGeneration = async (client: PoolClient, generation: string, dataset: s
 };
 
 /**
- * Rewrites a document's files. A file listed again with the same sha256 keeps the URL the
- * document's own fetch got it from; a changed or new file has none until it is fetched (issue 631).
+ * Rewrites a document's files. A file listed again with the same name and sha256 keeps the URL the
+ * document's own fetch got it from; a renamed, changed or new file has none until it is fetched
+ * (issue 631).
  */
 const writeFiles = async (
   client: PoolClient,
