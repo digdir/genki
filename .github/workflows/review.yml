@@ -2,19 +2,56 @@ name: review
 
 on:
   pull_request:
-    types: [opened, ready_for_review, labeled, synchronize]
+    types: [opened, reopened, ready_for_review, labeled, synchronize]
 
 permissions:
   contents: read
 
 jobs:
-  review:
+  # GitHub runs no pull request workflow during a merge conflict, so the first run can be a push.
+  gate:
     if: >-
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'renovate[bot]' &&
-      github.event.action != 'synchronize' &&
       (github.event.action != 'labeled' || github.event.label.name == 'review again')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      OPENED_AT: ${{ github.event.pull_request.created_at }}
+      ACTION: ${{ github.event.action }}
+      LABEL: ${{ github.event.label.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - name: Take the review scripts from the base branch
+        run: |
+          mkdir -p "$RUNNER_TEMP/review"
+          if [ -f scripts/review-gate.ts ]; then cp scripts/review-gate.ts "$RUNNER_TEMP/review/review-gate.mts"; fi
+      - id: gate
+        name: Review once, unless a review already ran or is running
+        run: |
+          if [ -f "$RUNNER_TEMP/review/review-gate.mts" ]; then
+            node "$RUNNER_TEMP/review/review-gate.mts" gate >> "$GITHUB_OUTPUT"
+          else
+            echo "run=$([ "$ACTION" != synchronize ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          fi
+
+  review:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     concurrency:
       group: review-${{ github.event.pull_request.number }}
       cancel-in-progress: true

@@ -211,6 +211,8 @@ describe('the check every pull request needs', () => {
           SIZE: 'success',
           SIZE_IN_SCOPE: 'true',
           DOCLING: 'success',
+          REVIEWED: 'success',
+          REVIEWED_IN_SCOPE: 'true',
           ...results,
         },
       });
@@ -239,6 +241,9 @@ describe('the check every pull request needs', () => {
     expect(verdict({ TEST: 'failure' })).toBe('fail');
     expect(verdict({ TEST: 'skipped', TESTS_IN_SCOPE: 'false' })).toBe('pass');
     expect(verdict({ DOCLING: 'failure' })).toBe('fail');
+    expect(verdict({ REVIEWED: 'failure' })).toBe('fail');
+    expect(verdict({ REVIEWED: 'skipped' })).toBe('fail');
+    expect(verdict({ REVIEWED: 'skipped', REVIEWED_IN_SCOPE: 'false' })).toBe('pass');
   });
 
   it('skips the typecheck exactly when the scope leaves out the static checks', () => {

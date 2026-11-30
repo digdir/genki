@@ -56,6 +56,9 @@ jobs:
   check:
     needs: ci
     if: needs.ci.outputs.passed != 'true'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   # Reuses the images images.yml built and attested on the push to main; builds those missing.
