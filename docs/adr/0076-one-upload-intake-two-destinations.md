@@ -18,13 +18,13 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
 
 ### One block, two destinations
 
-- **Upload is one building block with one intake and two destinations:** **this conversation**, and **kept** («Mine dokumenter»). Projects come later as a third destination, through the same intake.
+- **Upload is one building block with one intake and two destinations:** **this conversation**, and **kept** («Dine dokumenter»). Projects come later as a third destination, through the same intake.
 - **One intake.** Every destination takes files through the same allowed types, size and count, the upload policy from #36, and one reader. It replaces the limits and readers of the four paths above ([#796](https://github.com/digdir/genki/issues/796)).
 - **Three layers.**
   - A setting in the service definition, with which the service owner switches each destination on per service. Its name and shape are decided in #1170 and #1169. It is added beside `knowledge.runtimeDocuments`, which is dropped in a later release (expand, then contract).
   - Platform work for intake, conversion, storage, search, retention and delete.
   - UI blocks that only get data and send events (ADR 0053): the Chat block's attachments (its `attachments` switch, planned in `packages/ui-blocks/src/builder/catalogue.ts`) for this conversation, and the Documents block's `OwnDocuments` («Dine dokumenter») for kept. A block offers a destination only when the service has it on.
-- **The place decides for the user.** A file dropped in the chat belongs to that conversation. A file added under «Dine dokumenter» is kept. No question at upload asks where a file goes. Saving a chat file to «Mine dokumenter» later makes a kept copy of it as a new document ([#1171](https://github.com/digdir/genki/issues/1171)).
+- **The place decides for the user.** A file dropped in the chat belongs to that conversation. A file added under «Dine dokumenter» is kept. No question at upload asks where a file goes. Saving a chat file to «Dine dokumenter» later makes a kept copy of it as a new document ([#1171](https://github.com/digdir/genki/issues/1171)).
 
 ### Conversation files
 
