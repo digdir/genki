@@ -130,8 +130,8 @@ How twelve products and public-sector assistants handle uploads, with their sour
 - **Kept documents need the knowledge server** in every environment where a service switches them on, and the reader role's grants on the new read function.
 - **Every private upload is converted and embedded on its own,** at the cost of Docling time and embedding calls a shared cache would have saved, and ingestion converts with a few Docling replicas fewer, so `upload.convert` always has room.
 - **Open, with who decides:**
-  - Whether an operator's content reads (ADR 0072) reach kept documents: Kent, with Digdir's personvernombud, before #1169 is built.
+  - Whether an operator's content reads (ADR 0072) reach kept documents: Digdir's platform owner, with Digdir's personvernombud, before #1169 is built.
   - The default of `uploads.keptIdleDays`: 365 days is a proposal, to be confirmed with the personvernombud, as ADR 0011's retention periods must be.
   - Which of the five rights deletes another person's kept documents: decided in #1169.
-  - Whether uploads need a Docling app of their own after all, if the wait for the kept room is too long or a dataset's file that kills replicas reaches uploads: Kent, from the wait measured in #796.
+  - Whether uploads need a Docling app of their own after all, if the wait for the kept room is too long or a dataset's file that kills replicas reaches uploads: Digdir's platform owner, from the wait measured in #796.
 - [docs/security](../security/README.md) names the per-user boundary, and its [assurance case](../security/assurance-case.md#known-gaps) lists it as not built.
