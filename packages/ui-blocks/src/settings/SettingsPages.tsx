@@ -18,6 +18,7 @@ import { useId, type ReactNode } from 'react';
 import { classes, plainClick } from '../dom.js';
 import type { SettingsExperiment } from './Choices.js';
 import type { ColorScheme } from './colorScheme.js';
+import { experimentsOn } from './experiments.js';
 import { generalLead, generalRowsOf } from './general.js';
 import { useT } from './i18n.js';
 import { ColorSchemeToggle } from './Settings.js';
@@ -433,10 +434,6 @@ export interface SettingsBetaProps extends SettingsPageNote {
   children?: ReactNode;
   className?: string | undefined;
 }
-
-/** How many of the trials are on, for the page's count and the menu's badge. */
-export const experimentsOn = (experiments: readonly SettingsExperiment[] | undefined) =>
-  (experiments ?? []).filter((experiment) => experiment.on).length;
 
 /** «Beta-funksjoner» (dev-innstillinger-3): the host's trials, each a switch, and how many are on. */
 export const SettingsBeta = ({

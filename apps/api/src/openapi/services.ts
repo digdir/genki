@@ -638,6 +638,54 @@ const ServiceEnvironments = z
 
 const environment = pathParam('environment', 'test');
 
+const blockParams = z.object({
+  tenant,
+  id: service,
+  environment,
+  publisher: pathParam('publisher', '991825827'),
+  blockId: pathParam('blockId', 'sporsmal-kort'),
+});
+
+const EnvironmentBlockMoved = ServiceEnvironments.extend({
+  environment: z.string(),
+  version: z.number().int().describe('The version the environment runs now'),
+  previousVersion: z.number().int().describe('The version it ran before'),
+  block: z.object({
+    publisher: z.string(),
+    id: z.string(),
+    version: z.number().int().describe('The edition the environment uses now'),
+    previousVersion: z.number().int().describe('The edition it used before'),
+  }),
+  published: z
+    .array(z.number().int())
+    .describe(
+      'The versions published: the one for the environment, then, when the environment was pinned, a copy of the latest version so the latest and the environments that follow publishes keep what they had',
+    ),
+  warnings: z
+    .array(z.object({ path: z.string(), message: z.string() }))
+    .optional()
+    .describe(
+      'At latestVersion when the copy of the latest version could not be published, so the followers were pinned instead',
+    ),
+}).openapi('EnvironmentBlockMoved');
+
+const blockErrors = {
+  400: problem(
+    'Missing reason, or a version or environmentVersion that is not a positive whole number',
+  ),
+  ...tenantErrors,
+  404: problem(
+    'No such service or environment, or an edition of the design element this organisation may not use',
+  ),
+  409: problem(
+    'The version the environment runs does not use the design element, already uses that edition, or no longer is environmentVersion; or the service is archived or was published meanwhile',
+  ),
+  422: problem('The new version fails the checks of a publish'),
+};
+
+const blockProblemTypes =
+  'Types: urn:genai:problem:environment-moved, environment-published-meanwhile, environment-block-not-placed, environment-block-unchanged, environment-block-unknown, environment-block-no-earlier and environment-block-live-only';
+
 const RiskConfirmation = z
   .object({ riskClass: z.enum(['limited', 'high']), by: z.string(), at: z.string() })
   .openapi('RiskConfirmation');
@@ -1923,6 +1971,15 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
                 ),
               previousVersion: z.number().int().nullable(),
               from: z.string().optional().describe('On a promotion: the environment it came from'),
+              block: z
+                .object({
+                  publisher: z.string(),
+                  id: z.string(),
+                  version: z.number().int(),
+                  previousVersion: z.number().int(),
+                })
+                .optional()
+                .describe('When one design element changed: its edition after and before'),
               at: z.string(),
               by: z.string(),
               byName: z.string().optional().describe('When genki knows the name'),
@@ -2042,6 +2099,54 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ...tenantErrors,
       404: problem('No such service or environment'),
       409: problem('prod is the only environment'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/services/{id}/environments/{environment}/blocks/{publisher}/{blockId}',
+    summary: `Put one edition of a design element into one environment: publishes a new version from the version the environment runs with only that pin moved, and points the environment at it. Environments that follow publishes keep what they run. Needs manage-services; audited. ${blockProblemTypes}`,
+    request: {
+      params: blockParams,
+      headers: changeReason,
+      body: body(
+        z.object({
+          version: z.number().int().positive().describe('The edition of the design element'),
+          environmentVersion: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe('Refused unless the environment still runs this version'),
+        }),
+      ),
+    },
+    responses: { 200: audited(EnvironmentBlockMoved, 'Moved'), ...blockErrors },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/services/{id}/environments/{environment}/blocks/{publisher}/{blockId}/rollback',
+    summary:
+      'Put back the edition of a design element prod, the edition in use, used before its last change through the call above, or a named edition, the same way; the test edition stays where it is. Needs manage-services; audited',
+    request: {
+      params: blockParams,
+      headers: changeReason,
+      body: body(
+        z.object({
+          version: z.number().int().positive().optional().describe('The edition to put back'),
+          environmentVersion: z.number().int().positive().optional(),
+        }),
+        false,
+      ),
+    },
+    responses: {
+      200: audited(EnvironmentBlockMoved, 'Rolled back'),
+      ...blockErrors,
+      400: problem(
+        'Missing reason, an environment other than prod, or a version that is not a positive whole number',
+      ),
+      409: problem(
+        'Nothing to roll back to, the environment no longer uses the edition its last change put in, or as for the call above',
+      ),
     },
   }),
   createRoute({

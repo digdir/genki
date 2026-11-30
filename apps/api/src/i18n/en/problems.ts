@@ -260,4 +260,19 @@ export const problems = {
   blockShareStale:
     'A newer edition of the block has been saved since this request; the organisation must ask again',
   requestTooLarge: 'The request is larger than {limit}',
+  themeContrastBase:
+    'The colour {color} has contrast {ratio}:1 against the background in the {scheme} colour scheme, but needs at least {minimum}:1',
+  themeContrastText:
+    'Text on the colour {color} has contrast {ratio}:1 in the {scheme} colour scheme, but needs at least {minimum}:1',
+  themeSchemeLight: 'light',
+  themeSchemeDark: 'dark',
+  themeShellMain: 'The main column’s widest width cannot be less than its narrowest.',
+  themeContrastTitle: 'The theme has too little contrast',
+  themeInvalidTitle: 'The theme is invalid',
+  themeConflictTitle: 'Someone else changed the theme after you read it',
+  themeVersionNumber: 'Must be a whole number.',
+  themeVersionMissing: 'The theme has no such version',
+  themeConfigInvalid: 'The configuration is not a Designsystemet theme.',
+  themeConfigUnknown: 'Unknown colour: {names}. Use accent, neutral, brand1, brand2 and brand3.',
+  themeConfigFont: 'The font {font} cannot be used. Use Inter.',
 } satisfies Translation<typeof source>;

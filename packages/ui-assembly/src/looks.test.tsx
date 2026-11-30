@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { fromTemplate, type ModelRow } from '@genai/ui-blocks';
+import { BuiltInTextScope, fromTemplate, type ModelRow } from '@genai/ui-blocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssistantApi } from './api.js';
 import { Assistant } from './Assistant.js';
@@ -52,21 +52,24 @@ const api: AssistantApi = {
 };
 
 describe('a hosted assistant with look editions of its built-in blocks', () => {
-  it('draws the words of each pinned look and leaves its variables to the stylesheet the host loads', async () => {
+  it('draws the words of each pinned look inside the host’s text scope and leaves its variables to the stylesheet the host loads', async () => {
     const { container } = render(
-      <Assistant
-        api={api}
-        layout={fromTemplate('knowledge-assistant').layout}
+      <BuiltInTextScope
         looks={{
           sources: {
             variables: { '--genai-sources-gap': 'size.4' },
             texts: { nb: { 'sources.title': 'Kildeliste' } },
           },
         }}
-        service="ka"
-        tenant="digdir"
-        profile={{ assistantName: 'KA' }}
-      />,
+      >
+        <Assistant
+          api={api}
+          layout={fromTemplate('knowledge-assistant').layout}
+          service="ka"
+          tenant="digdir"
+          profile={{ assistantName: 'KA' }}
+        />
+      </BuiltInTextScope>,
     );
     expect(await screen.findAllByText('Kildeliste')).not.toHaveLength(0);
     expect(container.querySelector('[data-genai-look]')).toBeNull();
@@ -74,14 +77,17 @@ describe('a hosted assistant with look editions of its built-in blocks', () => {
 
   it('gives its words to what the assistant draws around the blocks too', async () => {
     render(
-      <Assistant
-        api={api}
-        layout={fromTemplate('knowledge-assistant').layout}
+      <BuiltInTextScope
         looks={{ threads: { texts: { nb: { 'threads.heading': 'Mine samtaler' } } } }}
-        service="ka"
-        tenant="digdir"
-        profile={{ assistantName: 'KA' }}
-      />,
+      >
+        <Assistant
+          api={api}
+          layout={fromTemplate('knowledge-assistant').layout}
+          service="ka"
+          tenant="digdir"
+          profile={{ assistantName: 'KA' }}
+        />
+      </BuiltInTextScope>,
     );
     await screen.findAllByText('KA');
     expect(document.body.innerHTML).toContain('Mine samtaler');

@@ -110,6 +110,7 @@ export interface BlockUse {
   draft?: number | undefined;
   test?: number | undefined;
   inUse?: number | undefined;
+  hasTest?: boolean | undefined;
 }
 
 export interface BlockReview {

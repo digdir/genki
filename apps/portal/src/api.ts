@@ -5,6 +5,7 @@ import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
 import { blocksApi } from './api/blocks';
 import { designApi } from './api/design';
+import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
 import { environmentsApi } from './api/environments';
 import { keyPoliciesApi } from './api/key-policies';
@@ -214,6 +215,7 @@ const featureClients = (ctx: ApiContext) => ({
   accessPeople: accessApi(ctx),
   blocks: blocksApi(ctx),
   design: designApi(ctx),
+  themes: themesApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),
 });

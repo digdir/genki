@@ -75,7 +75,8 @@
                 of it: a map of the block's declared <code>--genai-</code> variables to
                 Designsystemet tokens, and its own words for the block's texts. «Bruk i tjeneste»
                 pins it to a service. The interface answer names one stylesheet of the variables,
-                <code>/v1/looks/&lt;sha256&gt;.css</code>, which the assistant loads.
+                <code>/v1/looks/&lt;sha256&gt;.css</code>. The hosted assistant loads the look's
+                code and that stylesheet only for a service that has a look, before it draws.
               </li>
             </ol>
           </div>
@@ -124,6 +125,22 @@ npx @digdir/designsystemet tokens build -t ./design-tokens -o ./design-tokens-bu
               The build writes one stylesheet named after the theme, here
               <code>design-tokens-build/digdir.css</code>, which takes the place of the theme in the
               imports above.
+            </p>
+          </div>
+
+          <div class="wide">
+            <h2>In genki: theme layers</h2>
+            <p>
+              A service genki hosts needs no build of its own. Its theme is the same configuration
+              in layers: Digdir's default, then the organisation's theme, then the service's own
+              <code>spec.interface.theme</code>, each setting only what it changes. The API builds
+              the stylesheet with the pinned Designsystemet library, refuses too little contrast,
+              and the host loads it after Digdir's theme. Owners edit the layers, or paste a config
+              from the theme builder, under «Utforming», «Tema». The organisation's theme has a
+              Testutgave and an I bruk, with «Ta i bruk» and «Gå tilbake», like an element (<a
+                href="../adr/0063-a-service-theme-from-designsystemet.md"
+                >ADR 0063</a
+              >).
             </p>
           </div>
 

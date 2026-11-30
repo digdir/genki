@@ -25,6 +25,7 @@ import { devtoolsMock } from './mock/devtools';
 import { settingsMock } from './mock/settings';
 import { blocksMock } from './mock/blocks';
 import { designMock } from './mock/design';
+import { themesMock } from './mock/themes';
 import { serviceTabsMock } from './mock/service-tabs';
 import { exampleSecretNames } from './data/building-blocks';
 import { inputFieldsOf } from './data/playground';
@@ -569,6 +570,7 @@ const featureMocks = {
   settings: settingsMock,
   blocks: blocksMock,
   design: designMock,
+  themes: themesMock,
   serviceTabs: serviceTabsMock,
 };
 
@@ -913,6 +915,7 @@ export const mockFetch = (
   let self: typeof fetch = () => Promise.resolve(notFound());
   const features: MockHandler[] = [
     featureMocks.design({ fetch: (input, init) => self(input, init), ...extras.features?.design }),
+    featureMocks.themes(),
     featureMocks.blocks(extras.features?.blocks),
     featureMocks.buildingBlocks(extras.features?.buildingBlocks),
     featureMocks.skills(extras.features?.skills),

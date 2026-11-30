@@ -1353,8 +1353,29 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
                 "The service's languages the host's own words come in, in the service's order; bokmål when none do",
               ),
             theme: z
-              .null()
-              .describe("Designsystemet's default (Digdir) theme, until a service's own is built"),
+              .object({
+                css: z
+                  .string()
+                  .nullable()
+                  .describe(
+                    "The effective theme's stylesheet under the API, /v1/themes/{hash}.css, loaded after Designsystemet's default",
+                  ),
+                colorScheme: z.enum(['light', 'dark', 'auto']),
+                shell: z
+                  .object({
+                    primaryWidth: z.number().int().optional(),
+                    secondaryWidth: z.number().int().optional(),
+                    mainMinWidth: z.number().int().optional(),
+                    mainMaxWidth: z.number().int().optional(),
+                  })
+                  .describe(
+                    "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels",
+                  ),
+              })
+              .nullable()
+              .describe(
+                "The organisation's and the service's theme over Digdir's default (ADR 0063), or null when neither has one",
+              ),
             icon: z
               .string()
               .nullable()
