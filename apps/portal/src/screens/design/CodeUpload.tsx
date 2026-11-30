@@ -13,6 +13,7 @@ const eventKey: Record<BlockEvent, PlainKey> = {
   'open-page': 'design.eventOpenPage',
   notify: 'design.eventNotify',
   resize: 'design.eventResize',
+  copy: 'design.eventCopy',
 };
 
 const readable = Object.keys(blockFields);

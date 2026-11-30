@@ -57,6 +57,24 @@ describe('splicing a retake into a film', () => {
     expect(moved.words[0]?.at).toBe(0.2);
   });
 
+  it('moves the typing and waits of a spliced step with it, so the cut still finds its dead time', () => {
+    const typed = log(
+      [
+        step('Først', 0, 2, 'a.mp3'),
+        {
+          ...step('Nå', 2, 9, 'd.mp3'),
+          typing: [{ at: 3, seconds: 2 }],
+          waits: [{ at: 5.5, seconds: 1 }],
+        },
+      ],
+      9.5,
+    );
+    const moved = spliceLog(old, typed, [2]).log.steps[1] as StepLog;
+
+    expect(moved.typing).toEqual([{ at: 11, seconds: 2 }]);
+    expect(moved.waits).toEqual([{ at: 13.5, seconds: 1 }]);
+  });
+
   it('refuses a new capture that stopped before the last retaken step', () => {
     expect(() => spliceLog(old, fresh, [3])).toThrow(/reached step 2 of 3/);
   });

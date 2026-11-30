@@ -28,6 +28,7 @@ export const blockImport = defineNamespace({
   droppedStyle: 'Fjernet stiler; designelementet bruker Designsystemet',
   droppedElement: 'Fjernet elementet <{element}>',
   colours: 'Fargene følger temaet',
+  mappedToken: 'Gjorde {property} om til Designsystemet-symbolet {token}',
   englishLeftOut: 'Tekstene er bare på bokmål; legg til engelsk i Utforming',
   buttonWithoutEvent: 'En knapp uten data-genki-event ble tekst',
   linkAsText: 'En lenke inne i teksten ble tekst',

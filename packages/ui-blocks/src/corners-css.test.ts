@@ -37,6 +37,8 @@ const designed: Record<string, string> = {
   '--genai-sources-ex-text-border-radius': 'md',
 };
 
+const authorChosenRadius = '--genai-declarative-look-radius';
+
 // The marks in running text, the highlighter's corner.
 const marks = [
   '--genai-sources-mark-border-radius',
@@ -52,7 +54,8 @@ describe('the corners of the blocks', () => {
       expect(css).toContain(`var(${name}, var(--ds-border-radius-${token}))`);
     const others = corners
       .filter(({ token }) => !['xl', 'full', 'inherit'].includes(token ?? ''))
-      .filter(({ value }) => !Object.keys(designed).some((name) => value.includes(name)));
+      .filter(({ value }) => !Object.keys(designed).some((name) => value.includes(name)))
+      .filter(({ value }) => value !== `var(${authorChosenRadius}, var(--_declarative-radius))`);
     const allowed = sheets.flatMap(({ css }) =>
       marks.filter((mark) => css.includes(`var(${mark}, var(--ds-border-radius-sm))`)),
     );
