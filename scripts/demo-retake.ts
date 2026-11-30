@@ -17,6 +17,8 @@ const shifted = (step: StepLog, by: number): StepLog => ({
   moves: step.moves.map((m) => ({ ...m, at: round(m.at + by) })),
   clicks: step.clicks.map((c) => ({ ...c, at: round(c.at + by) })),
   scrolls: step.scrolls.map((s) => ({ ...s, at: round(s.at + by) })),
+  ...(step.typing ? { typing: step.typing.map((s) => ({ ...s, at: round(s.at + by) })) } : {}),
+  ...(step.waits ? { waits: step.waits.map((s) => ({ ...s, at: round(s.at + by) })) } : {}),
 });
 
 export const lastRetaken = (retake: readonly number[]) => Math.max(0, ...retake);

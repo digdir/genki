@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { definitionIdPattern, pageProblem, sceneProblem } from './demo-scenes.js';
+import {
+  definitionIdPattern,
+  densityProblem,
+  filmPaletteOf,
+  filmPalettes,
+  filmStyleProblem,
+  pageProblem,
+  stepSoundProblem,
+  sceneProblem,
+} from './demo-scenes.js';
 
 describe('demo scenes', () => {
   it('accepts each template with its own fields', () => {
@@ -93,5 +102,83 @@ describe('demo scenes', () => {
     expect(pageProblem('/with space')).toMatch(/path/);
     expect(pageProblem('/\\evil.example')).toMatch(/path/);
     expect(pageProblem('/#/a\\b')).toMatch(/path/);
+  });
+
+  const recorded = (scene: unknown) => sceneProblem(scene, 'recorder');
+
+  it('keeps the diagram, the logo reveal and idea dots to the recorder until the API takes them', () => {
+    const parts = ['Innlogging'];
+    expect(sceneProblem({ template: 'diagram', centre: 'KI', parts })).toMatch(/template/);
+    expect(sceneProblem({ template: 'title', logo: true, reveal: true })).toMatch(/not reveal/);
+    expect(sceneProblem({ template: 'screen', title: 'T', series: { n: 1, of: 2 } })).toMatch(
+      /not series/,
+    );
+    expect(recorded({ template: 'diagram', centre: 'KI', parts })).toBeUndefined();
+  });
+
+  it('reveals the logo only on a title scene that shows it', () => {
+    expect(recorded({ template: 'title', logo: true, reveal: true })).toBeUndefined();
+    expect(recorded({ template: 'title', title: 'Genki', reveal: true })).toMatch(/logo: true/);
+    expect(recorded({ template: 'title', logo: true, reveal: 'yes' })).toMatch(/true or false/);
+  });
+
+  it('numbers a screen as idea n of at most 8', () => {
+    const screen = (series: unknown) =>
+      recorded({ template: 'screen', title: 'Tjenester', series });
+    expect(screen({ n: 2, of: 5 })).toBeUndefined();
+    for (const bad of [
+      { n: 0, of: 5 },
+      { n: 6, of: 5 },
+      { n: 1, of: 9 },
+      { n: 1.5, of: 3 },
+      { n: 1 },
+    ])
+      expect(screen(bad)).toMatch(/series/);
+  });
+
+  it('builds a diagram of a centre, 1 to 6 parts and at most 6 groups', () => {
+    const parts = ['Innlogging', { text: 'Logging', cue: 'logging' }];
+    expect(recorded({ template: 'diagram', centre: 'KI-tjeneste', parts })).toBeUndefined();
+    expect(
+      recorded({ template: 'diagram', centre: 'KI', parts, groups: ['Nav', 'Skatt'] }),
+    ).toBeUndefined();
+    expect(recorded({ template: 'diagram', centre: 'KI', parts: [] })).toMatch(/1 to 6 parts/);
+    expect(recorded({ template: 'diagram', parts })).toMatch(/centre/);
+    expect(
+      recorded({ template: 'diagram', centre: 'KI', parts, groups: Array(7).fill('Org') }),
+    ).toMatch(/at most 6 groups/);
+    expect(recorded({ template: 'diagram', centre: 'KI', parts: ['x'.repeat(25)] })).toMatch(
+      /at most 24 characters/,
+    );
+    expect(recorded({ template: 'diagram', centre: 'x'.repeat(25), parts })).toMatch(/at most 24/);
+  });
+
+  it('offers the walkthrough burgundy and the Digdir blue film looks, Digdir by default', () => {
+    expect(filmPaletteOf(undefined)).toBe(filmPalettes.digdir);
+    expect(filmPalettes.walkthrough.accentBase).toBe('#541321');
+    expect(filmPalettes.walkthrough.ring).toBe('#F5898D');
+    expect(Object.keys(filmPalettes.walkthrough)).toEqual(Object.keys(filmPalettes.digdir));
+    for (const palette of Object.values(filmPalettes))
+      for (const colour of Object.values(palette)) expect(colour).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    expect(filmStyleProblem('walkthrough')).toBeUndefined();
+    expect(filmStyleProblem('pink')).toMatch(/digdir, walkthrough/);
+  });
+
+  it('takes density default or large', () => {
+    expect(densityProblem('large')).toBeUndefined();
+    expect(densityProblem(undefined)).toBeUndefined();
+    expect(densityProblem('huge')).toMatch(/default, large/);
+  });
+
+  it('sets the music of a chapter and the card sound only on the step that starts it, and a sound on any step', () => {
+    expect(
+      stepSoundProblem({ chapter: 'Del 1', music: 'lift', cardEffect: 'none' }),
+    ).toBeUndefined();
+    expect(stepSoundProblem({ effect: 'click' })).toBeUndefined();
+    expect(stepSoundProblem({ music: 'pulse' })).toMatch(/starts a chapter/);
+    expect(stepSoundProblem({ cardEffect: 'whoosh' })).toMatch(/starts a chapter/);
+    expect(stepSoundProblem({ chapter: 'Del 1', music: 'loud' })).toMatch(/pulse, lift, silent/);
+    expect(stepSoundProblem({ effect: 'boom' })).toMatch(/click, pop, none/);
+    expect(stepSoundProblem({ chapter: 'Del 1', cardEffect: 'bang' })).toMatch(/whoosh, none/);
   });
 });

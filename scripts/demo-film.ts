@@ -15,7 +15,7 @@ import {
   type Heard,
 } from './demo-events.ts';
 import { readJsonIfThere, writeRunJson } from './demo-files.ts';
-import { renderFilm } from './demo-render.ts';
+import { contactSheetArgs, contactTimes, renderFilm } from './demo-render.ts';
 import { approved, hearingUsd, leftUsd, OverCap, refuseOverCap, type Spend } from './demo-voice.ts';
 
 export const aiToken = async (env: NodeJS.ProcessEnv = process.env) => {
@@ -184,13 +184,22 @@ export const makeFilm = async (out: string, name: string, voices: string, spend:
   }
   const mp4 = join(out, `${name}.mp4`);
   const srt = join(out, `${name}.srt`);
-  const { sound } = await renderFilm(
+  const { sound, plan } = await renderFilm(
     { log, edl, capture: join(out, 'capture.mp4'), voices },
     mp4,
     srt,
     log.language,
   );
   if (sound) console.log(`sound: ${JSON.stringify(sound)}`);
+  const times = contactTimes(plan);
+  if (times.length)
+    try {
+      execFileSync('ffmpeg', contactSheetArgs(mp4, times, plan.fps, join(out, 'contact.jpg')), {
+        stdio: 'ignore',
+      });
+    } catch {
+      console.log(`${name}: no contact sheet`);
+    }
   return { mp4, srt, extras, posterAt: (edl.intro?.seconds ?? 0) + 2, sound };
 };
 
