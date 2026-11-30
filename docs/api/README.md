@@ -83,6 +83,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 - New: `GET /v1/looks/{sha256}.css`, public and immutable, the stylesheet of a service's look editions named by the SHA-256 of its bytes; 404 for any other name.
 - A `Block` takes `spec.look` on a `built-in` block: declared `--genai-<block>-*` variables set to Designsystemet tokens, refused with 422 otherwise, and `spec.texts` on a built-in block holds only the block's own keys. An organisation now publishes its own built-in block, private or for the organisation; one shared with everyone answers 403 `urn:genai:problem:share-operator-only` with the path `spec.sharing`, and one in the platform's organisation with `spec.tier`, as before.
 
+### 2026-11-29: real answers and saved cases for design elements
+
+- New, behind `blockStudio`: `GET /tenants/{tenant}/services/{service}/real-answers` (a service's recent runs as scrubbed block stage data, `manage-services`, a content route) and `GET`, `PUT` and `DELETE /tenants/{tenant}/blocks/{tenant}/{id}/cases[/{case}]` (saved cases on the organisation's own element, `manage-services`, writes with a change reason and audited; `409` `urn:genai:problem:block-case-conflict`, `422` `urn:genai:problem:block-case-personal-data` and `urn:genai:problem:block-case-limit`). See [services.md](services.md) and [ADR 0011](../adr/0011-retention-erasure-and-archiving.md).
+
 ### 2026-11-29: Claude edits design elements by patch
 
 - `POST /definitions` takes an optional `expectedLatest` in a JSON body and answers `409 urn:genai:problem:definition-stale` when that version is no longer the newest.

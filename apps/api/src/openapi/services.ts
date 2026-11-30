@@ -9,6 +9,7 @@ import { changeReason, problemContent } from '../http.js';
 import { blockDraftRoutes } from './block-drafts.js';
 import { blockReviewRoutes } from './block-reviews.js';
 import { blockRoutes } from './blocks.js';
+import { realAnswerRoutes } from './real-answers.js';
 import { liveDraftRoutes } from './live-drafts.js';
 import { designConnectorRoutes } from './design-connector.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
@@ -3379,6 +3380,7 @@ export const documentServiceRoutes = (app: unknown) => {
     ...blockDraftRoutes,
     ...liveDraftRoutes,
     ...blockReviewRoutes,
+    ...realAnswerRoutes,
     ...designConnectorRoutes,
   ])
     registry.registerPath(route);

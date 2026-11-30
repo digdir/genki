@@ -6,8 +6,8 @@
   "type": "module",
   "description": "Dokumentasjonssiden: byggeklossene, flytene og målbildet for Genki, på norsk",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build"
+    "dev": "npm --prefix ../.. run elements:build && vite",
+    "build": "npm --prefix ../.. run elements:build && vite build"
   },
   "dependencies": {
     "@digdir/designsystemet-css": "^1.23.0",

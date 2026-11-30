@@ -24,6 +24,8 @@ export const audit = {
   actionBlockRequest: 'Requested approval of catalogue part',
   actionBlockSettings: 'Changed settings for catalogue part',
   actionBlockShareRequest: 'Asked to share a design element with everyone',
+  actionBlockCaseSave: 'Saved a case on a design element',
+  actionBlockCaseRemove: 'Removed a case from a design element',
   actionBlockShareApprove: 'Approved sharing a design element with everyone',
   actionBlockShareDecline: 'Declined sharing a design element with everyone',
   actionCatalogPublish: 'Published in the catalogue',
