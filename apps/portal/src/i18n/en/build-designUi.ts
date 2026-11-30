@@ -105,6 +105,7 @@ export const designUi: Translation<typeof nb> = {
     eventSetFilter: 'Set filter',
     eventOpenPage: 'Open page',
     eventNotify: 'Show message',
+    eventCopy: 'Copy',
     eventResize: 'Change height',
 
     versionsTitle: '{name} {version}',

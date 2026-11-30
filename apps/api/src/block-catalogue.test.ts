@@ -329,6 +329,40 @@ describe("a block in a service's testutgave", () => {
     ]);
   });
 
+  it('keeps a placement’s slot fills when it moves to another edition', async () => {
+    const { seed, publish, pin, draftOf } = await boot();
+    const kilder = {
+      ...block(digdir, 'kilder'),
+      spec: {
+        tier: 'declarative',
+        title: { nb: 'Kilder', en: 'Sources' },
+        zones: ['main'],
+        sharing: 'everyone',
+        states: ['filled'],
+        texts: { nb: { title: 'Kilder' } },
+        template: {
+          version: 1,
+          slots: { footer: { allow: ['tag'], default: [] } },
+          root: { type: 'stack', children: [{ type: 'slot', name: 'footer' }] },
+        },
+      },
+    };
+    await seed(kilder);
+    await seed(kilder);
+    const slots = { footer: [{ type: 'tag', text: { t: 'title' } }] };
+    await publish(
+      'ola',
+      withLayout('klarsprak', other, [{ block: 'ref', ref: `${digdir}/kilder@1`, slots }]),
+    );
+
+    const moved = await pin('ola', other, 'klarsprak', `${digdir}/kilder`, { version: 2 });
+
+    expect(moved.status).toBe(200);
+    expect(
+      (await draftOf(other, 'klarsprak'))?.definition.spec.interface.layout.zones.main,
+    ).toEqual([{ block: 'ref', ref: `${digdir}/kilder@2`, slots }]);
+  });
+
   it('counts a block in the testutgave as used in the draft', async () => {
     const { publish, pin, send } = await boot();
     await publish('ola', withLayout('klarsprak', other));

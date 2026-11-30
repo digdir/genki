@@ -104,6 +104,7 @@ export const designUi = {
     eventSetFilter: 'Sett filter',
     eventOpenPage: 'Åpne side',
     eventNotify: 'Vis melding',
+    eventCopy: 'Kopier',
     eventResize: 'Endre høyde',
 
     versionsTitle: '{name} {version}',

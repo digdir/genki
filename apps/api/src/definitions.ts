@@ -3,8 +3,10 @@ import { serviceArchived, serviceArchivedType } from './archived-services.js';
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import {
+  blockLintRules,
   definitionKinds,
   definitionWarnings,
+  lintBlockTemplate,
   validateDefinition,
   validateYaml,
   type Definition,
@@ -39,6 +41,7 @@ import {
   problemContent,
 } from './http.js';
 import { draftOutdatedTitle, draftOutdatedType, type ServiceDrafts } from './service-drafts.js';
+import { definitionVersion } from './schemas.js';
 import { tenantNotRegistered } from './tenant-gate.js';
 import { environmentViews, type EnvironmentPointers } from './service-environments.js';
 import { withContentReason } from './openapi/content-reason.js';
@@ -82,6 +85,17 @@ const VersionSummary = z
   .openapi('VersionSummary');
 
 const Warning = z.object({ path: z.string(), message: z.string() }).openapi('DefinitionWarning');
+const BlockLint = z
+  .object({ rule: z.enum(blockLintRules), path: z.string(), message: z.string() })
+  .openapi('BlockLint');
+export const blockSchemaRef = `/schemas/Block@${definitionVersion}`;
+
+const blockLintOf = (definition: Definition) =>
+  definition.kind === 'Block' && definition.spec.tier === 'declarative'
+    ? { lint: lintBlockTemplate(definition.spec), schema: blockSchemaRef }
+    : definition.kind === 'Block'
+      ? { schema: blockSchemaRef }
+      : {};
 
 const UnmaskedInput = z
   .object({
@@ -178,11 +192,14 @@ const routes = {
             schema: z.object({
               valid: z.literal(true),
               warnings: z.array(Warning).optional(),
+              lint: z.array(BlockLint).optional(),
+              schema: z.string().optional(),
               unmaskedInput: z.array(UnmaskedInput).optional(),
             }),
           },
         },
-        description: 'The definition is valid',
+        description:
+          'The definition is valid; a Block also gets its lint (for a declarative one) and where its JSON Schema is served',
       },
       400: { content: problemContent, description: 'The body could not be read' },
       401: { content: problemContent, description: 'Not authenticated' },
@@ -446,7 +463,12 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
       return problem(c, 422, 'Invalid definition', { errors, ...unmaskedInput });
     const warnings = definitionWarnings(validated.definition);
     return c.json(
-      { valid: true as const, ...(warnings.length ? { warnings } : {}), ...unmaskedInput },
+      {
+        valid: true as const,
+        ...(warnings.length ? { warnings } : {}),
+        ...blockLintOf(validated.definition),
+        ...unmaskedInput,
+      },
       200,
     );
   });

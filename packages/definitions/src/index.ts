@@ -19,3 +19,4 @@ export * from './service-interface.js';
 export * from './theme.js';
 export * from './block-template.js';
 export * from './block-code.js';
+export * from './block-spec.js';

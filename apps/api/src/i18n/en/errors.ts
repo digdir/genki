@@ -129,6 +129,9 @@ export const catalogErrors = {
   blockRefSettingBoolean: 'setting {key} of {ref} must be true or false',
   blockRefSettingText: 'setting {key} of {ref} must be a text',
   blockRefSettingEnum: 'setting {key} of {ref} must be one of {allowed}',
+  blockRefSettingNumber: 'setting {key} of {ref} must be a number',
+  blockRefSettingMin: 'setting {key} of {ref} must be at least {minimum}',
+  blockRefSettingMax: 'setting {key} of {ref} must be at most {maximum}',
   hostedServiceOwnBlock:
     "the service's interface has a host's own block ({block}), which genki's assistant host does not draw",
   riskConfirm:
