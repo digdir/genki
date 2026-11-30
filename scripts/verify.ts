@@ -100,9 +100,7 @@ export interface Plan {
   maxWorkers: number;
 }
 
-// vitest's default is one worker per core but one. Each verify that already
-// runs on the machine shows in the load, so the tests get fewer workers and
-// time out less often when two or three verify runs overlap.
+// Fewer workers under load, so overlapping verify runs time out less.
 export const vitestWorkers = (load: number, cores: number) =>
   Math.max(1, Math.min(cores - 1, Math.floor(cores - load)));
 
@@ -152,8 +150,7 @@ const firstLine = (message: string) => message.split('\n')[0];
 
 export type Verdict = { rerun: string[] } | { fail: string };
 
-// Only a file whose every error is a test or hook timeout gets a rerun. Any
-// other error, an unhandled one, or a failure verify cannot read fails at once.
+// Rerun only files whose every error is a timeout; anything else fails at once.
 export const timedOutFiles = (report: TestReport | undefined): Verdict => {
   if (!report)
     return { fail: 'vitest wrote no report, so verify cannot tell a timeout from a failure' };
@@ -174,8 +171,7 @@ export const timedOutFiles = (report: TestReport | undefined): Verdict => {
 
 export type Settled = { passedOnRerun: string[] } | { fail: string };
 
-// Each file that only timed out runs once more, on its own. vitest's retry
-// option would retry inside the same loaded run, which is what timed out.
+// Rerun alone, not with vitest's retry, which retries inside the same loaded run.
 export const settleTests = (
   report: TestReport | undefined,
   rerun: (file: string) => boolean,
@@ -190,6 +186,27 @@ export const settleTests = (
 
 export const rerunStep = (file: string): Step =>
   npmStep('rerun', ['exec', '--', 'vitest', 'run', file]);
+
+const readReport = (path: string): TestReport | undefined => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as TestReport;
+  } catch {
+    return undefined;
+  }
+};
+
+export type Spawn = (step: Step, env?: NodeJS.ProcessEnv) => boolean;
+
+export const runTests = (report: string, step: Step, spawn: Spawn): Settled => {
+  rmSync(report, { force: true });
+  if (spawn(step, { ...process.env, GENKI_VERIFY_REPORT: report })) return { passedOnRerun: [] };
+  return settleTests(readReport(report), (file) => spawn(rerunStep(file)));
+};
+
+export const rerunNote = (files: string[]) =>
+  files.length
+    ? `These test files timed out in the full run and passed only on a rerun on their own:\n  ${files.join('\n  ')}`
+    : undefined;
 
 const majorOf = (version: string) => version.replace(/^v/, '').split('.')[0];
 
@@ -256,23 +273,6 @@ const run = (root: string, step: Step) => {
   if (!spawnStep(root, step)) fail(`${step.name}. ${rerunHint(step)}`);
 };
 
-const readReport = (path: string): TestReport | undefined => {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as TestReport;
-  } catch {
-    return undefined;
-  }
-};
-
-const runTests = (root: string, step: Step): string[] => {
-  const report = reportPath(root);
-  rmSync(report, { force: true });
-  if (spawnStep(root, step, { ...process.env, GENKI_VERIFY_REPORT: report })) return [];
-  const settled = settleTests(readReport(report), (file) => spawnStep(root, rerunStep(file)));
-  if ('fail' in settled) return fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
-  return settled.passedOnRerun;
-};
-
 export interface Options {
   staticOnly: boolean;
   all: boolean;
@@ -335,7 +335,9 @@ const main = () => {
       continue;
     }
     console.log(`\nload ${load.toFixed(1)} on ${cores} cores: ${maxWorkers} vitest worker(s)`);
-    passedOnRerun.push(...runTests(root, step));
+    const settled = runTests(reportPath(root), step, (s, env) => spawnStep(root, s, env));
+    if ('fail' in settled) fail(`tests. ${settled.fail}. ${rerunHint(step)}`);
+    else passedOnRerun.push(...settled.passedOnRerun);
   }
 
   if (staticOnly) return;
@@ -351,10 +353,8 @@ const main = () => {
 
   if (workingTree(root) !== tree) fail('the working tree changed while verify ran; run it again.');
   writeStamp(root, tree);
-  if (passedOnRerun.length)
-    console.log(
-      `\nThese test files timed out in the full run and passed only on a rerun on their own:\n  ${passedOnRerun.join('\n  ')}`,
-    );
+  const note = rerunNote(passedOnRerun);
+  if (note) console.log(`\n${note}`);
   console.log(`\nverify green ${tree}`);
 };
 

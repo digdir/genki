@@ -2,9 +2,7 @@ import { writeFileSync } from 'node:fs';
 import type { Reporter, SerializedError, TestModule } from 'vitest/node';
 import type { TestReport } from './verify.ts';
 
-// verify's own vitest reporter. vitest's JSON report leaves out the errors of a
-// describe's hooks and the unhandled errors, so verify could not tell a hook
-// timeout from any other failure; this writes every error of every failed file.
+// vitest's JSON report drops hook and unhandled errors; this keeps every error of every failed file.
 const messageOf = (error: SerializedError) => error.message ?? String(error);
 
 export const reportOf = (

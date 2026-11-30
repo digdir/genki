@@ -12,8 +12,10 @@ import {
   nodeMismatch,
   parseOptions,
   readStamp,
+  rerunNote,
   rerunStep,
   rerunsEverything,
+  runTests,
   settleTests,
   stampFresh,
   testReporter,
@@ -253,6 +255,11 @@ const testTimeout =
   'Test timed out in 15000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".';
 const hookTimeout =
   'Hook timed out in 10000ms.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".';
+const testsStep = () => {
+  const step = verifySteps(plan()).find((s) => s.name === 'tests');
+  if (!step) throw new Error('no tests step');
+  return step;
+};
 const settle = (report: TestReport | undefined, passesAlone: string[] = []) => {
   const reruns: string[] = [];
   const settled = settleTests(report, (file) => {
@@ -315,6 +322,47 @@ describe('a failed test run', () => {
       expect(settled).toHaveProperty('fail');
       expect(reruns).toEqual([]);
     }
+  });
+
+  it('reads only the report of this run, never one an earlier run left behind', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    const stale: TestReport = {
+      files: [{ file: 'scripts/a.test.ts', errors: [testTimeout] }],
+      unhandled: [],
+    };
+    writeFileSync(report, JSON.stringify(stale));
+    const reruns: string[] = [];
+    const settled = runTests(report, testsStep(), (step) => {
+      if (step.name === 'rerun') reruns.push(step.display);
+      return step.name === 'rerun';
+    });
+    expect(settled).toHaveProperty('fail');
+    expect(reruns).toEqual([]);
+  });
+
+  it('tells vitest where to write the report and reruns the files it names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    const settled = runTests(report, testsStep(), (step, env) => {
+      if (step.name === 'rerun') return true;
+      const written: TestReport = {
+        files: [{ file: 'scripts/a.test.ts', errors: [hookTimeout] }],
+        unhandled: [],
+      };
+      writeFileSync(env?.GENKI_VERIFY_REPORT ?? join(dir, 'nowhere.json'), JSON.stringify(written));
+      return false;
+    });
+    expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts'] });
+  });
+
+  it('names the files that passed only on a rerun, and says nothing when none did', () => {
+    expect(rerunNote(['scripts/a.test.ts'])).toMatch(
+      /passed only on a rerun[\s\S]*scripts\/a\.test\.ts/,
+    );
+    expect(rerunNote([])).toBeUndefined();
   });
 
   it('reruns a file with vitest run on that file alone', () => {
