@@ -10,6 +10,7 @@ export const importNoteCodes = [
   'droppedStyle',
   'droppedElement',
   'colours',
+  'mappedToken',
   'englishLeftOut',
   'buttonWithoutEvent',
   'linkAsText',
@@ -39,7 +40,7 @@ export const findings = () => {
       where: string,
       values: Record<string, string | number> = {},
     ) {
-      const key = `${kind}:${code}`;
+      const key = code === 'mappedToken' ? `${kind}:${code}:${where}` : `${kind}:${code}`;
       const found = seen.get(key);
       if (found) {
         found.values.count = Number(found.values.count ?? 1) + 1;

@@ -9,6 +9,7 @@ export const musicBeds = ['pulse'] as const;
 export type MusicBed = (typeof musicBeds)[number];
 
 export const loudnessTargets = { voice: -15, music: -37, musicAlone: -23 };
+export const sfxLoudness = -27;
 export const duckDb = -9;
 export const sampleRate = 48_000;
 
@@ -88,9 +89,46 @@ const noiseOf = (seed: number) => {
   };
 };
 
-export const pulseBed = (seconds: number, kickFrom: number, accents: readonly number[]) => {
+export const beatSeconds = 60 / 100;
+export const barSeconds = 4 * beatSeconds;
+
+export const lastBar = (seconds: number) =>
+  Math.max(barSeconds, Math.floor((seconds - 2.5) / barSeconds) * barSeconds);
+
+export interface MusicSection {
+  from: number;
+  music: 'pulse' | 'lift' | 'silent';
+}
+
+export interface MusicShape {
+  beatFrom?: number;
+  liftFrom?: number;
+  sections?: MusicSection[];
+}
+
+export const sectionAt = (sections: readonly MusicSection[] | undefined, t: number) =>
+  sections?.findLast((s) => s.from <= t)?.music ?? 'pulse';
+
+const sectionFade = 0.4;
+
+export const sectionGain = (sections: readonly MusicSection[] | undefined, t: number) => {
+  const level = (x: number) => (sectionAt(sections, x) === 'silent' ? 0 : 1);
+  const last = sections?.findLast((s) => s.from <= t);
+  if (!last) return 1;
+  const before = level(last.from - 1e-6);
+  return before + (level(t) - before) * Math.min(1, (t - last.from) / sectionFade);
+};
+
+export const pulseBed = (
+  seconds: number,
+  kickFrom: number,
+  accents: readonly number[],
+  shape: MusicShape = {},
+) => {
   const n = Math.max(1, Math.round(seconds * sampleRate));
-  const beat = 60 / 100;
+  const beat = beatSeconds;
+  const beatFrom = Math.max(kickFrom, shape.beatFrom ?? kickFrom);
+  const liftFrom = shape.liftFrom ?? Infinity;
   const chords = [
     [38, 62, 65, 69],
     [34, 58, 62, 65],
@@ -101,17 +139,26 @@ export const pulseBed = (seconds: number, kickFrom: number, accents: readonly nu
   const arp = new Float32Array(n);
   const kick = new Float32Array(n);
   const hats = new Float32Array(n);
+  const pad = new Float32Array(n);
   const noise = noiseOf(7);
-  const end = seconds - 2.5;
+  const end = shape.beatFrom === undefined ? seconds - 2.5 : lastBar(seconds);
+  for (let bar = 0; bar * barSeconds * 2 < end; bar++) {
+    const at = bar * barSeconds * 2;
+    const chord = chords[bar % chords.length] as number[];
+    const gain = at < beatFrom ? 0.05 : 0.025;
+    for (const note of chord.slice(1))
+      place(pad, at, tone(midi(note - 12), Math.min(barSeconds * 2, end - at) + 0.6, 2, 0.6), gain);
+  }
   for (let k = 0; (k * beat) / 4 < end; k++) {
     const at = (k * beat) / 4;
     const chord = chords[Math.floor(at / (beat * 8)) % chords.length] as number[];
     if (k % 2 === 0)
       place(bass, at, tone(midi(chord[0] ?? 38), beat * 0.45, 5, 9), k % 4 === 0 ? 0.5 : 0.36);
-    const note = (chord[1 + (Math.floor((k * 5) / 3) % 3)] ?? 62) + (k % 8 === 6 ? 12 : 0);
-    place(arp, at, tone(midi(note), 0.22, 3, 16), 0.09);
-    if (k % 4 === 0 && at >= kickFrom) place(kick, at, thump(0.32, 44, 70, 28, 10), 0.8);
-    if (k % 4 === 2 && at >= 1.2) {
+    const lift = at >= liftFrom || sectionAt(shape.sections, at) === 'lift' ? 12 : 0;
+    const note = (chord[1 + (Math.floor((k * 5) / 3) % 3)] ?? 62) + (k % 8 === 6 ? 12 : 0) + lift;
+    place(arp, at, tone(midi(note), 0.22, 3, 16), lift ? 0.11 : 0.09);
+    if (k % 4 === 0 && at >= beatFrom) place(kick, at, thump(0.32, 44, 70, 28, 10), 0.8);
+    if (k % 4 === 2 && at >= Math.max(1.2, beatFrom)) {
       const m = Math.round(0.05 * sampleRate);
       const hat = new Float32Array(m);
       let last = noise();
@@ -124,6 +171,8 @@ export const pulseBed = (seconds: number, kickFrom: number, accents: readonly nu
     }
   }
   for (const a of accents) place(kick, a, thump(2.2, 36, 30, 6, 2.2), 0.9);
+  if (shape.beatFrom !== undefined) place(kick, end, thump(2.2, 36, 30, 6, 2.2), 0.9);
+  const softPad = lowpass(pad, 900);
   const lowBass = lowpass(bass, 520);
   const softArp = lowpass(arp, 2400);
   const lowKick = lowpass(kick, 180);
@@ -131,16 +180,65 @@ export const pulseBed = (seconds: number, kickFrom: number, accents: readonly nu
   const right = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const t = i / sampleRate;
-    const pump = t >= kickFrom ? 1 - 0.45 * Math.exp(-((t - kickFrom) % beat) * 9) : 1;
-    const env = Math.min(1, t / 1.2) * Math.min(1, Math.max(0, (seconds - t) / 2.5));
+    const pump = t >= beatFrom ? 1 - 0.45 * Math.exp(-(t % beat) * 9) : 1;
+    const env =
+      Math.min(1, t / 1.2) *
+      Math.min(1, Math.max(0, (seconds - t) / 2.5)) *
+      sectionGain(shape.sections, t);
+    const p = softPad[i] ?? 0;
     const b = (lowBass[i] ?? 0) * pump;
     const a = (softArp[i] ?? 0) * pump;
     const k = lowKick[i] ?? 0;
     const h = hats[i] ?? 0;
-    left[i] = (b + k + h * 0.8 + a * 1.15) * env;
-    right[i] = (b + k + h * 1.2 + a * 0.85) * env;
+    left[i] = (b + k + h * 0.8 + a * 1.15 + p) * env;
+    right[i] = (b + k + h * 1.2 + a * 0.85 + p) * env;
   }
   return [left, right] as const;
+};
+
+export const popSound = () => {
+  const out = thump(0.14, 260, 640, 45, 32);
+  for (let i = 0; i < Math.min(out.length, 0.003 * sampleRate); i++)
+    out[i] = (out[i] ?? 0) * (i / (0.003 * sampleRate));
+  return out;
+};
+
+export const whooshSound = (seconds = 0.6) => {
+  const noise = noiseOf(11);
+  const raw = new Float32Array(Math.round(seconds * sampleRate));
+  for (let i = 0; i < raw.length; i++) raw[i] = noise();
+  const low = lowpass(raw, 1600);
+  return low.map((v, i) => v * Math.sin((Math.PI * i) / low.length) ** 2);
+};
+
+export const clickSound = () => {
+  const noise = noiseOf(5);
+  const out = new Float32Array(Math.round(0.03 * sampleRate));
+  let last = 0;
+  for (let i = 0; i < out.length; i++) {
+    const next = noise();
+    out[i] = (next - last) * Math.exp((-i / sampleRate) * 220);
+    last = next;
+  }
+  return out;
+};
+
+export type SoundEffect = 'pop' | 'whoosh' | 'click';
+
+export const effectsTrack = (
+  seconds: number,
+  effects: readonly { at: number; kind: SoundEffect }[],
+) => {
+  const track = new Float32Array(Math.max(1, Math.round(seconds * sampleRate)));
+  const sounds = { pop: popSound(), whoosh: whooshSound(), click: clickSound() };
+  for (const e of effects)
+    place(
+      track,
+      e.kind === 'whoosh' ? e.at - 0.3 : e.at,
+      sounds[e.kind],
+      e.kind === 'pop' ? 0.4 : 0.5,
+    );
+  return track;
 };
 
 const boxSmooth = (x: Float32Array, seconds: number) => {
@@ -286,10 +384,12 @@ export interface SoundPlan {
   music?: MusicBed;
   kickFrom: number;
   accents: number[];
+  shape?: MusicShape;
+  effects?: { at: number; kind: SoundEffect }[];
 }
 
 export const mixSound = (plan: SoundPlan, dir: string) => {
-  const stems: { file: string; gainDb: number; kind: 'voice' | 'music' }[] = [];
+  const stems: { file: string; gainDb: number; kind: 'voice' | 'music' | 'effects' }[] = [];
   if (plan.clips.length) {
     const file = join(dir, 'voice-stem.wav');
     execFileSync('ffmpeg', voiceStemArgs(plan.clips, plan.length, file), { stdio: 'ignore' });
@@ -300,7 +400,7 @@ export const mixSound = (plan: SoundPlan, dir: string) => {
     });
   }
   if (plan.music) {
-    const [left, right] = pulseBed(plan.length, plan.kickFrom, plan.accents);
+    const [left, right] = pulseBed(plan.length, plan.kickFrom, plan.accents, plan.shape);
     const duck = plan.clips.length ? duckGain(plan.talk, plan.length) : undefined;
     if (duck)
       for (let i = 0; i < left.length; i++) {
@@ -311,6 +411,12 @@ export const mixSound = (plan: SoundPlan, dir: string) => {
     writeRunFile(dir, 'music-stem.wav', wavOf([left, right]), maxStemBytes);
     const target = plan.clips.length ? loudnessTargets.music : loudnessTargets.musicAlone;
     stems.push({ file, gainDb: gainTo(measure(file).integrated, target), kind: 'music' });
+  }
+  if (plan.effects?.length) {
+    const track = effectsTrack(plan.length, plan.effects);
+    const file = join(dir, 'effects-stem.wav');
+    writeRunFile(dir, 'effects-stem.wav', wavOf([track, track]), maxStemBytes);
+    stems.push({ file, gainDb: gainTo(measure(file).integrated, sfxLoudness), kind: 'effects' });
   }
   if (!stems.length) return undefined;
   const file = join(dir, 'mix.wav');

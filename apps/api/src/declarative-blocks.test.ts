@@ -98,6 +98,25 @@ describe('a declarative block through the API', () => {
     expect(detail.edition.render.template).toMatchObject({ root: { type: 'card' } });
   });
 
+  it('returns the lint of a valid declarative block from validate, and where its JSON Schema is served', async () => {
+    const { send } = await boot();
+    const unused = card('organisation', {
+      props: { type: 'object', properties: { tone: { type: 'string' } } },
+    });
+
+    const validated = await send('/definitions/validate', 'kari', { body: unused });
+
+    expect(validated.status).toBe(200);
+    const body = (await validated.json()) as {
+      lint: { rule: string; path: string }[];
+      schema: string;
+    };
+    expect(body.lint).toEqual([
+      expect.objectContaining({ rule: 'props-used', path: 'spec.props.properties.tone' }),
+    ]);
+    expect((await send(body.schema, 'kari')).status).toBe(200);
+  });
+
   it('refuses a template that binds a field outside the field list, on validate and publish alike, in bokmål', async () => {
     const { publish, send } = await boot();
     const hostile = card('organisation', {

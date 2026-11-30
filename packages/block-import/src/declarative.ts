@@ -10,6 +10,7 @@ import {
 } from '@genai/contracts/block-template';
 import { blockZones, type BlockEvent, type BlockZone } from '@genai/contracts/blocks';
 import type { Findings } from './report.js';
+import { declarationsFor, lookOf, type StyleSheet } from './style.js';
 import {
   attr,
   childrenOf,
@@ -69,8 +70,19 @@ export interface Context {
   texts: TextKeys;
   events: Set<BlockEvent>;
   reads: Set<string>;
+  sheet?: StyleSheet | undefined;
+  pending?: Set<Element> | undefined;
   each?: { of: string; as: string } | undefined;
 }
+
+const styled = <N extends TemplateNode>(node: N, el: Element, ctx: Context): N => {
+  const declarations = declarationsFor(attr(el, 'class'), attr(el, 'style'), ctx.sheet);
+  const { look, mapped, unused } = lookOf(declarations, node.type);
+  if (unused === 0) ctx.pending?.delete(el);
+  for (const [property, token] of mapped)
+    ctx.notes.add('converted', 'mappedToken', `${property} ${token}`, { property, token });
+  return mapped.length > 0 ? { ...node, look } : node;
+};
 
 const inlineTags = new Set([
   'a',
@@ -401,10 +413,10 @@ const containerNode = (el: Element, ctx: Context, where: string): TemplateNode[]
     return text ? [{ type: 'tag', color: colorOf(el, colors, 'neutral'), text }] : [];
   }
   const children = childrenNodes(el, ctx, where);
-  if (classes.has('ds-card')) return [{ type: 'card', children }];
+  if (classes.has('ds-card')) return [styled({ type: 'card', children }, el, ctx)];
   if (children.length === 0) return [];
-  if (isFlexRow(el)) return [{ type: 'row', children }];
-  return children.length === 1 ? children : [{ type: 'stack', children }];
+  if (isFlexRow(el)) return [styled({ type: 'row', children }, el, ctx)];
+  return children.length === 1 ? children : [styled({ type: 'stack', children }, el, ctx)];
 };
 
 const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[] => {
@@ -422,14 +434,14 @@ const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[
     case 'h5':
     case 'h6': {
       const text = textOfElement(el, ctx, where);
-      return text ? [{ type: 'heading', level: headingLevel(tag), text }] : [];
+      return text ? [styled({ type: 'heading', level: headingLevel(tag), text }, el, ctx)] : [];
     }
     case 'p':
     case 'pre':
     case 'caption':
     case 'legend': {
       const text = textOfElement(el, ctx, where);
-      return text ? [{ type: 'paragraph', text }] : [];
+      return text ? [styled({ type: 'paragraph', text }, el, ctx)] : [];
     }
     case 'ul':
     case 'ol':

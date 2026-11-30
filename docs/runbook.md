@@ -438,7 +438,7 @@ The job `genai-test-demo-recorder` records what is queued in the console's Demoe
 
 ### Turning it on
 
-1. **The secrets** (someone with Key Vault Secrets Officer on `genai-test-kv`): the ElevenLabs key and the test runner's sign-in key as two secrets, for example `demo-elevenlabs-key` and `demo-sign-in-key`. Set the GitHub variables `DEMO_ELEVENLABS_KEY_SECRET_NAME` and `DEMO_SIGN_IN_KEY_SECRET_NAME` in `test` to their names, and `DEMO_SPEECH_ENDPOINT`, `DEMO_AUDIO_ENDPOINT` and `DEMO_DIRECTOR_MODEL` to what the workflow uses.
+1. **The secrets** (someone with Key Vault Secrets Officer on `genai-test-kv-q63pldec6l`): the ElevenLabs key and the test runner's sign-in key as two secrets, for example `demo-elevenlabs-key` and `demo-sign-in-key`. Set the GitHub variables `DEMO_ELEVENLABS_KEY_SECRET_NAME` and `DEMO_SIGN_IN_KEY_SECRET_NAME` in `test` to their names, and `DEMO_SPEECH_ENDPOINT`, `DEMO_AUDIO_ENDPOINT` and `DEMO_DIRECTOR_MODEL` to what the workflow uses.
 2. **The job**: set `DEMO_RECORDER_JOB_ENABLED=true` in `test` (the audience is `HOSTNAME_BINDER_AUDIENCE` unless `DEMO_RECORDER_AUDIENCE` is set) and run **deploy**. Mode stays `scheduled`.
 3. **Speech and AI** (an owner of those resources): Cognitive Services User for the principal id in the deploy's `demoRecorder` output on the speech and AI resources.
 4. **The start role** (an owner of the subscription, or one with User Access Administrator on it), after the job exists:

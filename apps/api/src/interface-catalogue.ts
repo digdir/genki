@@ -1,6 +1,7 @@
 import { isBuiltInBlockId, isRefBlockId } from '@genai/contracts';
 import {
   parseBlockRef,
+  slotFillProblems,
   type BlockDefinition,
   type DefinitionStore,
   type ServiceDefinition,
@@ -17,6 +18,7 @@ const placedBlocks = (spec: Pick<ServiceDefinition, 'spec'>['spec']) =>
       block: placed.block,
       ref: placed.ref,
       settings: placed.settings,
+      slots: placed.slots,
       path: `spec.interface.layout.zones.${zone}[${i}].block`,
       refPath: `spec.interface.layout.zones.${zone}[${i}].ref`,
     })),
@@ -29,7 +31,14 @@ export const interfaceCatalogueProblems = (
   definition: Pick<ServiceDefinition, 'spec'>,
   hostedByGenki: boolean,
 ): ValidationError[] =>
-  placedBlocks(definition.spec).flatMap(({ block, ref, path }): ValidationError[] => {
+  placedBlocks(definition.spec).flatMap(({ block, ref, slots, path }): ValidationError[] => {
+    if (slots && !isRefBlockId(block))
+      return [
+        {
+          path: `${path.slice(0, -'.block'.length)}.slots`,
+          message: 'only a declarative block has slots to fill',
+        },
+      ];
     if (isRefBlockId(block))
       return ref ? [] : [{ path, message: 'ref as a block needs a ref to the block it draws' }];
     if (isHostOwnBlock(block))
@@ -82,6 +91,16 @@ const settingProblem = (
       ? undefined
       : `setting ${key} of ${ref} must be true or false`;
   if (typeof value !== 'string') return `setting ${key} of ${ref} must be a text`;
+  if (prop.type === 'number' || prop.type === 'integer') {
+    const pattern = prop.type === 'integer' ? /^-?\d{1,15}$/ : /^-?\d{1,15}(?:\.\d{1,15})?$/;
+    const n = Number(value);
+    if (!pattern.test(value)) return `setting ${key} of ${ref} must be a number`;
+    if (typeof prop.minimum === 'number' && n < prop.minimum)
+      return `setting ${key} of ${ref} must be at least ${prop.minimum}`;
+    if (typeof prop.maximum === 'number' && n > prop.maximum)
+      return `setting ${key} of ${ref} must be at most ${prop.maximum}`;
+    return undefined;
+  }
   const allowed = Array.isArray(prop.enum) ? prop.enum.map(String) : undefined;
   return allowed && !allowed.includes(value)
     ? `setting ${key} of ${ref} must be one of ${allowed.join(', ')}`
@@ -92,9 +111,11 @@ const settingProblem = (
 const editionProblems = (
   placed: ReturnType<typeof placedBlocks>[number],
   ref: string,
-  spec: BlockDefinition['spec'],
+  definition: BlockDefinition,
 ): ValidationError[] => {
-  const { block, zone, settings, refPath: path } = placed;
+  const { spec } = definition;
+  const { block, zone, settings, slots, refPath: path } = placed;
+  const base = path.slice(0, -'.ref'.length);
   const problems: ValidationError[] = [];
   const drawn = spec.tier === 'built-in' ? spec.builtIn : 'ref';
   if (drawn !== block)
@@ -112,9 +133,13 @@ const editionProblems = (
     });
   for (const [key, value] of Object.entries(settings ?? {})) {
     const message = settingProblem(ref, key, value, spec.props);
-    if (message)
-      problems.push({ path: `${path.slice(0, -'.ref'.length)}.settings.${key}`, message });
+    if (message) problems.push({ path: `${base}.settings.${key}`, message });
   }
+  for (const problem of slotFillProblems(definition, slots ?? {}))
+    problems.push({
+      path: problem.path ? `${base}.slots.${problem.path}` : `${base}.slots`,
+      message: problem.message,
+    });
   return problems;
 };
 
@@ -144,7 +169,7 @@ export const blockRefProblems = async (
         path,
         message: `block ${publisher}/${id} has no version ${version} that this organisation may use`,
       });
-    else problems.push(...editionProblems(placed, ref, specOf(pinned.definition)));
+    else problems.push(...editionProblems(placed, ref, pinned.definition as BlockDefinition));
   }
   return problems;
 };

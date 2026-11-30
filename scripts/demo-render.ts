@@ -28,6 +28,7 @@ import {
   cameraShots,
   filmLength,
   frame,
+  heldSource,
   isFilmLook,
   outputTime,
   segmentsOf,
@@ -41,10 +42,13 @@ import {
   type Shot,
   type Stage,
 } from './demo-edl.ts';
-import type { DemoScene } from '../packages/contracts/src/demo-scenes.ts';
+import type { FilmScene, ScreenScene } from '../packages/contracts/src/demo-scenes.ts';
 import {
   backdropOf,
+  blinksFrom,
   definitionExcerpt,
+  eyesAt,
+  mouthAt,
   filmLayout,
   frameEntrance,
   paintBackdrop,
@@ -57,9 +61,12 @@ import {
   paintRing,
   paintScene,
   paintSceneTitle,
+  paintSeries,
   paintTag,
   sectionLabel,
+  useFilmStyle,
   type Assets,
+  type Face,
   type TimedWord,
 } from './demo-scenes.ts';
 import {
@@ -71,7 +78,15 @@ import {
   type Move,
   type Word,
 } from './demo-events.ts';
-import { mixSound, type SoundPlan, type VoiceClip } from './demo-sound.ts';
+import {
+  barSeconds,
+  mixSound,
+  type MusicSection,
+  type MusicShape,
+  type SoundEffect,
+  type SoundPlan,
+  type VoiceClip,
+} from './demo-sound.ts';
 
 const [W, H] = frame;
 const substeps = 4;
@@ -385,7 +400,7 @@ interface Plan {
 }
 
 export interface SceneSpan {
-  scene?: DemoScene;
+  scene?: FilmScene;
   first: number;
   last: number;
   start: number;
@@ -530,6 +545,20 @@ class Painter {
     this.ctx = this.canvas.getContext('2d');
     this.source = createCanvas(sourceSize[0], sourceSize[1]);
     this.held = createCanvas(sourceSize[0], sourceSize[1]);
+    useFilmStyle(plan.log.style);
+    this.spoken = spokenWords(plan);
+    this.blinks = blinksFrom(plan.filmFrom, plan.filmTo);
+  }
+
+  private readonly spoken: (TimedWord & { seconds: number })[];
+  private readonly blinks: number[];
+
+  faceAt(t: number): Face {
+    const talking = this.plan.log.steps.some((s, i) => {
+      const at = this.plan.voice[i] ?? 0;
+      return s.voice.seconds > 0 && t >= at && t <= at + s.voice.seconds;
+    });
+    return { mouth: mouthAt(this.spoken, t), eyes: eyesAt(this.blinks, t), glow: talking ? 1 : 0 };
   }
 
   load(pixels: Buffer) {
@@ -626,7 +655,7 @@ class Painter {
     return words;
   }
 
-  private excerptOf(scene: DemoScene) {
+  private excerptOf(scene: FilmScene) {
     if (scene.template !== 'code') return [];
     const key = `${scene.definition}:${scene.lines ?? 13}`;
     let excerpt = this.excerpts.get(key);
@@ -701,7 +730,7 @@ class Painter {
         );
       }
     }
-    paintNarrator(draw, this.narratorShown(t));
+    paintNarrator(draw, this.narratorShown(t), this.faceAt(t));
     this.caption(t);
     const fade = (t - this.switchAt) / 0.35;
     if (this.previous && fade >= 0 && fade < 1) {
@@ -718,11 +747,7 @@ class Painter {
     return sectionLabel(chapter, chapterTitles[chapter - 1] ?? '', log.language);
   }
 
-  private paintScreen(
-    t: number,
-    span: SceneSpan,
-    scene: { title: string; question?: string } | undefined,
-  ) {
+  private paintScreen(t: number, span: SceneSpan, scene: ScreenScene | undefined) {
     const { ctx, plan } = this;
     const draw = { ctx, assets: this.assets, language: plan.log.language };
     if (span.chapter) paintEyebrow(draw, this.section(span.chapter), t - span.start);
@@ -737,6 +762,7 @@ class Painter {
       );
     if (t < frameAt) return;
     if (scene?.title) paintSceneTitle(draw, scene.title, t, frameAt);
+    if (scene?.series) paintSeries(draw, scene.series, t, frameAt);
     const rect = filmLayout.frame;
     const e = frameEntrance(t, frameAt + 0.1);
     paintFrameShell(ctx, rect, e.alpha, e.dy);
@@ -1084,6 +1110,50 @@ class Painter {
 
 const sourceFps = 30;
 
+export const spokenWords = (plan: Pick<Plan, 'log' | 'voice'>) =>
+  plan.log.steps.flatMap((s, i) =>
+    s.words.map((w) => ({ text: w.text, at: (plan.voice[i] ?? 0) + w.at, seconds: w.seconds })),
+  );
+
+export const contactTimes = (
+  plan: Pick<Plan, 'spans' | 'cards' | 'filmFrom' | 'filmTo'>,
+  most = 12,
+) => {
+  const middles = [
+    ...plan.cards.map((c) => (c.from + c.to) / 2),
+    ...plan.spans.map((s) => s.start + Math.min(2.5, (s.end - s.start) * 0.6)),
+  ]
+    .filter((t) => t >= plan.filmFrom && t < plan.filmTo)
+    .sort((a, b) => a - b);
+  if (middles.length <= most) return middles;
+  return Array.from(
+    { length: most },
+    (_, i) => middles[Math.floor((i * middles.length) / most)] as number,
+  );
+};
+
+export const contactSheetArgs = (video: string, times: number[], fps: number, out: string) => {
+  const columns = Math.min(4, Math.max(1, times.length));
+  const rows = Math.max(1, Math.ceil(times.length / columns));
+  const frames = times.map((t) => `eq(n,${Math.round(t * fps)})`).join('+');
+  return [
+    '-y',
+    '-loglevel',
+    'error',
+    '-i',
+    video,
+    '-vf',
+    `select='${frames}',scale=480:-2,tile=${columns}x${rows}:padding=8:margin=8`,
+    '-frames:v',
+    '1',
+    '-fps_mode',
+    'vfr',
+    '-q:v',
+    '4',
+    out,
+  ];
+};
+
 export const exampleDataLabel = (language: string) =>
   language.startsWith('en') ? 'Example data' : 'Eksempeldata';
 
@@ -1129,12 +1199,80 @@ export const voiceClipsOf = (
   });
 };
 
+type Steps = Partial<Pick<Plan, 'log' | 'segments'>>;
+
+const stepStart = (plan: Steps, i: number) => {
+  const segment = plan.segments?.find((s) => s.step === i + 1);
+  return segment ? segment.at - (segment.card ?? 0) : undefined;
+};
+
+export const musicSectionsOf = (plan: Steps): MusicSection[] => {
+  const steps = plan.log?.steps ?? [];
+  if (!steps.some((s) => s.music)) return [];
+  return steps.flatMap((s, i) => {
+    const from = s.chapter ? stepStart(plan, i) : undefined;
+    return from === undefined ? [] : [{ from, music: s.music ?? 'pulse' }];
+  });
+};
+
+export const musicShapeOf = (
+  plan: Pick<Plan, 'cards' | 'chapters'> & Partial<Pick<Plan, 'spans'>> & Steps,
+): MusicShape => {
+  const sections = musicSectionsOf(plan);
+  const beatFrom = Math.min(
+    ...plan.cards.map((c) => c.from),
+    ...plan.chapters.map((c) => c.at),
+    Infinity,
+  );
+  const close = plan.spans?.findLast((s) => s.scene?.template === 'close');
+  return {
+    ...(Number.isFinite(beatFrom) ? { beatFrom } : {}),
+    ...(close ? { liftFrom: Math.max(0, close.start - barSeconds) } : {}),
+    ...(sections.length ? { sections } : {}),
+  };
+};
+
+const carded = new Set(['title', 'board', 'code', 'diagram', 'close']);
+
+export const effectsOf = (
+  plan: Pick<Plan, 'cards'> & Partial<Pick<Plan, 'spans'>> & Steps,
+  automatic = true,
+): { at: number; kind: SoundEffect }[] => {
+  const steps = plan.log?.steps ?? [];
+  const chapterSteps = steps.flatMap((s) => (s.chapter ? [s] : []));
+  const segments = plan.segments ?? [];
+  return [
+    ...(automatic ? plan.cards : [])
+      .filter((c) => chapterSteps[c.chapter - 1]?.cardEffect !== 'none')
+      .map((c) => ({ at: c.from, kind: 'whoosh' as const })),
+    ...(automatic ? (plan.spans ?? []) : [])
+      .filter((s) => s.scene && carded.has(s.scene.template))
+      .filter((s) => !['none', 'pop'].includes(steps[s.first]?.effect ?? ''))
+      .filter((s) => !plan.cards.some((c) => Math.abs(c.to - s.start) < 0.05))
+      .map((s) => ({ at: s.start + 0.05, kind: 'pop' as const })),
+    ...steps.flatMap((s, i) => {
+      if (s.effect === 'pop') {
+        const at = segments.find((g) => g.step === i + 1)?.at;
+        return at === undefined ? [] : [{ at: at + 0.05, kind: 'pop' as const }];
+      }
+      if (s.effect !== 'click') return [];
+      return s.clicks
+        .filter((c) => segments.some((g) => g.step === i + 1 && c.at >= g.from && c.at <= g.to))
+        .map((c) => ({ at: outputTime(segments, c.at), kind: 'click' as const }));
+    }),
+  ].sort((x, y) => x.at - y.at);
+};
+
 export const soundPlanOf = (
   input: Pick<RenderInput, 'log' | 'voices'>,
-  plan: Pick<Plan, 'segments' | 'length' | 'filmFrom' | 'filmTo' | 'chapters' | 'cards'>,
+  plan: Pick<Plan, 'segments' | 'length' | 'filmFrom' | 'filmTo' | 'chapters' | 'cards'> &
+    Partial<Pick<Plan, 'spans'>>,
 ): SoundPlan => {
   const clips = voiceClipsOf(input, plan);
+  const effects = effectsOf(plan, Boolean(input.log.music));
   return {
+    shape: musicShapeOf(plan),
+    ...(effects.length ? { effects } : {}),
     clips,
     talk: clips.map((c) => [c.at, c.at + c.seconds]),
     length: plan.length,
@@ -1242,7 +1380,7 @@ export const renderFilm = async (
         if (segment >= 0) painter.hold();
         segment = at.segment;
       }
-      const pixels = await frames.upTo(Math.floor(at.source * sourceFps));
+      const pixels = await frames.upTo(Math.floor(heldSource(plan.log, at.source) * sourceFps));
       if (pixels) painter.load(pixels);
       painter.paint(t);
       const data = painter.ctx.getImageData(0, 0, W, H).data;
@@ -1303,10 +1441,10 @@ export const renderStills = async (
     const segment = plan.segments[at.segment];
     if (segment && at.segment > 0 && film - segment.at < 0.45) {
       const before = plan.segments[at.segment - 1] as Segment;
-      painter.load(grab(input.capture, before.to - 0.02, size));
+      painter.load(grab(input.capture, heldSource(plan.log, before.to - 0.02), size));
       painter.hold();
     }
-    painter.load(grab(input.capture, at.source, size));
+    painter.load(grab(input.capture, heldSource(plan.log, at.source), size));
     painter.paint(t);
     const file = join(dir, `${t.toFixed(2).padStart(7, '0')}.jpg`);
     writeFileSync(file, painter.canvas.toBuffer('image/jpeg', 85));

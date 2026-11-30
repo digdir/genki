@@ -1,3 +1,4 @@
+import { templateNamePattern, templateSpecLimits } from '@genai/contracts/block-template';
 import { z } from 'zod';
 import { themeLayer } from './theme.js';
 
@@ -163,6 +164,13 @@ const placed = z.strictObject({
       atMost(interfaceLimits.settingsPerBlock),
       `at most ${interfaceLimits.settingsPerBlock} settings`,
     )
+    .optional(),
+  slots: z
+    .record(
+      z.string().regex(templateNamePattern, 'must be the name of a slot of the block'),
+      z.array(z.unknown()).max(templateSpecLimits.slotDefault),
+    )
+    .refine(atMost(templateSpecLimits.slots), `at most ${templateSpecLimits.slots} slots`)
     .optional(),
 });
 

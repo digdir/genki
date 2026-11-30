@@ -126,6 +126,9 @@ export const catalogErrors = defineNamespace({
   blockRefSettingBoolean: 'innstillingen {key} for {ref} må være true eller false',
   blockRefSettingText: 'innstillingen {key} for {ref} må være en tekst',
   blockRefSettingEnum: 'innstillingen {key} for {ref} må være en av {allowed}',
+  blockRefSettingNumber: 'innstillingen {key} for {ref} må være et tall',
+  blockRefSettingMin: 'innstillingen {key} for {ref} må være minst {minimum}',
+  blockRefSettingMax: 'innstillingen {key} for {ref} må være høyst {maximum}',
   hostedServiceOwnBlock:
     'utformingen til tjenesten har vertens eget designelement ({block}), som genkis assistentvert ikke tegner',
   noSuchClient: 'klienten finnes ikke',
