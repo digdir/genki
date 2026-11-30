@@ -105,8 +105,8 @@ export interface KnowledgeHandlerDeps {
   docling?: DocumentConverter;
   /**
    * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
-   * parts as `docling-parts` 2, with heading levels (issue 516). Without it, or when it fails, the
-   * parts are version 1.
+   * parts as `docling-parts` 3, with heading levels (issue 516) and without running headers (issue
+   * 635), and version 2 beside it for one release. Without it, or when it fails, the parts are version 1.
    */
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
   /**
