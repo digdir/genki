@@ -2361,6 +2361,7 @@
               'List the interface blocks an organisation may use across publishers, preview one, pin an edition in a service draft, and serve each pinned edition with the interface (ADR 0067)',
               "Put one design element's edition into one service environment by publishing a version with only that pin moved, without dragging environments that follow publishes (ADR 0004)",
               "Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)",
+              "Give the studio a service's recent answers as block stage data, scrubbed, and keep saved cases with an organisation's own design element (ADR 0011)",
               {
                 'Serve the design connector for Claude':
                   "an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)",
@@ -2390,6 +2391,8 @@
               'apps/api/src/block-frames.ts',
               'apps/api/src/block-import-routes.ts',
               'apps/api/src/block-reviews.ts',
+              'apps/api/src/real-answers.ts',
+              'apps/api/src/block-cases.ts',
               'apps/api/src/design-connector/oauth.ts',
               'apps/api/src/live-drafts/module.ts',
               'apps/api/src/live-drafts/hub.ts',
