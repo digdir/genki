@@ -32,6 +32,7 @@ import {
   loadPage,
   lockedLanguage,
   showIcon,
+  showTheme,
   textIn,
   type HostView,
   type Page,
@@ -228,12 +229,16 @@ const AssistantPane = ({
           api={api}
           layout={shown}
           refBlocks={refBlocks}
+          shellSizes={host.theme?.shell}
           service={host.service}
           tenant={host.tenant}
           profile={profile}
           storage={storage}
           colorScheme={colorScheme}
-          onColorSchemeChange={setColorScheme}
+          onColorSchemeChange={(scheme) => {
+            markChosen();
+            setColorScheme(scheme);
+          }}
           language={locale}
           {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
           onNotice={say}
@@ -297,6 +302,30 @@ const useLogin = (view: HostView | undefined, signIn: AppProps['signIn']) =>
 
 const goTo = (url: string) => window.location.assign(url);
 
+const chosenKey = 'assistant.colorSchemeChosen';
+
+const chosenScheme = () => {
+  try {
+    const stored = localStorage.getItem('assistant.colorScheme');
+    let chosen = localStorage.getItem(chosenKey);
+    if (chosen === null) {
+      chosen = stored === 'light' || stored === 'dark' ? 'yes' : 'no';
+      localStorage.setItem(chosenKey, chosen);
+    }
+    return chosen === 'yes' ? stored : null;
+  } catch {
+    return null;
+  }
+};
+
+const markChosen = () => {
+  try {
+    localStorage.setItem(chosenKey, 'yes');
+  } catch {
+    return;
+  }
+};
+
 export const App = ({
   hostname,
   path,
@@ -318,6 +347,8 @@ export const App = ({
   const hostFound = host.kind === 'ok';
   const icon = host.kind === 'ok' ? host.value.icon : undefined;
   useEffect(() => showIcon(icon), [icon]);
+  const theme = host.kind === 'ok' ? host.value.theme : undefined;
+  useEffect(() => showTheme(theme, document, chosenScheme()), [theme]);
   const hostSession = useLoaded<HostSession>(
     async () =>
       hostFound ? bff.session().catch((): HostSession => ({ kind: 'unavailable' })) : undefined,
