@@ -6,6 +6,7 @@ Needs pyarrow, for the list column. Run from the repository root:
 The values are from data/records.parquet of the Hugging Face dataset
 kelkalot/every-ai-policy-ever, data version 1.18, CC-BY-4.0. US-04 is left out
 of lookup-records.parquet so that its five definitions have no match.
+The codec-*.parquet files hold the same records under each compression codec.
 """
 from pathlib import Path
 
@@ -28,7 +29,7 @@ records = [
 ]
 
 
-def write(name, rows):
+def write(name, rows, compression='zstd'):
     table = pa.table(
         {
             'id': [r[0] for r in rows],
@@ -38,7 +39,7 @@ def write(name, rows):
             'safety_topics': pa.array([r[4] for r in rows], type=pa.list_(pa.string())),
         }
     )
-    pq.write_table(table, Path(__file__).parent / f'{name}.parquet', compression='zstd')
+    pq.write_table(table, Path(__file__).parent / f'{name}.parquet', compression=compression)
 
 
 write('lookup-records', records)
@@ -47,3 +48,5 @@ by_id = {r[0]: r for r in records}
 write('lookup-duplicate-identical', records + [by_id['KR-02']])
 # EU-03 appears twice with different jurisdictions; a join would be ambiguous.
 write('lookup-duplicate-conflict', records + [('EU-03', 'EU', 'European Union', 'Europe', by_id['EU-03'][4])])
+for codec in ['snappy', 'gzip', 'brotli', 'zstd', 'lz4']:
+    write(f'codec-{codec}', records, codec)
