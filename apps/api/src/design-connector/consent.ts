@@ -9,6 +9,7 @@ import { t } from '../i18n/index.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
 import { connectorCaller } from './acting.js';
 import { hash, randomToken } from './grants.js';
+import { diffOf, pathProblem } from './patch.js';
 import type { DesignConnector } from './oauth.js';
 import type { DesignConnectorSettings } from './settings.js';
 
@@ -17,6 +18,81 @@ export const disconnectAction = 'platform.design-connector.disconnect';
 const disconnectReason = 'Koblet Claude fra Utforming';
 
 const personKinds = new Set<Principal['kind']>(['employee', 'operator']);
+
+const slug = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const pointer = /^(\/([^~/]|~[01])*)+$/;
+export const handoffLimits = { selection: 20, pointer: 512, text: 4000 } as const;
+
+export const handoffPrompt = (
+  handoff: {
+    id: string;
+    element: string;
+    publisher?: string | undefined;
+    edition: number;
+    selection: string[];
+    text: string;
+  },
+  tenant: string,
+  address: string,
+) =>
+  [
+    handoff.text,
+    `This is a request from genki's Utforming for organisation ${tenant}, about the design element ${
+      handoff.publisher ? `${handoff.publisher}/` : ''
+    }${handoff.element}, edition ${handoff.edition}${
+      handoff.selection.length ? `, the parts at ${handoff.selection.join(', ')}` : ''
+    }. Its request id is ${handoff.id}.`,
+    'Use the genki design connector (the MCP server genki-design): read the request with get_design_request, change only what it asks with edit_design_element, or edit_design_look for a built-in element, and pass the request id so the change shows as «Nytt fra Claude».',
+    `If the connector is not connected yet: in claude.ai, add a custom connector under Settings, Connectors, with the address ${address}. In Claude Code, run: claude mcp add --transport http genki-design ${address}`,
+  ].join('\n\n');
+
+const readHandoff = (body: unknown) => {
+  const {
+    element,
+    publisher,
+    edition,
+    selection = [],
+    text,
+  } = (body ?? {}) as Record<string, unknown>;
+  const errors: { path: string; message: string }[] = [];
+  if (publisher !== undefined && (typeof publisher !== 'string' || !/^\d{9}$/.test(publisher)))
+    errors.push({ path: 'publisher', message: t('problems.handoffPublisher') });
+  if (typeof element !== 'string' || !slug.test(element))
+    errors.push({ path: 'element', message: 'lowercase letters, digits and dashes' });
+  if (typeof edition !== 'number' || !Number.isInteger(edition) || edition < 1)
+    errors.push({ path: 'edition', message: t('problems.handoffEdition') });
+  if (
+    !Array.isArray(selection) ||
+    selection.length > handoffLimits.selection ||
+    selection.some(
+      (p) =>
+        typeof p !== 'string' ||
+        p.length > handoffLimits.pointer ||
+        !pointer.test(p) ||
+        pathProblem(p) !== undefined,
+    )
+  )
+    errors.push({
+      path: 'selection',
+      message: t('problems.handoffSelection', { max: String(handoffLimits.selection) }),
+    });
+  if (typeof text !== 'string' || text.trim() === '' || text.length > handoffLimits.text)
+    errors.push({
+      path: 'text',
+      message: t('problems.handoffText', { max: String(handoffLimits.text) }),
+    });
+  return errors.length
+    ? { errors }
+    : {
+        handoff: {
+          element: element as string,
+          ...(typeof publisher === 'string' ? { publisher } : {}),
+          edition: edition as number,
+          selection: selection as string[],
+          text: (text as string).trim(),
+        },
+      };
+};
 
 const refused = (c: Context, status: 403 | 404, code: string, title: string) =>
   c.json({ type: `urn:genai:problem:${code}`, title, status }, status, {
@@ -83,7 +159,11 @@ export const designConnectorModule =
       app.get('/tenants/:tenant/design-connector', studio, async (c) => {
         const found = await person(c);
         if ('response' in found) return found.response;
-        return c.json({ url: settings.resource });
+        const used = await connector.grants.lastUsed(found.principal, found.tenant);
+        return c.json({
+          url: settings.resource,
+          ...(used === undefined ? {} : { lastUsedAt: new Date(used).toISOString() }),
+        });
       });
 
       app.get('/tenants/:tenant/design-connector/requests/:request', studio, async (c) => {
@@ -152,6 +232,92 @@ export const designConnectorModule =
           if (error instanceof AdminRefused) return refusedBy(c, error);
           throw error;
         }
+      });
+
+      app.put('/tenants/:tenant/design-connector/request', studio, async (c) => {
+        const found = await person(c);
+        if ('response' in found) return found.response;
+        const read = readHandoff(await c.req.json().catch(() => undefined));
+        if ('errors' in read)
+          return c.json(
+            {
+              type: 'urn:genai:problem:invalid-request',
+              title: t('problems.invalidRequest'),
+              status: 400,
+              errors: read.errors,
+            },
+            400,
+            { 'content-type': 'application/problem+json' },
+          );
+        const handoff = { id: randomToken(), ...read.handoff };
+        await connector.grants.putHandoff(found.principal, found.tenant, handoff);
+        return c.json({
+          id: handoff.id,
+          prompt: handoffPrompt(handoff, found.tenant, settings.resource),
+        });
+      });
+
+      app.get('/tenants/:tenant/design-connector/request', studio, async (c) => {
+        const found = await person(c);
+        if ('response' in found) return found.response;
+        const handoff = await connector.grants.handoff(found.principal, found.tenant);
+        if (!handoff)
+          return refused(c, 404, 'design-connector-request-gone', t('problems.status404'));
+        return c.json({
+          id: handoff.id,
+          element: handoff.element,
+          ...(handoff.publisher ? { publisher: handoff.publisher } : {}),
+          edition: handoff.edition,
+          selection: handoff.selection,
+          text: handoff.text,
+          createdAt: new Date(handoff.createdAt).toISOString(),
+          ...(handoff.answered
+            ? {
+                answered: {
+                  edition: handoff.answered.edition,
+                  at: new Date(handoff.answered.at).toISOString(),
+                },
+              }
+            : {}),
+        });
+      });
+
+      app.delete('/tenants/:tenant/design-connector/request', studio, async (c) => {
+        const found = await person(c);
+        if ('response' in found) return found.response;
+        await connector.grants.dropHandoff(found.principal, found.tenant);
+        return c.body(null, 204);
+      });
+
+      app.get('/tenants/:tenant/design-connector/changes/:element', studio, async (c) => {
+        const found = await person(c);
+        if ('response' in found) return found.response;
+        const element = c.req.param('element') ?? '';
+        const versions = slug.test(element)
+          ? await mounted.definitions.versions('Block', found.tenant, element)
+          : [];
+        const wanted = (name: string) => {
+          const value = c.req.query(name);
+          return value === undefined ? undefined : Number(value);
+        };
+        const to = versions.find((v) => v.version === (wanted('to') ?? versions.at(-1)?.version));
+        const from = to
+          ? versions.find((v) => v.version === (wanted('from') ?? to.version - 1))
+          : undefined;
+        if (!to || !from || from.version >= to.version)
+          return refused(c, 404, 'design-connector-changes-gone', t('problems.status404'));
+        const strip = (definition: unknown) => {
+          const copy = structuredClone(definition) as { metadata?: Record<string, unknown> };
+          if (copy.metadata) delete copy.metadata.version;
+          return copy;
+        };
+        return c.json({
+          element,
+          from: from.version,
+          to: to.version,
+          author: to.author ?? 'person',
+          changes: diffOf(strip(from.definition), strip(to.definition)),
+        });
       });
 
       app.get('/tenants/:tenant/design-connector/grant-check', studio, async (c) => {

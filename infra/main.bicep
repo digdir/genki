@@ -257,6 +257,15 @@ param demoRecorderAudience string = ''
 @description('The recorder\'s speechEndpoint, audioEndpoint and directorModel, and the names of the Key Vault secrets it may read: elevenLabsKeySecret and signInKeySecret. Each must exist before the deploy that names it. Empty values leave each off.')
 param demoRecorderSettings object = {}
 
+@description('The block preview renderer (ADR 0073): an app with internal ingress only that draws a design element as a PNG with scripts off and no network. Needs blockPreviewImage and the Key Vault secret blockPreviewTokenSecretName before the deploy that turns it on; the API alone gets the same secret.')
+param blockPreviewEnabled bool = false
+
+@description('The block-preview target of the Dockerfile.')
+param blockPreviewImage string = ''
+
+@description('The Key Vault secret both the renderer and the API read the renderer token from, at least 32 characters.')
+param blockPreviewTokenSecretName string = 'genai-block-preview-token'
+
 param minReplicas int = 1
 param maxReplicas int = 3
 @description('Most connections each of an API replica\'s two pools opens to the platform database (DATABASE_POOL_MAX).')
@@ -334,6 +343,7 @@ var allServedNames = concat(servedNames, map(previousServed, h => { hostname: h.
 var binderOn = assistantHostEnabled && hostnameBinderEnabled
 var keptOn = assistantHostEnabled && keepBoundDomains
 var binderJobOn = binderOn && !empty(hostnameBinderAudience)
+var blockPreviewOn = blockPreviewEnabled && !empty(blockPreviewImage)
 var recorderOn = demoRecorderEnabled
 var recorderJobOn = recorderOn && !empty(demoRecorderAudience)
 var recorderJobId = resourceId('Microsoft.App/jobs', '${baseName}-demo-recorder')
@@ -656,6 +666,8 @@ module apps 'modules/containerapps.bicep' = {
     appVersion: appVersion
     workerVersion: workerVersion
     platformTier: platformTier
+    blockPreviewTokenSecretName: blockPreviewOn ? blockPreviewTokenSecretName : ''
+    blockPreviewUrl: blockPreviewOn ? 'http://${baseName}-block-preview' : ''
     appEnv: union(appEnv, {
       GENAI_LOCKDOWN: lockdown ? 'true' : ''
       TRACES_ENVIRONMENT: tracesEnvironment
@@ -835,6 +847,20 @@ module demoRecorder 'modules/demo-recorder.bicep' = if (recorderJobOn) {
     consoleUrl: recorderUrls.console
     audience: demoRecorderAudience
     settings: demoRecorderSettings
+  }
+}
+
+module blockPreview 'modules/block-preview.bicep' = if (blockPreviewOn) {
+  name: 'block-preview'
+  dependsOn: [apps]
+  params: {
+    name: baseName
+    location: location
+    tags: allTags
+    registryName: registryName
+    vaultName: vaultName
+    image: blockPreviewImage
+    tokenSecretName: blockPreviewTokenSecretName
   }
 }
 

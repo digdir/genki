@@ -60,6 +60,7 @@ files:
   - apps/api/src/real-answers.ts
   - apps/api/src/block-cases.ts
   - apps/api/src/design-connector/oauth.ts
+  - apps/api/src/design-connector/preview-page.ts
   - apps/api/src/live-drafts/module.ts
   - apps/api/src/live-drafts/hub.ts
 input: Environment and catalogs at boot; HTTP at runtime
@@ -70,6 +71,13 @@ replaces:
   - module: setup
     how: Bootstrap and wiring
 edges:
+  - to: ui-blocks
+    label: Draws a design element's preview page with the declarative renderer
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/design-connector/preview-page.ts
+      imports: '@genai/ui-blocks'
   - to: block-ops
     label: Working drafts of design elements, edited by op
     kind: call

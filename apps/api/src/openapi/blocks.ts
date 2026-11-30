@@ -91,6 +91,9 @@ const BlockEdition = z
     publishedByName: z.string().optional(),
     reason: z.string(),
     sharing: z.enum(blockSharings),
+    author: z.literal('claude').optional().openapi({
+      description: "Set when the edition was saved through genki's design connector for Claude",
+    }),
   })
   .openapi('BlockEdition');
 

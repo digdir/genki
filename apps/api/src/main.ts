@@ -107,6 +107,7 @@ import type { OrganisationNameSources } from './organisation-names.js';
 import { defaultSlowRequestMs } from './request-timing.js';
 import { sharedLimiter } from './rate-limit.js';
 import { designConnectorModule } from './design-connector/consent.js';
+import { previewImagesFrom } from './design-connector/preview-images.js';
 import { createDesignConnector } from './design-connector/oauth.js';
 import { designConnectorFrom } from './design-connector/settings.js';
 import { kernelTaskReader } from './timeline.js';
@@ -270,6 +271,7 @@ const designConnector =
     store: db?.bffSessions ?? new InMemoryBffSessions(),
     partition: platformTenant,
     inner: (request) => app.fetch(request),
+    shoot: previewImagesFrom(process.env),
     ...(db
       ? {
           limiter: sharedLimiter(db.rateLimits, (error) =>

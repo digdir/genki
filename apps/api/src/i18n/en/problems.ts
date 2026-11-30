@@ -194,6 +194,12 @@ export const problems = {
   status409: 'Conflict',
   serviceArchivedTitle: 'The service is archived',
   serviceIdTakenTitle: 'The name is taken',
+  definitionStaleTitle: 'A newer version was published',
+  definitionStale: 'Someone published a newer version since version {expected}.',
+  handoffPublisher: 'must be an organisation number',
+  handoffEdition: 'must be an edition number',
+  handoffSelection: 'must be at most {max} JSON Pointers under /spec',
+  handoffText: 'must be text of at most {max} characters',
   newServiceIdTaken:
     'The service "{id}" already exists, possibly archived. Give the new service another name.',
   serviceNotArchivedTitle: 'The service is not archived',

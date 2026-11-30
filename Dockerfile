@@ -75,6 +75,17 @@ USER node
 RUN agent-browser install
 CMD ["sh", "-c", "node scripts/demo-apps.ts serve & { node scripts/demo-apps.ts ready || echo 'The example data apps did not start'; }; node scripts/demo.ts queued && { node scripts/demo.ts voice --queued || true; node scripts/demo.ts samples || true; exec node scripts/demo.ts recording --queued; }"]
 
+FROM ${NODE_IMAGE} AS block-preview
+ENV NODE_ENV=production PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+WORKDIR /app
+RUN npm install --no-audit --no-fund --no-save --ignore-scripts playwright-core@1.64.1 && \
+    npx playwright-core install --with-deps chromium-headless-shell && \
+    rm -rf /var/lib/apt/lists/* /root/.npm
+COPY --chown=node:node scripts/block-preview-renderer.ts ./
+USER node
+EXPOSE 8080
+CMD ["node", "block-preview-renderer.ts"]
+
 FROM node-runtime AS worker
 CMD ["node", "apps/worker/dist/main.js"]
 

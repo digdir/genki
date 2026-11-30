@@ -775,6 +775,23 @@ describe('postgres definition store', () => {
     expect((await store.versions('Block', ORG_A, 'utgave-sjekk')).length).toBe(3);
   });
 
+  it('keeps who made an edition, a person or Claude, with the edition', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = {
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant: ORG_A, id: 'laget-av' },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    };
+    await store.publish(block, 'employee:test:kari', 'av en person');
+    await store.publish(block, 'employee:test:kari', 'med Claude', {}, { author: 'claude' });
+
+    const versions = await store.versions('Block', ORG_A, 'laget-av');
+
+    expect(versions.map((v) => v.author)).toEqual([undefined, 'claude']);
+    expect((await store.get('Block', ORG_A, 'laget-av'))?.author).toBe('claude');
+  });
+
   it('lists the blocks of every tenant once each, and nothing of another kind', async () => {
     const store = new PostgresDefinitionStore(runtime, plugins);
     const block = (tenant: string, id: string) => ({

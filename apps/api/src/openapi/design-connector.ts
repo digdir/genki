@@ -26,6 +26,23 @@ const Tokens = z
   })
   .openapi('DesignConnectorTokens');
 const JsonRpc = z.record(z.string(), z.unknown());
+const Handoff = z
+  .object({
+    element: z.string().openapi({ description: 'The design element id' }),
+    publisher: z
+      .string()
+      .optional()
+      .openapi({ description: 'The publisher of a built-in or shared element; own without it' }),
+    edition: z.number().int().positive(),
+    selection: z
+      .array(z.string())
+      .max(20)
+      .optional()
+      .openapi({ description: 'JSON Pointers under /spec of the selected parts, at most 20' }),
+    text: z.string().max(4000).openapi({ description: "The person's request, in their words" }),
+  })
+  .openapi('DesignConnectorRequest');
+const element = z.string().openapi({ param: { name: 'element', in: 'path' } });
 const studioOff =
   'Not signed in as a person, blockStudio is off for the caller, or the tenant is not reachable';
 
@@ -224,7 +241,10 @@ export const designConnectorRoutes: RouteConfig[] = [
       "The design connector's address for Block Studio's guide. Only while blockStudio is on for the caller. Needs manage-services",
     request: { params: z.object({ tenant }) },
     responses: {
-      200: json(z.object({ url: z.string() }), 'The MCP address to add in Claude'),
+      200: json(
+        z.object({ url: z.string(), lastUsedAt: z.string().optional() }),
+        "The MCP address to add in Claude, and when the caller's connection in this organisation last called genki",
+      ),
       403: problem('Missing manage-services'),
       404: problem(studioOff),
     },
@@ -272,6 +292,86 @@ export const designConnectorRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/design-connector/request',
+    summary:
+      "The prompt bar's hand-off to Claude: keeps the caller's request with the selected parts for their own Claude for eight hours, one per person and organisation, and answers the prompt to paste into claude.ai or Claude Code. Claude reads it with get_design_request. Needs manage-services",
+    request: {
+      params: z.object({ tenant }),
+      body: { required: true, content: { 'application/json': { schema: Handoff } } },
+    },
+    responses: {
+      200: json(z.object({ id: z.string(), prompt: z.string() }), 'The kept request'),
+      400: problem('An element, edition, selection or text that is not one'),
+      403: problem('Missing manage-services'),
+      404: problem(studioOff),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/design-connector/request',
+    summary:
+      "The caller's open request to Claude, and the edition Claude answered it with once it has. Needs manage-services",
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(
+        Handoff.extend({
+          id: z.string(),
+          createdAt: z.string(),
+          answered: z.object({ edition: z.number().int(), at: z.string() }).optional(),
+        }),
+        'The open request',
+      ),
+      403: problem('Missing manage-services'),
+      404: problem(`${studioOff}, or there is no open request`),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/design-connector/request',
+    summary: "Drops the caller's open request to Claude. Needs manage-services",
+    request: { params: z.object({ tenant }) },
+    responses: {
+      204: { description: 'Dropped' },
+      403: problem('Missing manage-services'),
+      404: problem(studioOff),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/design-connector/changes/{element}',
+    summary:
+      "«Nytt fra Claude»: each change between two editions of one of the organisation's design elements, by JSON Pointer, so the portal can show and take them one at a time. The newest edition and the one before it without from and to. Needs manage-services",
+    request: {
+      params: z.object({ tenant, element }),
+      query: z.object({
+        from: z.coerce.number().int().positive().optional(),
+        to: z.coerce.number().int().positive().optional(),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          element: z.string(),
+          from: z.number().int(),
+          to: z.number().int(),
+          author: z.enum(['person', 'claude']),
+          changes: z.array(
+            z.object({
+              path: z.string(),
+              change: z.enum(['added', 'removed', 'changed']),
+              before: z.unknown().optional(),
+              after: z.unknown().optional(),
+            }),
+          ),
+        }),
+        'The changes, at most 200',
+      ),
+      403: problem('Missing manage-services'),
+      404: problem(`${studioOff}, or the organisation has no such editions`),
+    },
+  }),
+  createRoute({
     method: 'get',
     path: '/tenants/{tenant}/design-connector/grant-check',
     summary:
@@ -290,7 +390,10 @@ export const designConnectorRoutes: RouteConfig[] = [
       '«Koble fra Claude»: ends every design connector grant, token and unspent code of the caller, in every organisation. Audited as platform.design-connector.disconnect in this one. Needs use-services',
     request: { params: z.object({ tenant }) },
     responses: {
-      200: json(z.object({ ended: z.number().int() }), 'How many grants, tokens and codes ended'),
+      200: json(
+        z.object({ ended: z.number().int() }),
+        'How many grants, tokens, codes, last-used marks and open requests ended',
+      ),
       403: problem('Not a member of the organisation'),
       404: problem(studioOff),
     },

@@ -151,6 +151,9 @@
     },
     {
       "path": "../../packages/providers-ai-gateway"
+    },
+    {
+      "path": "../../packages/ui-blocks"
     }
   ]
 }

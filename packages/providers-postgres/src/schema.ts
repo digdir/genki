@@ -359,6 +359,7 @@ const migrations: string[] = [
      reason text not null,
      primary key (kind, tenant, id, version)
    )`,
+  `alter table definition_versions add column if not exists author text`,
   `create table if not exists identities (
      issuer text not null,
      subject text not null,

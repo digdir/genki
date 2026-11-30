@@ -87,6 +87,16 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 - New, behind `blockStudio`: `GET /tenants/{tenant}/services/{service}/real-answers` (a service's recent runs as scrubbed block stage data, `manage-services`, a content route) and `GET`, `PUT` and `DELETE /tenants/{tenant}/blocks/{tenant}/{id}/cases[/{case}]` (saved cases on the organisation's own element, `manage-services`, writes with a change reason and audited; `409` `urn:genai:problem:block-case-conflict`, `422` `urn:genai:problem:block-case-personal-data` and `urn:genai:problem:block-case-limit`). See [services.md](services.md) and [ADR 0011](../adr/0011-retention-erasure-and-archiving.md).
 
+### 2026-11-29: Claude edits design elements by patch
+
+- `POST /definitions` takes an optional `expectedLatest` in a JSON body and answers `409 urn:genai:problem:definition-stale` when that version is no longer the newest.
+- `GET /tenants/{tenant}/design-connector` adds `lastUsedAt` when the caller's connection in that organisation has called genki, so Utforming can show that it works.
+- A definition's versions carry `author: claude` when they were saved through the design connector; versions saved otherwise have no `author`.
+- `POST /mcp/design` adds the tools `get_design_context`, `validate_design_element`, `preview_design_element` and `edit_design_element`, and the resources under `genki://design/` ([ADR 0073](../adr/0073-design-connector-for-claude.md)). `import_design` saves nothing when the import would lose part of the design. `preview_design_element` adds pictures when `GENAI_BLOCK_PREVIEW_URL` and `GENAI_BLOCK_PREVIEW_TOKEN` point at the block preview renderer, and an MCP Apps view (`ui://genki-design/preview`).
+- `POST /mcp/design` also adds `get_design_request`, `edit_design_look`, `get_design_draft` and `propose_design_change` (posts to `POST .../draft/proposals`, ADR 0075); `list_design_elements` lists the organisation's own, shared and built-in elements, 50 a page; `get_design_context` gives the open request, the organisation's elements with editions and use, ten a page (`genki://design/organisation{?page}`), and the theme layers; `import_design` takes up to ten `designs` and keeps `<svg data-genki-icon>` icons from the allow-list. `preview_design_element` sends `structuredContent.body` without CSS; the view carries the CSS.
+- New: `PUT`, `GET` and `DELETE /tenants/{tenant}/design-connector/request`, the prompt bar's hand-off to the person's own Claude (`PUT` and `DELETE` without a change reason), and `GET /tenants/{tenant}/design-connector/changes/{element}`, each change between two editions by JSON Pointer for «Nytt fra Claude».
+- A `409 urn:genai:problem:definition-stale` has its detail in the caller's language.
+
 ### 2026-11-29: storyboard approval and checking a demo
 
 - New: `POST /operator/demos/{id}/storyboard` (demo editors, change reason, `if-match`) approves the stored version's storyboard. `GET /operator/demos` and `GET /operator/demos/{id}` give each demo `storyboard` with `approved`, `approvedVersion`, `approvedBy`, `approvedAt` and `ownDraft`.

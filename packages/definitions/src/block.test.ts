@@ -194,6 +194,16 @@ describe('a Block definition', () => {
     expect(await store.capabilities()).toEqual([]);
   });
 
+  it('keeps who made an edition, a person or Claude, with the edition', async () => {
+    const store = new InMemoryDefinitionStore(plugins);
+    await store.publish(chatBlock(), 'employee:test:kari', 'av en person');
+    await store.publish(chatBlock(), 'employee:test:kari', 'med Claude', {}, { author: 'claude' });
+
+    const versions = await store.versions('Block', '991825827', 'chat');
+
+    expect(versions.map((v) => v.author)).toEqual([undefined, 'claude']);
+  });
+
   it('refuses a publish when a newer edition is published between the check and the publish', async () => {
     const store = new InMemoryDefinitionStore(plugins);
     await store.publish(chatBlock(), 'employee:test:kari', 'første utgave');
