@@ -28,7 +28,7 @@ describe('useLiveDraft', () => {
     const session: LiveSession<unknown> = {
       revision: 0,
       receive: () => undefined,
-      apply: () => undefined,
+      applyAt: async () => ({ ok: true }),
     };
     const { result, unmount } = renderHook(() =>
       useLiveDraft({
@@ -71,7 +71,7 @@ describe('useLiveDraft', () => {
     const session: LiveSession<unknown> = {
       revision: 0,
       receive: () => undefined,
-      apply: () => undefined,
+      applyAt: async () => ({ ok: true }),
     };
     const { result, rerender, unmount } = renderHook(
       ({ draft }: { draft: string | undefined }) =>

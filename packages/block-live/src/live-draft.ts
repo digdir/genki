@@ -8,10 +8,12 @@ import {
 } from './protocol.js';
 import { sseData } from './sse.js';
 
+export type LiveApplied = { ok: true } | { ok: false; conflicts: unknown[] };
+
 export interface LiveSession<Op> {
   readonly revision: number;
   receive(entries: LiveEntry<Op>[]): void;
-  apply(ops: Op[], label?: string): void;
+  applyAt(baseRevision: number, ops: Op[]): Promise<LiveApplied>;
   subscribe?(listener: () => void): () => void;
 }
 
@@ -47,7 +49,7 @@ export interface LiveDraft<Op> {
   start(): void;
   stop(): void;
   select(nodes: string[]): void;
-  accept(proposal: string, reason: string): Promise<boolean>;
+  accept(proposal: string, reason: string): Promise<LiveApplied>;
   dismiss(proposal: string, reason: string): Promise<boolean>;
 }
 
@@ -233,10 +235,20 @@ export const createLiveDraft = <Op>(options: LiveDraftOptions<Op>): LiveDraft<Op
     }
   };
 
-  const close = async (id: string, outcome: 'accepted' | 'dismissed', reason: string) => {
+  const hide = (id: string) => {
     const proposal = state.proposals.find((p) => p.id === id);
     closed.add(id);
     publish({ proposals: state.proposals.filter((p) => p.id !== id) });
+    return proposal;
+  };
+
+  const show = (id: string, proposal: LiveProposal<Op> | undefined) => {
+    closed.delete(id);
+    if (proposal && !state.proposals.some((p) => p.id === id))
+      publish({ proposals: [...state.proposals, proposal] });
+  };
+
+  const close = async (id: string, outcome: 'accepted' | 'dismissed', reason: string) => {
     const response = await fetcher(`${base}/proposals/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       credentials: 'include',
@@ -246,12 +258,10 @@ export const createLiveDraft = <Op>(options: LiveDraftOptions<Op>): LiveDraft<Op
       }),
       body: JSON.stringify({ outcome }),
     }).catch(() => undefined);
-    if (response?.ok) return true;
-    closed.delete(id);
-    if (proposal && !state.proposals.some((p) => p.id === id))
-      publish({ proposals: [...state.proposals, proposal] });
-    return false;
+    return response?.ok === true;
   };
+
+  const notTaken: LiveApplied = { ok: false, conflicts: [] };
 
   return {
     getState: () => state,
@@ -283,10 +293,19 @@ export const createLiveDraft = <Op>(options: LiveDraftOptions<Op>): LiveDraft<Op
     },
     accept: async (id, reason) => {
       const proposal = state.proposals.find((p) => p.id === id);
-      if (!proposal || !(await close(id, 'accepted', reason))) return false;
-      session.apply(proposal.ops, proposal.summary);
-      return true;
+      if (!proposal) return notTaken;
+      hide(id);
+      const applied = await session
+        .applyAt(proposal.baseRevision, proposal.ops)
+        .catch(() => notTaken);
+      if (!applied.ok || !(await close(id, 'accepted', reason))) show(id, proposal);
+      return applied;
     },
-    dismiss: (id, reason) => close(id, 'dismissed', reason),
+    dismiss: async (id, reason) => {
+      const proposal = hide(id);
+      const done = await close(id, 'dismissed', reason);
+      if (!done) show(id, proposal);
+      return done;
+    },
   };
 };

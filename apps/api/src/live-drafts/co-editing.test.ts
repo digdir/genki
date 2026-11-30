@@ -75,7 +75,10 @@ const boot = async () => {
           if (pending && entry.client === pending.client) pending = undefined;
         }
       },
-      apply: (ops) => void session.edit(ops),
+      applyAt: async (baseRevision, ops) => {
+        const result = await write({ baseRevision, ops, client: `${who}-proposal` });
+        return result.ok ? { ok: true } : { ok: false, conflicts: result.nodes };
+      },
       doc: () => (pending ? applyOps(confirmed, pending.ops) : confirmed),
       conflicts,
       edit: async (ops) => {
@@ -103,7 +106,22 @@ const boot = async () => {
     running.push(live);
     return { session, live };
   };
-  return { person, log };
+  const propose = async (who: string, baseRevision: number, ops: FakeOp[]) => {
+    const response = await booted.app.request(
+      `/tenants/${digdir}/blocks/${digdir}/kort/draft/proposals`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${who}`,
+          'content-type': 'application/json',
+          'change-reason': 'Foreslår et roligere kort',
+        },
+        body: JSON.stringify({ baseRevision, ops }),
+      },
+    );
+    expect(response.status).toBe(201);
+  };
+  return { person, log, propose };
 };
 
 const until = async (check: () => boolean) => {
@@ -147,6 +165,27 @@ describe('co-editing one draft', () => {
     await per.session.edit([{ op: 'set', node: 'card-1', attr: 'variant', value: 'plain' }]);
     await until(() => per.session.revision === 1 && kari.session.revision === 1);
     expect(per.session.conflicts).toEqual(['card-1']);
+    expect(per.session.doc()).toEqual({ 'card-1': { variant: 'tinted' } });
+    expect(kari.session.doc()).toEqual({ 'card-1': { variant: 'tinted' } });
+  });
+
+  it('refuses as a conflict a proposal based on revision N that changes a field another person edited after N', async () => {
+    const { person, propose } = await boot();
+    const kari = person('kari');
+    const per = person('per');
+    kari.live.start();
+    per.live.start();
+    await until(
+      () => kari.live.getState().status === 'live' && per.live.getState().status === 'live',
+    );
+    await propose('kari', 0, [{ op: 'set', node: 'card-1', attr: 'variant', value: 'plain' }]);
+    await until(() => per.live.getState().proposals.length === 1);
+    await kari.session.edit([{ op: 'set', node: 'card-1', attr: 'variant', value: 'tinted' }]);
+    await until(() => per.session.revision === 1);
+    const [proposal] = per.live.getState().proposals;
+    const taken = await per.live.accept(proposal?.id ?? '', 'Tok forslaget fra Claude');
+    expect(taken).toEqual({ ok: false, conflicts: ['card-1'] });
+    expect(per.live.getState().proposals.map((p) => p.id)).toEqual([proposal?.id]);
     expect(per.session.doc()).toEqual({ 'card-1': { variant: 'tinted' } });
     expect(kari.session.doc()).toEqual({ 'card-1': { variant: 'tinted' } });
   });

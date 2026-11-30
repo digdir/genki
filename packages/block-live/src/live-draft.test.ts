@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLiveDraft, type LiveSession } from './live-draft.js';
+import { createLiveDraft, type LiveApplied, type LiveSession } from './live-draft.js';
 import type { LiveEntry, LiveEvent } from './protocol.js';
 
 type Op = { op: 'set'; node: string; value: string };
@@ -56,8 +56,13 @@ const fakeServer = () => {
 
 const fakeSession = (revision = 0) => {
   const received: LiveEntry<Op>[] = [];
-  const applied: Op[][] = [];
-  const session: LiveSession<Op> & { received: LiveEntry<Op>[]; applied: Op[][] } = {
+  const applied: { baseRevision: number; ops: Op[] }[] = [];
+  const answers: LiveApplied[] = [];
+  const session: LiveSession<Op> & {
+    received: LiveEntry<Op>[];
+    applied: { baseRevision: number; ops: Op[] }[];
+    answers: LiveApplied[];
+  } = {
     get revision() {
       return revision;
     },
@@ -67,11 +72,13 @@ const fakeSession = (revision = 0) => {
         revision = entry.revision;
       }
     },
-    apply: (ops) => {
-      applied.push(ops);
+    applyAt: async (baseRevision, ops) => {
+      applied.push({ baseRevision, ops });
+      return answers.shift() ?? { ok: true };
     },
     received,
     applied,
+    answers,
   };
   return session;
 };
@@ -184,7 +191,7 @@ describe('live draft client', () => {
             revision = e.revision;
           }
       },
-      apply: () => undefined,
+      applyAt: async () => ({ ok: true }),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -332,18 +339,18 @@ describe('live draft client', () => {
     live.stop();
   });
 
-  it("applies Claude's proposal to the session as one change and closes it as taken", async () => {
-    const { server, session, live } = setup(0);
+  it("writes Claude's proposal against its own base revision and closes it as taken", async () => {
+    const { server, session, live } = setup(3);
     live.start();
     await settle();
     const ops: Op[] = [{ op: 'set', node: 'card-1', value: 'plain' }];
     server.send({
       type: 'proposal',
-      proposal: { id: 'proposal-1', baseRevision: 0, ops, kind: 'claude', at: 'now' },
+      proposal: { id: 'proposal-1', baseRevision: 1, ops, kind: 'claude', at: 'now' },
     });
     await settle();
-    await live.accept('proposal-1', 'Tok forslaget fra Claude');
-    expect(session.applied).toEqual([ops]);
+    expect(await live.accept('proposal-1', 'Tok forslaget fra Claude')).toEqual({ ok: true });
+    expect(session.applied).toEqual([{ baseRevision: 1, ops }]);
     expect(live.getState().proposals).toEqual([]);
     expect(server.calls.find((c) => c.method === 'DELETE')).toMatchObject({
       url: '/tenants/991825827/blocks/991825827/kort/draft/proposals/proposal-1',
@@ -353,7 +360,32 @@ describe('live draft client', () => {
     live.stop();
   });
 
-  it('applies nothing and shows the proposal again when it could not be closed', async () => {
+  it('keeps a proposal open, unclosed, when its write conflicts', async () => {
+    const { server, session, live } = setup(0);
+    session.answers.push({ ok: false, conflicts: ['card-1'] });
+    live.start();
+    await settle();
+    server.send({
+      type: 'proposal',
+      proposal: {
+        id: 'proposal-1',
+        baseRevision: 0,
+        ops: [{ op: 'set', node: 'card-1', value: 'plain' }],
+        kind: 'claude',
+        at: 'now',
+      },
+    });
+    await settle();
+    expect(await live.accept('proposal-1', 'Tok forslaget fra Claude')).toEqual({
+      ok: false,
+      conflicts: ['card-1'],
+    });
+    expect(server.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(live.getState().proposals.map((p) => p.id)).toEqual(['proposal-1']);
+    live.stop();
+  });
+
+  it('shows a written proposal again when it could not be closed', async () => {
     const { server, session, live } = setup(0);
     server.closeStatus.push(403);
     live.start();
@@ -367,8 +399,8 @@ describe('live draft client', () => {
     };
     server.send({ type: 'proposal', proposal });
     await settle();
-    expect(await live.accept('proposal-1', 'Tok forslaget fra Claude')).toBe(false);
-    expect(session.applied).toEqual([]);
+    expect(await live.accept('proposal-1', 'Tok forslaget fra Claude')).toEqual({ ok: true });
+    expect(session.applied).toHaveLength(1);
     expect(live.getState().proposals.map((p) => p.id)).toEqual(['proposal-1']);
     live.stop();
   });
