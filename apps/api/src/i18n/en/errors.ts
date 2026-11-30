@@ -334,6 +334,8 @@ export const knowledgeErrors = {
     'the dataset {dataset} is being switched to another search engine ({engineSwitch}); its pipelines run again once the switch is ready, active or ended',
   generationNotBuilt:
     'the generation {generation} was not built: its build job ended without attaching it; retry the switch',
+  nothingSearchable:
+    'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;
 
 export const blockErrors = {

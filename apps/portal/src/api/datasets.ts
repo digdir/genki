@@ -9,6 +9,7 @@ export type Schedule = 'none' | 'daily' | 'weekly';
 export type SkipReason =
   | 'unsupported_type'
   | 'no_text'
+  | 'no_chunks'
   | 'conversion_failed'
   | 'outside_access'
   | 'too_large'

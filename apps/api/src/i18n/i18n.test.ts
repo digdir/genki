@@ -83,6 +83,18 @@ describe('API languages', () => {
     );
   });
 
+  it("shows a knowledge run's nothing-searchable error in bokmål on bokmål screens", () => {
+    // The worker's nothingSearchableMessage, word for word: the lookup matches the English text.
+    expect(
+      translateMessage(
+        'the run wrote nothing searchable: every document it indexed was skipped or failed',
+        'nb',
+      ),
+    ).toBe(
+      'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
+    );
+  });
+
   it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {
     for (const scene of [
       {},

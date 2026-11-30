@@ -42,6 +42,7 @@ export const datasets = defineNamespace({
   notAvailable: 'Ikke tilgjengelig',
   skipNoText: 'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.',
   skipUnsupported: 'Filtypen støttes ikke. Bruk PDF, Word (docx), tekst, Markdown eller HTML.',
+  skipNoChunks: 'Dokumentet har tekst, men ingen deler som er lange nok til å bli søkbare.',
   skipConversion: 'Kunne ikke lese dokumentet.',
   skipOutsideAccess: 'Dokumentet ligger utenfor det plattformen har tilgang til.',
   skipTooLarge: 'Filen er større enn 50 MB.',
