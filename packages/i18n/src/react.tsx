@@ -125,20 +125,43 @@ const renderNodes = (
     return <Fragment key={i}>{render ? render(children) : children}</Fragment>;
   });
 
+export type TextOverrides = Readonly<Partial<Record<Locale, Readonly<Record<string, string>>>>>;
+
+const TextOverridesContext = createContext<TextOverrides>({});
+
+export const TextOverridesProvider = ({
+  texts,
+  children,
+}: {
+  texts: TextOverrides;
+  children?: ReactNode;
+}) => <TextOverridesContext.Provider value={texts}>{children}</TextOverridesContext.Provider>;
+
+const withRich = <C extends Catalogue>(t: Translator<C>, locale: Locale): ReactTranslator<C> => {
+  const rich = (key: string, params: Record<string, unknown>) => (
+    <>{renderNodes(parseRich(t.template(key as MessageKey<C>, params)), params, locale)}</>
+  );
+  return Object.assign(t, { rich }) as ReactTranslator<C>;
+};
+
 export const defineTranslations = <C extends Catalogue>(catalogues: Catalogues<C>) => {
   const cache = new Map<Locale, ReactTranslator<C>>();
   const translator = (locale: Locale): ReactTranslator<C> => {
     const cached = cache.get(locale);
     if (cached) return cached;
-    const t = createTranslator(catalogues, locale);
-    const rich = (key: string, params: Record<string, unknown>) => (
-      <>{renderNodes(parseRich(t.template(key as MessageKey<C>, params)), params, locale)}</>
-    );
-    const made = Object.assign(t, { rich }) as ReactTranslator<C>;
+    const made = withRich(createTranslator(catalogues, locale), locale);
     cache.set(locale, made);
     return made;
   };
-  const useT = () => translator(useLocale().locale);
+  const useT = () => {
+    const { locale } = useLocale();
+    const texts = useContext(TextOverridesContext)[locale];
+    return useMemo(
+      () =>
+        texts ? withRich(createTranslator(catalogues, locale, texts), locale) : translator(locale),
+      [locale, texts],
+    );
+  };
   return { useT, translator, catalogues };
 };
 

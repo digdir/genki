@@ -68,7 +68,7 @@ export const admitMaskinportenClients =
   (registry: MaskinportenClientRegistry, maskinportenIssuers: readonly string[]) =>
   async (principal: Principal): Promise<Principal> => {
     if (
-      principal.kind !== 'agency-system' ||
+      (principal.kind !== 'agency-system' && principal.kind !== 'vendor-system') ||
       !maskinportenIssuers.includes(principal.issuer) ||
       !principal.tenant ||
       !principal.client

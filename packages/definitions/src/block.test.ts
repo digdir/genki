@@ -110,7 +110,10 @@ describe('a Block definition', () => {
     const result = validateDefinition(
       chatBlock({
         title: { nb: 'Chat', nn: 'Chat', en: 'Chat' },
-        texts: { nb: { 'field.label': 'Spørsmål' }, nn: { 'field.label': 'Spørsmål' } },
+        texts: {
+          nb: { 'composer.placeholder': 'Spørsmål' },
+          nn: { 'composer.placeholder': 'Spørsmål' },
+        },
       }),
       plugins,
     );

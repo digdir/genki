@@ -169,6 +169,8 @@ export const problems = {
   shareOperatorOnlyTitle: 'Only operators change sharing',
   builtInBlockOperatorOnly:
     'Only platform operators publish built-in blocks. They belong to genki and are shared with everyone.',
+  lookShareOperatorOnly:
+    'Only platform operators share a look of a built-in block with everyone. Share it with your own organisation.',
   codeBlockShareOperatorOnly:
     'Only platform operators share a code block with everyone, after one of them has read its code. Share it with your own organisation.',
   blockNotPinned: 'The block is not in the service draft',

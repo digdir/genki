@@ -1,3 +1,4 @@
+import type { BuiltInLookManifest } from './block-looks.js';
 export const builtInBlockIds = [
   'projects',
   'threads',
@@ -103,6 +104,7 @@ export interface BlockSummary {
   publisherName: string;
   id: string;
   tier: BlockTier;
+  builtIn?: BuiltInBlockId | undefined;
   origin: BlockOrigin;
   title: LanguageMap;
   summary?: LanguageMap | undefined;
@@ -147,4 +149,5 @@ export interface BlockDetail<Definition = Record<string, unknown>, Template = un
   edition: BlockEdition & { definition: Definition; render?: RefBlockPayload<Template> };
   usedIn: BlockUse[];
   review?: BlockReview | undefined;
+  lookManifest?: BuiltInLookManifest | undefined;
 }

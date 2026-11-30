@@ -458,7 +458,11 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const lacking = tenant && refusedRight(c, principal, tenant, 'manage-services');
     if (lacking) return lacking;
     if (!validated.ok) return problem(c, 422, 'Invalid definition', { errors: validated.errors });
-    const unpublishable = blockPublisherProblems(validated.definition, acting ?? principal);
+    const unpublishable = blockPublisherProblems(
+      validated.definition,
+      acting ?? principal,
+      admin.platformTenant,
+    );
     if (unpublishable.length > 0) return sharingRefused(c, unpublishable);
     const unmasked = (await options.unmaskedInput?.(validated.definition)) ?? [];
     const unmaskedInput = unmasked.length ? { unmaskedInput: unmasked } : {};

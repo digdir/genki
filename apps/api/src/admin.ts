@@ -235,11 +235,18 @@ const sharingOf = (definition: unknown) => {
 export const blockPublisherProblems = (
   definition: unknown,
   principal: Principal,
+  platformTenant: string = defaultPlatformTenant,
 ): ValidationError[] => {
-  const d = definition as { kind?: unknown; spec?: { tier?: unknown; sharing?: unknown } };
+  const d = definition as {
+    kind?: unknown;
+    metadata?: { tenant?: unknown };
+    spec?: { tier?: unknown; sharing?: unknown };
+  };
   if (d.kind !== 'Block' || maySetSharing(principal)) return [];
-  if (d.spec?.tier === 'built-in')
+  if (d.spec?.tier === 'built-in' && d.metadata?.tenant === platformTenant)
     return [{ path: 'spec.tier', message: t('problems.builtInBlockOperatorOnly') }];
+  if (d.spec?.tier === 'built-in' && d.spec.sharing === 'everyone')
+    return [{ path: 'spec.sharing', message: t('problems.lookShareOperatorOnly') }];
   if (d.spec?.tier === 'code' && d.spec.sharing === 'everyone')
     return [{ path: 'spec.sharing', message: t('problems.codeBlockShareOperatorOnly') }];
   return [];
@@ -401,7 +408,7 @@ export const createAdmin = (options: AdminOptions) => {
     principal: Principal,
   ): Promise<ValidationError[]> => {
     const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
-    if (d?.kind === 'Block') return blockPublisherProblems(definition, principal);
+    if (d?.kind === 'Block') return blockPublisherProblems(definition, principal, platformTenant);
     if (d?.kind !== 'Service' || maySetSharing(principal)) return [];
     const current = await store.get('Service', String(d.metadata?.tenant), String(d.metadata?.id));
     return sharingOf(definition) === sharingOf(current?.definition)
@@ -942,6 +949,7 @@ export const createAdmin = (options: AdminOptions) => {
   const auditReader: Principal = { kind: 'operator', issuer: 'platform', subject: 'audit-reader' };
 
   return {
+    platformTenant,
     kernel,
     perform: <T>(principal: Principal, action: string, data: ActionInput) =>
       run<T>(principal, action, data),

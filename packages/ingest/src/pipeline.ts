@@ -21,6 +21,7 @@ import {
 
 export type SkipReason =
   | 'no_text'
+  | 'no_chunks'
   | 'unsupported_type'
   | 'outside_access'
   | 'conversion_failed'
