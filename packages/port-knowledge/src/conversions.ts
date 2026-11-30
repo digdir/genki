@@ -292,10 +292,9 @@ export interface StoredConversions {
    */
   measure(): Promise<number>;
   /**
-   * The records of a pipeline in a dataset, stored or skipped as `no_text` or
-   * `no_chunks`, that hold a file and wait
-   * on no conversion: the documents a replacement's new conversion is indexed for, beside those
-   * whose wait it ended.
+   * The records of a pipeline in a dataset, stored or skipped as `no_text` or `no_chunks`, that hold
+   * a file and wait on no conversion: the documents a replacement's new conversion is indexed for,
+   * beside those whose wait it ended.
    */
   holding(dataset: string, pipeline: string, sha256: string): Promise<string[]>;
 }

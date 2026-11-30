@@ -333,7 +333,7 @@ export const knowledgeErrors = defineNamespace({
   generationNotBuilt:
     'generasjonen {generation} ble ikke bygget: byggejobben sluttet uten å koble den til; prøv byttet på nytt',
   nothingSearchable:
-    'innlesingen hoppet over alle dokumentene den leste og skrev ingenting som er søkbart; se dokumentene som ble hoppet over og hvorfor',
+    'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
 });
 
 export const blockErrors = defineNamespace({

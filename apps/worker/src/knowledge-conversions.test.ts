@@ -83,6 +83,7 @@ import {
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { nothingSearchableMessage } from './heavy-work.js';
 import { givingWayMs, knowledgeWork, replacementRuns } from './knowledge-handlers.js';
 import { conversionRunJobs } from './knowledge-jobs.js';
 
@@ -417,15 +418,16 @@ const ingest = async (s: Scenario, admittedAt?: Date) => {
 };
 
 /** Ends a run as the reconciler would once its jobs have ended. */
-const endRun = async (run: string) => {
+const endRun = async (
+  run: string,
+  outcome: Parameters<typeof runRecords.end>[1] = {
+    status: 'succeeded',
+    report: { failedDocuments: 0 },
+  },
+) => {
   const record = await runRecords.find(run);
   if (record)
-    await runRecords.end(
-      record,
-      { status: 'succeeded', report: { failedDocuments: 0 } },
-      new Date().toISOString(),
-      { expiredError: 'expired' },
-    );
+    await runRecords.end(record, outcome, new Date().toISOString(), { expiredError: 'expired' });
 };
 
 /** Works the jobs a scenario sent, convert and index, until none is left. */
@@ -2257,7 +2259,7 @@ describe('replacement runs', () => {
     );
   }, 60_000);
 
-  it('a file whose text layer chunks to nothing is skipped as no_chunks in the fill and gets a Docling conversion', async () => {
+  it('a file whose text layer chunks to nothing is skipped as no_chunks in the fill, which fails and still gets a Docling conversion', async () => {
     await clearConvertJobs();
     const docling: { current?: DocumentConverter } = {};
     const server = await doclingServer(() =>
@@ -2265,14 +2267,24 @@ describe('replacement runs', () => {
     );
     // A minimum the text layer's one short line never reaches, and Docling's line does.
     const s = await scenario({ docling, now: () => night, chunking: { minimumLength: 40 } });
-    await s.file('brev.pdf', pdfBytes([['Kort brev.']]));
-    const run = await fill(s);
+    const pdf = pdfBytes([['Kort brev.']]);
+    await s.file('brev.pdf', pdf);
+    const done = await ingest(s);
+    await drain(s);
     const states = () =>
       admin.query(`select state, reason from src_documents where dataset = $1`, [s.dataset.id]);
     expect((await states()).rows).toEqual([{ state: 'skipped', reason: 'no_chunks' }]);
+    // Its file's next conversion indexes the skipped record again, as it would a no_text one.
+    expect(await conversions.holding(s.dataset.id, 'docs', await sha(pdf))).toHaveLength(1);
+    // The fill wrote nothing searchable, so it ends failed, as finishRun ends it.
+    await admin.query(
+      `delete from pgboss.job where name = 'knowledge.index' and data ->> 'run' = $1`,
+      [done.run],
+    );
+    await endRun(done.run, { status: 'failed', error: nothingSearchableMessage });
 
     docling.current = doclingFor(server.url);
-    await replace(s, run);
+    expect(await replace(s, done.run)).toBeDefined();
     await drain(s);
 
     expect((await states()).rows).toEqual([{ state: 'stored', reason: null }]);
@@ -2840,6 +2852,20 @@ describe('short Docling conversions', () => {
     const s = await scenario({ nativeOutputs: blob.store, now: () => night });
     const file = await shortReport(s, 'kort', blob);
     await filled(s);
+
+    expect(await shortFiles(s)).toEqual([file]);
+  }, 60_000);
+
+  it('a short file whose record was skipped as no_chunks is still short', async () => {
+    await clearConvertJobs();
+    const blob = seedContainer();
+    const s = await scenario({ nativeOutputs: blob.store, now: () => night });
+    const file = await shortReport(s, 'ingen-biter', blob);
+    await filled(s);
+    await admin.query(
+      `update src_documents set state = 'skipped', reason = 'no_chunks' where dataset = $1`,
+      [s.dataset.id],
+    );
 
     expect(await shortFiles(s)).toEqual([file]);
   }, 60_000);

@@ -332,7 +332,7 @@ export const knowledgeErrors = {
   generationNotBuilt:
     'the generation {generation} was not built: its build job ended without attaching it; retry the switch',
   nothingSearchable:
-    'the run skipped every document it indexed and wrote nothing searchable; see the skipped documents and their reasons',
+    'the run wrote nothing searchable: every document it indexed was skipped or failed',
 } satisfies Translation<typeof source.knowledgeErrors>;
 
 export const blockErrors = {

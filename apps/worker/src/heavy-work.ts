@@ -590,17 +590,20 @@ export const buildFailedMessage = (generation: string) =>
   `the generation ${generation} was not built: its build job ended without attaching it; retry the switch`;
 
 export const nothingSearchableMessage =
-  'the run skipped every document it indexed and wrote nothing searchable; see the skipped documents and their reasons';
+  'the run wrote nothing searchable: every document it indexed was skipped or failed';
 
 /**
- * Whether a run wrote nothing anyone can find (issue 426): it skipped documents, stored none, and its
- * generation holds no chunks. A run that skips one changed document of a dataset that still holds its
- * earlier ones is not such a run.
+ * Whether a run wrote nothing anyone can find (issue 426): it had documents to index, stored none,
+ * and its generation holds no chunks, whether its documents were skipped or ended as dead letters.
+ * A run that skips one changed document of a dataset that still holds its earlier ones is not such
+ * a run, and neither is one that had nothing to index.
  */
-const nothingSearchable = async (deps: HeavyDeps, run: IngestionExecution, generation: string) =>
-  (run.report?.skipped ?? 0) > 0 &&
-  (run.report?.stored ?? 0) === 0 &&
-  (await deps.server.chunks(generation)) === 0;
+const nothingSearchable = async (deps: HeavyDeps, run: IngestionExecution, generation: string) => {
+  const indexed = (run.report?.new ?? 0) + (run.report?.changed ?? 0) + (run.report?.skipped ?? 0);
+  return (
+    indexed > 0 && (run.report?.stored ?? 0) === 0 && (await deps.server.chunks(generation)) === 0
+  );
+};
 
 /**
  * The reconciler's last step of a run whose jobs have ended, on the generation the run wrote: its
