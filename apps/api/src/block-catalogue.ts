@@ -113,7 +113,12 @@ const withPin = (
     layout.zones[zone] = layout.zones[zone].filter((p) => !isPinOf(p, pin.publisher, pin.id));
   const zone = pin.zone ?? first?.zone ?? pin.fallback;
   const settings = pin.entry.settings ?? first?.placed.settings;
-  const entry = { ...pin.entry, ...(settings === undefined ? {} : { settings }) };
+  const slots = first?.placed.slots;
+  const entry = {
+    ...pin.entry,
+    ...(settings === undefined ? {} : { settings }),
+    ...(slots === undefined ? {} : { slots }),
+  };
   const index = first && first.zone === zone ? first.index : layout.zones[zone].length;
   layout.zones[zone].splice(index, 0, entry);
   return { definition: next, at: `spec.interface.layout.zones.${zone}[${index}]` };

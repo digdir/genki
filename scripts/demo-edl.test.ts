@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   baselineEdl,
   cameraShots,
+  deadTimeOf,
+  heldSource,
+  withoutDeadTime,
   contentWidth,
   edlSchema,
   lintEdl,
@@ -206,5 +209,86 @@ describe('edit decision list', () => {
     const segments = segmentsOf(edl, log);
     const back = cameraShots(edl, log, segments).find((s) => s.back);
     expect(back?.at).toBeCloseTo(outputTime(segments, 0 + 4) + 0.15);
+  });
+});
+
+describe('dead time and held frames', () => {
+  it('cuts waits of 0.6 s or more and keeps 0.4 s at each end of long typing', () => {
+    expect(
+      deadTimeOf({
+        waits: [
+          { at: 1, seconds: 2 },
+          { at: 5, seconds: 0.3 },
+        ],
+        typing: [
+          { at: 6, seconds: 3 },
+          { at: 10, seconds: 1 },
+        ],
+      }),
+    ).toEqual([
+      [1.15, 2.85],
+      [6.4, 8.6],
+    ]);
+    expect(deadTimeOf({})).toEqual([]);
+  });
+
+  it('splits a shown action around its dead time, entering each later piece with a cut', () => {
+    const pieces = withoutDeadTime({ step: 1, from: 0, to: 10, transition: 'crossfade' as const }, [
+      [2, 4],
+      [6, 7],
+      [12, 13],
+    ]);
+    expect(pieces).toEqual([
+      { step: 1, from: 0, to: 2, transition: 'crossfade' },
+      { step: 1, from: 4, to: 6, transition: 'cut' },
+      { step: 1, from: 7, to: 10, transition: 'cut' },
+    ]);
+  });
+
+  it('makes the film shorter by the dead time of the steps it shows', () => {
+    const log = capture();
+    const edl = baselineEdl(log);
+    const shown = { ...edl, steps: edl.steps.map((s) => ({ ...s, showAction: true })) };
+    const length = (l: CaptureLog) =>
+      segmentsOf(shown, l).reduce((sum, s) => sum + s.to - s.from, 0);
+    const slow: CaptureLog = {
+      ...log,
+      steps: log.steps.map((s, i) =>
+        i === 1 ? { ...s, navigateAt: 8, waits: [{ at: 5.2, seconds: 2 }] } : s,
+      ),
+    };
+    const plain: CaptureLog = {
+      ...slow,
+      steps: slow.steps.map((s) => ({ ...s, waits: [] })),
+    };
+    expect(length(plain) - length(slow)).toBeCloseTo(1.7, 5);
+  });
+
+  it('holds the frame of a still step from its cue to its end, and plays other steps live', () => {
+    const log = capture();
+    const still = { steps: log.steps.map((s, i) => (i === 1 ? { ...s, still: true } : s)) };
+    expect(heldSource(still, 12)).toBeCloseTo(9.1, 5);
+    expect(heldSource(still, 8)).toBe(8);
+    expect(heldSource(still, 3)).toBe(3);
+    expect(heldSource(log, 12)).toBe(12);
+  });
+});
+
+describe('page changes and dead time', () => {
+  it('keeps the crossfade of a page change when the dead time leaves too little of its first piece', () => {
+    const log = capture();
+    const edl = baselineEdl(log);
+    const led = {
+      ...edl,
+      steps: edl.steps.map((s) => ({ ...s, lead: 1, enter: 'crossfade' as const })),
+    };
+    const typed: CaptureLog = {
+      ...log,
+      steps: log.steps.map((s, i) =>
+        i === 1 ? { ...s, typing: [{ at: 7.65, seconds: 1.3 }] } : s,
+      ),
+    };
+    const second = segmentsOf(led, typed).filter((s) => s.step === 2);
+    expect(second.find((s) => s.from >= 8)?.transition).toBe('crossfade');
   });
 });

@@ -31,6 +31,7 @@ export const blockEvents = [
   'open-page',
   'notify',
   'resize',
+  'copy',
 ] as const;
 export const blockStates = ['empty', 'loading', 'error', 'partial', 'disabled', 'filled'] as const;
 export const blockLanguages = ['nb', 'nn', 'en'] as const;
@@ -49,6 +50,25 @@ export interface BlockProps {
   properties: Record<string, Record<string, unknown>>;
   required?: string[] | undefined;
 }
+
+export type PropValue = boolean | string | number;
+
+const isPropValue = (value: unknown): value is PropValue =>
+  typeof value === 'boolean' ||
+  typeof value === 'string' ||
+  (typeof value === 'number' && Number.isFinite(value));
+
+export const propDefaults = (props: BlockProps | undefined): Record<string, PropValue> =>
+  Object.fromEntries(
+    Object.entries(props?.properties ?? {}).flatMap(([key, prop]) =>
+      isPropValue(prop.default) ? [[key, prop.default]] : [],
+    ),
+  );
+
+export const withPropDefaults = (
+  props: BlockProps | undefined,
+  settings: Readonly<Record<string, boolean | string>> | undefined,
+): Record<string, PropValue> => ({ ...propDefaults(props), ...settings });
 
 export type BlockTexts = Partial<Record<BlockLanguage, Record<string, string>>>;
 

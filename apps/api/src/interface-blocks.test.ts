@@ -147,6 +147,26 @@ describe('the blocks an interface pins, served with it', () => {
     });
   });
 
+  it('serves a template without the x- notes tools keep in it', async () => {
+    const template = {
+      version: 1,
+      'x-studio': { zoom: 2 },
+      root: { type: 'paragraph', text: { t: 'label' }, 'x-figma': { node: '1:2' } },
+    };
+    const blocks = await resolveInterfaceBlocks(
+      store([edition(digdir, 'kort', 1, { ...declarative(), template })]),
+      nav,
+      layout([{ block: 'ref', ref: `${digdir}/kort@1` }]),
+      noFrame,
+      async () => 'Digitaliseringsdirektoratet',
+    );
+
+    expect(blocks[`${digdir}/kort@1`]?.template).toEqual({
+      version: 1,
+      root: { type: 'paragraph', text: { t: 'label' } },
+    });
+  });
+
   it('serves no blocks for a layout with only built-in blocks', async () => {
     const blocks = await resolveInterfaceBlocks(
       store([]),

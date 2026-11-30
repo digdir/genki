@@ -12,6 +12,12 @@ import {
   frameStartOf,
   planOf,
   soundPlanOf,
+  contactSheetArgs,
+  contactTimes,
+  effectsOf,
+  musicSectionsOf,
+  musicShapeOf,
+  spokenWords,
   voiceClipsOf,
   whiteEmblem,
   woff2Font,
@@ -295,5 +301,160 @@ describe('the film look', () => {
       expect(v.x - window.width / 2 / v.zoom).toBeGreaterThanOrEqual(page.x - 1);
       expect(v.x + window.width / 2 / v.zoom).toBeLessThanOrEqual(page.x + page.width + 1);
     }
+  });
+});
+
+describe('walkthrough polish', () => {
+  const closing: CaptureLog = {
+    ...film,
+    steps: [
+      ...film.steps,
+      line('Les mer på genki.digdir.cloud.', 20, {
+        scene: { template: 'close', address: 'genki.digdir.cloud' },
+      }),
+    ],
+  };
+
+  it('pads the opening, starts the beat at the first chapter card and lifts the music a bar before the close', () => {
+    const plan = planOf(closing, baselineEdl(closing));
+    const shape = musicShapeOf(plan);
+    expect(shape.beatFrom).toBe(plan.cards[0]?.from);
+    const close = plan.spans.at(-1);
+    expect(shape.liftFrom).toBeCloseTo((close?.start ?? 0) - 2.4, 5);
+    expect(musicShapeOf({ cards: [], chapters: [] })).toEqual({});
+  });
+
+  it('whooshes on each chapter card and pops on each card scene that does not follow one', () => {
+    const plan = planOf(closing, baselineEdl(closing));
+    const effects = effectsOf(plan);
+    expect(effects.filter((e) => e.kind === 'whoosh').map((e) => e.at)).toEqual(
+      plan.cards.map((c) => c.from),
+    );
+    const pops = effects.filter((e) => e.kind === 'pop').map((e) => e.at);
+    expect(pops).toContain((plan.spans[0]?.start ?? 0) + 0.05);
+    expect(pops).toContain((plan.spans.at(-1)?.start ?? 0) + 0.05);
+    expect(pops).not.toContain((plan.spans[2]?.start ?? 0) + 0.05);
+    const sound = soundPlanOf({ log: { ...closing, music: 'pulse' }, voices: '/voices' }, plan);
+    expect(sound.effects).toEqual(effects);
+    expect(sound.shape).toEqual(musicShapeOf(plan));
+  });
+
+  it('plays the music each chapter asks for from its card, and nothing per chapter when no step asks', () => {
+    expect(musicSectionsOf(planOf(closing, baselineEdl(closing)))).toEqual([]);
+    const steps = closing.steps.map((s, i) => (i === 3 ? { ...s, music: 'silent' as const } : s));
+    const plan = planOf({ ...closing, steps }, baselineEdl({ ...closing, steps }));
+    const sections = musicSectionsOf(plan);
+    expect(sections.map((s) => s.music)).toEqual(['pulse', 'silent']);
+    expect(sections[1]?.from).toBeCloseTo(plan.cards[1]?.from ?? -1, 5);
+    expect(musicShapeOf(plan).sections).toEqual(sections);
+  });
+
+  it('clicks only on clicks the film shows, never stacked at the start of a step', () => {
+    const steps = closing.steps.map((s, i) =>
+      i === 1
+        ? {
+            ...s,
+            cue: 6,
+            effect: 'click' as const,
+            clicks: [
+              { at: 4.1, x: 1, y: 1 },
+              { at: 4.5, x: 1, y: 1 },
+              { at: 7, x: 1, y: 1 },
+            ],
+          }
+        : s,
+    );
+    const log = { ...closing, steps };
+    const plan = planOf(log, baselineEdl(log));
+    const at = effectsOf(plan)
+      .filter((e) => e.kind === 'click')
+      .map((e) => e.at);
+    const shown = (steps[1]?.clicks ?? []).filter((c) =>
+      plan.segments.some((g) => g.step === 2 && c.at >= g.from && c.at <= g.to),
+    );
+    expect(shown).toHaveLength(1);
+    expect(at).toHaveLength(1);
+    expect(new Set(at).size).toBe(at.length);
+  });
+
+  it('keeps the scene pop on a scene step whose effect is click', () => {
+    const steps = closing.steps.map((s, i) => (i === 5 ? { ...s, effect: 'click' as const } : s));
+    const log = { ...closing, steps };
+    const plan = planOf(log, baselineEdl(log));
+    const close = plan.spans.find((sp) => sp.first === 5);
+    const pops = effectsOf(plan)
+      .filter((e) => e.kind === 'pop')
+      .map((e) => e.at);
+    expect(pops).toContain((close?.start ?? -1) + 0.05);
+  });
+
+  it('drops a card whoosh or a scene pop a step turns off, and adds the clicks and pops steps ask for', () => {
+    const steps = closing.steps.map((s, i) =>
+      i === 1
+        ? { ...s, cardEffect: 'none' as const, effect: 'click' as const }
+        : i === 5
+          ? { ...s, effect: 'none' as const }
+          : i === 4
+            ? { ...s, effect: 'pop' as const }
+            : s,
+    );
+    const log = { ...closing, steps };
+    const plan = planOf(log, baselineEdl(log));
+    const effects = effectsOf(plan);
+    const whooshes = effects.filter((e) => e.kind === 'whoosh').map((e) => e.at);
+    expect(whooshes).toEqual([plan.cards[1]?.from]);
+    const clicks = effects.filter((e) => e.kind === 'click');
+    const shown = (steps[1]?.clicks ?? []).filter((c) =>
+      plan.segments.some((g) => g.step === 2 && c.at >= g.from && c.at <= g.to),
+    );
+    expect(clicks).toHaveLength(shown.length);
+    expect(effectsOf(plan, false).map((e) => e.kind)).toEqual(['click', 'pop']);
+    expect(soundPlanOf({ log, voices: '/voices' }, plan).effects).toEqual(effectsOf(plan, false));
+    const pops = effects.filter((e) => e.kind === 'pop').map((e) => e.at);
+    const step5 = plan.segments.find((g) => g.step === 5)?.at ?? -1;
+    expect(pops).toContain(step5 + 0.05);
+    const close = plan.spans.find((sp) => sp.first === 5);
+    expect(close).toBeDefined();
+    expect(pops).not.toContain((close?.start ?? -1) + 0.05);
+    expect(pops).toContain((plan.spans[0]?.start ?? -1) + 0.05);
+  });
+
+  it('times the spoken words on the film clock for the mascot', () => {
+    const plan = planOf(film, baselineEdl(film));
+    const words = spokenWords(plan);
+    expect(words).toHaveLength(film.steps.reduce((n, s) => n + s.words.length, 0));
+    const first = film.steps[1]?.words[0];
+    expect(words.find((w) => w.text === first?.text)?.at).toBeCloseTo(
+      (plan.voice[1] ?? 0) + (first?.at ?? 0),
+      5,
+    );
+  });
+
+  it('takes one contact sheet frame per card and scene, at most 12, inside the film', () => {
+    const plan = planOf(closing, baselineEdl(closing));
+    const times = contactTimes(plan);
+    expect(times).toHaveLength(plan.cards.length + plan.spans.length);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    for (const t of times) {
+      expect(t).toBeGreaterThanOrEqual(plan.filmFrom);
+      expect(t).toBeLessThan(plan.filmTo);
+    }
+    const many = {
+      ...plan,
+      spans: Array.from({ length: 30 }, (_, i) => ({ first: i, last: i, start: i, end: i + 1 })),
+      cards: [],
+      filmFrom: 0,
+      filmTo: 40,
+    };
+    expect(contactTimes(many)).toHaveLength(12);
+  });
+
+  it('tiles the contact sheet from the finished film, four frames a row', () => {
+    const args = contactSheetArgs('demo.mp4', [1, 2.5, 4, 6, 9], 60, 'contact.jpg');
+    const filter = args[args.indexOf('-vf') + 1] ?? '';
+    expect(filter).toContain("select='eq(n,60)+eq(n,150)+eq(n,240)+eq(n,360)+eq(n,540)'");
+    expect(filter).toContain('tile=4x2');
+    expect(args.at(-1)).toBe('contact.jpg');
+    expect(args.filter((a, i) => args[i - 1] === '-i')).toEqual(['demo.mp4']);
   });
 });

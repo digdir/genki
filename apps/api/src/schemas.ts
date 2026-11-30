@@ -12,6 +12,7 @@ import { catalogPrice, priceSchemaLabels } from '@genai/composition';
 import {
   commonSchemaLabels,
   inputFieldSchemaLabels,
+  blockJsonSchema,
   jsonSchemaOf,
   outputSchemaLabels,
   serviceDefinition,
@@ -246,6 +247,15 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       ),
     ),
     top('Skill', text('Ferdighet', 'Skill'), skillDefinition, [skillSchemaLabels], services),
+    {
+      kind: 'Block',
+      version: definitionVersion,
+      title: text('Designelement', 'Design element'),
+      labels: [commonSchemaLabels],
+      source: blockJsonSchema,
+      ...services,
+      listed: false,
+    },
     top(
       'Settings',
       text('Innstillinger', 'Settings'),

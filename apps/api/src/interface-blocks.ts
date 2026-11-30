@@ -1,5 +1,6 @@
 import { isBuiltInBlockId, isRefBlockId, type RefBlockPayload } from '@genai/contracts';
 import type { BuiltInLook, BuiltInLooks } from '@genai/contracts/block-looks';
+import { withoutExtensions } from '@genai/contracts/block-template';
 import {
   parseBlockRef,
   templateReads,
@@ -41,7 +42,7 @@ export const refBlockPayload = (
     ...(spec.props ? { props: spec.props } : {}),
     ...(spec.texts ? { texts: spec.texts } : {}),
     reads: spec.tier === 'code' ? (spec.code?.reads ?? []) : templateReads(spec.template),
-    ...(spec.template ? { template: spec.template } : {}),
+    ...(spec.template ? { template: withoutExtensions(spec.template) } : {}),
     ...(frameUrl && spec.code
       ? {
           frame: {

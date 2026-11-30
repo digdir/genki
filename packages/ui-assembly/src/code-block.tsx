@@ -1,7 +1,7 @@
 import { Alert, Paragraph } from '@digdir/designsystemet-react';
 import { bridgeLimits, type RenderMessage } from '@genai/contracts/block-bridge';
 import type { BlockData } from '@genai/contracts/block-fields';
-import type { BlockState, RefBlockPayload } from '@genai/contracts/blocks';
+import { withPropDefaults, type BlockState, type RefBlockPayload } from '@genai/contracts/blocks';
 import { useEffect, useRef, useState } from 'react';
 import { BlockPlaceholder } from './block-placeholder.js';
 import {
@@ -53,8 +53,24 @@ const CodeFrame = ({
   const [status, setStatus] = useState<Status>('loading');
   const [height, setHeight] = useState(payload.frame?.height ?? bridgeLimits.defaultHeight);
   const [notice, setNotice] = useState('');
-  const latest = useRef({ data, handlers, state, locale, settings, texts: payload.texts });
-  latest.current = { data, handlers, state, locale, settings, texts: payload.texts };
+  const latest = useRef({
+    data,
+    handlers,
+    state,
+    locale,
+    settings,
+    props: payload.props,
+    texts: payload.texts,
+  });
+  latest.current = {
+    data,
+    handlers,
+    state,
+    locale,
+    settings,
+    props: payload.props,
+    texts: payload.texts,
+  };
   const title = (locale === 'en' ? payload.title.en : undefined) ?? payload.title.nb ?? '';
   const url = payload.frame?.url;
   const events = useRef(payload.events).current;
@@ -73,7 +89,13 @@ const CodeFrame = ({
         if (checked.type === 'resize') setHeight(checked.height);
         else if (checked.type === 'event' && checked.name === 'notify')
           setNotice(checked.payload.text);
-        else if (checked.type === 'event')
+        else if (checked.type === 'event' && checked.name === 'copy') {
+          const done = checked.payload.done ?? '';
+          void navigator.clipboard
+            ?.writeText(checked.payload.text)
+            .then(() => setNotice(done))
+            .catch(() => setNotice(''));
+        } else if (checked.type === 'event')
           dispatchEvent(checked, latest.current.data, latest.current.handlers);
       };
       clearTimeout(silence.current);
@@ -101,7 +123,7 @@ const CodeFrame = ({
         locale: now.locale,
         colorScheme: schemeOf(frame.current),
         theme: themeOf(frame.current),
-        props: now.settings ?? {},
+        props: withPropDefaults(now.props, now.settings),
         texts: now.texts?.[now.locale] ?? now.texts?.nb ?? {},
         data: now.data,
       };
