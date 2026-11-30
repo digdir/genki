@@ -15,6 +15,7 @@ import {
 import { createAdmin, type ModelAdmin } from './admin.js';
 import { createApp, type PlatformOptions } from './app.js';
 import { environmentsOf } from './service-environments.js';
+import type { Assembly } from './assembly.js';
 import type { Authenticator } from './http.js';
 import {
   altinnPolicy,
@@ -298,6 +299,7 @@ export interface BootOptions {
   demoRecorderJob?: (recording: string) => Promise<void>;
   configEntries?: InMemoryConfigEntryStore;
   blockOrigin?: string;
+  assembly?: Assembly;
   liveDrafts?: PlatformInput['liveDrafts'];
   envFlags?: FlagKey[];
   now?: () => number;
@@ -346,6 +348,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
     ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
+    ...(options.assembly ? { assembly: options.assembly } : {}),
     liveDrafts: options.liveDrafts ?? noLiveDrafts,
     ...(options.envFlags ? { envFlags: options.envFlags } : {}),
     ...(options.now ? { now: options.now } : {}),

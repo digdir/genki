@@ -253,6 +253,7 @@ import { locationOf } from './residency.js';
 import { retiredModelMessage, serviceHealth, type ServiceModels } from './service-health.js';
 import { serviceDrafts } from './service-drafts.js';
 import { resolveInterfaceBlocks, resolveInterfaceLooks } from './interface-blocks.js';
+import { assemblyAnswer, assemblyModule, type Assembly } from './assembly.js';
 import { interfaceLooksOf, lookStylesheetsModule, lookStylesheetsOf } from './look-stylesheets.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
@@ -448,6 +449,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockArchiveModule,
   blockDraftsModule,
   blockImportModule,
+  assemblyModule,
   lookStylesheetsModule,
   blockCasesModule,
   realAnswersModule,
@@ -612,6 +614,7 @@ export interface PlatformInput {
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
+  assembly?: Assembly | undefined;
   hostnames?: Omit<HostnameSetup, 'claims'> & { claims?: HostnameClaimStore };
   binder?: WorkloadTrust;
   documentFileOrigins?: readonly string[];
@@ -2358,6 +2361,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const moduleDeps: ModuleDeps = {
     platformTenant,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
+    ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
     catalog: config.catalog,
     definitions,
@@ -2850,7 +2854,13 @@ export const createPlatform = async (input: PlatformInput) => {
             shown.theme,
             entry.environment ?? productionEnvironment,
           );
-          return { ...shown, theme, blocks, looks };
+          return {
+            ...shown,
+            theme,
+            blocks,
+            looks,
+            ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
+          };
         },
         serviceSchema: async (entry) => {
           const [tenant, service] = entry.capability.split('/');

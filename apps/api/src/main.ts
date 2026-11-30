@@ -70,6 +70,7 @@ import {
   blockPortFrom,
   frameAncestorsFrom,
 } from './block-origin.js';
+import { assemblyVersion, defaultAssemblyDir, readAssembly } from './assembly.js';
 import { createBlockFrames } from './block-frames.js';
 import { createAdmin, platformActor, type AuditEntry } from './admin.js';
 import { createAccessPeopleModule, peopleSourceFrom, selectedPeople } from './access-people.js';
@@ -584,10 +585,16 @@ log('hostname claims', {
   target: Object.keys(hostnames.target),
   binder: binder !== undefined,
 });
+const assembly = readAssembly(
+  defaultAssemblyDir,
+  assemblyVersion(version, buildTimeOf(process.env.APP_BUILT_AT)),
+);
+log('assistant assembly', { script: assembly?.script ?? null });
 const platform = await createPlatform({
   envFlags: envFlagsIn(process.env),
   platformTenant,
   blockOrigin,
+  ...(assembly ? { assembly } : {}),
   federatedTokens: federatedAppTokens({
     assertion: managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
   }),

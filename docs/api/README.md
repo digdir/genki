@@ -94,6 +94,11 @@ To announce one, add a line to a new dated entry below that names the operation 
 - New: `POST /operator/demos/validate` (demo editors, no change reason) checks a demo as JSON or YAML without saving it and answers `valid`, `spec`, `errors` and `warnings`.
 - A demo takes optional `claims` (`text` and `source`), `style` (`digdir` or `walkthrough`) and `density` (`default` or `large`), and a step `still: true`, `effect` (`click`, `pop` or `none`) and, on a step that starts a chapter, `music` (`pulse`, `lift` or `silent`) and `cardEffect` (`whoosh` or `none`). A step's `scene` may also be a `diagram`, a title with `reveal` or a screen with `series`. The recorder may upload `contact.jpg`. `GET /operator/demos/{id}` gives `fromClaude` when Claude Code saved the latest version, and `POST /operator/demo-drafts` an optional `minutes` (1 to 5). The writer's draft may carry `intro`, `outro`, `music`, and per step `scene` and `focus`.
 
+### 2026-11-29: the assistant assembly for a frontend that runs elsewhere
+
+- `GET /v1/models/{id}/interface` adds `assembly`: `{ version, script, styles }`, this deploy's assistant assembly. `script` and each entry of `styles` are `/v1/assembly/<sha256 of the bytes>.js` or `.css`. The field is left out where the API runs without a built assembly (`node scripts/assembly-build.ts`).
+- New, public: `GET /v1/assembly/{sha256}.{js|css}` with `text/javascript` or `text/css`, `Cache-Control: public, max-age=31536000, immutable` and never compressed; `404` `urn:genai:problem:assembly-not-found` for any other name. Every assembly a deploy built stays servable (see [frontend.md](frontend.md#genkis-assistant-in-a-frontend-of-your-own)).
+
 ### 2026-11-29: theme layers
 
 - `GET /v1/hosts/{hostname}` answers `theme: { css, colorScheme, shell }` when the organisation or the service has a theme, and `null` as before when neither has one. `css` is the effective theme's stylesheet under the API, `/v1/themes/{hash}.css`, which the host loads after Designsystemet's default, and `shell` the assistant shell's sizes the layers set (`primaryWidth`, `secondaryWidth`, `mainMinWidth`, `mainMaxWidth`, in CSS pixels) ([ADR 0063](../adr/0063-a-service-theme-from-designsystemet.md)).

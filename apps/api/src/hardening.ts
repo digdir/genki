@@ -85,6 +85,7 @@ export const gzipResponses =
   async (c, next) => {
     await next();
     const res = c.res;
+    if (c.req.path.startsWith('/v1/assembly/')) return;
     if (!res.body || c.req.method === 'HEAD' || [204, 206, 304].includes(res.status)) return;
     if (res.headers.has('content-encoding') || res.headers.has('transfer-encoding')) return;
     if (!compressible.test(res.headers.get('content-type') ?? '')) return;
