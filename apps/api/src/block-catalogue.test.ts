@@ -185,8 +185,28 @@ describe('the blocks an organisation may use', () => {
 
     expect(chat?.usedBy).toBe(1);
     expect(detail.usedIn).toEqual([
-      { service: 'var-tjeneste', name: 'Klarspråk', test: 1, inUse: 1 },
+      { service: 'var-tjeneste', name: 'Klarspråk', test: 1, inUse: 1, hasTest: false },
     ]);
+  });
+
+  it('says which services using a block have a test environment', async () => {
+    const { publish, send } = await boot();
+    const pinned = [{ block: 'chat', ref: `${digdir}/chat@1` }];
+    await publish('ola', withLayout('med-test', other, pinned));
+    await publish('ola', withLayout('uten-test', other, pinned));
+    const added = await send(`/tenants/${other}/services/med-test/environments`, 'ola', {
+      body: { name: 'test' },
+      reason: 'prøver før bruk',
+    });
+    const detail = (await (
+      await send(`/tenants/${other}/blocks/${digdir}/chat`, 'ola')
+    ).json()) as { usedIn: { service: string; hasTest: boolean }[] };
+
+    expect(added.status).toBe(201);
+    expect(Object.fromEntries(detail.usedIn.map((use) => [use.service, use.hasTest]))).toEqual({
+      'med-test': true,
+      'uten-test': false,
+    });
   });
 });
 

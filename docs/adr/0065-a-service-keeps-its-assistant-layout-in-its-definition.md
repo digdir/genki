@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-11-19
 
-Left: the bounds `available` and `required`, and the theme (ADR 0063). Each needs its own change. The menu and pages are ADR 0061's.
+Left: the bounds `available` and `required`. It needs its own change. The theme is ADR 0063's. The menu and pages are ADR 0061's.
 
 ## Context
 
@@ -14,7 +14,7 @@ The proposal for ADR 0056 in pull request #570 is the prior work this record bui
 
 ### Where it is stored
 
-- **`spec.interface` is an optional, closed field of a Service definition** (`packages/definitions/src/service-interface.ts`). Its parts now are `layout` and `icon`, an optional base64 `data:` address of a PNG or SVG image, at most 24 KiB, which the public host answer returns (ADR 0061). A theme (ADR 0063 as proposed), a menu and pages (ADR 0061 as proposed) are later fields beside it.
+- **`spec.interface` is an optional, closed field of a Service definition** (`packages/definitions/src/service-interface.ts`). Its parts now are `layout` and `icon`, an optional base64 `data:` address of a PNG or SVG image, at most 24 KiB, which the public host answer returns (ADR 0061). A theme (ADR 0063, `theme`, amended 2026-11-29), a menu and pages (ADR 0061 as proposed) are later fields beside it.
 - **It is part of the service.** It is saved in the draft (ADR 0051) through `GET` and `PUT /tenants/{tenant}/services/{id}/draft`, rebased with it, checked by `GET .../draft/checks`, published as a new version with a change reason, and an environment runs the version, and so the interface, it points to (ADR 0004). Saving it needs no new store, route or right; the routes that read it are under Consequences.
 - **Reading and writing it needs what the draft needs.** A member of the tenant reads the draft; `manage-services` writes it. A caller from another tenant gets `404`, as for any draft.
 - **Runs ignore it.** No strategy, guardrail or capability reads it, and `definitionSubject` leaves it out, so a change of look alone keeps the eval runs a publishing gate looks up.

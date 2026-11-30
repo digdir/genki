@@ -1,5 +1,6 @@
 import { templateNamePattern, templateSpecLimits } from '@genai/contracts/block-template';
 import { z } from 'zod';
+import { themeLayer } from './theme.js';
 
 export const INTERFACE_MAX_BYTES = 256 * 1024;
 export const PROFILE_MAX_BYTES = 32 * 1024;
@@ -231,6 +232,7 @@ const reserved = new Set(['api', 'auth', 'assets', 'innstillinger', 'callback', 
 export const serviceInterface = z
   .strictObject({
     layout: assistantLayout.optional(),
+    theme: themeLayer.optional(),
     icon: z
       .string()
       .max(ICON_MAX_LENGTH)

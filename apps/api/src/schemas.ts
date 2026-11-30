@@ -502,7 +502,7 @@ export const schemaRoutes: RouteConfig[] = [
       200: {
         content: { 'application/json': { schema: zo.record(zo.string(), zo.unknown()) } },
         description:
-          '`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`',
+          '`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: "/v1/themes/{hash}.css", colorScheme, shell }`, or `null` for Digdir\'s default; and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`',
       },
       401: { content: v1ErrorContent, description: 'Invalid or missing credentials' },
       404: {

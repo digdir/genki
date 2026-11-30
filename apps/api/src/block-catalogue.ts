@@ -211,7 +211,11 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       };
       const keys = new Set([...pinned.draft.keys(), ...pinned.test.keys(), ...pinned.inUse.keys()]);
       for (const key of keys) {
-        const use: BlockUse = { service: entry.id, name };
+        const use: BlockUse = {
+          service: entry.id,
+          name,
+          hasTest: Object.hasOwn(environments, testEnvironment),
+        };
         const draftEdition = pinned.draft.get(key);
         const testEdition = pinned.test.get(key);
         const inUseEdition = pinned.inUse.get(key);
