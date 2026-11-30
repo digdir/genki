@@ -257,9 +257,18 @@ describe('til behandling', () => {
         expired: true,
       }),
     );
+    const opened = new Promise<HTMLElement>((resolve) => {
+      const observer = new MutationObserver(() => {
+        const dialog = screen.queryByRole('dialog', { name: 'Godkjenn Eksempel kommune' });
+        if (!dialog) return;
+        observer.disconnect();
+        resolve(dialog);
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
     await open('#/queue?tab=blocks');
 
-    const dialog = await screen.findByRole('dialog', { name: 'Godkjenn Eksempel kommune' });
+    const dialog = await opened;
     expect(within(dialog).getByText('Økten din var utløpt')).toBeTruthy();
     expect((within(dialog).getByLabelText('Begrunnelse') as HTMLTextAreaElement).value).toBe(
       'Org.nr. er sjekket på brreg.no',
