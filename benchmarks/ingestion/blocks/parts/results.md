@@ -93,6 +93,17 @@ PostgreSQL 17.11 in a throwaway container, 300 files, seed 7: 18,199 pages and 2
 
 Adding the number without a rewrite, tried by hand in a throwaway PostgreSQL 17 container on 16 November 2026: a table of 45,000 conversions with 60 pages each (202 MB), in one transaction with a 5-second lock timeout. `add column id bigint`, a sequence as its default, a unique index on it (12 ms) and `src_conversion_units` with its foreign key all ran, and the table kept its file node. A row inserted afterwards got a number; the earlier rows have none. `create unique index concurrently` in the transaction failed, as PostgreSQL documents.
 
+## Landing pages behind KUDOS file URLs (`landing_pages.py`)
+
+Run on 30 November 2026 (issue 631): 1,000 file URLs, 942 main files and 58 attachments, taken at random from 40 listing pages of 50 documents spread over all 924 pages of the KUDOS listing (seed 7). Each URL was asked for its first 2,048 bytes only, and nothing was stored.
+
+| Host that answered | Answer                          | Files | Redirected | `Content-Disposition` |
+| ------------------ | ------------------------------- | ----: | ---------: | --------------------- |
+| `kudos.dfo.no`     | PDF (`%PDF` in the first bytes) | 1,000 |          0 | `inline`: 1,000       |
+| any                | landing page or other HTML      |     0 |          0 |                       |
+
+No file URL answered with a landing page, and none was redirected; with the 300 of 300 of the first probe on 16 November 2026, 1,300 of 1,300. So a seeded file's link is the file URL KUDOS lists, and every PDF opens in the browser, where `#page=N` works. The fetch still follows `citation_pdf_url` if KUDOS ever answers with a landing page.
+
 ## How to run
 
 ```sh
@@ -102,6 +113,10 @@ python3 -I spans.py <export root> 200 7
 docker run -d --name parts-measure -e POSTGRES_PASSWORD=x -p <port>:5432 postgres:17
 PARTS_DSN='host=127.0.0.1 port=<port> user=postgres password=x dbname=postgres' <python with psycopg> -I storage.py <export root> 300 7
 docker rm -f parts-measure
+```
+
+```sh
+python3 -I landing_pages.py 1000 7 > <scratch dir>/landing_pages.jsonl
 ```
 
 Use seed 11 for the second sample. `storage.py` drops and creates its own tables, so run it only against a throwaway database.

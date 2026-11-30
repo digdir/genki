@@ -165,7 +165,11 @@ describe('a Kudos listing', () => {
     const sha256 = doc(1).files?.[0]?.sha256 as string;
 
     const file = await listing.file?.(listed?.record ?? {}, sha256);
-    expect(file).toMatchObject({ name: 'f1.pdf', mimetype: 'application/pdf' });
+    expect(file).toMatchObject({
+      name: 'f1.pdf',
+      mimetype: 'application/pdf',
+      fetchedFrom: { url: doc(1).files?.[0]?.url, via: 'direct' },
+    });
     expect(sha(file?.bytes ?? new Uint8Array())).toBe(sha256);
     await expect(listing.file?.(listed?.record ?? {}, 'c'.repeat(64))).rejects.toThrow(
       /no longer lists the file/,

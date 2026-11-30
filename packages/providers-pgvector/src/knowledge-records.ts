@@ -2,6 +2,7 @@ import {
   copyOwner,
   GenerationBusy,
   KnowledgeError,
+  storableFetchUrl,
   tombstoneHash,
   type DocumentRecords,
   type FieldRefresh,
@@ -110,6 +111,10 @@ const lockGeneration = async (client: PoolClient, generation: string, dataset: s
   return { recipe: found.recipe, via };
 };
 
+/**
+ * Rewrites a document's files. A file listed again with the same sha256 keeps the URL the
+ * document's own fetch got it from; a changed or new file has none until it is fetched (issue 631).
+ */
 const writeFiles = async (
   client: PoolClient,
   dataset: string,
@@ -117,13 +122,32 @@ const writeFiles = async (
   files: ListedFile[],
   change: number,
 ) => {
-  await client.query(`delete from src_files where dataset = $1 and document = $2`, [dataset, id]);
+  const { rows: kept } = await client.query<{
+    file: string;
+    sha256: string;
+    fetch_from: unknown;
+  }>(
+    `delete from src_files where dataset = $1 and document = $2
+     returning file, sha256, fetch_from`,
+    [dataset, id],
+  );
+  const fetchFrom = new Map(
+    kept.flatMap((r) =>
+      r.sha256 !== null && r.fetch_from && Object.keys(r.fetch_from).length > 0
+        ? [[`${r.file}\u0000${r.sha256}`, r.fetch_from] as const]
+        : [],
+    ),
+  );
+  const rows = files.map((f) => ({
+    ...f,
+    fetch_from: (f.sha256 && fetchFrom.get(`${f.name}\u0000${f.sha256}`)) ?? {},
+  }));
   await client.query(
-    `insert into src_files (dataset, document, file, sha256, converts, change)
-     select $1, $2, x.name, x.sha256, coalesce(x.converts, false), $3
-       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text, converts boolean)
+    `insert into src_files (dataset, document, file, sha256, converts, fetch_from, change)
+     select $1, $2, x.name, x.sha256, coalesce(x.converts, false), x.fetch_from, $3
+       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text, converts boolean, fetch_from jsonb)
      on conflict do nothing`,
-    [dataset, id, change, JSON.stringify(files)],
+    [dataset, id, change, JSON.stringify(rows)],
   );
 };
 
@@ -171,6 +195,16 @@ const writeRecord = async (
 
 /** The document records on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
+  fetched: async (record, sha256, from) => {
+    const url = storableFetchUrl(from.url);
+    if (url === undefined) return;
+    await writer.query(
+      `update src_files set fetch_from = $4
+        where dataset = $1 and document = $2 and sha256 = $3`,
+      [record.dataset, record.id, sha256, JSON.stringify({ url, via: from.via })],
+    );
+  },
+
   owned: async (dataset, pipeline, generation) => {
     const { rows } = await writer.query<{
       number: string;

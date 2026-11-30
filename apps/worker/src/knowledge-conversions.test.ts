@@ -52,6 +52,7 @@ import {
   type AcceptedConverter,
   type ConversionUnit,
   type DatasetConfig,
+  type FetchedFrom,
   type StoredConversion,
   type StoredConversions,
 } from '@genai/port-knowledge';
@@ -236,6 +237,8 @@ interface ScenarioOptions {
   chunkColumns?: () => Promise<boolean>;
   /** Reads a PDF's outline and text sizes for Docling's parts (issue 516). */
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
+  /** Where a convert job's fetch says it got the file, as a Kudos listing says it (issue 631). */
+  fetchedFrom?: FetchedFrom;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -326,15 +329,19 @@ const scenario = async (options: ScenarioOptions = {}) => {
         scope,
         s,
       );
-      const { fetchError, fetchedMimetype } = options;
+      const { fetchError, fetchedMimetype, fetchedFrom } = options;
       const file = listing.file?.bind(listing);
-      if ((!fetchError && !fetchedMimetype) || !file) return listing;
+      if ((!fetchError && !fetchedMimetype && !fetchedFrom) || !file) return listing;
       return Object.assign(listing, {
         file: async (record: unknown, sha256: string) => {
           const error = fetchError?.();
           if (error) throw error;
           const fetched = await file(record as never, sha256);
-          return fetchedMimetype ? { ...fetched, mimetype: fetchedMimetype } : fetched;
+          return {
+            ...fetched,
+            ...(fetchedMimetype ? { mimetype: fetchedMimetype } : {}),
+            ...(fetchedFrom ? { fetchedFrom } : {}),
+          };
         },
       });
     },
@@ -495,6 +502,15 @@ const sha = async (bytes: Uint8Array) =>
   (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
 
 /** The dead letters of the convert queue an organisation's console would read. */
+/** The fetched URLs kept with a scenario's document files (issue 631). */
+const fetchFromOf = async (s: Scenario) =>
+  (
+    await admin.query<{ fetch_from: Record<string, unknown> }>(
+      `select fetch_from from src_files where dataset = $1 order by document, file`,
+      [s.dataset.id],
+    )
+  ).rows.map((r) => r.fetch_from);
+
 const deadLettersFor = async (tenant: string) => {
   const client = await writer().connect();
   try {
@@ -1543,6 +1559,34 @@ describe('stored conversions', () => {
     ]);
   }, 60_000);
 
+  it("a convert job keeps the URL it fetched the file from on its own document's file", async () => {
+    await clearConvertJobs();
+    const fetchedFrom = { url: 'https://kudos.dfo.no/files/egen.pdf', via: 'direct' as const };
+    const s = await scenario({ fetchedFrom });
+    await s.file('egen.pdf', pdfBytes([['Egen rapport om hentet adresse.']]));
+    await ingest(s);
+    await drain(s);
+
+    expect(await fetchFromOf(s)).toEqual([fetchedFrom]);
+  }, 60_000);
+
+  it('a fetched URL is never read by another dataset that holds the same file', async () => {
+    await clearConvertJobs();
+    const fetchedFrom = { url: 'https://kudos.dfo.no/files/felles.pdf', via: 'direct' as const };
+    const a = await scenario({ fetchedFrom });
+    const b = await scenario({ tenant: OTHER_ORG, fetchedFrom });
+    const pdf = pdfBytes([['Felles rapport med adresse fra den ene.']]);
+    await a.file('felles.pdf', pdf);
+    await b.file('felles.pdf', pdf);
+    await ingest(a);
+    await ingest(b);
+    await drain(a, b);
+
+    expect([...a.converted, ...b.converted]).toEqual(['felles.pdf']);
+    expect(await fetchFromOf(a)).toEqual([fetchedFrom]);
+    expect(await fetchFromOf(b)).toEqual([{}]);
+  }, 60_000);
+
   it('a conversion with native output writes it to the native output store and keeps its path', async () => {
     await clearConvertJobs();
     const container = new InMemoryNativeOutputContainer();
@@ -1716,6 +1760,25 @@ describe('seeded conversions', () => {
     expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain(
       'Docling leste baksiden.',
     );
+  }, 60_000);
+
+  it('a seeded file has no fetched URL', async () => {
+    await clearConvertJobs();
+    const report = reportOf('seeded-url');
+    const file = await sha(report);
+    const blob = seedContainer();
+    await blob.put(file, ['Docling leste forsiden.']);
+    const s = await scenario({
+      nativeOutputs: blob.store,
+      fetchedFrom: { url: 'https://kudos.dfo.no/files/seeded.pdf', via: 'direct' },
+    });
+    await seed(s, file.slice(0, 2));
+    await s.file('rapport.pdf', report);
+    await ingest(s);
+    await drain(s);
+
+    expect(s.converted).toEqual([]);
+    expect(await fetchFromOf(s)).toEqual([{}]);
   }, 60_000);
 
   it("a seeded conversion's pages can be made again from its Blob copy alone", async () => {

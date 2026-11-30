@@ -1,10 +1,12 @@
 import { authHeaders, type Credential } from '@genai/kernel';
-import { conversionText, type ConversionUnit } from '@genai/port-knowledge';
+import { conversionText, type ConversionUnit, type FetchedFrom } from '@genai/port-knowledge';
 
 export interface DocumentFile {
   name: string;
   bytes: Uint8Array;
   mimetype?: string;
+  /** Where a source's fetch got the bytes, kept with the document's own file (issue 631). */
+  fetchedFrom?: FetchedFrom;
 }
 
 /** Which converter made a conversion: part of its stored key (ADR 0042, "Conversion"). */
