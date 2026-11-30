@@ -5,17 +5,23 @@ import {
   type EmbeddingAdapter,
   type EmbeddingEndpointConfig,
 } from '@genai/port-embedding';
-import OpenAI, { APIError, APIUserAbortError } from 'openai';
+import {
+  ProviderAbortError,
+  ProviderHttpError,
+  providerJson,
+  providerURL,
+} from '@genai/port-model';
 import { z } from 'zod';
+import type { EmbeddingResponse } from './wire.js';
 
 const modelOptions = z.strictObject({ sendDimensions: z.boolean().default(false) });
 type ModelOptions = z.infer<typeof modelOptions>;
 
 const toEmbeddingError = (error: unknown): EmbeddingError => {
   if (error instanceof EmbeddingError) return error;
-  if (error instanceof APIUserAbortError)
+  if (error instanceof ProviderAbortError)
     return new EmbeddingError('cancelled', 'the request was cancelled');
-  if (error instanceof APIError)
+  if (error instanceof ProviderHttpError)
     return embeddingErrorFromStatus(error.status, error.message, error.headers);
   return new EmbeddingError('unavailable', error instanceof Error ? error.message : String(error));
 };
@@ -27,34 +33,27 @@ export const openAiEmbeddings: EmbeddingAdapter<ModelOptions> = {
   modelOptions,
 
   connect(endpoint: EmbeddingEndpointConfig) {
-    const client = new OpenAI({
-      baseURL: endpoint.baseURL,
-      apiKey: 'replaced-by-fetch',
-      fetch: authenticatedFetch(
-        endpoint.credential,
-        'authorization',
-        ['authorization'],
-        endpoint.fetch,
-      ),
-      maxRetries: endpoint.maxRetries,
-      timeout: endpoint.timeoutMs,
-    });
+    const fetch = authenticatedFetch(endpoint.credential, 'authorization', [], endpoint.fetch);
+    const url = providerURL(endpoint.baseURL, '/embeddings');
 
     return {
       embed: async (model, texts, signal, options = {}) => {
         try {
-          const response = await client.embeddings.create(
-            {
+          const response = (await providerJson({
+            url,
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: {
               model: model.deployment,
               input: texts,
               encoding_format: 'float',
               ...(model.options.sendDimensions ? { dimensions: model.dimensions } : {}),
             },
-            {
-              signal,
-              ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }),
-            },
-          );
+            signal,
+            maxRetries: options.maxRetries ?? endpoint.maxRetries,
+            timeoutMs: endpoint.timeoutMs,
+            fetch,
+            errors: 'openai',
+          })) as EmbeddingResponse;
           const vectors: number[][] = new Array<number[]>(texts.length);
           for (const item of response.data) vectors[item.index] = item.embedding;
           return {

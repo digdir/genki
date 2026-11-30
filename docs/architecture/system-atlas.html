@@ -7797,6 +7797,7 @@
               'Learning the capabilities of discovered models from the listing and from small synthetic calls',
               'Serving discovered models from the last good listing in a store every replica reads, keeping a model a listing leaves out for a grace period, and reporting per connection what it found',
               'Credential resolution',
+              "The provider HTTP client the built-in adapters share, with the retry rules, per-attempt timeout, cancellation, both vendors' error bodies and server-sent events",
             ],
             files: [
               'packages/port-model/src/port.ts',
@@ -7809,6 +7810,7 @@
               'packages/port-model/src/instructions.ts',
               'packages/port-model/src/capability-checks.ts',
               'packages/port-model/src/discovery.ts',
+              'packages/port-model/src/http.ts',
             ],
             input: 'Generic chat request',
             output: 'Completion, deltas, decision answers, usage',
@@ -10225,7 +10227,7 @@
               'Embedding models from the model catalogue, by API id',
               'Dimension checks and batching',
               "Calls through the kernel gate, which applies the endpoint's egress guard",
-              "A 429's requested wait on the error (retryAfterMs), and the SDK's retries per opened embedder",
+              "A 429's requested wait on the error (retryAfterMs), and the provider client's retries per opened embedder",
             ],
             files: [
               'packages/port-embedding/src/port.ts',
@@ -10451,7 +10453,7 @@
             summary:
               'OpenAI Chat Completions and stateless Responses, and discovery of Azure AI Foundry deployments.',
             description:
-              'Translates the model port to the OpenAI chat and Responses APIs with the vendor SDK, and lists Foundry deployments so models are discovered, not configured.',
+              'Translates the model port to the OpenAI chat and Responses APIs over the shared provider client, and lists Foundry deployments so models are discovered, not configured.',
             responsibilities: [
               "The openai family's built-in APIs openai/chat-completions@1, openai/responses@1, openai/decide@1 and openai/embeddings@1, with learned Responses recovery",
               'The decide operation against the Azure OpenAI Decisions API, with a closed response shape',
@@ -10559,7 +10561,7 @@
                 target: 'http',
                 witness: {
                   file: 'packages/providers-anthropic/src/index.ts',
-                  contains: 'new Anthropic(',
+                  contains: 'anthropicVersion',
                 },
               },
             ],

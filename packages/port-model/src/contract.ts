@@ -19,7 +19,8 @@ export const modelContractVersion = 'model@1';
 export type ModelScenario =
   | { kind: 'text'; text: string }
   | { kind: 'tool'; id: string; name: string; arguments: string }
-  | { kind: 'status'; status: number };
+  | { kind: 'status'; status: number }
+  | { kind: 'stream-error'; text: string };
 
 export interface ModelContractFixture {
   adapter: ModelAdapter;
@@ -150,6 +151,24 @@ export const modelContract: ContractSuite<ModelContractSubject> = {
         checkEqual(deltas, final, 'joined deltas');
         if (s.script) checkEqual(final, 'Strømmet svar', 'streamed content');
         checkEqual(metered.length, 1, 'metered usage');
+      },
+    },
+    {
+      name: 'a stream the provider breaks off with an error fails as unavailable and never ends as done',
+      run: async (s) => {
+        if (!s.declared.includes('stream') || !s.script) return skipped;
+        s.script({ kind: 'stream-error', text: 'Halvveis' });
+        const { port } = s.open(['stream']);
+        let done = 0;
+        await checkFailsWith(
+          async () => {
+            for await (const chunk of port.chatStream(ask('Hei')))
+              if (chunk.kind === 'done') done += 1;
+          },
+          'unavailable',
+          'broken stream',
+        );
+        checkEqual(done, 0, 'done chunks');
       },
     },
     {

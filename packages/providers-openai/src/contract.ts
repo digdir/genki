@@ -30,7 +30,7 @@ const completion = (scenario: Exclude<ModelScenario, { kind: 'status' }>) => ({
     {
       index: 0,
       message:
-        scenario.kind === 'text'
+        scenario.kind !== 'tool'
           ? { role: 'assistant', content: scenario.text }
           : {
               role: 'assistant',
@@ -43,7 +43,7 @@ const completion = (scenario: Exclude<ModelScenario, { kind: 'status' }>) => ({
                 },
               ],
             },
-      finish_reason: scenario.kind === 'text' ? 'stop' : 'tool_calls',
+      finish_reason: scenario.kind === 'tool' ? 'tool_calls' : 'stop',
     },
   ],
   usage,
@@ -64,8 +64,20 @@ export const openAiChatFixture: ModelContractFixture = {
   reply: (scenario, body) => {
     if (scenario.kind === 'status') return failure(scenario.status);
     if (body.stream !== true) return { status: 200, json: completion(scenario) };
-    const text = scenario.kind === 'text' ? scenario.text : '';
+    const text = scenario.kind === 'tool' ? '' : scenario.text;
     const half = Math.ceil(text.length / 2);
+    if (scenario.kind === 'stream-error')
+      return {
+        status: 200,
+        sse: [
+          { data: chunk({ role: 'assistant', content: text.slice(0, half) }, null) },
+          {
+            data: {
+              error: { message: 'The server had an error', type: 'server_error', code: null },
+            },
+          },
+        ],
+      };
     return {
       status: 200,
       sse: [
@@ -112,8 +124,16 @@ export const openAiResponsesFixture: ModelContractFixture = {
       usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 },
     };
     if (body.stream !== true) return { status: 200, json: response };
-    const text = scenario.kind === 'text' ? scenario.text : '';
+    const text = scenario.kind === 'text' || scenario.kind === 'stream-error' ? scenario.text : '';
     const half = Math.ceil(text.length / 2);
+    if (scenario.kind === 'stream-error')
+      return {
+        status: 200,
+        sse: [
+          { data: { type: 'response.output_text.delta', delta: text.slice(0, half) } },
+          { event: 'error', data: { type: 'error', code: 'server_error', message: 'boom' } },
+        ],
+      };
     return {
       status: 200,
       sse: [

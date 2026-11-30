@@ -160,8 +160,8 @@ describe('descriptors against the hand-written adapters', () => {
     const adapter = await decideOnce(fixture);
     const described = await decideOnce(fixture, 'openai/decide@1');
     expect(adapter.audit[0]?.descriptor).toBeUndefined();
-    expect(adapter.seen[0]?.headers['x-stainless-lang']).toBeDefined();
-    expect(described.seen[0]?.headers['x-stainless-lang']).toBeUndefined();
+    expect(adapter.seen[0]?.headers['x-stainless-retry-count']).toBeDefined();
+    expect(described.seen[0]?.headers['x-stainless-retry-count']).toBeUndefined();
   });
 
   it('a catalog that binds decide to an unknown API, or to an API of another kind, is refused', () => {

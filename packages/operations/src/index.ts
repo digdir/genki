@@ -1,4 +1,5 @@
 export * from './descriptor.js';
+export { AnswerFormatError, readFrames, type Frame } from './encoding.js';
 export * from './executor.js';
 export * from './mapping.js';
 export * from './module.js';
