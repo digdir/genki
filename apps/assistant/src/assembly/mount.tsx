@@ -1,4 +1,5 @@
-import { useLocale } from '@genai/i18n/react';
+import { defaultLocale, type Locale } from '@genai/i18n';
+import { LocaleProvider, useLocale } from '@genai/i18n/react';
 import {
   Assistant,
   browserStorage,
@@ -60,6 +61,7 @@ export interface MountOptions {
   theme: { css: string; colorScheme?: ColorScheme | undefined } | null;
   profile: MountProfile;
   looks?: MountLooks | null | undefined;
+  language?: Locale | undefined;
   threadInUrl: true;
   paths: { home: string; settings: string };
   storagePrefix: string;
@@ -72,6 +74,7 @@ export interface MountOptions {
 }
 
 export interface Mounted {
+  setLanguage(language: Locale): void;
   unmount(): void;
 }
 
@@ -185,12 +188,18 @@ export const mountAssistant = (element: HTMLElement, options: MountOptions): Mou
   const scheme = startScheme(options.colorSchemeKey, options.theme, () => localStorage);
   if (scheme) document.documentElement.dataset.colorScheme = scheme;
   const root = createRoot(element);
-  root.render(
-    <StrictMode>
-      <CrashBoundary onError={(error) => options.onError(error)}>
-        <MountedAssistant options={options} />
-      </CrashBoundary>
-    </StrictMode>,
-  );
-  return { unmount: () => root.unmount() };
+  const draw = (language: Locale | undefined) => {
+    element.lang = language ?? defaultLocale;
+    root.render(
+      <StrictMode>
+        <LocaleProvider preference={language ?? null} documentLang={false}>
+          <CrashBoundary onError={(error) => options.onError(error)}>
+            <MountedAssistant options={options} />
+          </CrashBoundary>
+        </LocaleProvider>
+      </StrictMode>,
+    );
+  };
+  draw(options.language);
+  return { setLanguage: draw, unmount: () => root.unmount() };
 };

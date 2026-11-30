@@ -90,6 +90,53 @@ describe('mountAssistant, with the options Kunnskapsassistenten sends', () => {
   });
 });
 
+describe('mountAssistant, the language', () => {
+  const sendButton = (name: string) => () => within(element).getByRole('button', { name });
+
+  it('stays bokmål without a language option', async () => {
+    act(() => {
+      mountAssistant(element, kaOptions(kaProxy()));
+    });
+    await waitFor(() => expect(sendButton('Send spørsmålet')()).toBeTruthy());
+  });
+
+  it('draws English when mounted with language en', async () => {
+    act(() => {
+      mountAssistant(element, { ...kaOptions(kaProxy()), language: 'en' });
+    });
+    await waitFor(() => expect(sendButton('Send the question')()).toBeTruthy());
+    expect(within(element).queryByRole('button', { name: 'Send spørsmålet' })).toBeNull();
+  });
+
+  it('leaves the page’s lang alone and puts the language on its own element', async () => {
+    document.documentElement.lang = 'sv';
+    let mounted: ReturnType<typeof mountAssistant> | undefined;
+    act(() => {
+      mounted = mountAssistant(element, { ...kaOptions(kaProxy()), language: 'en' });
+    });
+    await waitFor(() => expect(sendButton('Send the question')()).toBeTruthy());
+    expect(document.documentElement.lang).toBe('sv');
+    expect(element.lang).toBe('en');
+    act(() => mounted?.setLanguage('nb'));
+    await waitFor(() => expect(sendButton('Send spørsmålet')()).toBeTruthy());
+    expect(document.documentElement.lang).toBe('sv');
+    expect(element.lang).toBe('nb');
+    document.documentElement.lang = '';
+  });
+
+  it('switches to bokmål with setLanguage, without mounting again', async () => {
+    let mounted: ReturnType<typeof mountAssistant> | undefined;
+    act(() => {
+      mounted = mountAssistant(element, { ...kaOptions(kaProxy()), language: 'en' });
+    });
+    await waitFor(() => expect(sendButton('Send the question')()).toBeTruthy());
+    const textbox = within(element).getAllByRole('textbox')[0];
+    act(() => mounted?.setLanguage('nb'));
+    await waitFor(() => expect(sendButton('Send spørsmålet')()).toBeTruthy());
+    expect(within(element).getAllByRole('textbox')[0]).toBe(textbox);
+  });
+});
+
 describe('the colour scheme the assembly starts with', () => {
   const theme = { css: `/v1/themes/${'1'.repeat(64)}.css`, colorScheme: 'dark' as const };
 

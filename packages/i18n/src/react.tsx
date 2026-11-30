@@ -42,6 +42,7 @@ export interface LocaleProviderProps {
   detected?: string | readonly string[] | undefined;
   onPreferenceChange?: (preference: Locale | null) => void;
   title?: Partial<Record<Locale, string>>;
+  documentLang?: boolean;
   children?: ReactNode;
 }
 
@@ -51,6 +52,7 @@ export const LocaleProvider = ({
   detected,
   onPreferenceChange,
   title,
+  documentLang = true,
   children,
 }: LocaleProviderProps) => {
   const outer = useContext(LocaleContext);
@@ -65,8 +67,8 @@ export const LocaleProvider = ({
     [onPreferenceChange],
   );
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = locale;
-  }, [locale]);
+    if (documentLang && typeof document !== 'undefined') document.documentElement.lang = locale;
+  }, [locale, documentLang]);
   const documentTitle = title?.[locale];
   useLayoutEffect(() => {
     if (documentTitle && typeof document !== 'undefined') document.title = documentTitle;
