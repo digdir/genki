@@ -339,3 +339,14 @@ export const densityProblem = (value: unknown) =>
 export const itemText = (item: SceneItem) => (typeof item === 'string' ? item : item.text);
 
 export const itemCue = (item: SceneItem) => (typeof item === 'string' ? undefined : item.cue);
+
+export interface DemoClaim {
+  text: string;
+  source?: string | undefined;
+}
+
+export const claimProblem = (claim: DemoClaim): string | undefined =>
+  claim.source?.trim() ? undefined : 'a claim needs a source';
+
+export const claimsWithoutSource = (claims: readonly DemoClaim[] | undefined) =>
+  (claims ?? []).flatMap((claim, i) => (claimProblem(claim) ? [i] : []));

@@ -93,3 +93,19 @@ export const frameAncestorsFrom = (env: Env, hosting: HostingRules): string[] =>
     ]),
   ];
 };
+
+type Fetch<E> = (request: Request, env?: E) => Response | Promise<Response>;
+
+const requestHost = (request: Request) =>
+  (request.headers.get('host') ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.(?=$|:)/, '')
+    .replace(/:443$/, '');
+
+export const blockOriginRouter =
+  <E>(origin: string | undefined, frames: Fetch<E> | undefined, api: Fetch<E>): Fetch<E> =>
+  (request, env) =>
+    origin && frames && requestHost(request) === new URL(origin).host
+      ? frames(request, env)
+      : api(request, env);

@@ -31,6 +31,7 @@ import { PostgresHostnameClaims } from './hostname-claims.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
 import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
+import { PostgresBroadcast } from './broadcast.js';
 import { PostgresChangeFeed } from './change-feed.js';
 import { PostgresIngestionExecutions } from './executions.js';
 import { PostgresUsageBuckets } from './usage.js';
@@ -139,6 +140,7 @@ export {
   type TenantRecord,
   type TenantStatus,
 } from './tenancy.js';
+export { broadcastMaxBytes, PostgresBroadcast } from './broadcast.js';
 export {
   PostgresChangeFeed,
   type ChangeTopic,
@@ -208,9 +210,11 @@ export const createPostgresStores = async (
     ...(options.changePollMs === undefined ? {} : { pollMs: options.changePollMs }),
   });
   await changes.start();
+  const broadcast = new PostgresBroadcast(pool, { onError });
   return {
     log,
     changes,
+    broadcast,
     tasks: new PostgresTaskStore(pool, keys),
     state: new PostgresStateStore(pool, keys),
     conversations: new PostgresConversationStore(pool, keys),
@@ -250,6 +254,7 @@ export const createPostgresStores = async (
     pool: owner,
     runtimePool: pool,
     close: async () => {
+      await broadcast.close();
       await changes.close();
       await log.close();
     },

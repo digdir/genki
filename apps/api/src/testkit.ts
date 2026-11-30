@@ -40,7 +40,13 @@ import {
   type MediaOutputConfig,
   type PolicyDecisionPoint,
 } from '@genai/kernel';
-import { callerFrom, createPlatform, platformModules, serviceRequirement } from './composition.js';
+import {
+  callerFrom,
+  createPlatform,
+  platformModules,
+  serviceRequirement,
+  type PlatformInput,
+} from './composition.js';
 import { actorNames } from './actor-names.js';
 import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.js';
 import {
@@ -292,6 +298,7 @@ export interface BootOptions {
   demoRecorderJob?: (recording: string) => Promise<void>;
   configEntries?: InMemoryConfigEntryStore;
   blockOrigin?: string;
+  liveDrafts?: PlatformInput['liveDrafts'];
   envFlags?: FlagKey[];
   now?: () => number;
   federatedTokens?: FederatedTokens;
@@ -302,6 +309,10 @@ export interface BootOptions {
   hostnames?: Parameters<typeof createPlatform>[0]['hostnames'];
   binder?: Parameters<typeof createPlatform>[0]['binder'];
 }
+
+const noLiveDrafts: NonNullable<PlatformInput['liveDrafts']> = {
+  log: { get: async () => undefined, since: async () => [] },
+};
 
 export const bootPlatform = async (options: BootOptions = {}) => {
   const people = options.people ?? {};
@@ -335,6 +346,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
     ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
+    liveDrafts: options.liveDrafts ?? noLiveDrafts,
     ...(options.envFlags ? { envFlags: options.envFlags } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),

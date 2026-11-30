@@ -33,6 +33,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.block.draft.start': 'changes.blockDraftStart',
   'platform.block.draft.edit': 'changes.blockDraftEdit',
   'platform.block.draft.discard': 'changes.blockDraftDiscard',
+  'platform.block.propose': 'changes.blockPropose',
+  'platform.block.proposal-close': 'changes.blockProposalClose',
   'platform.theme.organisation.set': 'changes.themeSet',
   'platform.theme.organisation.remove': 'changes.themeRemove',
   'platform.theme.organisation.promote': 'changes.themePromote',

@@ -9,6 +9,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'PUT /tenants/:tenant/me/preferences': 'personal',
   'PUT /tenants/:tenant/me/flags/:key': 'personal',
   'DELETE /tenants/:tenant/design-connector/grants': 'personal',
+  'PUT /tenants/:tenant/blocks/:publisher/:id/draft/presence': 'personal',
   'POST /api/conversations': 'personal',
   'PUT /api/conversations/:id': 'personal',
   'DELETE /api/conversations/:id': 'personal',
@@ -55,6 +56,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /operator/plugins/manifest-check': 'check',
   'POST /operator/quality/matrix/estimate': 'check',
   'POST /operator/demo-drafts': 'run',
+  'POST /operator/demos/validate': 'check',
   // Reads what people labelled; nothing counts until a batch is accepted with a reason.
   'POST /operator/quality/sink-labels/fetch': 'check',
 };

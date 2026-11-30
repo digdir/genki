@@ -7,6 +7,7 @@ import {
   demoSettings,
   defaultDemoSettings,
   isRecorderKey,
+  recordingFileType,
   stepsDone,
   readDemo,
   readDemoSeeds,
@@ -193,6 +194,98 @@ describe('demo scenes', () => {
     expect(
       readDemo(yaml('    scene: { template: code, title: T, definition: ../../etc/passwd }\n')).ok,
     ).toBe(false);
+  });
+});
+
+describe('recorder fields', () => {
+  const messages = (text: string) => {
+    const read = readDemo(text);
+    return read.ok ? [] : read.errors.map((e) => e.message);
+  };
+
+  it('takes the film style digdir or walkthrough and refuses any other', () => {
+    const read = readDemo(`style: walkthrough\n${yaml()}`);
+
+    expect(read.ok && read.spec.style).toBe('walkthrough');
+    expect(readDemo(`style: digdir\n${yaml()}`).ok).toBe(true);
+    expect(messages(`style: pink\n${yaml()}`)).toEqual([
+      'style must be one of digdir, walkthrough',
+    ]);
+    expect(readDemo(`look: walkthrough\n${yaml()}`).ok).toBe(false);
+  });
+
+  it('takes the density default or large and refuses any other', () => {
+    expect(readDemo(`density: large\n${yaml()}`).ok).toBe(true);
+    expect(messages(`density: huge\n${yaml()}`)).toEqual(['density must be one of default, large']);
+  });
+
+  it('holds the picture only with still: true', () => {
+    const read = readDemo(yaml('    still: true\n'));
+
+    expect(read.ok && read.spec.steps[0]?.still).toBe(true);
+    expect(messages(yaml('    still: false\n'))).toEqual(['still is true or left out']);
+  });
+
+  it('sets the music and the card sound of a chapter only on the step that starts it', () => {
+    const read = readDemo(yaml('    chapter: Del 1\n    music: lift\n    cardEffect: none\n'));
+
+    expect(read.ok && read.spec.steps[0]).toMatchObject({ music: 'lift', cardEffect: 'none' });
+    expect(messages(yaml('    music: pulse\n'))).toEqual([
+      'music and cardEffect belong on a step that starts a chapter',
+    ]);
+    expect(messages(yaml('    cardEffect: whoosh\n'))).toEqual([
+      'music and cardEffect belong on a step that starts a chapter',
+    ]);
+    expect(messages(yaml('    chapter: Del 1\n    music: loud\n'))).toEqual([
+      'music must be one of pulse, lift, silent',
+    ]);
+    expect(messages(yaml('    chapter: Del 1\n    cardEffect: bang\n'))).toEqual([
+      'cardEffect must be one of whoosh, none',
+    ]);
+  });
+
+  it('takes a sound effect on any step: click, pop or none', () => {
+    for (const effect of ['click', 'pop', 'none'])
+      expect(readDemo(yaml(`    effect: ${effect}\n`)).ok).toBe(true);
+    expect(messages(yaml('    effect: boom\n'))).toEqual([
+      'effect must be one of click, pop, none',
+    ]);
+  });
+
+  it('takes the scenes the recorder draws: a diagram, a logo reveal and a screen in a series', () => {
+    const diagram = readDemo(
+      yaml(
+        '    scene: { template: diagram, centre: KI-tjeneste, parts: [Innlogging, Logging], groups: [Nav] }\n',
+      ),
+    );
+
+    expect(diagram.ok && diagram.spec.steps[0]?.scene).toMatchObject({ template: 'diagram' });
+    expect(readDemo(yaml('    scene: { template: title, logo: true, reveal: true }\n')).ok).toBe(
+      true,
+    );
+    expect(
+      readDemo(yaml('    scene: { template: screen, title: T, series: { n: 2, of: 5 } }\n')).ok,
+    ).toBe(true);
+    expect(messages(yaml('    scene: { template: title, title: T, reveal: true }\n'))).toEqual([
+      'reveal wipes in the logo, so it needs logo: true',
+    ]);
+    expect(
+      messages(yaml('    scene: { template: screen, title: T, series: { n: 6, of: 5 } }\n')),
+    ).toEqual(['series is {n, of}: idea n of at most 8']);
+    expect(
+      messages(yaml('    scene: { template: screen, title: T, series: { n: 0, of: 9 } }\n')),
+    ).toEqual(['series is {n, of}: idea n of at most 8']);
+    expect(
+      readDemo(yaml(`    scene: { template: diagram, centre: KI, parts: [${'x'.repeat(25)}] }\n`))
+        .ok,
+    ).toBe(false);
+  });
+
+  it('takes the contact sheet the render writes as a JPEG upload', () => {
+    expect(recordingFileType('contact.jpg')).toEqual({
+      contentType: 'image/jpeg',
+      maxBytes: 2 * 1024 * 1024,
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import type { DemoScene, DemoTemplate } from '@genai/contracts';
+import type { FilmScene, SceneTemplate } from '@genai/contracts';
 
 // Film times from a capture's events.json and edl.json, as scripts/demo-edl.ts computes them.
 
@@ -18,10 +18,17 @@ export interface FilmStep {
   words: FilmWord[];
   title?: string;
   chapter?: string;
-  scene?: DemoScene;
+  scene?: FilmScene;
+  typing?: FilmInterval[];
+  waits?: FilmInterval[];
   moves?: unknown[];
   clicks?: unknown[];
   scrolls?: unknown[];
+}
+
+export interface FilmInterval {
+  at: number;
+  seconds: number;
 }
 
 export interface FilmEvents {
@@ -53,11 +60,40 @@ interface Segment {
   from: number;
   to: number;
   at: number;
+  cut?: number;
 }
 
 const loadingWorthCutting = 0.6;
+const typingKept = 0.4;
 export const chapterCardSeconds = 2.6;
 const plainStep = { showAction: false, enter: 'cut' as const, lead: 0, tail: 0.5 };
+
+const deadTimeOf = (step: FilmStep): [number, number][] =>
+  [
+    ...(step.waits ?? [])
+      .filter((w) => w.seconds >= loadingWorthCutting)
+      .map((w): [number, number] => [w.at + 0.15, w.at + w.seconds - 0.15]),
+    ...(step.typing ?? [])
+      .filter((w) => w.seconds > 3 * typingKept)
+      .map((w): [number, number] => [w.at + typingKept, w.at + w.seconds - typingKept]),
+  ].sort((a, b) => a[0] - b[0]);
+
+const withoutDeadTime = (piece: Omit<Segment, 'at'>, dead: [number, number][]) => {
+  const out: Omit<Segment, 'at'>[] = [];
+  let from = piece.from;
+  let cut = 0;
+  for (const [a, b] of dead) {
+    if (b <= from || a >= piece.to) continue;
+    if (a > from) {
+      out.push({ ...piece, from, to: a, ...(cut ? { cut } : {}) });
+      cut = 0;
+    }
+    if (out.length > 0) cut += Math.max(from, b) - Math.max(from, a);
+    from = Math.max(from, b);
+  }
+  if (from < piece.to) out.push({ ...piece, from, to: piece.to, ...(cut ? { cut } : {}) });
+  return out;
+};
 
 const segmentsOf = (edl: FilmEdl, events: FilmEvents): Segment[] => {
   const pieces: Omit<Segment, 'at'>[] = [];
@@ -78,13 +114,23 @@ const segmentsOf = (edl: FilmEdl, events: FilmEvents): Segment[] => {
   });
   let at = edl.intro?.seconds ?? 0;
   const segments: Segment[] = [];
-  for (const p of pieces) {
+  let carried: { step: number; cut: number } | undefined;
+  const cutPieces = pieces.flatMap((p) => {
+    const step = events.steps[p.step - 1];
+    return step ? withoutDeadTime(p, deadTimeOf(step)) : [p];
+  });
+  for (const { cut: own = 0, ...p } of cutPieces) {
+    const cut = own + (carried?.step === p.step ? carried.cut : 0);
+    carried = undefined;
     const last = segments.at(-1);
     const from = last ? Math.max(p.from, last.to) : p.from;
-    if (p.to - from < 0.2) continue;
+    if (p.to - from < 0.2) {
+      if (cut) carried = { step: p.step, cut };
+      continue;
+    }
     if (film && events.steps[p.step - 1]?.chapter && last?.step !== p.step)
       at += chapterCardSeconds;
-    segments.push({ ...p, from, at });
+    segments.push({ ...p, from, at, ...(cut ? { cut } : {}) });
     at += p.to - from;
   }
   return segments;
@@ -123,6 +169,13 @@ export interface Timeline {
   words: { at: number; to: number; step: number; text: string }[];
   lines: FilmSpan[];
   looks: SceneStep[];
+  cuts: FilmCut[];
+}
+
+export interface FilmCut {
+  at: number;
+  seconds: number;
+  step: number;
 }
 
 export interface FilmSpan {
@@ -177,6 +230,7 @@ export const timelineOf = (edl: FilmEdl, events: FilmEvents): Timeline => {
       ];
     }),
     words,
+    cuts: segments.flatMap((g) => (g.cut ? [{ at: g.at, seconds: g.cut, step: g.step }] : [])),
     looks: events.steps.map((s) => ({
       ...(s.scene ? { scene: s.scene } : {}),
       ...(s.chapter ? { chapter: s.chapter } : {}),
@@ -228,6 +282,7 @@ export const timelineOfCues = (cues: Cue[], says: string[], seconds: number): Ti
   words: [],
   lines: says.map((_, i) => ({ step: i + 1, from: cues[i]?.from ?? 0, to: cues[i]?.to ?? 0 })),
   looks: [],
+  cuts: [],
 });
 
 export interface Chapter {
@@ -259,7 +314,7 @@ export const chaptersOf = (chapterOfStep: (string | undefined)[], timeline: Time
   return chapters;
 };
 
-export type SceneKind = DemoTemplate | 'chapter';
+export type SceneKind = SceneTemplate | 'chapter';
 
 export interface Scene {
   n: number;
@@ -268,17 +323,18 @@ export interface Scene {
   from: number;
   to: number;
   steps: number[];
-  scene?: DemoScene;
+  scene?: FilmScene;
 }
 
 export interface SceneStep {
-  scene?: DemoScene | undefined;
+  scene?: FilmScene | undefined;
   chapter?: string | undefined;
 }
 
-export const sceneName = (scene: DemoScene | undefined) => {
+export const sceneName = (scene: FilmScene | undefined) => {
   if (!scene) return '';
   if (scene.template === 'close') return scene.question ?? scene.address;
+  if (scene.template === 'diagram') return scene.title ?? scene.centre;
   return scene.title ?? '';
 };
 
@@ -303,7 +359,7 @@ const windowScenes = (timeline: Timeline, current: SceneStep[]) => {
 
 const filmScenes = (timeline: Timeline, current: SceneStep[]) => {
   const scenes: Omit<Scene, 'n'>[] = [];
-  let carried: DemoScene | undefined;
+  let carried: FilmScene | undefined;
   timeline.shots.forEach((shot, i) => {
     const step = timeline.looks[i] ?? {};
     const last = scenes.at(-1);

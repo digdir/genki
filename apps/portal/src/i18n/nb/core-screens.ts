@@ -186,6 +186,8 @@ export const changes = defineNamespace({
   blockDraftStart: 'startet et utkast av designelementet',
   blockDraftEdit: 'endret utkastet av designelementet',
   blockDraftDiscard: 'forkastet utkastet av designelementet',
+  blockPropose: 'foreslo en endring i designelementet',
+  blockProposalClose: 'tok imot eller avviste en foreslått endring',
   themeSet: 'lagret temaet i testutgaven',
   themeRemove: 'fjernet temaet i testutgaven',
   themePromote: 'tok temaet i bruk',

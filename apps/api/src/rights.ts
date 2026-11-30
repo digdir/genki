@@ -104,6 +104,8 @@ export const adminActionRights: Readonly<
   'platform.block.draft.start': 'manage-services',
   'platform.block.draft.edit': 'manage-services',
   'platform.block.draft.discard': 'manage-services',
+  'platform.block.propose': 'manage-services',
+  'platform.block.proposal-close': 'manage-services',
   'platform.theme.organisation.set': 'manage-services',
   'platform.theme.organisation.remove': 'manage-services',
   'platform.theme.organisation.promote': 'manage-services',

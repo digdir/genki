@@ -197,6 +197,8 @@ export const changes = {
   blockDraftStart: 'started a draft of the design element',
   blockDraftEdit: 'changed the draft of the design element',
   blockDraftDiscard: 'discarded the draft of the design element',
+  blockPropose: 'proposed a change to the design element',
+  blockProposalClose: 'took or dismissed a proposed change',
   themeSet: 'saved the theme in the test edition',
   themeRemove: 'removed the theme in the test edition',
   themePromote: 'took the theme into use',
