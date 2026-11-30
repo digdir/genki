@@ -14,7 +14,7 @@ export type { BlockDetail, BlockSummary, RefBlockPayload };
 
 export type ElementUse = BlockUse;
 
-export type ElementSummary = BlockSummary & { builtIn?: string };
+export type ElementSummary = BlockSummary;
 
 export const lookOf = (block: ElementSummary) => block.builtIn ?? block.id;
 

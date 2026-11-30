@@ -3,6 +3,7 @@ import type { InputField } from './input-fields.js';
 export * from './block-bridge.js';
 export * from './block-fields.js';
 export * from './block-fixtures.js';
+export * from './block-looks.js';
 export * from './blocks.js';
 export * from './demo-scenes.js';
 export * from './demo-secrets.js';

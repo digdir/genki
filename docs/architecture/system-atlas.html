@@ -5097,6 +5097,14 @@
                           required: ['sha256', 'bytes'],
                           additionalProperties: false,
                         },
+                        look: {
+                          type: 'object',
+                          propertyNames: {
+                            type: 'string',
+                            pattern: '^--genai-[a-z0-9]+(?:-[a-z0-9]+)*$',
+                          },
+                          additionalProperties: { type: 'string', maxLength: 64 },
+                        },
                       },
                       required: ['tier', 'title', 'zones'],
                       additionalProperties: {},

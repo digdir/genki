@@ -1678,7 +1678,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Om deg/);
-      expect(screen.getByRole('heading', { level: 1, name: 'Om deg' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Om deg' })).toBeTruthy();
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Navn' }).value).toBe(
         'Kari Marie Nordmann',
       );
@@ -1686,7 +1686,9 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         true,
       );
       go(/^Personvern og data/);
-      expect(screen.getByRole('heading', { level: 1, name: 'Personvern og data' })).toBeTruthy();
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Personvern og data' }),
+      ).toBeTruthy();
       expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
     });
 
@@ -1695,6 +1697,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner ?\(2 slått på\)$/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(document.querySelector('.uib-settings-count')?.textContent).toContain(
         '2 av 2 slått på',
       );
@@ -1731,12 +1734,14 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       expect(pageEnd()).toBe(settingsNote);
       go(/^Om deg/);
+      await screen.findByRole('heading', { level: 1, name: 'Om deg' });
       expect(pageEnd()).toBe(settingsNote);
       go(/^Beta-funksjoner/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(pageEnd()).toBe(settingsNote);
       // genki keeps no privacy choice yet, so the page says so and the note has nothing to speak of.
       go(/^Personvern og data/);
-      expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
+      expect(await screen.findByText('Ingen valg her ennå.')).toBeTruthy();
       expect(screen.queryByText(settingsNote)).toBeNull();
     });
 

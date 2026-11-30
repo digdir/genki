@@ -14,6 +14,7 @@ import {
 import {
   AnswerActions,
   Approach,
+  BuiltInLookScope,
   Composer,
   ComposerDisclaimer,
   Conversation,
@@ -28,13 +29,8 @@ import {
   FilterBasis,
   FilterRead,
   NotFoundState,
-  Settings,
-  SettingsAboutYou,
-  SettingsBeta,
-  SettingsGeneral,
   SettingsLinks,
   SettingsMenu,
-  SettingsPrivacy,
   Shell,
   ShellProfile,
   ShellTools,
@@ -65,9 +61,13 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
+  lazy,
+  startTransition,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -91,6 +91,13 @@ import {
   type RefBlocks,
 } from './registry.js';
 import { useAssistant, type AssistantOptions, type AssistantState } from './useAssistant.js';
+
+const settingsPages = () => import('./settings-pages.js');
+const Settings = lazy(async () => ({ default: (await settingsPages()).Settings }));
+const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).SettingsAboutYou }));
+const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
+const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
+const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -165,7 +172,7 @@ export const Assistant = ({
   shellSizes,
   ...options
 }: AssistantProps) => (
-  <AssistantView
+  <AssistantBody
     assistant={useAssistant(options)}
     mainId={mainId}
     frameWidth={frameWidth}
@@ -351,21 +358,32 @@ const approachOf = (
   );
 };
 
-export const AssistantView = ({
-  assistant: a,
-  mainId = 'main-content',
-  frameWidth,
-  refBlocks = {},
-  host,
-  shellSizes = {},
-}: {
+interface AssistantViewProps {
   assistant: AssistantState;
   mainId?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
   shellSizes?: ShellSizes | undefined;
-}) => {
+}
+
+export const AssistantView = ({
+  looks,
+  ...props
+}: AssistantViewProps & { looks?: BuiltInLooks | undefined }) => (
+  <BuiltInLookScope looks={looks}>
+    <AssistantBody {...props} />
+  </BuiltInLookScope>
+);
+
+const AssistantBody = ({
+  assistant: a,
+  mainId = 'main-content',
+  frameWidth,
+  refBlocks = {},
+  host,
+  shellSizes = {},
+}: AssistantViewProps) => {
   const t = useT();
   const approachHeadingId = useId();
   const chatZone = a.where('chat');
@@ -1094,7 +1112,8 @@ export const AssistantView = ({
           value={settingsView}
           onChange={(id) => {
             if (!isSettingsPageId(id)) return;
-            setSettingsView(id);
+            // A page not drawn yet keeps the current one until its code has loaded.
+            startTransition(() => setSettingsView(id));
             // On a phone the menu fills the shell: it closes on the reader's choice.
             a.showSettings();
           }}
@@ -1510,7 +1529,7 @@ export const AssistantView = ({
         ) : null
       }
     >
-      {main}
+      {settingsPage ? <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense> : main}
     </Shell>
   );
 };

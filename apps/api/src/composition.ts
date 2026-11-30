@@ -252,7 +252,8 @@ import { cachedOrganizationLookup, organizationLookup } from './organizations.js
 import { locationOf } from './residency.js';
 import { retiredModelMessage, serviceHealth, type ServiceModels } from './service-health.js';
 import { serviceDrafts } from './service-drafts.js';
-import { resolveInterfaceBlocks } from './interface-blocks.js';
+import { resolveInterfaceBlocks, resolveInterfaceLooks } from './interface-blocks.js';
+import { interfaceLooksOf, lookStylesheetsModule, lookStylesheetsOf } from './look-stylesheets.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
 import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
@@ -447,6 +448,7 @@ export const platformModules: PlatformModuleFactory[] = [
   blockArchiveModule,
   blockDraftsModule,
   blockImportModule,
+  lookStylesheetsModule,
   blockCasesModule,
   realAnswersModule,
   liveDraftsModule,
@@ -2839,12 +2841,16 @@ export const createPlatform = async (input: PlatformInput) => {
             async (publisher) =>
               (await directory.list()).find((t) => t.orgNumber === publisher)?.name,
           );
+          const looks = await interfaceLooksOf(
+            lookStylesheetsOf(configEntries),
+            await resolveInterfaceLooks(definitions, tenant, shown.layout),
+          );
           const theme = await hostThemes.hostTheme(
             tenant,
             shown.theme,
             entry.environment ?? productionEnvironment,
           );
-          return { ...shown, theme, blocks };
+          return { ...shown, theme, blocks, looks };
         },
         serviceSchema: async (entry) => {
           const [tenant, service] = entry.capability.split('/');

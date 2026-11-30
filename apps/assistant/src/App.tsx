@@ -178,6 +178,7 @@ const AssistantPane = ({
     [layout, locale],
   );
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
+  const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -222,33 +223,36 @@ const AssistantPane = ({
       </Alert>,
     );
   if (!shown || !api) return alone(<Paragraph>{t('host.noLayout')}</Paragraph>);
+  const assistant = (
+    <Assistant
+      api={api}
+      layout={shown}
+      refBlocks={refBlocks}
+      shellSizes={host.theme?.shell}
+      service={host.service}
+      tenant={host.tenant}
+      profile={profile}
+      storage={storage}
+      colorScheme={colorScheme}
+      onColorSchemeChange={(scheme) => {
+        markChosen();
+        setColorScheme(scheme);
+      }}
+      language={locale}
+      {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
+      onNotice={say}
+      onFeedback={api.sendFeedback}
+      onRename={api.renameThread}
+      onDelete={api.deleteThread}
+      mainId="main"
+      threadInUrl
+      paths={{ home: '/', settings: '/innstillinger' }}
+    />
+  );
   return (
     <>
       <div className="ah-assistant">
-        <Assistant
-          api={api}
-          layout={shown}
-          refBlocks={refBlocks}
-          shellSizes={host.theme?.shell}
-          service={host.service}
-          tenant={host.tenant}
-          profile={profile}
-          storage={storage}
-          colorScheme={colorScheme}
-          onColorSchemeChange={(scheme) => {
-            markChosen();
-            setColorScheme(scheme);
-          }}
-          language={locale}
-          {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
-          onNotice={say}
-          onFeedback={api.sendFeedback}
-          onRename={api.renameThread}
-          onDelete={api.deleteThread}
-          mainId="main"
-          threadInUrl
-          paths={{ home: '/', settings: '/innstillinger' }}
-        />
+        {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
       </div>
       {notice}
     </>
