@@ -89,6 +89,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 - `GET /tenants/{tenant}/audit`, `GET /operator/audit` and `latestAudit` in `GET /operator/tenants/{tenant}` give a reason that matches one the platform or the portal writes itself in the reader's language, with the new `systemReason: true`.
 - An `actor-name` header that is an email is ignored.
 
+### 2026-11-29: real answers and saved cases for design elements
+
+- New, behind `blockStudio`: `GET /tenants/{tenant}/services/{service}/real-answers` (a service's recent runs as scrubbed block stage data, `manage-services`, a content route) and `GET`, `PUT` and `DELETE /tenants/{tenant}/blocks/{tenant}/{id}/cases[/{case}]` (saved cases on the organisation's own element, `manage-services`, writes with a change reason and audited; `409` `urn:genai:problem:block-case-conflict`, `422` `urn:genai:problem:block-case-personal-data` and `urn:genai:problem:block-case-limit`). See [services.md](services.md) and [ADR 0011](../adr/0011-retention-erasure-and-archiving.md).
+
 ### 2026-11-29: storyboard approval and checking a demo
 
 - New: `POST /operator/demos/{id}/storyboard` (demo editors, change reason, `if-match`) approves the stored version's storyboard. `GET /operator/demos` and `GET /operator/demos/{id}` give each demo `storyboard` with `approved`, `approvedVersion`, `approvedBy`, `approvedAt` and `ownDraft`.

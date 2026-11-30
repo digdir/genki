@@ -40,6 +40,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.theme.organisation.promote': 'changes.themePromote',
   'platform.theme.organisation.rollback': 'changes.themeRollback',
   'platform.block-share.request': 'changes.blockShareRequest',
+  'platform.block-case.save': 'changes.blockCaseSave',
+  'platform.block-case.remove': 'changes.blockCaseRemove',
   'platform.block-share.approve': 'changes.blockShareApprove',
   'platform.block-share.decline': 'changes.blockShareDecline',
   'platform.catalog.delete': 'changes.catalogDelete',

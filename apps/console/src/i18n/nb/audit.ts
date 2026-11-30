@@ -23,6 +23,8 @@ export const audit = defineNamespace({
   actionBlockRequest: 'Ba om godkjenning av del fra katalogen',
   actionBlockSettings: 'Endret innstillinger for del fra katalogen',
   actionBlockShareRequest: 'Ba om å dele designelement med alle',
+  actionBlockCaseSave: 'Lagret et tilfelle på et designelement',
+  actionBlockCaseRemove: 'Fjernet et tilfelle fra et designelement',
   actionBlockShareApprove: 'Godkjente deling av designelement med alle',
   actionBlockShareDecline: 'Avviste deling av designelement med alle',
   actionCatalogPublish: 'Publiserte i katalogen',
