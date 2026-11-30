@@ -707,6 +707,7 @@ const platform = await createPlatform({
   log: baseLog,
   ...(traces ? { observe: (l: EventLog) => observedEventLog(l, traces) } : {}),
   tasks,
+  ...(db?.blockDrafts ? { blockDrafts: db.blockDrafts } : {}),
   liveDrafts: {
     ...(db ? { bus: db.broadcast } : {}),
     onError: (error) => log('live drafts failed', { error: String(error) }),

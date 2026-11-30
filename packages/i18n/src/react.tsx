@@ -4,7 +4,6 @@ import {
   Fragment,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useId,
   useMemo,
@@ -64,7 +63,7 @@ export const LocaleProvider = ({
     },
     [onPreferenceChange],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = locale;
   }, [locale]);
   const documentTitle = title?.[locale];

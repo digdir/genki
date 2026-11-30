@@ -56,6 +56,17 @@ const tenantRows: Record<string, (tenant: string, key: string) => [string, unkno
        now(), now(), 'test', now(), 1)`,
     [tenant, key],
   ],
+  block_drafts: (tenant, key) => [
+    `insert into block_drafts (tenant, block, draft, revision, base_version, source, definition,
+       updated_by, updated_at)
+     values ($1, $2, 'd', 0, 0, '', '{}', 'test', '2026-11-29')`,
+    [tenant, key],
+  ],
+  block_draft_entries: (tenant, key) => [
+    `insert into block_draft_entries (tenant, block, draft, revision, entry)
+     values ($1, $2, 'd', 1, '{}')`,
+    [tenant, key],
+  ],
   conversations: (tenant, key) => [
     `insert into conversations (id, tenant, owner_hash, agent_id, created, body)
      values ($2, $1, 'h', 'a', 0, '\\x00')`,
