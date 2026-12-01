@@ -59,7 +59,7 @@ export interface RederiveDeps {
   /**
    * A KUDOS file's bytes, fetched at the Kudos source's pace and checked against the size and sha256
    * its record lists (`fetchKudosFile`): a PDF's bytes only, since anything else is taken for a
-   * landing page and throws `FileUnreachable`; a mismatch throws `KudosFileMismatch`.
+   * landing page and throws; a mismatch throws `KudosFileMismatch`.
    */
   fetch(file: KudosFile, signal: AbortSignal): Promise<Uint8Array>;
   /** Reads a PDF's outline and text sizes; Docling need not be configured (issue 1184). */
@@ -78,8 +78,9 @@ export interface RederiveDeps {
 const unnamedTypes = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
 
 /**
- * What a file's KUDOS record says it is, as ADR 0066 reads it: its media type when that names one,
- * otherwise a `.pdf` path. Unknown when neither says; only a fetch can tell then, and
+ * What a file's KUDOS record says it is: its media type when that names one, otherwise a `.pdf`
+ * path. ADR 0066's rule, except that `application/octet-stream` counts as no media type and any
+ * type naming `pdf` counts as a PDF. Unknown when neither says; only a fetch can tell then, and
  * `fetchKudosFile` refuses anything that is not a PDF as unreachable.
  */
 export const recordedKind = (file: KudosFile): 'pdf' | 'other' | 'unknown' => {

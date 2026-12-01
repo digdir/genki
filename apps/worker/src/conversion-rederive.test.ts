@@ -693,6 +693,24 @@ describe('re-deriving Kudos files (issue 1184)', () => {
     expect(batchEnd(s.logs.slice(1))).toMatchObject({ textLayerParts: 1 });
   }, 60_000);
 
+  it('a file Docling refused whose record says neither a media type nor a .pdf path is fetched to tell, and one that is not a PDF is counted unreachable with no parts', async () => {
+    const s = scenario();
+    const word = encoder.encode(
+      `PK\u0003\u0004word/document.xml ${randomBytes(8).toString('hex')}`,
+    );
+    const entry = await s.file(word, {
+      noMimetype: true,
+      url: `https://kudos.example/files/${randomBytes(4).toString('hex')}`,
+    });
+    await s.refusedByDocling(entry);
+
+    await s.run(entry.sha256.slice(0, 2));
+
+    expect(s.fetched).toEqual([entry.file.url]);
+    expect(await find(entry.sha256, 'text-layer', textLayerPartsDerivation)).toBeUndefined();
+    expect(batchEnd(s.logs)).toMatchObject({ 'failed:unreachable': 1 });
+  }, 60_000);
+
   it('a file Docling refused whose record names no media type but a .pdf path gets text-layer-parts 1 without a fetch', async () => {
     const s = scenario();
     const entry = await s.file(pdfStarting(), { noMimetype: true });
