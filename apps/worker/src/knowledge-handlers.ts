@@ -673,16 +673,19 @@ export const knowledgeWork = (
         await deps.prepare(dataset, generation);
       const { listing, chunking } = await listingFor(deps, run, signal);
       await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
-      await pushRecord({
+      const counts = await pushRecord({
         records: deps.records,
         listing,
         dataset: run.dataset,
         pipeline: run.pipeline,
         generation,
         record: job.data.record,
-        onPlan: (plan) => deps.runs.report(run.id, { ...plan.counts }, 'add'),
         send: sendRecord(run, job.data.tenant, generation, chunking, convertPriority.upload),
       });
+      // Counted once its write has committed. A job delivered again that finds its write done
+      // sees the document unchanged, which its first delivery has already counted.
+      const wrote = counts.new + counts.changed + counts.deleted > 0;
+      if (wrote || job.retryCount === 0) await deps.runs.report(run.id, { ...counts }, 'add');
     },
     deps.admission,
   );

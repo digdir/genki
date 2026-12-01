@@ -1442,6 +1442,16 @@ describe('knowledge.push-2', () => {
     expect((await chunkTexts(s.generation)).join(' ')).toContain('Tredje utgave.');
   }, 60_000);
 
+  it('a push job delivered again counts its document once', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    const push = handler(s.work.platform, knowledgePush2Queue.name);
+    await push(s.pushJob(value.id, 'a.md'));
+    await push({ ...s.pushJob(value.id, 'a.md'), retryCount: 1 });
+    expect(await reportOf(value.id)).toMatchObject({ new: 1, unchanged: 0 });
+  }, 60_000);
+
   it('a push into a dataset the catalog has deleted writes nothing', async () => {
     const s = await uploads({ deleted: () => true });
     await s.put('a.md', '# A\n\nInnhold i a.');
