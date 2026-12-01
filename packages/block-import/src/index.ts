@@ -2,7 +2,7 @@ import type { BlockEvent } from '@genai/contracts/blocks';
 import { templateLimits, withNodeIds, type BlockTemplate } from '@genai/contracts/block-template';
 import { validateDefinition, type PluginSchemas } from '@genai/definitions';
 import { parse } from 'parse5';
-import { bodyNodes, textKeys, zonesFor, type Context } from './declarative.js';
+import { bodyNodes, reportDropped, textKeys, zonesFor, type Context } from './declarative.js';
 import { findings, type Findings, type ImportFinding } from './report.js';
 import {
   classesIn,
@@ -224,11 +224,13 @@ const declarative = (
     notes,
     sheet: scanned.sheet,
     pending: scanned.pending,
+    used: new Map(),
     texts: textKeys(),
     events: new Set(),
     reads: new Set(),
   };
   const nodes = bodyNodes(body, ctx);
+  reportDropped(body, ctx);
   if (ctx.texts.overflow) return { invalid: 'texts' };
   if (nodes.length === 0) return { invalid: 'empty' };
   const root =

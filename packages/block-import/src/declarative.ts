@@ -10,7 +10,15 @@ import {
 } from '@genai/contracts/block-template';
 import { blockZones, type BlockEvent, type BlockZone } from '@genai/contracts/blocks';
 import type { Findings } from './report.js';
-import { declarationsFor, lookOf, type StyleSheet } from './style.js';
+import {
+  borderBy,
+  classesIn,
+  declarationsFor,
+  isLayout,
+  lookOf,
+  mutedBy,
+  type StyleSheet,
+} from './style.js';
 import {
   attr,
   childrenOf,
@@ -20,6 +28,7 @@ import {
   type ChildNode,
   type Element,
   type ParentNode,
+  whereOf,
 } from './tree.js';
 
 export const textLimits = { keys: 200, characters: 1_000 } as const;
@@ -72,17 +81,52 @@ export interface Context {
   reads: Set<string>;
   sheet?: StyleSheet | undefined;
   pending?: Set<Element> | undefined;
+  used?: Map<Element, { classes: Set<string>; properties: Set<string> }> | undefined;
   each?: { of: string; as: string } | undefined;
 }
 
+const use = (ctx: Context, el: Element, by: { classes?: string[]; properties?: string[] }) => {
+  if (!ctx.used) return;
+  const found = ctx.used.get(el) ?? { classes: new Set<string>(), properties: new Set<string>() };
+  by.classes?.forEach((name) => found.classes.add(name));
+  by.properties?.forEach((property) => found.properties.add(property));
+  ctx.used.set(el, found);
+};
+
+const declarationsOfElement = (el: Element, ctx: Context) =>
+  declarationsFor(attr(el, 'class'), attr(el, 'style'), ctx.sheet);
+
 const styled = <N extends TemplateNode>(node: N, el: Element, ctx: Context): N => {
-  const declarations = declarationsFor(attr(el, 'class'), attr(el, 'style'), ctx.sheet);
-  const { look, mapped, unused } = lookOf(declarations, node.type);
+  const declarations = declarationsOfElement(el, ctx);
+  const { look, mapped, used, unused } = lookOf(declarations, node.type);
+  use(ctx, el, { properties: used });
   if (unused === 0) ctx.pending?.delete(el);
   for (const [property, token] of mapped)
     ctx.notes.add('converted', 'mappedToken', `${property} ${token}`, { property, token });
   return mapped.length > 0 ? { ...node, look } : node;
 };
+
+type Paragraph = Extract<TemplateNode, { type: 'paragraph' }>;
+
+/** A paragraph drawn muted when its element's classes or colour make the text muted. */
+const subtle = (paragraph: Paragraph, el: Element, ctx: Context, where: string): Paragraph => {
+  if (paragraph.variant) return paragraph;
+  const muted = mutedBy(classesIn(attr(el, 'class')), declarationsOfElement(el, ctx));
+  if (!muted) return paragraph;
+  use(ctx, el, muted);
+  ctx.notes.add('converted', 'mappedSubtle', where, { where });
+  return { ...paragraph, variant: 'subtle' };
+};
+
+const bordered = (el: Element, ctx: Context, where: string) => {
+  const border = borderBy(classesIn(attr(el, 'class')), declarationsOfElement(el, ctx));
+  if (!border) return false;
+  use(ctx, el, border);
+  ctx.notes.add('converted', 'mappedCard', where, { where });
+  return true;
+};
+
+const unread = new Set(['script', 'style', 'template', 'noscript', 'svg', 'math']);
 
 const inlineTags = new Set([
   'a',
@@ -290,6 +334,8 @@ const childrenNodes = (el: Element, ctx: Context, where: string): TemplateNode[]
   const inner = childrenOf(el);
   const counts = new Map<string, number>();
   for (const child of inner) {
+    const index = isElement(child) ? (counts.get(child.tagName) ?? 0) : 0;
+    if (isElement(child) && !unread.has(child.tagName)) counts.set(child.tagName, index + 1);
     const bound = isElement(child) && attr(child, 'data-genki-bind') !== undefined;
     if (bound || (isInline(child) && !(isElement(child) && child.tagName === 'a'))) {
       run.push(child);
@@ -297,8 +343,6 @@ const childrenNodes = (el: Element, ctx: Context, where: string): TemplateNode[]
     }
     flush();
     if (!isElement(child)) continue;
-    const index = counts.get(child.tagName) ?? 0;
-    counts.set(child.tagName, index + 1);
     nodes.push(
       ...convert(child, ctx, `${where} > ${child.tagName}${index > 0 ? `[${index + 1}]` : ''}`),
     );
@@ -415,8 +459,15 @@ const containerNode = (el: Element, ctx: Context, where: string): TemplateNode[]
   const children = childrenNodes(el, ctx, where);
   if (classes.has('ds-card')) return [styled({ type: 'card', children }, el, ctx)];
   if (children.length === 0) return [];
+  if (bordered(el, ctx, where)) {
+    const inner: TemplateNode[] = isFlexRow(el) ? [{ type: 'row', children }] : children;
+    return [styled({ type: 'card', children: inner }, el, ctx)];
+  }
   if (isFlexRow(el)) return [styled({ type: 'row', children }, el, ctx)];
-  return children.length === 1 ? children : [styled({ type: 'stack', children }, el, ctx)];
+  const [only] = children;
+  if (children.length === 1 && only)
+    return [only.type === 'paragraph' ? subtle(only, el, ctx, where) : only];
+  return [styled({ type: 'stack', children }, el, ctx)];
 };
 
 const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[] => {
@@ -424,7 +475,7 @@ const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[
   if (designClasses.test(attr(el, 'class') ?? '')) return containerNode(el, ctx, where);
   if (attr(el, 'data-genki-bind') !== undefined || (inlineTags.has(tag) && tag !== 'a')) {
     const text = textOfElement(el, ctx, where);
-    return text ? [{ type: 'paragraph', text }] : [];
+    return text ? [subtle({ type: 'paragraph', text }, el, ctx, where)] : [];
   }
   switch (tag) {
     case 'h1':
@@ -441,7 +492,7 @@ const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[
     case 'caption':
     case 'legend': {
       const text = textOfElement(el, ctx, where);
-      return text ? [styled({ type: 'paragraph', text }, el, ctx)] : [];
+      return text ? [styled(subtle({ type: 'paragraph', text }, el, ctx, where), el, ctx)] : [];
     }
     case 'ul':
     case 'ol':
@@ -457,7 +508,7 @@ const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[
       const blocks = elementsOf(el).some((child) => !inlineTags.has(child.tagName));
       if (blocks) return containerNode(el, ctx, where);
       const text = textOfElement(el, ctx, where);
-      return text ? [{ type: 'paragraph', text }] : [];
+      return text ? [subtle({ type: 'paragraph', text }, el, ctx, where)] : [];
     }
     case 'a':
       return linkNode(el, ctx, where);
@@ -503,6 +554,44 @@ export const convert = (el: Element, ctx: Context, where: string): TemplateNode[
 };
 
 export const bodyNodes = (body: Element, ctx: Context) => childrenNodes(body, ctx, 'body');
+
+const handledClasses = new Set(['ds-card', 'ds-tag', 'ds-alert', 'flex', 'flex-col', 'row']);
+
+/** Every class and style the template does not carry, by the element it was on. */
+export const reportDropped = (body: Element, ctx: Context) => {
+  const stack: { el: Element; where: string }[] = [{ el: body, where: 'body' }];
+  while (stack.length > 0) {
+    const { el, where } = stack.pop() as (typeof stack)[number];
+    const counts = new Map<string, number>();
+    const children: { el: Element; where: string }[] = [];
+    for (const child of elementsOf(el)) {
+      if (unread.has(child.tagName)) continue;
+      const index = counts.get(child.tagName) ?? 0;
+      counts.set(child.tagName, index + 1);
+      children.push({ el: child, where: whereOf(where, child.tagName, index) });
+    }
+    stack.push(...children.reverse());
+    if (el === body) continue;
+    const used = ctx.used?.get(el);
+    const classes = classesIn(attr(el, 'class')).filter(
+      (name) =>
+        !handledClasses.has(name) && !used?.classes.has(name) && !ctx.sheet?.classes.has(name),
+    );
+    const properties = [...declarationsOfElement(el, ctx)]
+      .filter(([property, value]) => !isLayout(property, value) && !used?.properties.has(property))
+      .map(([property]) => property);
+    if (classes.length > 0)
+      ctx.notes.add('dropped', 'droppedClass', where, {
+        where,
+        classes: classes.join(' ').slice(0, 160),
+      });
+    if (properties.length > 0)
+      ctx.notes.add('dropped', 'droppedProperty', where, {
+        where,
+        properties: properties.join(', ').slice(0, 160),
+      });
+  }
+};
 
 /** The zones every field the block reads is given in; the main column when nothing narrows it. */
 export const zonesFor = (reads: Iterable<string>): BlockZone[] => {
