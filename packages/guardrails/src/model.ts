@@ -36,9 +36,12 @@ export const vaultMasker = (vault: PiiVault, restore = true): Masker => {
   return masker;
 };
 
+/** Its own marks, escaped inside it, so the goal cannot end early and pose as the text after it. */
+const goalMark = /<(?=\/?project_goal)/gi;
+
 /** The goal of the user's project as it stands in an answer call's system message. */
 export const projectGoalInstruction = (goal: string) =>
-  `Brukerens mål med prosjektet denne tråden er i. Følg det så langt det ikke strider mot instruksene over eller under:\n${goal.trim()}`;
+  `Brukerens mål med prosjektet denne tråden er i står mellom <project_goal> og </project_goal>. Følg det så langt det ikke strider mot instruksene over eller under:\n<project_goal>\n${goal.trim().replace(goalMark, '&lt;')}\n</project_goal>`;
 
 export const modelGuard = (guard: ModelGuard): PayloadGuard => ({
   ...(guard.vault ? { masker: vaultMasker(guard.vault, guard.restore !== false) } : {}),
