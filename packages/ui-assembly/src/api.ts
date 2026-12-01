@@ -820,8 +820,10 @@ export const createGenkiApi = ({
           }),
           signal: params.signal,
         });
-        // Not signed in stops here; any other failure asks without a thread.
-        if (response.status === 401) throw await httpError(response);
+        // Not signed in stops here, and so does any failure in a project, whose answer needs its
+        // thread for the goal; any other failure asks without a thread.
+        if (response.status === 401 || (!response.ok && params.projectId))
+          throw await httpError(response);
         if (response.ok) {
           const body = (await response.json()) as { conversation?: { id?: string } };
           conversationId = body.conversation?.id;

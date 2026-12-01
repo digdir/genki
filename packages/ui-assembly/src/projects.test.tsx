@@ -242,6 +242,28 @@ describe('projects in the hosted assistant', () => {
     expect(projectsApi.create).toHaveBeenCalledTimes(1);
   });
 
+  it('ends on the failure notice when a thread put in a new project from «Legg i prosjekt» could not be moved', async () => {
+    const given = fakes();
+    vi.mocked(given.projectsApi.moveThread).mockRejectedValueOnce(new Error('500'));
+    const notices: string[] = [];
+    draw(given, withProjects(), (text) => notices.push(text));
+    fireEvent.click(await within(threadList()).findByRole('link', { name: 'En gammel tråd' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Legg i prosjekt' }));
+    const menu = (await screen.findByText('Flytt tråden til')).closest(
+      '.uib-move-thread',
+    ) as HTMLElement;
+    fireEvent.click(within(menu).getByRole('button', { name: 'Nytt prosjekt', hidden: true }));
+    fireEvent.change(await screen.findByLabelText('Navn på prosjektet'), {
+      target: { value: 'Ny' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
+      target: { value: 'Svar kort.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
+    await waitFor(() => expect(notices).toContain('Klarte ikke å flytte tråden.'));
+    expect(notices.at(-1)).toBe('Klarte ikke å flytte tråden.');
+  });
+
   it('«Endre» changes the name and the goal on the project’s page', async () => {
     const { projectsApi } = draw();
     fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));

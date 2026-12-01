@@ -1539,7 +1539,7 @@ export const useAssistant = ({
       if (moving.length > 0) reloadThreads();
       // Made from «Legg i prosjekt»: back to the thread, now in the project.
       if (projectView.kind === 'new' && projectView.thread) {
-        onNotice?.(t('projects.moved', { name: made.name }));
+        if (!stuck) onNotice?.(t('projects.moved', { name: made.name }));
         go(projectView.thread);
         return;
       }

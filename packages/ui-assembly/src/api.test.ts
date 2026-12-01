@@ -166,6 +166,28 @@ describe('projects', () => {
     ]);
   });
 
+  it('asks nothing in a project when its thread could not be made, so no answer goes without the goal', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      seen.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/api/conversations'))
+        return new Response(JSON.stringify({ code: 'internal_error' }), { status: 500 });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    await expect(async () => {
+      for await (const _ of sent.ask({
+        question: 'Hei?',
+        model: 'ka__default',
+        projectId: 'p1',
+        steps: false,
+        signal: new AbortController().signal,
+      }));
+    }).rejects.toThrow();
+    expect(seen).toEqual(['POST /genki/api/conversations']);
+  });
+
   it('reads the project a thread is in, and lists, makes, changes and deletes projects', async () => {
     const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const path = String(url);
