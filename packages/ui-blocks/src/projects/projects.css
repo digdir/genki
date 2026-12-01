@@ -36,8 +36,8 @@
     text-decoration: underline;
   }
   .uib-projects-project:focus-visible {
-    outline: var(--ds-border-width-focus, 3px) solid var(--ds-color-focus-outer, currentColor);
-    outline-offset: 2px;
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--ds-border-width-focus);
   }
   .uib-projects-project[aria-current='page'] {
     font-weight: var(--genai-projects-current-weight, var(--ds-font-weight-semibold));
