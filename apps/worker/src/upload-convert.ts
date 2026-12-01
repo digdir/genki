@@ -28,7 +28,6 @@ export const uploadConvertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
 
 export interface UploadConvertDeps {
   blobs: Pick<BlobStore, 'list' | 'get' | 'put' | 'head' | 'delete'>;
-  /** Docling, when the worker has a server: it reads PDFs, and the text layer what it refuses. */
   /**
    * Docling for one job, when the worker has a server. `gaveUp` turns true once the worker reads
    * the file with the text layer instead, so the client stops asking for a replica.

@@ -303,7 +303,10 @@ export const runtimeDocumentStore = (
         return { reading: [], parts: Promise.resolve(unavailable), discard };
       }
       reading.push(d.name);
-      reads.push(readByWorker(d, job, info));
+      const read = readByWorker(d, job, info);
+      // Handled now, since later files are kept before `Promise.all` waits on it.
+      read.catch(() => undefined);
+      reads.push(read);
     }
 
     const parts = (async () => {

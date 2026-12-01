@@ -11,7 +11,7 @@ import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FileSystemBlobStore, InMemoryBlobStore } from '@genai/port-blob';
+import { FileSystemBlobStore, InMemoryBlobStore, type BlobStore } from '@genai/port-blob';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
@@ -833,6 +833,43 @@ describe('the one intake reads PDF and Word sent with a question', () => {
 
     expect(await blobs.list(digdir)).toEqual([]);
     expect(polls).toBe(after);
+  });
+
+  it('a Blob read that fails while later files are still kept fails the question, not the process', async () => {
+    const blobs = new InMemoryBlobStore();
+    const failing: BlobStore = {
+      put: (key, body, type) => blobs.put(key, body, type),
+      head: (key) => blobs.head(key),
+      list: (tenant, prefix) => blobs.list(tenant, prefix),
+      delete: (key) => blobs.delete(key),
+      get: async () => {
+        throw new Error('blob store is down');
+      },
+    };
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const store = runtimeDocumentStore(failing, {
+        // The second file's job is sent after the first file's read has already failed.
+        convert: () => new Promise((resolve) => setTimeout(resolve, 20)),
+      });
+
+      const stored = await store.store(
+        { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+        [
+          { name: 'a.pdf', mediaType: pdfType, body: pdfBytes() },
+          { name: 'b.pdf', mediaType: pdfType, body: pdfBytes() },
+        ],
+        'klarsprak',
+      );
+      await expect(stored.parts).rejects.toThrow('blob store is down');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   it("discarding a question's files deletes them and their readings", async () => {
