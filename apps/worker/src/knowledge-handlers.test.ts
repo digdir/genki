@@ -1206,9 +1206,21 @@ describe('knowledge.push-2', () => {
     await apiQueue?.stop();
   });
 
+  /** An upload store that runs `during` once, as a full run's listing has just been read. */
+  class ListingBlobStore extends InMemoryBlobStore {
+    during: (() => Promise<void>) | undefined;
+    override async list(tenant: string, prefix?: string) {
+      const listed = await super.list(tenant, prefix);
+      const during = this.during;
+      this.during = undefined;
+      await during?.();
+      return listed;
+    }
+  }
+
   /** An upload dataset on the knowledge database, with the API's upload and delete of one file. */
   const uploads = async (extra: Parameters<typeof scenario>[2] = {}) => {
-    const blobs = new InMemoryBlobStore();
+    const blobs = new ListingBlobStore();
     const s = await scenario({ kind: 'upload' }, { uploads: blobs }, extra);
     const prefix = uploadPrefix(s.dataset.id, ORG);
     const record = (name: string) => uploadDocumentId(ORG, `${prefix}${name}`);
@@ -1260,8 +1272,18 @@ describe('knowledge.push-2', () => {
         )(job(knowledgeIndexQueue.name, data));
       return s.sent.slice(before);
     };
-    return { ...s, put, remove, pushed, pushJob, pushAndIndex, record };
+    return { ...s, blobs, put, remove, pushed, pushJob, pushAndIndex, record };
   };
+
+  const filesOf = async (dataset: string, document: string) =>
+    (
+      await admin.query<{ sha256: string }>(
+        `select f.sha256 from src_files f join src_documents d
+            on d.dataset = f.dataset and d.id = f.document
+          where f.dataset = $1 and f.document = $2 and d.state is distinct from 'deleted'`,
+        [dataset, document],
+      )
+    ).rows.map((r) => r.sha256);
 
   const pushJobsOf = async (run: string) =>
     (
@@ -1370,6 +1392,43 @@ describe('knowledge.push-2', () => {
     const v = await versions(s.dataset.id, s.generation);
     expect(v?.data_version).toBe('1');
     expect(v?.last_change).toBe('1');
+  }, 60_000);
+
+  it('a full run keeps a file pushed while it listed the folder', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const first = await s.pushed('a.md');
+    await s.pushAndIndex(first.value.id, 'a.md');
+    // The full run has listed only a.md when b.md is uploaded and pushed.
+    s.blobs.during = async () => {
+      await s.put('b.md', '# B\n\nInnhold i b.');
+      const pushed = await s.pushed('b.md');
+      await s.pushAndIndex(pushed.value.id, 'b.md');
+    };
+    await runOnce(s);
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['a', 'b']);
+  }, 60_000);
+
+  it('a full run leaves a file pushed again while it ran at its newer version', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nFørste utgave.');
+    const first = await s.pushed('a.md');
+    await s.pushAndIndex(first.value.id, 'a.md');
+    // The full run lists the second version, and the third is pushed before it writes its plan.
+    await s.put('a.md', '# A\n\nAndre utgave.');
+    s.blobs.during = async () => {
+      const third = await s.put('a.md', '# A\n\nTredje utgave.');
+      const pushed = await s.pushed('a.md');
+      await s.pushAndIndex(pushed.value.id, 'a.md');
+      expect(await filesOf(s.dataset.id, s.record('a.md'))).toEqual([third.sha256]);
+    };
+    await runOnce(s);
+    const newest = await s.blobs.head({
+      tenant: ORG,
+      path: `${uploadPrefix(s.dataset.id, ORG)}a.md`,
+    });
+    expect(await filesOf(s.dataset.id, s.record('a.md'))).toEqual([newest?.sha256]);
+    expect((await chunkTexts(s.generation)).join(' ')).toContain('Tredje utgave.');
   }, 60_000);
 
   it('a push into a dataset the catalog has deleted writes nothing', async () => {

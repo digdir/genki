@@ -152,6 +152,28 @@ const writeFiles = async (
   );
 };
 
+/**
+ * Whether the record has changed since the run read it (`read`, 0 when its pipeline owned none), so
+ * the run's write would undo a push that came after its read (issue 250). Locks the record's row.
+ */
+const changedSinceRead = async (
+  client: PoolClient,
+  input: { dataset: string; pipeline: string },
+  id: string,
+  read: number | undefined,
+) => {
+  if (read === undefined) return false;
+  const { rows } = await client.query<{ change: string; ours: boolean }>(
+    `select change::text, $3 = any(owners) as ours from src_documents
+      where dataset = $1 and id = $2 for update`,
+    [input.dataset, id, input.pipeline],
+  );
+  const row = rows[0];
+  // A record the run did not read is new to it, unless its own pipeline has written it since.
+  if (read === 0) return row?.ours === true;
+  return !row || Number(row.change) !== read;
+};
+
 const writeRecord = async (
   client: PoolClient,
   input: { dataset: string; pipeline: string },
@@ -159,6 +181,8 @@ const writeRecord = async (
 ) => {
   const { dataset, pipeline } = input;
   if (write.kind === 'seen' || write.kind === 'missing') return;
+  const id = write.kind === 'delete' ? write.id : write.listed.id;
+  if (await changedSinceRead(client, input, id, write.read)) return;
   if (write.kind === 'delete') {
     await client.query(
       `update src_documents set state = 'deleted', reason = null, change = $3

@@ -126,7 +126,7 @@ export const planRun = (
     const hash = metadataHash(doc.metadata);
     const record = byId.get(doc.id);
     if (!record || record.state === 'deleted') {
-      writes.push({ kind: 'new', listed: doc, metadataHash: hash });
+      writes.push({ kind: 'new', listed: doc, metadataHash: hash, read: record?.change ?? 0 });
       process.push(doc.id);
       counts.new++;
     } else if (
@@ -135,7 +135,7 @@ export const planRun = (
       !sameFiles(record.files, doc.files)
     ) {
       // A copied record is taken over as changed, so the pipeline writes it again as its own (#366).
-      writes.push({ kind: 'changed', listed: doc, metadataHash: hash });
+      writes.push({ kind: 'changed', listed: doc, metadataHash: hash, read: record.change });
       process.push(doc.id);
       counts.changed++;
     } else {
@@ -157,7 +157,7 @@ export const planRun = (
     // A copied record the pipeline does not list stays as copied: only its owner deletes it.
     if (listedIds.has(record.id) || record.state === 'deleted' || record.copied) continue;
     if (record.missing + 1 >= missesBeforeDelete[options.deletes]) {
-      writes.push({ kind: 'delete', id: record.id });
+      writes.push({ kind: 'delete', id: record.id, read: record.change });
       process.push(record.id);
       counts.deleted++;
     } else writes.push({ kind: 'missing', id: record.id });
@@ -388,9 +388,11 @@ export interface IngestListingOptions {
  * under the index queue's key per generation and record.
  */
 export const ingestListing = async (options: IngestListingOptions): Promise<RunCounts> => {
+  // The records are read before the listing: a push that writes one after this read changes it, so
+  // the run's write of that record is left out, rather than undoing the push (issue 250).
+  const owned = await options.records.owned(options.dataset, options.pipeline, options.generation);
   const listed: ListedDocument[] = [];
   for await (const doc of options.listing.documents()) listed.push(doc);
-  const owned = await options.records.owned(options.dataset, options.pipeline, options.generation);
   const plan = planRun(listed, owned, {
     complete: options.listing.complete(),
     deletes: options.listing.deletes,
@@ -421,12 +423,12 @@ export interface PushRecordOptions extends Omit<IngestListingOptions, 'listing'>
  * explicit source. Running it twice leaves the same result, as `ingestListing` does.
  */
 export const pushRecord = async (options: PushRecordOptions): Promise<RunCounts> => {
-  const listed: ListedDocument[] = [];
-  for await (const doc of options.listing.documents())
-    if (doc.id === options.record) listed.push(doc);
   const owned = (
     await options.records.owned(options.dataset, options.pipeline, options.generation)
   ).filter((record) => record.id === options.record);
+  const listed: ListedDocument[] = [];
+  for await (const doc of options.listing.documents())
+    if (doc.id === options.record) listed.push(doc);
   const plan = planRun(listed, owned, {
     complete: options.listing.complete(),
     deletes: options.listing.deletes,
