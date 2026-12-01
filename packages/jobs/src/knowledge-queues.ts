@@ -237,7 +237,10 @@ export const knowledgeBuildQueue = defineQueue({
   deadLetter: false,
 });
 
-/** Nightly at the window's start: the freeze check and the recall check (ADR 0042, "Heavy work"). */
+/**
+ * Nightly at the window's start: the freeze check, the check for knowledge data the catalog does
+ * not know (issue 250) and the recall check (ADR 0042, "Heavy work").
+ */
 export const knowledgeCheckQueue = defineQueue({
   name: 'knowledge.check',
   policy: 'singleton',
