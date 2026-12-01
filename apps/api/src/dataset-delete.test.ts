@@ -119,6 +119,8 @@ const boot = async (
     store?: ConfigEntryStore;
     now?: () => Date;
     drops?: InMemoryDatasetDrops;
+    /** While true, sending `knowledge.drop` fails. */
+    dropDown?: () => boolean;
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
@@ -181,6 +183,7 @@ const boot = async (
               runsAsJobs: () => false,
               runs: {} as JobRunStore,
               drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
+                if (options.dropDown?.()) throw new Error('job queue down');
                 sent.push(input);
               },
             },
@@ -479,6 +482,60 @@ describe('deleting a dataset', () => {
     open.mockResolvedValue([]);
     expect((await booted.call(path, 'kari', { method: 'DELETE' })).status).toBe(200);
     expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
+  it('a drop that cannot be sent still deletes the dataset, and the sweep sends it', async () => {
+    let down = true;
+    const booted = await boot({ drops: new InMemoryDatasetDrops(), dropDown: () => down });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    expect((await booted.call(base('arkiv'), 'kari')).status).toBe(404);
+    expect(booted.sent).toEqual([]);
+
+    down = false;
+    const sweeper = booted.platform.modules.find(
+      (m) => m.id === 'dataset-delete',
+    ) as DatasetDeleteModule;
+    expect(await sweeper.sweep()).toEqual({ ran: true, sent: 1 });
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
+  it('a dataset recreated, then deleted again, is held until its new drop', async () => {
+    const drops = new InMemoryDatasetDrops();
+    const booted = await boot({ drops });
+    const id = `${digdir}/arkiv`;
+    const dropLast = async () =>
+      drops.record({
+        scope: digdir,
+        dataset: id,
+        version: (await booted.platform.catalog.history('dataset', id)).at(-1)?.version as number,
+        droppedAt: '2026-12-01T10:00:00.000Z',
+      });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    await dropLast();
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    booted.sent.length = 0;
+
+    const sweeper = booted.platform.modules.find(
+      (m) => m.id === 'dataset-delete',
+    ) as DatasetDeleteModule;
+    expect(await sweeper.sweep()).toEqual({ ran: true, sent: 1 });
+    const create = () =>
+      booted.call(`/tenants/${digdir}/datasets`, 'kari', {
+        body: {
+          id: 'arkiv',
+          name: 'Arkiv',
+          residency: 'norway',
+          index: { endpoint: 'lokal' },
+          embedding,
+        },
+      });
+    expect((await create()).status).toBe(409);
+    await dropLast();
+    expect((await create()).status).toBe(201);
   });
 
   it('the sweep sends the drop again for a deleted dataset whose drop has not finished', async () => {
