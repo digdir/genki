@@ -40,8 +40,17 @@ import {
 } from './kudos-downloads.js';
 import { type KudosRateLimiter } from './kudos-rate.js';
 import type { DeclaredPhraseArchive } from './phrases.js';
-import { huggingFaceSource, parquetMapping, parquetTableName } from './parquet.js';
-import { PageGone, type ListedDocument, type Listing } from './document-records.js';
+import {
+  huggingFaceSource,
+  isParquetUpload,
+  parquetDocument,
+  parquetMapping,
+  parquetTableName,
+  parquetUpload,
+  type ParquetDocumentRecord,
+  type ParquetIngestSource,
+} from './parquet.js';
+import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
   folderDocumentId,
@@ -156,6 +165,7 @@ export const pipelineSpec = z.strictObject({
           .min(1)
           .max(1000)
           .optional(),
+        upload: parquetUpload.optional(),
         table: parquetTableName.optional(),
         mapping: parquetMapping,
         maxBytes: z
@@ -168,10 +178,13 @@ export const pipelineSpec = z.strictObject({
             'Disk byte cap per shard, up to the platform ceiling; shards download sequentially',
           ),
       })
-      .refine((s) => [s.url, s.urls, s.huggingface].filter((v) => v !== undefined).length === 1, {
-        message: 'a Parquet source needs exactly one of url, urls and huggingface',
-        path: ['url'],
-      })
+      .refine(
+        (s) => [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1,
+        {
+          message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
+          path: ['url'],
+        },
+      )
       .refine((s) => (s.urls ? s.table !== undefined : s.table === undefined), {
         message: 'table is required exactly when urls is set',
         path: ['table'],
@@ -322,10 +335,24 @@ export interface PhraseStorage {
   archive?: DeclaredPhraseArchive;
 }
 
+/** Whose files a source reads: the run's tenant and the pipeline's own dataset. */
+export interface SourceScope {
+  tenant: string;
+  dataset: string;
+}
+
 /** Builds the source of a Parquet pipeline; the platform passes its reader and download limits in. */
 export interface ParquetSources {
-  source(spec: ParquetSourceSpec, web: GuardedFetchOptions): IngestSource | Promise<IngestSource>;
+  source(
+    spec: ParquetSourceSpec,
+    web: GuardedFetchOptions,
+    scope: SourceScope,
+  ): ParquetIngestSource | Promise<ParquetIngestSource>;
 }
+
+/** Whether a Parquet source reads an upload; a pipeline stored before lookups has no `lookups`. */
+export const readsParquetUpload = (source: ParquetSourceSpec) =>
+  source.upload !== undefined || (source.mapping.lookups ?? []).some((l) => l.upload !== undefined);
 
 export interface IngestSourceOptions {
   folderRoot?: string;
@@ -531,6 +558,8 @@ export const sourceProblem = (spec: PipelineSpec, options: IngestSourceOptions) 
     return 'database sources are turned off on this platform';
   if (spec.source.kind === 'parquet' && !options.parquet)
     return 'Parquet sources are turned off on this platform';
+  if (spec.source.kind === 'parquet' && readsParquetUpload(spec.source) && !options.uploads)
+    return 'uploads are turned off on this platform';
   if (spec.source.kind === 'folder' || spec.source.kind === 'episerver') {
     if (!options.folderRoot) return 'folder sources are turned off on this platform';
     if (!inside(options.folderRoot, spec.source.path))
@@ -794,7 +823,7 @@ export const sourceOf = async (
   }
   if (source.kind === 'parquet') {
     if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
-    return options.parquet.source(source, { ...options.web, signal });
+    return options.parquet.source(source, { ...options.web, signal }, scope);
   }
   if (source.kind === 'episerver') {
     const root = inside(options.folderRoot ?? '', source.path);
@@ -820,7 +849,7 @@ export const sourceOf = async (
 };
 
 /** The source kinds a dataset on the knowledge database takes; the others come with their first dataset there (issue 139). */
-export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos'] as const;
+export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos', 'parquet'] as const;
 
 export const knowledgeSourceRefusal = (kind: PipelineSpec['source']['kind']) =>
   (knowledgeSourceKinds as readonly string[]).includes(kind)
@@ -886,6 +915,45 @@ const sameFile = (file: DocumentFile, sha256: string): DocumentFile => {
       'the file changed since it was listed; the next run converts the new one',
     );
   return file;
+};
+
+/** The most one Parquet row's record may hold; a larger row is skipped as too_large. */
+export const parquetRecordMaxBytes = 1024 * 1024;
+
+/** The most a Parquet listing's records may hold together; more fails the listing. */
+export const parquetListingMaxBytes = 256 * 1024 * 1024;
+
+/** A row's record as a knowledge record keeps it: the whole row, or without its text when too large. */
+const parquetRecordKept = (row: ParquetDocumentRecord) => {
+  const bytes = Buffer.byteLength(JSON.stringify(row));
+  if (bytes <= parquetRecordMaxBytes) return { record: { ...row }, bytes };
+  const record: ParquetDocumentRecord = {
+    id: row.id,
+    origin: row.origin.slice(0, 2000),
+    sourceId: row.sourceId.slice(0, 500),
+    title: row.title.slice(0, 500),
+    markdown: '',
+    fields: {},
+    skip: 'too_large',
+  };
+  return { record: { ...record }, bytes: Buffer.byteLength(JSON.stringify(record)) };
+};
+
+/** A Parquet row read back from its knowledge record for an index job. */
+const parquetRecordOf = (record: Record<string, unknown>): ParquetDocumentRecord => {
+  const { id, origin, sourceId, title, markdown, fields } = record;
+  if (
+    typeof id !== 'string' ||
+    typeof origin !== 'string' ||
+    typeof sourceId !== 'string' ||
+    typeof title !== 'string' ||
+    typeof markdown !== 'string' ||
+    !fields ||
+    typeof fields !== 'object' ||
+    Array.isArray(fields)
+  )
+    throw new Error('the record is not a Parquet row');
+  return record as unknown as ParquetDocumentRecord;
 };
 
 /**
@@ -1037,6 +1105,32 @@ export const knowledgeListingOf = async (
       },
     );
   }
+  if (source.kind === 'parquet') {
+    if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
+    const table = await options.parquet.source(source, { ...options.web, signal }, scope);
+    return listingOf(
+      'listed',
+      async function* () {
+        let bytes = 0;
+        for await (const row of table.records()) {
+          const kept = parquetRecordKept(row);
+          bytes += kept.bytes;
+          if (bytes > parquetListingMaxBytes)
+            throw new Error(
+              `the Parquet listing holds more than ${parquetListingMaxBytes} bytes of records`,
+            );
+          // The hash covers the whole mapped row, so a changed text or field is indexed again.
+          yield {
+            id: row.id,
+            record: kept.record,
+            metadata: { row: metadataHash({ ...row }) },
+            files: [],
+          };
+        }
+      },
+      async (record) => parquetDocument(parquetRecordOf(record)),
+    );
+  }
   if (source.kind === 'upload') {
     const uploads = options.uploads;
     if (!uploads) throw new Error('uploads are turned off on this platform');
@@ -1046,6 +1140,7 @@ export const knowledgeListingOf = async (
       async function* () {
         for (const info of await uploads.list(scope.tenant, prefix)) {
           const name = info.path.slice(prefix.length);
+          if (isParquetUpload(name)) continue;
           yield {
             id: uploadDocumentId(scope.tenant, info.path),
             record: { ...info },

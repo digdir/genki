@@ -81,6 +81,7 @@ import {
   doclingConverter,
   fetchKudosFile,
   knowledgeListingOf,
+  parquetSourcesOf,
   kudosClient,
   kudosDownloads,
   kudosFileDownloader,
@@ -96,6 +97,7 @@ import {
 import { EgressGuard } from '@genai/providers-mcp-client';
 import { nativeOutputStoreFromEnv } from '@genai/providers-azure-blob';
 import { createLocalConverter, pdfPageCount, readPdfLayout } from '@genai/providers-documents';
+import { parquetReader } from '@genai/providers-parquet';
 import {
   createTraceExporter,
   langfuseTraceSink,
@@ -196,6 +198,17 @@ const configDir = process.env.CONFIG_DIR ?? join(root, 'apps', 'api', 'config', 
 const blobDir =
   process.env.BLOB_DIR ?? join(process.env.DATA_DIR ?? join(root, 'apps', 'api', '.data'), 'blobs');
 const platformTenant = platformTenantFrom(process.env);
+const uploadBlobs = new FileSystemBlobStore(blobDir);
+// The same reader, scratch directory and ceiling as the API's Parquet runs (ADR 0039).
+const parquetAccess = {
+  reader: parquetReader(),
+  ...(process.env.INGEST_WORKING_DIRECTORY
+    ? { workingDirectory: process.env.INGEST_WORKING_DIRECTORY }
+    : {}),
+  ...(process.env.INGEST_PARQUET_MAX_BYTES
+    ? { maxBytes: Number(process.env.INGEST_PARQUET_MAX_BYTES) }
+    : {}),
+};
 
 const databaseSource = postgresSourceFromEnv(process.env);
 const db = databaseSource
@@ -537,7 +550,8 @@ const knowledgeHandlers =
           knowledgeListingOf(
             spec,
             {
-              uploads: new FileSystemBlobStore(blobDir),
+              uploads: uploadBlobs,
+              parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
               ...(process.env.INGEST_FOLDER_ROOT

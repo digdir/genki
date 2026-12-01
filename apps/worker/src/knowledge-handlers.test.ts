@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -7,7 +8,9 @@ import {
   copyOwner,
   documentId,
   knowledgeListingOf,
+  parquetSourcesOf,
   pipelineSpec,
+  uploadPrefix,
   type CopyListingOptions,
   type CopySource,
   type IngestSourceOptions,
@@ -22,8 +25,9 @@ import {
   type JobData,
   type QueueWork,
 } from '@genai/jobs';
+import { InMemoryBlobStore } from '@genai/port-blob';
 import { EmbeddingError, type EmbeddingPort } from '@genai/port-embedding';
-import type { DatasetConfig, IndexDocument } from '@genai/port-knowledge';
+import type { DatasetConfig, IndexDocument, KnowledgeConnection } from '@genai/port-knowledge';
 import {
   attachGeneration,
   generationLockSpace,
@@ -31,10 +35,13 @@ import {
   migrateKnowledgeServer,
   openKnowledgePools,
   partitionOf,
+  pgvectorEngine,
   prepareGeneration,
   setUpKnowledgeServer,
+  type PgvectorDatasetOptions,
 } from '@genai/providers-pgvector';
 import { installJobQueue, PgBossJobQueue } from '@genai/providers-pgboss';
+import { parquetReader } from '@genai/providers-parquet';
 import {
   createPool,
   createPostgresStores,
@@ -160,12 +167,14 @@ const scenario = async (
     /** Collects the worker's log lines. */
     logged?: { msg: string; fields: Record<string, unknown> }[];
     progress?: RunProgress;
+    /** The filters the dataset declares, which its generation indexes. */
+    filters?: DatasetConfig['filters'];
   } = {},
 ) => {
   datasets += 1;
   const dataset: DatasetConfig = {
     id: extra.platform ? `digdir/docs-${datasets}` : `${ORG}/docs-${datasets}`,
-    filters: {},
+    filters: extra.filters ?? {},
     options: {},
     generation: `g-handlers-${datasets}`,
     ...(extra.catalogEmbedding ? { embedding: extra.catalogEmbedding } : {}),
@@ -1005,4 +1014,161 @@ describe('copying a dataset into the knowledge database', () => {
     expect(await reportOf(run)).toMatchObject({ stored: 3 });
     expect((await reportOf(run))?.failed ?? []).toEqual([]);
   }, 60_000);
+});
+
+describe('a Parquet pipeline on the knowledge database', () => {
+  const fixture = (name: string) =>
+    new Uint8Array(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../../packages/providers-parquet/src/fixtures',
+          `${name}.parquet`,
+        ),
+      ),
+    );
+  /** A dataset whose Parquet pipeline reads files uploaded to it. */
+  const parquetScenario = async (
+    mapping: Record<string, unknown>,
+    filters: DatasetConfig['filters'] = {},
+  ) => {
+    const blobs = new InMemoryBlobStore();
+    const scratch = await mkdtemp(join(tmpdir(), 'knowledge-parquet-'));
+    const options: IngestSourceOptions = {
+      uploads: blobs,
+      parquet: parquetSourcesOf({ reader: parquetReader(), workingDirectory: scratch }, blobs),
+    };
+    const s = await scenario(
+      { kind: 'parquet', upload: { name: 'innspill.parquet' }, mapping },
+      options,
+      { filters },
+    );
+    const upload = (name: string, file: string) =>
+      blobs.put(
+        { tenant: ORG, path: `${uploadPrefix(s.dataset.id, ORG)}${name}` },
+        fixture(file),
+        'application/vnd.apache.parquet',
+      );
+    return { ...s, blobs, scratch, upload };
+  };
+  /** The API's read pools, as `/api/facets` and a filtered document list read the dataset. */
+  const reader = () =>
+    openKnowledgePools(
+      {
+        host: knowledgeContainer.getHost(),
+        port: knowledgeContainer.getPort(),
+        database: knowledgeContainer.getDatabase(),
+        user: 'knowledge_api',
+        password: 'login-pw',
+      },
+      'api',
+    );
+  const shards = { fields: { id: 'id', title: 'title', text: ['body'] } };
+
+  it('indexes each row once, and its list fields filter and facet like any multiselect field', async () => {
+    const s = await parquetScenario(
+      {
+        fields: {
+          id: 'id',
+          title: 'term',
+          text: ['definition', 'english'],
+          metadata: ['record_id'],
+        },
+        lookups: [
+          {
+            upload: { name: 'records.parquet' },
+            key: 'id',
+            on: 'record_id',
+            fields: ['jurisdiction', { column: 'safety_topics', as: 'topics' }],
+          },
+        ],
+      },
+      { topics: 'multiselect', jurisdiction: 'multiselect' },
+    );
+    await s.upload('innspill.parquet', 'definitions');
+    await s.upload('records.parquet', 'lookup-records');
+
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 26, stored: 26, failed: [] });
+    expect(await docsIn(s.generation)).toHaveLength(26);
+    expect(await readdir(s.scratch)).toEqual([]);
+
+    const api = reader();
+    const connection = pgvectorEngine({ knowledge: api.pools }).adapter.connect({
+      options: { connection: 'knowledge' },
+      timeoutMs: 5000,
+    } as never) as KnowledgeConnection<PgvectorDatasetOptions>;
+    const config: DatasetConfig<PgvectorDatasetOptions> = {
+      ...s.dataset,
+      options: {},
+      allowed: [s.dataset.id],
+    };
+    const facets = await connection.facets(config, ['topics'], {}, signal);
+    const [topic] = facets.topics ?? [];
+    if (!topic) throw new Error('expected a topic facet');
+    expect(topic.count).toBeGreaterThan(0);
+    const page = await connection.documents?.(
+      config,
+      { filters: { topics: [topic.value] }, limit: 100 },
+      signal,
+    );
+    expect(page?.documents.length).toBe(topic.count);
+    for (const doc of page?.documents ?? [])
+      expect(doc.fields.topics as unknown[]).toContain(topic.value);
+    await api.close();
+
+    const second = await runOnce(s);
+    expect(second.sent).toEqual([]);
+    expect(await reportOf(second.run)).toMatchObject({ new: 0, changed: 0, unchanged: 26 });
+  }, 90_000);
+
+  it('a re-upload indexes only the new rows, and a row gone from the file is deleted after two complete listings', async () => {
+    const s = await parquetScenario(shards);
+    await s.upload('innspill.parquet', 'shard-a');
+    await runOnce(s);
+    const ids = async () => (await docsIn(s.generation)).map((d) => d.title).sort();
+    expect(await ids()).toEqual(['Title a', 'Title b']);
+
+    await s.upload('innspill.parquet', 'reshard-a');
+    const second = await runOnce(s);
+    expect(second.sent).toHaveLength(1);
+    expect(await reportOf(second.run)).toMatchObject({ new: 1, unchanged: 1, deleted: 0 });
+    expect(await ids()).toEqual(['Title a', 'Title b', 'Title d']);
+
+    const third = await runOnce(s);
+    expect(await reportOf(third.run)).toMatchObject({ deleted: 1, unchanged: 2 });
+    expect(await ids()).toEqual(['Title b', 'Title d']);
+  }, 90_000);
+
+  it('a missing file fails the listing and deletes nothing, however many runs miss it', async () => {
+    const s = await parquetScenario(shards);
+    const stored = await s.upload('innspill.parquet', 'shard-a');
+    await runOnce(s);
+    await s.blobs.delete(stored);
+
+    for (let i = 0; i < 3; i++) {
+      const run = await startRun(s.dataset.id);
+      await expect(
+        handler(
+          s.work.platform,
+          knowledgeIngestQueue.name,
+        )(job(knowledgeIngestQueue.name, { run, tenant: ORG })),
+      ).rejects.toThrow('the uploaded Parquet file innspill.parquet is not in the dataset');
+      const failed = await runRecords.find(run);
+      if (failed)
+        await runRecords.end(failed, { status: 'failed' }, new Date().toISOString(), {
+          expiredError: 'expired',
+        });
+    }
+    const { rows } = await admin.query<{ missing: number; state: string }>(
+      `select missing, state from src_documents where dataset = $1`,
+      [s.dataset.id],
+    );
+    expect(rows).toEqual([
+      { missing: 0, state: 'stored' },
+      { missing: 0, state: 'stored' },
+    ]);
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['Title a', 'Title b']);
+    expect(await readdir(s.scratch)).toEqual([]);
+  }, 90_000);
 });

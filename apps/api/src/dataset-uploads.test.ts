@@ -268,6 +268,25 @@ describe('uploading files to a dataset', () => {
     ]);
   });
 
+  it('stores a Parquet file for a parquet pipeline, with the Parquet media type', async () => {
+    const { app, upload, blobs } = await boot();
+
+    const sent = await upload('kari', [new File(['PAR1'], 'innspill.parquet')]);
+
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).toEqual({
+      uploaded: [{ name: 'innspill.parquet', size: 4, type: 'application/vnd.apache.parquet' }],
+      skipped: [],
+    });
+    expect((await blobs.list(digdir)).map((b) => b.path)).toEqual([
+      'datasets/opplastet/uploads/innspill.parquet',
+    ]);
+    const got = await app.request(`${base}/uploads/innspill.parquet`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    expect(got.headers.get('content-type')).toBe('application/vnd.apache.parquet');
+  });
+
   it('refuses a request with more files than the limit and stores none of them', async () => {
     const { upload, blobs } = await boot();
 
