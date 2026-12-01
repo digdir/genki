@@ -78,7 +78,10 @@ const run = async (
     },
   ))
     events.push(e);
-  return { planner: seen[0], answer: seen[1], calls: seen.length };
+  const given = events.find((e) => e.type === 'kernel.result')?.data as
+    { mime: string; body: { kind: string; text?: string } }[] | undefined;
+  const text = given?.find((p) => p.mime.startsWith('text/'))?.body.text;
+  return { planner: seen[0], answer: seen[1], calls: seen.length, text, events };
 };
 
 const goal = 'Svar alltid med en punktliste på høyst fem punkter.';
@@ -127,5 +130,36 @@ describe('a project’s goal in the answer call', () => {
     const sent = JSON.stringify(answer?.messages);
     expect(sent).not.toContain(fnr);
     expect(sent).toContain('Saken gjelder «NATIONAL_ID_');
+  });
+
+  it('a service\u2019s input checks read the project\u2019s goal with the question', async () => {
+    const rule = [{ id: 'no-case-numbers', kind: 'regex', pattern: '\\bsak \\d{4}/\\d+' }];
+    const { text, calls, events } = await run(
+      'Alt gjelder sak 2024/113.',
+      {},
+      { 'custom-rules': rule },
+    );
+    expect(text).toBe('Dette kan ikke besvares i denne tjenesten.');
+    expect(calls).toBe(0);
+    expect(events.find((e) => e.type === 'x.guardrails.rule')?.data).toMatchObject({
+      rule: 'no-case-numbers',
+      stage: 'input',
+      outcome: 'refused',
+    });
+    const without = await run('Svar kort.', {}, { 'custom-rules': rule });
+    expect(without.calls).toBe(2);
+  });
+
+  it('refuses a question in a project whose goal holds what the service refuses', async () => {
+    const fnr = ['158385', '10075'].join('');
+    const { calls, text } = await run(
+      `Saken gjelder ${fnr}.`,
+      {},
+      {
+        'pii-before-model': { categories: ['national-id'], action: 'refuse' },
+      },
+    );
+    expect(calls).toBe(0);
+    expect(text).not.toContain(fnr);
   });
 });

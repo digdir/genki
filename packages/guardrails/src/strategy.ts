@@ -436,6 +436,10 @@ export const guardStrategy = <C>(
       config,
     );
     const question = questionOf(input);
+    // The user's goal reaches the model on every turn, so the input checks read it with the
+    // question: what a service refuses in a question, it refuses in a project's goal (#1172).
+    const goal = ctx.userInstructions?.trim();
+    const checkedText = goal ? `${goal}\n\n${question}` : question;
     const pii = guardrails.piiBeforeModel;
 
     const asked = detectLanguage(question).language;
@@ -478,14 +482,13 @@ export const guardStrategy = <C>(
     const notice =
       choice.fallback && writesText(config) ? `${say(defaultMessages.unsupported)}\n\n` : '';
 
-    if (pii?.action === 'refuse' && findPii(question, pii.categories).length > 0) {
+    if (pii?.action === 'refuse' && findPii(checkedText, pii.categories).length > 0) {
       yield* refusal(say(pii.message ?? defaultMessages.pii), told([]));
       return;
     }
 
     // The user's goal sits after the owner's instructions and before the house style and language,
     // so the owner's and the organisation's text comes last and wins (#1172).
-    const goal = ctx.userInstructions?.trim();
     const scoped = guarded(
       [goal ? projectGoalInstruction(masked(goal)) : undefined, assembled.instruction]
         .filter((text): text is string => Boolean(text))
@@ -494,7 +497,7 @@ export const guardStrategy = <C>(
     const runtime = ruleRuntime(ctx, () => primaryModel(scoped));
 
     if (rules.length > 0) {
-      const checked = await applyRules(rules, 'input', question, runtime);
+      const checked = await applyRules(rules, 'input', checkedText, runtime);
       if (checked.refused) {
         yield ruleEvent(checked.rule, 'input', 'refused');
         yield* refusal(say(checked.message ?? defaultMessages.rule), told([]));
@@ -502,7 +505,7 @@ export const guardStrategy = <C>(
       }
     }
 
-    if (await offTopic(guardrails, question, () => primaryModel(scoped))) {
+    if (await offTopic(guardrails, checkedText, () => primaryModel(scoped))) {
       yield* refusal(say(guardrails.refuseTopics?.message ?? defaultMessages.topic), told([]));
       return;
     }
@@ -512,7 +515,7 @@ export const guardStrategy = <C>(
       const checked = await checkPurpose(
         purposeRule,
         ctx.capability.description,
-        question,
+        checkedText,
         await decider(scoped, purposeRule.model),
       );
       yield checked.event;
@@ -533,7 +536,7 @@ export const guardStrategy = <C>(
           data: {
             id: 'purpose-review',
             reason: 'review',
-            prompt: [textPart(say(defaultMessages.purposeReview)), textPart(question)],
+            prompt: [textPart(say(defaultMessages.purposeReview)), textPart(checkedText)],
             responseSchema: {
               type: 'object',
               properties: { within: { type: 'boolean' }, reviewer: { type: 'string' } },

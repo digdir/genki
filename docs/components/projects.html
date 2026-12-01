@@ -123,7 +123,9 @@
                 request. The guard adds it to the answer calls of agent-loop, rag-single-shot,
                 single-call and step-flow, after the service's instructions and before the house
                 style and the answer language, so the owner's and the organisation's text comes last
-                and wins. remote-agent does not get it. It adds no model call.
+                and wins. remote-agent does not get it. It adds no model call. The service's input
+                checks read the goal with the question, and its personal-data rule masks the goal as
+                it masks the question.
               </li>
               <li>
                 A thread is in at most one project, of its own owner. With «Prosjekter» on, a thread
