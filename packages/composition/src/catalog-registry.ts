@@ -146,6 +146,7 @@ export type CatalogResult =
 
 const shortId = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const fullId = /^[a-z0-9][a-z0-9._/-]{0,199}$/;
+const tenantIdPrefix = /^\d{9}\//;
 const fieldName = /^[A-Za-z0-9_.]+$/;
 const tenantSecret = /^secret:\/\/tenant(?:\/|-)(\d{9})\/([a-z0-9][a-z0-9._-]*)$/;
 
@@ -679,6 +680,15 @@ export class CatalogRegistry {
           ? fullId.test(id)
           : shortId.test(id.slice(input.scope.length + 1));
       if (!idOk) return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }] };
+      // An organisation's dataset ids begin with its number, and a drop removes every dataset with
+      // its id from the knowledge database: a platform dataset with such an id would be dropped too.
+      if (input.kind === 'dataset' && input.scope === platformScope && tenantIdPrefix.test(id))
+        return {
+          ok: false,
+          errors: [
+            { path: 'id', message: 'a platform dataset id cannot begin with an organisation number' },
+          ],
+        };
       const existing = this.#slots.get(keyOf(input.kind, id));
       if (existing && existing.scope !== input.scope)
         return { ok: false, errors: [{ path: 'id', message: `${id} belongs to another scope` }] };
