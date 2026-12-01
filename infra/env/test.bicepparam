@@ -152,7 +152,6 @@ param demoRecorderAudience = empty(recorderAudience) ? hostnameBinderAudience : 
 param demoRecorderSettings = {
   speechEndpoint: readEnvironmentVariable('DEMO_SPEECH_ENDPOINT', '')
   audioEndpoint: readEnvironmentVariable('DEMO_AUDIO_ENDPOINT', '')
-  directorModel: readEnvironmentVariable('DEMO_DIRECTOR_MODEL', '')
   elevenLabsKeySecret: readEnvironmentVariable('DEMO_ELEVENLABS_KEY_SECRET_NAME', '')
   signInKeySecret: readEnvironmentVariable('DEMO_SIGN_IN_KEY_SECRET_NAME', '')
 }

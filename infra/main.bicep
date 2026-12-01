@@ -254,7 +254,7 @@ param demoRecorderEnabled bool = false
 @description('The Entra audience the recorder asks a token for and the API accepts from it, api://<client id> of genki\'s API app registration.')
 param demoRecorderAudience string = ''
 
-@description('The recorder\'s speechEndpoint, audioEndpoint and directorModel, and the names of the Key Vault secrets it may read: elevenLabsKeySecret and signInKeySecret. Each must exist before the deploy that names it. Empty values leave each off.')
+@description('The recorder\'s speechEndpoint and audioEndpoint, and the names of the Key Vault secrets it may read: elevenLabsKeySecret and signInKeySecret. Each must exist before the deploy that names it. Empty values leave each off.')
 param demoRecorderSettings object = {}
 
 @description('The block preview renderer (ADR 0073): an app with internal ingress only that draws a design element as a PNG with scripts off and no network. Needs blockPreviewImage and the Key Vault secret blockPreviewTokenSecretName before the deploy that turns it on; the API alone gets the same secret.')

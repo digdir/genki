@@ -97,6 +97,12 @@ const Recording = z
       .describe(
         'The most the recorder may spend on models for this recording, approved by the requester',
       ),
+    requesterAdmitted: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the requester could use models in lockdown when they approved costCapUsd; the director runs with model admission only then',
+      ),
     costUsd: z.number().optional().describe('What the recorder spent on models'),
     lines: z
       .array(lineScore)
@@ -241,13 +247,11 @@ export const demoRoutes: RouteConfig[] = [
           genkiVersion,
           recorder,
           storyboard: Storyboard,
-          fromClaude: z
-            .object({
-              version: z.number().int(),
-              undo: demoFields.optional().describe('The newest version not saved by Claude Code'),
-            })
-            .optional()
-            .describe('The latest version was saved by Claude Code through the demo connector'),
+          sceneTags: z
+            .record(z.string(), z.string())
+            .describe(
+              'The if-match tag of each scene by its id; every step carries an id here, s1, s2 and on for one stored without, and its tag as version, which a save drops',
+            ),
           recordings: z.array(RecordingInDemo),
         }),
         'The demo',

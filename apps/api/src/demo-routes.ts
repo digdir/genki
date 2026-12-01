@@ -5,7 +5,7 @@ import {
   voiceNeedsApproval,
   type Principal,
 } from '@genai/contracts';
-import { connectorCaller } from './design-connector/acting.js';
+import { mayUseModels } from '@genai/composition';
 import { isDeepStrictEqual } from 'node:util';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -68,13 +68,11 @@ import {
   storyboardKind,
   storyboardNotApprovedType,
   claimWithoutSourceType,
-  claudeReason,
-  claudeSaveKind,
-  claudeSavesOf,
-  type ClaudeSaveSpec,
   storyboardOf,
   type StoryboardSpec,
 } from './demo-storyboard.js';
+import { sceneTag, sceneTags, withSceneIds } from './demo-director.js';
+import { connectorCaller } from './design-connector/acting.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 
@@ -161,12 +159,26 @@ const recordingsOf = async (store: ConfigEntryStore, demo?: string) =>
     .filter((r) => demo === undefined || r.spec.demo === demo)
     .sort(newestFirst);
 
+const withoutStepVersions = (body: unknown) => {
+  const steps = (body as { steps?: unknown } | undefined)?.steps;
+  return Array.isArray(steps)
+    ? {
+        ...(body as object),
+        steps: steps.map((step: unknown) =>
+          step && typeof step === 'object'
+            ? Object.fromEntries(Object.entries(step).filter(([key]) => key !== 'version'))
+            : step,
+        ),
+      }
+    : body;
+};
+
 const bodyOf = async (c: Context) => {
   if ((c.req.header('content-type') ?? '').includes('yaml')) {
     const read = readDemo(await c.req.text());
     return read.ok ? { ok: true as const, spec: read.spec } : read;
   }
-  const parsed = demoSpec.safeParse(await c.req.json().catch(() => undefined));
+  const parsed = demoSpec.safeParse(withoutStepVersions(await c.req.json().catch(() => undefined)));
   return parsed.success
     ? { ok: true as const, spec: parsed.data }
     : { ok: false as const, errors: problemsOf(parsed.error) };
@@ -191,7 +203,7 @@ export const createDemosModule =
     const viewer = async (c: Context, mounted: MountDeps, edit = false) => {
       const principal = await mounted.authenticate(c.req.raw);
       if (!principal) return { response: problem(c, 401) };
-      if (!(edit ? mayEditDemos(principal) : mayViewDemos(principal)))
+      if (!(edit ? mayEditDemos(principal) : mayViewDemos(principal)) || connectorCaller(c.req.raw))
         return { response: problem(c, 403) };
       return { principal };
     };
@@ -240,16 +252,6 @@ export const createDemosModule =
 
     const demoVersions = async (id: string) =>
       (await store.history(demoKind, platformScope, id)) as ConfigEntry<DemoSpec>[];
-
-    const fromClaudeOf = async (versions: readonly ConfigEntry<DemoSpec>[]) => {
-      const latest = versions.at(-1);
-      if (!latest) return undefined;
-      const saves = new Set((await claudeSavesOf(store, latest.id)).map((s) => s.spec.demoVersion));
-      const fromClaude = (v: ConfigEntry<DemoSpec>) => saves.has(v.version);
-      if (!fromClaude(latest)) return undefined;
-      const before = versions.findLast((v) => !fromClaude(v));
-      return { version: latest.version, ...(before ? { undo: before.spec } : {}) };
-    };
 
     const storyboardFor = async (id: string, actor: string) =>
       storyboardOf(await demoVersions(id), await latestStoryboard(store, id), actor);
@@ -317,7 +319,6 @@ export const createDemosModule =
           const demo = await latestDemo(store, c.req.param('id') ?? '');
           if (!demo) return problem(c, 404);
           const versions = await demoVersions(demo.id);
-          const fromClaude = await fromClaudeOf(versions);
           const recordedSpec = (r: ConfigEntry<RecordingSpec>) =>
             versions.find((v) => v.version === r.spec.demoVersion)?.spec;
           const recordings = await recordingsOf(store, demo.id);
@@ -332,11 +333,15 @@ export const createDemosModule =
               ...kept.filter((n) => !retaken.includes(n)),
             ].sort((a, b) => a - b);
           };
+          const scenes = withSceneIds(demo.spec);
           return c.json({
-            ...demoView(demo),
+            ...demoView({
+              ...demo,
+              spec: { ...scenes, steps: scenes.steps.map((s) => ({ ...s, version: sceneTag(s) })) },
+            }),
+            sceneTags: sceneTags(scenes),
             genkiVersion: deps.appVersion ?? null,
             recorder: mode,
-            ...(fromClaude ? { fromClaude } : {}),
             storyboard: storyboardOf(
               versions,
               await latestStoryboard(store, demo.id),
@@ -381,10 +386,6 @@ export const createDemosModule =
         app.post('/operator/demos/:id/storyboard', async (c) => {
           const g = await viewer(c, mounted, true);
           if ('response' in g) return g.response;
-          if (connectorCaller(c.req.raw))
-            return problem(c, 403, [
-              { path: 'storyboard', message: 'Claude Code cannot approve a storyboard' },
-            ]);
           const reason = changeReasonOf(c) ?? '';
           if (!isReasonLongEnough(reason))
             return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
@@ -434,11 +435,9 @@ export const createDemosModule =
           const id = c.req.param('id') ?? '';
           if (!demoIdPattern.test(id))
             return problem(c, 400, [{ path: 'id', message: 'a demo id is a lowercase slug' }]);
-          const given = changeReasonOf(c) ?? '';
-          if (!isReasonLongEnough(given))
+          const reason = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(reason))
             return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
-          const viaConnector = connectorCaller(c.req.raw) !== undefined;
-          const reason = claudeReason(given, viaConnector);
           const body = await bodyOf(c);
           if (!body.ok) return problem(c, 400, body.errors);
           const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
@@ -453,8 +452,8 @@ export const createDemosModule =
               reason,
               `demo:${id}`,
               () =>
-                one(async () => {
-                  const saved = await appendVersion<DemoSpec>(store, {
+                one(() =>
+                  appendVersion<DemoSpec>(store, {
                     kind: demoKind,
                     scope: platformScope,
                     id,
@@ -463,22 +462,8 @@ export const createDemosModule =
                     by: actorOf(g.principal),
                     reason,
                     ...(expected !== undefined ? { ifVersion: expected } : {}),
-                  });
-                  if (viaConnector) {
-                    const saves = await claudeSavesOf(store, id);
-                    await appendVersion<ClaudeSaveSpec>(store, {
-                      kind: claudeSaveKind,
-                      scope: platformScope,
-                      id,
-                      spec: { demoVersion: saved.version },
-                      deleted: false,
-                      by: actorOf(g.principal),
-                      reason,
-                      ifVersion: saves.at(-1)?.version ?? 0,
-                    });
-                  }
-                  return saved;
-                }),
+                  }),
+                ),
             );
             c.header('genai-task', done.task);
             return c.json(demoView(done.value), existed ? 200 : 201);
@@ -584,7 +569,6 @@ export const createDemosModule =
               })),
               claimWithoutSourceType,
             );
-          const viaConnector = connectorCaller(c.req.raw) !== undefined;
           const wholeRetake =
             retakeOf !== undefined && new Set(retakeSteps ?? []).size === demo.spec.steps.length;
           if (upTo === undefined && !editOf && (!retakeOf || wholeRetake)) {
@@ -632,7 +616,9 @@ export const createDemosModule =
                     files: [],
                     requestedBy: actorOf(g.principal),
                     ...(upTo !== undefined ? { upTo } : {}),
-                    ...(costCapUsd !== undefined ? { costCapUsd } : {}),
+                    ...(costCapUsd !== undefined
+                      ? { costCapUsd, requesterAdmitted: mayUseModels(g.principal) }
+                      : {}),
                   };
                   const retake = (from: ConfigEntry<RecordingSpec>, steps: number[]) => {
                     const spec: RecordingSpec = {
@@ -694,7 +680,7 @@ export const createDemosModule =
                 recorderNotSetUpType,
               );
             }
-            if (upTo === demo.spec.steps.length && !viaConnector)
+            if (upTo === demo.spec.steps.length)
               await one(async () => {
                 const approval = await latestStoryboard(store, demo.id);
                 if (approval?.spec.demoVersion !== demo.version)

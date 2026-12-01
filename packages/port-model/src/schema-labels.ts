@@ -63,6 +63,7 @@ const nb = {
       tools: 'Kan bruke verktøy',
       'json-schema': 'Svarer etter skjema',
       reasoning: 'Resonnerer',
+      vision: 'Leser bilder',
     },
   },
   apis: {
@@ -167,6 +168,7 @@ const nb = {
       tools: 'Kan bruke verktøy',
       'json-schema': 'Svarer etter skjema',
       reasoning: 'Resonnerer',
+      vision: 'Leser bilder',
     },
   },
 } satisfies Record<string, LabelText>;
@@ -187,6 +189,7 @@ const en: Record<keyof typeof nb, LabelText> = {
       tools: 'Can use tools',
       'json-schema': 'Answers by a schema',
       reasoning: 'Reasons',
+      vision: 'Reads images',
     },
   },
   apis: {
@@ -285,6 +288,7 @@ const en: Record<keyof typeof nb, LabelText> = {
       tools: 'Can use tools',
       'json-schema': 'Answers by a schema',
       reasoning: 'Reasons',
+      vision: 'Reads images',
     },
   },
 };

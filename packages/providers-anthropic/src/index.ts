@@ -129,8 +129,11 @@ const toAnthropic = (messages: ChatMessage[]) => {
       // The API refuses empty content on any message but a last assistant one.
       const content = assistantContent(m);
       if (content.length) out.push({ role: 'assistant', content });
-    } else if (m.role !== 'tool') out.push({ role: 'user', content: escapeNoteTag(m.content) });
-    else {
+    } else if (m.role !== 'tool') {
+      if (m.images?.length)
+        throw new ModelError('unsupported', 'this adapter sends no images to the model');
+      out.push({ role: 'user', content: escapeNoteTag(m.content) });
+    } else {
       const result: ToolResultBlockParam = {
         type: 'tool_result',
         tool_use_id: m.toolCallId,

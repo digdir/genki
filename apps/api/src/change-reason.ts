@@ -58,6 +58,8 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /operator/plugins/manifest-check': 'check',
   'POST /operator/quality/matrix/estimate': 'check',
   'POST /operator/demo-drafts': 'run',
+  'POST /operator/demos/:id/director': 'run',
+  'POST /operator/demos/:id/scenes/:sceneId/preview-line': 'run',
   'POST /operator/demos/validate': 'check',
   // Reads what people labelled; nothing counts until a batch is accepted with a reason.
   'POST /operator/quality/sink-labels/fetch': 'check',
@@ -75,6 +77,11 @@ export const selfAuthenticatedWrites = new Set([
   'POST /recorder/demos/:id/recordings',
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',
+  'POST /recorder/recordings/:id/director',
+  'PUT /recorder/line-previews/:previewId',
+  'POST /recorder/line-previews/:previewId/fail',
+  'PUT /recorder/voice-samples/:voice',
+  'POST /recorder/voice-samples/:voice/fail',
 ]);
 
 export const routeOf = (c: Context) => {

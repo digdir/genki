@@ -1,4 +1,5 @@
 import {
+  imageDataUrl,
   ModelError,
   shape,
   type ChatChunk,
@@ -133,6 +134,18 @@ export const responsesParams = (
           arguments: call.arguments,
         });
       }
+    } else if (message.role === 'user' && message.images?.length) {
+      input.push({
+        role: 'user',
+        content: [
+          ...(message.content ? [{ type: 'input_text' as const, text: message.content }] : []),
+          ...message.images.map((i) => ({
+            type: 'input_image' as const,
+            image_url: imageDataUrl(i),
+            detail: i.detail ?? ('auto' as const),
+          })),
+        ],
+      });
     } else {
       input.push({
         role: message.role === 'system' ? 'developer' : 'user',

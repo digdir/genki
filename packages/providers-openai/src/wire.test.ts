@@ -137,4 +137,59 @@ describe('the OpenAI requests on the wire', () => {
       },
     ]);
   });
+
+  it('sends a user message with images as text and image parts on both chat APIs', async () => {
+    const { fetch, seen } = recording((url) =>
+      url.endsWith('/responses') ? response() : completion(),
+    );
+    const chat = openAiChat.connect(endpoint(base, fetch));
+    const bytes = new Uint8Array([1, 2, 3]);
+    const withImages: ChatRequest = {
+      messages: [
+        {
+          role: 'user',
+          content: 'Bilde 1:',
+          images: [
+            { image: { mediaType: 'image/jpeg', data: 'AAEC' }, detail: 'high' },
+            {
+              image: {
+                kind: 'media-input',
+                mediaType: 'image/png',
+                bytes: 3,
+                sha256: 'x',
+                body: bytes,
+              },
+            },
+          ],
+        },
+      ],
+    };
+    await chat.chat(
+      { deployment: 'gpt', api: 'openai/chat-completions@1', options: {} },
+      withImages,
+      signal(),
+    );
+    await chat.chat(
+      { deployment: 'gpt', api: 'openai/responses@1', options: {} },
+      withImages,
+      signal(),
+    );
+    expect(seen.map((s) => s.body)).toEqual([
+      '{"model":"gpt","messages":[{"role":"user","content":[{"type":"text","text":"Bilde 1:"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AAEC","detail":"high"}},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]}],"stream":false}',
+      '{"model":"gpt","input":[{"role":"user","content":[{"type":"input_text","text":"Bilde 1:"},{"type":"input_image","image_url":"data:image/jpeg;base64,AAEC","detail":"high"},{"type":"input_image","image_url":"data:image/png;base64,AQID","detail":"auto"}]}],"store":false,"include":["reasoning.encrypted_content"],"stream":false}',
+    ]);
+  });
+
+  it('sends a user message without images as plain text, as before', async () => {
+    const { fetch, seen } = recording(() => completion());
+    const chat = openAiChat.connect(endpoint(base, fetch));
+    await chat.chat(
+      { deployment: 'gpt', api: 'openai/chat-completions@1', options: {} },
+      { messages: [{ role: 'user', content: 'Hei', images: [] }] },
+      signal(),
+    );
+    expect(seen[0]?.body).toBe(
+      '{"model":"gpt","messages":[{"role":"user","content":"Hei"}],"stream":false}',
+    );
+  });
 });

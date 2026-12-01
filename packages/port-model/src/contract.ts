@@ -28,6 +28,8 @@ export interface ModelContractFixture {
   basePath?: string;
   api?: string;
   modelOptions?: Record<string, unknown>;
+  /** The image data URLs a request body carries, in order. */
+  images?(body: Record<string, unknown>): string[];
   reply(scenario: ModelScenario, body: Record<string, unknown>, path: string): FakeReply;
 }
 
@@ -35,9 +37,11 @@ export interface ModelContractSubject {
   declared: Capability[];
   script?(scenario: ModelScenario): void;
   calls?(): number;
+  sentImages?(): string[];
   open(
     capabilities: Capability[],
     signal?: AbortSignal,
+    unmaskedMedia?: string[],
   ): { port: ModelPort; metered: { usage: Usage; model?: Ref }[] };
 }
 
@@ -52,7 +56,15 @@ export const modelContractTarget = async (
       scenario = next;
     },
     calls: () => server.seen.length,
-    open: (capabilities, signal = new AbortController().signal) => {
+    ...(fixture.images
+      ? {
+          sentImages: () => {
+            const last = server.seen.at(-1);
+            return last && fixture.images ? fixture.images(last.body) : [];
+          },
+        }
+      : {}),
+    open: (capabilities, signal = new AbortController().signal, unmaskedMedia) => {
       const api =
         fixture.adapter.apis.find((a) => a.id === fixture.api) ??
         fixture.adapter.apis.find((a) => a.kind === 'chat') ??
@@ -89,6 +101,7 @@ export const modelContractTarget = async (
         principal: { kind: 'employee', issuer: 'contract', subject: 'kari', tenant: '991825827' },
         task: 'contract',
         signal,
+        ...(unmaskedMedia ? { unmaskedMedia } : {}),
         meter: async (usage, model) => {
           metered.push({ usage, ...(model ? { model } : {}) });
         },
@@ -105,6 +118,19 @@ const tool = {
   name: 'finn_sak',
   description: 'Finner en sak',
   parameters: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'] },
+};
+
+const pixel =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==';
+
+const askWithImage = {
+  messages: [
+    {
+      role: 'user' as const,
+      content: 'Hva viser bildet?',
+      images: [{ image: { mediaType: 'image/png', data: pixel }, detail: 'low' as const }],
+    },
+  ],
 };
 
 const drain = async (stream: AsyncIterable<unknown>) => {
@@ -220,7 +246,29 @@ export const modelContract: ContractSuite<ModelContractSubject> = {
           'unsupported',
           'reasoning',
         );
+        await checkFailsWith(() => port.chat(askWithImage), 'unsupported', 'vision');
         await checkFailsWith(() => drain(port.chatStream(ask('x'))), 'unsupported', 'stream');
+        checkEqual(s.calls?.(), before, 'upstream calls');
+      },
+    },
+    {
+      name: 'a declared vision capability sends each image to the provider as a data URL',
+      run: async (s) => {
+        if (!s.declared.includes('vision') || !s.script || !s.sentImages) return skipped;
+        s.script({ kind: 'text', text: 'En prikk' });
+        const { port } = s.open(['vision'], undefined, ['image/*']);
+        const result = await port.chat(askWithImage);
+        checkEqual(result.content, 'En prikk', 'content');
+        checkEqual(s.sentImages(), [`data:image/png;base64,${pixel}`], 'images on the wire');
+      },
+    },
+    {
+      name: 'an image without the service recording unmasked image input is refused before the provider is called',
+      run: async (s) => {
+        if (!s.declared.includes('vision')) return skipped;
+        const { port } = s.open(['vision']);
+        const before = s.calls?.();
+        await checkFailsWith(() => port.chat(askWithImage), 'refused', 'image without consent');
         checkEqual(s.calls?.(), before, 'upstream calls');
       },
     },

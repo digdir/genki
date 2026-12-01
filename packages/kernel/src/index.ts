@@ -65,9 +65,11 @@ export * from './media.js';
 export * from './provider-objects.js';
 export * from './hostname-claims.js';
 export {
+  chatImageMediaTypes,
   chatShape,
   decideShape,
   embedShape,
+  maxChatImages,
   maxDecisionQuestions,
   mediaTypesOf,
   type MediaFound,

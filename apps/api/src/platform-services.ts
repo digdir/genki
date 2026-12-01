@@ -1,14 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Event, Principal, Usage } from '@genai/contracts';
-import type { DefinitionStore } from '@genai/definitions';
+import { promptPath, type DefinitionStore } from '@genai/definitions';
 import { parse as parseYaml } from 'yaml';
-import { builderServiceId, demoWriterServiceId, optimiserServiceId } from '@genai/strategy-builder';
+import {
+  builderServiceId,
+  demoCutServiceId,
+  demoDirectorServiceId,
+  demoWriterServiceId,
+  optimiserServiceId,
+} from '@genai/strategy-builder';
 import type { DraftRunOutcome } from './draft-runner.js';
 import { ownedElsewhere } from './model-access.js';
 import type { ModuleDeps } from './platform-modules.js';
 
-export { builderServiceId, demoWriterServiceId, optimiserServiceId };
+export { builderServiceId, demoCutServiceId, demoWriterServiceId, optimiserServiceId };
 
 type ServiceDeps = Pick<
   ModuleDeps,
@@ -73,14 +79,36 @@ export const publishPlatformServices = async (
   definitions: Pick<DefinitionStore, 'publish'>,
   configDir: string,
 ) => {
-  for (const id of [builderServiceId, optimiserServiceId, demoWriterServiceId]) {
+  const skills = join(configDir, 'skills');
+  for (const file of existsSync(skills)
+    ? readdirSync(skills).filter((f) => f.endsWith('.yaml'))
+    : []) {
+    const result = await definitions.publish(
+      parseYaml(readFileSync(join(skills, file), 'utf8')),
+      'platform:seed',
+      'local configuration',
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  }
+  for (const id of [
+    builderServiceId,
+    optimiserServiceId,
+    demoWriterServiceId,
+    demoCutServiceId,
+    demoDirectorServiceId,
+  ]) {
     const definition = parseYaml(
       readFileSync(join(configDir, 'services', `${id}.yaml`), 'utf8'),
-    ) as { spec: { strategy: { config: { instructions: string } } } };
-    const prompt = definition.spec.strategy.config.instructions;
-    const result = await definitions.publish(definition, 'platform:seed', 'local configuration', {
-      [prompt]: readFileSync(join(configDir, prompt), 'utf8'),
-    });
+    ) as { spec: { strategy: { config: Record<string, string> } } };
+    const prompts = Object.values(definition.spec.strategy.config).filter((v) =>
+      promptPath.test(v),
+    );
+    const result = await definitions.publish(
+      definition,
+      'platform:seed',
+      'local configuration',
+      Object.fromEntries(prompts.map((p) => [p, readFileSync(join(configDir, p), 'utf8')])),
+    );
     if (!result.ok) throw new Error(JSON.stringify(result.errors));
   }
 };

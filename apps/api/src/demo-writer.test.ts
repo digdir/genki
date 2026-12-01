@@ -317,6 +317,35 @@ describe('the demo writer', () => {
     expect(checked.ok).toBe(true);
   });
 
+  it('gives a stored scene id to the first step that keeps it, and none to a second', () => {
+    const stored = {
+      title: 'Logg inn',
+      description: '',
+      audience: [],
+      language: 'nb-NO',
+      voice: 'cedar',
+      app: 'portal' as const,
+      path: '/#/',
+      steps: [{ id: 'intro', say: 'Først.' }],
+    };
+
+    const checked = specFromReply(
+      {
+        title: 'Logg inn',
+        app: 'portal',
+        path: '/#/',
+        steps: [
+          { say: 'En.', keep: 1 },
+          { say: 'To.', keep: 1 },
+        ],
+      },
+      defaultDemoSettings,
+      stored as Parameters<typeof specFromReply>[2],
+    );
+
+    expect(checked.ok && checked.spec.steps.map((s) => s.id)).toEqual(['intro', undefined]);
+  });
+
   it('drops the chapter music and card sound of a kept step that no longer starts a chapter', () => {
     const stored = {
       title: 'Logg inn',

@@ -333,6 +333,14 @@ const usage = object({
 
 const toolCall = object({ id: ref(), name: plain(), arguments: text });
 
+export const chatImageMediaTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const maxChatImages = 100;
+
+const chatImage = object({
+  image: media(chatImageMediaTypes),
+  detail: optional(oneOf('low', 'high')),
+});
+
 /** Chat as the model port has it; `continuation` is the replay state each adapter declares. */
 export const chatShape = (continuations: readonly Shape[] = []): OperationShape => {
   const continuation = continuations.length
@@ -343,7 +351,7 @@ export const chatShape = (continuations: readonly Shape[] = []): OperationShape 
       messages: array(
         variant('role', {
           system: { content: text },
-          user: { content: text },
+          user: { content: text, images: optional(array(chatImage, { max: maxChatImages })) },
           assistant: { content: text, toolCalls: optional(array(toolCall)), ...continuation },
           tool: { content: text, toolCallId: ref() },
         }),

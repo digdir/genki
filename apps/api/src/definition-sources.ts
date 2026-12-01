@@ -71,6 +71,7 @@ export const localDefinitionSources = (
   const promptsDir = join(configDir, 'prompts');
   return [
     { dir: join(configDir, 'blocks') },
+    { dir: join(configDir, 'skills') },
     { dir: join(configDir, 'flows'), promptsDir },
     { dir: join(configDir, 'services'), promptsDir },
     ...(isDevMode(env) ? [{ dir: join(configDir, 'dev-services'), promptsDir }] : []),

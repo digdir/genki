@@ -351,4 +351,26 @@ describe('recording in the recorder job', () => {
     expect([started.status, upload.status, finish.status]).toEqual([201, 200, 200]);
     expect((await latestRecordings(configEntries)).map((r) => r.spec.status)).toEqual(['recorded']);
   });
+
+  it('lets the recorder reach every recorder write with its Entra token in the locked test environment', async () => {
+    const { call, token } = await boot({ lockdown: true });
+    const bearer = await token();
+    const writes: [string, string, { json?: unknown; body?: BodyInit }][] = [
+      [
+        'POST',
+        '/recorder/recordings/r1/director',
+        { json: { task: 'review', parts: [{ type: 'text', text: 'Frame at 1 s' }] } },
+      ],
+      ['PUT', '/recorder/line-previews/p1', { body: new Uint8Array([1, 2, 3]) }],
+      ['POST', '/recorder/line-previews/p1/fail', { json: { error: 'no voice' } }],
+      ['PUT', '/recorder/voice-samples/no-such-voice', { body: new Uint8Array([1, 2, 3]) }],
+      ['POST', '/recorder/voice-samples/no-such-voice/fail', { json: { error: 'no voice' } }],
+    ];
+
+    const statuses = [];
+    for (const [method, path, init] of writes)
+      statuses.push((await call(path, bearer, { method, ...init })).status);
+
+    expect(statuses).toEqual([404, 404, 404, 404, 404]);
+  });
 });

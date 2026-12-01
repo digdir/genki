@@ -39,7 +39,12 @@ const { queue, voice, record } = workflow.jobs as { queue: Job; voice: Job; reco
 const jobs = [queue, voice, record];
 const list = queue.steps[0] as Step;
 
-const runList = (key: string, answer: string, samples = '{"data":[]}') => {
+const runList = (
+  key: string,
+  answer: string,
+  samples = '{"data":[]}',
+  previews = '{"data":[]}',
+) => {
   const dir = mkdtempSync(join(tmpdir(), 'demo-recorder-'));
   try {
     const bin = join(dir, 'bin');
@@ -47,7 +52,7 @@ const runList = (key: string, answer: string, samples = '{"data":[]}') => {
     const curl = join(bin, 'curl');
     writeFileSync(
       curl,
-      `#!/usr/bin/env bash\ncat > "${dir}/headers"\necho "$@" >> "${dir}/args"\ncase "$*" in *voice-samples*) printf '%s' '${samples}' ;; *) printf '%s' '${answer}' ;; esac\n`,
+      `#!/usr/bin/env bash\ncat > "${dir}/headers"\necho "$@" >> "${dir}/args"\ncase "$*" in *voice-samples*) printf '%s' '${samples}' ;; *line-previews*) printf '%s' '${previews}' ;; *) printf '%s' '${answer}' ;; esac\n`,
       {
         mode: 0o755,
       },
@@ -137,6 +142,18 @@ describe('the demo-recorder workflow', () => {
     expect(args).toContain('https://api.example/recorder/voice-samples?status=queued');
   });
 
+  it('counts the queued line previews with the queued recordings', () => {
+    const { output, args } = runList(
+      'k',
+      '{"data":[{"id":"a","demo":"x"}]}',
+      '{"data":[]}',
+      '{"data":[{"id":"abababababababab"}]}',
+    );
+
+    expect(output).toBe('count=2\n');
+    expect(args).toContain('https://api.example/recorder/line-previews?status=queued');
+  });
+
   it('stores the voiced samples before it records, without letting them stop a recording', () => {
     const samples = record.steps.find((s) => s.run === 'node scripts/demo.ts samples') as Step & {
       'continue-on-error'?: boolean;
@@ -218,6 +235,10 @@ describe('the demo-recorder workflow', () => {
     expect(record.steps.at(-1)?.env?.DEMO_AUDIO_ENDPOINT).toBe(
       "${{ vars.DEMO_DIRECTOR_CLIENT_ID != '' && vars.DEMO_AUDIO_ENDPOINT || '' }}",
     );
+  });
+
+  it('sends the record job no director model, since the director runs in genki', () => {
+    expect(record.steps.at(-1)?.env).not.toHaveProperty('DEMO_DIRECTOR_MODEL');
   });
 
   it('pins every action to a full commit SHA and checks out without keeping the token', () => {

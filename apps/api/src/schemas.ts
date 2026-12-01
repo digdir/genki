@@ -111,6 +111,8 @@ const strategyLabels: Record<string, SchemaLabels> = {
   'builder-assistant': platformServiceSchemaLabels,
   optimiser: platformServiceSchemaLabels,
   'demo-writer': platformServiceSchemaLabels,
+  'demo-director': platformServiceSchemaLabels,
+  'demo-cut': platformServiceSchemaLabels,
 };
 
 const text = (nb: string, en: string): UiText => ({ nb, en });

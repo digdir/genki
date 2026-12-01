@@ -1,4 +1,4 @@
-// Turns a capture into a film: word timings, an edit list from the AI director, review rounds and the render.
+// Turns a capture into a film: word timings, an edit list from the AI director through genki, review rounds and the render.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -112,17 +112,12 @@ export const timeWords = async (
   return log;
 };
 
-export const aiFromEnv = (
-  env: NodeJS.ProcessEnv,
-  token: () => Promise<string>,
-  spend: Spend,
-): Ai | undefined =>
-  env.DEMO_AUDIO_ENDPOINT && env.DEMO_DIRECTOR !== 'off' && approved(spend)
+export const aiOf = (env: NodeJS.ProcessEnv, spend: Spend): Ai | undefined =>
+  spend.director && env.DEMO_DIRECTOR !== 'off' && approved(spend)
     ? {
-        endpoint: env.DEMO_AUDIO_ENDPOINT,
-        deployment: env.DEMO_DIRECTOR_MODEL || 'gpt-5.5',
-        token,
+        link: spend.director,
         budgetUsd: leftUsd(spend),
+        spentUsd: () => spend.spentUsd,
         charge: (usd) => {
           spend.spentUsd += usd;
         },
@@ -157,8 +152,8 @@ export const makeFilm = async (out: string, name: string, voices: string, spend:
   let edl: Edl;
   if (kept !== undefined) edl = parseEdl(kept, log);
   else {
-    const ai = aiFromEnv(process.env, token, spend);
-    const estimate = ai ? estimateUsd(log, ai.deployment) : 0;
+    const ai = aiOf(process.env, spend);
+    const estimate = ai ? estimateUsd(log) : 0;
     const result =
       ai && estimate <= ai.budgetUsd
         ? await direct(log, out, ai).catch((error: unknown) => {
@@ -210,12 +205,14 @@ export const editFilm = async (
   instruction: string,
   spend: Spend,
 ) => {
-  const token = tokenOnce();
   const log = parseCaptureLog(JSON.parse(readFileSync(join(out, 'events.json'), 'utf8')));
   const before = parseEdl(JSON.parse(readFileSync(join(out, 'edl.json'), 'utf8')), log);
-  const ai = aiFromEnv(process.env, token, spend);
-  refuseOverCap(spend, ai ? estimateReviseUsd(log, before, ai.deployment) : 0, 'The edit');
-  if (!ai) throw new Error('Set DEMO_AUDIO_ENDPOINT, with DEMO_DIRECTOR not off, to edit a film');
+  const ai = aiOf(process.env, spend);
+  refuseOverCap(spend, ai ? estimateReviseUsd(log, before) : 0, 'The edit');
+  if (!ai)
+    throw new Error(
+      'An edit needs a queued recording to call the director through, with DEMO_DIRECTOR not off',
+    );
   const { edl, costUsd } = await revise(log, before, instruction, ai);
   writeRunJson(out, 'edl.json', edl);
   console.log(`director: edited for ${costUsd.toFixed(2)} USD`);
