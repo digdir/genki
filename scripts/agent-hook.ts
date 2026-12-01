@@ -15,11 +15,17 @@ import {
 } from './verify.ts';
 import { npmCommand } from './setup.ts';
 
+export interface BackgroundTask {
+  type?: string;
+  command?: string;
+}
+
 export interface HookInput {
   cwd?: string;
   tool_name?: string;
   tool_input?: { command?: string; file_path?: string };
   stop_hook_active?: boolean;
+  background_tasks?: BackgroundTask[];
 }
 
 export interface Decision {
@@ -38,8 +44,27 @@ const staleMessage = 'run npm run verify: the verify stamp does not match the wo
 
 export const agentHooksOff = (env: NodeJS.ProcessEnv) => env.GITHUB_ACTIONS === 'true';
 
-export const stopDecision = (state: TreeState, stopHookActive: boolean): Decision => {
-  if (!state.ownChanges || state.fresh) return allow;
+const backgroundTasksOf = (input: HookInput): BackgroundTask[] =>
+  Array.isArray(input.background_tasks)
+    ? input.background_tasks.filter((task) => typeof task === 'object' && task !== null)
+    : [];
+
+const verifySegment =
+  /^\s*(?:\w+=\S*\s+)*(?:mise exec -- )?(?:npm run verify|node scripts\/verify\.ts)(?:\s|$)/;
+
+const runsVerify = (command: unknown) =>
+  typeof command === 'string' && command.split(/[;&|(\n]/).some((part) => verifySegment.test(part));
+
+// Subagents and verify runs wake the session when they end; other shells and monitors may not.
+const waitingOnOwnWork = (tasks: BackgroundTask[]) =>
+  tasks.some((task) => task.type === 'subagent' || runsVerify(task.command));
+
+export const stopDecision = (
+  state: TreeState,
+  stopHookActive: boolean,
+  backgroundTasks: BackgroundTask[] = [],
+): Decision => {
+  if (!state.ownChanges || state.fresh || waitingOnOwnWork(backgroundTasks)) return allow;
   if (stopHookActive)
     return {
       code: 0,
@@ -50,6 +75,9 @@ export const stopDecision = (state: TreeState, stopHookActive: boolean): Decisio
     };
   return { code: 2, stderr: staleMessage };
 };
+
+export const stopFromInput = (state: TreeState, input: HookInput): Decision =>
+  stopDecision(state, input.stop_hook_active === true, backgroundTasksOf(input));
 
 const gitSubcommand = (words: string[], start: number) => {
   let at = start + 1;
@@ -191,7 +219,7 @@ const main = async () => {
       await formatFile(root, input.tool_input.file_path).catch(() => {});
     return emit(allow);
   }
-  if (mode === 'stop') return emit(stopDecision(treeState(root), input.stop_hook_active === true));
+  if (mode === 'stop') return emit(stopFromInput(treeState(root), input));
   if (mode === 'bash') {
     const command = input.tool_input?.command ?? '';
     return emit(isPushCommand(command) ? bashDecision(command, treeState(root)) : allow);

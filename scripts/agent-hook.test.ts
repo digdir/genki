@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   agentHooksOff,
   bashDecision,
+  type HookInput,
   isPushCommand,
   parsePushedRefs,
   prePushDecision,
   stopDecision,
+  stopFromInput,
 } from './agent-hook.ts';
 import { hooksPathArgs, hooksPathWanted, repoRoot } from './setup.ts';
 
@@ -34,6 +36,66 @@ describe('the Stop hook', () => {
     const decision = stopDecision(stale, true);
     expect(decision.code).toBe(0);
     expect(JSON.parse(decision.stdout ?? '{}').systemMessage).toMatch(/stale verify stamp/);
+  });
+
+  it('lets a turn end without verify while its own subagent is still working', () => {
+    const subagent = {
+      id: 'a1',
+      type: 'subagent',
+      status: 'running',
+      agent_type: 'general-purpose',
+    };
+    expect(stopDecision(stale, false, [subagent])).toEqual({ code: 0 });
+  });
+
+  it('lets a turn end without verify while npm run verify runs in the background', () => {
+    for (const command of [
+      'cd ../genki-x && npm run verify',
+      'cd ../genki-x; DOCKER_HOST=unix:///x mise exec -- npm run verify > verify.log 2>&1',
+      'npm run verify -- --static',
+      'node scripts/verify.ts',
+    ])
+      for (const type of ['shell', 'monitor'])
+        expect(stopDecision(stale, false, [{ type, command }]), `${type}: ${command}`).toEqual({
+          code: 0,
+        });
+  });
+
+  it('still blocks a finished turn whose tree is stale', () => {
+    expect(stopDecision(stale, false, []).code).toBe(2);
+  });
+
+  it('still blocks when the only background work is a shell or monitor that is not verify', () => {
+    const devServer = { type: 'shell', status: 'running', command: 'npm start' };
+    const ciWatch = { type: 'monitor', status: 'running', command: 'gh pr checks 12 --watch' };
+    expect(stopDecision(stale, false, [devServer, ciWatch]).code).toBe(2);
+  });
+
+  it('still blocks when a background command only mentions verify', () => {
+    for (const command of [
+      'grep -n "npm run verify" AGENTS.md',
+      'git diff scripts/verify.ts',
+      'while true; do sleep 60; done # npm run verify',
+      'npm run verify:x',
+    ])
+      expect(stopDecision(stale, false, [{ type: 'shell', command }]).code, command).toBe(2);
+  });
+
+  it('still blocks while only a teammate, a workflow or a task without a type is in the background', () => {
+    for (const task of [{ type: 'teammate' }, { type: 'workflow' }, { command: 'npm start' }])
+      expect(stopDecision(stale, false, [task]).code, JSON.stringify(task)).toBe(2);
+  });
+
+  it('reads the background work from the Stop input and ignores a field of another shape', () => {
+    const subagent = { type: 'subagent', status: 'running' };
+    expect(stopFromInput(stale, { background_tasks: [subagent] }).code).toBe(0);
+    expect(stopFromInput(stale, {}).code).toBe(2);
+    expect(stopFromInput(stale, { stop_hook_active: true }).code).toBe(0);
+    for (const field of ['subagent', [null, 'subagent'], { type: 'subagent' }])
+      expect(
+        stopFromInput(stale, { background_tasks: field } as unknown as HookInput).code,
+        JSON.stringify(field),
+      ).toBe(2);
   });
 });
 
