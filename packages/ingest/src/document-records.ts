@@ -437,9 +437,11 @@ export const pushRecord = async (options: PushRecordOptions): Promise<RunCounts>
   // time, so a push writes whatever a full run wrote since; the full run's own writes give way.
   const plan = {
     ...planned,
-    writes: planned.writes.map((write) =>
-      'read' in write ? { ...write, read: undefined } : write,
-    ),
+    writes: planned.writes.map((write) => {
+      const always = { ...write };
+      if ('read' in always) delete always.read;
+      return always;
+    }),
   };
   await options.onPlan?.(plan);
   await options.records.apply(

@@ -336,7 +336,7 @@ describe('pushRecord', () => {
     // A write with `read` gives way to a record changed since; a push's listing is the newest.
     const writes = apply.mock.calls.flatMap((call) => call[0].plan.writes);
     expect(writes.map((w) => w.kind)).toEqual(['changed', 'delete']);
-    expect(writes.filter((w) => 'read' in w && w.read !== undefined)).toEqual([]);
+    expect(writes.filter((w) => 'read' in w)).toEqual([]);
   });
 });
 
