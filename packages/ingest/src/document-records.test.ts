@@ -4,6 +4,7 @@ import {
   indexRecord,
   ingestListing,
   metadataHash,
+  pushRecord,
   planRun,
   type DocumentRecords,
   type ListedDocument,
@@ -306,6 +307,36 @@ describe('ingestListing', () => {
     const plan = apply.mock.calls[0]?.[0].plan;
     expect(plan?.process).toEqual([]);
     expect(plan?.writes).toEqual([{ kind: 'seen', id: 'a' }]);
+  });
+});
+
+describe('pushRecord', () => {
+  it('a push writes its document whatever a full run wrote after the push read the records', async () => {
+    const apply = vi.fn<DocumentRecords['apply']>(async () => undefined);
+    const records = {
+      owned: async () => [owned('a', { change: 5 })],
+      apply,
+    } as unknown as DocumentRecords;
+    const documents = async function* () {
+      yield listed('a', 'sha-newer');
+    };
+    for (const listing of [
+      { deletes: 'explicit' as const, complete: () => true, documents },
+      { deletes: 'explicit' as const, complete: () => true, documents: async function* () {} },
+    ])
+      await pushRecord({
+        records,
+        listing,
+        dataset: 'digdir/docs',
+        pipeline: 'docs',
+        generation: 'g-1',
+        record: 'a',
+        send: async () => undefined,
+      });
+    // A write with `read` gives way to a record changed since; a push's listing is the newest.
+    const writes = apply.mock.calls.flatMap((call) => call[0].plan.writes);
+    expect(writes.map((w) => w.kind)).toEqual(['changed', 'delete']);
+    expect(writes.filter((w) => 'read' in w && w.read !== undefined)).toEqual([]);
   });
 });
 

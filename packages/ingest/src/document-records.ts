@@ -429,10 +429,18 @@ export const pushRecord = async (options: PushRecordOptions): Promise<RunCounts>
   const owned = (
     await options.records.owned(options.dataset, options.pipeline, options.generation)
   ).filter((record) => record.id === options.record);
-  const plan = planRun(listed, owned, {
+  const planned = planRun(listed, owned, {
     complete: options.listing.complete(),
     deletes: options.listing.deletes,
   });
+  // Its listing is the newest read of the file, and its queue runs one job per document at a
+  // time, so a push writes whatever a full run wrote since; the full run's own writes give way.
+  const plan = {
+    ...planned,
+    writes: planned.writes.map((write) =>
+      'read' in write ? { ...write, read: undefined } : write,
+    ),
+  };
   await options.onPlan?.(plan);
   await options.records.apply(
     {
