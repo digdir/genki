@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { baselineEdl } from './demo-edl.ts';
 import { estimatedWords, type CaptureLog } from './demo-events.ts';
-import { aiFromEnv, editFilm, hearClip, keepVoices } from './demo-film.ts';
+import { aiOf, editFilm, hearClip, keepVoices } from './demo-film.ts';
 import { OverCap, spendOf } from './demo-voice.ts';
 
 const clip = '0123456789abcdef.mp3';
@@ -36,23 +36,28 @@ afterEach(() => {
 });
 
 describe('making a film', () => {
-  it('gives the director no model without an approved cap, with the director off, or without an endpoint', () => {
-    const env = { DEMO_AUDIO_ENDPOINT: 'https://x.openai.azure.com' };
+  it('gives the director no route without an approved cap, with the director off, or without a queued recording to call it through', () => {
+    const director = { api: 'https://api.example', auth: async () => ({}), recording: 'r1' };
 
-    expect(aiFromEnv(env, token, spendOf())).toBeUndefined();
-    expect(aiFromEnv({ ...env, DEMO_DIRECTOR: 'off' }, token, spendOf(5))).toBeUndefined();
-    expect(aiFromEnv({}, token, spendOf(5))).toBeUndefined();
-    expect(aiFromEnv(env, token, spendOf(5, 1.5))).toMatchObject({
-      deployment: 'gpt-5.5',
+    expect(aiOf({}, { ...spendOf(), director })).toBeUndefined();
+    expect(aiOf({ DEMO_DIRECTOR: 'off' }, { ...spendOf(5), director })).toBeUndefined();
+    expect(aiOf({}, spendOf(5))).toBeUndefined();
+    expect(aiOf({}, { ...spendOf(5, 1.5), director })).toMatchObject({
+      link: director,
       budgetUsd: 3.5,
     });
   });
 
-  it('counts every director call it is charged for in the film spend', () => {
-    const spend = spendOf(5);
-    aiFromEnv({ DEMO_AUDIO_ENDPOINT: 'https://x.openai.azure.com' }, token, spend)?.charge?.(0.4);
+  it('counts every director call it is charged for in the film spend, and reports that spend to the API', () => {
+    const spend = {
+      ...spendOf(5),
+      director: { api: 'https://a', auth: async () => ({}), recording: 'r' },
+    };
+    const ai = aiOf({}, spend);
+    ai?.charge?.(0.4);
 
     expect(spend.spentUsd).toBeCloseTo(0.4);
+    expect(ai?.spentUsd?.()).toBeCloseTo(0.4);
   });
 
   it('keeps the voice clips the film was cut to with their word timings, and skips a clip that is missing or misnamed', () => {

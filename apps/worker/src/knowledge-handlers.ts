@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SettingError } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import {
   chunkingOf,
@@ -54,6 +55,7 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
   isPartsKey,
   GenerationBusy,
@@ -68,6 +70,7 @@ import {
 } from '@genai/port-knowledge';
 import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding';
 import type { RunProgress } from './run-progress.js';
+import { rederiveWork, type RederiveDeps } from './conversion-rederive.js';
 import { seedWork } from './conversion-seed.js';
 import { nativeOutputEntry, type NativeOutputStore } from '@genai/port-blob';
 import type { PortContext } from '@genai/kernel';
@@ -104,10 +107,16 @@ export interface KnowledgeHandlerDeps {
   docling?: DocumentConverter;
   /**
    * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
-   * parts as `docling-parts` 2, with heading levels (issue 516). Without it, or when it fails, the
-   * parts are version 1.
+   * parts as `docling-parts` 3, with heading levels (issue 516) and without running headers (issue
+   * 635), and version 2 beside it for one release. Without it, or when it fails, the parts are version 1.
+   * A re-derive job reads it too, on a worker without Docling (issue 1184).
    */
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
+  /**
+   * A dataset's files under a sha256 prefix, and a KUDOS file's verified bytes: with them, with
+   * `pdfLayout` and Docling's output in Blob, the worker works re-derive batches (issue 1184).
+   */
+  rederive?: Pick<RederiveDeps, 'files' | 'fetch'>;
   /**
    * The Blob container for converters' native output (#473), keyed by file sha256; the text layer
    * has none, so nothing is written there until Docling.
@@ -304,9 +313,7 @@ export const indexConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 8;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_INDEX_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_INDEX_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 
@@ -319,9 +326,7 @@ export const convertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 2;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_CONVERT_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_CONVERT_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 
@@ -1049,7 +1054,13 @@ export const knowledgeWork = (
     if (partsKey && (await partsFromBlob(conversions, job.data.file, partsKey))) return;
     let stored: { pages: string[]; output?: Uint8Array; outputPath?: string; failure?: string };
     // Parts made from this conversion, when it is new: Docling's from its output, a PDF's text layer's from its pages.
-    let parts: { derivation: Derivation; derive: () => ConversionUnit[] } | undefined;
+    let parts:
+      | {
+          derivation: Derivation;
+          derive: () => ConversionUnit[];
+          beside?: { derivation: Derivation; derive: () => ConversionUnit[] };
+        }
+      | undefined;
     // A conversion stored by an earlier try is not made again: only its waits are ended. A file
     // stored as unreachable is fetched again, by every try. Only this version and settings count:
     // a seeded Docling conversion is another's.
@@ -1087,10 +1098,21 @@ export const knowledgeWork = (
         const output = conversion.output;
         if (made.name === doclingIdentity.name && output) {
           const layout = await layoutOf(file);
-          parts = {
-            derivation: layout ? doclingPartsLevelledDerivation : doclingPartsDerivation,
-            derive: () => doclingParts(readDoclingOutput(output), layout ? { layout } : {}).units,
-          };
+          parts = layout
+            ? {
+                derivation: doclingPartsHeadersDerivation,
+                derive: () =>
+                  doclingParts(readDoclingOutput(output), { layout, runningHeaders: true }).units,
+                // Version 2 too for one release, so a revert to code that reads no version 3 still finds parts.
+                beside: {
+                  derivation: doclingPartsLevelledDerivation,
+                  derive: () => doclingParts(readDoclingOutput(output), { layout }).units,
+                },
+              }
+            : {
+                derivation: doclingPartsDerivation,
+                derive: () => doclingParts(readDoclingOutput(output)).units,
+              };
         }
         // By its bytes, not its name or media type: a source can pass on a server's Content-Type,
         // such as application/octet-stream for a PDF.
@@ -1136,6 +1158,9 @@ export const knowledgeWork = (
             partsKey,
           )
         : undefined;
+    // After the parts that end the waits, so an index job never reads the version beside them first.
+    if (madeParts && parts?.beside)
+      await storeParts(conversions, key, parts.beside.derivation, parts.beside.derive, outputPath);
     // A parts job ends the waits on pages only under the conversion's own key, and stores its pages
     // before it fails on its parts, so a Docling job's retry derives its parts from Blob and does
     // not call Docling again.
@@ -1271,6 +1296,21 @@ export const knowledgeWork = (
                 NonNullable<KnowledgeHandlerDeps['nativeOutputs']>
               >,
               sendIndex,
+              ...(deps.log ? { log: deps.log } : {}),
+              ...(deps.bound ? { bound: deps.bound } : {}),
+            }),
+          ]
+        : []),
+      ...(deps.conversions && deps.nativeOutputs?.read && deps.pdfLayout && deps.rederive
+        ? [
+            rederiveWork({
+              conversions: deps.conversions,
+              outputs: { read: deps.nativeOutputs.read },
+              ...deps.rederive,
+              pdfLayout: deps.pdfLayout,
+              sendIndex,
+              queue: deps.knowledge,
+              heavy: deps.heavy,
               ...(deps.log ? { log: deps.log } : {}),
               ...(deps.bound ? { bound: deps.bound } : {}),
             }),

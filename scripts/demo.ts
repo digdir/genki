@@ -1346,6 +1346,128 @@ export const uploadSamples = async (
   }
 };
 
+export interface QueuedPreview {
+  id: string;
+  voice: string;
+  language: string;
+  text: string;
+  respell?: Respellings;
+  costCapUsd?: number;
+}
+
+export const previewsFile = () => resolve('demos/out/previews.json');
+
+const previewId = /^[0-9a-f]{16}$/;
+
+const previewSchema = z.strictObject({
+  id: z.string().regex(previewId),
+  voice: z.string().refine((v) => demoVoiceOf(v) !== undefined),
+  language: z.string().regex(languageTag),
+  text: z.string().min(1).max(1000),
+  respell: z
+    .partialRecord(
+      queuedProvider,
+      z.record(z.string().max(60), z.string().max(120)).refine((g) => Object.keys(g).length <= 100),
+    )
+    .optional(),
+  costCapUsd: z.number().min(0).max(maxCostCapUsd).optional(),
+});
+
+export const queuedPreviewsOf = async (
+  api: string,
+  auth: RecorderAuth,
+  send: typeof fetch = fetch,
+): Promise<QueuedPreview[]> => {
+  const base = api.replace(/\/$/, '');
+  const res = await send(`${base}/recorder/line-previews?status=queued`, {
+    headers: await auth(),
+  });
+  if (!res.ok) throw new Error(`The queued line previews answered ${res.status}`);
+  const { data } = (await res.json()) as {
+    data: (Omit<QueuedPreview, 'respell'> & { respell?: Record<string, string> })[];
+  };
+  return data.flatMap(({ respell, ...q }) => {
+    const provider = providerOf(q.voice);
+    const parsed = previewSchema.safeParse({
+      ...q,
+      ...(respell && provider ? { respell: { [provider]: respell } } : {}),
+    });
+    return parsed.success ? [parsed.data as QueuedPreview] : [];
+  });
+};
+
+const readPreviews = (): QueuedPreview[] => {
+  try {
+    return z
+      .array(previewSchema)
+      .parse(JSON.parse(readFileSync(previewsFile(), 'utf8'))) as QueuedPreview[];
+  } catch {
+    return [];
+  }
+};
+
+const previewLine = (preview: QueuedPreview): Line => ({ say: preview.text });
+
+export const voicePreviews = async (
+  cache: string,
+  previews: QueuedPreview[],
+  speech: Speech,
+  say: typeof speak = speak,
+) => {
+  const spent: Record<string, number> = {};
+  for (const preview of previews) {
+    if (preview.costCapUsd === undefined && voiceNeedsApproval(preview.voice)) {
+      console.log(`preview ${preview.id}: not voiced, ${preview.voice} needs an approved cap`);
+      continue;
+    }
+    const spend = spendOf(preview.costCapUsd);
+    try {
+      await say(previewLine(preview), preview, cache, speech, spend);
+      console.log(`preview ${preview.id}: voiced`);
+    } catch (error) {
+      console.log(
+        `preview ${preview.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      spent[`preview:${preview.id}`] = spend.spentUsd;
+    }
+  }
+  return spent;
+};
+
+export const uploadPreviews = async (
+  api: string,
+  auth: RecorderAuth,
+  cache: string,
+  previews: QueuedPreview[],
+  send: typeof fetch = fetch,
+  read: (file: string) => Buffer = readFileSync,
+) => {
+  const base = api.replace(/\/$/, '');
+  for (const preview of previews) {
+    const headers = await auth();
+    const clip = clipOf(cache, preview, previewLine(preview));
+    const fail = (message: string) =>
+      send(`${base}/recorder/line-previews/${preview.id}/fail`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+    if (!cached(clip)) {
+      await fail('the voice job made no clip of this line');
+      continue;
+    }
+    const usd = Math.round(voiceSpentOf(cache, `preview:${preview.id}`) * 100) / 100;
+    const res = await send(`${base}/recorder/line-previews/${preview.id}?costUsd=${usd}`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'audio/mpeg' },
+      body: new Uint8Array(read(clip)),
+    });
+    if (!res.ok && res.status !== 409) await fail(`the API refused the clip with ${res.status}`);
+    console.log(`preview ${preview.id}: ${res.ok ? 'stored' : `answered ${res.status}`}`);
+  }
+};
+
 async function voiceQueued() {
   const cache = cacheDir();
   mkdirSync(cache, { recursive: true });
@@ -1370,6 +1492,7 @@ async function voiceQueued() {
     }
   }
   Object.assign(spent, await voiceSamples(cache, speech));
+  Object.assign(spent, await voicePreviews(cache, readPreviews(), speech));
   writeRunJson(cache, basename(spentFile(cache)), spent);
   if (failed) process.exitCode = 1;
 }
@@ -1630,7 +1753,10 @@ async function recordStored(id: string, silent: boolean): Promise<DemoResult> {
   );
   if (!res.ok) throw new Error(`The recording ${id} answered ${res.status}`);
   const stored = (await res.json()) as StoredRecording;
-  const spend = spendOf(stored.costCapUsd, voiceSpentOf(cacheDir(), stored.id));
+  const spend: Spend = {
+    ...spendOf(stored.costCapUsd, voiceSpentOf(cacheDir(), stored.id)),
+    director: { api: env.DEMO_API_URL, auth: recorderAuth, recording: stored.id },
+  };
   if (stored.editOf && stored.instruction)
     return editStored(
       stored,
@@ -2353,11 +2479,17 @@ async function main(argv: string[]) {
       console.error(error instanceof Error ? error.message : String(error));
       return [];
     });
+    const previews = await queuedPreviewsOf(api, recorderAuth).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return [];
+    });
     mkdirSync(resolve('demos/out'), { recursive: true });
     writeRunJson(dirname(queuedFile()), basename(queuedFile()), found);
     writeRunJson(dirname(samplesFile()), basename(samplesFile()), samples);
+    writeRunJson(dirname(previewsFile()), basename(previewsFile()), previews);
     console.log(`${found.length} queued: ${found.map((q) => q.demo).join(', ') || 'none'}`);
     console.log(`${samples.length} voice samples to make`);
+    console.log(`${previews.length} line previews to make`);
     return;
   }
   if (mode === 'samples') {
@@ -2367,6 +2499,7 @@ async function main(argv: string[]) {
         'Set DEMO_API_URL and DEMO_RECORDER_KEY or DEMO_RECORDER_AUDIENCE to store samples',
       );
     await uploadSamples(api, recorderAuth, cacheDir(), readSamples());
+    await uploadPreviews(api, recorderAuth, cacheDir(), readPreviews());
     return;
   }
   if (mode === 'voice' && queued) return voiceQueued();

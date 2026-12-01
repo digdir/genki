@@ -1,322 +1,446 @@
-import {
-  Alert,
-  Button,
-  Heading,
-  Link,
-  Paragraph,
-  Popover,
-  Select,
-  Switch,
-  Tag,
-} from '@digdir/designsystemet-react';
+import { Button, Dialog, Heading, Link, Paragraph, Popover } from '@digdir/designsystemet-react';
 import {
   approvalUsd,
-  claimsWithoutSource,
   demoVoiceOf,
+  demoVoices,
   filmCostUsd,
   filmPaletteOf,
-  pageProblem,
+  filmStyles,
   retakeCostUsd,
-  sceneProblem,
+  voiceCostUsd,
   voiceNeedsApproval,
-  type FilmScene,
   type FilmStyle,
 } from '@genai/contracts';
 import { useFormat } from '@genai/i18n/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ApiClient, DemoDetail, DemoRecording, DemoStep } from '../../api';
-import { useAsync } from '../../hooks';
-import { useT } from '../../i18n';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ApiError,
+  type ApiClient,
+  type DemoDetail,
+  type DemoSpec,
+  type DirectorChange,
+  type DirectorProposal,
+  type LinePreview,
+} from '../../api';
+import { navigate, useAsync } from '../../hooks';
+import { useT, type PlainKey } from '../../i18n';
 import { EmptyState, ErrorState, Loading } from '../../states';
-import { DialogError, Flash, ReasonDialog } from '../../ui';
-import { describeCommand } from './commands';
-import { chapterCardSeconds, chaptersOf, isFilmLook, scenesOf, type Chapter } from './film';
+import { Flash } from '../../ui';
+import { slugOf } from './Editor';
+import {
+  openRecordingOf,
+  progressOf,
+  sceneIdOf,
+  sceneTitleOf,
+  sceneTagOf,
+  spokenSeconds,
+  stageOf,
+  stages,
+  type Stage,
+} from './scenes';
 import {
   canRecord,
   clock,
-  demoState,
   editHref,
   editionsOf,
+  failureText,
   hasFile,
   isOpen,
+  problemText,
   progressText,
   queueing,
   recordingHref,
-  requestRecording,
-  scoreOf,
-  StateTag,
-  toneOf,
-  failureText,
+  soundHref,
+  specOnly,
+  stepsDone,
   useActions,
   useFileUrl,
   useOnce,
   workflowUrl,
-  type DemoState,
-  type Edition,
-  problemText,
-  specOnly,
 } from './shared';
-import { StudioDirector } from './StudioDirector';
+import { Preview, SceneCard, type CanvasScene } from './StudioCanvas';
 import {
-  claimsOfLine,
-  FilmInspector,
-  soundOf,
-  StudioInspector,
-  styleName,
-  type StepSound,
-  type StudioClaim,
-} from './StudioInspector';
-import { clockTenths, sceneKindLabel, StudioTimeline, type Selection } from './StudioTimeline';
+  StudioChat,
+  type ChatAction,
+  type ChatChange,
+  type ChatItem,
+  type Chip,
+} from './StudioChat';
 import { hasEditList, useFilm } from './useFilm';
 
 const pollMs = 3000;
-const narrowBelow = 860;
-const speeds = [0.5, 1, 1.5] as const;
+const linePollMs = 1500;
 
-const musicLabel = { pulse: 'studio.musicPulse' } as const;
-
-const useNarrow = () => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box || typeof ResizeObserver === 'undefined') return;
-    const check = () => setNarrow(box.clientWidth > 0 && box.clientWidth < narrowBelow);
-    check();
-    const observer = new ResizeObserver(check);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, narrow] as const;
+const stageLabel: Record<Stage, PlainKey> = {
+  idea: 'studio.pathIdea',
+  scenes: 'studio.pathScenes',
+  recording: 'studio.pathRecording',
+  film: 'studio.pathFilm',
 };
 
-const EditableLine = ({
-  value,
-  label,
-  onChange,
-  onFocus,
-}: {
-  value: string;
-  label: string;
-  onChange: (text: string) => void;
-  onFocus: () => void;
-}) => {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (box && box.textContent !== value && document.activeElement !== box) box.textContent = value;
-  }, [value]);
+const styleLabel: Record<FilmStyle, PlainKey> = {
+  digdir: 'studio.lookDigdir',
+  walkthrough: 'studio.lookWalkthrough',
+};
+
+const lengths = [
+  { label: 'studio.length30', seconds: 30 },
+  { label: 'studio.length60', seconds: 60 },
+  { label: 'studio.length120', seconds: 120 },
+] as const;
+
+const apps = [
+  { label: 'studio.appPortal', app: 'portal' },
+  { label: 'studio.appConsole', app: 'console' },
+] as const;
+
+const sceneChips = ['studio.chipShorter', 'studio.chipPlainer', 'studio.chipFormal'] as const;
+const boardChips = [
+  'studio.chipShorterStart',
+  'studio.chipFormalTone',
+  'studio.chipPlainer',
+] as const;
+const filmChips = ['studio.chipShorterStart', 'studio.chipMusic', 'studio.chipCalmer'] as const;
+
+const handoff = new Map<string, ChatItem[]>();
+
+const usdOf = (f: ReturnType<typeof useFormat>, value: number) =>
+  f.number(value, { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+
+const Path = ({ stage }: { stage: Stage }) => {
+  const t = useT();
+  const at = stages.indexOf(stage);
   return (
-    <div
-      ref={ref}
-      className="script-text"
-      role="textbox"
-      aria-multiline="true"
-      aria-label={label}
-      contentEditable="plaintext-only"
-      suppressContentEditableWarning
-      spellCheck={false}
-      onFocus={onFocus}
-      onInput={(e) => onChange(e.currentTarget.textContent ?? '')}
-    />
+    <ol className="dstudio-path" aria-label={t('studio.progress')}>
+      {stages.map((s, i) => (
+        <li key={s} className={i < at ? 'is-done' : i === at ? 'is-now' : undefined}>
+          <span className="dstudio-dot" aria-hidden="true" />
+          {t(stageLabel[s])}
+          {i <= at ? (
+            <span className="visually-hidden">
+              {`, ${i < at ? t('studio.pathDone') : t('studio.pathNow')}`}
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ol>
   );
 };
 
-const chapterAt = (chapters: Chapter[], at: number) =>
-  chapters.find((c) => at >= c.from && at < c.to) ?? chapters.at(-1);
-
-const Icon = ({ d }: { d: string }) => (
-  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-    <path
-      d={d}
-      fill="currentColor"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-const Review = ({
-  api,
-  demo,
-  edition,
-  state,
-  chapters,
-  poster,
-  video,
+const Head = ({
+  title,
+  stage,
+  look,
+  actions,
 }: {
-  api: ApiClient;
-  demo: DemoDetail;
-  edition: Edition | undefined;
-  state: DemoState;
-  chapters: Chapter[];
-  poster: string | undefined;
-  video: string | undefined;
+  title: string;
+  stage: Stage;
+  look?: ReactNode;
+  actions?: ReactNode;
 }) => {
   const t = useT();
-  const f = useFormat();
-  const actions = useActions(api);
-  const player = useRef<HTMLVideoElement>(null);
-  const [now, setNow] = useState(0);
-  const recording = edition?.recording;
-  const lines = recording?.lines ?? [];
-  const weak = lines.filter((l) => l.score > 0);
-  const current = chapterAt(chapters, now);
-  const jump = (at: number) => {
-    if (!player.current) return;
-    player.current.currentTime = at;
-    void player.current.play()?.catch(() => undefined);
-  };
   return (
-    <div className="review">
-      <Flash message={actions.flash.message} />
-      <Alert data-size="sm" data-color="info" className="review-note">
-        {t('studio.narrowNote')}
-      </Alert>
-      <div className="stage review-stage">
-        {video ? (
-          <video
-            ref={player}
-            src={video}
-            poster={poster}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={t('demos.videoLabel', { title: demo.title })}
-            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-          />
-        ) : (
-          <span className="stage-empty">{t('studio.notRecorded')}</span>
-        )}
-      </div>
-      <div className="review-pad">
-        <div>
-          <Heading level={1} data-size="sm">
-            {demo.title}
-          </Heading>
-          <div className="review-meta">
-            <StateTag state={state} />
-            {edition && recording ? (
-              <span className="muted small">
-                {[
-                  recording.seconds !== undefined ? clock(recording.seconds) : '',
-                  t('studio.edition', { n: edition.n }),
-                  f.date(recording.finishedAt ?? recording.startedAt, 'medium'),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            ) : null}
-          </div>
-        </div>
-        {recording ? (
-          <div className="actions-row">
-            <Button data-size="sm" onClick={() => jump(now)}>
-              {t('demos.play')}
-            </Button>
-            <Button
-              data-size="sm"
-              variant="secondary"
-              onClick={() => void actions.download(recording, 'demo.mp4')}
-            >
-              {t('demos.download')}
-            </Button>
-            <Button data-size="sm" variant="secondary" onClick={() => void actions.copy(demo.id)}>
-              {t('demos.copyLink')}
-            </Button>
-          </div>
-        ) : null}
-        {chapters.length ? (
-          <>
-            <Heading level={2} data-size="2xs">
-              {t('studio.chapters')}
-            </Heading>
-            <ul className="review-chapters">
-              {chapters.map((c) => (
-                <li key={c.n}>
-                  <button
-                    type="button"
-                    aria-current={c === current ? 'true' : undefined}
-                    onClick={() => jump(c.from)}
-                  >
-                    <span className="num">{clock(c.from)}</span>
-                    {c.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-        {lines.length ? (
-          <details>
-            <summary>
-              {t('studio.qualityPerLine')}{' '}
-              <span className="muted">{t('studio.qualityWeak', { count: weak.length })}</span>
-            </summary>
-            <ul className="review-lines">
-              {lines.map((l) => (
-                <li key={l.step}>
-                  <span className="muted num">{t('studio.lineShort', { n: l.step })}</span>
-                  <span>{demo.steps[l.step - 1]?.say}</span>
-                  <span className={`score is-${toneOf(l.score)}`}>{l.score}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
+    <header className="dstudio-head">
+      <a className="dstudio-crumb" href="#/demos">
+        {t('demos.title')}
+      </a>
+      <span className="dstudio-crumb" aria-hidden="true">
+        /
+      </span>
+      <Heading level={1} data-size="2xs" className="dstudio-title">
+        {title}
+      </Heading>
+      <Path stage={stage} />
+      <span className="grow" />
+      {look}
+      {actions}
+    </header>
+  );
+};
+
+const EmptyBoard = () => {
+  const t = useT();
+  return (
+    <div className="dboard-empty">
+      <strong>{t('studio.scenesComing')}</strong>
+      <span>{t('studio.scenesComingText')}</span>
+      <div className="dboard-skeleton" aria-hidden="true">
+        <span />
+        <span />
+        <span />
       </div>
     </div>
   );
 };
 
-const SharePopover = ({
+export const NewStudio = ({ api }: { api: ApiClient }) => {
+  const t = useT();
+  const [length, setLength] = useState<number>(60);
+  const [app, setApp] = useState<DemoSpec['app']>('portal');
+  const [items, setItems] = useState<ChatItem[]>([
+    { key: 'hello', role: 'director', text: t('studio.ideaHello') },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const lengthName = t(lengths.find((l) => l.seconds === length)?.label ?? 'studio.length60');
+  const appName = t(apps.find((a) => a.app === app)?.label ?? 'studio.appPortal');
+  const save = async (spec: DemoSpec) => {
+    const base = (slugOf(spec.title) || 'ny-film').slice(0, 60);
+    for (const id of [base, `${base}-2`, `${base}-3`]) {
+      try {
+        return await api.saveDemo(id, specOnly(spec), t('studio.reasonFromIdea'), 0);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 409)) throw error;
+      }
+    }
+    throw new Error('no free address');
+  };
+  const send = async (text: string) => {
+    const idea = text || t('studio.ideaDefault', { app: appName });
+    const said: ChatItem = {
+      key: 'idea',
+      role: 'user',
+      text: idea,
+      note: `${lengthName} · ${appName}`,
+    };
+    setItems((all) => [...all, said, { key: 'typing', role: 'director', text: '', typing: true }]);
+    setBusy(true);
+    try {
+      const draft = await api.draftDemo(
+        `${idea}\n${t('studio.ideaBrief', { seconds: length, app: appName })}`,
+      );
+      const spec = { ...draft.spec, app, path: app === 'console' ? '/' : '/#/' };
+      const saved = await save(spec);
+      const seconds = spec.steps.reduce((sum, s) => sum + spokenSeconds(s.say), 0);
+      handoff.set(saved.id, [
+        items[0] ?? { key: 'hello', role: 'director', text: '' },
+        said,
+        {
+          key: 'drafted',
+          role: 'director',
+          text: t('studio.drafted', { count: spec.steps.length, length: clock(seconds) }),
+          changes: spec.steps.map((s, i) => ({ n: i + 1, after: sceneTitleOf(s) })),
+          ...(draft.usage ? { costNok: draft.usage.costNok } : {}),
+        },
+      ]);
+      navigate('/demos', { demo: saved.id });
+    } catch (error) {
+      setItems((all) => [
+        ...all.filter((i) => !i.typing),
+        {
+          key: `failed-${all.length}`,
+          role: 'director',
+          text:
+            error instanceof ApiError &&
+            error.problem?.type === 'urn:genai:problem:demo-writer-budget'
+              ? t('studio.draftBudget')
+              : t('studio.draftFailed'),
+        },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chips: Chip[] = [
+    ...lengths.map((l) => ({
+      label: t(l.label),
+      group: 'length' as const,
+      pressed: l.seconds === length,
+    })),
+    ...apps.map((a) => ({ label: t(a.label), group: 'app' as const, pressed: a.app === app })),
+  ];
+  return (
+    <div className="dstudio" data-size="sm">
+      <Head
+        title={t('studio.newFilm')}
+        stage="idea"
+        look={
+          <a className="dstudio-advanced" href="#/demos?new=1&advanced=1">
+            {t('studio.advanced')}
+          </a>
+        }
+      />
+      <div className="dstudio-body is-idea">
+        <StudioChat
+          items={items}
+          chips={chips}
+          placeholder={t('studio.ideaPlaceholder')}
+          busy={busy}
+          allowEmpty
+          onSend={(text) => void send(text)}
+          onChip={(chip) => {
+            const l = lengths.find((x) => t(x.label) === chip.label);
+            if (l) setLength(l.seconds);
+            const a = apps.find((x) => t(x.label) === chip.label);
+            if (a) setApp(a.app);
+          }}
+          onSelect={() => undefined}
+          onClearScope={() => undefined}
+        />
+        <section className="dcanvas" aria-label={t('studio.canvas')}>
+          <EmptyBoard />
+        </section>
+      </div>
+    </div>
+  );
+};
+
+const Look = ({
+  demo,
+  busy,
+  onSave,
+}: {
+  demo: DemoDetail;
+  busy: boolean;
+  onSave: (change: Partial<DemoSpec> | 'no-music', reason: string) => void;
+}) => {
+  const t = useT();
+  const style = demo.style ?? 'digdir';
+  const language = demoVoiceOf(demo.voice)?.language ?? demo.language;
+  const voices = demoVoices.filter((v) => v.language === language);
+  const voiceName = demoVoiceOf(demo.voice)?.name ?? demo.voice;
+  const chip = (label: string, pressed: boolean, onClick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      className="dchat-chip"
+      aria-pressed={pressed}
+      disabled={busy}
+      onClick={pressed ? undefined : onClick}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <Popover.TriggerContext>
+      <Popover.Trigger variant="secondary" data-size="sm" className="dstudio-look">
+        <i
+          className="dstudio-swatch"
+          style={{ background: filmPaletteOf(style).accentBase }}
+          aria-hidden="true"
+        />
+        {t(styleLabel[style])} · {voiceName}
+      </Popover.Trigger>
+      <Popover placement="bottom-end" data-size="sm">
+        <div className="dstudio-look-pop">
+          <Heading level={2} data-size="2xs">
+            {t('studio.voice')}
+          </Heading>
+          <div className="dchat-chips">
+            {voices.map((v) =>
+              chip(v.name, v.id === demo.voice, () =>
+                onSave(
+                  { voice: v.id, language: v.language },
+                  t('studio.reasonVoice', { voice: v.name }),
+                ),
+              ),
+            )}
+          </div>
+          <a href={soundHref(demo.id)} className="small">
+            {t('studio.hearVoices')}
+          </a>
+          <Heading level={2} data-size="2xs">
+            {t('studio.look')}
+          </Heading>
+          <div className="dchat-chips">
+            {filmStyles.map((s) =>
+              chip(t(styleLabel[s]), s === style, () =>
+                onSave({ style: s }, t('studio.reasonStyle', { style: t(styleLabel[s]) })),
+              ),
+            )}
+          </div>
+          <Heading level={2} data-size="2xs">
+            {t('studio.music')}
+          </Heading>
+          <div className="dchat-chips">
+            {chip(t('studio.musicPulse'), demo.music === 'pulse', () =>
+              onSave(
+                { music: 'pulse' },
+                t('studio.reasonMusic', { music: t('studio.musicPulse') }),
+              ),
+            )}
+            {chip(t('studio.musicNone'), !demo.music, () =>
+              onSave('no-music', t('studio.reasonMusic', { music: t('studio.musicNone') })),
+            )}
+          </div>
+          <a href={editHref(demo.id)} className="small">
+            {t('studio.advanced')}
+          </a>
+        </div>
+      </Popover>
+    </Popover.TriggerContext>
+  );
+};
+
+const Share = ({
   api,
   demo,
   recording,
+  open,
+  onClose,
 }: {
   api: ApiClient;
   demo: DemoDetail;
-  recording: DemoRecording | undefined;
+  recording: DemoDetail['recordings'][number] | undefined;
+  open: boolean;
+  onClose: () => void;
 }) => {
   const t = useT();
   const actions = useActions(api);
   return (
-    <>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      closeButton={t('common.close')}
+      aria-labelledby="dshare-h"
+      className="dshare"
+    >
       <Flash message={actions.flash.message} />
-      <Popover.TriggerContext>
-        <Popover.Trigger variant="secondary" data-size="sm">
-          {t('demos.download')}
-        </Popover.Trigger>
-        <Popover placement="bottom-end" data-size="sm">
-          <div className="share-menu">
-            <Button variant="tertiary" data-size="sm" onClick={() => void actions.copy(demo.id)}>
-              {t('demos.copyLink')}
+      <div className="stack">
+        <Heading level={2} data-size="xs" id="dshare-h">
+          {t('studio.shareTitle')}
+        </Heading>
+        <Paragraph data-size="sm" className="muted">
+          {t('studio.shareWho')}
+        </Paragraph>
+        <div className="actions-row">
+          <Button data-size="sm" onClick={() => void actions.copy(demo.id)}>
+            {t('demos.copyLink')}
+          </Button>
+          {recording ? (
+            <Button
+              data-size="sm"
+              variant="secondary"
+              onClick={() => void actions.download(recording, 'demo.mp4')}
+            >
+              {t('demos.downloadMp4')}
             </Button>
-            {recording ? (
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                onClick={() => void actions.download(recording, 'demo.mp4')}
-              >
-                {t('demos.downloadMp4')}
-              </Button>
-            ) : null}
-            {recording && hasFile(recording, 'demo.srt') ? (
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                onClick={() => void actions.download(recording, 'demo.srt')}
-              >
-                {t('demos.downloadSrt')}
-              </Button>
-            ) : null}
-          </div>
-        </Popover>
-      </Popover.TriggerContext>
-    </>
+          ) : null}
+          {recording && hasFile(recording, 'demo.srt') ? (
+            <Button
+              data-size="sm"
+              variant="secondary"
+              onClick={() => void actions.download(recording, 'demo.srt')}
+            >
+              {t('demos.downloadSrt')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </Dialog>
   );
 };
+
+const textFields = new Set(['say', 'chapter', 'title']);
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const directorProblem = (error: unknown): PlainKey => {
+  if (error instanceof ApiError && error.status === 503) return 'studio.directorUnavailable';
+  if (error instanceof ApiError && error.status === 429) return 'studio.draftBudget';
+  return 'studio.directorFailed';
+};
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 const StudioView = ({
   api,
@@ -332,424 +456,455 @@ const StudioView = ({
   const t = useT();
   const f = useFormat();
   const editions = useMemo(() => editionsOf(demo.recordings), [demo.recordings]);
-  const [picked, setPicked] = useState(chosen);
-  const edition = editions.find((e) => e.recording.id === picked) ?? editions.at(-1);
+  const edition = editions.find((e) => e.recording.id === chosen) ?? editions.at(-1);
   const recording = edition?.recording;
-  const open = demo.recordings.find(isOpen);
-  const latest = demo.recordings.find(
-    (r) => r.upTo === undefined && !isOpen(r) && r.status !== 'cancelled',
-  );
-  const newest = editions.at(-1);
-  const current = demoState(
-    { ...demo, ...(latest ? { latest } : {}), ...(newest ? { recorded: newest.recording } : {}) },
-    demo.genkiVersion,
-  );
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const says = useMemo(
-    () => demo.steps.map((s, i) => drafts[i + 1] ?? s.say),
-    [demo.steps, drafts],
-  );
-  const stored = useMemo(() => demo.steps.map((s) => s.say), [demo.steps]);
-  const [sceneDrafts, setSceneDrafts] = useState<Record<number, FilmScene>>({});
-  const [pageDrafts, setPageDrafts] = useState<Record<number, string>>({});
-  const looks = useMemo(
-    () =>
-      demo.steps.map((s, i) => {
-        const scene = sceneDrafts[i + 1] ?? s.scene;
-        const page = pageDrafts[i + 1] ?? s.page;
-        return { ...(scene ? { scene } : {}), ...(page ? { page } : {}), chapter: s.chapter };
-      }),
-    [demo.steps, sceneDrafts, pageDrafts],
-  );
-  const [soundDrafts, setSoundDrafts] = useState<Record<number, StepSound>>({});
-  const sounds = useMemo(
-    () => demo.steps.map((s, i) => soundDrafts[i + 1] ?? soundOf(s)),
-    [demo.steps, soundDrafts],
-  );
-  const [styleDraft, setStyleDraft] = useState<FilmStyle | undefined>();
-  const style = styleDraft ?? demo.style ?? 'digdir';
-  const [sourceDrafts, setSourceDrafts] = useState<Record<number, string>>({});
-  const claims: StudioClaim[] = useMemo(
-    () =>
-      (demo.claims ?? []).map((c, i) => ({
-        i,
-        text: c.text,
-        source: sourceDrafts[i] ?? c.source ?? '',
-      })),
-    [demo.claims, sourceDrafts],
-  );
-  const editedLines = says.filter((s, i) => s !== stored[i]).length;
-  const editedLooks =
-    new Set([...Object.keys(sceneDrafts), ...Object.keys(pageDrafts)]).size +
-    sounds.filter((sound, i) => JSON.stringify(sound) !== JSON.stringify(soundOf(demo.steps[i])))
-      .length +
-    (styleDraft !== undefined && styleDraft !== (demo.style ?? 'digdir') ? 1 : 0) +
-    claims.filter(
-      (c) => sourceDrafts[c.i] !== undefined && c.source !== (demo.claims?.[c.i]?.source ?? ''),
-    ).length;
-  const edited = editedLines + editedLooks;
-  const invalid = looks.some(
-    (l, i) =>
-      (sceneDrafts[i + 1] !== undefined &&
-        l.scene !== undefined &&
-        sceneProblem(l.scene, 'recorder')) ||
-      (pageDrafts[i + 1]?.trim() && pageProblem(pageDrafts[i + 1]?.trim())),
-  );
-  const film = useFilm(api, recording, stored);
+  const open = openRecordingOf(demo);
+  const anyOpen = demo.recordings.find(isOpen);
+  const latest = demo.recordings
+    .filter((r) => r.upTo === undefined && !isOpen(r) && r.status !== 'cancelled')
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  const stage = stageOf(demo, editions.length);
+  const says = useMemo(() => demo.steps.map((s) => s.say), [demo.steps]);
+  const film = useFilm(api, recording, says);
   const timeline = film.timeline;
   const timed = timeline !== undefined && timeline.lines.length === demo.steps.length;
-  const chapters = useMemo(
+  const recordedSays = useMemo(
     () =>
-      timeline && timed
-        ? chaptersOf(
-            demo.steps.map((s) => s.chapter),
-            timeline,
-            isFilmLook(timeline) ? chapterCardSeconds : 0,
-          )
-        : [],
-    [timeline, timed, demo.steps],
+      timeline && hasEditList(recording)
+        ? timeline.shots.map((s) => s.say)
+        : film.cues.length === demo.steps.length
+          ? film.cues.map((c) => c.text)
+          : undefined,
+    [timeline, recording, film.cues, demo.steps.length],
   );
-  const scenes = useMemo(
-    () =>
-      timeline && timed
-        ? scenesOf(
-            timeline,
-            {
-              ...(demo.intro ? { intro: demo.intro.title } : {}),
-              ...(demo.outro ? { outro: demo.outro.title } : {}),
-            },
-            looks,
-          )
-        : [],
-    [timeline, timed, demo.intro, demo.outro, looks],
-  );
-  const video = useFileUrl(api, recording?.id, recording ? 'demo.mp4' : undefined);
-  const poster = useFileUrl(
-    api,
-    hasFile(recording, 'poster.jpg') ? recording?.id : undefined,
-    'poster.jpg',
-  );
-  const player = useRef<HTMLVideoElement>(null);
-  const [now, setNow] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [captions, setCaptions] = useState(true);
-  const [speed, setSpeed] = useState(1);
-  const [selection, setSelection] = useState<Selection>({ kind: 'film' });
-  const [tab, setTab] = useState<'props' | 'director'>(editions.length ? 'props' : 'director');
-  const [retaking, setRetaking] = useState<number | undefined>();
+  const changedSteps = new Set(recording?.changedSteps ?? []);
+  const done = open ? stepsDone(open) : 0;
+  const length = timed ? timeline.length : undefined;
+  let at = 0;
+  const scenes: CanvasScene[] = demo.steps.map((step, i) => {
+    const n = i + 1;
+    const from = timed ? (timeline.shots[i]?.at ?? at) : at;
+    const next = timed ? (timeline.shots[i + 1]?.at ?? length ?? from) : undefined;
+    const seconds = next !== undefined ? Math.max(next - from, 1) : spokenSeconds(step.say);
+    at = from + seconds;
+    return {
+      n,
+      id: sceneIdOf(step, i),
+      step,
+      title: sceneTitleOf(step),
+      say: step.say,
+      from,
+      seconds,
+      changed: recording !== undefined && changedSteps.has(n),
+      recorded: recording !== undefined,
+      progress: progressOf(open, n, done),
+      canUndo: recordedSays?.[i] !== undefined && recordedSays[i] !== step.say,
+    };
+  });
+  const total = scenes.reduce((sum, s) => Math.max(sum, s.from + s.seconds), 0);
+  const [selected, setSelected] = useState<number | undefined>();
+  const [sharing, setSharing] = useState(false);
+  const [flash, setFlash] = useState<{ text: string; color?: 'danger' } | undefined>();
+  const [pendingItems, setPendingItems] = useState<ChatItem[]>([]);
   const [asking, setAsking] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [flash, setFlash] = useState<string | undefined>();
-  const [failed, setFailed] = useState<string | undefined>();
-  const [box, narrow] = useNarrow();
-  const length = timeline?.length ?? recording?.seconds ?? 0;
-  const music = demo.music ? t(musicLabel[demo.music]) : undefined;
-  const costCap = approvalUsd(filmCostUsd(says, demo.voice));
-  const changedSince = new Set(recording?.changedSteps ?? []);
+  const [listening, setListening] = useState<ReadonlySet<number>>(new Set());
+  const leaving = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+    return () => controller.abort();
+  }, []);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [pending, once] = useOnce((error) =>
+    setFlash({ text: failureText(error, t), color: 'danger' }),
+  );
+  const [thread, refetchThread] = useAsync(
+    (signal) => api.directorThread(demo.id, signal),
+    [api, demo.id],
+  );
+  const refresh = () => {
+    retry();
+    refetchThread();
+  };
+
+  useEffect(() => {
+    if (!anyOpen) return;
+    const timer = setInterval(() => {
+      void api
+        .recording(anyOpen.id)
+        .catch(() => undefined)
+        .then(retry);
+    }, pollMs);
+    return () => clearInterval(timer);
+  }, [anyOpen?.id, api, retry]);
+
+  const usd = (value: number) => usdOf(f, value);
+  const filmEstimate = filmCostUsd(says, demo.voice);
+  const filmCap = approvalUsd(filmEstimate);
   const filmVoice = recording?.voice ?? demo.voice;
   const retakeVoiced = recording?.narrated !== false && voiceNeedsApproval(filmVoice);
+  const retakeEstimate = (ns: number[]) =>
+    retakeCostUsd(
+      ns.map((n) => says[n - 1] ?? ''),
+      filmVoice,
+    );
+  const changed = scenes.filter((s) => s.changed).map((s) => s.n);
   const canRetake =
     canRecord(demo.recorder) &&
     hasEditList(recording) &&
     recording?.steps === demo.steps.length &&
-    !open &&
-    !invalid &&
-    (recording?.narrated === false || claims.every((c) => c.source.trim()));
-  const retakeEstimate = (n: number) => retakeCostUsd([says[n - 1] ?? ''], filmVoice);
-  const retakeCap = (n: number) => approvalUsd(retakeEstimate(n));
-  const own = demo.storyboard?.ownDraft ?? false;
-  const needsDraft = edited > 0 || demo.storyboard?.approved === false;
-  const usd = (value: number) => f.number(value, { maximumFractionDigits: 2 });
-  const filmEstimate = filmCostUsd(says, demo.voice);
-  const unsourced = claimsWithoutSource(
-    claims.map((c) => ({ text: c.text, source: c.source })),
-  ).length;
-  const stepsChanged = recording !== undefined && recording.steps !== demo.steps.length;
-  const recordLabel = needsDraft
-    ? t('studio.recordSilentDraft')
-    : t(stepsChanged ? 'studio.recordPricedAgain' : 'studio.recordPriced', {
-        usd: usd(filmEstimate),
-        cap: usd(costCap),
-      });
-  const [pending, once] = useOnce((error) => setFailed(failureText(error, t)));
-  const [undoing, setUndoing] = useState(false);
-  const undoClaude = async (reason: string) => {
-    const undo = demo.fromClaude?.undo;
-    if (!undo) return;
-    try {
-      await api.saveDemo(demo.id, specOnly(undo), reason, demo.version);
-    } catch (error) {
-      const text = problemText(error, t);
-      if (text) throw new DialogError(text);
-      throw error;
-    }
-    setFailed(undefined);
-    retry();
-  };
-  const record = async (reason: string) => {
-    if (needsDraft) {
-      if (edited) {
-        await saveScript(reason);
-        retry();
-      }
-      await requestRecording(api, demo.id, reason, t, demo.steps.length);
-    } else {
-      await requestRecording(api, demo.id, reason, t, undefined, costCap);
-    }
-    setFailed(undefined);
-    setFlash(t('studio.recordQueued'));
-    retry();
-  };
-  const retake = async (n: number, reason: string) => {
-    if (!recording) return;
-    if (edited) {
-      await saveScript(reason);
+    !anyOpen;
+
+  const recordFilm = () =>
+    once(async () => {
+      const estimate = filmEstimate;
+      const cap = filmCap;
+      const reason = t('studio.reasonRecord', { usd: usd(estimate), cap });
+      if (!demo.storyboard?.approved) await api.approveStoryboard(demo.id, reason, demo.version);
+      await queueing(t, () => api.requestRecording(demo.id, reason, undefined, cap));
+      setFlash(undefined);
       retry();
-    }
-    await queueing(t, () =>
-      api.requestRetake(
-        demo.id,
-        reason,
-        recording.id,
-        [n],
-        retakeVoiced ? retakeCap(n) : undefined,
-      ),
-    );
-    setFailed(undefined);
-    setFlash(t('studio.recordQueued'));
-    retry();
-  };
-  const startRecording = () =>
-    own
-      ? once(() =>
-          record(
-            needsDraft
-              ? t('studio.reasonSilentDraft')
-              : t('studio.reasonOwnFilm', {
-                  usd: usd(filmEstimate),
-                  cap: usd(costCap),
-                }),
-          ),
-        )
-      : setAsking(true);
-  const retakeLabel = (n: number, fallback: 'studio.retake' | 'studio.retakeConfirm') =>
-    retakeVoiced
-      ? t('studio.retakePriced', { usd: usd(retakeEstimate(n)), cap: usd(retakeCap(n)) })
-      : t(fallback);
-  const startRetake = (n: number) =>
-    own
-      ? once(() =>
-          retake(
-            n,
-            retakeVoiced
-              ? t('studio.reasonRetake', {
-                  n,
-                  usd: usd(retakeEstimate(n)),
-                  cap: usd(retakeCap(n)),
-                })
-              : t('studio.reasonRetakeFree', { n }),
-          ),
-        )
-      : setRetaking(n);
-
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(retry, pollMs);
-    return () => clearInterval(timer);
-  }, [open?.id, retry]);
-
-  useEffect(() => {
-    if (player.current) player.current.playbackRate = speed;
-  }, [speed, video.status]);
-
-  const seek = (seconds: number) => {
-    setNow(seconds);
-    if (player.current) player.current.currentTime = seconds;
-  };
-  const select = (next: Selection, at?: number) => {
-    setSelection(next);
-    setTab('props');
-    if (at !== undefined) seek(at);
-  };
-  const lineAtNow = timeline?.lines.find((l) => now >= l.from && now < l.to)?.step;
-  const cue = film.cues.find((c) => now >= c.from && now < c.to);
-  const chapterNow = chapterAt(chapters, now);
-  const toggle = () => {
-    const v = player.current;
-    if (!v) return;
-    if (v.paused) void v.play()?.catch(() => undefined);
-    else v.pause();
-  };
-  const jumpLine = (direction: 1 | -1) => {
-    const lines = timeline?.lines ?? [];
-    const target =
-      direction > 0
-        ? (lines.find((l) => l.from > now + 0.05) ?? lines.at(-1))
-        : ([...lines].reverse().find((l) => l.from < now - 0.5) ?? lines[0]);
-    if (target) seek(target.from);
-  };
-  const [draftOf, setDraftOf] = useState<{ version: number; steps: DemoStep[] }>();
-  const base = draftOf ?? demo;
-  const started = () => setDraftOf((d) => d ?? { version: demo.version, steps: demo.steps });
-  const setSay = (step: number, text: string) => {
-    started();
-    setDrafts((d) => ({ ...d, [step]: text }));
-  };
-  const setScene = (step: number, scene: FilmScene) => {
-    started();
-    setSceneDrafts((d) => ({ ...d, [step]: scene }));
-  };
-  const setPage = (step: number, page: string) => {
-    started();
-    setPageDrafts((d) => ({ ...d, [step]: page }));
-  };
-  const setSound = (step: number, sound: StepSound) => {
-    started();
-    setSoundDrafts((d) => ({ ...d, [step]: sound }));
-  };
-  const setStyle = (next: FilmStyle) => {
-    started();
-    setStyleDraft(next);
-  };
-  const setSource = (claim: number, source: string) => {
-    started();
-    setSourceDrafts((d) => ({ ...d, [claim]: source }));
-  };
-  const saveScript = async (reason: string) => {
-    let saved;
-    try {
-      saved = await api.saveDemo(
-        demo.id,
-        specOnly({
-          ...demo,
-          ...(styleDraft ? { style: styleDraft } : {}),
-          ...(demo.claims
-            ? {
-                claims: claims.map((c) =>
-                  c.source.trim() ? { text: c.text, source: c.source.trim() } : { text: c.text },
-                ),
-              }
-            : {}),
-          steps: base.steps.map(
-            (
-              {
-                scene: _scene,
-                page: _page,
-                still: _still,
-                music: _music,
-                effect: _effect,
-                cardEffect: _cardEffect,
-                ...step
-              },
-              i,
-            ) => {
-              const look = looks[i];
-              return {
-                ...step,
-                say: says[i] ?? step.say,
-                ...(look?.scene ? { scene: look.scene } : {}),
-                ...(look?.page?.trim() ? { page: look.page.trim() } : {}),
-                ...sounds[i],
-              };
-            },
-          ),
-        }),
-        reason,
-        base.version,
+    });
+  const trySilently = () =>
+    once(async () => {
+      await queueing(t, () =>
+        api.requestRecording(demo.id, t('studio.reasonSilent'), demo.steps.length),
       );
-    } catch (error) {
-      const text = problemText(error, t);
-      if (text) throw new DialogError(text);
-      throw error;
-    }
-    setDrafts({});
-    setSceneDrafts({});
-    setPageDrafts({});
-    setSoundDrafts({});
-    setStyleDraft(undefined);
-    setSourceDrafts({});
-    setDraftOf(undefined);
-    return saved.version;
+      setFlash(undefined);
+      retry();
+    });
+  const retake = (ns: number[]) =>
+    once(async () => {
+      if (!recording) return;
+      const estimate = retakeEstimate(ns);
+      const cap = approvalUsd(estimate);
+      await queueing(t, () =>
+        api.requestRetake(
+          demo.id,
+          t('studio.reasonRetake', { scenes: ns.join(', '), usd: usd(estimate), cap }),
+          recording.id,
+          ns,
+          retakeVoiced ? cap : undefined,
+        ),
+      );
+      setFlash(undefined);
+      retry();
+    });
+  const cancel = () =>
+    once(async () => {
+      if (!open) return;
+      await api.cancelRecording(open.id, t('studio.reasonCancel'));
+      retry();
+    });
+  const saveScene = (scene: CanvasScene, say: string) =>
+    void (async () => {
+      try {
+        await api.saveScene(
+          demo.id,
+          scene.id,
+          { say },
+          t('studio.reasonLine', { n: scene.n }),
+          sceneTagOf(scene.step, scene.id, demo),
+        );
+      } catch (error) {
+        retry();
+        const text =
+          error instanceof ApiError && error.status === 409
+            ? t('demos.saveMoved')
+            : (problemText(error, t) ?? failureText(error, t));
+        setFlash({ text, color: 'danger' });
+        return;
+      }
+      setFlash(undefined);
+      retry();
+    })();
+  const undoScene = (scene: CanvasScene) => {
+    const before = recordedSays?.[scene.n - 1];
+    if (before !== undefined) saveScene(scene, before);
   };
+  const lineCostUsd = (say: string) =>
+    voiceNeedsApproval(demo.voice) ? voiceCostUsd([say], demo.voice) : undefined;
+  const play = async (preview: LinePreview, signal: AbortSignal) => {
+    const url = URL.createObjectURL(await api.linePreviewAudio(preview.id, signal));
+    if (signal.aborted) return URL.revokeObjectURL(url);
+    const audio = new Audio(url);
+    audio.onended = () => URL.revokeObjectURL(url);
+    await audio.play()?.catch(() => URL.revokeObjectURL(url));
+  };
+  const listen = async (scene: CanvasScene, say: string) => {
+    if (listening.has(scene.n)) return;
+    const cost = lineCostUsd(say);
+    setListening((all) => new Set(all).add(scene.n));
+    try {
+      let preview = await api.previewLine(
+        demo.id,
+        scene.id,
+        say,
+        t('studio.reasonListen', { n: scene.n }),
+        cost === undefined ? undefined : approvalUsd(cost),
+      );
+      const signal = leaving.current.signal;
+      for (let i = 0; preview.status === 'queued' && i < 120 && !signal.aborted; i++) {
+        await sleep(linePollMs);
+        preview = await api.linePreview(preview.id, signal);
+      }
+      if (signal.aborted) return;
+      if (preview.status !== 'ready') throw new Error(preview.failure ?? 'not ready');
+      await play(preview, signal);
+    } catch (error) {
+      if (leaving.current.signal.aborted) return;
+      setFlash({
+        text:
+          error instanceof ApiError && error.status === 503
+            ? t('studio.listenNoRecorder')
+            : t('studio.listenFailed'),
+        color: 'danger',
+      });
+    } finally {
+      setListening((all) => {
+        const next = new Set(all);
+        next.delete(scene.n);
+        return next;
+      });
+    }
+  };
+  const saveLook = (change: Partial<DemoSpec> | 'no-music', reason: string) =>
+    once(async () => {
+      await api.saveDemo(
+        demo.id,
+        specOnly(
+          change === 'no-music' ? (({ music: _, ...rest }) => rest)(demo) : { ...demo, ...change },
+        ),
+        reason,
+        demo.version,
+      );
+      retry();
+    });
+  const ask = async (text: string) => {
+    if (asking) return;
+    const scene = scenes.find((s) => s.n === selected);
+    setAsking(true);
+    setPendingItems([
+      { key: 'me', role: 'user', text },
+      { key: 'typing', role: 'director', text: '', typing: true },
+    ]);
+    try {
+      const reply = await api.askDirector(
+        demo.id,
+        text,
+        scene ? t('studio.reasonDirectorScene', { n: scene.n }) : t('studio.reasonDirector'),
+        scene?.id,
+      );
+      const note = reply.refused?.length
+        ? t('studio.directorRefused')
+        : reply.skipped.length
+          ? t('studio.directorSkipped', { count: reply.skipped.length })
+          : undefined;
+      if (note) setNotes((all) => ({ ...all, [reply.runId]: note }));
+      setPendingItems([]);
+      refresh();
+    } catch (error) {
+      setPendingItems([
+        { key: 'me', role: 'user', text },
+        { key: 'failed', role: 'director', text: t(directorProblem(error)) },
+      ]);
+    } finally {
+      setAsking(false);
+    }
+  };
+  const undo = (runId: string) =>
+    once(async () => {
+      try {
+        await api.undoChange(demo.id, runId, t('studio.reasonUndo'));
+      } catch (error) {
+        refresh();
+        if (error instanceof ApiError && error.status === 409) {
+          setFlash({ text: t('studio.undoSuperseded'), color: 'danger' });
+          return;
+        }
+        throw error;
+      }
+      setFlash(undefined);
+      refresh();
+    });
 
+  const nOf = (sceneId: string | null) => {
+    if (sceneId === null) return undefined;
+    const i = demo.steps.findIndex((s, k) => sceneIdOf(s, k) === sceneId);
+    return i >= 0 ? i + 1 : undefined;
+  };
   const voiceName = demoVoiceOf(demo.voice)?.name ?? demo.voice;
-  const done = needsDraft ? 0 : editions.length && !stepsChanged ? 3 : 2;
-  const path = [t('studio.pathStoryboard'), t('studio.pathSilent'), t('studio.pathFilm')];
-  const toFilm = () => select({ kind: 'film' });
-  const head = (
-    <header className="studio-head">
-      <a className="studio-crumb" href="#/demos">
-        {t('demos.title')}
-      </a>
-      <span className="muted" aria-hidden="true">
-        /
-      </span>
-      <Heading level={1} data-size="2xs" className="studio-title">
-        {demo.title}
-      </Heading>
-      <StateTag state={current} />
-      <ol className="studio-path" aria-label={t('studio.progress')}>
-        {path.map((label, i) => (
-          <li key={label} className={i < done ? 'is-done' : i === done ? 'is-now' : undefined}>
-            <span className="studio-path-dot" aria-hidden="true" />
-            {label}
-            {i <= done ? (
-              <span className="visually-hidden">
-                {`, ${i < done ? t('studio.pathDone') : t('studio.pathNow')}`}
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      <span className="grow" />
-      {edition ? (
-        <button type="button" className="studio-link" onClick={toFilm}>
-          {t('studio.edition', { n: edition.n })}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        className="studio-look"
-        title={t('studio.lookAndVoice')}
-        onClick={toFilm}
-      >
-        <i
-          className="studio-swatch"
-          style={{ background: filmPaletteOf(style).accentBase }}
-          aria-hidden="true"
-        />
-        {styleName(style, t)} · {voiceName}
-      </button>
-      {recording ? <SharePopover api={api} demo={demo} recording={recording} /> : null}
-      {canRecord(demo.recorder) ? (
+  const greeting: ChatItem[] = handoff.get(demo.id) ?? [
+    {
+      key: 'hello',
+      role: 'director',
+      text: edition ? t('studio.filmHello', { n: edition.n }) : t('studio.scenesHello'),
+    },
+  ];
+  const changeOf = (c: DirectorChange): ChatChange => {
+    const n = c.field === 'step' && c.position !== undefined ? c.position + 1 : nOf(c.sceneId);
+    const where = n !== undefined ? { n } : {};
+    if (c.field === 'step')
+      return {
+        id: c.id,
+        ...where,
+        after: c.after === null ? t('studio.sceneRemoved') : t('studio.sceneAdded'),
+      };
+    if (!textFields.has(c.field)) return { id: c.id, ...where, after: t('studio.otherChange') };
+    const before = textOf(c.before);
+    return { id: c.id, ...where, ...(before ? { before } : {}), after: textOf(c.after) };
+  };
+  const actionOf = (p: DirectorProposal, key: string): ChatAction | undefined => {
+    if (p.kind === 'recording' && p.silent)
+      return { key, label: t('studio.recordSilent'), run: trySilently };
+    if (p.kind === 'recording')
+      return {
+        key,
+        label: t('studio.recordFilm', { usd: usd(filmEstimate) }),
+        title: t('studio.recordFilmTitle', { cap: filmCap }),
+        run: () => recordFilm(),
+      };
+    const ns = (p.sceneIds ?? []).flatMap((id) => nOf(id) ?? []);
+    if (!ns.length || !canRetake) return undefined;
+    const estimate = retakeEstimate(ns);
+    return {
+      key,
+      label: retakeVoiced
+        ? t('studio.retakeScenes', { count: ns.length, usd: usd(estimate) })
+        : t('studio.retakeScenesFree', { count: ns.length }),
+      run: () => retake(ns),
+    };
+  };
+  const newestDirector =
+    thread.status === 'ready'
+      ? thread.data.messages.findLast((m) => m.role === 'director')?.id
+      : undefined;
+  const fromThread: ChatItem[] =
+    thread.status === 'ready'
+      ? thread.data.messages.map((m, i) => {
+          const asked = m.role === 'user' && m.sceneId ? nOf(m.sceneId) : undefined;
+          const note = m.runId ? notes[m.runId] : undefined;
+          const actions =
+            canRecord(demo.recorder) && !anyOpen && m.id === newestDirector
+              ? (m.proposals ?? []).flatMap((p, k) => actionOf(p, `${m.id}-${k}`) ?? [])
+              : [];
+          return {
+            key: m.id || `m${i}`,
+            role: m.role,
+            text: m.text,
+            ...(asked ? { note: t('studio.sceneN', { n: asked }) } : {}),
+            ...(note ? { note } : {}),
+            ...(m.changes?.length ? { changes: m.changes.map(changeOf) } : {}),
+            ...(m.runId ? { runId: m.runId } : {}),
+            ...(typeof m.costUsd === 'number'
+              ? { costUsd: m.costUsd }
+              : m.costNok !== undefined
+                ? { costNok: m.costNok }
+                : {}),
+            ...(m.undone ? { undone: true } : {}),
+            ...(actions.length ? { actions } : {}),
+          };
+        })
+      : [];
+  const status: ChatItem[] = open
+    ? [
+        {
+          key: 'recording',
+          role: 'director',
+          text:
+            open.status === 'queued'
+              ? progressText(open, t, demo.recorder)
+              : open.retakeSteps
+                ? t('studio.retakeStarted', { scenes: open.retakeSteps.join(', ') })
+                : t('studio.recordingStarted', { voice: voiceName }),
+          ...(open.costCapUsd !== undefined
+            ? { note: t('studio.capOf', { cap: open.costCapUsd }) }
+            : {}),
+        },
+      ]
+    : latest?.status === 'failed' && !latest.editOf
+      ? [
+          {
+            key: 'failed',
+            role: 'director',
+            text: t('studio.stoppedAtScene', { n: latest.failure?.step ?? 0 }),
+          },
+        ]
+      : [];
+  const items = [...greeting, ...fromThread, ...status, ...pendingItems];
+
+  const selectedScene = scenes.find((s) => s.n === selected);
+  const chips: Chip[] = (
+    selectedScene ? sceneChips : stage === 'film' ? filmChips : boardChips
+  ).map((k) => ({ label: t(k) }));
+
+  const primary = (() => {
+    if (!canRecord(demo.recorder)) return null;
+    if (stage === 'scenes')
+      return (
         <Button
           data-size="sm"
-          disabled={pending || Boolean(open) || invalid || (!needsDraft && unsourced > 0)}
-          onClick={startRecording}
+          disabled={pending || Boolean(anyOpen)}
+          title={t('studio.recordFilmTitle', { cap: filmCap })}
+          onClick={recordFilm}
         >
-          {recordLabel}
+          {t('studio.recordFilm', { usd: usd(filmEstimate) })}
         </Button>
-      ) : null}
-    </header>
-  );
+      );
+    if (stage === 'recording' && open)
+      return (
+        <>
+          <Button data-size="sm" variant="tertiary" disabled={pending} onClick={cancel}>
+            {t('studio.cancel')}
+          </Button>
+          <Button data-size="sm" disabled>
+            {open.status === 'queued'
+              ? t('studio.queued')
+              : open.retakeSteps || open.editOf
+                ? t('studio.retakingNow')
+                : t('studio.recordingNow', {
+                    n: Math.min(done + 1, open.steps),
+                    steps: open.steps,
+                  })}
+          </Button>
+        </>
+      );
+    return (
+      <>
+        {changed.length && canRetake ? (
+          <Button
+            data-size="sm"
+            variant="secondary"
+            disabled={pending}
+            onClick={() => retake(changed)}
+          >
+            {retakeVoiced
+              ? t('studio.retakeScenes', {
+                  count: changed.length,
+                  usd: usd(retakeEstimate(changed)),
+                })
+              : t('studio.retakeScenesFree', { count: changed.length })}
+          </Button>
+        ) : null}
+        {!canRetake && !anyOpen ? (
+          <Button
+            data-size="sm"
+            variant="secondary"
+            disabled={pending}
+            title={t('studio.recordFilmTitle', { cap: filmCap })}
+            onClick={recordFilm}
+          >
+            {t('studio.recordAgain', { usd: usd(filmEstimate) })}
+          </Button>
+        ) : null}
+        <Button data-size="sm" onClick={() => setSharing(true)}>
+          {t('studio.share')}
+        </Button>
+      </>
+    );
+  })();
 
   const notices: ReactNode[] = [];
-  if (open)
-    notices.push(
-      <span key="open">
-        {progressText(open, t, demo.recorder)}{' '}
-        <Link href={recordingHref(open.id)}>{t('demos.followRecording')}</Link>
-      </span>,
-    );
-  if (current === 'failed' && latest?.failure)
-    notices.push(
-      <span key="failed">
-        {editions.length
-          ? t('demos.latestFailed', { step: latest.failure.step, steps: latest.steps })
-          : t('demos.failedNoGood', { step: latest.failure.step, steps: latest.steps })}{' '}
-        <Link href={recordingHref(latest.id)}>{t('demos.seeFailure')}</Link>
-      </span>,
-    );
   if (!canRecord(demo.recorder))
     notices.push(
       <span key="workflow">
@@ -759,456 +914,117 @@ const StudioView = ({
         </Link>
       </span>,
     );
-  if (film.unreadable) notices.push(<span key="edl">{t('demos.studioUnreadable')}</span>);
-  const claude = demo.fromClaude ? (
-    <div className="studio-claude" role="region" aria-label={t('studio.fromClaude')}>
-      <Tag data-color="info" data-size="sm">
-        {t('studio.fromClaude')}
-      </Tag>
-      {demo.fromClaude.undo ? (
-        <Button
-          variant="secondary"
-          data-size="sm"
-          disabled={pending}
-          onClick={() =>
-            own ? once(() => undoClaude(t('studio.reasonUndoClaude'))) : setUndoing(true)
-          }
-        >
-          {t('studio.undoClaude')}
-        </Button>
-      ) : null}
-    </div>
-  ) : null;
+  if (!open && latest?.status === 'failed' && !latest.editOf)
+    notices.push(
+      <span key="failed">
+        {t('studio.stoppedAtScene', { n: latest.failure?.step ?? 0 })}{' '}
+        <Link href={recordingHref(latest.id)}>{t('demos.seeFailure')}</Link>
+      </span>,
+    );
 
-  const dialogs = (
-    <>
-      <ReasonDialog
-        open={asking}
-        title={t('demos.recordAgainTitle', { title: demo.title })}
-        text={[
-          needsDraft ? t('studio.silentDraftText') : t('demos.recordAgainText'),
-          edited ? t('studio.recordSavesFirst') : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        confirmLabel={t('demos.recordAgainConfirm')}
-        onClose={() => setAsking(false)}
-        onConfirm={record}
-      />
-      <ReasonDialog
-        open={retaking !== undefined}
-        title={t('studio.retakeTitle', { n: retaking ?? 0 })}
-        text={
-          edited
-            ? `${t('studio.retakeText')} ${t('studio.recordSavesFirst')}`
-            : t('studio.retakeText')
-        }
-        confirmLabel={retakeLabel(retaking ?? 0, 'studio.retakeConfirm')}
-        onClose={() => setRetaking(undefined)}
-        onConfirm={async (reason) => {
-          if (retaking) await retake(retaking, reason);
-        }}
-      />
-      <ReasonDialog
-        open={undoing}
-        title={t('studio.undoClaudeTitle')}
-        text={t('studio.undoClaudeText')}
-        confirmLabel={t('studio.undoClaude')}
-        onClose={() => setUndoing(false)}
-        onConfirm={undoClaude}
-      />
-      <ReasonDialog
-        open={saving}
-        title={t('studio.saveScriptTitle')}
-        text={t('studio.saveScriptText')}
-        confirmLabel={t('studio.saveScript')}
-        onClose={() => setSaving(false)}
-        onConfirm={async (reason) => {
-          await saveScript(reason);
-          setFlash(t('studio.scriptSaved'));
-          retry();
-        }}
-      />
-    </>
+  const video = useFileUrl(api, recording?.id, recording ? 'demo.mp4' : undefined);
+  const poster = useFileUrl(
+    api,
+    hasFile(recording, 'poster.jpg') ? recording?.id : undefined,
+    'poster.jpg',
   );
-
-  if (narrow)
-    return (
-      <div ref={box} className="studio-page" data-size="sm">
-        <Review
-          api={api}
-          demo={demo}
-          edition={edition}
-          state={current}
-          chapters={chapters}
-          poster={poster.status === 'ready' ? poster.url : undefined}
-          video={video.status === 'ready' ? video.url : undefined}
-        />
-      </div>
-    );
-
-  const rows: ReactNode[] = [];
-  let lastChapter: string | undefined;
-  let lastScene: number | undefined;
-  const sceneRow = (n: number) => {
-    const s = scenes.find((x) => x.n === n);
-    if (!s) return null;
-    return (
-      <div key={`s${n}`} className="script-scene">
-        <button type="button" onClick={() => select({ kind: 'scene', n }, s.from)}>
-          {t('studio.sceneOf', { n, name: s.name || t(sceneKindLabel[s.kind]) })}
-        </button>
-        <span className="muted">{t(sceneKindLabel[s.kind])}</span>
-      </div>
-    );
-  };
-  const titleScene = scenes.find((s) => s.kind === 'title' && !s.steps.length);
-  demo.steps.forEach((step, i) => {
-    const n = i + 1;
-    if (step.chapter && step.chapter !== lastChapter) {
-      lastChapter = step.chapter;
-      const chapter = chapters.find((c) => c.steps.includes(n));
-      rows.push(
-        <Heading key={`c${n}`} level={3} data-size="2xs" className="script-chapter">
-          {chapter ? (
-            <button
-              type="button"
-              aria-pressed={selection.kind === 'chapter' && selection.n === chapter.n}
-              onClick={() => select({ kind: 'chapter', n: chapter.n }, chapter.from)}
-            >
-              {`${chapter.n}. ${step.chapter}`}
-            </button>
-          ) : (
-            step.chapter
-          )}
-        </Heading>,
-      );
-    }
-    if (n === 1 && titleScene) rows.push(sceneRow(titleScene.n));
-    const scene = scenes.find((s) => s.steps.includes(n));
-    if (scene && scene.n !== lastScene) {
-      const card = scenes.find((s) => s.n === scene.n - 1);
-      if (card?.kind === 'chapter') rows.push(sceneRow(card.n));
-      lastScene = scene.n;
-      rows.push(sceneRow(scene.n));
-    }
-    const line = timed ? timeline?.lines[i] : undefined;
-    const score = scoreOf(recording, n);
-    const spoken = step.spoken
-      ? Object.values(step.spoken).find((v): v is string => Boolean(v))
-      : undefined;
-    const isSelected = selection.kind === 'line' && selection.step === n;
-    const clicks = (step.do ?? []).map((c) => describeCommand(c, t)).join(', ');
-    const unsourcedHere = claimsOfLine(claims, says[i] ?? '').some((c) => !c.source.trim());
-    rows.push(
-      <div
-        key={`l${n}`}
-        className={`script-line${isSelected ? ' is-selected' : ''}${lineAtNow === n ? ' is-now' : ''}${says[i] !== stored[i] ? ' is-edited' : ''}${changedSince.has(n) ? ' is-changed' : ''}`}
-        onClick={() => select({ kind: 'line', step: n }, isSelected ? undefined : line?.from)}
-      >
-        <div className="script-meta">
-          <span className="script-num">{n}</span>
-          {line ? <span className="num">{clock(line.from)}</span> : null}
-          {score ? <span className={`score is-${toneOf(score.score)}`}>{score.score}</span> : null}
-          {says[i] !== stored[i] ? (
-            <span className="script-edited">{t('studio.edited')}</span>
-          ) : changedSince.has(n) ? (
-            <span className="script-changed">{t('studio.changedSince')}</span>
-          ) : null}
-          {unsourcedHere ? (
-            <span className="script-missing">{t('studio.missingSource')}</span>
-          ) : null}
-        </div>
-        <EditableLine
-          value={says[i] ?? ''}
-          label={t('studio.shownLine', { n })}
-          onChange={(text) => setSay(n, text)}
-          onFocus={() => {
-            setSelection({ kind: 'line', step: n });
-            setTab('props');
-          }}
-        />
-        {clicks ? <div className="script-click">{clicks}</div> : null}
-        {spoken ? (
-          <div className="script-spoken">
-            <b>{t('studio.said')}</b>
-            <span>{spoken}</span>
-          </div>
-        ) : null}
-      </div>,
-    );
-  });
-  const closeScene = scenes.find((s) => s.kind === 'close' && !s.steps.length);
-  if (closeScene) rows.push(sceneRow(closeScene.n));
-
-  const boardMeta = length
-    ? t('studio.boardMeta', { steps: demo.steps.length, length: clock(length) })
-    : t('studio.boardSteps', { steps: demo.steps.length });
-  const nextCost = needsDraft
-    ? t('studio.nextSilent')
-    : unsourced
-      ? t('studio.nextSource')
-      : t('studio.nextFilm', { usd: usd(filmEstimate), cap: usd(costCap) });
+  const select = (n: number | undefined) => setSelected(n);
 
   return (
-    <div ref={box} className="studio-page" data-size="sm">
-      <Flash
-        message={failed ? { text: failed, color: 'danger' } : flash ? { text: flash } : undefined}
+    <div className="dstudio" data-size="sm">
+      <Flash message={flash} />
+      <Share
+        api={api}
+        demo={demo}
+        recording={recording}
+        open={sharing}
+        onClose={() => setSharing(false)}
       />
-      {dialogs}
-      <div className="studio">
-        {head}
-        <aside className="studio-script" aria-label={t('studio.script')}>
-          <div className="studio-pane-head">
-            <Heading level={2} data-size="2xs">
-              {t('studio.script')}
-            </Heading>
-            <span className="muted small">{boardMeta}</span>
-            <span className="grow" />
-            <Link href={editHref(demo.id)} className="small">
-              {t('studio.editSteps')}
-            </Link>
-          </div>
-          {claude}
-          <div className="studio-scroll script">{rows}</div>
-          <div className="script-foot">
-            {edited ? (
-              <>
-                <span>
-                  {editedLooks
-                    ? t('studio.changesEdited', { count: edited })
-                    : t('studio.linesEdited', { count: edited })}
-                </span>
-                <span className="grow" />
-                <Button
-                  data-size="sm"
-                  disabled={invalid || pending}
-                  onClick={() =>
-                    demo.storyboard?.ownDraft
-                      ? once(async () => {
-                          await saveScript(t('studio.reasonOwnDraft'));
-                          setFailed(undefined);
-                          setFlash(t('studio.scriptSaved'));
-                          retry();
-                        })
-                      : setSaving(true)
-                  }
-                >
-                  {t('studio.saveScript')}
-                </Button>
-              </>
-            ) : (
-              <span className="muted">{t('studio.typeToEdit')}</span>
-            )}
-          </div>
-        </aside>
-        <div className="studio-center">
-          <div className="stage-wrap">
-            <div className="stage">
-              {video.status === 'ready' ? (
-                <video
-                  ref={player}
-                  src={video.url}
-                  poster={poster.status === 'ready' ? poster.url : undefined}
-                  playsInline
-                  preload="metadata"
-                  aria-label={t('demos.videoLabel', { title: demo.title })}
-                  onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  onClick={toggle}
-                />
-              ) : (
-                <span className="stage-empty">
-                  {!recording
-                    ? t('studio.notRecorded')
-                    : video.status === 'error'
-                      ? t('demos.videoFailed')
-                      : t('demos.videoLoading')}
-                </span>
-              )}
-              {chapterNow ? <span className="stage-chapter">{chapterNow.name}</span> : null}
-              {demo.exampleData ? (
-                <span className="stage-example">{t('studio.exampleData')}</span>
-              ) : null}
-              {captions && cue ? <span className="stage-caption">{cue.text}</span> : null}
-            </div>
-          </div>
-          <div className="transport">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t('studio.previousLine')}
-              disabled={!timeline}
-              onClick={() => jumpLine(-1)}
-            >
-              <Icon d="M4 4v10M14 4 7 9l7 5z" />
-            </button>
-            <button
-              type="button"
-              className="play-button"
-              aria-label={playing ? t('studio.pause') : t('demos.play')}
-              disabled={video.status !== 'ready'}
-              onClick={toggle}
-            >
-              {playing ? (
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor" />
-                </svg>
-              ) : (
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M4 2v12l10-6z" fill="currentColor" />
-                </svg>
-              )}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t('studio.nextLine')}
-              disabled={!timeline}
-              onClick={() => jumpLine(1)}
-            >
-              <Icon d="M14 4v10M4 4l7 5-7 5z" />
-            </button>
-            <span className="transport-time num">
-              <b>{clockTenths(now)}</b> / {clock(length)}
-            </span>
-            <span className="grow" />
-            <Switch
-              data-size="sm"
-              label={t('studio.captions')}
-              checked={captions}
-              onChange={(e) => setCaptions(e.target.checked)}
-            />
-            <Select
-              aria-label={t('studio.speed')}
-              data-size="sm"
-              className="transport-speed"
-              value={String(speed)}
-              onChange={(e) => setSpeed(Number(e.target.value))}
-            >
-              {speeds.map((s) => (
-                <Select.Option key={s} value={String(s)}>
-                  {`${f.number(s)}×`}
-                </Select.Option>
-              ))}
-            </Select>
-          </div>
+      <Head
+        title={demo.title}
+        stage={stage}
+        look={<Look demo={demo} busy={pending} onSave={saveLook} />}
+        actions={primary}
+      />
+      <div className="dstudio-body">
+        <StudioChat
+          items={items}
+          chips={chips}
+          scope={
+            selectedScene
+              ? t('studio.sceneOf', { n: selectedScene.n, name: selectedScene.title })
+              : undefined
+          }
+          placeholder={
+            selectedScene
+              ? t('studio.askScene', { n: selectedScene.n })
+              : t('studio.askPlaceholder')
+          }
+          busy={asking}
+          actionsDisabled={pending}
+          onSend={(text) => void ask(text)}
+          onChip={(chip) => void ask(chip.label)}
+          onSelect={select}
+          onClearScope={() => setSelected(undefined)}
+          onUndo={undo}
+        />
+        <section className="dcanvas" aria-label={t('studio.canvas')}>
           {notices.length ? (
-            <div className="studio-notice" role="status">
+            <div className="dcanvas-notice" role="status">
               {notices}
             </div>
           ) : null}
-        </div>
-        <aside className="studio-side" aria-label={t('studio.sidePanel')}>
-          <div className="studio-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              id="studio-tab-props"
-              aria-controls="studio-panel"
-              aria-selected={tab === 'props'}
-              className={`studio-tab${tab === 'props' ? ' is-on' : ''}`}
-              onClick={() => setTab('props')}
-            >
-              {t('studio.properties')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="studio-tab-director"
-              aria-controls="studio-panel"
-              aria-selected={tab === 'director'}
-              className={`studio-tab${tab === 'director' ? ' is-on' : ''}`}
-              onClick={() => setTab('director')}
-            >
-              {t('studio.director')}
-            </button>
+          <Preview
+            scenes={scenes}
+            selected={selected}
+            video={video.status === 'ready' ? video.url : undefined}
+            poster={poster.status === 'ready' ? poster.url : undefined}
+            cues={film.cues}
+            label={edition ? t('studio.edition', { n: edition.n }) : t('studio.noRecording')}
+            videoLabel={t('demos.videoLabel', { title: demo.title })}
+            onSelect={select}
+          />
+          <div className="dboard-head">
+            <Heading level={2} data-size="2xs">
+              {t('studio.scenes')}
+            </Heading>
+            <span className="muted small">
+              {t('studio.boardMeta', { count: scenes.length, length: clock(total) })}
+            </span>
           </div>
-          <div
-            className="studio-scroll"
-            role="tabpanel"
-            id="studio-panel"
-            aria-labelledby={tab === 'props' ? 'studio-tab-props' : 'studio-tab-director'}
-          >
-            {tab === 'props' && selection.kind === 'film' ? (
-              <FilmInspector
-                demo={demo}
-                meta={
-                  edition ? `${boardMeta} · ${t('studio.edition', { n: edition.n })}` : boardMeta
-                }
-                editions={editions}
-                shown={recording?.id}
-                onShow={(id) => {
-                  setPicked(id);
-                  setNow(0);
-                  setPlaying(false);
-                }}
-                style={style}
-                onStyle={setStyle}
-                voice={voiceName}
-                music={music}
-                claims={claims}
-                onShowStep={(n) => select({ kind: 'line', step: n })}
-                spent={
-                  recording?.costCapUsd !== undefined
-                    ? { spent: recording.costUsd ?? 0, cap: recording.costCapUsd }
+          <div className="dboard">
+            {scenes.map((scene) => (
+              <SceneCard
+                key={scene.id}
+                api={api}
+                recording={recording}
+                scene={scene}
+                selected={scene.n === selected}
+                locked={scene.progress === 'busy'}
+                retaking={Boolean(open?.retakeSteps)}
+                retakeLabel={
+                  canRetake
+                    ? retakeVoiced
+                      ? t('studio.retakeOne', { usd: usd(retakeEstimate([scene.n])) })
+                      : t('studio.retakeOneFree')
                     : undefined
                 }
-                next={nextCost}
+                listenLabel={
+                  listening.has(scene.n)
+                    ? t('studio.listenWaiting')
+                    : lineCostUsd(scene.say) !== undefined
+                      ? t('studio.listenPriced', { usd: usd(lineCostUsd(scene.say) ?? 0) })
+                      : t('studio.listen')
+                }
+                onSelect={() => select(scene.n)}
+                onSave={(say) => saveScene(scene, say)}
+                onListen={(say) => void listen(scene, say)}
+                onUndo={() => undoScene(scene)}
+                onRetake={canRetake ? () => retake([scene.n]) : undefined}
               />
-            ) : tab === 'props' ? (
-              <StudioInspector
-                demo={demo}
-                recording={recording}
-                timeline={timed ? timeline : undefined}
-                chapters={chapters}
-                scenes={scenes}
-                selection={selection}
-                says={says}
-                onSay={setSay}
-                looks={looks}
-                onScene={setScene}
-                onPage={setPage}
-                sounds={sounds}
-                onSound={setSound}
-                music={music}
-                changedSince={changedSince}
-                onRetake={canRetake ? startRetake : undefined}
-                retakeBusy={pending}
-                retakeLabel={(n) => retakeLabel(n, 'studio.retake')}
-                onSelect={select}
-                claims={claims}
-                onClaimSource={setSource}
-              />
-            ) : (
-              <StudioDirector
-                key={recording?.id}
-                api={api}
-                demo={demo}
-                editions={editions}
-                recording={recording}
-                onSaved={retry}
-              />
-            )}
+            ))}
           </div>
-        </aside>
-        <StudioTimeline
-          api={api}
-          recording={recording}
-          timeline={timed ? timeline : undefined}
-          chapters={chapters}
-          scenes={scenes}
-          cues={film.cues}
-          scoreOf={(step) => scoreOf(recording, step)}
-          music={music}
-          says={says}
-          selection={selection}
-          onSelect={select}
-          now={now}
-          onSeek={seek}
-          playing={playing}
-        />
+        </section>
       </div>
     </div>
   );

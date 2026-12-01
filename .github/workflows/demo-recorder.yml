@@ -42,8 +42,12 @@ jobs:
             curl --fail --silent --show-error --max-time 30 --header @- \
               "${DEMO_API_URL%/}/recorder/voice-samples?status=queued" || echo '{"data":[]}')
           samples=$(jq '.data | length' <<< "$samples")
-          count=$((recordings + samples))
-          echo "$recordings recordings and $samples voice samples queued"
+          previews=$(printf 'x-recorder-key: %s\n' "$DEMO_RECORDER_KEY" |
+            curl --fail --silent --show-error --max-time 30 --header @- \
+              "${DEMO_API_URL%/}/recorder/line-previews?status=queued" || echo '{"data":[]}')
+          previews=$(jq '.data | length' <<< "$previews")
+          count=$((recordings + samples + previews))
+          echo "$recordings recordings, $samples voice samples and $previews line previews queued"
           echo "count=$count" >> "$GITHUB_OUTPUT"
       - if: steps.list.outputs.count != '0'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +74,7 @@ jobs:
           path: |
             demos/out/queued.json
             demos/out/samples.json
+            demos/out/previews.json
           retention-days: 1
 
   voice:
@@ -99,7 +104,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: demos/out/.voice
-          key: demo-voice-queued-${{ hashFiles('demos/out/queued.json', 'demos/out/samples.json') }}
+          key: demo-voice-queued-${{ hashFiles('demos/out/queued.json', 'demos/out/samples.json', 'demos/out/previews.json') }}
           restore-keys: demo-voice-
       - if: vars.SPEECH_RESOURCE != ''
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -184,5 +189,4 @@ jobs:
           DEMO_PORTAL_URL: ${{ vars.SMOKE_PORTAL_URL }}
           DEMO_CONSOLE_URL: ${{ vars.SMOKE_CONSOLE_URL }}
           DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_DIRECTOR_CLIENT_ID != '' && vars.DEMO_AUDIO_ENDPOINT || '' }}
-          DEMO_DIRECTOR_MODEL: ${{ vars.DEMO_DIRECTOR_MODEL }}
         run: node scripts/demo.ts recording --queued

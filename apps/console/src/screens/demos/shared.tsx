@@ -80,6 +80,8 @@ export const recordingHref = (id: string) => `#/demos?recording=${encodeURICompo
 export const editHref = (id: string, step?: number) =>
   `#/demos?edit=${encodeURIComponent(id)}${step ? `&step=${step}` : ''}`;
 
+export const soundHref = (id: string) => `#/demos?demo=${encodeURIComponent(id)}&sound=1`;
+
 export const workflowUrl = 'https://github.com/digdir/genki/actions/workflows/demos.yml';
 
 const demoLink = (id: string) =>
@@ -332,6 +334,7 @@ export const specOnly = (spec: DemoSpec): DemoSpec => ({
   ...(spec.density ? { density: spec.density } : {}),
   ...(spec.claims ? { claims: spec.claims } : {}),
   steps: spec.steps.map((s) => ({
+    ...(s.id ? { id: s.id } : {}),
     say: s.say,
     ...(s.do && s.do.length > 0 ? { do: s.do } : {}),
     ...(s.hold !== undefined ? { hold: s.hold } : {}),

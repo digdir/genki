@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,12 +12,19 @@ import {
   nodeMismatch,
   parseOptions,
   readStamp,
+  rerunNote,
+  rerunStep,
   rerunsEverything,
+  runTests,
+  settleTests,
   stampFresh,
+  testReporter,
   verifySteps,
+  vitestWorkers,
   workingTree,
   writeStamp,
   type Plan,
+  type TestReport,
 } from './verify.ts';
 import { repoRoot } from './setup.ts';
 
@@ -132,6 +139,7 @@ const plan = (overrides: Partial<Plan> = {}): Plan => ({
   staticOnly: false,
   changedFiles: ['apps/api/src/a.ts', 'package.json'],
   fileReadingTests: ['scripts/flags.test.ts'],
+  maxWorkers: 7,
   ...overrides,
 });
 const names = (p: Plan) => verifySteps(p).map((step) => step.name);
@@ -165,7 +173,7 @@ describe('the steps verify runs', () => {
   it('runs the tests related to the change plus every test that reads files from disk, never the whole suite', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'tests');
     expect(step?.display).toBe(
-      'npm exec -- vitest related --run --passWithNoTests apps/api/src/a.ts scripts/flags.test.ts',
+      'npm exec -- vitest related --run --passWithNoTests --maxWorkers=7 --reporter=default --reporter=./scripts/verify-reporter.ts apps/api/src/a.ts scripts/flags.test.ts',
     );
   });
 
@@ -228,4 +236,197 @@ describe('the other checks', () => {
     expect(found).not.toContain('scripts/demo-pointer.test.ts');
     expect(found.length).toBeGreaterThan(150);
   });
+});
+
+describe('the vitest workers', () => {
+  it('gives the tests one worker per core but one on an idle machine, as vitest does by default', () => {
+    expect(vitestWorkers(0.4, 10)).toBe(9);
+    expect(vitestWorkers(0, 1)).toBe(1);
+  });
+
+  it('gives the tests fewer workers as the load rises, and never fewer than one', () => {
+    expect(vitestWorkers(3.5, 10)).toBe(6);
+    expect(vitestWorkers(9.2, 10)).toBe(1);
+    expect(vitestWorkers(40, 10)).toBe(1);
+  });
+});
+
+const testTimeout =
+  'Test timed out in 15000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".';
+const hookTimeout =
+  'Hook timed out in 10000ms.\nIf this is a long-running hook, pass a timeout value as the last argument or configure it globally with "hookTimeout".';
+const testsStep = () => {
+  const step = verifySteps(plan()).find((s) => s.name === 'tests');
+  if (!step) throw new Error('no tests step');
+  return step;
+};
+const settle = (report: TestReport | undefined, passesAlone: string[] = []) => {
+  const reruns: string[] = [];
+  const settled = settleTests(report, (file) => {
+    reruns.push(file);
+    return passesAlone.includes(file);
+  });
+  return { settled, reruns };
+};
+
+describe('a failed test run', () => {
+  it('fails at once on a failed assertion, without rerunning any file', () => {
+    const { settled, reruns } = settle({
+      files: [
+        { file: 'scripts/a.test.ts', errors: [testTimeout] },
+        { file: 'scripts/b.test.ts', errors: [testTimeout, 'expected 1 to be 2'] },
+      ],
+      unhandled: [],
+    });
+    expect(settled).toEqual({ fail: 'scripts/b.test.ts: expected 1 to be 2' });
+    expect(reruns).toEqual([]);
+  });
+
+  it('reruns each file whose only errors are test or hook timeouts once on its own, and passes when they pass alone', () => {
+    const { settled, reruns } = settle(
+      {
+        files: [
+          { file: 'scripts/a.test.ts', errors: [testTimeout, testTimeout] },
+          { file: 'scripts/b.test.ts', errors: [hookTimeout] },
+        ],
+        unhandled: [],
+      },
+      ['scripts/a.test.ts', 'scripts/b.test.ts'],
+    );
+    expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts', 'scripts/b.test.ts'] });
+    expect(reruns).toEqual(['scripts/a.test.ts', 'scripts/b.test.ts']);
+  });
+
+  it('fails when a file that timed out fails again on its own', () => {
+    const { settled } = settle(
+      {
+        files: [
+          { file: 'scripts/a.test.ts', errors: [testTimeout] },
+          { file: 'scripts/b.test.ts', errors: [testTimeout] },
+        ],
+        unhandled: [],
+      },
+      ['scripts/a.test.ts'],
+    );
+    expect(settled).toEqual({ fail: 'failed again when run on its own: scripts/b.test.ts' });
+  });
+
+  it('fails without a rerun when it cannot read why the run failed', () => {
+    for (const report of [
+      undefined,
+      { files: [], unhandled: [] },
+      { files: [{ file: 'scripts/a.test.ts', errors: [] }], unhandled: [] },
+      { files: [{ file: 'scripts/a.test.ts', errors: [testTimeout] }], unhandled: ['boom'] },
+    ]) {
+      const { settled, reruns } = settle(report, ['scripts/a.test.ts']);
+      expect(settled).toHaveProperty('fail');
+      expect(reruns).toEqual([]);
+    }
+  });
+
+  it('reads only the report of this run, never one an earlier run left behind', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    const stale: TestReport = {
+      files: [{ file: 'scripts/a.test.ts', errors: [testTimeout] }],
+      unhandled: [],
+    };
+    writeFileSync(report, JSON.stringify(stale));
+    const reruns: string[] = [];
+    const settled = runTests(report, testsStep(), (step) => {
+      if (step.name === 'rerun') reruns.push(step.display);
+      return step.name === 'rerun';
+    });
+    expect(settled).toHaveProperty('fail');
+    expect(reruns).toEqual([]);
+  });
+
+  it('tells vitest where to write the report and reruns the files it names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-report-'));
+    dirs.push(dir);
+    const report = join(dir, 'genki-verify-report.json');
+    const settled = runTests(report, testsStep(), (step, env) => {
+      if (step.name === 'rerun') return true;
+      const written: TestReport = {
+        files: [{ file: 'scripts/a.test.ts', errors: [hookTimeout] }],
+        unhandled: [],
+      };
+      writeFileSync(env?.GENKI_VERIFY_REPORT ?? join(dir, 'nowhere.json'), JSON.stringify(written));
+      return false;
+    });
+    expect(settled).toEqual({ passedOnRerun: ['scripts/a.test.ts'] });
+  });
+
+  it('names the files that passed only on a rerun, and says nothing when none did', () => {
+    expect(rerunNote(['scripts/a.test.ts'])).toMatch(
+      /passed only on a rerun[\s\S]*scripts\/a\.test\.ts/,
+    );
+    expect(rerunNote([])).toBeUndefined();
+  });
+
+  it('reruns a file with vitest run on that file alone', () => {
+    expect(rerunStep('scripts/a.test.ts').display).toBe('npm exec -- vitest run scripts/a.test.ts');
+  });
+
+  it('never edits test/quarantine.json, because a quarantined test is skipped in CI too', () => {
+    for (const file of ['scripts/verify.ts', 'scripts/verify-reporter.ts'])
+      expect(readFileSync(join(repoRoot, file), 'utf8')).not.toMatch(/quarantine/);
+  });
+});
+
+describe('the verify reporter', () => {
+  it('reports test timeouts, hook timeouts inside a describe, failed assertions and unhandled errors from a real vitest run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'genki-verify-reporter-'));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, 'vitest.config.mjs'),
+      'export default { test: { include: ["*.test.mjs"] } };\n',
+    );
+    const wait = 'await new Promise((done) => setTimeout(done, 300))';
+    writeFileSync(
+      join(dir, 'slow.test.mjs'),
+      `import { it } from 'vitest';\nit('is slow', async () => { ${wait}; }, 50);\n`,
+    );
+    writeFileSync(
+      join(dir, 'hook.test.mjs'),
+      `import { beforeAll, describe, it } from 'vitest';\ndescribe('a suite', () => {\n  beforeAll(async () => { ${wait}; }, 50);\n  it('waits for the hook', () => {});\n});\n`,
+    );
+    writeFileSync(
+      join(dir, 'wrong.test.mjs'),
+      `import { expect, it } from 'vitest';\nit('is wrong', () => { expect(1).toBe(2); });\n`,
+    );
+    writeFileSync(
+      join(dir, 'leak.test.mjs'),
+      `import { it } from 'vitest';\nit('leaks a rejection', () => { Promise.reject(new Error('leaked')); });\n`,
+    );
+    writeFileSync(
+      join(dir, 'fine.test.mjs'),
+      `import { it } from 'vitest';\nit('passes', () => {});\n`,
+    );
+    const report = join(dir, 'report.json');
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(repoRoot, 'node_modules', 'vitest', 'vitest.mjs'),
+        'run',
+        '--root',
+        dir,
+        `--reporter=${join(repoRoot, testReporter)}`,
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, GENKI_VERIFY_REPORT: report } },
+    );
+    expect(run.status).toBe(1);
+    const written = JSON.parse(readFileSync(report, 'utf8')) as TestReport;
+    const byFile = Object.fromEntries(written.files.map(({ file, errors }) => [file, errors]));
+    expect(Object.keys(byFile).sort()).toEqual([
+      'hook.test.mjs',
+      'slow.test.mjs',
+      'wrong.test.mjs',
+    ]);
+    expect(byFile['slow.test.mjs']).toEqual([expect.stringMatching(/^Test timed out in 50ms/)]);
+    expect(byFile['hook.test.mjs']).toEqual([expect.stringMatching(/^Hook timed out in 50ms/)]);
+    expect(byFile['wrong.test.mjs']).toEqual([expect.stringMatching(/expected 1 to be 2/)]);
+    expect(written.unhandled).toEqual([expect.stringMatching(/leaked/)]);
+  }, 60_000);
 });

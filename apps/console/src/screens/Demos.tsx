@@ -4,7 +4,7 @@ import { DemoSettingsScreen } from './demos/DemoSettings';
 import { Library } from './demos/Library';
 import { RecordingScreen } from './demos/Recording';
 import { SoundScreen } from './demos/Sound';
-import { DemoStudio } from './demos/Studio';
+import { DemoStudio, NewStudio } from './demos/Studio';
 import './demos.css';
 
 export { clock, demoState } from './demos/shared';
@@ -21,7 +21,8 @@ export const Demos = ({
   const recording = params.get('recording');
   const edit = params.get('edit');
   if (params.get('settings')) return <DemoSettingsScreen api={api} />;
-  if (params.get('new')) return <DemoEditor api={api} />;
+  if (params.get('new'))
+    return params.get('advanced') ? <DemoEditor api={api} /> : <NewStudio api={api} />;
   if (edit)
     return <DemoEditor api={api} id={edit} step={Number(params.get('step')) || undefined} />;
   if (recording) return <RecordingScreen api={api} id={recording} />;

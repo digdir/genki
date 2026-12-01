@@ -437,3 +437,111 @@ describe('docling-parts 2', () => {
     expect(parts.map((p) => p.level)).toEqual([1, 1]);
   });
 });
+
+describe('docling-parts 3', () => {
+  const layout: PdfLayout = { outline: [], runs: [] };
+  const header = 'Om fullmakt til å ta opp statslån';
+  /** A header Docling marks as furniture on page 1 and puts in the body on page 2, at the same height. */
+  const leaked = (secondTop: number) =>
+    doc(2, (add) => {
+      add.text('page_header', header, 1, { top: 40 });
+      add.text('text', 'Første side.', 1, { top: 300 });
+      add.text('text', header, 2, { top: secondTop });
+      add.text('text', 'Andre side.', 2, { top: 300 });
+    });
+  const chunkTexts = (document: ReturnType<typeof doc>) =>
+    partsUnitChunks(doclingParts(document, { layout, runningHeaders: true }).units, {
+      splitMaxLength: 4000,
+    }).map((chunk) => chunk.text);
+
+  it('a running header Docling put in the body on one page is furniture and reaches no chunk', () => {
+    expect(chunkTexts(leaked(50))).toEqual(['Første side.', 'Andre side.']);
+    const parts = doclingParts(leaked(50), { layout, runningHeaders: true }).units.flatMap(
+      (u) => u.parts,
+    );
+    expect(parts[2]).toMatchObject({ text: header, layer: 'furniture', start: null, end: null });
+  });
+
+  it("a body part with a header's text lower on the page stays in the body, as a title does", () => {
+    expect(chunkTexts(leaked(200))).toEqual(['Første side.', `${header}\n\nAndre side.`]);
+  });
+
+  it('a running header in the body is no heading in the heading path', () => {
+    const document = doc(2, (add) => {
+      add.text('page_header', header, 1, { top: 40 });
+      add.text('section_header', 'Innledning', 1, { top: 100 });
+      add.text('section_header', header, 2, { top: 45 });
+      add.text('text', 'Teksten under innledningen.', 2, { top: 300 });
+    });
+    const chunks = partsUnitChunks(doclingParts(document, { layout, runningHeaders: true }).units, {
+      splitMaxLength: 4000,
+    });
+    expect(chunks.at(-1)?.headingPath).toEqual(['Innledning']);
+  });
+
+  it('a header text under eight characters marks no body part', () => {
+    const document = doc(2, (add) => {
+      add.text('page_header', 'Vedlegg', 1, { top: 40 });
+      add.text('text', 'Vedlegg', 2, { top: 40 });
+    });
+    const parts = doclingParts(document, { layout, runningHeaders: true }).units.flatMap(
+      (u) => u.parts,
+    );
+    expect(parts.map((p) => p.layer)).toEqual(['furniture', 'body']);
+  });
+
+  it('a body part 3 % of the page from the header is marked, and one further is not', () => {
+    // Pages are 800 points high: 24 points is 3 %, 25 points more.
+    const layers = (secondTop: number) =>
+      doclingParts(leaked(secondTop), { layout, runningHeaders: true })
+        .units.flatMap((u) => u.parts)
+        .map((p) => p.layer);
+    expect(layers(64)[2]).toBe('furniture');
+    expect(layers(65)[2]).toBe('body');
+  });
+
+  it('a header text of exactly eight characters marks a body part', () => {
+    const document = doc(2, (add) => {
+      add.text('page_header', 'Vedlegg1', 1, { top: 40 });
+      add.text('text', 'Vedlegg1', 2, { top: 40 });
+    });
+    const parts = doclingParts(document, { layout, runningHeaders: true }).units.flatMap(
+      (u) => u.parts,
+    );
+    expect(parts.map((p) => p.layer)).toEqual(['furniture', 'furniture']);
+  });
+
+  it('a running footer Docling put in the body is furniture', () => {
+    const footer = 'Statens vegvesen, Region midt';
+    const document = doc(2, (add) => {
+      add.text('page_footer', footer, 1, { top: 770 });
+      add.text('text', 'Innhold.', 2, { top: 300 });
+      add.text('text', footer, 2, { top: 772 });
+    });
+    const parts = doclingParts(document, { layout, runningHeaders: true }).units.flatMap(
+      (u) => u.parts,
+    );
+    expect(parts.map((p) => [p.text, p.layer])).toEqual([
+      [footer, 'furniture'],
+      ['Innhold.', 'body'],
+      [footer, 'furniture'],
+    ]);
+  });
+
+  it('a body part across two pages is not marked, whatever its text', () => {
+    const pieces = ['Om fullmakt til', 'å ta opp statslån'];
+    const document = doc(3, (add) => {
+      add.text('page_header', header, 1, { top: 40 });
+      add.text('text', pieces.join(' '), 2, { places: across(2, pieces) });
+    });
+    const parts = doclingParts(document, { layout, runningHeaders: true }).units.flatMap(
+      (u) => u.parts,
+    );
+    expect(parts.map((p) => p.layer)).toEqual(['furniture', 'body']);
+  });
+
+  it('without the option a running header in the body stays there, as in versions 1 and 2', () => {
+    const parts = doclingParts(leaked(50), { layout }).units.flatMap((u) => u.parts);
+    expect(parts[2]?.layer).toBe('body');
+  });
+});

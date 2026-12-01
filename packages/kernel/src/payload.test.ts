@@ -77,6 +77,44 @@ describe('closed payload shapes', () => {
     expect(walked.problems).toEqual(['messages[0].name: is not allowed', 'store: is not allowed']);
   });
 
+  it('finds the images of a user message as media input, of image types only', () => {
+    const image = { mediaType: 'image/jpeg', data: 'AAEC' };
+    const walked = walk(
+      chatShape().request,
+      { messages: [{ role: 'user', content: 'Se', images: [{ image, detail: 'low' }] }] },
+      request,
+    );
+    expect(walked.problems).toEqual([]);
+    expect(walked.inputs).toEqual([
+      { path: 'messages[0].images[0].image', type: 'image/jpeg', value: image },
+    ]);
+    const pdf = walk(
+      chatShape().request,
+      {
+        messages: [
+          {
+            role: 'user',
+            content: 'Se',
+            images: [{ image: { mediaType: 'application/pdf', data: 'AAEC' } }],
+          },
+        ],
+      },
+      request,
+    );
+    expect(pdf.problems).toEqual([
+      'messages[0].images[0].image: must be image/jpeg, image/png, image/webp, not application/pdf',
+    ]);
+  });
+
+  it('refuses images on a system message', () => {
+    const walked = walk(
+      chatShape().request,
+      { messages: [{ role: 'system', content: 'Se', images: [] }] },
+      request,
+    );
+    expect(walked.problems).toEqual(['messages[0].images: is not allowed']);
+  });
+
   it('refuses replay state when no adapter declares one', () => {
     const walked = walk(chatShape().request, { messages: [fullChat.messages[2]] }, request);
     expect(walked.problems).toEqual(['messages[0].continuation: is not allowed']);

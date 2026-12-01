@@ -488,9 +488,21 @@
             <h2>Open questions</h2>
             <ul>
               <li>
-                Where do own documents live? genki takes documents with each question, in text
-                formats only, while kunnskapsassistenten's upload is for PDF and .docx kept per
-                reader. Per reader, per thread or per project?
+                Where own documents live is decided, not built (<a
+                  href="../adr/0077-one-upload-intake-two-destinations.md"
+                  >ADR 0077</a
+                >): one upload intake with two destinations, the conversation and «Dine dokumenter»,
+                kept per reader in each organisation and searched by that reader only. Projects come
+                later as a third. <code>OwnDocuments</code> is the kept destination; the chat's
+                attachments are the conversation's.
+              </li>
+              <li>
+                How does <code>OwnDocuments</code> show that a file is still being read? PDF and
+                Word are converted by a worker job, so a file is uploaded before it is ready. Its
+                <code>status</code> has no reading state yet (<a
+                  href="https://github.com/digdir/genki/issues/1171"
+                  >#1171</a
+                >).
               </li>
             </ul>
           </div>

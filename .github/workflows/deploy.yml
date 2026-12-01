@@ -128,7 +128,6 @@ jobs:
       DEMO_RECORDER_AUDIENCE: ${{ vars.DEMO_RECORDER_AUDIENCE }}
       DEMO_SPEECH_ENDPOINT: ${{ vars.DEMO_SPEECH_ENDPOINT }}
       DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_AUDIO_ENDPOINT }}
-      DEMO_DIRECTOR_MODEL: ${{ vars.DEMO_DIRECTOR_MODEL }}
       DEMO_ELEVENLABS_KEY_SECRET_NAME: ${{ vars.DEMO_ELEVENLABS_KEY_SECRET_NAME }}
       DEMO_SIGN_IN_KEY_SECRET_NAME: ${{ vars.DEMO_SIGN_IN_KEY_SECRET_NAME }}
       HOSTNAME_BINDER_AUDIENCE: ${{ vars.HOSTNAME_BINDER_AUDIENCE }}
@@ -212,7 +211,7 @@ jobs:
             --name "genki-${{ github.run_id }}-${{ github.run_attempt }}-candidate" \
             --parameters infra/env/test.bicepparam \
             --parameters apiImage="${{ steps.plan.outputs.image }}" apiRevisionSuffix="${{ steps.plan.outputs.suffix }}" apiLiveRevision="${{ steps.plan.outputs.live }}" apiPreviousRevision="" workerImage="${{ steps.plan.outputs.worker }}" appsImage="${{ steps.plan.outputs.apps }}" doclingImage="${{ steps.plan.outputs.docling }}" recorderImage="${{ steps.plan.outputs.recorder }}" appVersion="${{ steps.plan.outputs.version }}" workerVersion="${{ steps.plan.outputs.worker_version }}" \
-              deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
+              candidate=true deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
             --query properties.outputs > outputs.json
           {
             echo "revision=$(jq -r .apiCandidateRevision.value outputs.json)"
@@ -406,7 +405,6 @@ jobs:
           DEMO_RECORDER_AUDIENCE: ${{ vars.DEMO_RECORDER_AUDIENCE }}
           DEMO_SPEECH_ENDPOINT: ${{ vars.DEMO_SPEECH_ENDPOINT }}
           DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_AUDIO_ENDPOINT }}
-          DEMO_DIRECTOR_MODEL: ${{ vars.DEMO_DIRECTOR_MODEL }}
           DEMO_ELEVENLABS_KEY_SECRET_NAME: ${{ vars.DEMO_ELEVENLABS_KEY_SECRET_NAME }}
           DEMO_SIGN_IN_KEY_SECRET_NAME: ${{ vars.DEMO_SIGN_IN_KEY_SECRET_NAME }}
           HOSTNAME_BINDER_AUDIENCE: ${{ vars.HOSTNAME_BINDER_AUDIENCE }}

@@ -11,6 +11,7 @@ import type { Principal, Task } from '@genai/contracts';
 import { testRunnerScope } from '@genai/identity';
 import {
   apiIdPattern,
+  capabilities,
   operationKindPattern,
   parameterRuleProblems,
   parameterRules,
@@ -851,7 +852,7 @@ const OperatorModel = z
 const ModelClassificationBody = z
   .strictObject({
     residency: z.enum(['norway', 'eu', 'global']).optional(),
-    capabilities: z.array(z.enum(['stream', 'tools', 'json-schema', 'reasoning'])).optional(),
+    capabilities: z.array(z.enum(capabilities)).optional(),
     apis: z
       .record(z.string().regex(operationKindPattern), z.string().regex(apiIdPattern))
       .optional()

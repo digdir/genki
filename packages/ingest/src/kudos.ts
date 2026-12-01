@@ -526,18 +526,25 @@ export const citationPdfUrl = (html: string) => {
   return undefined;
 };
 
+/** Bytes that are not the file KUDOS lists: another size or sha256, or no sha256 to check them by. */
+export class KudosFileMismatch extends Error {
+  override readonly name = 'KudosFileMismatch';
+}
+
 export const verifyKudosFile = (file: KudosFile, bytes: Uint8Array, source: string) => {
   if (!file.sha256)
-    throw new Error(
+    throw new KudosFileMismatch(
       `Refusing unverified bytes from ${file.url} (${source}): the file entry has no sha256`,
     );
   if (file.size !== undefined && file.size !== null && Number(file.size) !== bytes.length)
-    throw new Error(
+    throw new KudosFileMismatch(
       `The file from ${file.url} (${source}) is ${bytes.length} bytes, but Kudos lists ${file.size}`,
     );
   const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== file.sha256)
-    throw new Error(`The file from ${file.url} (${source}) does not match the sha256 Kudos lists`);
+    throw new KudosFileMismatch(
+      `The file from ${file.url} (${source}) does not match the sha256 Kudos lists`,
+    );
   return bytes;
 };
 

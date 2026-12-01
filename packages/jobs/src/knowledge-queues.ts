@@ -88,6 +88,16 @@ const seedPayload = z.union([
   z.strictObject({ ...seedFields, derivation: z.literal('docling-parts') }),
 ]);
 
+/**
+ * A batch of a re-derive (issue 1184): the files a dataset's records list whose sha256 starts with
+ * `prefix`, each given `docling-parts` 3 from Docling's output in Blob and its fetched PDF.
+ */
+const rederivePayload = z.strictObject({
+  tenant,
+  dataset: id,
+  prefix: z.string().regex(/^[0-9a-f]{2}$/, 'two hex characters'),
+});
+
 /** A seed's target: one converter, version and settings hash, and parts or, when left out, pages. */
 export interface SeedTarget {
   converter: string;
@@ -253,6 +263,20 @@ export const knowledgeSeedQueue = defineQueue({
   deadLetter: true,
 });
 
+/**
+ * Heavy work (ADR 0042): sent for the night window at the lowest priority; a batch that reaches the
+ * window's end, or is taken outside it, sends itself again for the next one.
+ */
+export const knowledgeRederiveQueue = defineQueue({
+  name: 'knowledge.rederive',
+  policy: 'exclusive',
+  payload: rederivePayload,
+  expireInSeconds: maximumExpireInSeconds,
+  heartbeatSeconds: minute,
+  ...retried,
+  deadLetter: true,
+});
+
 /** Jobs that follow a platform record: on the platform server, sent by the API as genai_runtime. */
 export const knowledgePlatformQueues: QueueDefinition[] = [
   knowledgeIngestQueue,
@@ -273,6 +297,7 @@ export const knowledgeServerQueues = (markerTimeoutMs: number): QueueDefinition[
   knowledgeCleanupQueue,
   knowledgeExportQueue,
   knowledgeSeedQueue,
+  knowledgeRederiveQueue,
 ];
 
 /** Heavy queues: sent to start at the window and worked only inside it (ADR 0042, "Jobs"). */
@@ -304,6 +329,7 @@ export const knowledgeKeys = {
   check: () => 'knowledge-server',
   seed: (batch: SeedTarget & { prefix: string }) =>
     `${batch.converter}:${batch.version}:${batch.settings}:${batch.prefix}${batch.derivation ? `:${batch.derivation}` : ''}`,
+  rederive: (batch: { dataset: string; prefix: string }) => `${batch.dataset}:${batch.prefix}`,
 } as const;
 
 /** The two-character sha256 prefixes a seed is split by: 256 batches. */
@@ -333,6 +359,32 @@ export const sendSeed = async (
         knowledgeSeedQueue,
         { tenant: 'platform', ...batch },
         { key: knowledgeKeys.seed(batch) },
+      )
+    )
+      sent += 1;
+  }
+  return sent;
+};
+
+/**
+ * Sends a re-derive's batches (issue 1184), one job per prefix, every prefix unless `prefixes` names
+ * some, at the lowest priority to start at `startAfter`; a batch whose job still waits or runs is
+ * not sent again.
+ */
+export const sendRederive = async (
+  queue: Pick<JobQueue, 'send'>,
+  dataset: string,
+  startAfter: Date,
+  prefixes: readonly string[] = seedPrefixes,
+) => {
+  let sent = 0;
+  for (const prefix of prefixes) {
+    const batch = { dataset, prefix };
+    if (
+      await queue.send(
+        knowledgeRederiveQueue,
+        { tenant: 'platform', ...batch },
+        { key: knowledgeKeys.rederive(batch), startAfter, priority: convertPriority.replacement },
       )
     )
       sent += 1;

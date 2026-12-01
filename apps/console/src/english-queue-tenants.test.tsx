@@ -32,7 +32,9 @@ describe('console in English', () => {
     await open('#/queue?tab=blocks');
 
     expect(await screen.findByRole('heading', { name: 'For processing' })).toBeTruthy();
-    const table = (await screen.findAllByRole('region', { name: /^Waiting \(/ }))[0] as HTMLElement;
+    const table = (
+      await screen.findAllByRole('region', { name: /^Waiting \(\d+\)$/ })
+    )[0] as HTMLElement;
     expect(within(table).getByRole('columnheader', { name: 'Request' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: 'Sent by' })).toBeTruthy();
     expect(screen.getAllByRole('region', { name: 'Handled' }).length).toBeGreaterThan(0);

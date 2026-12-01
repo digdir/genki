@@ -89,7 +89,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the demo recorder job in the templat
 
   it('is off unless an environment turns it on, and prod sets nothing of it', () => {
     expect(built().main.parameters.demoRecorderEnabled?.defaultValue).toBe(false);
-    expect(recorder().condition).toBe("[variables('recorderJobOn')]");
+    expect(recorder().condition).toBe(
+      "[and(variables('recorderJobOn'), not(parameters('candidate')))]",
+    );
     expect(built().main.variables?.recorderJobOn).toBe(
       "[and(variables('recorderOn'), not(empty(parameters('demoRecorderAudience'))))]",
     );

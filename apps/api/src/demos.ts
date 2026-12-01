@@ -219,8 +219,11 @@ export const filmScene = sceneFor('recorder');
 const soundOf = <T extends readonly [string, ...string[]]>(values: T, field: string) =>
   z.enum(values, { error: (issue) => stepSoundProblem({ chapter: '', [field]: issue.input }) });
 
+export const sceneIdPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
 export const demoStep = z
   .strictObject({
+    id: z.string().regex(sceneIdPattern, 'a scene id is a short lowercase slug').optional(),
     say: z.string().trim().min(1).max(1000),
     spoken: spoken.optional(),
     do: z.array(command).max(20).optional(),
@@ -279,6 +282,9 @@ export const demoFields = z.strictObject({
 });
 
 export const demoSpec = demoFields.superRefine((spec, ctx) => {
+  const ids = spec.steps.flatMap((s) => (s.id ? [s.id] : []));
+  if (new Set(ids).size !== ids.length)
+    ctx.addIssue({ code: 'custom', path: ['steps'], message: 'each scene id is used once' });
   const path = secretPathIn(spec);
   if (path)
     ctx.addIssue({
@@ -424,6 +430,7 @@ export interface RecordingSpec {
   editOf?: string;
   instruction?: string;
   costCapUsd?: number;
+  requesterAdmitted?: boolean;
   costUsd?: number;
   lines?: z.infer<typeof lineScore>[];
   sound?: z.infer<typeof soundReport>;

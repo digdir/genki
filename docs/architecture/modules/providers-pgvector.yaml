@@ -40,6 +40,7 @@ files:
   - packages/providers-pgvector/src/knowledge-records.ts
   - packages/providers-pgvector/src/heavy-work.ts
   - packages/providers-pgvector/src/knowledge-conversions.ts
+  - packages/providers-pgvector/src/rederive.ts
 input: Searches and index documents
 output: SQL
 replaces:

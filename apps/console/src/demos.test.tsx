@@ -94,11 +94,11 @@ const library = {
 const cards = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 
 describe('the demo library', () => {
-  it('links to the page that connects and disconnects Claude Code', async () => {
+  it('offers no connection for an outside AI, only the director in the studio', async () => {
     render(<Demos api={apiFor({ '/operator/demos': library })} />);
 
-    const link = await screen.findByRole('link', { name: 'Koble til Claude Code' });
-    expect(link.getAttribute('href')).toBe('#/demo-connect');
+    await screen.findByRole('link', { name: 'Lag et testsett' });
+    expect(screen.queryByRole('link', { name: /Claude/ })).toBeNull();
   });
 
   it('marks a demo recorded on another genki version as out of date, and a failed one as failed', async () => {
@@ -154,12 +154,14 @@ describe('the demo library', () => {
 });
 
 describe('a demo', () => {
-  it('lists the script with the time each line starts in the film', async () => {
+  it('gives each scene card the length the scene has in the film', async () => {
     const detail = { ...demo(), genkiVersion: '0.43.0', recordings: [recording()] };
     render(<Demos api={apiFor({ '/operator/demos/playground': detail })} demo="playground" />);
 
-    expect(await screen.findByRole('textbox', { name: 'Replikk, steg 2' })).toBeTruthy();
-    expect(await screen.findByText('1:05')).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: 'Replikk, scene 2' })).toBeTruthy();
+    const scene = (n: number) => screen.getByRole('article', { name: `Scene ${n}` });
+    expect(await within(scene(1)).findByText('1:05')).toBeTruthy();
+    expect(within(scene(2)).getByText('1:00')).toBeTruthy();
   });
 
   it('plays the last good recording and says the latest one failed', async () => {
@@ -173,7 +175,7 @@ describe('a demo', () => {
     };
     render(<Demos api={apiFor({ '/operator/demos/playground': detail })} demo="playground" />);
 
-    expect(await screen.findByText(/Siste opptak stoppet på steg 2 av 2/)).toBeTruthy();
+    expect((await screen.findAllByText('Opptaket stoppet i scene 2.')).length).toBeGreaterThan(0);
     expect(await screen.findByLabelText('Video: Prøv en tjeneste i prøveområdet')).toBeTruthy();
   });
 

@@ -79,9 +79,11 @@ import {
   copyListing,
   copyOwner,
   doclingConverter,
+  fetchKudosFile,
   knowledgeListingOf,
   kudosClient,
   kudosDownloads,
+  kudosFileDownloader,
   kudosProd,
   type CopyIds,
 } from '@genai/ingest';
@@ -103,6 +105,7 @@ import type { DatasetConfig } from '@genai/port-knowledge';
 import { openJobQueue, PgBossRunJobs } from '@genai/providers-pgboss';
 import {
   addChunkColumns,
+  datasetFilesUnder,
   knowledgeConversionsOf,
   knowledgeHeavyWork,
   prepareGeneration,
@@ -463,8 +466,21 @@ const knowledgeHandlers =
         // Stored conversions, with Docling when the worker has a server (ADR 0042).
         conversions: knowledgeConversionsOf(knowledgeWriter),
         convertConcurrency,
-        // Docling's parts get heading levels from the PDF's outline and text sizes (issue 516).
-        ...(docling ? { docling, pdfLayout: readPdfLayout } : {}),
+        ...(docling ? { docling } : {}),
+        // Docling's parts get heading levels from the PDF's outline and text sizes (issue 516); read
+        // on every worker, since a re-derive job calls no Docling (issue 1184).
+        pdfLayout: readPdfLayout,
+        // Re-derive batches: a dataset's files, and KUDOS files at the Kudos source's pace (issue 1184).
+        rederive: {
+          files: (dataset, prefix) => datasetFilesUnder(knowledgeWriter, dataset, prefix),
+          fetch: async (file, signal) =>
+            (
+              await fetchKudosFile(
+                file,
+                kudosFileDownloader({ downloads: kudosFileDownloads }, {}, signal),
+              )
+            ).bytes,
+        },
         // A PDF page the text layer cannot read is left empty and logged; the rest of the file is kept.
         converter: createLocalConverter({
           onUnreadablePage: (page) => log('a PDF page could not be read', { ...page }),

@@ -1,5 +1,5 @@
 /**
- * Heading levels from a PDF, for `docling-parts` 2 (ADR 0055, issue 516): Docling gives every heading
+ * Heading levels from a PDF, for `docling-parts` 2 and 3 (ADR 0055, issue 516): Docling gives every heading
  * level 1, so a heading's level comes, in this order, from the PDF's outline, from its section number,
  * or from its text size. Ported from `benchmarks/ingestion/blocks/heading_levels.py`.
  */
@@ -87,7 +87,7 @@ const chapterKind = (text: string): 'part' | 'chapter' | undefined => {
 };
 
 /**
- * A heading's depth from its section number, for `docling-parts` 2 only: as the walk's `numberDepth`,
+ * A heading's depth from its section number, for `docling-parts` 2 and 3 only: as the walk's `numberDepth`,
  * except that trailing zero parts do not count («2.0» is a chapter, depth 1) and a number with spaced
  * dots counts all its parts («3 . 2 . 1» is depth 3).
  */

@@ -56,6 +56,8 @@ export const doclingPartsDerivation: Derivation = { name: 'docling-parts', versi
  * and text sizes (issue 516). Made where the PDF's bytes are at hand; version 1 stays for the rest.
  */
 export const doclingPartsLevelledDerivation: Derivation = { name: 'docling-parts', version: 2 };
+/** `docling-parts` 3: version 2's parts with running headers Docling put in the body made furniture (issue 635). */
+export const doclingPartsHeadersDerivation: Derivation = { name: 'docling-parts', version: 3 };
 export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', version: 1 };
 
 /**
@@ -63,6 +65,7 @@ export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', 
  * one ends only the waits on parts, which a pipeline with a parts chunking makes (issue 635).
  */
 export const partsDerivations: readonly Derivation[] = [
+  doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
   doclingPartsDerivation,
   textLayerPartsDerivation,
@@ -82,10 +85,11 @@ export const acceptedConverters: AcceptedConverter[] = [
 
 /**
  * The converters a pipeline with a parts chunking accepts, in order (issue 635): Docling's parts,
- * version 2 with its heading levels before version 1 (issue 516), kept, then a PDF's text layer's,
- * replaced. A file with none of them waits on a parts convert job.
+ * version 3, 2 (issue 516) and 1, kept, then a PDF's text layer's, replaced. A file with none of
+ * them waits on a parts convert job.
  */
 export const acceptedPartsConverters: AcceptedConverter[] = [
+  { converter: 'docling', derivation: doclingPartsHeadersDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsDerivation, kept: true },
   { converter: 'text-layer', derivation: textLayerPartsDerivation, kept: false },

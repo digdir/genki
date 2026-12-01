@@ -118,7 +118,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the hostname binder in the template'
     expect(built().main.variables?.binderOn).toBe(
       "[and(parameters('assistantHostEnabled'), parameters('hostnameBinderEnabled'))]",
     );
-    expect(binder().condition).toBe("[variables('binderJobOn')]");
+    expect(binder().condition).toBe(
+      "[and(variables('binderJobOn'), not(parameters('candidate')))]",
+    );
     expect(built().main.variables?.binderJobOn).toBe(
       "[and(variables('binderOn'), not(empty(parameters('hostnameBinderAudience'))))]",
     );
@@ -514,11 +516,12 @@ describe.skipIf(!hasAz && !process.env.CI)('the hostname binder in the template'
   });
 
   it('mails hostname-binder-writes only from severity 2 up, and hostname-fence always', () => {
-    const template = binder().properties.template;
+    const alerts = module('hostname-binder-alerts', built().main.resources);
+    const template = alerts.properties.template;
     const alert = (suffix: string) =>
       template?.resources.find((r) => r.name === `[format('{0}-${suffix}', parameters('name'))]`)
         ?.properties.actions;
-    expect(binder().properties.parameters?.mailWrites).toEqual({
+    expect(alerts.properties.parameters?.mailWrites).toEqual({
       value: "[lessOrEquals(2, parameters('alertMailMaxSeverity'))]",
     });
     expect(alert('hostname-binder-writes')).toEqual({

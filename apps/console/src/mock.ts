@@ -1089,9 +1089,13 @@ export const mockFetch = (
     if (queueReply) return queueReply;
     const modelReply = modelRoute(path, method, reason, body);
     if (modelReply) return modelReply;
-    if (/^\/operator\/(demos(\/|$)|recordings\/|demo-settings$)/.test(path)) {
+    if (
+      /^\/operator\/(demos(\/|$)|recordings\/|demo-settings$|demo-drafts$|demo-voices(\/|$)|demo-line-previews\/)/.test(
+        path,
+      )
+    ) {
       demos ??= import('./screens/demos/mock').then((m) => m.demosMock());
-      const demoReply = await (await demos)(path, method, reason, body);
+      const demoReply = await (await demos)(path, method, reason, body, headers.get('if-match'));
       if (demoReply) return demoReply;
     }
     const engineReply = searchEngines(path, method, reason, body);

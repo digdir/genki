@@ -138,9 +138,11 @@ models:
     endpoint: foundry
     deployment: gpt-5.6-sol
     residency: global
-    capabilities: [stream, tools, json-schema, reasoning]
+    capabilities: [stream, tools, json-schema, reasoning, vision]
     apis: { chat: openai/responses@1 }
 ```
+
+`vision` lets a user message carry JPEG, PNG or WebP images, which the gate admits as media input. Both OpenAI-compatible APIs send them as image parts; the Anthropic adapter refuses them as `unsupported`.
 
 Foundry discovery lists deployments and binds each model the APIs its rule names. A discovered model therefore needs no hand configuration to recover from HTTP 400 with the exact message `Function tools with reasoning_effort are not supported for <deployment> in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.` When a request contains tools, `openai/chat-completions@1` retries through Responses and remembers that deployment for the lifetime of its connection. Refresh preserves the choice; catalog reload or process restart resets it. Other errors retain their usual handling. Binding `openai/responses@1` uses Responses from the start.
 

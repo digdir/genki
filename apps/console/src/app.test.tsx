@@ -246,7 +246,7 @@ describe('revisjon', () => {
     const log = await screen.findByRole('region', { name: 'Logg' });
     const first = within(log).getByText('Ny innlesing').closest('tr') as HTMLElement;
     expect(within(first).getByText('Startet innlesing')).toBeTruthy();
-    expect(within(first).getByText('Person i Digdir')).toBeTruthy();
+    expect(await within(first).findByText('Person i Digdir')).toBeTruthy();
     expect(first.textContent).not.toMatch(/991825827|7f3c9a|platform\./);
     const second = within(log).getByText('Test').closest('tr') as HTMLElement;
     expect(within(second).getByText(/^Annen handling/)).toBeTruthy();

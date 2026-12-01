@@ -2850,6 +2850,7 @@
               'apps/worker/src/reconciler.ts',
               'apps/worker/src/knowledge-handlers.ts',
               'apps/worker/src/conversion-seed.ts',
+              'apps/worker/src/conversion-rederive.ts',
               'apps/worker/src/heavy-work.ts',
               'apps/worker/src/run-progress.ts',
             ],
@@ -6662,7 +6663,7 @@
               'Kudos, website and folder loaders',
               'Conversion and chunking: converters return pages, and chunks on the knowledge database name their file, pages and heading path, with ids from document, file, page and position (ADR 0042)',
               'Pages from a DoclingDocument (doclingPages, derivation docling-pages 1), with heading levels from section numbers',
-              "Parts from a DoclingDocument (doclingParts, derivation docling-parts 1, or 2 with heading levels from the PDF's outline, section numbers and text sizes, headingLevels) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)",
+              "Parts from a DoclingDocument (doclingParts, derivation docling-parts 1, or 2 with heading levels from the PDF's outline, section numbers and text sizes, headingLevels, or 3 with those levels and the running headers Docling put in the body made furniture) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)",
               "The Docling server's client (doclingConverter) - one task per file on the async route, polled on one connection, found again or submitted again when lost, its refusals by Docling's failure categories, and the DoclingDocument kept as native output (ADR 0042)",
               'Read stored conversions in index jobs instead of converting, and fetch one file of a record for a convert job (storedConverter, Listing.file)',
               'Phrase extraction with a model',
@@ -7952,7 +7953,7 @@
                                   type: 'array',
                                   items: {
                                     type: 'string',
-                                    enum: ['stream', 'tools', 'json-schema', 'reasoning'],
+                                    enum: ['stream', 'tools', 'json-schema', 'reasoning', 'vision'],
                                   },
                                 },
                                 apis: {
@@ -8076,7 +8077,7 @@
                             type: 'array',
                             items: {
                               type: 'string',
-                              enum: ['stream', 'tools', 'json-schema', 'reasoning'],
+                              enum: ['stream', 'tools', 'json-schema', 'reasoning', 'vision'],
                             },
                           },
                           apis: {
@@ -11357,6 +11358,7 @@
               'packages/providers-pgvector/src/knowledge-records.ts',
               'packages/providers-pgvector/src/heavy-work.ts',
               'packages/providers-pgvector/src/knowledge-conversions.ts',
+              'packages/providers-pgvector/src/rederive.ts',
             ],
             input: 'Searches and index documents',
             output: 'SQL',
@@ -11397,11 +11399,11 @@
             packages: ['@genai/providers-parquet'],
             summary: 'Decodes Parquet files for pipelines with a parquet source.',
             description:
-              "Implements the Parquet reader of the parquet source (ADR 0039) with hyparquet and hyparquet-compressors, JavaScript with embedded WebAssembly for Snappy and no platform-specific native binaries. It lists a file's columns, so the source can name the mapped columns a file lacks, and reads only the mapped columns, in steps, up to the pipeline's row limit. Lists stay lists and nulls stay null. The ingestion fetches the bytes through its guarded fetch before the reader sees them.",
+              "Implements the Parquet reader of the parquet source (ADR 0039) with hyparquet, its Snappy decoder and node:zlib for gzip, Brotli and ZSTD, with no platform-specific native binaries. It lists a file's columns, so the source can name the mapped columns a file lacks, and reads only the mapped columns, in steps, up to the pipeline's row limit. Lists stay lists and nulls stay null. The ingestion fetches the bytes through its guarded fetch before the reader sees them.",
             responsibilities: [
               'Column listing',
               'Row reads of the mapped columns with a row limit',
-              'Snappy, gzip, ZSTD, Brotli and LZ4 pages',
+              'Snappy, gzip, ZSTD and Brotli pages, bounded by their declared length',
             ],
             files: ['packages/providers-parquet/src/reader.ts'],
             input: 'Parquet file bytes, columns, row limit',

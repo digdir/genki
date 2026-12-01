@@ -31,6 +31,7 @@ export const endpoints = {
   capTools: 'Tools',
   capJsonSchema: 'Structured answer',
   capReasoning: 'Reasoning',
+  capVision: 'Image input',
   reasonError: 'Write a reason of at least {min} characters. It is shown in the log.',
   idHint: 'Use lower-case letters, digits and hyphens, for example foundry-eu.',
   urlHint: 'The address must start with https://',

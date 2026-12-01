@@ -3,7 +3,7 @@
  * order, furniture included, with a region on every page it covers and its span of the conversion's
  * text, stored one row a page. Given the PDF's layout, `docling-parts` 2: the same parts, with each
  * heading's level from the PDF's outline, section number or text size (issue 516). Only `level` and
- * `headingPath` differ, so the text and the chunks made from it are the same.
+ * `headingPath` differ, so the text and the chunks made from it are the same. `docling-parts` 3 also leaves out running headers.
  */
 import {
   codePointLength,
@@ -117,6 +117,8 @@ interface Draft {
 export interface DoclingPartsOptions {
   /** The PDF's outline and text sizes: given, the parts are `docling-parts` 2. */
   layout?: PdfLayout;
+  /** With `layout`, the parts are `docling-parts` 3: running headers in the body are furniture. */
+  runningHeaders?: boolean;
   /** Off only to score the levels against the outline (`headingLevels`). */
   outline?: boolean;
 }
@@ -127,6 +129,39 @@ const isHeading = (draft: Draft, text: string) =>
   (draft.kind === 'title' || draft.kind === 'section_header');
 
 const draftText = (draft: Draft) => nfc(draft.pieces.filter((piece) => piece !== '').join(' '));
+
+/** How far, as a fraction of the page, a running header in the body may sit from Docling's own. */
+const sameHeight = 0.03;
+/** Shorter header texts, such as a year or a page number, mark no body part. */
+const runningTextMin = 8;
+
+/** The top of a draft on its one page, as a fraction of the page; undefined across pages. */
+const topOf = (draft: Draft, walk: ReturnType<typeof walkDocling>) => {
+  const pages = [...byPage(draft.entry.node)];
+  const [page, provs] = pages[0] ?? [];
+  if (pages.length !== 1 || page === undefined || !provs) return undefined;
+  return boxOn(provs, walk.sizeOf(page))?.[1];
+};
+
+/** Makes furniture of a body part with a furniture part's text and height, as Docling labels a running header body on some pages (issue 635). */
+const markRunningHeaders = (drafts: Draft[], walk: ReturnType<typeof walkDocling>) => {
+  const tops = new Map<string, number[]>();
+  for (const draft of drafts) {
+    const text = draftText(draft).trim();
+    const top = topOf(draft, walk);
+    if (draft.layer !== 'furniture' || [...text].length < runningTextMin || top === undefined)
+      continue;
+    tops.set(text, [...(tops.get(text) ?? []), top]);
+  }
+  for (const draft of drafts) {
+    if (draft.layer !== 'body') continue;
+    const known = tops.get(draftText(draft).trim());
+    const top = known && topOf(draft, walk);
+    // A hair over, as fractions of the page are rounded to four places.
+    if (top !== undefined && known?.some((t) => Math.abs(t - top) <= sameHeight + 1e-9))
+      draft.layer = 'furniture';
+  }
+};
 
 /**
  * The levels of the section headers from the PDF, by draft; titles keep the walk's level. Applied
@@ -191,6 +226,7 @@ export const doclingParts = (
     if (ref.startsWith('#/pictures/')) pictures.set(ref, draft);
   }
 
+  if (options.layout && options.runningHeaders) markRunningHeaders(drafts, walk);
   const levels = levelsFrom(drafts, walk, options);
   let length = 0;
   const headings: { level: number; text: string }[] = [];
