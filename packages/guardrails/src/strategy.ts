@@ -253,7 +253,10 @@ export const guardStrategy = <C>(
     const rules: CustomRule[] = options.rules
       ? await options.rules.resolve(ctx, entries)
       : entries.flatMap((e) => inlineRule(e) ?? []);
-    return { guardrails, provenance, guarded, primaryModel, decider, rules };
+    // The gate masks a request before the guard adds its instruction, so text the user wrote
+    // there, a project's goal, is masked here, by the same vault, which restores it in the answer.
+    const masked = (text: string) => (vault ? vault.mask(text) : text);
+    return { guardrails, provenance, guarded, primaryModel, decider, rules, masked };
   };
 
   const ruleRuntime = (ctx: InvocationContext, model: () => Promise<ModelPort>): RuleRuntime => ({
@@ -428,7 +431,7 @@ export const guardStrategy = <C>(
     stream: (scoped: InvocationContext, config: C) => AsyncIterable<Emitted>,
     purposeCleared = false,
   ): AsyncIterable<Emitted> {
-    const { guardrails, provenance, guarded, primaryModel, decider, rules } = await setup(
+    const { guardrails, provenance, guarded, primaryModel, decider, rules, masked } = await setup(
       ctx,
       config,
     );
@@ -484,7 +487,7 @@ export const guardStrategy = <C>(
     // so the owner's and the organisation's text comes last and wins (#1172).
     const goal = ctx.userInstructions?.trim();
     const scoped = guarded(
-      [goal ? projectGoalInstruction(goal) : undefined, assembled.instruction]
+      [goal ? projectGoalInstruction(masked(goal)) : undefined, assembled.instruction]
         .filter((text): text is string => Boolean(text))
         .join('\n\n') || undefined,
     );

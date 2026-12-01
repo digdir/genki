@@ -35,7 +35,11 @@ const planningAndAnswering = (): Strategy<unknown> => ({
   },
 });
 
-const run = async (goal: string | undefined, options: GuardStrategyOptions = {}) => {
+const run = async (
+  goal: string | undefined,
+  options: GuardStrategyOptions = {},
+  guardrails?: Record<string, unknown>,
+) => {
   const seen: ChatRequest[] = [];
   const port: ModelPort = {
     info: () => ({ id: 'm', residency: 'eu', capabilities: [] }),
@@ -67,7 +71,11 @@ const run = async (goal: string | undefined, options: GuardStrategyOptions = {})
     {
       data: { query: 'Hva er fristen for å søke om tilskudd, og hvordan skal virksomheten søke?' },
     },
-    { model: { primary: 'm' }, strategy: { instructions: 'Du svarer om tilskudd.' } },
+    {
+      model: { primary: 'm' },
+      strategy: { instructions: 'Du svarer om tilskudd.' },
+      ...(guardrails ? { guardrails } : {}),
+    },
   ))
     events.push(e);
   return { planner: seen[0], answer: seen[1], calls: seen.length };
@@ -105,5 +113,19 @@ describe('a project’s goal in the answer call', () => {
   it('leaves a blank goal out of the answer call', async () => {
     const { answer } = await run('   ', { houseStyle });
     expect(answer?.messages[0]?.content).toBe('Du svarer om tilskudd.\n\nSkriv klart og kort.');
+  });
+
+  it('masks personal data in the goal before the model, as in the question', async () => {
+    const fnr = ['158385', '10075'].join('');
+    const { answer } = await run(
+      `Saken gjelder ${fnr}.`,
+      {},
+      {
+        'pii-before-model': { categories: ['national-id'] },
+      },
+    );
+    const sent = JSON.stringify(answer?.messages);
+    expect(sent).not.toContain(fnr);
+    expect(sent).toContain('Saken gjelder «NATIONAL_ID_');
   });
 });
