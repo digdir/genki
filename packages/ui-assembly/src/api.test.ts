@@ -135,6 +135,37 @@ describe('projects', () => {
     expect(seen[1]?.body).toEqual({ projectId: 'p1' });
   });
 
+  it('asks nothing in a thread started in a project when the move fails, and leaves no loose thread', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      seen.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/api/conversations')) return json({ conversation: { id: 't1' } });
+      if (path.endsWith('/project'))
+        return new Response(JSON.stringify({ code: 'internal_error' }), { status: 500 });
+      if (init?.method === 'DELETE') return json({ success: true });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
+    await expect(async () => {
+      for await (const event of sent.ask({
+        question: 'Hei?',
+        model: 'ka__default',
+        projectId: 'p1',
+        steps: false,
+        signal: new AbortController().signal,
+      }))
+        events.push(event);
+    }).rejects.toThrow();
+    expect(events).toEqual([]);
+    expect(seen).toEqual([
+      'POST /genki/api/conversations',
+      'PUT /genki/api/conversations/t1/project',
+      'DELETE /genki/api/conversations/t1',
+    ]);
+  });
+
   it('reads the project a thread is in, and lists, makes, changes and deletes projects', async () => {
     const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const path = String(url);

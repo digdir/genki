@@ -120,9 +120,10 @@ const withProjects = (): AssistantLayout => {
   };
 };
 
-const draw = (given = fakes(), layout = withProjects()) => {
+const draw = (given = fakes(), layout = withProjects(), onNotice?: (text: string) => void) => {
   render(
     <Assistant
+      onNotice={onNotice}
       api={given.api}
       projects={given.projectsApi}
       layout={layout}
@@ -208,6 +209,30 @@ describe('projects in the hosted assistant', () => {
     );
   });
 
+  it('opens a project once it is made even when a picked thread could not be moved, so saving again makes no second project', async () => {
+    const given = fakes();
+    vi.mocked(given.projectsApi.moveThread).mockRejectedValueOnce(new Error('500'));
+    const notices: string[] = [];
+    const { projectsApi } = draw(given, withProjects(), (text) => notices.push(text));
+    await within(threadList()).findByRole('link', { name: 'En gammel tråd' });
+    fireEvent.click(within(projectsRegion()).getByRole('button', { name: 'Nytt prosjekt' }));
+    fireEvent.change(await screen.findByLabelText('Navn på prosjektet'), {
+      target: { value: 'Tildelingsbrev 2025' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
+      target: { value: 'Svar kort.' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'En gammel tråd' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Tildelingsbrev 2025' }),
+    ).toBeTruthy();
+    expect(notices).toContain('Klarte ikke å flytte tråden.');
+    expect(screen.queryByRole('button', { name: 'Opprett prosjekt' })).toBeNull();
+    expect(projectsApi.create).toHaveBeenCalledTimes(1);
+  });
+
   it('«Endre» changes the name and the goal on the project’s page', async () => {
     const { projectsApi } = draw();
     fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
@@ -244,6 +269,25 @@ describe('projects in the hosted assistant', () => {
     await waitFor(() => expect(asked).toHaveLength(1));
     expect(asked[0]).toMatchObject({ question: 'Hva er fristen?', projectId: 'p1' });
     expect(asked[0]?.conversationId).toBeUndefined();
+  });
+
+  it('asks again in the project when a thread started in it failed before it was made', async () => {
+    const given = fakes();
+    const asked: AskParams[] = [];
+    given.api.ask = async function* (params: AskParams): AsyncGenerator<StreamEvent, void> {
+      asked.push(params);
+      if (asked.length === 1) throw new Error('move failed');
+      yield { type: 'conversation', conversationId: 't-new' } as StreamEvent;
+    };
+    draw(given);
+    fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start en tråd i prosjektet' }));
+    const field = await screen.findByRole('textbox', { name: /Spørsmål til KA|Still et spørsmål/ });
+    fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prøv igjen' }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]).toMatchObject({ question: 'Hva er fristen?', projectId: 'p1' });
   });
 
   it('deleting a project from its page puts its threads back under «Tråder»', async () => {

@@ -1150,6 +1150,8 @@ export const useAssistant = ({
       }
     } catch (error) {
       const aborted = controller.signal.aborted;
+      // No thread was made in the project: asking again makes it there, never one without the goal.
+      if (inProject && !run.thread && shown.current === run) startsIn.current = inProject;
       if (
         (error instanceof NotAsked && !heard) ||
         (draftOwner && signedOutError(error) && !answered)
@@ -1521,12 +1523,19 @@ export const useAssistant = ({
         return;
       }
       const made = await projectsApi.create({ name: draft.name, goal: draft.goal });
+      // Listed and opened once it exists: a thread that will not move is told, not saved again.
+      setProjectList((all) => [made, ...(all ?? [])]);
       const moving = [
         ...draft.threads,
         ...(projectView.kind === 'new' && projectView.thread ? [projectView.thread] : []),
       ];
-      for (const thread of new Set(moving)) await projectsApi.moveThread(thread, made.id);
-      setProjectList((all) => [made, ...(all ?? [])]);
+      let stuck = false;
+      for (const thread of new Set(moving))
+        await projectsApi.moveThread(thread, made.id).catch((error: unknown) => {
+          console.error('[assistant] move', (error as Error).message);
+          stuck = true;
+        });
+      if (stuck) onNotice?.(t('projects.moveFailed'));
       if (moving.length > 0) reloadThreads();
       // Made from «Legg i prosjekt»: back to the thread, now in the project.
       if (projectView.kind === 'new' && projectView.thread) {

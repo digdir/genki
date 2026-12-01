@@ -825,10 +825,18 @@ export const createGenkiApi = ({
         if (response.ok) {
           const body = (await response.json()) as { conversation?: { id?: string } };
           conversationId = body.conversation?.id;
+          // Into its project before anyone sees it or asks in it, so the first answer has the goal.
+          // A failed move asks nothing, and takes back the thread it made: none is left without it.
+          if (conversationId && params.projectId) {
+            const made = conversationId;
+            await moveThread(made, params.projectId).catch(async (error: unknown) => {
+              await sendJson('DELETE', `/api/conversations/${encodeURIComponent(made)}`).catch(
+                () => undefined,
+              );
+              throw error;
+            });
+          }
           if (conversationId) yield { type: 'conversation', conversationId };
-          // Into its project before the first question, so the first answer has the goal too.
-          if (conversationId && params.projectId)
-            await moveThread(conversationId, params.projectId);
         }
       }
       yield* client.stream(
