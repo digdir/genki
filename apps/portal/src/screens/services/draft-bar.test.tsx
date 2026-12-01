@@ -432,12 +432,10 @@ describe('Oppsett wired to the draft, dataset and input API', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /^Filer/ }));
     const types = (await screen.findByRole('combobox', { name: 'Filtyper' })) as HTMLSelectElement;
     expect([...types.options].map((o) => o.textContent)).toEqual([
-      'Tekst, Markdown, CSV, JSON, PDF og Word (.docx)',
-      'Tekst, Markdown, CSV og JSON',
+      'PDF, Word og tekst',
+      'Bare tekst',
     ]);
-    expect(types.selectedOptions[0]?.textContent).toBe(
-      'Tekst, Markdown, CSV, JSON, PDF og Word (.docx)',
-    );
+    expect(types.selectedOptions[0]?.textContent).toBe('PDF, Word og tekst');
     await waitFor(() => expect(draftWrites(calls, 'PUT').length).toBeGreaterThan(0), {
       timeout: 3000,
     });
