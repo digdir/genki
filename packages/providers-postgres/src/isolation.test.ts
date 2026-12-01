@@ -8,6 +8,7 @@ import {
   grantRuntimeRole,
   LocalKeyWrapper,
   migrate,
+  PostgresDatasetDrops,
   runtimeRole,
   withPlatformAccess,
   withTenant,
@@ -363,6 +364,18 @@ describe('row-level security under a non-superuser owner', () => {
       ).toBeGreaterThan(0);
     },
   );
+
+  it("lets the runtime role's drop sweep see every organisation's finished dataset drops", async () => {
+    const drops = new PostgresDatasetDrops(stores.runtimePool);
+    await drops.record({ scope: ORG_A, dataset: 'a/gone', version: 3, droppedAt: 'then' });
+    await drops.record({ scope: 'platform', dataset: 'p/gone', version: 2, droppedAt: 'then' });
+
+    expect((await drops.list()).map((d) => `${d.scope}:${d.dataset}:${d.version}`)).toEqual([
+      `${ORG_A}:a/gone:3`,
+      'platform:p/gone:2',
+    ]);
+    expect(await asTenant(stores.runtimePool, ORG_B, 'select * from dataset_drops')).toEqual([]);
+  });
 
   it('ignores a platform access purpose on direct table reads by the runtime role', async () => {
     const rows = await withPlatformAccess(stores.runtimePool, 'test', async (client) => {

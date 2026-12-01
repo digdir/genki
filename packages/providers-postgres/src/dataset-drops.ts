@@ -35,7 +35,7 @@ export class PostgresDatasetDrops {
   async list(): Promise<DatasetDropRow[]> {
     const { rows } = await withPlatformAccess(this.pool, 'sweep of dataset drops', (client) =>
       client.query<{ scope: string; dataset: string; version: number; dropped_at: string }>(
-        `select scope, dataset, version, dropped_at from dataset_drops order by scope, dataset, version`,
+        'select scope, dataset, version, dropped_at from platform_dataset_drops()',
       ),
     );
     return rows.map((r) => ({

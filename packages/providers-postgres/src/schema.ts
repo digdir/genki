@@ -116,6 +116,7 @@ const definerFunctions = [
   'unadmitted_api_keys()',
   'replace_knowledge_orphans(jsonb)',
   'platform_knowledge_orphans()',
+  'platform_dataset_drops()',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -1143,6 +1144,14 @@ const migrations: string[] = [
      primary key (scope, dataset, version)
    )`,
   ...tenantIsolation('dataset_drops', 'scope'),
+  // The API's drop sweep reads every organisation's finished drops; a direct read under platform
+  // access sees none as genai_runtime, so through this function.
+  `create or replace function platform_dataset_drops() returns setof dataset_drops
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from dataset_drops order by scope, dataset, version;
+     end $$`,
   // Data on the knowledge server for a dataset the catalog has never known, which the nightly
   // knowledge.check replaces as a whole (issue 250). Platform access only, like usage_unassigned.
   `create table if not exists knowledge_orphans (
