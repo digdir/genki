@@ -145,7 +145,7 @@ describe.skipIf(!hasAz && !process.env.CI)('moving test to genki.digdir.cloud', 
       const added = (
         testValues({ HOSTNAMES_STAGE: stage })('hostedHostnames') as HostedEntry[]
       ).filter((h) => !movedEntry(h));
-      expect(added.map((h) => [h.subdomain, h.stage])).toEqual([['ki-strategi', 'hostnames']]);
+      expect(added.map((h) => [h.subdomain, h.stage])).toEqual([['ki-strategi', 'certificates']]);
     }
     expect(main().variables.previousServed).toContain("filter(variables('assignedNames')");
     expect(main().variables.previousServed).toContain('previousZone');
