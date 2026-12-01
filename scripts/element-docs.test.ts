@@ -17,6 +17,7 @@ import {
 } from './element-docs.js';
 import {
   builtInExamples,
+  builtInEntry,
   readBuiltIns,
   readExporter,
   type LookManifest,
@@ -192,6 +193,14 @@ describe('built-in pages and optional modules', () => {
       expect(page).toContain('<code>threads.title</code>');
     },
   );
+
+  it('names every built-in element in both languages, never by its id', () => {
+    for (const element of builtIns) {
+      const { name } = builtInEntry(element);
+      expect(name.nb, element.id).not.toBe(element.id);
+      expect(name.en, element.id).not.toBe(element.id);
+    }
+  });
 
   it.each(languages)('renders the threads example the same on any day in %s', (language) => {
     const on = (date: string) => {
