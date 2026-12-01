@@ -258,7 +258,7 @@ const datasets = {
     'The document collection is ingested again every week, on the night before Monday.',
   scheduleLineManual: 'The document collection is ingested only when someone asks for it.',
   scheduleLineUpload:
-    'The document collection is ingested when someone asks for it, for example after you have uploaded files.',
+    'The document collection is ingested when someone asks for it, for example after you have uploaded files. On the knowledge server, once it has been ingested, uploaded files are ingested at once.',
   nextRunAt: 'Next ingestion: {when}.',
   showDetails: 'Show details',
   hideDetails: 'Hide',

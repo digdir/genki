@@ -110,7 +110,15 @@ export const Run = ({
     <li id={`run-${run.id}`} className={open ? 'run open' : 'run'}>
       <button type="button" className="run-toggle" aria-expanded={open} onClick={onToggle}>
         <span className="run-when">
-          <strong>{f.dateTime(run.startedAt)}</strong>
+          {run.push ? (
+            // Beside the date, so the run's row keeps the width of the others.
+            <span className="run-when-line">
+              <strong>{f.dateTime(run.startedAt)}</strong>
+              <Tag data-size="sm">{t('datasets.pushRun')}</Tag>
+            </span>
+          ) : (
+            <strong>{f.dateTime(run.startedAt)}</strong>
+          )}
           <span className="meta">
             {run.endedAt
               ? t('datasets.finishedAt', { when: f.dateTime(run.endedAt) })
@@ -120,7 +128,6 @@ export const Run = ({
         <Tag data-size="sm" data-color={status.color}>
           {status.text}
         </Tag>
-        {run.push ? <Tag data-size="sm">{t('datasets.pushRun')}</Tag> : null}
         <span className="run-counts numeric">
           <span>{t('datasets.storedCount', { amount: f.number(stored) })}</span>
           <span>{t('datasets.skippedCount', { amount: f.number(skippedCount(run)) })}</span>

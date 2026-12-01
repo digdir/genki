@@ -255,7 +255,7 @@ export const datasets = defineNamespace({
   scheduleLineWeekly: 'Dokumentsamlingen leses inn på nytt hver uke, natt til mandag.',
   scheduleLineManual: 'Dokumentsamlingen leses bare inn når noen ber om det.',
   scheduleLineUpload:
-    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer.',
+    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer. Ligger den på kunnskapsserveren og er lest inn én gang, leses opplastede filer inn med en gang.',
   nextRunAt: 'Neste innlesing: {when}.',
   showDetails: 'Vis detaljer',
   hideDetails: 'Skjul',
