@@ -715,6 +715,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
                   ...(keyed.has(dataset.fullId) ? { secret: `endpoint-${dataset.id}-key` } : {}),
                 }
               : {}),
+            knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg',
           },
           kept: { knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg', generations: [] },
         };

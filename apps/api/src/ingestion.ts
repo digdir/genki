@@ -281,8 +281,11 @@ export interface JobRuns {
   /** The datasets whose runs are jobs; #139 sets it to the datasets on `connection: knowledge`. */
   runsAsJobs(dataset: string): boolean;
   runs: JobRunStore;
-  /** Sends a `knowledge.drop` job for one generation on the knowledge server (ADR 0025). */
-  drop?(input: { tenant: string; dataset: string; generation: string }): Promise<void>;
+  /**
+   * Sends a `knowledge.drop` job: one generation on the knowledge server (ADR 0025), or a whole
+   * dataset whose deletion has committed (issue 250).
+   */
+  drop?(input: { tenant: string; dataset: string; generation?: string }): Promise<void>;
   /** Sends a `knowledge.fields` job: new fields on a dataset's stored documents (ADR 0042). */
   refreshFields?(input: { tenant: string; dataset: string; fill: string }): Promise<void>;
 }
@@ -519,6 +522,15 @@ export class IngestionService {
     if (!drop)
       throw new Error('dropping a generation on the knowledge database needs the job queue');
     await drop(input);
+  }
+
+  /**
+   * Sends the `knowledge.drop` job that removes a deleted dataset from the knowledge server (issue
+   * 250), with the organisation of its catalog scope. Without the job queue nothing is sent; the
+   * dataset's id stays held.
+   */
+  async dropDataset(input: { scope: string; dataset: string }) {
+    await this.options.jobs?.drop?.({ tenant: input.scope, dataset: input.dataset });
   }
 
   /**

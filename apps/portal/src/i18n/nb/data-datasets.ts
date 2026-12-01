@@ -170,8 +170,8 @@ export const datasets = defineNamespace({
   deletedTitle: '{name} er slettet',
   deletedRemoved:
     'Katalogoppføringen, {pipelines} kilder, {uploads} opplastede filer og {generations} generasjoner i søkemotoren er fjernet.',
-  deletedKeptRecords:
-    'Dokumentene og partisjonene på kunnskapsserveren blir liggende til slettejobben er bygd (sak 250). Navnet kan ikke brukes på nytt før det.',
+  deletedDroppingRecords:
+    'Dokumentene og partisjonene på kunnskapsserveren fjernes av en slettejobb like etter. Navnet kan brukes på nytt når jobben er ferdig.',
   deletedKeptGenerations:
     'Søkemotoren nektet å fjerne {count} generasjoner: {list}. Si fra til plattformteamet.',
   deletedNothingKept: 'Ingenting ble igjen i søkemotoren.',

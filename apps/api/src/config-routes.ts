@@ -45,6 +45,7 @@ import type { GateRegistry, GuardrailRuleRegistry, ScopedResult } from './scoped
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
 import type { DatasetReader } from './dataset-readers.js';
+import { sendDatasetDrop } from './dataset-delete.js';
 import { datasetStatus } from './dataset-status.js';
 import {
   endpointNotAllowedType,
@@ -271,6 +272,9 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const target = `catalog:${kind}/${deps.catalog.qualify(scope, String(input.id))}`;
     if (!mayWrite(principal, scope))
       return refused(target, 'not allowed to remove this catalog entry');
+    const onKnowledgeServer =
+      kind === 'dataset' &&
+      deps.catalog.datasetOnKnowledgeServer(deps.catalog.qualify(scope, String(input.id)));
     const result = await deps.catalog.remove({
       kind,
       scope,
@@ -280,6 +284,7 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
       ...ifVersionOf(input),
     });
     if (!result.ok) return { ok: false, errors: result.errors, target };
+    if (onKnowledgeServer) await sendDatasetDrop(deps, scope, result.item.id);
     return { ok: true, value: { deleted: result.item.id }, target, audit: { scope, kind } };
   },
   'platform.gate.save': async (input, principal) => {

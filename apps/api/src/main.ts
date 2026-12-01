@@ -170,8 +170,9 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
       push: async (run, record, transaction) =>
         pushSender(await started()).push(run, record, transaction),
     }),
-    // A generation an engine switch left on the knowledge server is dropped by the worker (ADR 0025).
-    drop: async (input: { tenant: string; dataset: string; generation: string }) => {
+    // A generation an engine switch left on the knowledge server (ADR 0025), or a deleted dataset
+    // (issue 250), is dropped by the worker.
+    drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
       await (
         await started()
       ).send(knowledgeDropQueue, input, { key: knowledgeKeys.drop(input.dataset) });
@@ -642,6 +643,7 @@ const platform = await createPlatform({
   ...(platformLogin
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
+  ...(db ? { datasetDrops: db.datasetDrops } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),

@@ -309,12 +309,17 @@ const DatasetDeleteResult = z
         .optional()
         .describe("The connection made for the dataset's endpoint source"),
       secret: z.string().optional().describe('The API key kept for that connection'),
+      knowledgeRecords: z
+        .boolean()
+        .describe(
+          'True for a dataset on the knowledge database: a knowledge.drop job removes its records and partitions shortly after, and its id can be used again once it has',
+        ),
     }),
     kept: z.object({
       knowledgeRecords: z
         .boolean()
         .describe(
-          'True for a dataset on the knowledge database: its records and partitions stay until the drop job exists (issue 250), and its id is held',
+          'Deprecated: the same as removed.knowledgeRecords, removed in a later release. True for a dataset on the knowledge database, whose records and partitions a knowledge.drop job removes',
         ),
       generations: z.array(z.string()).describe('Generations the engine refused to drop'),
     }),

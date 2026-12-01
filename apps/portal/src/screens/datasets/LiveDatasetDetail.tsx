@@ -71,14 +71,15 @@ const Deleted = ({ name, result }: { name: string; result: DatasetDeleteResult }
         endpoint: result.removed.endpoint,
       })
     : '';
-  const kept = result.kept.knowledgeRecords
-    ? t('datasets.deletedKeptRecords')
-    : result.kept.generations.length
-      ? t('datasets.deletedKeptGenerations', {
-          count: result.kept.generations.length,
-          list: result.kept.generations.join(', '),
-        })
-      : t('datasets.deletedNothingKept');
+  const kept =
+    (result.removed.knowledgeRecords ?? result.kept.knowledgeRecords)
+      ? t('datasets.deletedDroppingRecords')
+      : result.kept.generations.length
+        ? t('datasets.deletedKeptGenerations', {
+            count: result.kept.generations.length,
+            list: result.kept.generations.join(', '),
+          })
+        : t('datasets.deletedNothingKept');
   return (
     <div className="stack dataset-page">
       <BackLink label={t('datasets.title')} href="#/datasets" />

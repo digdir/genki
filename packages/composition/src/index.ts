@@ -2,6 +2,7 @@ export * from './catalog-registry.js';
 export * from './catalogs.js';
 export * from './change-feed.js';
 export * from './config-store.js';
+export * from './dataset-drops.js';
 export * from './document-scope.js';
 export * from './external-search.js';
 export * from './failure-log.js';

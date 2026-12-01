@@ -105,6 +105,8 @@ export interface DatasetDeleteResult {
     generations: string[];
     endpoint?: string;
     secret?: string;
+    /** A dataset on the knowledge database, whose records a drop job removes; absent from an older API. */
+    knowledgeRecords?: boolean;
   };
   kept: { knowledgeRecords: boolean; generations: string[] };
 }

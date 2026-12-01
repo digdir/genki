@@ -17,6 +17,7 @@ import {
   type ConfigEntry,
   type ConfigEntryStore,
 } from './config-store.js';
+import type { DatasetDrops } from './dataset-drops.js';
 import { onKnowledgeServer } from './knowledge-context.js';
 import { checkedPrice } from './prices.js';
 
@@ -130,6 +131,8 @@ export interface CatalogRegistryOptions {
   references?: () => Promise<CatalogReferences>;
   localEngines?: () => ReadonlySet<string>;
   derive?: (entries: ConfigEntry<unknown>[]) => ConfigEntry<unknown>[];
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  drops?: Pick<DatasetDrops, 'dropped'>;
   logger?: (msg: string, fields: Record<string, unknown>) => void;
   /** The operation kinds a model binds, which a price in the shape before ADR 0048 is set for. */
   priceKinds?: (model: string) => string[];
@@ -692,7 +695,7 @@ export class CatalogRegistry {
           errors: [
             {
               path: 'id',
-              message: `${id} was deleted and keeps its records on the knowledge database until they are dropped (issue 250)`,
+              message: `${id} was deleted, and its records on the knowledge database are not dropped yet; the id can be used again once they are`,
             },
           ],
         };
@@ -735,7 +738,16 @@ export class CatalogRegistry {
 
   async #heldAfterDeletion(scope: string, id: string) {
     const last = (await this.#options.store.history('dataset', scope, id)).at(-1);
-    return last?.deleted === true && this.#onKnowledgeServer(record(last.spec).endpoint);
+    if (last?.deleted !== true || !this.#onKnowledgeServer(record(last.spec).endpoint))
+      return false;
+    return !(await this.#options.drops?.dropped(scope, id, last.version));
+  }
+
+  /** Datasets whose latest catalog version deletes them on the knowledge database, with that version. */
+  async deletedOnKnowledgeServer() {
+    return (await this.#options.store.latest({ kind: 'dataset' }))
+      .filter((e) => e.deleted && this.#onKnowledgeServer(record(e.spec).endpoint))
+      .map((e) => ({ scope: e.scope, id: e.id, version: e.version }));
   }
 
   /** A new generation id, `g-<yyyymmdd>-<6 hex>`, that no dataset's entry names. */

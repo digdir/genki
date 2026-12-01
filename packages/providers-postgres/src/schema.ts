@@ -53,6 +53,7 @@ const tenantTables = [
   'sink_label_keys',
   'ingestion_executions',
   'knowledge_job_requests',
+  'dataset_drops',
   'trigger_runs',
   'api_key_policies',
   'provider_objects',
@@ -1131,6 +1132,15 @@ const migrations: string[] = [
   `create index if not exists knowledge_job_requests_pending
      on knowledge_job_requests (requested_at) where applied_at is null`,
   ...tenantIsolation('knowledge_job_requests', 'scope'),
+  // A finished drop of a deleted dataset on the knowledge database, which frees its id (issue 250).
+  `create table if not exists dataset_drops (
+     scope text not null,
+     dataset text not null,
+     version integer not null,
+     dropped_at text collate "C" not null,
+     primary key (scope, dataset, version)
+   )`,
+  ...tenantIsolation('dataset_drops', 'scope'),
   `create or replace function job_ingestion_executions() returns setof ingestion_executions
      language plpgsql stable security definer set search_path = public
      as $$ begin

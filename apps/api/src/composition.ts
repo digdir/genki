@@ -17,6 +17,7 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  type DatasetDrops,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
@@ -648,6 +649,8 @@ export interface PlatformInput {
   /** Labels brought back from tenants' trace sinks, pending until an operator accepts them. */
   sinkLabels?: SinkLabelStore;
   configurables?: ConfigurablesInput;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: DatasetDrops;
   knowledgeServer?: KnowledgePools;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -1487,6 +1490,7 @@ export const createPlatform = async (input: PlatformInput) => {
     secrets: input.secrets,
     vault,
     configEntries,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -2386,6 +2390,7 @@ export const createPlatform = async (input: PlatformInput) => {
     plugins,
     settings,
     configEntries: configurables.store,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,

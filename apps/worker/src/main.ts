@@ -633,6 +633,9 @@ const workerJobs = db
               dropWork({
                 datasets: knowledgeServerDatasets,
                 server: knowledgeHeavyWork(knowledgeServer.pools.owner),
+                catalog: async (scope, id) =>
+                  (await db.configEntries.history('dataset', scope, id)).at(-1),
+                drops: db.datasetDrops,
                 bound: () => knowledgeBinding.knowledgeBound(),
                 log,
               }),
@@ -779,7 +782,7 @@ const runtime = await createRuntime({
   secrets,
   vault,
   settings,
-  ...(db ? { configEntries: db.configEntries } : {}),
+  ...(db ? { configEntries: db.configEntries, datasetDrops: db.datasetDrops } : {}),
   definitions: (plugins, sharedSkill) =>
     db
       ? new PostgresDefinitionStore(

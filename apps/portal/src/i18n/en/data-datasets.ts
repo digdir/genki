@@ -170,8 +170,8 @@ const datasets = {
   deletedTitle: '{name} is deleted',
   deletedRemoved:
     'The catalogue entry, {pipelines} sources, {uploads} uploaded files and {generations} generations in the search engine are removed.',
-  deletedKeptRecords:
-    'The documents and partitions on the knowledge server stay until the drop job is built (issue 250). The name cannot be used again before then.',
+  deletedDroppingRecords:
+    'A drop job removes the documents and partitions on the knowledge server shortly after. The name can be used again once it has finished.',
   deletedKeptGenerations:
     'The search engine refused to remove {count} generations: {list}. Tell the platform team.',
   deletedNothingKept: 'Nothing was left in the search engine.',

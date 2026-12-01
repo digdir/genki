@@ -2,6 +2,7 @@ import type { DatasetConfig } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
 import {
   attachGeneration,
+  dropDataset,
   dropGeneration,
   generationOf,
   knowledgeTables,
@@ -490,6 +491,7 @@ export const recallBaseline = async (owner: Pool, generation: string, measured: 
 export const knowledgeHeavyWork = (owner: Pool) => ({
   state: async (generation: string) => (await generationOf(owner, generation))?.state,
   drop: (generation: string) => dropGeneration(owner, generation),
+  dropDataset: (dataset: string) => dropDataset(owner, dataset),
   chunks: (generation: string) => generationChunks(owner, generation),
   vacuum: (generation: string, options: VacuumOptions) =>
     vacuumGeneration(owner, generation, options),
