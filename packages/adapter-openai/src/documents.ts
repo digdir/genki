@@ -2,7 +2,15 @@ import type { Part, Principal } from '@genai/contracts';
 
 export const documentsField = 'genai_documents';
 
-export const documentLimits = { maxBytes: 2 * 1024 * 1024, maxCount: 5 };
+/** One limit for every file sent with a question, documents, audio, images and step files (ADR 0077). */
+export const uploadLimits = { maxBytes: 10 * 1024 * 1024, maxCount: 5 };
+export const documentLimits = uploadLimits;
+export const mediaLimits = uploadLimits;
+
+export const pdfType = 'application/pdf';
+export const docxType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** Types the worker reads to text before the question runs (ADR 0077). */
+export const convertedTypes: readonly string[] = [pdfType, docxType];
 
 export interface RuntimeDocument {
   name: string;
@@ -11,13 +19,27 @@ export interface RuntimeDocument {
   asFile?: boolean;
 }
 
+/** A file the worker skipped parts of: pages with no text, such as scanned ones, and pictures. */
+export interface SkippedDocument {
+  name: string;
+  pages: number[];
+  images: number;
+}
+
+export interface StoredDocuments {
+  /** The names of the files the worker is reading; the question waits for them. */
+  reading: string[];
+  /** The parts the question gets, once every file is read, or why it cannot be asked. */
+  parts: Promise<{ parts: Part[]; skipped: SkippedDocument[] } | DocumentProblem>;
+}
+
 export interface RuntimeDocumentStore {
   store(
     principal: Principal,
     documents: RuntimeDocument[],
     capability: string,
     conversation?: string,
-  ): Promise<Part[]>;
+  ): Promise<StoredDocuments>;
 }
 
 export type DocumentProblem = {
@@ -25,15 +47,79 @@ export type DocumentProblem = {
     | 'invalid_documents'
     | 'documents_not_accepted'
     | 'document_too_large'
-    | 'unsupported_document_type';
+    | 'unsupported_document_type'
+    | 'document_encrypted'
+    | 'document_no_text'
+    | 'document_too_long'
+    | 'document_conversion_timeout';
   message: string;
-  status: 400 | 413 | 415;
+  status: 400 | 413 | 415 | 422 | 504;
 };
 
 const base64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 const bareType = (mediaType: string) => mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+
+const latin1 = (body: Uint8Array, end?: number) =>
+  Buffer.from(body.buffer, body.byteOffset, Math.min(end ?? body.byteLength, body.byteLength));
+const startsWith = (body: Uint8Array, bytes: number[], at = 0) =>
+  bytes.every((byte, i) => body[at + i] === byte);
+const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+
+/** What a file's first bytes must be for each type the platform knows by its content. */
+const signatures: Record<string, (body: Uint8Array) => boolean> = {
+  [pdfType]: (body) => latin1(body, 1024).includes('%PDF-', 0, 'latin1'),
+  [docxType]: (body) =>
+    startsWith(body, [0x50, 0x4b, 0x03, 0x04]) && latin1(body).includes('word/document.xml'),
+  'image/png': (body) => startsWith(body, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': (body) => startsWith(body, [0xff, 0xd8, 0xff]),
+  'image/gif': (body) => startsWith(body, ascii('GIF8')),
+  'image/webp': (body) => startsWith(body, ascii('RIFF')) && startsWith(body, ascii('WEBP'), 8),
+  'audio/wav': (body) => startsWith(body, ascii('RIFF')) && startsWith(body, ascii('WAVE'), 8),
+  'audio/mpeg': (body) =>
+    startsWith(body, ascii('ID3')) || (body[0] === 0xff && ((body[1] ?? 0) & 0xe0) === 0xe0),
+};
+
+/** An Office file saved with a password: a compound file holding an `EncryptedPackage` stream. */
+const encryptedOffice = (body: Uint8Array) =>
+  startsWith(body, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) &&
+  latin1(body).includes(Buffer.from('EncryptedPackage', 'utf16le'));
+
+const readableText = (body: Uint8Array) => {
+  try {
+    utf8.decode(body);
+  } catch {
+    return false;
+  }
+  return !body.includes(0);
+};
+
+/**
+ * Checks a file by its content, not only the type the client names (ADR 0077): text must be text,
+ * and a PDF, Word file, image or audio must start as its type does. A Word file saved with a
+ * password is refused here; a PDF that needs one is found by the worker, which opens it.
+ */
+export const checkContent = (
+  name: string,
+  type: string,
+  body: Uint8Array,
+): DocumentProblem | undefined => {
+  if (type === docxType && encryptedOffice(body))
+    return {
+      code: 'document_encrypted',
+      message: `${name} is protected by a password. Remove the password and send it again.`,
+      status: 422,
+    };
+  const text = type.startsWith('text/') || type === 'application/json';
+  const known = signatures[type];
+  if (text ? readableText(body) : !known || known(body)) return undefined;
+  return {
+    code: 'unsupported_document_type',
+    message: text ? `${name} is not readable text.` : `The content of ${name} is not ${type}.`,
+    status: 415,
+  };
+};
 
 export const readDocuments = (
   raw: unknown,
@@ -52,8 +138,8 @@ export const readDocuments = (
       message: 'This service does not take documents.',
       status: 400,
     };
-  if (raw.length > documentLimits.maxCount)
-    return invalid(`Send at most ${documentLimits.maxCount} documents.`);
+  if (raw.length > uploadLimits.maxCount)
+    return invalid(`Send at most ${uploadLimits.maxCount} documents.`);
   const out: RuntimeDocument[] = [];
   for (const [i, item] of raw.entries()) {
     const { name, media_type: mediaType, data } = (item ?? {}) as Record<string, unknown>;
@@ -69,37 +155,33 @@ export const readDocuments = (
         status: 415,
       };
     const body = new Uint8Array(Buffer.from(data, 'base64'));
-    if (body.byteLength > documentLimits.maxBytes)
+    if (body.byteLength > uploadLimits.maxBytes)
       return {
         code: 'document_too_large',
-        message: `Each document can be at most ${documentLimits.maxBytes} bytes.`,
+        message: `Each document can be at most ${uploadLimits.maxBytes} bytes.`,
         status: 413,
       };
-    try {
-      utf8.decode(body);
-    } catch {
-      return {
-        code: 'unsupported_document_type',
-        message: `genai_documents[${i}] is not readable text.`,
-        status: 415,
-      };
-    }
+    const wrong = checkContent(`genai_documents[${i}]`, type, body);
+    if (wrong) return wrong;
     out.push({ name: name.trim().slice(0, 200), mediaType: type, body });
   }
   return out;
 };
 
-export const mediaLimits = { maxBytes: 10 * 1024 * 1024, maxCount: 5 };
-
 const audioTypes: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav' };
 
 const dataUrl = /^data:([^;,]+);base64,([A-Za-z0-9+/]*={0,2})$/;
 
-/** Reads `input_audio`, data-URL `image_url` and `file` content parts of a message into files the caller sends. */
+/**
+ * Reads `input_audio`, data-URL `image_url` and `file` content parts of a message into files the
+ * caller sends. A `file` part of a step flow's type goes to the flow as it is; one of a document
+ * type the service reads, such as a PDF, is read like `genai_documents` (ADR 0077).
+ */
 export const readMedia = (
   content: unknown,
   accepts: string[] | undefined,
   fileAccepts: string[] | undefined = undefined,
+  documentAccepts: string[] | undefined = undefined,
 ): RuntimeDocument[] | DocumentProblem => {
   if (!Array.isArray(content)) return [];
   const invalid = (message: string): DocumentProblem => ({
@@ -151,17 +233,20 @@ export const readMedia = (
       message: 'This service does not take audio or images.',
       status: 400,
     };
-  if (found.some((f) => f.file) && !fileAccepts?.length)
+  if (found.some((f) => f.file) && !fileAccepts?.length && !documentAccepts?.length)
     return {
       code: 'documents_not_accepted',
       message: 'This service does not take files.',
       status: 400,
     };
-  if (found.length > mediaLimits.maxCount)
-    return invalid(`Send at most ${mediaLimits.maxCount} audio, image or file parts.`);
+  if (found.length > uploadLimits.maxCount)
+    return invalid(`Send at most ${uploadLimits.maxCount} audio, image or file parts.`);
   const out: RuntimeDocument[] = [];
   for (const item of found) {
-    const taken = (item.file ? fileAccepts : accepts) ?? [];
+    const toFlow = item.file && (fileAccepts ?? []).includes(item.mediaType);
+    const taken = item.file
+      ? [...new Set([...(fileAccepts ?? []), ...(documentAccepts ?? [])])]
+      : (accepts ?? []);
     if (!taken.includes(item.mediaType))
       return {
         code: 'unsupported_document_type',
@@ -170,27 +255,19 @@ export const readMedia = (
       };
     if (!base64.test(item.data)) return invalid(`${item.name} is not base64.`);
     const body = new Uint8Array(Buffer.from(item.data, 'base64'));
-    if (body.byteLength > mediaLimits.maxBytes)
+    if (body.byteLength > uploadLimits.maxBytes)
       return {
         code: 'document_too_large',
-        message: `Each audio, image or file part can be at most ${mediaLimits.maxBytes} bytes.`,
+        message: `Each audio, image or file part can be at most ${uploadLimits.maxBytes} bytes.`,
         status: 413,
       };
-    if (item.file && item.mediaType.startsWith('text/'))
-      try {
-        utf8.decode(body);
-      } catch {
-        return {
-          code: 'unsupported_document_type',
-          message: `${item.name} is not readable text.`,
-          status: 415,
-        };
-      }
+    const wrong = checkContent(item.name, item.mediaType, body);
+    if (wrong) return wrong;
     out.push({
       name: item.name,
       mediaType: item.mediaType,
       body,
-      ...(item.file ? { asFile: true } : {}),
+      ...(toFlow ? { asFile: true } : {}),
     });
   }
   return out;

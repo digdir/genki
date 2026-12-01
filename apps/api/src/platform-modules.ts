@@ -18,6 +18,7 @@ import type { CandidateStore, EvalRunStore, FeedbackStore, TestSetStore } from '
 import type { Capability as KernelCapability, Kernel, TaskStore } from '@genai/kernel';
 import type { TriggerRunStore } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
+import type { RuntimeDocumentStore } from '@genai/adapter-openai';
 import type { IndexWriterRouter, KnowledgeRouter } from '@genai/port-knowledge';
 import type { ModelRouter, ProcessorRecordCheck, Residency } from '@genai/port-model';
 import type { ConnectionRegistry } from '@genai/providers-mcp-client';
@@ -80,6 +81,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   };
   connections: ConnectionRegistry;
   blobs: BlobStore;
+  /** The one intake for files a person sends: checks, and PDF and Word read by the worker (ADR 0077). */
+  uploads: RuntimeDocumentStore;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,

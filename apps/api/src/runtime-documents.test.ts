@@ -13,9 +13,17 @@ import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
 import { callerFrom, createPlatform } from './composition.js';
-import { runDocumentsFolder } from '@genai/jobs';
+import {
+  runDocumentsFolder,
+  uploadFolder,
+  uploadReadingName,
+  type UploadConvertJob,
+  type UploadReading,
+} from '@genai/jobs';
+import { docxType, pdfType, readMedia } from '@genai/adapter-openai';
 import {
   deleteConversationDocuments,
+  fileInputOf,
   runtimeDocumentStore,
   runtimeDocumentTypes,
 } from './runtime-documents.js';
@@ -38,7 +46,11 @@ const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
   ...extra,
 });
 
-const boot = async () => {
+/** The worker's part in the tests: what upload.convert writes next to each upload. */
+type Worker = (job: UploadConvertJob) => UploadReading | undefined;
+
+const boot = async (options: { worker?: Worker } = {}) => {
+  const jobs: UploadConvertJob[] = [];
   const model = await fakeHttp(() => ({
     status: 200,
     json: {
@@ -67,6 +79,16 @@ const boot = async () => {
   const tasks = new InMemoryTaskStore();
   const platform = await createPlatform({
     blobStore: blobs,
+    uploadConvert: async (job) => {
+      jobs.push(job);
+      const reading = options.worker?.(job);
+      if (reading)
+        await blobs.put(
+          { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
+          new TextEncoder().encode(JSON.stringify(reading)),
+          'application/json',
+        );
+    },
     log,
     tasks,
     catalogs: {
@@ -103,7 +125,7 @@ const boot = async () => {
         ...definition,
         spec: {
           ...definition.spec,
-          input: { accepts: ['text/plain', 'text/markdown', 'application/pdf'] },
+          input: { accepts: ['text/plain', 'text/markdown', pdfType, docxType] },
           knowledge,
           exposure: { rest: true, chat: true },
           model: { primary: 'fake/gpt', residency: 'norway' },
@@ -140,7 +162,7 @@ const boot = async () => {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  return { send, model, blobs, log, tasks, platform };
+  return { send, model, blobs, log, tasks, platform, jobs };
 };
 
 const encoded = (text: string) => Buffer.from(text, 'utf8').toString('base64');
@@ -152,13 +174,15 @@ const ask = (documents: unknown) => ({
 });
 
 describe('documents an employee attaches to a question', () => {
-  it('offers only text types it can read, and only when the service takes runtime documents', () => {
+  it('offers only types it can read, PDF and Word too, and only when the service takes runtime documents', () => {
     expect(
       runtimeDocumentTypes({
         knowledge: { runtimeDocuments: true },
-        input: { accepts: ['text/plain', 'application/pdf', 'text/markdown; charset=utf-8'] },
+        input: {
+          accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
+        },
       }),
-    ).toEqual(['text/plain', 'text/markdown']);
+    ).toEqual(['text/plain', 'application/pdf', 'text/markdown']);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
   });
 
@@ -172,8 +196,8 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: ['text/plain', 'text/markdown'],
-      max_bytes: 2 * 1024 * 1024,
+      accepts: ['text/plain', 'text/markdown', pdfType, docxType],
+      max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
     expect(other.data.every((m) => m._documents === undefined)).toBe(true);
@@ -214,7 +238,11 @@ describe('documents an employee attaches to a question', () => {
       '/v1/chat/completions',
       'frontend',
       ask([
-        { name: 'a.txt', media_type: 'text/plain', data: encoded('x'.repeat(2 * 1024 * 1024 + 1)) },
+        {
+          name: 'a.txt',
+          media_type: 'text/plain',
+          data: encoded('x'.repeat(10 * 1024 * 1024 + 1)),
+        },
       ]),
     );
     const binary = await send(
@@ -353,5 +381,383 @@ describe('documents an employee attaches to a question', () => {
     expect(await blobs.list(digdir, runDocumentsFolder)).toEqual([
       expect.objectContaining({ path: expect.stringContaining('/conversations/c-_b2/') }),
     ]);
+  });
+});
+
+const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+const pdfBytes = (text = 'Fristen') =>
+  new TextEncoder().encode(`%PDF-1.4\n1 0 obj << >> endobj\n% ${text}\n%%EOF\n`);
+/** The first bytes of a .docx: a zip whose entries include word/document.xml. */
+const docxBytes = () =>
+  new Uint8Array([
+    0x50,
+    0x4b,
+    0x03,
+    0x04,
+    ...new TextEncoder().encode('....[Content_Types].xml....word/document.xml....'),
+  ]);
+/** A Word file saved with a password: a compound file holding an EncryptedPackage stream. */
+const lockedDocxBytes = () =>
+  new Uint8Array([
+    0xd0,
+    0xcf,
+    0x11,
+    0xe0,
+    0xa1,
+    0xb1,
+    0x1a,
+    0xe1,
+    ...Buffer.alloc(64),
+    ...Buffer.from('EncryptedPackage', 'utf16le'),
+  ]);
+const errorOf = async (response: Response) =>
+  ((await response.json()) as { error: { code: string } }).error.code;
+const promptOf = (model: Awaited<ReturnType<typeof boot>>['model']) =>
+  JSON.stringify(model.seen.at(-1)?.body);
+const pages = (...texts: [number, string][]): UploadReading => ({
+  pages: texts.map(([page, text]) => ({ page, text })),
+  skipped: { pages: [], images: 0 },
+});
+
+describe('the one intake reads PDF and Word sent with a question', () => {
+  it('a PDF sent with a question reaches the model as its pages, read by upload.convert', async () => {
+    const { send, model, jobs } = await boot({
+      worker: () => pages([1, 'Innledning.'], [3, 'Fristen er 1. mars.']),
+    });
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(promptOf(model)).toContain('Fristen er 1. mars.');
+    // Ids only: no file name in the job (ADR 0041).
+    expect(jobs).toHaveLength(1);
+    expect(JSON.stringify(jobs[0])).not.toContain('rapport');
+  });
+
+  it('a Word file sent with a question is read', async () => {
+    const { send, model } = await boot({
+      worker: () => ({
+        pages: [{ text: 'Vedtaket gjelder fra 1. mars.' }],
+        skipped: { pages: [], images: 0 },
+      }),
+    });
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'vedtak.docx', media_type: docxType, data: base64(docxBytes()) }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(promptOf(model)).toContain('Vedtaket gjelder fra 1. mars.');
+  });
+
+  it('a plain text file is read at intake with no job', async () => {
+    const { send, model, jobs } = await boot();
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'brev.txt', media_type: 'text/plain', data: encoded('Fristen er 1. mars.') }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(promptOf(model)).toContain('Fristen er 1. mars.');
+    expect(jobs).toEqual([]);
+  });
+
+  it('an encrypted PDF is refused with document_encrypted', async () => {
+    const { send, model } = await boot({ worker: () => ({ refused: 'document_encrypted' }) });
+    const before = model.seen.length;
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'hemmelig.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+    );
+
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toBe('document_encrypted');
+    expect(model.seen.length).toBe(before);
+  });
+
+  it('an encrypted Word file is refused with document_encrypted before any job is sent', async () => {
+    const { send, jobs, blobs } = await boot();
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'hemmelig.docx', media_type: docxType, data: base64(lockedDocxBytes()) }]),
+    );
+
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toBe('document_encrypted');
+    expect(jobs).toEqual([]);
+    expect(await blobs.list(digdir, runDocumentsFolder)).toEqual([]);
+  });
+
+  it('a scanned PDF with no text is refused with document_no_text instead of answering', async () => {
+    const { send, model } = await boot({ worker: () => ({ refused: 'document_no_text' }) });
+    const before = model.seen.length;
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'skannet.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+    );
+
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toBe('document_no_text');
+    expect(model.seen.length).toBe(before);
+  });
+
+  it('a PDF with some scanned pages is answered and lists the skipped pages in skipped_documents', async () => {
+    const { send } = await boot({
+      worker: () => ({
+        pages: [{ page: 1, text: 'Innledning.' }],
+        skipped: { pages: [2, 3], images: 1 },
+      }),
+    });
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { skipped_documents?: unknown }).skipped_documents).toEqual([
+      { name: 'rapport.pdf', skipped_pages: [2, 3], skipped_images: 1 },
+    ]);
+  });
+
+  it('a file over the limit is refused with document_too_large', async () => {
+    const { send, blobs } = await boot();
+    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    big.set(pdfBytes());
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'stor.pdf', media_type: pdfType, data: base64(big) }]),
+    );
+
+    expect(response.status).toBe(413);
+    expect(await errorOf(response)).toBe('document_too_large');
+    expect(await blobs.list(digdir, runDocumentsFolder)).toEqual([]);
+  });
+
+  it('a sixth file is refused with invalid_documents', async () => {
+    const { send } = await boot();
+    const text = { name: 'a.txt', media_type: 'text/plain', data: encoded('x') };
+    const filePart = {
+      type: 'file',
+      file: { filename: 'b.pdf', file_data: `data:${pdfType};base64,${base64(pdfBytes())}` },
+    };
+
+    const response = await send('/v1/chat/completions', 'frontend', {
+      ...ask([text, text, text, text]),
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Hva står det?' }, filePart, filePart],
+        },
+      ],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await errorOf(response)).toBe('invalid_documents');
+  });
+
+  it('a file whose content does not match its media type is refused', async () => {
+    const { send, jobs } = await boot();
+    const refused = await Promise.all([
+      send(
+        '/v1/chat/completions',
+        'frontend',
+        ask([{ name: 'a.pdf', media_type: pdfType, data: encoded('bare tekst') }]),
+      ),
+      send(
+        '/v1/chat/completions',
+        'frontend',
+        ask([{ name: 'a.docx', media_type: docxType, data: base64(pdfBytes()) }]),
+      ),
+      send(
+        '/v1/chat/completions',
+        'frontend',
+        ask([{ name: 'a.txt', media_type: 'text/plain', data: base64(pdfBytes().fill(0, 9)) }]),
+      ),
+    ]);
+
+    expect(refused.map((r) => r.status)).toEqual([415, 415, 415]);
+    expect(await Promise.all(refused.map(errorOf))).toEqual([
+      'unsupported_document_type',
+      'unsupported_document_type',
+      'unsupported_document_type',
+    ]);
+    expect(jobs).toEqual([]);
+  });
+
+  it("text over 100,000 characters across a question's files is refused with document_too_long", async () => {
+    const { send, model } = await boot({
+      worker: () => pages([1, 'y'.repeat(50_000)]),
+    });
+    const before = model.seen.length;
+
+    const response = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([
+        { name: 'a.txt', media_type: 'text/plain', data: encoded('x'.repeat(50_001)) },
+        { name: 'b.pdf', media_type: pdfType, data: base64(pdfBytes()) },
+      ]),
+    );
+
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toBe('document_too_long');
+    expect(model.seen.length).toBe(before);
+  });
+
+  it('a question gives up after 2 minutes with document_conversion_timeout', async () => {
+    const blobs = new InMemoryBlobStore();
+    let clock = 0;
+    const slept: number[] = [];
+    const store = runtimeDocumentStore(blobs, {
+      convert: async () => {},
+      now: () => clock,
+      sleep: async (ms) => {
+        slept.push(ms);
+        clock += ms;
+      },
+    });
+
+    const stored = await store.store(
+      { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+      [{ name: 'treg.pdf', mediaType: pdfType, body: pdfBytes() }],
+      'klarsprak',
+    );
+    const read = await stored.parts;
+
+    expect(stored.reading).toEqual(['treg.pdf']);
+    expect(read).toMatchObject({ code: 'document_conversion_timeout', status: 504 });
+    expect(clock).toBe(2 * 60 * 1000);
+    expect(new Set(slept)).toEqual(new Set([1000]));
+  });
+
+  it('a streamed question sends a reading event while its file converts', async () => {
+    const { send } = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+
+    const response = await send('/v1/chat/completions', 'frontend', {
+      ...ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+      stream: true,
+    });
+    const events = (await response.text())
+      .split('\n\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
+
+    expect(response.status).toBe(200);
+    expect(events[0]?.genai_reading).toEqual({ documents: ['rapport.pdf'] });
+    expect(typeof events[1]?.genai_task).toBe('string');
+    expect(events.at(-1)?.choices).toMatchObject([{ finish_reason: 'stop' }]);
+  });
+
+  it('a streamed question whose file cannot be read ends with its error', async () => {
+    const { send } = await boot({ worker: () => ({ refused: 'document_no_text' }) });
+
+    const response = await send('/v1/chat/completions', 'frontend', {
+      ...ask([{ name: 'skannet.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+      stream: true,
+    });
+    const text = await response.text();
+
+    expect(text).toContain('"genai_reading"');
+    expect(text).toContain('"code":"document_no_text"');
+    expect(text).toContain('"finish_reason":"error"');
+    expect(text.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('a step-flow PDF reaches its step unconverted', async () => {
+    const blobs = new InMemoryBlobStore();
+    const jobs: UploadConvertJob[] = [];
+    const store = runtimeDocumentStore(blobs, { convert: async (job) => void jobs.push(job) });
+    const read = readMedia(
+      [
+        {
+          type: 'file',
+          file: {
+            filename: 'søknad.pdf',
+            file_data: `data:${pdfType};base64,${base64(pdfBytes())}`,
+          },
+        },
+      ],
+      undefined,
+      [pdfType],
+      [pdfType],
+    );
+    if (!Array.isArray(read)) throw new Error(read.message);
+
+    const stored = await store.store(
+      { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+      read,
+      'flyt',
+    );
+    const parts = await stored.parts;
+
+    expect(read[0]?.asFile).toBe(true);
+    expect(jobs).toEqual([]);
+    expect(stored.reading).toEqual([]);
+    expect(parts).toMatchObject({ parts: [{ mime: pdfType, body: { kind: 'blob' } }] });
+  });
+
+  it("an upload's converted text is deleted with its conversation", async () => {
+    const { send, blobs } = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+    const response = await send('/v1/chat/completions', 'frontend', {
+      ...ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+      genai_conversation: true,
+    });
+    const { conversation_id: conversation } = (await response.json()) as {
+      conversation_id: string;
+    };
+    const stored = await blobs.list(digdir, runDocumentsFolder);
+    expect(stored.map((b) => b.path.split('/').slice(-2).join('/'))).toEqual(
+      expect.arrayContaining([expect.stringMatching(/rapport\.pdf$/), uploadReadingName]),
+    );
+
+    await deleteConversationDocuments(blobs, digdir, conversation);
+
+    expect(await blobs.list(digdir, runDocumentsFolder)).toEqual([]);
+  });
+
+  it('input-fields offers PDF and docx when the service reads documents', () => {
+    const files = fileInputOf({
+      spec: {
+        knowledge: { runtimeDocuments: true },
+        input: { accepts: ['text/plain', pdfType, docxType] },
+      },
+    });
+
+    expect(files.documents).toEqual({
+      accepts: ['text/plain', pdfType, docxType],
+      maxBytes: 10 * 1024 * 1024,
+      maxCount: 5,
+    });
+    expect(files.maxRequestBytes).toBeGreaterThan(5 * 10 * 1024 * 1024 * (4 / 3));
+  });
+
+  it('PDF and Word are refused at once where no worker can read them', async () => {
+    const store = runtimeDocumentStore(new InMemoryBlobStore());
+
+    const stored = await store.store(
+      { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+      [{ name: 'rapport.pdf', mediaType: pdfType, body: pdfBytes() }],
+      'klarsprak',
+    );
+
+    expect(await stored.parts).toMatchObject({ code: 'documents_not_accepted' });
   });
 });

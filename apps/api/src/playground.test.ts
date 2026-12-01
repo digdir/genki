@@ -14,6 +14,7 @@ import {
 import { parseTestSet } from '@genai/eval';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { uploadFolder, uploadReadingName, type UploadReading } from '@genai/jobs';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { outsideEuRule } from './building-blocks.js';
@@ -169,6 +170,21 @@ const boot = async ({
   const blobs = new InMemoryBlobStore();
   const platform = await createPlatform({
     blobStore: blobs,
+    // The worker's part: a PDF reads as one page of text, unless its content says it has none.
+    uploadConvert: async (job) => {
+      const folder = uploadFolder(job);
+      const upload = (await blobs.list(job.tenant, `${folder}/`))[0];
+      const body = upload && (await blobs.get({ tenant: job.tenant, path: upload.path }))?.body;
+      const text = /^% text: (.*)$/m.exec(new TextDecoder().decode(body))?.[1]?.trim() ?? '';
+      const reading: UploadReading = text
+        ? { pages: [{ page: 1, text }], skipped: { pages: [], images: 0 } }
+        : { refused: 'document_no_text' };
+      await blobs.put(
+        { tenant: job.tenant, path: `${folder}/${uploadReadingName}` },
+        new TextEncoder().encode(JSON.stringify(reading)),
+        'application/json',
+      );
+    },
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
       knowledge: resolveCatalog(knowledgeWith(datasets), 'datasets', env).catalog,
@@ -861,6 +877,38 @@ describe('the playground', () => {
     expect(files).toHaveLength(1);
     expect(files[0]?.path).toMatch(/^playground\/[^/]+\/søknad_7\.txt$/);
     expect(JSON.stringify(model.seen.at(-1))).toContain('Eksempel IL');
+  });
+
+  it('a PDF tried in the playground is read through the same intake as a question', async () => {
+    const { model, run } = await boot();
+    const pdf = (text: string) =>
+      Buffer.from(`%PDF-1.4\n1 0 obj << >> endobj\n% text: ${text}\n%%EOF\n`).toString('base64');
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: { name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf('Søker: Eksempel IL') },
+      },
+    });
+    const prompt = JSON.stringify(model.seen.at(-1));
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: { file: { name: 'skannet.pdf', mediaType: 'application/pdf', data: pdf('') } },
+    });
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(prompt).toContain('Søker: Eksempel IL');
+    expect([scanned.status, notPdf.status]).toEqual([422, 415]);
   });
 
   it('the bundled sample file can be run without uploading anything', async () => {

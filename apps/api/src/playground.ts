@@ -1,4 +1,6 @@
 import {
+  checkContent,
+  convertedTypes,
   invalidInputProblem,
   markersOf,
   type AnswerMarker,
@@ -392,7 +394,7 @@ export const withAnswerLanguage = <D>(
 
 const problem = (
   c: Context,
-  status: 400 | 401 | 404 | 409 | 413 | 422,
+  status: 400 | 401 | 404 | 409 | 413 | 415 | 422 | 504,
   title: string,
   errors: { path: string; message: string }[] = [],
 ) =>
@@ -988,24 +990,43 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return { path, mediaType: upload.mediaType, body: upload.body };
     };
 
+    // A file is the run's input: text as it is, PDF and Word read to text by the same intake as a
+    // question's files, checked by content first (ADR 0077).
     const fileParts = async (
+      principal: Principal,
       tenant: string,
       file: PlaygroundFile,
     ): Promise<
-      { parts: DraftInputPart[]; uploaded?: string } | { path: string; message: string }
+      | { parts: DraftInputPart[]; uploaded?: string }
+      | { path: string; message: string; status?: 400 | 413 | 415 | 422 | 504 }
     > => {
-      if (typeof file === 'string') {
-        const found = await deps.blobs.get({ tenant, path: file });
-        if (!found) return { path: 'input.file', message: `no file ${file}` };
-        return {
-          parts: textual(found.info.contentType)
-            ? [{ kind: 'text', text: new TextDecoder().decode(found.body) }]
-            : [{ kind: 'file', blob: file }],
-        };
+      const found =
+        typeof file === 'string' ? await deps.blobs.get({ tenant, path: file }) : undefined;
+      if (typeof file === 'string' && !found)
+        return { path: 'input.file', message: `no file ${file}` };
+      const saved = found
+        ? { path: found.info.path, mediaType: found.info.contentType, body: found.body }
+        : await stored(tenant, file as Exclude<PlaygroundFile, string>);
+      const uploaded = found ? {} : { uploaded: saved.path };
+      const name = saved.path.slice(saved.path.lastIndexOf('/') + 1);
+      const type = saved.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+      const wrong = checkContent(name, type, saved.body);
+      if (wrong) return { path: 'input.file', message: wrong.message, status: wrong.status };
+      if (convertedTypes.includes(type)) {
+        const read = await (
+          await deps.uploads.store(
+            principal,
+            [{ name, mediaType: type, body: saved.body }],
+            'playground',
+          )
+        ).parts;
+        if (!('parts' in read))
+          return { path: 'input.file', message: read.message, status: read.status };
+        const text = read.parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []));
+        return { ...uploaded, parts: [{ kind: 'text', text: text.join('\n\n') }] };
       }
-      const saved = await stored(tenant, file);
       return {
-        uploaded: saved.path,
+        ...uploaded,
         parts: textual(saved.mediaType)
           ? [{ kind: 'text', text: new TextDecoder().decode(saved.body) }]
           : [{ kind: 'file', blob: saved.path }],
@@ -1227,9 +1248,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       if ('text' in request.input)
         return { request, definitions, parts: [{ kind: 'text', text: request.input.text }] };
       try {
-        const found = await fileParts(g.tenant, request.input.file);
+        const found = await fileParts(g.principal, g.tenant, request.input.file);
         if (!('parts' in found))
-          return problem(c, 422, 'Invalid input', [{ path: found.path, message: found.message }]);
+          return problem(c, found.status ?? 422, 'Invalid input', [
+            { path: found.path, message: found.message },
+          ]);
         return {
           request,
           definitions,
