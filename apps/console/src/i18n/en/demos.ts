@@ -45,7 +45,6 @@ export const demos = {
   voice: 'Voice',
   stateRecording: 'Recording',
   settings: 'Settings',
-  connectClaude: 'Connect Claude Code',
   recordingProgress: 'Recording, step {done} of {steps}',
   recordingQueued: 'Waiting for the recorder',
   recordingQueuedScheduled:

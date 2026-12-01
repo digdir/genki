@@ -15,7 +15,6 @@ import {
   demoState,
   hasFile,
   progressText,
-  recordingHref,
   RecordingTag,
   states,
   StateTag,
@@ -100,7 +99,7 @@ const Poster = ({
   return (
     <a
       className="film-poster"
-      href={open ? recordingHref(open.id) : demoHref(demo.id)}
+      href={demoHref(demo.id)}
       aria-label={open ? t('demos.followRecording') : t('studio.openFilm', { title })}
     >
       {poster.status === 'ready' ? (
@@ -228,9 +227,6 @@ export const Library = ({ api }: { api: ApiClient }) => {
       </Heading>
       {actions ? (
         <div className="actions-row">
-          <Button asChild variant="tertiary" data-size="sm">
-            <a href="#/demo-connect">{t('demos.connectClaude')}</a>
-          </Button>
           <Button asChild variant="secondary" data-size="sm">
             <a href="#/demos?settings=1">{t('demos.settings')}</a>
           </Button>
