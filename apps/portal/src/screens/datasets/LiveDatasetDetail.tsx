@@ -334,8 +334,7 @@ const Loaded = ({
 
   const running = isOpen(runs?.data[0]);
   const polling =
-    running ||
-    (watching.current && (runsError !== undefined || watched.current !== undefined));
+    running || (watching.current && (runsError !== undefined || watched.current !== undefined));
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(() => void load(), backoffDelay(pollMs, pollFailures));

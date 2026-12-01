@@ -686,7 +686,10 @@ export class CatalogRegistry {
         return {
           ok: false,
           errors: [
-            { path: 'id', message: 'a platform dataset id cannot begin with an organisation number' },
+            {
+              path: 'id',
+              message: 'a platform dataset id cannot begin with an organisation number',
+            },
           ],
         };
       const existing = this.#slots.get(keyOf(input.kind, id));
