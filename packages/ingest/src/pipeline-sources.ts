@@ -43,11 +43,14 @@ import type { DeclaredPhraseArchive } from './phrases.js';
 import {
   huggingFaceSource,
   isParquetUpload,
+  parquetDocument,
   parquetMapping,
   parquetTableName,
   parquetUpload,
+  type ParquetDocumentRecord,
+  type ParquetIngestSource,
 } from './parquet.js';
-import { PageGone, type ListedDocument, type Listing } from './document-records.js';
+import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
   folderDocumentId,
@@ -344,7 +347,7 @@ export interface ParquetSources {
     spec: ParquetSourceSpec,
     web: GuardedFetchOptions,
     scope: SourceScope,
-  ): IngestSource | Promise<IngestSource>;
+  ): ParquetIngestSource | Promise<ParquetIngestSource>;
 }
 
 /** Whether a Parquet source reads an upload; a pipeline stored before lookups has no `lookups`. */
@@ -846,7 +849,7 @@ export const sourceOf = async (
 };
 
 /** The source kinds a dataset on the knowledge database takes; the others come with their first dataset there (issue 139). */
-export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos'] as const;
+export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos', 'parquet'] as const;
 
 export const knowledgeSourceRefusal = (kind: PipelineSpec['source']['kind']) =>
   (knowledgeSourceKinds as readonly string[]).includes(kind)
@@ -912,6 +915,45 @@ const sameFile = (file: DocumentFile, sha256: string): DocumentFile => {
       'the file changed since it was listed; the next run converts the new one',
     );
   return file;
+};
+
+/** The most one Parquet row's record may hold; a larger row is skipped as too_large. */
+export const parquetRecordMaxBytes = 1024 * 1024;
+
+/** The most a Parquet listing's records may hold together; more fails the listing. */
+export const parquetListingMaxBytes = 256 * 1024 * 1024;
+
+/** A row's record as a knowledge record keeps it: the whole row, or without its text when too large. */
+const parquetRecordKept = (row: ParquetDocumentRecord) => {
+  const bytes = Buffer.byteLength(JSON.stringify(row));
+  if (bytes <= parquetRecordMaxBytes) return { record: { ...row }, bytes };
+  const record: ParquetDocumentRecord = {
+    id: row.id,
+    origin: row.origin.slice(0, 2000),
+    sourceId: row.sourceId.slice(0, 500),
+    title: row.title.slice(0, 500),
+    markdown: '',
+    fields: {},
+    skip: 'too_large',
+  };
+  return { record: { ...record }, bytes: Buffer.byteLength(JSON.stringify(record)) };
+};
+
+/** A Parquet row read back from its knowledge record for an index job. */
+const parquetRecordOf = (record: Record<string, unknown>): ParquetDocumentRecord => {
+  const { id, origin, sourceId, title, markdown, fields } = record;
+  if (
+    typeof id !== 'string' ||
+    typeof origin !== 'string' ||
+    typeof sourceId !== 'string' ||
+    typeof title !== 'string' ||
+    typeof markdown !== 'string' ||
+    !fields ||
+    typeof fields !== 'object' ||
+    Array.isArray(fields)
+  )
+    throw new Error('the record is not a Parquet row');
+  return record as unknown as ParquetDocumentRecord;
 };
 
 /**
@@ -1061,6 +1103,32 @@ export const knowledgeListingOf = async (
         if (!inside(root, path)) throw new FileGone('the file lies outside the folder');
         return sameFile({ name: name(path), bytes: await readFile(path) }, sha256);
       },
+    );
+  }
+  if (source.kind === 'parquet') {
+    if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
+    const table = await options.parquet.source(source, { ...options.web, signal }, scope);
+    return listingOf(
+      'listed',
+      async function* () {
+        let bytes = 0;
+        for await (const row of table.records()) {
+          const kept = parquetRecordKept(row);
+          bytes += kept.bytes;
+          if (bytes > parquetListingMaxBytes)
+            throw new Error(
+              `the Parquet listing holds more than ${parquetListingMaxBytes} bytes of records`,
+            );
+          // The hash covers the whole mapped row, so a changed text or field is indexed again.
+          yield {
+            id: row.id,
+            record: kept.record,
+            metadata: { row: metadataHash({ ...row }) },
+            files: [],
+          };
+        }
+      },
+      async (record) => parquetDocument(parquetRecordOf(record)),
     );
   }
   if (source.kind === 'upload') {
