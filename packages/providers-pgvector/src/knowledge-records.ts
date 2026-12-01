@@ -279,6 +279,9 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
   apply: (input, send) =>
     transaction(writer, async (client) => {
       const { dataset, plan } = input;
+      // The change sequence first, then the records, as every writer takes them: a run and a push
+      // that change the same record then wait for each other instead of deadlocking (issue 250).
+      await client.query(`select 1 from src_changes where dataset = $1 for update`, [dataset]);
       for (const write of plan.writes) await writeRecord(client, input, write);
       const seen = plan.writes.flatMap((w) => (w.kind === 'seen' ? [w.id] : []));
       const missing = plan.writes.flatMap((w) => (w.kind === 'missing' ? [w.id] : []));

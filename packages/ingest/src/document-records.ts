@@ -423,12 +423,12 @@ export interface PushRecordOptions extends Omit<IngestListingOptions, 'listing'>
  * explicit source. Running it twice leaves the same result, as `ingestListing` does.
  */
 export const pushRecord = async (options: PushRecordOptions): Promise<RunCounts> => {
-  const owned = (
-    await options.records.owned(options.dataset, options.pipeline, options.generation)
-  ).filter((record) => record.id === options.record);
   const listed: ListedDocument[] = [];
   for await (const doc of options.listing.documents())
     if (doc.id === options.record) listed.push(doc);
+  const owned = (
+    await options.records.owned(options.dataset, options.pipeline, options.generation)
+  ).filter((record) => record.id === options.record);
   const plan = planRun(listed, owned, {
     complete: options.listing.complete(),
     deletes: options.listing.deletes,
