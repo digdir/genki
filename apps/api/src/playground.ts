@@ -1,3 +1,4 @@
+import { attachedTextLimit } from '@genai/strategy-agent-loop';
 import {
   checkContent,
   convertedTypes,
@@ -1030,12 +1031,16 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         const text = read.parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []));
         return { ...uploaded, parts: [{ kind: 'text', text: text.join('\n\n') }] };
       }
-      return {
-        ...uploaded,
-        parts: textual(saved.mediaType)
-          ? [{ kind: 'text', text: new TextDecoder().decode(saved.body) }]
-          : [{ kind: 'file', blob: saved.path }],
-      };
+      if (!textual(saved.mediaType))
+        return { ...uploaded, parts: [{ kind: 'file', blob: saved.path }] };
+      // The intake's limit on text, as for a question's files (ADR 0077).
+      const text = new TextDecoder().decode(saved.body);
+      if (text.length > attachedTextLimit)
+        return refuse({
+          message: `${name} holds ${text.length} characters of text; a run can take at most ${attachedTextLimit}.`,
+          status: 422,
+        });
+      return { ...uploaded, parts: [{ kind: 'text', text }] };
     };
 
     app.get('/tenants/:tenant/playground/options', async (c) => {

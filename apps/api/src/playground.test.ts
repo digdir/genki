@@ -956,6 +956,27 @@ describe('the playground', () => {
     expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
   });
 
+  it('a text file over 100,000 characters tried in the playground is refused before a model call', async () => {
+    const { blobs, model, run } = await boot();
+    const before = await blobs.list(tenant);
+    const calls = model.seen.length;
+
+    const long = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'lang.txt',
+          mediaType: 'text/plain',
+          data: Buffer.from('x'.repeat(100_001)).toString('base64'),
+        },
+      },
+    });
+
+    expect(long.status).toBe(422);
+    expect(model.seen.length).toBe(calls);
+    expect(await blobs.list(tenant)).toEqual(before);
+  });
+
   it('the bundled sample file can be run without uploading anything', async () => {
     const { blobs, model, run } = await boot();
 
