@@ -1,6 +1,8 @@
 // Gives every file of the Kudos dataset `docling-parts` 3 (issue 1184): sends one knowledge.rederive
-// job per two-character sha256 prefix for the next night window, at the lowest priority, which the
-// worker works with no Docling call, fetching each PDF again for its layout. A batch whose job still
+// job per two-character sha256 prefix, at the lowest priority, which the worker works with no Docling
+// call, fetching each PDF again for its layout. The jobs are sent to start now: the worker checks the
+// configured `knowledge.nightWindow` when it takes one, and outside it sends it again for the
+// window's next start, so the command needs no copy of the setting. A batch whose job still
 // waits or runs is not sent again, and a file that already has version 3 is skipped, so the same
 // command goes on from where a run stopped. `--prefixes 00,01` sends only those batches; `--report`
 // sends nothing and prints where the files stand. On the worker in Azure:
@@ -8,8 +10,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { defaultNightWindow } from '@genai/definitions';
-import { heavyWorkStart, seedPrefixes, sendRederive } from '@genai/jobs';
+import { seedPrefixes, sendRederive } from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
 import { openKnowledgePools, rederiveReport } from '@genai/providers-pgvector';
 import { knowledgeSourceFromEnv } from '@genai/providers-postgres';
@@ -22,8 +23,6 @@ const { values } = parseArgs({
   options: {
     dataset: { type: 'string', default: 'digdir/kudos' },
     prefixes: { type: 'string' },
-    // The job checks the window again when it is taken, and waits for the next one outside it.
-    window: { type: 'string', default: defaultNightWindow },
     report: { type: 'boolean', default: false },
   },
 });
@@ -53,10 +52,9 @@ try {
   } else {
     const queue = await PgBossJobQueue.start(pools.pools.writer as Pool, { works: false });
     try {
-      const startAfter = heavyWorkStart(values.window, new Date());
-      const sent = await sendRederive(queue, values.dataset, startAfter, prefixes);
+      const sent = await sendRederive(queue, values.dataset, new Date(), prefixes);
       console.log(
-        `sent ${sent} of ${prefixes.length} re-derive jobs for ${values.dataset}, to start at ${startAfter.toISOString()}; a batch whose job still waits or runs is not sent again`,
+        `sent ${sent} of ${prefixes.length} re-derive jobs for ${values.dataset}; the worker waits for the night window it is configured with, and a batch whose job still waits or runs is not sent again`,
       );
     } finally {
       await queue.stop();

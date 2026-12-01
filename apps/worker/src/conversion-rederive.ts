@@ -1,6 +1,5 @@
 import {
   doclingParts,
-  isPdf,
   KudosFileMismatch,
   NotDoclingDocument,
   readDoclingOutput,
@@ -59,7 +58,8 @@ export interface RederiveDeps {
   files(dataset: string, prefix: string): Promise<{ sha256: string; record: unknown }[]>;
   /**
    * A KUDOS file's bytes, fetched at the Kudos source's pace and checked against the size and sha256
-   * its record lists (`fetchKudosFile`): a mismatch throws `KudosFileMismatch`.
+   * its record lists (`fetchKudosFile`): a PDF's bytes only, since anything else is taken for a
+   * landing page and throws `FileUnreachable`; a mismatch throws `KudosFileMismatch`.
    */
   fetch(file: KudosFile, signal: AbortSignal): Promise<Uint8Array>;
   /** Reads a PDF's outline and text sizes; Docling need not be configured (issue 1184). */
@@ -74,8 +74,24 @@ export interface RederiveDeps {
   bound?: () => void;
 }
 
-/** A media type KUDOS lists that names a PDF; a file with none is told by its bytes. */
-const pdfType = /pdf/i;
+/** Media types that say nothing about what a file is: read as if the record named none. */
+const unnamedTypes = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+/**
+ * What a file's KUDOS record says it is, as ADR 0066 reads it: its media type when that names one,
+ * otherwise a `.pdf` path. Unknown when neither says; only a fetch can tell then, and
+ * `fetchKudosFile` refuses anything that is not a PDF as unreachable.
+ */
+export const recordedKind = (file: KudosFile): 'pdf' | 'other' | 'unknown' => {
+  const type = (file.mimetype ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!unnamedTypes.has(type)) return /pdf/.test(type) ? 'pdf' : 'other';
+  try {
+    if (file.url && new URL(file.url).pathname.toLowerCase().endsWith('.pdf')) return 'pdf';
+  } catch {
+    // Not a URL: nothing it says.
+  }
+  return 'unknown';
+};
 
 type Outcome =
   'doclingParts3' | 'already' | 'textLayerParts' | 'notPdf' | { failed: RederiveFailure };
@@ -90,7 +106,8 @@ const reasonOf = (error: unknown): RederiveFailure =>
  * settings, with no Docling call and no version 2 beside it. A file Docling refused gets the text
  * layer's parts from its stored pages, with no fetch; a file Docling has not read is left for it and
  * counted; a file whose record names a media type that
- * is not a PDF is counted and not fetched. A file that fails keeps the parts it has, and is logged by
+ * is not a PDF is counted and not fetched, and one whose record says nothing is fetched only when it
+ * needs the bytes or Docling refused it. A file that fails keeps the parts it has, and is logged by
  * its sha256 and reason; nothing is stored for it, so a later run tries it again. Heavy work (ADR
  * 0042): taken outside the night window, or at its end, the batch sends itself again for the next.
  */
@@ -147,23 +164,28 @@ async function rederiveFile(
   signal: AbortSignal,
 ): Promise<Outcome> {
   const { conversions } = deps;
-  if (await conversions.find(sha256, headersOnly)) return 'already';
+  const done = await conversions.find(sha256, headersOnly);
+  // A refusal of version 3 is not done: the report counts it as left or failed, and so does the batch.
+  if (done) return done.failure ? { failed: 'derive' } : 'already';
   const file = ((record as KudosDocument).files ?? []).find((f) => f.sha256 === sha256);
   if (!file) return { failed: 'not-listed' };
-  if (file.mimetype && !pdfType.test(file.mimetype)) return 'notPdf';
+  const kind = recordedKind(file);
+  if (kind === 'other') return 'notPdf';
   const pages = await conversions.find(sha256, doclingPagesOnly);
   // Docling has not read it: left for Docling, whose replacement run gives it parts.
   if (!pages) return { failed: 'no-docling' };
   if (pages.failure) {
     // Docling refused it: the text layer's parts from its stored pages.
-    if (!file.mimetype) {
+    if (await conversions.find(sha256, textLayerPartsOnly)) return 'textLayerParts';
+    // A record that does not say it is a PDF: only a fetch tells. One that gets a PDF gives the
+    // parts; anything else, a Word file too, `fetchKudosFile` refuses as unreachable, counted so.
+    if (kind === 'unknown') {
       try {
-        if (!isPdf(await deps.fetch(file, signal))) return 'notPdf';
+        await deps.fetch(file, signal);
       } catch (error) {
         return { failed: reasonOf(error) };
       }
     }
-    if (await conversions.find(sha256, textLayerPartsOnly)) return 'textLayerParts';
     const text = await conversions.find(sha256, textLayerOnly);
     if (!text || text.failure) return { failed: 'no-text-layer' };
     await conversions.store(
@@ -188,7 +210,6 @@ async function rederiveFile(
   } catch (error) {
     return { failed: reasonOf(error) };
   }
-  if (!isPdf(bytes)) return 'notPdf';
   let layout: PdfLayout;
   try {
     layout = await deps.pdfLayout(bytes);

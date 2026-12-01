@@ -142,7 +142,13 @@ interface KudosEntry {
 }
 
 /** A Kudos-like dataset on the knowledge server, its files in Blob and on a fake KUDOS. */
-const scenario = (options: { now?: () => Date; layout?: RederiveDeps['pdfLayout'] } = {}) => {
+const scenario = (
+  options: {
+    now?: () => Date;
+    layout?: RederiveDeps['pdfLayout'];
+    queue?: RederiveDeps['queue'];
+  } = {},
+) => {
   datasets += 1;
   const dataset = `digdir/kudos-${datasets}`;
   const blob = nativeOutputStore(new InMemoryNativeOutputContainer());
@@ -156,20 +162,23 @@ const scenario = (options: { now?: () => Date; layout?: RederiveDeps['pdfLayout'
   /** A document listing one file; its bytes served at its url, unless `served` says otherwise. */
   const file = async (
     bytes: Uint8Array,
-    extra: Partial<KudosFile> & { served?: Uint8Array | null } = {},
+    extra: Partial<KudosFile> & { served?: Uint8Array | null; noMimetype?: boolean } = {},
   ): Promise<KudosEntry> => {
     documents += 1;
     const sha256 = sha(bytes);
-    const { served: serve, ...rest } = extra;
-    const url = `https://kudos.example/files/${documents}.pdf?token=${randomBytes(6).toString('hex')}`;
+    const { served: serve, noMimetype, ...rest } = extra;
+    const url =
+      rest.url ??
+      `https://kudos.example/files/${documents}.pdf?token=${randomBytes(6).toString('hex')}`;
     const entry: KudosFile = {
       uuid: `uuid-${documents}`,
-      url,
       sha256,
       size: bytes.length,
       mimetype: 'application/pdf',
       ...rest,
+      url,
     };
+    if (noMimetype) delete entry.mimetype;
     if (serve !== null) served.set(url, serve ?? bytes);
     const id = `doc-${documents}`;
     await owner().query(
@@ -213,6 +222,31 @@ const scenario = (options: { now?: () => Date; layout?: RederiveDeps['pdfLayout'
     );
   };
 
+  /** Docling's refusal of the file, and the text layer's pages of it. */
+  const refusedByDocling = async (entry: KudosEntry, pages = ['Side en.', 'Side to.']) => {
+    await conversions.store(
+      {
+        sha256: entry.sha256,
+        ...seeded,
+        derivation: doclingPagesDerivation,
+        pages: [],
+        failure: 'conversion_failed',
+      },
+      async () => null,
+    );
+    await conversions.store(
+      {
+        sha256: entry.sha256,
+        converter: 'text-layer',
+        version: '1',
+        settings: {},
+        derivation: textLayerDerivation,
+        pages,
+      },
+      async () => null,
+    );
+  };
+
   const deps: RederiveDeps = {
     conversions,
     outputs: blob,
@@ -234,7 +268,7 @@ const scenario = (options: { now?: () => Date; layout?: RederiveDeps['pdfLayout'
         return { outline: [], runs: [] } satisfies PdfLayout;
       }),
     sendIndex: async () => null,
-    queue: {
+    queue: options.queue ?? {
       sendAgain: async (_queue, _job, opts) => {
         resent.push(opts);
       },
@@ -253,7 +287,19 @@ const scenario = (options: { now?: () => Date; layout?: RederiveDeps['pdfLayout'
       signal,
     } as Job);
 
-  return { dataset, blob, file, seededDocling, run, fetched, laid, logs, resent };
+  return {
+    dataset,
+    blob,
+    file,
+    seededDocling,
+    refusedByDocling,
+    work,
+    run,
+    fetched,
+    laid,
+    logs,
+    resent,
+  };
 };
 
 const find = (sha256: string, converter: string, derivation: Derivation) =>
@@ -385,19 +431,36 @@ describe('re-deriving Kudos files (issue 1184)', () => {
   }, 60_000);
 
   it('a re-derive job taken outside the night window is sent again for the next one', async () => {
-    const s = scenario({ now: () => outside });
+    const s = scenario({ now: () => outside, queue });
     const entry = await s.file(pdfStarting());
     await s.seededDocling(entry);
+    const prefix = entry.sha256.slice(0, 2);
+    const key = `${s.dataset}:${prefix}`;
+    expect(await sendRederive(queue, s.dataset, new Date(), [prefix])).toBe(1);
 
-    await s.run(entry.sha256.slice(0, 2));
+    // Taken from the real queue, so the job is sent again as pg-boss holds it: active, by its key.
+    let done: () => void = () => undefined;
+    const worked = new Promise<void>((resolve) => (done = resolve));
+    const off = await queue.work(knowledgeRederiveQueue, async (job) => {
+      await s.work.handler(job);
+      done();
+    });
+    await worked;
+    await off();
 
     expect(s.fetched).toEqual([]);
-    expect(s.resent).toEqual([
-      {
-        key: `${s.dataset}:${entry.sha256.slice(0, 2)}`,
-        startAfter: nextStart,
-        priority: 0,
-      },
+    const { rows: jobs } = await owner().query<{
+      state: string;
+      start_after: Date;
+      priority: number;
+    }>(
+      `select state, start_after, priority from pgboss.job
+        where name = 'knowledge.rederive' and singleton_key = $1 order by created_on`,
+      [key],
+    );
+    expect(jobs).toEqual([
+      { state: 'completed', start_after: expect.any(Date) as Date, priority: 0 },
+      { state: 'created', start_after: nextStart, priority: 0 },
     ]);
   }, 60_000);
 
@@ -586,10 +649,93 @@ describe('re-deriving Kudos files (issue 1184)', () => {
 
   it('a re-derive batch whose job is still queued or running is not sent again', async () => {
     const dataset = `digdir/kudos-send-${randomBytes(4).toString('hex')}`;
-    const later = new Date(Date.now() + 3_600_000);
+    const now = new Date();
 
-    expect(await sendRederive(queue, dataset, later, ['00', '01'])).toBe(2);
+    expect(await sendRederive(queue, dataset, now, ['00'])).toBe(1);
+    // The batch is taken and still running when the command is run again.
+    let taken: () => void = () => undefined;
+    const running = new Promise<void>((resolve) => (taken = resolve));
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const off = await queue.work(knowledgeRederiveQueue, async (job) => {
+      if (job.data.dataset !== dataset) return;
+      taken();
+      await held;
+    });
+    await running;
+    const { rows } = await owner().query<{ state: string }>(
+      `select state from pgboss.job where name = 'knowledge.rederive' and singleton_key = $1`,
+      [`${dataset}:00`],
+    );
+    expect(rows.map((r) => r.state)).toEqual(['active']);
+    const later = new Date(now.getTime() + 3_600_000);
+    expect(await sendRederive(queue, dataset, later, ['01'])).toBe(1);
+
+    // The running batch and the queued one are not sent again; only the new prefix is.
     expect(await sendRederive(queue, dataset, later, ['00', '01', '02'])).toBe(1);
+    release();
+    await off();
+  }, 60_000);
+
+  it('a file Docling refused that already has text-layer parts is not fetched again, also when its record names no media type', async () => {
+    const s = scenario();
+    const entry = await s.file(pdfStarting(), {
+      noMimetype: true,
+      url: `https://kudos.example/files/${randomBytes(4).toString('hex')}`,
+    });
+    await s.refusedByDocling(entry);
+    await s.run(entry.sha256.slice(0, 2));
+    s.fetched.length = 0;
+
+    await s.run(entry.sha256.slice(0, 2));
+
+    expect(s.fetched).toEqual([]);
+    expect(batchEnd(s.logs.slice(1))).toMatchObject({ textLayerParts: 1 });
+  }, 60_000);
+
+  it('a file Docling refused whose record names no media type but a .pdf path gets text-layer-parts 1 without a fetch', async () => {
+    const s = scenario();
+    const entry = await s.file(pdfStarting(), { noMimetype: true });
+    await s.refusedByDocling(entry);
+
+    await s.run(entry.sha256.slice(0, 2));
+
+    expect(s.fetched).toEqual([]);
+    expect(await find(entry.sha256, 'text-layer', textLayerPartsDerivation)).toBeDefined();
+  }, 60_000);
+
+  it('a PDF whose record names a media type that says nothing, such as application/octet-stream, is fetched and gets docling-parts 3', async () => {
+    const s = scenario();
+    const entry = await s.file(pdfStarting(), { mimetype: 'application/octet-stream' });
+    await s.seededDocling(entry);
+
+    await s.run(entry.sha256.slice(0, 2));
+
+    expect(s.fetched).toEqual([entry.file.url]);
+    expect(await find(entry.sha256, 'docling', doclingPartsHeadersDerivation)).toBeDefined();
+    expect(batchEnd(s.logs)).toMatchObject({ doclingParts3: 1 });
+  }, 60_000);
+
+  it('a file whose docling-parts 3 is a refusal is counted as failed, as the report counts it, with no fetch', async () => {
+    const s = scenario();
+    const entry = await s.file(pdfStarting());
+    await s.seededDocling(entry);
+    await conversions.store(
+      {
+        sha256: entry.sha256,
+        ...seeded,
+        derivation: doclingPartsHeadersDerivation,
+        pages: [],
+        failure: 'conversion_failed',
+      },
+      async () => null,
+    );
+
+    await s.run(entry.sha256.slice(0, 2));
+
+    expect(s.fetched).toEqual([]);
+    expect(batchEnd(s.logs)).toMatchObject({ 'failed:derive': 1 });
+    expect(await rederiveReport(writer(), s.dataset)).toMatchObject({ doclingParts3: 0, left: 1 });
   }, 60_000);
 
   it('the re-derive report counts docling-parts 3, text-layer parts, not PDF and left against every file the records name', async () => {
@@ -613,19 +759,21 @@ describe('re-deriving Kudos files (issue 1184)', () => {
     );
     const onlyV1 = await s.file(pdfStarting());
     await s.seededDocling(onlyV1);
+    // A media type that says nothing is no sign the file is not a PDF, as the job reads it.
+    await s.file(pdfStarting(), { mimetype: 'application/octet-stream' });
 
     expect(await rederiveReport(writer(), s.dataset)).toEqual({
-      files: 4,
+      files: 5,
       doclingParts3: 1,
       textLayerParts: 1,
       notPdf: 1,
-      left: 1,
+      left: 2,
       doclingParts2: 0,
       doclingParts1: 1,
       doclingOutputOnly: 0,
       doclingRefused: 0,
       textLayerOnly: 0,
-      nothing: 2,
+      nothing: 3,
     });
   }, 60_000);
 });

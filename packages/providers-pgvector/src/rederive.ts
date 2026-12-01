@@ -34,7 +34,7 @@ export interface RederiveReport {
   doclingParts3: number;
   /** Ends: no version 3, parts of the text layer, as for a file Docling refused. */
   textLayerParts: number;
-  /** Ends: neither, and its KUDOS record names a media type that is not a PDF. */
+  /** Ends: neither, and its KUDOS record names a media type that is not a PDF (`application/octet-stream` names none). */
   notPdf: number;
   /** Ends: none of the above, a file not yet done or that failed; the reasons are in the batch logs. */
   left: number;
@@ -61,7 +61,9 @@ export const rederiveReport = async (
                          case when jsonb_typeof(d.record -> 'files') = 'array'
                               then d.record -> 'files' else '[]'::jsonb end) e
                  where e ->> 'sha256' = f.sha256
-                   and coalesce(e ->> 'mimetype', '') <> ''
+                   -- As the job reads it: a media type that names something, and not a PDF.
+                   and lower(trim(split_part(coalesce(e ->> 'mimetype', ''), ';', 1)))
+                       not in ('', 'application/octet-stream', 'binary/octet-stream')
                    and e ->> 'mimetype' !~* 'pdf')) as not_pdf
          from src_files f
          join src_documents d on d.dataset = f.dataset and d.id = f.document

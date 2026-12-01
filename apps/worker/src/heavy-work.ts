@@ -7,6 +7,7 @@ import {
   knowledgeBuildQueue,
   knowledgeCheckQueue,
   knowledgeFillQueue,
+  knowledgeRederiveQueue,
   knowledgeKeys,
   nightlyCron,
   nightWindowEnd,
@@ -542,8 +543,8 @@ export const checkWork = (deps: HeavyDeps) =>
 
 /**
  * The worker's side of the night window: works `knowledge.build` and `knowledge.fill` only inside
- * it and stops at its end, and when the window setting changes, moves waiting heavy jobs and
- * replacement runs' convert jobs to its next start and schedules the nightly checks at it (ADR
+ * it and stops at its end, and when the window setting changes, moves waiting heavy jobs,
+ * re-derive batches and replacement runs' convert jobs to its next start and schedules the nightly checks at it (ADR
  * 0042, "Jobs").
  */
 export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: QueueWork }) => {
@@ -565,13 +566,15 @@ export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: Que
         const conversions = await deps.queue.retime([convertQueue], start, {
           priority: convertPriority.replacement,
         });
+        // Re-derive batches are heavy work, sent for the window too (issue 1184).
+        const rederives = await deps.queue.retime([knowledgeRederiveQueue], start);
         await deps.queue.schedule(
           knowledgeCheckQueue,
           nightlyCron(window),
           {},
           { tz: nightWindowZone, key: knowledgeKeys.check() },
         );
-        deps.log?.('knowledge night window', { window, moved, conversions });
+        deps.log?.('knowledge night window', { window, moved, conversions, rederives });
         seen = window;
       }
       const inside = inNightWindow(window, now);
