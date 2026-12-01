@@ -5,6 +5,7 @@ export const projectsLook = {
     '--genai-projects-actions-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-color': { type: 'textColor', default: 'color.neutral.text-default' },
     '--genai-projects-current-weight': { type: 'fontWeight', default: 'font-weight.semibold' },
+    '--genai-projects-focus-offset': { type: 'borderWidth', default: 'border-width.focus' },
     '--genai-projects-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-icon-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-list-gap': { type: 'size', default: 'size.1' },
