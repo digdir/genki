@@ -62,7 +62,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
 
   it('is off unless an environment turns it on, and only test does', () => {
     expect(main().parameters.assistantHostEnabled?.defaultValue).toBe(false);
-    expect(module('assistant-host').condition).toBe("[parameters('assistantHostEnabled')]");
+    expect(module('assistant-host').condition).toBe(
+      "[and(parameters('assistantHostEnabled'), not(parameters('candidate')))]",
+    );
     expect(module('assistant-host-infra').condition).toBe(
       "[and(parameters('assistantHostEnabled'), variables('infra'))]",
     );

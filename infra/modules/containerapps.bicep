@@ -40,6 +40,8 @@ param doclingMaxReplicas int = 24
 
 @description('Memory of a Docling replica in GiB, with 4 vCPU (Consumption allows at most 8). The out-of-memory alert and the idle restart read it (issue 922).')
 param doclingMemoryGiB int = 8
+@description('The deploy\'s candidate step (issue 947): only the API, on its new image. Every app and job that runs another image is left out of the template, so it keeps the image and the settings it runs with until users\' deploy gives it both.')
+param candidate bool = false
 param appVersion string
 param workerVersion string = ''
 param appEnv object
@@ -376,7 +378,7 @@ resource api 'Microsoft.App/containerApps@2025-02-02-preview' = {
   }
 }
 
-resource worker 'Microsoft.App/containerApps@2025-02-02-preview' = {
+resource worker 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candidate) {
   name: '${name}-worker'
   location: location
   tags: tags
@@ -425,7 +427,7 @@ resource worker 'Microsoft.App/containerApps@2025-02-02-preview' = {
 // in /tmp deleted after each region, and WARNING logs, which still name the file and page when Tesseract fails on
 // one. The platform identity is there only to pull the image and read the key: code in the container, which
 // parses untrusted PDFs, cannot get a token for it.
-resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = {
+resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candidate) {
   name: '${name}-docling'
   location: location
   tags: tags
@@ -497,7 +499,7 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = {
 
 // By the app's name: the internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001, so no
 // connection ever reached Docling by it, awake or not (issue 867).
-var doclingUrl = 'http://${docling.name}:5001'
+var doclingUrl = 'http://${name}-docling:5001'
 var doclingEnv = [
   { name: 'DOCLING_URL', value: doclingUrl }
   { name: 'DOCLING_API_KEY', secretRef: doclingKeySecret.name }
@@ -513,7 +515,7 @@ var platformTenantEnv = filter(identityPlainEnv, pair => pair.name == 'PLATFORM_
 // Azure evaluates a resource it does not deploy, so each read of knowledgeSetup sits behind `setupOn ?`.
 var setupOn = !empty(knowledgeSetup)
 
-resource knowledgeSetupJob 'Microsoft.App/jobs@2025-02-02-preview' = if (setupOn) {
+resource knowledgeSetupJob 'Microsoft.App/jobs@2025-02-02-preview' = if (setupOn && !candidate) {
   name: '${name}-knowledge-setup'
   location: location
   tags: tags
@@ -572,7 +574,7 @@ var platformLoginEnv = [
 var dumpFile = '/work/platform.dump'
 var tokenFile = '/work/pgtoken'
 
-resource platformBackupJob 'Microsoft.App/jobs@2025-02-02-preview' = if (backupOn) {
+resource platformBackupJob 'Microsoft.App/jobs@2025-02-02-preview' = if (backupOn && !candidate) {
   name: '${name}-pg-backup'
   location: location
   tags: tags
@@ -640,7 +642,7 @@ resource platformBackupJob 'Microsoft.App/jobs@2025-02-02-preview' = if (backupO
 }
 
 // The restore drill's row counts, run by .github/workflows/platform-restore-drill.yml against the throwaway server.
-resource restoreCheckJob 'Microsoft.App/jobs@2025-02-02-preview' = if (backupOn) {
+resource restoreCheckJob 'Microsoft.App/jobs@2025-02-02-preview' = if (backupOn && !candidate) {
   name: '${name}-pg-restore-check'
   location: location
   tags: tags
@@ -695,7 +697,7 @@ var webApps = [
   }
 ]
 
-resource web 'Microsoft.App/containerApps@2025-02-02-preview' = [for item in webApps: {
+resource web 'Microsoft.App/containerApps@2025-02-02-preview' = [for item in webApps: if (!candidate) {
   name: '${name}-${item.app}'
   location: location
   tags: tags
@@ -756,12 +758,13 @@ resource web 'Microsoft.App/containerApps@2025-02-02-preview' = [for item in web
 output environmentName string = environment.name
 output verificationId string = environment.properties.customDomainConfiguration.customDomainVerificationId
 output appName string = api.name
-output workerName string = worker.name
-output webAppNames array = [for (item, i) in webApps: web[i].name]
-output doclingName string = docling.name
+// Names, not the resources: the candidate leaves those out, and Azure reads a reference even when it skips the resource.
+output workerName string = '${name}-worker'
+output webAppNames array = [for item in webApps: '${name}-${item.app}']
+output doclingName string = '${name}-docling'
 output doclingMemoryGiB int = doclingMemoryGiB
-output knowledgeSetupJobName string = setupOn ? knowledgeSetupJob.name : ''
-output platformBackupJobName string = backupOn ? platformBackupJob.name : ''
+output knowledgeSetupJobName string = setupOn ? '${name}-knowledge-setup' : ''
+output platformBackupJobName string = backupOn ? '${name}-pg-backup' : ''
 output fqdn string = api.properties.configuration.ingress.fqdn
 output apiCandidateRevision string = apiCandidateRevision
 output apiCandidateUrl string = !empty(apiLiveRevision) && apiCandidateLabelled
@@ -769,6 +772,6 @@ output apiCandidateUrl string = !empty(apiLiveRevision) && apiCandidateLabelled
   : 'https://${api.properties.configuration.ingress.fqdn}'
 output defaultFqdns object = {
   api: api.properties.configuration.ingress.fqdn
-  portal: web[0].properties.configuration.ingress.fqdn
-  console: web[1].properties.configuration.ingress.fqdn
+  portal: '${name}-portal.${environment.properties.defaultDomain}'
+  console: '${name}-console.${environment.properties.defaultDomain}'
 }

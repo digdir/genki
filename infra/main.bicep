@@ -15,6 +15,8 @@ param recorderImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param appVersion string = 'bootstrap'
 @description('The worker\'s APP_VERSION; empty means appVersion.')
 param workerVersion string = ''
+@description('The deploy\'s candidate step (issue 947): writes the API and the infrastructure only. Every app and job that runs another image than apiImage keeps the image and the settings it runs with.')
+param candidate bool = false
 
 @description('API revisions (deploy.yml): the new one\'s suffix, the one users get, and the one before it. Empty live: one revision.')
 param apiRevisionSuffix string = ''
@@ -665,6 +667,7 @@ module apps 'modules/containerapps.bicep' = {
     doclingImage: doclingImage
     appVersion: appVersion
     workerVersion: workerVersion
+    candidate: candidate
     platformTier: platformTier
     blockPreviewTokenSecretName: blockPreviewOn ? blockPreviewTokenSecretName : ''
     blockPreviewUrl: blockPreviewOn ? 'http://${baseName}-block-preview' : ''
@@ -780,7 +783,7 @@ module assistantHostInfra 'modules/assistant-host-infra.bicep' = if (assistantHo
   }
 }
 
-module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled) {
+module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled && !candidate) {
   name: 'assistant-host'
   dependsOn: [assistantHostInfra]
   params: {
@@ -799,7 +802,7 @@ module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled) 
   }
 }
 
-module hostnameBinder 'modules/hostname-binder.bicep' = if (binderJobOn) {
+module hostnameBinder 'modules/hostname-binder.bicep' = if (binderJobOn && !candidate) {
   name: 'hostname-binder'
   dependsOn: [assistantHost]
   params: {
@@ -815,6 +818,17 @@ module hostnameBinder 'modules/hostname-binder.bicep' = if (binderJobOn) {
     audience: hostnameBinderAudience
     dnsZoneName: createDnsZone ? dnsZoneName : ''
     reservedHostnames: map(concat(servedNames, loginNames, previousHosted), h => h.hostname)
+  }
+}
+
+// Written with the infrastructure, not with the binder's job, which the candidate leaves out (issue 947).
+module hostnameBinderAlerts 'modules/hostname-binder-alerts.bicep' = if (binderJobOn && alertsEnabled && infra) {
+  name: 'hostname-binder-alerts'
+  params: {
+    name: baseName
+    tags: allTags
+    identityClientId: binderOn ? binderIdentity!.properties.clientId : ''
+    identityPrincipalId: binderOn ? binderIdentity!.properties.principalId : ''
     actionGroupId: alertsEnabled && infra ? alerts!.outputs.actionGroupId : ''
     mailWrites: 2 <= alertMailMaxSeverity
   }
@@ -830,7 +844,7 @@ var recorderUrls = toObject(
   app => 'https://${contains(boundApps, app) ? liveHostnames[app] : apps.outputs.defaultFqdns[app]}'
 )
 
-module demoRecorder 'modules/demo-recorder.bicep' = if (recorderJobOn) {
+module demoRecorder 'modules/demo-recorder.bicep' = if (recorderJobOn && !candidate) {
   name: 'demo-recorder'
   params: {
     name: baseName
@@ -850,7 +864,7 @@ module demoRecorder 'modules/demo-recorder.bicep' = if (recorderJobOn) {
   }
 }
 
-module blockPreview 'modules/block-preview.bicep' = if (blockPreviewOn) {
+module blockPreview 'modules/block-preview.bicep' = if (blockPreviewOn && !candidate) {
   name: 'block-preview'
   dependsOn: [apps]
   params: {
@@ -955,12 +969,17 @@ resource platformBackupLock 'Microsoft.Authorization/locks@2020-05-01' = if (loc
 
 var zoneApps = filter(['api', 'portal', 'console'], app => !empty(hostnames[app]) && endsWith(hostnames[app], zoneSuffix))
 var assistantInZone = assistantHostEnabled && endsWith(hostnames.?assistant ?? '', zoneSuffix)
+// The candidate leaves the assistant host out, so its DNS records read the host as it runs.
+var hostFqdn = candidate ? existingHost.properties.configuration.ingress.fqdn : assistantHost!.outputs.fqdn
+var hostVerificationId = candidate
+  ? existingHostedEnv.properties.customDomainConfiguration.customDomainVerificationId
+  : assistantHost!.outputs.verificationId
 var assistantRecords = assistantInZone
   ? [
       {
         label: replace(hostnames.assistant, zoneSuffix, '')
-        target: assistantHost!.outputs.fqdn
-        verificationId: assistantHost!.outputs.verificationId
+        target: hostFqdn
+        verificationId: hostVerificationId
       }
     ]
   : []
@@ -979,8 +998,8 @@ module dns 'modules/dns.bicep' = if (createDnsZone && !empty(dnsZoneName) && inf
     hostedLabels: assistantHostEnabled
       ? concat(map(assignedNames, h => '${toLower(h.subdomain)}.apps'), platformLoginOn ? ['login.apps'] : [])
       : []
-    hostedTarget: assistantHostEnabled ? assistantHost!.outputs.fqdn : ''
-    hostedVerificationId: assistantHostEnabled ? assistantHost!.outputs.verificationId : ''
+    hostedTarget: assistantHostEnabled ? hostFqdn : ''
+    hostedVerificationId: assistantHostEnabled ? hostVerificationId : ''
     appsZone: binderOn
   }
 }
@@ -1024,7 +1043,7 @@ output knowledgeWorkerIdentity object = knowledgeOn
   : {}
 output knowledgeSetupJobName string = apps.outputs.knowledgeSetupJobName
 output platformBackupJobName string = apps.outputs.platformBackupJobName
-output assistantHost object = assistantHostEnabled
+output assistantHost object = assistantHostEnabled && !candidate
   ? {
       appName: assistantHost!.outputs.appName
       fqdn: assistantHost!.outputs.fqdn
@@ -1036,14 +1055,14 @@ output assistantHost object = assistantHostEnabled
   : {}
 output hostnameBinder object = binderOn
   ? {
-      jobName: binderJobOn ? hostnameBinder!.outputs.jobName : ''
+      jobName: binderJobOn && !candidate ? hostnameBinder!.outputs.jobName : ''
       identityName: binderIdentity!.name
       principalId: binderIdentity!.properties.principalId
     }
   : {}
 output demoRecorder object = recorderOn
   ? {
-      jobName: recorderJobOn ? demoRecorder!.outputs.jobName : ''
+      jobName: recorderJobOn && !candidate ? demoRecorder!.outputs.jobName : ''
       jobId: recorderJobOn ? recorderJobId : ''
       identityName: recorderIdentity!.name
       principalId: recorderIdentity!.properties.principalId

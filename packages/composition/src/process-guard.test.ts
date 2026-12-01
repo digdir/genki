@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { keepRunningOnRejection } from './process-guard.js';
+import { keepRunningOnRejection, SettingError } from './process-guard.js';
 
 const setup = () => {
   const target = Object.assign(new EventEmitter(), { exit: vi.fn() });
@@ -43,6 +43,26 @@ describe('keeping the process running on an unhandled rejection', () => {
     const { target, lines } = setup();
     target.emit('uncaughtException', new Error('broken'));
     expect(lines[0]?.msg).toBe('uncaught exception, exiting');
+    expect(target.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("logs a refused setting's name and allowed range, never its value", () => {
+    const { target, lines } = setup();
+    target.emit(
+      'uncaughtException',
+      new SettingError('KNOWLEDGE_CONVERT_CONCURRENCY', 'a whole number from 1 to 32', '9917'),
+    );
+    expect(lines).toEqual([
+      {
+        msg: 'uncaught exception, exiting',
+        fields: {
+          error: 'SettingError',
+          setting: 'KNOWLEDGE_CONVERT_CONCURRENCY',
+          allowed: 'a whole number from 1 to 32',
+        },
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('9917');
     expect(target.exit).toHaveBeenCalledWith(1);
   });
 });
