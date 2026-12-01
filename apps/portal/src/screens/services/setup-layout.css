@@ -424,6 +424,11 @@
   flex: 1 1 160px;
 }
 
+/* The file types read in full when closed, beside the two short limits. */
+.file-limits > .ds-field:first-child {
+  flex: 2 1 240px;
+}
+
 .file-limits-note {
   flex: 1 1 100%;
 }
