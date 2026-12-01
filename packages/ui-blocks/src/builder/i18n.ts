@@ -8,7 +8,7 @@ export const nbBuilder = defineNamespace({
   planned: 'kommer',
 
   projects: 'Prosjekter',
-  projectsHelp: 'Samle tråder under et mål som assistenten tar med i hver av dem',
+  projectsHelp: 'Samle samtaler under et mål som assistenten tar med i hver av dem',
   threads: 'Tidligere samtaler',
   threadsHelp: 'Samtalene, gruppert etter dato',
   settings: 'Innstillinger',
@@ -113,7 +113,7 @@ export const enBuilder = {
   planned: 'coming',
 
   projects: 'Projects',
-  projectsHelp: 'Group threads under a goal the assistant takes into each of them',
+  projectsHelp: 'Group conversations under a goal the assistant takes into each of them',
   threads: 'Previous chats',
   threadsHelp: 'The conversations, grouped by date',
   settings: 'Settings',

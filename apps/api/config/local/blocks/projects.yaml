@@ -11,8 +11,8 @@ spec:
     nb: Prosjekter
     en: Projects
   summary:
-    nb: Samle tråder under et mål som assistenten tar med i hver av dem
-    en: Group threads under a goal the assistant takes into each of them
+    nb: Samle samtaler under et mål som assistenten tar med i hver av dem
+    en: Group conversations under a goal the assistant takes into each of them
   zones:
     - primary
   sharing: everyone
