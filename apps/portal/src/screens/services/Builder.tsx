@@ -49,6 +49,8 @@ import {
 } from '../../data/service-definition';
 import {
   autoPublicName,
+  datasetsOf,
+  withDatasets,
   withServiceId,
   examplesOf,
   flowOf,
@@ -146,6 +148,7 @@ import { StrategyPanel } from '../service/StrategyPanel';
 import { History } from '../service/History';
 import { problemErrors } from '../service/definition';
 import { describeProblem, publishDraft, type PublishProblem } from '../service/publish';
+import { addDatasetParam } from '../datasets/model';
 import { EnvironmentsSection } from '../service/EnvironmentsSection';
 import { LanguageInstructionTabs } from './LanguageInstructionTabs';
 import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builder';
@@ -166,6 +169,8 @@ import {
 } from '../../data/unmasked-input';
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
 import '../service/service.css';
+
+const addedDatasets = new Set<string>();
 
 const setupSections: SectionId[] = [
   'purpose',
@@ -1126,6 +1131,24 @@ export const Builder = ({
     }
     if (turn) assistant.seed(assistantUserMessages[tweak], turn, definitionRef.current);
   }, [tweak]);
+
+  const addedDataset = live ? route.query.get(addDatasetParam) : null;
+  const lifecycleKnown = isNew || !!lifecycle;
+  const datasetKnown =
+    datasetOptions.status === 'ready' && datasetOptions.data.some((x) => x.id === addedDataset);
+  useEffect(() => {
+    if (!addedDataset || readOnly || !lifecycleKnown || !datasetKnown) return;
+    const key = `${tenant}/${id}/${addedDataset}`;
+    if (addedDatasets.has(key)) return;
+    addedDatasets.add(key);
+    const [path = '', query = ''] = window.location.hash.split('?');
+    const kept = new URLSearchParams(query);
+    kept.delete(addDatasetParam);
+    const rest = kept.toString();
+    window.history.replaceState(window.history.state, '', rest ? `${path}?${rest}` : path);
+    if (!datasetsOf(serviceRef.current.spec).some((x) => x.dataset === addedDataset))
+      patch((cur) => withDatasets(cur.spec, [...datasetsOf(cur.spec), { dataset: addedDataset }]));
+  }, [addedDataset, readOnly, lifecycleKnown, datasetKnown, tenant, id, patch]);
 
   const autoSent = useRef(false);
   useEffect(() => {

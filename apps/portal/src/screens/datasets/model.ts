@@ -3,14 +3,32 @@ import type { Route } from '../../hooks';
 export const datasetHref = (id: string, query = '') =>
   `#/datasets/${encodeURIComponent(id)}${query ? `?${query}` : ''}`;
 
-export const detailTabs = ['content', 'ingestions', 'used-by', 'filters', 'source'] as const;
+export const detailTabs = ['content', 'ingestions', 'used-by', 'source'] as const;
 
 export type DetailTab = (typeof detailTabs)[number];
 
+const tabNamed = (name: string | null | undefined): DetailTab | undefined =>
+  name === 'filters' ? 'source' : detailTabs.find((tab) => tab === name);
+
 export const detailTabOf = (route: Route): DetailTab =>
-  detailTabs.find((tab) => tab === route.segments[2]) ??
-  detailTabs.find((tab) => tab === route.query.get('tab')) ??
-  'content';
+  tabNamed(route.segments[2]) ?? tabNamed(route.query.get('tab')) ?? 'content';
 
 export const datasetTabPath = (id: string, tab: DetailTab, query = '') =>
   `/datasets/${encodeURIComponent(id)}/${tab}${query ? `?${query}` : ''}`;
+
+export type NewSource = 'web' | 'upload' | 'endpoint' | 'kudos';
+
+const newSources: readonly NewSource[] = ['web', 'upload', 'endpoint', 'kudos'];
+
+export const newSourceOf = (kind: string | null): NewSource =>
+  newSources.find((s) => s === kind) ?? 'web';
+
+export const newDatasetHref = (kind: NewSource, service?: string) =>
+  `#/datasets/new?kind=${kind}${service ? `&service=${encodeURIComponent(service)}` : ''}`;
+
+export const addDatasetParam = 'addDataset';
+
+export const serviceSourcesPath = (service: string, add?: string) =>
+  `/services/${encodeURIComponent(service)}/setup/sources${
+    add ? `?${addDatasetParam}=${encodeURIComponent(add)}` : ''
+  }`;

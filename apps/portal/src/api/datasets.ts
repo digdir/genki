@@ -49,6 +49,7 @@ export interface DatasetView {
   effectiveResidency?: Residency;
   index?: { endpoint?: string; collections?: Record<string, string> };
   facets?: string[];
+  filters?: Record<string, unknown>;
   source: DatasetSourceKind;
   state?: 'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'external';
   documents: number | null;
@@ -115,6 +116,7 @@ export type PipelineSource =
       sitemap: string;
       include: string[];
       exclude: string[];
+      baseUrl?: string;
     }
   | { kind: 'upload' }
   | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] };
@@ -148,7 +150,9 @@ export interface ExecutionView {
     skipped: number | SkippedDocument[];
     skippedDocuments?: SkippedDocument[];
     failed: string[];
+    failedDocuments?: number;
   };
+  runsAsJobs?: boolean;
 }
 
 export interface ExecutionsView {
@@ -195,6 +199,10 @@ export interface DatasetChange {
   name?: string;
   description?: string;
   searchScope?: SearchScope;
+  residency?: Residency;
+  filters?: Record<string, string | string[]>;
+  facets?: string[];
+  valueTypes?: Record<string, 'string' | 'integer'>;
 }
 
 export interface OriginalFile {
@@ -378,6 +386,19 @@ export const datasetsApi = (ctx: ApiContext) => {
       ctx.request<ExecutionView>(
         'POST',
         `${pipeline(tenant, id, pipelineId)}/executions/${enc(execution)}/cancel`,
+        {},
+        reasonHeader(reason),
+      ),
+    redriveExecution: (
+      tenant: string,
+      id: string,
+      pipelineId: string,
+      execution: string,
+      reason: string,
+    ) =>
+      ctx.request<ExecutionView>(
+        'POST',
+        `${pipeline(tenant, id, pipelineId)}/executions/${enc(execution)}/redrive`,
         {},
         reasonHeader(reason),
       ),

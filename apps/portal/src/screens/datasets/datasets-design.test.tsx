@@ -440,7 +440,7 @@ describe('dataset Innhold tab', () => {
     );
   });
 
-  it('asks before removing, names the count, and removes each chosen file with a reason', async () => {
+  it('asks before removing, removes each chosen file with a reason, and reads the collection in again so they leave the search', async () => {
     const { calls, fetch } = recorded({
       uploads: {
         '999888777/veiledere': [
@@ -464,9 +464,14 @@ describe('dataset Innhold tab', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').length).toBe(3));
     expect(
       await screen.findByText(
-        '3 filer er fjernet. Dokumentene forsvinner fra søket ved neste innlesing.',
+        '3 filer er fjernet. De forsvinner fra søket når innlesingen er ferdig.',
       ),
     ).toBeTruthy();
+    await waitFor(() =>
+      expect(writes(calls)).toContain(
+        'POST /tenants/999888777/datasets/veiledere/pipelines/upload/execute',
+      ),
+    );
     const removed = calls.filter((c) => c.method === 'DELETE');
     expect(removed.map((c) => decodeURIComponent(c.url.split('/uploads/')[1] ?? ''))).toEqual([
       'Rundskriv 3-2026.pdf',
@@ -704,7 +709,9 @@ describe('dataset ingestions', () => {
     await renderLive(`${veiledere}/ingestions`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: /18\. november 2026/ }));
     expect(
-      screen.getByText('Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.'),
+      screen.getByText(
+        'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument. Lagre den som søkbar PDF (OCR) eller som tekst, og last den opp på nytt.',
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /tekstgjenkjenning/i })).toBeNull();
   });
@@ -1125,7 +1132,7 @@ describe('deleting an endpoint dataset', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Slett dokumentsamlingen' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain(
-      'Tilkoblingen til endepunktet og API-nøkkelen slettes også.',
+      'Tilkoblingen til endepunktet og API-nøkkelen slettes. Dokumentene ligger hos dere og berøres ikke.',
     );
     fireEvent.change(
       within(dialog).getByLabelText('Skriv navnet på dokumentsamlingen for å bekrefte'),
@@ -1139,5 +1146,26 @@ describe('deleting an endpoint dataset', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Slett dokumentsamlingen' }));
     expect(await screen.findByText(/Tilkoblingen endpoint-saksarkivet er fjernet\./)).toBeTruthy();
     expect(writes(calls)).toEqual(['DELETE /tenants/999888777/datasets/saksarkivet']);
+  });
+});
+
+describe('where an own endpoint processes the data', () => {
+  it('changes the data location of an endpoint dataset in Innstillinger, with a reason', async () => {
+    const { calls, fetch } = recorded({ datasets: [...exampleLiveDatasets, endpointDataset] });
+    await renderLive(`#/datasets/${encodeURIComponent('999888777/saksarkivet')}/source`, fetch);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Hvor behandles dataene?' }), {
+      target: { value: 'eu' },
+    });
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), {
+      target: { value: 'Endepunktet er flyttet til EU' },
+    });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ residency: 'eu' }),
+    );
+    expect(writes(calls)).toEqual(['PUT /tenants/999888777/datasets/saksarkivet']);
+    expect(screen.queryByRole('region', { name: 'Filtre' })).toBeNull();
   });
 });

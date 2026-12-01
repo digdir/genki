@@ -647,7 +647,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     }
 
     const one =
-      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/cancel)?)?)?$/.exec(
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/(cancel|redrive))?)?)?$/.exec(
         path,
       );
     if (!one) return undefined;
@@ -656,7 +656,9 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     const area = one[3];
     const item = one[4] ? decodeURIComponent(one[4]) : undefined;
     const action = one[5];
-    const cancelling = one[6] ? decodeURIComponent(one[6]) : undefined;
+    const runAction = one[7];
+    const cancelling = one[6] && runAction === 'cancel' ? decodeURIComponent(one[6]) : undefined;
+    const redriving = one[6] && runAction === 'redrive' ? decodeURIComponent(one[6]) : undefined;
     if (!dataset || !visible(tenant).includes(dataset)) return notFound();
     if (foreign(tenant, dataset) && (area || method !== 'GET')) return notFound();
 
@@ -681,6 +683,10 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         if (change.name) dataset.name = change.name;
         if (change.description !== undefined) dataset.description = change.description;
         if (change.searchScope) dataset.searchScope = change.searchScope;
+        if (change.residency) dataset.residency = change.residency;
+        if (change.filters) dataset.filters = change.filters;
+        if (change.facets) dataset.facets = change.facets;
+        if (change.valueTypes) dataset.valueTypes = change.valueTypes;
         return json(dataset);
       }
       if (method === 'DELETE') {
@@ -867,6 +873,19 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         skipped: 0,
       };
       return json(cancelled);
+    }
+    if (action === 'executions' && redriving && method === 'POST') {
+      const found = (executions.get(key) ?? []).find((e) => e.id === redriving);
+      if (!found?.runsAsJobs || isOpen(found))
+        return json({ title: 'Invalid request', status: 400, errors: [] }, 400);
+      const reopened: ExecutionView = { ...found, status: 'running' };
+      delete reopened.endedAt;
+      executions.set(
+        key,
+        (executions.get(key) ?? []).map((e) => (e.id === reopened.id ? reopened : e)),
+      );
+      polls.set(reopened.id, until);
+      return json(reopened, 202);
     }
     if (action === 'execute' && method === 'POST') {
       const running: ExecutionView = {

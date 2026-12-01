@@ -1011,6 +1011,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
             ...(view.embedding ? { embedding: view.embedding } : {}),
             facets: view.facets,
             filters: view.filters,
+            ...(view.valueTypes ? { valueTypes: view.valueTypes } : {}),
+            ...(view.links ? { links: view.links } : {}),
             ...(view.maxFacetValues !== undefined ? { maxFacetValues: view.maxFacetValues } : {}),
             ...('searchScope' in view ? { searchScope: view.searchScope } : {}),
             ...Object.fromEntries(
@@ -1034,10 +1036,14 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         })),
       );
     }
+    const keptTenants = scope === platformScope ? existing?.spec.tenants : undefined;
     const response = await perform(c, principal, 'platform.catalog.publish', scope, {
       kind: 'dataset',
       id: datasetId,
-      spec: datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+      spec: {
+        ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+        ...(keptTenants ? { tenants: keptTenants } : {}),
+      },
     });
     if (response.status !== 200) {
       await undoSource?.();

@@ -201,6 +201,40 @@ describe('the live builder', () => {
     expect(lastValidated(calls).knowledge.datasets).toEqual([{ dataset: 'digdir/kudos' }]);
   });
 
+  it('adds the document collection a person chose elsewhere to the draft once, and drops it from the address', async () => {
+    const calls: Call[] = [];
+    const base = mockFetch(exampleServices, logTimelines, liveModels, exampleDatasets);
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
+      calls.push({ url, method: init?.method ?? 'GET', body });
+      return base(input, init);
+    };
+    const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
+    await auth.login();
+    window.location.hash = `#/services/rapportassistenten/setup/sources?addDataset=${encodeURIComponent('999888777/veiledere')}`;
+    render(<App auth={auth} fetch={fetch} live />);
+
+    await waitFor(
+      () =>
+        expect(
+          calls
+            .filter((c) => c.method === 'PUT' && /\/rapportassistenten\/draft$/.test(c.url))
+            .at(-1)?.body,
+        ).toMatchObject({
+          definition: {
+            spec: {
+              knowledge: {
+                datasets: [{ dataset: 'digdir/kudos' }, { dataset: '999888777/veiledere' }],
+              },
+            },
+          },
+        }),
+      { timeout: 3000 },
+    );
+    expect(window.location.hash).toBe('#/services/rapportassistenten/setup/sources');
+  });
+
   it('adds tools from the connected tool servers with their versioned reference', async () => {
     const { calls, fetch } = recorded();
     await startBuilder(fetch);
