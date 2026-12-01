@@ -1389,6 +1389,13 @@ const migrations: string[] = [
   `create index if not exists user_projects_owner on user_projects (tenant, owner_hash, created desc)`,
   ...tenantIsolation('user_projects'),
   `alter table conversations add column if not exists project_id text`,
+  // A thread never points at a deleted project, even when a move and a delete run at once.
+  `do $$ begin
+     if not exists (select 1 from pg_constraint where conname = 'conversations_project_fk') then
+       alter table conversations add constraint conversations_project_fk
+         foreign key (project_id) references user_projects (id) on delete set null;
+     end if;
+   end $$`,
   `create index if not exists conversations_project on conversations (tenant, project_id)
      where project_id is not null`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on

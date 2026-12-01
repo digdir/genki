@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { strategyKey, versionedRef, type PluginSchemas } from '@genai/definitions';
+import { UserProjectNotFoundError } from '@genai/conversations';
 import { apiKeyDigest, verifyApiKey } from '@genai/identity';
 import {
   ContentKeys,
@@ -363,6 +364,34 @@ describe('postgres user projects', () => {
         userProjectScope(made.id),
       ]),
     ).toMatchObject({ rowCount: 0 });
+  });
+
+  it('never leaves a thread in a project deleted while the thread was moved into it', async () => {
+    const keys = new ContentKeys(runtime, wrapper);
+    const projects = new PostgresUserProjectStore(runtime, keys);
+    const conversations = new PostgresConversationStore(runtime, keys);
+    const made = await projects.create(kari, { name: 'Prosjekt', goal: 'Mål.' });
+    const thread = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+
+    // The delete has cleared the project's threads but not committed when the move writes.
+    const deleting = await admin.connect();
+    try {
+      await deleting.query('begin');
+      await deleting.query('delete from user_projects where id = $1', [made.id]);
+      await deleting.query('update conversations set project_id = null where project_id = $1', [
+        made.id,
+      ]);
+      const move = conversations.update(kari, thread.id, { project: made.id }).then(
+        () => 'moved',
+        (error: unknown) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await deleting.query('commit');
+      expect(await move).toBeInstanceOf(UserProjectNotFoundError);
+    } finally {
+      deleting.release();
+    }
+    expect(await conversations.get(kari, thread.id)).not.toHaveProperty('project');
   });
 });
 

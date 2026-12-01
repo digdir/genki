@@ -12,6 +12,7 @@ import {
   type Message,
   type NewConversation,
   type NewMessage,
+  UserProjectNotFoundError,
   type Owner,
   type Page,
 } from '@genai/conversations';
@@ -19,6 +20,11 @@ import type { Pool, PoolClient } from 'pg';
 import { open, seal } from './crypto.js';
 import type { ContentKeys } from './keys.js';
 import { withTenant } from './tenancy.js';
+
+/** The project the thread was moved into was deleted first, or while the move ran. */
+const projectGone = (error: unknown) =>
+  (error as { code?: string; constraint?: string }).code === '23503' &&
+  (error as { constraint?: string }).constraint === 'conversations_project_fk';
 
 interface ConversationRow {
   id: string;
@@ -168,20 +174,24 @@ export class PostgresConversationStore implements ConversationStore {
         ...(project ? { project } : {}),
       };
       const key = await this.#key(owner.tenant, id, true, client);
-      await client.query(
-        'update conversations set tags = $3, body = $4, project_id = $5 where id = $1 and tenant = $2',
-        [
-          id,
-          owner.tenant,
-          JSON.stringify(next.tags),
-          seal(
-            key,
-            Buffer.from(JSON.stringify({ topic: next.topic, userId: next.userId })),
-            `conversation:${id}`,
-          ),
-          next.project ?? null,
-        ],
-      );
+      await client
+        .query(
+          'update conversations set tags = $3, body = $4, project_id = $5 where id = $1 and tenant = $2',
+          [
+            id,
+            owner.tenant,
+            JSON.stringify(next.tags),
+            seal(
+              key,
+              Buffer.from(JSON.stringify({ topic: next.topic, userId: next.userId })),
+              `conversation:${id}`,
+            ),
+            next.project ?? null,
+          ],
+        )
+        .catch((error: unknown) => {
+          throw projectGone(error) ? new UserProjectNotFoundError() : error;
+        });
       return next;
     });
   }

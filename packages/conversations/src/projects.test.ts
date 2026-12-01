@@ -5,8 +5,11 @@ import {
   conversationTurns,
   InMemoryConversationStore,
   InMemoryUserProjectStore,
+  UserProjectNotFoundError,
   userProjectRoutes,
   type ConversationCaller,
+  type ConversationChanges,
+  type Owner,
   type UserProjectEvent,
 } from './index.js';
 
@@ -22,8 +25,7 @@ const callers: Record<string, ConversationCaller> = {
 
 const AGENT = 'kunnskapsassistenten__default';
 
-const setup = () => {
-  const conversations = new InMemoryConversationStore();
+const setup = (conversations = new InMemoryConversationStore()) => {
   const projects = new InMemoryUserProjectStore();
   const events: UserProjectEvent[] = [];
   const auth = {
@@ -128,6 +130,22 @@ describe('user projects', () => {
     const intoOthersThread = await move('kari', olas, karis);
     expect(intoOthersThread.status).toBe(404);
     expect(await intoOthersThread.json()).toMatchObject({ code: 'conversation_not_found' });
+    expect(events.filter((e) => e.action === 'thread-moved')).toEqual([]);
+  });
+
+  it('a move into a project deleted while the thread was moved answers 404 and records no move', async () => {
+    // The Postgres store refuses the write once the project is gone (its foreign key).
+    class DeletedMeanwhile extends InMemoryConversationStore {
+      override async update(owner: Owner, id: string, changes: ConversationChanges) {
+        if (typeof changes.project === 'string') throw new UserProjectNotFoundError();
+        return super.update(owner, id, changes);
+      }
+    }
+    const { project, thread, move, events } = setup(new DeletedMeanwhile());
+    const id = await project('kari');
+    const res = await move('kari', await thread('kari'), id);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'project_not_found' });
     expect(events.filter((e) => e.action === 'thread-moved')).toEqual([]);
   });
 

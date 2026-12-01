@@ -38,6 +38,13 @@ export interface UserProjectStore {
   delete(owner: Owner, id: string): Promise<boolean>;
 }
 
+/** A thread was moved into a project that is gone, or was deleted while the thread moved. */
+export class UserProjectNotFoundError extends Error {
+  constructor() {
+    super('Project not found');
+  }
+}
+
 export const userProjectLimits = { name: 100, goal: 4000 } as const;
 
 export type UserProjectAction = 'created' | 'changed' | 'thread-moved' | 'deleted';
@@ -268,7 +275,11 @@ export const userProjectRoutes = ({
         throw new HttpError(404, 'Conversation not found', undefined, 'conversation_not_found');
       if (target !== null && !(await projects.get(who.owner, target))) throw notFound();
       const from = thread.project;
-      const moved = await conversations.update(who.owner, id, { project: target });
+      const moved = await conversations
+        .update(who.owner, id, { project: target })
+        .catch((error: unknown) => {
+          throw error instanceof UserProjectNotFoundError ? notFound() : error;
+        });
       if (!moved)
         throw new HttpError(404, 'Conversation not found', undefined, 'conversation_not_found');
       if (from && from !== target) await record(who, 'thread-moved', from, id);
