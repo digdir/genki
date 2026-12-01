@@ -11,6 +11,7 @@ import {
   mergeBase,
   readStamp,
   stampFresh,
+  withoutRepoGitVars,
   workingTree,
 } from './verify.ts';
 import { npmCommand } from './setup.ts';
@@ -167,6 +168,20 @@ const formatFile = async (root: string, file: string) => {
   }
 };
 
+/**
+ * How the pre-push hook runs verify. Git gives a hook GIT_DIR and friends for the pushing repository; verify's
+ * tests build repositories of their own in temporary directories, and with those variables inherited their
+ * `git init`, `git config` and `git commit` land in the pushing repository instead.
+ */
+export const verifyRun = (root: string, env: NodeJS.ProcessEnv) => {
+  const npm = npmCommand(['run', 'verify']);
+  return {
+    command: npm.command,
+    args: npm.args,
+    options: { cwd: root, stdio: 'inherit' as const, env: withoutRepoGitVars(env) },
+  };
+};
+
 const prePush = (root: string, stdin: string): number => {
   const refs = parsePushedRefs(stdin);
   const trees = refs.map((ref) => git(root, ['rev-parse', `${ref.localSha}^{tree}`]));
@@ -178,8 +193,8 @@ const prePush = (root: string, stdin: string): number => {
     return 1;
   }
   if (decision === 'verify') {
-    const npm = npmCommand(['run', 'verify']);
-    const result = spawnSync(npm.command, npm.args, { cwd: root, stdio: 'inherit' });
+    const run = verifyRun(root, process.env);
+    const result = spawnSync(run.command, run.args, run.options);
     return result.status ?? 1;
   }
   if (!hasCommand('gitleaks')) {
