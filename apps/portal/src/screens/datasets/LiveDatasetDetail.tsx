@@ -254,6 +254,8 @@ const Loaded = ({
   const [formKey, setFormKey] = useState(0);
   const onDirty = useCallback((next: boolean) => setDirty(next), []);
   const watching = useRef(isOpen(initial.lastExecution));
+  /** The run this page started or an upload named: watched by id, since a push run may end first. */
+  const watched = useRef<string | undefined>(undefined);
   const rights = useRights();
   const editable = view.editable !== false;
   const canEdit = editable && rights.has('manage-datasets');
@@ -302,14 +304,17 @@ const Loaded = ({
     if (!pipeline) return;
     const next = await api.datasets.executions(tenant, view.id, pipeline.id);
     setRuns(next);
-    const latest = next.data[0];
+    const id = watched.current;
+    // A watched run not listed yet is still starting.
+    const latest = id === undefined ? next.data[0] : next.data.find((r) => r.id === id);
     if (latest && !isOpen(latest) && watching.current) {
       watching.current = false;
+      watched.current = undefined;
       setFinished(latest);
       setOpenRun(latest.id);
       setView(await api.datasets.get(tenant, view.id));
     }
-    if (isOpen(latest)) watching.current = true;
+    if (isOpen(latest) || (id !== undefined && !latest)) watching.current = true;
   }, [api, tenant, view.id, pipeline]);
 
   const load = useCallback(async () => {
@@ -328,7 +333,9 @@ const Loaded = ({
   }, [load]);
 
   const running = isOpen(runs?.data[0]);
-  const polling = running || (runsError !== undefined && watching.current);
+  const polling =
+    running ||
+    (watching.current && (runsError !== undefined || watched.current !== undefined));
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(() => void load(), backoffDelay(pollMs, pollFailures));
@@ -336,20 +343,24 @@ const Loaded = ({
   }, [polling, load, pollFailures, runs]);
 
   /** Starts a run after `before`, unless `before` started a push run to watch instead. */
-  const run = async (before?: () => Promise<{ pushed: boolean }>) => {
+  const run = async (before?: () => Promise<{ pushed?: string }>) => {
     if (!pipeline || running) return;
     setFailure('');
     setFlash('');
     setFinished(undefined);
     try {
-      const pushed = (await before?.())?.pushed ?? false;
-      if (!pushed)
-        await api.datasets.execute(
-          tenant,
-          view.id,
-          pipeline.id,
-          tRef.current('datasets.runReason'),
-        );
+      const pushed = (await before?.())?.pushed;
+      const started =
+        pushed ??
+        (
+          await api.datasets.execute(
+            tenant,
+            view.id,
+            pipeline.id,
+            tRef.current('datasets.runReason'),
+          )
+        ).id;
+      watched.current = started;
       watching.current = true;
       await load();
     } catch (error) {
@@ -376,7 +387,7 @@ const Loaded = ({
         );
         if (result.uploaded.length === 0) throw new Error(tRef.current('datasets.noneUploaded'));
         // A dataset on the knowledge database writes the files in a push run of their own.
-        return { pushed: result.run !== undefined };
+        return result.run === undefined ? {} : { pushed: result.run };
       });
     } finally {
       setUploading(false);

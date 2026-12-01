@@ -700,6 +700,55 @@ describe('dataset header', () => {
     expect(writes(calls)).toEqual(['POST /tenants/999888777/datasets/veiledere/uploads']);
   });
 
+  it('after an upload the portal watches the push run the upload names, not the newest run', async () => {
+    const mine: ExecutionView = {
+      id: 'push-mine',
+      status: 'running',
+      startedAt: '2026-12-01T10:00:00Z',
+      push: true,
+    };
+    // A later upload's push run has already ended: it is the newest run in the list.
+    const other: ExecutionView = {
+      id: 'push-other',
+      status: 'succeeded',
+      startedAt: '2026-12-01T10:00:05Z',
+      endedAt: '2026-12-01T10:00:06Z',
+      push: true,
+      report: { stored: 1, skipped: 0, failed: [] },
+    };
+    const { fetch: base } = recorded();
+    let listed = 0;
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = urlOf(input);
+      const method = init?.method ?? 'GET';
+      if (method === 'POST' && url.endsWith('/datasets/veiledere/uploads'))
+        return new Response(
+          JSON.stringify({
+            uploaded: [{ name: 'Ny veileder.pdf', size: 1, uploadedAt: '2026-12-01T10:00:00Z' }],
+            skipped: [],
+            run: mine.id,
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      if (method === 'GET' && url.includes('/pipelines/upload/executions')) {
+        listed += 1;
+        return new Response(JSON.stringify({ data: listed > 1 ? [other, mine] : [] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return base(input, init);
+    };
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
+    fireEvent.change(screen.getByLabelText('Velg filer å laste opp'), {
+      target: { files: [new File(['a'], 'Ny veileder.pdf', { type: 'application/pdf' })] },
+    });
+    await waitFor(() => expect(listed).toBeGreaterThan(1));
+    // Its own run is still open, so nothing says the upload is read in, and the page polls on.
+    await waitFor(() => expect(listed).toBeGreaterThan(2), { timeout: 4000 });
+    expect(screen.queryByText('Innlesingen er ferdig')).toBeNull();
+  });
+
   it('fetches the uploaded files as the dataset opens, before Innstillinger is chosen', async () => {
     const { calls, fetch } = recorded();
     await renderLive(veiledere, fetch);
