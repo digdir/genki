@@ -323,6 +323,38 @@ describe('Oversikt', () => {
     expect(asked.some((u) => /limit=500/.test(u))).toBe(true);
   });
 
+  it('lists a run that waits for approval, with a link that answers it on the run page', async () => {
+    await renderAt('#/overview');
+
+    const attention = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    expect(await within(attention).findByText('Venter på svar')).toBeTruthy();
+    expect(within(attention).getByText(/venter på godkjenning/)).toBeTruthy();
+    expect(
+      within(attention).getByRole('link', { name: 'Svar: Vedtaksutkast' }).getAttribute('href'),
+    ).toBe('#/log/t2');
+  });
+
+  it('sums up waiting approvals in one row when there are more than three', async () => {
+    const waiting = Array.from({ length: 4 }, (_, i) => ({
+      id: `w${i}`,
+      status: 'interrupted',
+      service: 'klarsprak',
+      serviceName: 'Klarspråk',
+      capability: '999888777/klarsprak/default',
+      createdAt: '2026-10-07T08:00:00Z',
+      endedAt: null,
+      interrupt: { id: `i${i}`, reason: 'Svaret sendes ut' },
+    }));
+    await renderAt(
+      '#/overview',
+      mockFetch(undefined, undefined, undefined, undefined, { tasks: waiting }),
+    );
+
+    const attention = await screen.findByRole('region', { name: 'Trenger deg nå' });
+    expect(await within(attention).findByText('4 kjøringer venter på godkjenning.')).toBeTruthy();
+    expect(within(attention).getAllByText('Venter på svar')).toHaveLength(1);
+  });
+
   it('names the most common reason today next to the failed-run count', async () => {
     onFixedDay();
     const timeout = { code: 'deadline_exceeded', reason: 'Kjøringen tok for lang tid.' };

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { logTimelines } from '../data/log';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logTasks, logTimelines } from '../data/log';
 import { translator } from '../i18n';
 import { mockFetch } from '../mock';
 import type { TaskTimeline } from '../types';
@@ -30,6 +30,15 @@ const recording = () => {
   };
   return { calls, fetch, tasks: () => calls.filter((c) => /\/tasks\?/.test(c)) };
 };
+
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 beforeEach(() => {
   window.location.hash = '';
@@ -194,19 +203,68 @@ describe('Logg: Kjøringer', () => {
     expect(screen.getByRole('link', { name: /^Nettsider på nynorsk/ })).toBeTruthy();
   });
 
-  it('searches in the questions and keeps the search in the address', async () => {
-    await renderAt('#/log');
+  it('searches on the server, keeps the search in the address and counts only the matches', async () => {
+    const api = recording();
+    await renderAt('#/log', api.fetch);
     await table();
 
-    fireEvent.change(screen.getByLabelText('Søk i spørsmål'), {
+    fireEvent.change(screen.getByLabelText('Søk i spørsmål eller kjørings-id'), {
       target: { value: 'evalueringer' },
     });
 
-    await waitFor(() => expect(window.location.hash).toBe('#/log?q=evalueringer'));
+    expect(screen.getByText('Søker …')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Viser 1 av 1 kjøring')).toBeTruthy());
+    expect(window.location.hash).toBe('#/log?q=evalueringer');
+    expect(api.tasks().some((c) => c.includes('q=evalueringer'))).toBe(true);
     expect(
       within(screen.getByRole('table', { name: 'Kjøringer' })).getAllByRole('link'),
     ).toHaveLength(1);
-    expect(screen.getByText('Viser 1 av 5 kjøringer')).toBeTruthy();
+  });
+
+  it('keeps only my runs with «Bare mine», and asks the server for them', async () => {
+    const api = recording();
+    await renderAt('#/log', api.fetch);
+    await table();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Bare mine' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/log?mine=1'));
+    await waitFor(() => expect(api.tasks().some((c) => c.includes('actor=me'))).toBe(true));
+  });
+
+  it('asks the server for the runs of one frontend', async () => {
+    const api = recording();
+    await renderAt('#/log?frontend=intranettet', api.fetch);
+
+    await waitFor(() =>
+      expect(api.tasks().some((c) => c.includes('frontend=intranettet'))).toBe(true),
+    );
+  });
+
+  it('loads the next page with «Vis flere» until every run is shown', async () => {
+    const many = Array.from({ length: 130 }, (_, i) => ({
+      id: `run-${i}`,
+      status: 'completed',
+      service: 'rapportassistenten',
+      serviceName: 'Rapportassistenten',
+      capability: '999888777/rapportassistenten/default',
+      createdAt: new Date(Date.parse('2026-11-17T12:00:00Z') - i * 60_000).toISOString(),
+      endedAt: null,
+    }));
+    const api = recording();
+    const base = mockFetch(undefined, undefined, undefined, undefined, { tasks: many });
+    await renderAt('#/log', async (input, init) => {
+      await api.fetch(input, init);
+      return base(input, init);
+    });
+    await table();
+    expect(screen.getByText('Viser 100 av 130 kjøringer')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vis flere' }));
+
+    await waitFor(() => expect(screen.getByText('Viser 130 av 130 kjøringer')).toBeTruthy());
+    expect(api.tasks().some((c) => c.includes('offset=100'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Vis flere' })).toBeNull();
   });
 
   it('says so when nothing matches and resets the filters', async () => {
@@ -219,7 +277,9 @@ describe('Logg: Kjøringer', () => {
 
     await waitFor(() => expect(window.location.hash).toBe('#/log'));
     expect(await table()).toBeTruthy();
-    expect((screen.getByLabelText('Søk i spørsmål') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByLabelText('Søk i spørsmål eller kjørings-id') as HTMLInputElement).value,
+    ).toBe('');
   });
 
   it('shows an error with retry when the runs cannot be fetched', async () => {
@@ -292,9 +352,9 @@ describe('opening a run', () => {
     );
     await table();
 
-    expect((screen.getByLabelText('Søk i spørsmål') as HTMLInputElement).value).toBe(
-      'evalueringer',
-    );
+    expect(
+      (screen.getByLabelText('Søk i spørsmål eller kjørings-id') as HTMLInputElement).value,
+    ).toBe('evalueringer');
     expect((screen.getByLabelText('Tjeneste') as HTMLSelectElement).value).toBe(
       'rapportassistenten',
     );
@@ -471,18 +531,86 @@ describe('opening a run', () => {
     expect(screen.getByRole('button', { name: 'Lukk alle steg' })).toBeTruthy();
   });
 
-  it('t2: a waiting approval shows its details and no approve or reject the portal cannot send', async () => {
-    await renderAt('#/log/t2');
+  it('t2: a waiting approval is approved with a reason, and the decision goes to the API', async () => {
+    const sent: { url: string; init: RequestInit | undefined }[] = [];
+    const base = mockFetch();
+    await renderAt('#/log/t2', async (input, init) => {
+      if (init?.method === 'POST') sent.push({ url: String(input), init });
+      return base(input, init);
+    });
     await steps();
 
-    expect(
-      screen.getByText(
-        'Kjøringen venter på godkjenning. Portalen kan ikke godkjenne eller avvise ennå.',
-      ),
-    ).toBeTruthy();
+    expect(await screen.findAllByText('Venter på saksbehandler')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Godkjenn' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'Utkastet er sjekket mot regelverket' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Godkjenn' }));
+
+    expect(await screen.findByText('Godkjent. Kjøringen fortsetter.')).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toMatch(/\/tasks\/t2\/resume$/);
+    expect(JSON.parse(String(sent[0]?.init?.body))).toEqual({
+      decision: 'approve',
+      interrupt: 't2-approval',
+    });
+    expect(screen.queryByRole('button', { name: 'Avvis' })).toBeNull();
+  });
+
+  it('t2: sends nothing until the reason is long enough', async () => {
+    const sent: string[] = [];
+    const base = mockFetch();
+    await renderAt('#/log/t2', async (input, init) => {
+      if (init?.method === 'POST') sent.push(String(input));
+      return base(input, init);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Avvis' }));
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Avvis' }));
+
+    expect(within(dialog).getByText(/minst 10 tegn/)).toBeTruthy();
+    expect(sent).toEqual([]);
+  });
+
+  it('t2: stops a run with a reason through the cancel route', async () => {
+    const sent: string[] = [];
+    const base = mockFetch();
+    await renderAt('#/log/t2', async (input, init) => {
+      if (init?.method === 'POST') sent.push(String(input));
+      return base(input, init);
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Stopp kjøringen' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'Startet med feil dokument' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stopp kjøringen' }));
+
+    expect(await screen.findByText('Kjøringen stoppes.')).toBeTruthy();
+    expect(sent.some((u) => /\/tasks\/t2\/cancel$/.test(u))).toBe(true);
+  });
+
+  it('t2: an expired approval offers no approve or reject', async () => {
+    const expired = logTasks.map((t) =>
+      t.interrupt ? { ...t, interrupt: { ...t.interrupt, expiresAt: '2026-11-01T00:00:00Z' } } : t,
+    );
+    await renderAt(
+      '#/log/t2',
+      mockFetch(undefined, undefined, undefined, undefined, { tasks: expired }),
+    );
+    await steps();
+    await screen.findByRole('button', { name: 'Stopp kjøringen' });
+
     expect(screen.queryByRole('button', { name: 'Godkjenn' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Avvis/ })).toBeNull();
-    expect(screen.queryByLabelText('Kommentar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Avvis' })).toBeNull();
+  });
+
+  it('t5: a batch run offers no stop, since the cancel route does not stop it', async () => {
+    await renderAt('#/log/t5');
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('button', { name: 'Stopp kjøringen' })).toBeNull();
   });
 
   it('t3: shows extracted fields when the result step is opened', async () => {

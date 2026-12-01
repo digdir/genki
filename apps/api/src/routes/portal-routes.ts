@@ -1101,6 +1101,25 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
         actor: actors.get(t.id) ?? { kind: 'system' as const },
         channel: channels.get(t.id) ?? null,
         ...(frontendOf(t, tenant) ? { frontend: frontendOf(t, tenant) } : {}),
+        ...(t.tenant === tenant
+          ? {
+              cancellable:
+                t.parent === undefined &&
+                t.entryPoint !== undefined &&
+                !['completed', 'failed', 'cancelled'].includes(t.status),
+            }
+          : {}),
+        ...(t.tenant === tenant && t.status === 'interrupted' && t.pendingInterrupt
+          ? {
+              interrupt: {
+                id: t.pendingInterrupt.id,
+                reason: t.pendingInterrupt.reason,
+                ...(t.pendingInterrupt.expiresAt
+                  ? { expiresAt: t.pendingInterrupt.expiresAt }
+                  : {}),
+              },
+            }
+          : {}),
       };
     });
   };

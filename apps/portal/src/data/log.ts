@@ -866,6 +866,17 @@ const taskRowOf = (t: TaskTimeline, service: string, capability: string): TaskRo
     ...(t.erasure ? { erasure: t.erasure } : {}),
     capability,
     version: 7,
+    ...(['api', 'api-key', 'interface'].includes(channelOfTrigger[t.trigger] ?? '')
+      ? { cancellable: true }
+      : {}),
+    ...(t.status === 'interrupted'
+      ? {
+          interrupt: {
+            id: `${t.id}-approval`,
+            reason: t.steps.find((s) => s.type === 'approval')?.summary ?? '',
+          },
+        }
+      : {}),
     createdAt: t.startedAt,
     endedAt:
       t.status === 'running' || t.status === 'interrupted'

@@ -189,6 +189,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.quota.postpone': 'changes.quotaPostpone',
   'platform.quota.request': 'changes.quotaRequest',
   'platform.run.cancel': 'changes.taskCancel',
+  'platform.run.approve': 'changes.runApprove',
+  'platform.run.reject': 'changes.runReject',
   'platform.service.copy': 'logChanges.serviceCopy',
   'platform.tools.revoke': 'logChanges.toolsRevoke',
 };
