@@ -55,6 +55,7 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
   isPartsKey,
   GenerationBusy,
@@ -105,8 +106,8 @@ export interface KnowledgeHandlerDeps {
   docling?: DocumentConverter;
   /**
    * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
-   * parts as `docling-parts` 2, with heading levels (issue 516). Without it, or when it fails, the
-   * parts are version 1.
+   * parts as `docling-parts` 3, with heading levels (issue 516) and without running headers (issue
+   * 635), and version 2 beside it for one release. Without it, or when it fails, the parts are version 1.
    */
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
   /**
@@ -1046,7 +1047,13 @@ export const knowledgeWork = (
     if (partsKey && (await partsFromBlob(conversions, job.data.file, partsKey))) return;
     let stored: { pages: string[]; output?: Uint8Array; outputPath?: string; failure?: string };
     // Parts made from this conversion, when it is new: Docling's from its output, a PDF's text layer's from its pages.
-    let parts: { derivation: Derivation; derive: () => ConversionUnit[] } | undefined;
+    let parts:
+      | {
+          derivation: Derivation;
+          derive: () => ConversionUnit[];
+          beside?: { derivation: Derivation; derive: () => ConversionUnit[] };
+        }
+      | undefined;
     // A conversion stored by an earlier try is not made again: only its waits are ended. A file
     // stored as unreachable is fetched again, by every try. Only this version and settings count:
     // a seeded Docling conversion is another's.
@@ -1084,10 +1091,21 @@ export const knowledgeWork = (
         const output = conversion.output;
         if (made.name === doclingIdentity.name && output) {
           const layout = await layoutOf(file);
-          parts = {
-            derivation: layout ? doclingPartsLevelledDerivation : doclingPartsDerivation,
-            derive: () => doclingParts(readDoclingOutput(output), layout ? { layout } : {}).units,
-          };
+          parts = layout
+            ? {
+                derivation: doclingPartsHeadersDerivation,
+                derive: () =>
+                  doclingParts(readDoclingOutput(output), { layout, runningHeaders: true }).units,
+                // Version 2 too for one release, so a revert to code that reads no version 3 still finds parts.
+                beside: {
+                  derivation: doclingPartsLevelledDerivation,
+                  derive: () => doclingParts(readDoclingOutput(output), { layout }).units,
+                },
+              }
+            : {
+                derivation: doclingPartsDerivation,
+                derive: () => doclingParts(readDoclingOutput(output)).units,
+              };
         }
         // By its bytes, not its name or media type: a source can pass on a server's Content-Type,
         // such as application/octet-stream for a PDF.
@@ -1133,6 +1151,9 @@ export const knowledgeWork = (
             partsKey,
           )
         : undefined;
+    // After the parts that end the waits, so an index job never reads the version beside them first.
+    if (madeParts && parts?.beside)
+      await storeParts(conversions, key, parts.beside.derivation, parts.beside.derive, outputPath);
     // A parts job ends the waits on pages only under the conversion's own key, and stores its pages
     // before it fails on its parts, so a Docling job's retry derives its parts from Blob and does
     // not call Docling again.
