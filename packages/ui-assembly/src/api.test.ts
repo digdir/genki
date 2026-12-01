@@ -176,15 +176,18 @@ describe('projects', () => {
       return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
     });
     const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
     await expect(async () => {
-      for await (const _ of sent.ask({
+      for await (const event of sent.ask({
         question: 'Hei?',
         model: 'ka__default',
         projectId: 'p1',
         steps: false,
         signal: new AbortController().signal,
-      }));
+      }))
+        events.push(event);
     }).rejects.toThrow();
+    expect(events).toEqual([]);
     expect(seen).toEqual(['POST /genki/api/conversations']);
   });
 
