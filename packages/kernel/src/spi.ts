@@ -105,6 +105,11 @@ export interface InvocationContext {
   tenant: string;
   task: string;
   thread?: string;
+  /**
+   * The user's own instructions for this run, such as the goal of the project the thread is in:
+   * read by the server from the thread, never from the request. The guard adds them to answer calls.
+   */
+  userInstructions?: string;
   entryPoint?: string;
   signal: AbortSignal;
   budget: Budget;
@@ -123,6 +128,8 @@ export interface Run {
 
 export interface InvokeOptions {
   thread?: string;
+  /** Read by the server from the caller's own thread, never from the request; not kept for a resume. */
+  userInstructions?: string;
   entryPoint?: string;
   deadlineMs?: number;
   budget?: Usage;

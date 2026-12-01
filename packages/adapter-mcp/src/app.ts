@@ -74,7 +74,14 @@ export interface ConversationTurn {
 }
 
 export type OpenedConversation =
-  { ok: true; id: string; history: History[] } | { ok: false; code: string; message: string };
+  | {
+      ok: true;
+      id: string;
+      history: History[];
+      /** The goal of the caller's own project the thread is in, read on the server. */
+      instructions?: string;
+    }
+  | { ok: false; code: string; message: string };
 
 export interface McpConversations {
   open(
@@ -348,6 +355,7 @@ export const createMcpApp = (options: McpAppOptions) => {
 
       const requested = nonEmpty(args.conversation_id);
       let conversationId: string;
+      let userInstructions: string | undefined;
       let history: History[] = [];
       if (options.conversations) {
         const opened = await options.conversations.open(hooks.request, {
@@ -357,6 +365,7 @@ export const createMcpApp = (options: McpAppOptions) => {
         if (!opened.ok) return outcomeOf(result(id, toolError(opened.message, opened.code)));
         conversationId = opened.id;
         history = opened.history;
+        userInstructions = opened.instructions;
       } else {
         conversationId = requested ?? newConversation();
         if (requested) history = await loadHistory(principal, requested);
@@ -385,6 +394,7 @@ export const createMcpApp = (options: McpAppOptions) => {
           {
             thread: conversationId,
             entryPoint: 'mcp',
+            ...(userInstructions ? { userInstructions } : {}),
             ...(entry.environment ? { environment: entry.environment } : {}),
           },
         );

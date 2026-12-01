@@ -208,6 +208,49 @@ describe('bringing your own logic', () => {
     expect(task.usage).toMatchObject({ inputTokens: 30, outputTokens: 8 });
   });
 
+  it('remote-agent does not get the project\u2019s goal', async () => {
+    const { platform, app, as, secret, model } = await boot();
+    const received: Record<string, unknown>[] = [];
+    const port = await listen(async (req, res) => {
+      received.push(JSON.parse(await readBody(req)) as Record<string, unknown>);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(turnReply);
+    });
+    await secret('agent-token', 'ekstern-token', port);
+    await platform.definitions.publish(
+      remoteService(`http://127.0.0.1:${port}/turn`),
+      'test',
+      'test',
+    );
+    const call = async (path: string, method: string, body: unknown) =>
+      (
+        await app.request(path, { method, headers: as(), body: JSON.stringify(body) })
+      ).json() as Promise<Record<string, { id: string }>>;
+    const goal = 'Svar alltid med en punktliste på høyst fem punkter.';
+    const project = (await call('/api/projects', 'POST', { name: 'Frister', goal })).project;
+    const thread = (await call('/api/conversations', 'POST', { agentId: 'ekstern' })).conversation;
+    const moved = await call(`/api/conversations/${thread?.id}/project`, 'PUT', {
+      projectId: project?.id,
+    });
+    expect(moved.conversation).toMatchObject({ projectId: project?.id });
+    const modelCalls = model.seen.length;
+
+    const chat = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: as(),
+      body: JSON.stringify({
+        model: 'ekstern__default',
+        messages: [{ role: 'user', content: 'Når er fristen?' }],
+        conversation_id: thread?.id,
+      }),
+    });
+
+    expect(chat.status).toBe(200);
+    expect(received).toHaveLength(1);
+    expect(JSON.stringify(received)).not.toContain(goal);
+    expect(model.seen.length).toBe(modelCalls);
+  });
+
   it('publishes and runs an external agent service that names no model', async () => {
     const { platform, app, as, secret } = await boot();
     const port = await listen((_req, res) => {

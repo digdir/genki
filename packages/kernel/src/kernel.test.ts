@@ -364,6 +364,29 @@ describe('kernel: policy and tenants', () => {
     expect(task.owner).toBe('digdir');
   });
 
+  it('gives the strategy the user\u2019s own instructions the server read for the run, beside the input', async () => {
+    const seen: (string | undefined)[] = [];
+    const tell = strategy('tell', async function* (ctx) {
+      seen.push(ctx.userInstructions);
+      yield { type: 'kernel.result', data: [textPart('ok')] };
+    });
+    const kernel = kernelWith({ strategies: [tell], capabilities: [capability('ka', 'tell')] });
+
+    await (
+      await kernel.invoke(
+        kari,
+        'ka',
+        { data: { query: 'Hva er fristen?' } },
+        { thread: 'th1', userInstructions: 'Svar i punkter.' },
+      )
+    ).result;
+    await (
+      await kernel.invoke(kari, 'ka', { data: {} }, { thread: 'th1' })
+    ).result;
+
+    expect(seen).toEqual(['Svar i punkter.', undefined]);
+  });
+
   it('keeps thread state apart for different principals and tenants that send the same thread id', async () => {
     const notes = strategy('notes', async function* (ctx) {
       const before = await ctx.state.get<string>('thread', 'notes');

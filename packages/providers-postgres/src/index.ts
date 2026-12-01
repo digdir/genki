@@ -1,6 +1,7 @@
 import pg, { type Pool } from 'pg';
 import { createPool, withClientErrorListener, type PostgresPoolOptions } from './pool.js';
 import { PostgresConversationStore } from './conversations.js';
+import { PostgresUserProjectStore } from './user-projects.js';
 import type { KeyWrapper } from './crypto.js';
 import { PostgresEventLog } from './event-log.js';
 import { PostgresIdentities } from './identities.js';
@@ -114,6 +115,7 @@ export {
   type StoredKeyPolicy,
 } from './api-keys.js';
 export { PostgresConversationStore, threadScope } from './conversations.js';
+export { PostgresUserProjectStore, userProjectScope } from './user-projects.js';
 export { LocalKeyWrapper, type KeyWrapper, type MasterKey } from './crypto.js';
 export {
   rewrapContentKeys,
@@ -228,6 +230,7 @@ export const createPostgresStores = async (
     tasks: new PostgresTaskStore(pool, keys),
     state: new PostgresStateStore(pool, keys),
     conversations: new PostgresConversationStore(pool, keys),
+    userProjects: new PostgresUserProjectStore(pool, keys),
     identities: new PostgresIdentities(pool, keys),
     tenants: new PostgresTenants(pool),
     apiKeys: new PostgresApiKeys(pool),

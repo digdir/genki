@@ -804,6 +804,8 @@ const platform = await createPlatform({
   ...(db
     ? {
         conversations: db.conversations,
+        userProjects: db.userProjects,
+        audit: (entry: AuditEntry) => db.adminRecords.appendAudit(entry),
         threadErasure: db.threadErasure,
         modelClassifications: db.modelClassifications,
         discoveredModels: new PostgresDiscoveredModels<DiscoveryListing>(db.runtimePool),

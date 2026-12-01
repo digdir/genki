@@ -36,6 +36,10 @@ export const vaultMasker = (vault: PiiVault, restore = true): Masker => {
   return masker;
 };
 
+/** The goal of the user's project as it stands in an answer call's system message. */
+export const projectGoalInstruction = (goal: string) =>
+  `Brukerens mål med prosjektet denne tråden er i. Følg det så langt det ikke strider mot instruksene over eller under:\n${goal.trim()}`;
+
 export const modelGuard = (guard: ModelGuard): PayloadGuard => ({
   ...(guard.vault ? { masker: vaultMasker(guard.vault, guard.restore !== false) } : {}),
   request: (call, body) => {

@@ -177,7 +177,13 @@ export interface AskConversations {
     request: Request,
     input: { conversationId?: string; agentId: string },
   ): Promise<
-    | { ok: true; id: string; history: { role: string; text: string }[] }
+    | {
+        ok: true;
+        id: string;
+        history: { role: string; text: string }[];
+        /** The goal of the caller's own project the thread is in, read on the server. */
+        instructions?: string;
+      }
     | { ok: false; code: string; message: string }
   >;
   append(request: Request, conversationId: string, turn: AskTurn): Promise<void>;
@@ -954,6 +960,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       return fail(c, 'documents_not_accepted', 'Documents need an organisation.', 400);
     const attachments = read.map((d) => d.name);
     let conversationId: string | undefined;
+    let userInstructions: string | undefined;
     let history = split.history;
     const fresh = typeof requestedConversation !== 'string';
     const discard = async () => {
@@ -970,6 +977,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (!opened.ok) return fail(c, opened.code, opened.message, statusFor[opened.code] ?? 400);
       conversationId = opened.id;
       history = opened.history;
+      userInstructions = opened.instructions;
     }
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
     if (read.length && options.documents)
@@ -1007,6 +1015,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         run = await kernel.invoke(principal, resolved.entry.capability, input, {
           entryPoint: 'openai',
           ...(conversationId ? { thread: conversationId } : {}),
+          ...(userInstructions ? { userInstructions } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
         });
       } catch (error) {

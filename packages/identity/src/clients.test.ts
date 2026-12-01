@@ -108,6 +108,9 @@ describe('client definitions', () => {
     expect(channelOf('/v1/chat/completions')).toBe('openai');
     expect(channelOf('/api/tools/call/search')).toBe('rest');
     expect(channelOf('/api/conversations/abc')).toBe('conversations');
+    expect(channelOf('/api/conversations/abc/project')).toBe('conversations');
+    expect(channelOf('/api/projects')).toBe('conversations');
+    expect(channelOf('/api/projects/p1')).toBe('conversations');
     expect(channelOf('/tasks/t1/feedback')).toBe('feedback');
     expect(channelOf('/api/facets')).toBe('facets');
     expect(channelOf('/tenants/991825827/overview')).toBeUndefined();

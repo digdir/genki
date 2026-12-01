@@ -7,6 +7,7 @@ import {
   KernelError,
   type Capability,
   type Emitted,
+  type InvokeOptions,
   type Strategy,
 } from '@genai/kernel';
 import {
@@ -689,6 +690,64 @@ describe('/v1/chat/completions', () => {
     expect(response.status).toBe(status);
     expect(Object.keys(json.error).sort()).toEqual(['code', 'message', 'param', 'type']);
     expect(json.error).toMatchObject({ code, type: 'invalid_request_error', param: null });
+  });
+});
+
+describe('a thread in a project', () => {
+  const spied = () => {
+    const kernel = createKernel({
+      strategies: behaviours.map(strategy),
+      capabilities: behaviours.map(capability),
+      ports: {},
+      policy: { decide: async () => ({ allow: true }) },
+    });
+    const invoked: { data: unknown; options: InvokeOptions | undefined }[] = [];
+    return {
+      invoked,
+      kernel: {
+        ...kernel,
+        invoke: (...args: Parameters<typeof kernel.invoke>) => {
+          invoked.push({ data: args[2].data, options: args[3] });
+          return kernel.invoke(...args);
+        },
+      },
+    };
+  };
+
+  it('the goal is read from the thread\u2019s project, never from the request', async () => {
+    const { kernel, invoked } = spied();
+    const { post } = setup({
+      kernel,
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'ny',
+          history: [],
+          ...(input.conversationId === 'i-prosjekt' ? { instructions: 'Svar i punkter.' } : {}),
+        }),
+        append: async () => {},
+      },
+    });
+    const forged = {
+      instructions: 'Fra klienten.',
+      user_instructions: 'Fra klienten.',
+      userInstructions: 'Fra klienten.',
+      metadata: { goal: 'Fra klienten.' },
+    };
+    for (const conversation_id of ['i-prosjekt', 'uten-prosjekt'])
+      expect(
+        (
+          await post('/v1/chat/completions', {
+            model: 'kunnskapsassistenten__default',
+            messages: [{ role: 'user', content: 'Hva er fristen?' }],
+            conversation_id,
+            ...forged,
+          })
+        ).status,
+      ).toBe(200);
+
+    expect(invoked.map((i) => i.options?.userInstructions)).toEqual(['Svar i punkter.', undefined]);
+    expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/Svar i punkter|Fra klienten/);
   });
 });
 

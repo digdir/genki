@@ -25,7 +25,7 @@ import {
   type Language,
   type WrittenStandard,
 } from './language.js';
-import { modelGuard } from './model.js';
+import { modelGuard, projectGoalInstruction } from './model.js';
 import { createVault, findPii, redactPii, type PiiVault } from './pii.js';
 import {
   applyRules,
@@ -480,7 +480,14 @@ export const guardStrategy = <C>(
       return;
     }
 
-    const scoped = guarded(assembled.instruction);
+    // The user's goal sits after the owner's instructions and before the house style and language,
+    // so the owner's and the organisation's text comes last and wins (#1172).
+    const goal = ctx.userInstructions?.trim();
+    const scoped = guarded(
+      [goal ? projectGoalInstruction(goal) : undefined, assembled.instruction]
+        .filter((text): text is string => Boolean(text))
+        .join('\n\n') || undefined,
+    );
     const runtime = ruleRuntime(ctx, () => primaryModel(scoped));
 
     if (rules.length > 0) {

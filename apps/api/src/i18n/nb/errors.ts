@@ -704,6 +704,7 @@ export const routeErrors = defineNamespace({
   requestValidationFailed: 'Forespørselen er ugyldig',
   noAgentsAvailable: 'Ingen agenter er tilgjengelige',
   conversationNotFound: 'Fant ikke samtalen',
+  projectNotFound: 'Fant ikke prosjektet',
   unknownResidency: 'ukjent dataplassering {residency}',
   runNotStoppable: 'bare en kjøring som ble startet gjennom et API kan stoppes her',
   runFinished: 'kjøringen er allerede ferdig',
