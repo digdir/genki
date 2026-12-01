@@ -1,7 +1,6 @@
-import { Button, Heading, Link, Paragraph, Skeleton } from '@digdir/designsystemet-react';
+import { Button, Heading, Paragraph, Skeleton } from '@digdir/designsystemet-react';
 import { FolderIcon, FolderPlusIcon } from '@navikt/aksel-icons';
 import { useId } from 'react';
-import { plainClick } from '../dom.js';
 import { useT } from './i18n.js';
 import type { ProjectItem } from './types.js';
 
@@ -14,9 +13,7 @@ export interface ProjectsProps {
   onRetry?: (() => void) | undefined;
   /** The project whose page is on screen. */
   currentId?: string | undefined;
-  /** Each project's address, so a row can be opened in a new tab. */
-  projectHref: (project: ProjectItem) => string;
-  /** A plain click on a project. */
+  /** A click on a project. A project has no address of its own yet, so a row is a button. */
   onOpenProject: (project: ProjectItem) => void;
   /** «Nytt prosjekt», which opens the form. */
   onNewProject: () => void;
@@ -30,7 +27,6 @@ export const Projects = ({
   failed,
   onRetry,
   currentId,
-  projectHref,
   onOpenProject,
   onNewProject,
   headingLevel = 2,
@@ -59,20 +55,15 @@ export const Projects = ({
         <ul className="uib-projects-list">
           {projects.map((project) => (
             <li key={project.id}>
-              <Link
-                href={projectHref(project)}
-                data-size="sm"
+              <button
+                type="button"
                 className="uib-projects-project"
                 aria-current={project.id === currentId ? 'page' : undefined}
-                onClick={(event) => {
-                  if (!plainClick(event)) return;
-                  event.preventDefault();
-                  onOpenProject(project);
-                }}
+                onClick={() => onOpenProject(project)}
               >
                 <FolderIcon aria-hidden="true" />
                 <span className="uib-projects-name">{project.name}</span>
-              </Link>
+              </button>
             </li>
           ))}
         </ul>

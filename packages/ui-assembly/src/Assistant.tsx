@@ -930,14 +930,12 @@ const AssistantBody = ({
   );
 
   // ── Projects, always above the threads (the 00-Prosjekter canvas, F8) ──
-  const projectHref = () => a.hrefOf(a.currentId);
   const projectsBlock = a.projectsOn ? (
     <Projects
       projects={a.projectList}
       failed={a.projectsFailed}
       onRetry={a.reloadProjects}
       currentId={a.projectView?.kind === 'page' ? a.projectView.id : undefined}
-      projectHref={projectHref}
       onOpenProject={(project) => a.showProject(project.id)}
       onNewProject={() => a.newProject()}
       {...(next ? { headingLevel: 3 as const } : {})}

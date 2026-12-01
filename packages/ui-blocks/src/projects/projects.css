@@ -24,8 +24,20 @@
     align-items: center;
     gap: var(--genai-projects-icon-gap, var(--ds-size-2));
     inline-size: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
     color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
-    text-decoration: none;
+  }
+  .uib-projects-project:hover .uib-projects-name {
+    text-decoration: underline;
+  }
+  .uib-projects-project:focus-visible {
+    outline: var(--ds-border-width-focus, 3px) solid var(--ds-color-focus-outer, currentColor);
+    outline-offset: 2px;
   }
   .uib-projects-project[aria-current='page'] {
     font-weight: var(--genai-projects-current-weight, var(--ds-font-weight-semibold));

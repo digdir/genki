@@ -142,11 +142,20 @@ const threadList = () => nav().querySelector<HTMLElement>('.uib-threads') as HTM
 describe('projects in the hosted assistant', () => {
   it('«Prosjekter» sits above «Tråder» in the side panel', async () => {
     draw();
-    await within(nav()).findByRole('link', { name: utredning.name });
+    await within(nav()).findByRole('button', { name: utredning.name });
     await within(threadList()).findByRole('link', { name: 'En gammel tråd' });
     expect(
       projectsRegion().compareDocumentPosition(threadList()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('a project in the side panel opens its page and never links to the thread on screen', async () => {
+    draw();
+    fireEvent.click(await within(threadList()).findByRole('link', { name: 'En gammel tråd' }));
+    const row = await within(projectsRegion()).findByRole('button', { name: utredning.name });
+    expect(within(projectsRegion()).queryByRole('link', { name: utredning.name })).toBeNull();
+    fireEvent.click(row);
+    expect(await screen.findByRole('heading', { level: 1, name: utredning.name })).toBeTruthy();
   });
 
   it('a thread in a project is not listed under «Tråder»', async () => {
@@ -155,7 +164,7 @@ describe('projects in the hosted assistant', () => {
     expect(
       within(threadList()).queryByRole('link', { name: 'Hindre for KI i årsrapportene' }),
     ).toBeNull();
-    fireEvent.click(within(projectsRegion()).getByRole('link', { name: utredning.name }));
+    fireEvent.click(within(projectsRegion()).getByRole('button', { name: utredning.name }));
     const main = await screen.findByRole('heading', { level: 1, name: utredning.name });
     const page = main.closest('article') as HTMLElement;
     expect(within(page).getByText('Svar i punkter.')).toBeTruthy();
@@ -164,7 +173,7 @@ describe('projects in the hosted assistant', () => {
 
   it('the collapsed panel has no project shortcuts', async () => {
     draw();
-    await within(nav()).findByRole('link', { name: utredning.name });
+    await within(nav()).findByRole('button', { name: utredning.name });
     fireEvent.click(screen.getByRole('button', { name: /^Skjul tråder/ }));
     const rail = nav().querySelector<HTMLElement>('.uib-shell-rail');
     if (!rail) throw new Error('The folded panel has no rail');
@@ -173,7 +182,7 @@ describe('projects in the hosted assistant', () => {
         .getAllByRole('link')
         .map((l) => l.getAttribute('aria-label')),
     ).toEqual(['Ny tråd']);
-    expect(within(nav()).queryByRole('link', { name: utredning.name })).toBeNull();
+    expect(within(nav()).queryByRole('button', { name: utredning.name })).toBeNull();
   });
 
   it('draws no «Prosjekter» when the layout does not place it', async () => {
@@ -235,7 +244,7 @@ describe('projects in the hosted assistant', () => {
 
   it('«Endre» changes the name and the goal on the project’s page', async () => {
     const { projectsApi } = draw();
-    fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
+    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
     fireEvent.click(await screen.findByRole('button', { name: 'Endre' }));
     fireEvent.change(await screen.findByLabelText(/Hva er målet med prosjektet/), {
       target: { value: 'Svar på engelsk.' },
@@ -252,7 +261,10 @@ describe('projects in the hosted assistant', () => {
     const { projectsApi } = draw();
     fireEvent.click(await within(threadList()).findByRole('link', { name: 'En gammel tråd' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Legg i prosjekt' }));
-    fireEvent.click(await screen.findByRole('button', { name: utredning.name, hidden: true }));
+    const menu = (await screen.findByText('Flytt tråden til', undefined, {})).closest(
+      '.uib-move-thread',
+    ) as HTMLElement;
+    fireEvent.click(within(menu).getByRole('button', { name: utredning.name, hidden: true }));
     await waitFor(() => expect(projectsApi.moveThread).toHaveBeenCalledWith('t-old', 'p1'));
     expect(
       await screen.findByRole('button', { name: `I prosjektet «${utredning.name}»` }),
@@ -261,7 +273,7 @@ describe('projects in the hosted assistant', () => {
 
   it('starts a thread from the project’s page in the project, from its first question', async () => {
     const { asked } = draw();
-    fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
+    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start en tråd i prosjektet' }));
     const field = await screen.findByRole('textbox', { name: /Spørsmål til KA|Still et spørsmål/ });
     fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
@@ -280,7 +292,7 @@ describe('projects in the hosted assistant', () => {
       yield { type: 'conversation', conversationId: 't-new' } as StreamEvent;
     };
     draw(given);
-    fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
+    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
     fireEvent.click(await screen.findByRole('button', { name: 'Start en tråd i prosjektet' }));
     const field = await screen.findByRole('textbox', { name: /Spørsmål til KA|Still et spørsmål/ });
     fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
@@ -292,7 +304,7 @@ describe('projects in the hosted assistant', () => {
 
   it('deleting a project from its page puts its threads back under «Tråder»', async () => {
     const { projectsApi } = draw();
-    fireEvent.click(await within(nav()).findByRole('link', { name: utredning.name }));
+    fireEvent.click(await within(nav()).findByRole('button', { name: utredning.name }));
     fireEvent.click(await screen.findByRole('button', { name: 'Slett prosjektet' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog.textContent).toContain('Tråden i prosjektet går tilbake til «Tråder»');
@@ -302,7 +314,7 @@ describe('projects in the hosted assistant', () => {
       await within(threadList()).findByRole('link', { name: 'Hindre for KI i årsrapportene' }),
     ).toBeTruthy();
     await waitFor(() =>
-      expect(within(nav()).queryByRole('link', { name: utredning.name })).toBeNull(),
+      expect(within(nav()).queryByRole('button', { name: utredning.name })).toBeNull(),
     );
   });
 });

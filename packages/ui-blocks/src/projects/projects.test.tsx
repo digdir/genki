@@ -38,16 +38,17 @@ describe('«Prosjekter» in the side panel', () => {
       <Projects
         projects={[utredning, tildeling]}
         currentId="p2"
-        projectHref={(p) => `/?p=${p.id}`}
         onOpenProject={onOpen}
         onNewProject={onNew}
       />,
     );
     const list = screen.getByRole('region', { name: 'Prosjekter' });
-    const links = within(list).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual([utredning.name, tildeling.name]);
-    expect(links[1]?.getAttribute('aria-current')).toBe('page');
-    fireEvent.click(links[0] as HTMLElement);
+    const rows = within(list)
+      .getAllByRole('button')
+      .filter((b) => b.classList.contains('uib-projects-project'));
+    expect(rows.map((l) => l.textContent)).toEqual([utredning.name, tildeling.name]);
+    expect(rows[1]?.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(rows[0] as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith(utredning);
     fireEvent.click(within(list).getByRole('button', { name: 'Nytt prosjekt' }));
     expect(onNew).toHaveBeenCalled();
