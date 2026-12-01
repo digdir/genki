@@ -260,16 +260,22 @@ export const mutedBy = (classes: string[], declarations: Declarations) => {
 
 const borderClass = /^border(?:-(?:[1-8]|solid|dashed|[a-z]+-\d{2,3}|[a-z]+))?$/;
 const sideClass = /^border-(?:[xytrblse]|0|none|hidden)(?:-|$)/;
-const noBorder = /^(?:none|0|0px|hidden)\b/;
+const noBorderValue = /^(?:none|0|0px|hidden)$/;
+
+const drawnOnEverySide = (property: string, value: string) => {
+  const parts = value.trim().split(/\s+/);
+  const sides = property === 'border' ? parts.slice(0, 1) : parts;
+  return sides.every((part) => !noBorderValue.test(part));
+};
 
 /** The classes and properties that draw a border round all sides, when any do. */
 export const borderBy = (classes: string[], declarations: Declarations) => {
   const drawn =
     classes.some((name) => name === 'border' || /^border-[1-8]$/.test(name)) ||
-    [...declarations].some(
-      ([property, value]) =>
-        (property === 'border' || property === 'border-width' || property === 'border-style') &&
-        !noBorder.test(value),
+    [...declarations].some(([property, value]) =>
+      property === 'border' || property === 'border-width' || property === 'border-style'
+        ? drawnOnEverySide(property, value)
+        : false,
     );
   if (!drawn) return undefined;
   return {

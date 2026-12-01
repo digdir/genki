@@ -439,10 +439,29 @@ describe('importDesign', () => {
       '<div style="border: none"><p>A</p><p>B</p></div>',
       '<div style="border: 0"><p>A</p><p>B</p></div>',
       '<div class="border-b border-t-2"><p>A</p><p>B</p></div>',
+      '<div style="border-width: 1px 0 0 0"><p>A</p><p>B</p></div>',
+      '<div style="border-style: solid none none none"><p>A</p><p>B</p></div>',
     ])
       expect(json(importDesign(html, options).definition.spec.template), html).not.toContain(
         '"card"',
       );
+  });
+
+  it('draws a card for a fractional border width', () => {
+    expect(
+      json(
+        importDesign('<div style="border: 0.5px solid #ddd"><p>A</p><p>B</p></div>', options)
+          .definition.spec.template,
+      ),
+    ).toContain('"card"');
+  });
+
+  it('names the first list item the same place in the subtle and dropped-class notes', () => {
+    const result = importDesign('<ul><li class="text-gray-500 foo">a</li></ul>', options);
+    const at = (code: string) => result.report.filter((n) => n.code === code).map((n) => n.where);
+
+    expect(at('mappedSubtle')).toHaveLength(1);
+    expect(at('droppedClass')).toEqual(at('mappedSubtle'));
   });
 
   it('counts faded text as muted, by opacity or its class', () => {

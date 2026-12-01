@@ -497,11 +497,14 @@ const convertElement = (el: Element, ctx: Context, where: string): TemplateNode[
     case 'ul':
     case 'ol':
     case 'menu': {
-      const items = elementsOf(el).flatMap((li, i) =>
-        li.tagName === 'li' || attr(li, 'data-genki-each') !== undefined
-          ? convert(li, ctx, `${where} > li[${i + 1}]`)
-          : [],
-      );
+      const seen = new Map<string, number>();
+      const items = elementsOf(el).flatMap((li) => {
+        const index = seen.get(li.tagName) ?? 0;
+        seen.set(li.tagName, index + 1);
+        return li.tagName === 'li' || attr(li, 'data-genki-each') !== undefined
+          ? convert(li, ctx, whereOf(where, li.tagName, index))
+          : [];
+      });
       return items.length > 0 ? [{ type: 'list', ordered: tag === 'ol', items }] : [];
     }
     case 'li': {
