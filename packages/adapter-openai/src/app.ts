@@ -989,7 +989,10 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     // Starts the run on the question and its files, and stores the user turn; a refusal is the response.
     const begin = async (
       documentParts: Part[],
-    ): Promise<{ run: Run } | { refused: { status: number; body: unknown } }> => {
+    ): Promise<
+      | { run: Run }
+      | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
+    > => {
       const input: Input = {
         data: {
           ...values,
@@ -1009,7 +1012,15 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       } catch (error) {
         await discard();
         const refused = quotaRefused(c, error);
-        if (refused) return { refused: { status: refused.status, body: await refused.json() } };
+        // Its headers too: a quota refusal says when to try again (retry-after).
+        if (refused)
+          return {
+            refused: {
+              status: refused.status,
+              body: await refused.json(),
+              headers: Object.fromEntries(refused.headers.entries()),
+            },
+          };
         const e = invokeError(error);
         return { refused: { status: e.status, body: errorBody(e.code, e.message, e.status) } };
       }
@@ -1102,7 +1113,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       return c.json(refused.body, refused.status as 400);
     }
     const begun = await begin(documents.parts);
-    if ('refused' in begun) return c.json(begun.refused.body, begun.refused.status as 400);
+    if ('refused' in begun)
+      return c.json(begun.refused.body, begun.refused.status as 400, begun.refused.headers);
     const { run } = begun;
     const skipped = documents.skipped;
 
