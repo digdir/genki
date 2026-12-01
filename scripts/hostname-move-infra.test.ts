@@ -54,20 +54,29 @@ const testValues = (env: Record<string, string> = {}) => {
 
 const appKeys = ['api', 'portal', 'console', 'assistant'] as const;
 
+interface HostedEntry {
+  subdomain?: string;
+  stage: string;
+  previousZone?: boolean;
+}
+
+/** A hosted name that was there before the move, so it keeps a name in the old zone. */
+const movedEntry = (h: HostedEntry) => h.previousZone !== false;
+
 /** Every name test binds, as main.bicep derives them from the param file. */
 const boundNames = (value: (name: string) => unknown) => {
   const zone = String(value('dnsZoneName'));
   const previous = String(value('previousDnsZoneName'));
   const hostnames = value('hostnames') as Record<string, string>;
-  const subdomains = (value('hostedHostnames') as { subdomain?: string }[]).flatMap((h) =>
-    h.subdomain ? [h.subdomain] : [],
-  );
-  const under = (z: string) => [
+  const entries = value('hostedHostnames') as HostedEntry[];
+  const subdomains = (moved: boolean) =>
+    entries.flatMap((h) => (h.subdomain && (!moved || movedEntry(h)) ? [h.subdomain] : []));
+  const under = (z: string, moved: boolean) => [
     ...appKeys.map((app) => hostnames[app]?.replace(`.${zone}`, `.${z}`) ?? ''),
-    ...subdomains.map((s) => `${s}.apps.${z}`),
+    ...subdomains(moved).map((s) => `${s}.apps.${z}`),
     `login.apps.${z}`,
   ];
-  return { current: under(zone), previous: under(previous) };
+  return { current: under(zone, false), previous: under(previous, true) };
 };
 
 describe.skipIf(!hasAz && !process.env.CI)('moving test to genki.digdir.cloud', () => {
@@ -103,9 +112,14 @@ describe.skipIf(!hasAz && !process.env.CI)('moving test to genki.digdir.cloud', 
       'console.genki.digdir.cloud',
       'assistant.genki.digdir.cloud',
       'kunnskap.apps.genki.digdir.cloud',
+      'ki-strategi.apps.genki.digdir.cloud',
       'login.apps.genki.digdir.cloud',
     ]);
-    expect(previous).toEqual(current.map((h) => h.replace('.genki.', '.genki-test.')));
+    expect(previous).toEqual(
+      current
+        .filter((h) => h !== 'ki-strategi.apps.genki.digdir.cloud')
+        .map((h) => h.replace('.genki.', '.genki-test.')),
+    );
   }, 120_000);
 
   it('binds no name twice', () => {
@@ -119,11 +133,22 @@ describe.skipIf(!hasAz && !process.env.CI)('moving test to genki.digdir.cloud', 
       value('customDomainsStage'),
       value('assistantHostnameStage'),
       value('platformLoginStage'),
-      ...(value('hostedHostnames') as { stage: string }[]).map((h) => h.stage),
+      ...(value('hostedHostnames') as HostedEntry[]).filter(movedEntry).map((h) => h.stage),
     ];
     expect(new Set(stages(testValues()))).toEqual(new Set(['none']));
     for (const stage of ['hostnames', 'certificates'])
       expect(new Set(stages(testValues({ HOSTNAMES_STAGE: stage })))).toEqual(new Set([stage]));
+  }, 120_000);
+
+  it('keeps a name added after the move out of the old zone, on a stage of its own', () => {
+    for (const stage of ['', 'hostnames', 'certificates']) {
+      const added = (
+        testValues({ HOSTNAMES_STAGE: stage })('hostedHostnames') as HostedEntry[]
+      ).filter((h) => !movedEntry(h));
+      expect(added.map((h) => [h.subdomain, h.stage])).toEqual([['ki-strategi', 'none']]);
+    }
+    expect(main().variables.previousServed).toContain("filter(variables('assignedNames')");
+    expect(main().variables.previousServed).toContain('previousZone');
   }, 120_000);
 
   it('gives each old name the managed certificate it already has, bound at every stage', () => {
