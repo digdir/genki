@@ -44,7 +44,6 @@ export const demos = defineNamespace({
   voice: 'Stemme',
   stateRecording: 'Tas opp',
   settings: 'Innstillinger',
-  connectClaude: 'Koble til Claude Code',
   recordingProgress: 'Opptak pågår, steg {done} av {steps}',
   recordingQueued: 'Venter på opptakeren',
   recordingQueuedScheduled: 'Venter på opptakeren, som henter opptaket innen om lag fem minutter.',

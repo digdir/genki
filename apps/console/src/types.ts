@@ -36,7 +36,7 @@ export interface Problem {
 
 export type Residency = 'norway' | 'eu' | 'global';
 
-export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning';
+export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning' | 'vision';
 export type BuiltInOperation = 'chat' | 'decide';
 export type ModelOperation = string;
 

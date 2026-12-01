@@ -45,6 +45,7 @@ export const capabilityLabel: Record<Capability, PlainKey> = {
   tools: 'endpoints.capTools',
   'json-schema': 'endpoints.capJsonSchema',
   reasoning: 'endpoints.capReasoning',
+  vision: 'endpoints.capVision',
 };
 
 export const discoverySourceLabel: Record<string, PlainKey> = {
