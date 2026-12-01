@@ -11,22 +11,6 @@ export interface StoryboardSpec {
 export const storyboardNotApprovedType = 'urn:genai:problem:storyboard-not-approved';
 export const claimWithoutSourceType = 'urn:genai:problem:claim-without-source';
 
-export const claudeReasonPrefix = 'Fra Claude';
-
-export const claudeReason = (reason: string, viaConnector: boolean) =>
-  viaConnector && !reason.startsWith(claudeReasonPrefix)
-    ? `${claudeReasonPrefix}: ${reason}`.slice(0, 500)
-    : reason;
-
-export const claudeSaveKind = 'demo-claude-save';
-
-export interface ClaudeSaveSpec {
-  demoVersion: number;
-}
-
-export const claudeSavesOf = async (store: ConfigEntryStore, demo: string) =>
-  (await store.history(claudeSaveKind, platformScope, demo)) as ConfigEntry<ClaudeSaveSpec>[];
-
 export const latestStoryboard = async (store: ConfigEntryStore, demo: string) =>
   (await store.history(storyboardKind, platformScope, demo)).at(-1) as
     ConfigEntry<StoryboardSpec> | undefined;

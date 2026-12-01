@@ -218,6 +218,11 @@ import {
   createBuilderAssistant,
   createOptimiser,
   createDemoWriter,
+  createDemoDirector,
+  createDemoCut,
+  demoCutConfig,
+  demoCutStrategyId,
+  demoDirectorStrategyId,
   demoWriterStrategyId,
   optimiserStrategyId,
   platformServiceConfig,
@@ -327,6 +332,9 @@ import { sinkLabels } from './sink-labels.js';
 import { knowledgeEndpointsModule } from './knowledge-endpoints.js';
 import { stateRegisterModule } from './state-register.js';
 import { demosModule } from './demo-routes.js';
+import { demoDirectorModule } from './demo-director-routes.js';
+import { checkDirectorDemo } from './demo-director.js';
+import { demoCutModule } from './demo-cut-routes.js';
 import { playgroundModule } from './playground.js';
 import { proposalsModule } from './proposals.js';
 import { connectorsModule, privateNetworkRegistry } from './connectors.js';
@@ -461,6 +469,8 @@ export const platformModules: PlatformModuleFactory[] = [
   knowledgeEndpointsModule,
   stateRegisterModule,
   demosModule,
+  demoDirectorModule,
+  demoCutModule,
   assistantModule,
   proposalsModule,
   connectorsModule,
@@ -1524,12 +1534,20 @@ export const createPlatform = async (input: PlatformInput) => {
       createBuilderAssistant({ plugins, knowledge }) as Strategy,
       createOptimiser() as Strategy,
       createDemoWriter() as Strategy,
+      createDemoDirector({ checkDemo: checkDirectorDemo }) as Strategy,
+      createDemoCut() as Strategy,
       enrichmentWork.strategy,
       datasetSearchWork.strategy,
     ],
-    extraStrategyConfigs: [builderStrategyId, optimiserStrategyId, demoWriterStrategyId].map(
-      (id) => [strategyKey(id, 1), platformServiceConfig],
-    ),
+    extraStrategyConfigs: [
+      ...[builderStrategyId, optimiserStrategyId, demoWriterStrategyId, demoDirectorStrategyId].map(
+        (id): [string, typeof platformServiceConfig | typeof demoCutConfig] => [
+          strategyKey(id, 1),
+          platformServiceConfig,
+        ],
+      ),
+      [strategyKey(demoCutStrategyId, 1), demoCutConfig],
+    ],
     platformCapabilities: [evalCapability, enrichmentWork.capability, datasetSearchWork.capability],
     ...(input.state ? { state: input.state } : {}),
     observe: (log: EventLog) =>

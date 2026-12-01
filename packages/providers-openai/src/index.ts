@@ -24,6 +24,7 @@ import {
   type DiscoverySource,
   type EndpointConfig,
   type FinishReason,
+  imageDataUrl,
   type ModelAdapter,
   type ToolCall,
   type TunableParameter,
@@ -120,7 +121,18 @@ const toOpenAi = (m: ChatMessage): ChatCompletionMessageParam => {
         : {}),
     };
   }
-  return { role: m.role, content: m.content };
+  if (m.role === 'system') return { role: 'system', content: m.content };
+  if (!m.images?.length) return { role: 'user', content: m.content };
+  return {
+    role: 'user',
+    content: [
+      ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+      ...m.images.map((i) => ({
+        type: 'image_url' as const,
+        image_url: { url: imageDataUrl(i), ...(i.detail ? { detail: i.detail } : {}) },
+      })),
+    ],
+  };
 };
 
 const rejectsTemperature = (error: unknown) =>

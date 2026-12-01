@@ -58,9 +58,28 @@ const chunk = (delta: Record<string, unknown>, finish: string | null, extra = {}
   ...extra,
 });
 
+type Item = { content?: unknown };
+type ContentPart = { type?: string; image_url?: unknown };
+
+const imagesIn = (items: unknown, url: (part: ContentPart) => unknown) =>
+  (Array.isArray(items) ? (items as Item[]) : []).flatMap((item) =>
+    Array.isArray(item.content)
+      ? (item.content as ContentPart[]).flatMap((part) => {
+          const found = url(part);
+          return typeof found === 'string' ? [found] : [];
+        })
+      : [],
+  );
+
 export const openAiChatFixture: ModelContractFixture = {
   adapter: openAiChat,
   basePath: '/v1',
+  images: (body) =>
+    imagesIn(body.messages, (part) =>
+      part.type === 'image_url'
+        ? (part.image_url as { url?: unknown } | undefined)?.url
+        : undefined,
+    ),
   reply: (scenario, body) => {
     if (scenario.kind === 'status') return failure(scenario.status);
     if (body.stream !== true) return { status: 200, json: completion(scenario) };
@@ -94,6 +113,8 @@ export const openAiResponsesFixture: ModelContractFixture = {
   adapter: openAiChat,
   basePath: '/v1',
   api: 'openai/responses@1',
+  images: (body) =>
+    imagesIn(body.input, (part) => (part.type === 'input_image' ? part.image_url : undefined)),
   reply: (scenario, body, path) => {
     if (path !== '/v1/responses' || body.store !== false || 'previous_response_id' in body)
       return failure(400);
@@ -171,7 +192,7 @@ export const openAiPlugins: PluginRegistration[] = [
       title: 'OpenAI-kompatibel chat',
       description:
         'Chat Completions and stateless Responses over OpenAI-compatible endpoints, also Azure AI Foundry.',
-      capabilities: ['stream', 'tools', 'json-schema', 'reasoning'],
+      capabilities: ['stream', 'tools', 'json-schema', 'reasoning', 'vision'],
       configSchema: {
         type: 'object',
         properties: {

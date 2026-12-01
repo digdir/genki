@@ -1,5 +1,10 @@
+export type ChatCompletionContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' } };
+
 export type ChatCompletionMessageParam =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ChatCompletionContentPart[] }
   | {
       role: 'assistant';
       content: string | null;
@@ -88,8 +93,13 @@ export type ResponseOutputItem =
     }
   | { type: 'web_search_call' | 'file_search_call' };
 
+export type ResponseInputContent =
+  | { type: 'input_text'; text: string }
+  | { type: 'input_image'; image_url: string; detail: 'low' | 'high' | 'auto' };
+
 export type ResponseInputItem =
   | { role: 'user' | 'developer' | 'assistant'; content: string }
+  | { role: 'user'; content: ResponseInputContent[] }
   | { type: 'message'; role: 'assistant'; content: string; phase?: string | null }
   | (ReasoningItem & { encrypted_content: string })
   | FunctionCallItem

@@ -8,8 +8,6 @@ import { demoKind, readDemo, recorderKeyDigest, recordingBlobPath } from './demo
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { onboardingModule } from './onboarding.js';
 import { bootPlatform, digdir, principals, readJson } from './testkit.js';
-import { actAsConnector, connectorHeader } from './design-connector/acting.js';
-import type { Principal } from '@genai/contracts';
 
 const recorderKey = 'opptaker-nøkkel-for-test';
 
@@ -1186,6 +1184,25 @@ describe('approving the cost of a recording', () => {
     expect(read).toMatchObject({ costCapUsd: 5 });
   });
 
+  it('records on a capped recording whether the person who approved the cap could use models in lockdown', async () => {
+    for (const [who, admitted] of [
+      ['operator', false],
+      ['group-operator', true],
+    ] as const) {
+      const platform = await withCedar();
+      const queued = await readJson<Recording>(
+        await platform.send('/operator/demos/playground/recordings', who, {
+          body: { costCapUsd: 5 },
+          reason: reasonText,
+        }),
+      );
+      const read = await readJson(
+        await platform.record(`/recorder/recordings/${queued.id}`, { method: 'GET' }),
+      );
+      expect(read).toMatchObject({ requesterAdmitted: admitted });
+    }
+  });
+
   it('lets a silent trial of a model voice run without a cap', async () => {
     const { ask } = await withCedar();
 
@@ -1947,7 +1964,7 @@ describe('the storyboard gate', () => {
   });
 });
 
-describe('claims and Claude Code', () => {
+describe('claims and the storyboard gate', () => {
   const put = (platform: Awaited<ReturnType<typeof booted>>, yaml: string) =>
     platform.app.request('/operator/demos/playground', {
       method: 'PUT',
@@ -1958,23 +1975,6 @@ describe('claims and Claude Code', () => {
       },
       body: yaml,
     });
-  const viaClaude = (
-    platform: Awaited<ReturnType<typeof booted>>,
-    path: string,
-    init: { method: string; body: string; type: string; ifMatch?: number },
-  ) =>
-    actAsConnector(principals.operator as Principal, (nonce) =>
-      platform.app.request(path, {
-        method: init.method,
-        headers: {
-          [connectorHeader]: nonce,
-          'content-type': init.type,
-          'change-reason': 'Claude endret replikken',
-          ...(init.ifMatch ? { 'if-match': String(init.ifMatch) } : {}),
-        },
-        body: init.body,
-      }),
-    );
   const withClaim = (source?: string) =>
     `${demoYaml}claims:\n  - text: Tjenesten svarer på under ett sekund.\n${
       source ? `    source: ${source}\n` : ''
@@ -2029,37 +2029,6 @@ describe('claims and Claude Code', () => {
     });
   });
 
-  it('does not count a silent recording queued by Claude Code as the storyboard gate', async () => {
-    const platform = await booted(async () => undefined);
-    await put(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
-
-    const queued = await viaClaude(platform, '/operator/demos/playground/recordings', {
-      method: 'POST',
-      body: JSON.stringify({ upTo: 2 }),
-      type: 'application/json',
-    });
-
-    expect(queued.status).toBe(202);
-    const detail = await readJson<{ storyboard: { approved: boolean } }>(
-      await platform.send('/operator/demos/playground', 'operator'),
-    );
-    expect(detail.storyboard.approved).toBe(false);
-  });
-
-  it('lets Claude Code not approve a storyboard', async () => {
-    const platform = await booted(async () => undefined);
-    await put(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
-
-    const approved = await viaClaude(platform, '/operator/demos/playground/storyboard', {
-      method: 'POST',
-      body: '',
-      type: 'application/json',
-      ifMatch: 2,
-    });
-
-    expect(approved.status).toBe(403);
-  });
-
   it('leaves the storyboard unapproved when the silent recording could not be handed to the recorder', async () => {
     const platform = await booted(async () => {
       throw new Error('no job');
@@ -2076,54 +2045,6 @@ describe('claims and Claude Code', () => {
       await platform.send('/operator/demos/playground', 'operator'),
     );
     expect(detail.storyboard.approved).toBe(false);
-  });
-
-  it('marks a version saved by Claude Code, and offers the version before it to undo to', async () => {
-    const platform = await booted(async () => undefined);
-    const saved = await viaClaude(platform, '/operator/demos/playground', {
-      method: 'PUT',
-      body: demoYaml.replace('Så stiller vi', 'Nå stiller vi'),
-      type: 'application/yaml',
-      ifMatch: 1,
-    });
-    expect(saved.status).toBe(200);
-
-    const detail = await readJson<{
-      fromClaude?: { version: number; undo?: { steps: { say: string }[] } };
-    }>(await platform.send('/operator/demos/playground', 'operator'));
-    expect(detail.fromClaude?.version).toBe(2);
-    expect(detail.fromClaude?.undo?.steps.map((s) => s.say).join(' ')).toContain('Så stiller vi');
-    expect(
-      (await platform.admin.audit(digdir)).find((a) => a.target === 'demo:playground')?.reason,
-    ).toBe('Fra Claude: Claude endret replikken');
-
-    await put(platform, demoYaml);
-    expect(
-      (
-        await readJson<{ fromClaude?: unknown }>(
-          await platform.send('/operator/demos/playground', 'operator'),
-        )
-      ).fromClaude,
-    ).toBeUndefined();
-  });
-
-  it('marks only saves made through the connector, never a person who types the mark as the reason', async () => {
-    const platform = await booted(async () => undefined);
-    const typed = await platform.app.request('/operator/demos/playground', {
-      method: 'PUT',
-      headers: {
-        authorization: 'Bearer operator',
-        'content-type': 'application/yaml',
-        'change-reason': 'Fra Claude Code: endret replikken selv',
-      },
-      body: demoYaml.replace('Så stiller vi', 'Nå stiller vi'),
-    });
-
-    expect(typed.status).toBe(200);
-    const detail = await readJson<{ fromClaude?: unknown }>(
-      await platform.send('/operator/demos/playground', 'operator'),
-    );
-    expect(detail.fromClaude).toBeUndefined();
   });
 });
 

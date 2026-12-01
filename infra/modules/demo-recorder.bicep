@@ -68,7 +68,6 @@ var plainEnv = [
   { name: 'DEMO_API_KEY_SECRET', value: empty(signInSecret) ? '' : '${vaultUri}secrets/${signInSecret}' }
   { name: 'SPEECH_ENDPOINT', value: settings.?speechEndpoint ?? '' }
   { name: 'DEMO_AUDIO_ENDPOINT', value: settings.?audioEndpoint ?? '' }
-  { name: 'DEMO_DIRECTOR_MODEL', value: settings.?directorModel ?? '' }
   { name: 'CI', value: 'true' }
 ]
 

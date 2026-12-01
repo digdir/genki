@@ -9,6 +9,7 @@ import {
   type DemoVoice,
   type DemoVoiceProvider,
 } from '../packages/contracts/src/demo-voices.ts';
+import type { DirectorLink } from './demo-director.ts';
 
 export const isModelVoice = (voice: string) => providerOf(voice) === 'azure-audio';
 
@@ -47,6 +48,8 @@ export const modelAudio = (base64: string) => {
 export interface Spend {
   capUsd?: number;
   spentUsd: number;
+  /** The API route of a queued recording; without it the film is cut plainly. */
+  director?: DirectorLink;
 }
 
 export const spendOf = (capUsd?: number, spentUsd = 0): Spend => ({

@@ -278,4 +278,28 @@ describe('the platform services run their own test sets offline', () => {
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).toContain('spec.strategy.id');
   });
+
+  it.each(['demo-director', 'demo-cut'])(
+    'only the platform tenant can publish a service on the %s strategy',
+    async (strategy) => {
+      const created = await boot();
+      const definition = parseYaml(
+        readFileSync(join(config, 'services', 'optimiser.yaml'), 'utf8'),
+      ) as {
+        metadata: { tenant: string; id: string };
+        spec: { strategy: { id: string; config: Record<string, string> } };
+      };
+      definition.metadata = { tenant: '889640782', id: 'egen-regissor' };
+      definition.spec.strategy.id = strategy;
+      if (strategy === 'demo-cut')
+        definition.spec.strategy.config.review = 'prompts/optimiser.nb.md';
+
+      const result = await created.definitions.publish(definition, 'ola', 'egen', {
+        'prompts/optimiser.nb.md': 'Svar med JSON.',
+      });
+
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).toContain('spec.strategy.id');
+    },
+  );
 });

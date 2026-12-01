@@ -124,7 +124,7 @@ A subject is whom keys and usage belong to, written `<kind>:<id>`. In JSON it is
 
 - `id` is what a caller sends as the model. `provider` is required.
 - `residency` is one of genki's levels: `norway`, `eu` or `global` ([ADR 0045](../adr/0045-data-stays-in-the-eu-eea.md)). Left out, genki treats the model as `global`.
-- `capabilities` uses genki's names: `stream`, `tools`, `json-schema`, `reasoning`. `apis` lists the request formats the gateway accepts for it: `chat-completions`, `responses`, `messages`. Both are arrays, never `null`.
+- `capabilities` uses genki's names: `stream`, `tools`, `json-schema`, `reasoning`, `vision`. `apis` lists the request formats the gateway accepts for it: `chat-completions`, `responses`, `messages`. Both are arrays, never `null`.
 - `price` is the price that applies now, or `null` for a model the gateway cannot price. Rates are per `perTokens` tokens, except `perPage`, which is per page. Other rates are `reasoning`, `inputAudio` and `outputAudio`. A tier replaces the rates when a call's context is over `contextOver` tokens.
 
 ### What genki reads from the OpenAI-compatible model list

@@ -1,7 +1,7 @@
 import { mayUseModels, withModelAdmission } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import type { Context } from 'hono';
-import { demoDraftMime, demoWriterServiceId } from '@genai/strategy-builder';
+import { demoDirectorServiceId, demoDraftMime, demoWriterServiceId } from '@genai/strategy-builder';
 import { z } from 'zod';
 import { osloMidnight } from './assistant.js';
 import {
@@ -166,6 +166,7 @@ export const specFromReply = (
   ]);
   const errors: { path: string; message: string }[] = [];
   if (!allowed.has(path)) errors.push({ path: 'path', message: 'not a screen of the demo app' });
+  const keptIds = new Set<string>();
   const steps = draft.steps.map((step, i) => {
     if (step.page !== undefined && !allowed.has(step.page))
       errors.push({ path: `steps.${i}.page`, message: 'not a screen of the demo app' });
@@ -175,11 +176,14 @@ export const specFromReply = (
     const carried = Object.fromEntries(
       Object.entries(kept ?? {}).filter(
         ([key]) =>
-          !['say', 'spoken', 'chapter', 'page'].includes(key) &&
+          !['id', 'say', 'spoken', 'chapter', 'page'].includes(key) &&
           (step.chapter !== undefined || !['music', 'cardEffect'].includes(key)),
       ),
     );
+    const id = kept?.id && !keptIds.has(kept.id) ? kept.id : undefined;
+    if (id) keptIds.add(id);
     const built = {
+      ...(id ? { id } : {}),
       ...carried,
       say: step.say,
       ...(kept?.spoken && kept.say === step.say ? { spoken: kept.spoken } : {}),
@@ -220,11 +224,15 @@ export const specFromReply = (
   return spec.success ? { ok: true, spec: spec.data } : { ok: false, errors: issuesOf(spec.error) };
 };
 
-const writerPrincipal = (person: Principal, tenant: string): Principal => {
+export const demoAiPrincipal = (
+  person: Principal,
+  tenant: string,
+  subject: string = demoWriterServiceId,
+): Principal => {
   const system: Principal = {
     kind: 'agency-system',
     issuer: 'platform',
-    subject: demoWriterServiceId,
+    subject,
     tenant,
     scopes: ['legacy:query'],
     actor: person,
@@ -232,8 +240,8 @@ const writerPrincipal = (person: Principal, tenant: string): Principal => {
   return mayUseModels(person) ? withModelAdmission(system) : system;
 };
 
-export const demoWriterModel = async (deps: MountDeps) => {
-  const service = await platformService(deps, demoWriterServiceId);
+export const demoWriterModel = async (deps: MountDeps, id: string = demoWriterServiceId) => {
+  const service = await platformService(deps, id);
   const model = defaultModelOf(service);
   return model &&
     deps.models.describe().some((m) => m.id === model) &&
@@ -245,14 +253,15 @@ export const demoWriterModel = async (deps: MountDeps) => {
 const tokensOf = (usage: { inputTokens?: number; outputTokens?: number } | undefined) =>
   (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
 
-export const writerTokensToday = async (deps: MountDeps, now: Date) => {
+export const demoAiTokensToday = async (deps: MountDeps, now: Date) => {
   const since = osloMidnight(now).toISOString();
   let used = 0;
   for (const tracked of await deps.tasks.all(deps.platformTenant)) {
     if (tracked.at < since) continue;
     const task = await deps.task(tracked.task);
     if (!task || task.createdAt < since) continue;
-    if (draftServiceOf(task.service.capability.id) !== demoWriterServiceId) continue;
+    const service = draftServiceOf(task.service.capability.id);
+    if (service !== demoWriterServiceId && service !== demoDirectorServiceId) continue;
     used += tokensOf(task.usage);
   }
   return used;
@@ -280,7 +289,7 @@ export const writeDemo = async (
   left: number,
 ): Promise<{ outcome: WriterOutcome; task?: string }> => {
   const outcome = await runPlatformService(deps, {
-    principal: writerPrincipal(principal, deps.platformTenant),
+    principal: demoAiPrincipal(principal, deps.platformTenant),
     tenant: deps.platformTenant,
     service: demoWriterServiceId,
     model,
@@ -365,7 +374,7 @@ export const answerWithModel = async (
   now: Date,
 ) => {
   const daily = settings.writerDailyTokens;
-  const used = await writerTokensToday(deps, now);
+  const used = await demoAiTokensToday(deps, now);
   if (used >= daily) return budgetSpent(c, daily);
   const { value: outcome } = await deps.admin.within<WriterOutcome>(
     { ...principal, tenant: deps.platformTenant },
