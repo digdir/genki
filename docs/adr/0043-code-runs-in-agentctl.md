@@ -1,6 +1,6 @@
 # 0043 Code runs in agentctl, not in the platform
 
-Status: proposed, 2026-10-29 (partly built: the dependency rule, 2026-11-03; an engine may receive a run token, amended by [ADR 0080](0080-run-toolbox-for-remote-agents.md), not built, 2026-12-01)
+Status: proposed, 2026-10-29 (partly built: the dependency rule, 2026-11-03; an engine may receive a run token, amended by [ADR 0080](0080-run-toolbox-for-own-engines.md), not built, 2026-12-01)
 
 ## Context
 
@@ -19,7 +19,7 @@ Some tasks do need code: an analysis written for the question, a conversion no s
 
 Everything ADR 0015 and ADR 0028 keep at the boundary applies unchanged: the grant, the egress guard, credentials as tenant secret references bound to the agent's host, results marked as untrusted, timeouts and cancel, usage charged to the task budget, the residency declaration and the events in "Hva skjedde". The agent receives only what the call sends: the tool's arguments, or the context the remote-agent configuration names. It never receives the caller's token or a platform credential.
 
-**An agent in agentctl uses the platform like any other client.** It calls a published service through the open API, MCP or `/v1`, with an API key of the tenant. A key can only ask questions (scope `query`). An agent that wants to change a tenant's services proposes the change, and a person with the right approves it (ADR 0020, ADR 0026). agentctl gets no platform credential beyond the tenant's key.
+**An agent in agentctl uses the platform like any other client.** It calls a published service through the open API, MCP or `/v1`, with an API key of the tenant. A key can only ask questions (scope `query`). As an own engine on `remote-agent/v2` it may also receive a run token, which opens only that run's toolbox (ADR 0080, not built). An agent that wants to change a tenant's services proposes the change, and a person with the right approves it (ADR 0020, ADR 0026). agentctl gets no platform credential beyond the tenant's key.
 
 ## Why
 

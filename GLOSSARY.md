@@ -138,40 +138,41 @@ _Avoid_: batch job, maintenance
 A piece of background work the platform keeps until it is done, and retries when it fails. A task is something else: the kernel's record of one call.
 _Avoid_: task, message
 
-## Services and agents
+## Services and how they work
+
+**Service recipe**:
+A named starting point for how a service works, such as «Forskningsassistent», which expands into steps the owner can change, shown as «Oppskrift» ([ADR 0079](docs/adr/0079-agentic-blocks-and-recipes-inside-a-service.md)). Not the ingestion recipe above.
+_Avoid_: template, preset
+
+**Step**:
+One building block of a service's way of working, such as search, the agent or the source check, stored in the service definition, shown as «Steg».
+_Avoid_: byggekloss and building block in text people read, node; `kind: Block` is a design element
 
 **Agent**:
-A versioned record (`kind: Agent`) an owner makes, with instructions, tools, skills, model roles and guards, that a variant runs. A service or a variant is never an agent ([ADR 0079](docs/adr/0079-agent-is-a-definition-kind.md)).
+The `agent@2` step, a model that picks its own tools in a loop, while `agentBlocks` is on; otherwise the `agent-loop` way of working (ADR 0031). A service or a variant is never called an agent.
 _Avoid_: calling a service or a variant an agent
 
-**Own engine**:
-An Agent whose `runtime` is `remote`: a team's own code behind its endpoint, shown as «Egen motor».
-_Avoid_: remote agent, in text for owners
-
-**Flow**:
-A step flow (`kind: StepFlow`): fixed steps for a predictable job, shown as «Flyt».
-_Avoid_: pipeline, workflow
+**Source check**:
+The step that checks each claim in an answer against what the run read, shown as «Kildesjekk».
+_Avoid_: verifier, grounding gate, in text for owners
 
 **Effort**:
-An Agent's preset for how much work it does per answer, `fast`, `deep` or `custom`, shown as «Innsats».
+The agent's preset for how much work it does per answer, `fast`, `deep` or `custom`, shown as «Innsats».
 _Avoid_: mode
 
-**Readers**:
-Read-only helpers an Agent may start inside its run to search and read, which never write the answer, shown as «Lesere».
-_Avoid_: subagents, in text for owners
-
-**Need**:
-What an Agent declares it uses: catalogue tools, knowledge, skills and models. The service that runs it must grant each one.
+**Own engine**:
+A team's own code that answers a whole turn behind its endpoint, the `engine@1` block or the `remote-agent` way of working, shown as «Egen motor».
+_Avoid_: remote agent, in text for owners
 
 **Grant**:
-What a service lets its variants use: datasets, tools, skills and the models it names. An Agent can only narrow it.
+What a service lets its blocks use: datasets, tools, skills and the models it names. A block can only narrow it.
 
 **Run toolbox**:
-The per-run MCP endpoint (`/mcp/run`) through which an own engine reaches the model gate, the caller's knowledge, granted tools and pinned skills ([ADR 0080](docs/adr/0080-run-toolbox-for-remote-agents.md)).
+The per-run MCP endpoint (`/mcp/run`) through which an own engine or an external block reaches the model gate, the caller's knowledge, granted tools and pinned skills ([ADR 0080](docs/adr/0080-run-toolbox-for-own-engines.md)).
 
 **Run token**:
 The opaque, short-lived token that opens the run toolbox for one run, stored only as a hash and revoked when the run ends.
 _Avoid_: API key, access token
 
 **Offer**:
-One call the run toolbox allows in a run, such as `model.chat` or `tool.<name>`, computed from the Agent's needs and the service's grants.
+One call the run toolbox allows in a run, such as `model.chat` or `tool.<name>`, computed from what the block uses and what the service grants.
