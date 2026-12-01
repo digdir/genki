@@ -323,7 +323,7 @@ const DatasetDeleteResult = z
 
 const PipelineSpec = pipelineSpec.extend({}).openapi('IngestionPipelineSpec', {
   description:
-    'Parquet sources accept url (one file), urls with a stable table name, or huggingface with dataset and file, or dataset, table and files (a glob or list). Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision) or url, key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.',
+    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.",
 });
 const Pipeline = z
   .object({
@@ -1596,7 +1596,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'post',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
       summary:
-        'Upload files (PDF, Word, text, Markdown, HTML) to a dataset with an upload source (needs manage-datasets, audited when a file is stored)',
+        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet for a parquet pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
       request: {
         params,
         headers: reasonHeader,
@@ -1640,6 +1640,7 @@ const uploadRoutes: RouteConfig[] = (() => {
               'text/plain',
               'text/markdown',
               'text/html',
+              'application/vnd.apache.parquet',
               'application/octet-stream',
             ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
           ),

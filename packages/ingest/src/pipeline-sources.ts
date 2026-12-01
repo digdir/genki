@@ -40,7 +40,13 @@ import {
 } from './kudos-downloads.js';
 import { type KudosRateLimiter } from './kudos-rate.js';
 import type { DeclaredPhraseArchive } from './phrases.js';
-import { huggingFaceSource, parquetMapping, parquetTableName } from './parquet.js';
+import {
+  huggingFaceSource,
+  isParquetUpload,
+  parquetMapping,
+  parquetTableName,
+  parquetUpload,
+} from './parquet.js';
 import { PageGone, type ListedDocument, type Listing } from './document-records.js';
 import type { IngestSource, SkippedDocument } from './pipeline.js';
 import {
@@ -156,6 +162,7 @@ export const pipelineSpec = z.strictObject({
           .min(1)
           .max(1000)
           .optional(),
+        upload: parquetUpload.optional(),
         table: parquetTableName.optional(),
         mapping: parquetMapping,
         maxBytes: z
@@ -168,10 +175,13 @@ export const pipelineSpec = z.strictObject({
             'Disk byte cap per shard, up to the platform ceiling; shards download sequentially',
           ),
       })
-      .refine((s) => [s.url, s.urls, s.huggingface].filter((v) => v !== undefined).length === 1, {
-        message: 'a Parquet source needs exactly one of url, urls and huggingface',
-        path: ['url'],
-      })
+      .refine(
+        (s) => [s.url, s.urls, s.huggingface, s.upload].filter((v) => v !== undefined).length === 1,
+        {
+          message: 'a Parquet source needs exactly one of url, urls, huggingface and upload',
+          path: ['url'],
+        },
+      )
       .refine((s) => (s.urls ? s.table !== undefined : s.table === undefined), {
         message: 'table is required exactly when urls is set',
         path: ['table'],
@@ -322,10 +332,24 @@ export interface PhraseStorage {
   archive?: DeclaredPhraseArchive;
 }
 
+/** Whose files a source reads: the run's tenant and the pipeline's own dataset. */
+export interface SourceScope {
+  tenant: string;
+  dataset: string;
+}
+
 /** Builds the source of a Parquet pipeline; the platform passes its reader and download limits in. */
 export interface ParquetSources {
-  source(spec: ParquetSourceSpec, web: GuardedFetchOptions): IngestSource | Promise<IngestSource>;
+  source(
+    spec: ParquetSourceSpec,
+    web: GuardedFetchOptions,
+    scope: SourceScope,
+  ): IngestSource | Promise<IngestSource>;
 }
+
+/** Whether a Parquet source reads an upload; a pipeline stored before lookups has no `lookups`. */
+export const readsParquetUpload = (source: ParquetSourceSpec) =>
+  source.upload !== undefined || (source.mapping.lookups ?? []).some((l) => l.upload !== undefined);
 
 export interface IngestSourceOptions {
   folderRoot?: string;
@@ -531,6 +555,8 @@ export const sourceProblem = (spec: PipelineSpec, options: IngestSourceOptions) 
     return 'database sources are turned off on this platform';
   if (spec.source.kind === 'parquet' && !options.parquet)
     return 'Parquet sources are turned off on this platform';
+  if (spec.source.kind === 'parquet' && readsParquetUpload(spec.source) && !options.uploads)
+    return 'uploads are turned off on this platform';
   if (spec.source.kind === 'folder' || spec.source.kind === 'episerver') {
     if (!options.folderRoot) return 'folder sources are turned off on this platform';
     if (!inside(options.folderRoot, spec.source.path))
@@ -794,7 +820,7 @@ export const sourceOf = async (
   }
   if (source.kind === 'parquet') {
     if (!options.parquet) throw new Error('Parquet sources are turned off on this platform');
-    return options.parquet.source(source, { ...options.web, signal });
+    return options.parquet.source(source, { ...options.web, signal }, scope);
   }
   if (source.kind === 'episerver') {
     const root = inside(options.folderRoot ?? '', source.path);
@@ -1046,6 +1072,7 @@ export const knowledgeListingOf = async (
       async function* () {
         for (const info of await uploads.list(scope.tenant, prefix)) {
           const name = info.path.slice(prefix.length);
+          if (isParquetUpload(name)) continue;
           yield {
             id: uploadDocumentId(scope.tenant, info.path),
             record: { ...info },

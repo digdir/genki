@@ -1,6 +1,6 @@
 # 0039 Parquet sources
 
-Status: proposed, 2026-10-23 (built, 2026-11-03: single files and shards in #109, lookups in #119; codecs from node:zlib bounded by the declared page length, LZ4 and LZO refused, 2026-11-30)
+Status: proposed, 2026-10-23 (built, 2026-11-03: single files and shards in #109, lookups in #119; codecs from node:zlib bounded by the declared page length, LZ4 and LZO refused, 2026-11-30; a file uploaded to the pipeline's own dataset as the table or a lookup, 2026-12-01)
 
 ## Context
 
@@ -61,7 +61,7 @@ source:
       text: [body]
 ```
 
-Exactly one of `url`, `urls` and `huggingface` is required. A top-level `table` is required only with `urls`. Sharded Hugging Face specs require `huggingface.table`. Use different table names for different configs or splits. Explicit lists have 1–1000 files. Glob syntax supports `*`, `?` and `**` with path matching; traversal paths are refused. Globs resolve through the [Hugging Face tree API](https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.HfApi.list_repo_tree), recursively from their longest literal directory prefix. Pagination follows `Link: ...; rel="next"` only within that tree endpoint. Listing limits are 5 MiB per page, 100 pages and 1000 matched files. An empty match, malformed listing, invalid pagination or excess limit fails the run. File paths/URLs are deduplicated and sorted by code point before reading.
+Exactly one of `url`, `urls`, `huggingface` and `upload` is required (`upload` is described under [Uploaded files](#uploaded-files)). A top-level `table` is required only with `urls`. Sharded Hugging Face specs require `huggingface.table`. Use different table names for different configs or splits. Explicit lists have 1–1000 files. Glob syntax supports `*`, `?` and `**` with path matching; traversal paths are refused. Globs resolve through the [Hugging Face tree API](https://huggingface.co/docs/huggingface_hub/package_reference/hf_api#huggingface_hub.HfApi.list_repo_tree), recursively from their longest literal directory prefix. Pagination follows `Link: ...; rel="next"` only within that tree endpoint. Listing limits are 5 MiB per page, 100 pages and 1000 matched files. An empty match, malformed listing, invalid pagination or excess limit fails the run. File paths/URLs are deduplicated and sorted by code point before reading.
 
 Sharded origins are `hf://datasets/{dataset}?table={table}` and `parquet://tables/{table}`. These origins never contain the resolved file list, glob or revision, so a row can move between shards or the glob can change without changing its document id. The `?table=` form cannot collide with a single-file Hugging Face path. A publisher must provide a unique nonempty row id across all selected shards. Duplicate ids among rows that pass the filters fail the entire run with the conflicting id and table in the existing execution failure message. Single-file duplicate behavior (first occurrence wins) and missing-id behavior (skip the row) are preserved.
 
@@ -90,9 +90,35 @@ source:
 
 A lookup on a Hugging Face source names a `file` in the same dataset and is read at the same `revision`; it takes no dataset or revision of its own, so the two cannot drift apart by configuration. Any source may instead give an https `url`. Exactly one of `file` and `url` is required, and `file` requires a `huggingface` source. A moving revision such as `main` is resolved per download, so a publisher's commit between the lookup and the source download is visible; pin a commit hash as `revision` when that matters.
 
+A lookup may also name a file uploaded to the pipeline's own dataset with `upload: { name }`, whatever the source's form; exactly one of `file`, `url` and `upload` is required.
+
 Each lookup file is read once per run, before the first source file, through the same guarded fetch and private scratch file as a shard, and is removed before the next download, so still only one file occupies disk. Only the key and field columns are decoded, one row group at a time. The key map is held in memory and bounded by `maxRows` (default 200,000, maximum 1,000,000) and `maxMemoryBytes` (an estimate of the map's size, default 64 MiB, and at most 256 MiB for all of a mapping's lookups together); `maxBytes` caps the download as for shards. Exceeding a cap fails the run instead of truncating the map, because a truncated map would silently drop joins from arbitrary rows. Keys compare as trimmed text, so `5` and `"5"` match; an empty or list value never matches.
 
 A source row whose key has no match gets none of the lookup's fields; the fields are absent, not null. The run report says, per lookup, how many rows and distinct keys the file had and how many documents matched or missed (`report.source.lookups`), so a wrong `on` column shows up as a run with no matches. A key that appears twice with identical field values is kept once. A key that appears twice with different values fails the run with the key and file: a join cannot know which value is right, and taking the first would attach whichever row the publisher happened to write first. Joined fields are stored and rendered like metadata columns: lists stay lists, and each field becomes a `- Label: value` line in the embedded text. Their names may not collide with metadata, constants, reserved fields or another lookup's fields. A lookup never changes document ids, which still come only from the source's origin and row id.
+
+### Uploaded files
+
+A pipeline may read a Parquet file that was uploaded to its own dataset, so the rows stay inside genki under the tenant's access rules and need not be published at a public https address first:
+
+```yaml
+source:
+  kind: parquet
+  upload:
+    name: innspill.parquet
+  mapping:
+    fields:
+      id: id
+      title: title
+      text: [summary]
+      url: source_url
+      metadata: [category, submitter, document_type, themes, sector]
+```
+
+`.parquet` is an upload type (`application/vnd.apache.parquet`), under the same 50 MB cap per file as other uploads. `name` is the file's name as the upload route keeps it: no folder, a letter or digit first, at most 200 characters before the lower-case `.parquet`. The run reads it from the blob store under the run's tenant and the pipeline's own dataset's upload folder only; the name is checked again when the file is read, so a stored spec that skipped validation cannot reach another folder, dataset or tenant. The file is copied into the same private scratch file as a download, under the same `maxBytes` and platform ceiling, decoded with the same page and row group limits, and removed before the next file, so still only one file occupies disk. The 50 MB cap should fit the tables this is for: a few hundred submissions with their text and derived fields come to a few megabytes compressed, by estimate rather than measurement. A larger table belongs at an https address or on Hugging Face, where `maxBytes` applies.
+
+The origin is `upload://{tenant}/{dataset}/{name}`, without the file's hash or upload time. Uploading a changed file under the same name keeps every row's document id, so the next run updates those documents in place; a row the new file lacks is not in the next generation, and a file under another name is a new table. Parquet pipelines do not run on the knowledge database yet, so every run reads the file whole and writes a new generation; nothing compares listings, and the first run after an upload sees the new file. The run report lists each uploaded file the run read, with its size, hash and upload time (`report.source.uploads`), so a reader sees which version a run used. A file that is gone (deleted, never uploaded, or under another name) fails the run with `the uploaded Parquet file {name} is not in the dataset`, and a file over the ceiling fails it with the ceiling in bytes; the previous generation stays active, as with a failed shard. Deleting the file therefore does not remove its documents: they stay until the pipeline reads another file or is deleted. A platform without uploads refuses the pipeline before a run starts.
+
+An upload pipeline on the same dataset leaves `.parquet` files out: they are tables for a parquet pipeline, not documents, so they are neither ingested nor listed as skipped, and the documents list never counts them as pending. Refusing the upload unless a parquet pipeline names it was rejected: a person usually uploads the file before writing the pipeline that maps it, and a pipeline can change its file later.
 
 Each visited shard downloads through the same guarded fetch as other public ingestion files: http/https only, private/reserved addresses refused, every redirect checked, at most five redirects, and a two-minute read timeout. Source specs require https. CDN redirects are allowed without a host allowlist. Tree pages also use the guard. Each connection is pinned to its validated DNS addresses while preserving the original hostname for HTTP Host, TLS SNI and certificate verification. Every redirect uses fresh validation and transport, preventing DNS rebinding between validation and connection. Cancellation propagates through fetch, download and file range reads.
 

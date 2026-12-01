@@ -67,7 +67,17 @@ export type IngestSourceConfig = Omit<IngestSourceOptions, 'parquet'> & { parque
 export const ingestSourceOptions = (config: IngestSourceConfig): IngestSourceOptions => {
   const { parquet, ...rest } = config;
   return parquet
-    ? { ...rest, parquet: { source: (spec, web) => parquetSourceOf(parquet, spec, web) } }
+    ? {
+        ...rest,
+        parquet: {
+          // An uploaded file is read from the run's tenant and the pipeline's own dataset only.
+          source: (spec, web, scope) =>
+            parquetSourceOf(parquet, spec, web, {
+              ...scope,
+              ...(rest.uploads ? { blobs: rest.uploads } : {}),
+            }),
+        },
+      }
     : rest;
 };
 

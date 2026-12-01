@@ -55,6 +55,25 @@ const parquetFilePath = z
   .string()
   .regex(/^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*\.parquet$/, 'must be a .parquet path');
 
+/** A `.parquet` name as the upload route keeps it: no folder, at most 200 characters before it. */
+export const parquetUploadName = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]{0,199}\.parquet$/,
+    'must be the name of a .parquet file uploaded to the dataset',
+  );
+
+export const parquetUpload = z
+  .strictObject({ name: parquetUploadName })
+  .describe("A .parquet file uploaded to the pipeline's own dataset");
+
+/** A name the upload source leaves alone: a Parquet file is data for a parquet pipeline, not a document. */
+export const isParquetUpload = (name: string) => name.toLowerCase().endsWith('.parquet');
+
+/** The origin of an uploaded Parquet file: the tenant, its dataset and the name, never its contents. */
+export const parquetUploadOrigin = (tenant: string, dataset: string, name: string) =>
+  `upload://${tenant}/${dataset.startsWith(`${tenant}/`) ? dataset.slice(tenant.length + 1) : dataset}/${name}`;
+
 const fieldNameOf = (field: z.infer<typeof metadataField>) =>
   typeof field === 'string' ? field : field.as;
 
@@ -69,6 +88,7 @@ export const parquetLookup = z
       .url({ protocol: /^https$/ })
       .optional()
       .describe('An https URL of the lookup file, for a source that is not on Hugging Face'),
+    upload: parquetUpload.optional(),
     key: parquetColumn.describe('The column in the lookup file that holds the key'),
     on: parquetColumn.describe('The column in the source whose value is looked up'),
     fields: z
@@ -98,8 +118,8 @@ export const parquetLookup = z
       .default(1024 * 1024 * 1024)
       .describe('Disk byte cap for the downloaded lookup file'),
   })
-  .refine((l) => (l.file === undefined) !== (l.url === undefined), {
-    message: 'a lookup needs exactly one of file and url',
+  .refine((l) => [l.file, l.url, l.upload].filter((v) => v !== undefined).length === 1, {
+    message: 'a lookup needs exactly one of file, url and upload',
     path: ['file'],
   });
 
@@ -361,6 +381,8 @@ export interface ParquetSourceOptions {
   rejectDuplicates?: boolean;
   /** Builds the lookup tables before the first row is read. */
   lookups?: () => Promise<ParquetLookupTable[]>;
+  /** More facts for the run report, such as which uploaded files the run read. */
+  summary?: () => Record<string, unknown>;
 }
 
 export interface ParquetLookupReport {
@@ -376,7 +398,14 @@ export const parquetSource = (options: ParquetSourceOptions): IngestSource => {
   return {
     kind: 'parquet',
     phraseRows: 'pipeline',
-    ...(options.mapping.lookups?.length ? { summary: () => ({ lookups: reports }) } : {}),
+    ...(options.mapping.lookups?.length || options.summary
+      ? {
+          summary: () => ({
+            ...options.summary?.(),
+            ...(options.mapping.lookups?.length ? { lookups: reports } : {}),
+          }),
+        }
+      : {}),
     documents: async function* () {
       const { fields, filter } = options.mapping;
       const keep = parquetRowMatches(filter);

@@ -12,6 +12,7 @@ import {
   pipelineSpec,
   type IngestSourceOptions,
   type PipelineSpec,
+  uploadPrefix,
 } from './pipeline-sources.js';
 
 const signal = new AbortController().signal;
@@ -173,6 +174,28 @@ describe('knowledge listings', () => {
     );
     expect(await all(whole)).toHaveLength(4);
     expect(whole.complete()).toBe(true);
+  });
+
+  it('an upload listing leaves an uploaded Parquet file out', async () => {
+    const blobs = new InMemoryBlobStore();
+    const prefix = uploadPrefix(scope.dataset, scope.tenant);
+    await blobs.put(
+      { tenant: scope.tenant, path: `${prefix}veileder.md` },
+      new TextEncoder().encode('# Veileder\n\nInnhold.'),
+      'text/markdown',
+    );
+    await blobs.put(
+      { tenant: scope.tenant, path: `${prefix}innspill.parquet` },
+      new TextEncoder().encode('PAR1'),
+      'application/vnd.apache.parquet',
+    );
+    const listing = await knowledgeListingOf(
+      spec({ kind: 'upload' }),
+      { uploads: blobs },
+      scope,
+      signal,
+    );
+    expect((await all(listing)).map((d) => d.metadata.path)).toEqual(['veileder.md']);
   });
 
   it('a folder listing hashes each file and loads one document from its record', async () => {

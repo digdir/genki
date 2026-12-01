@@ -17,6 +17,8 @@ export const uploadTypes: Record<string, string> = {
   '.md': 'text/markdown',
   '.html': 'text/html',
   '.htm': 'text/html',
+  // A table for a parquet pipeline on the same dataset to read; an upload pipeline leaves it out.
+  '.parquet': 'application/vnd.apache.parquet',
 };
 
 export const maxUploadBytes = 50 * 1024 * 1024;
