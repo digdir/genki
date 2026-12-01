@@ -10,6 +10,7 @@ export * from './shell/index.js';
 export * from './states/States.js';
 export * from './variant-picker/VariantPicker.js';
 export * from './threads/index.js';
+export * from './projects/index.js';
 export * from './composer/Composer.js';
 export * from './welcome/Welcome.js';
 export * from './filter/Filter.js';

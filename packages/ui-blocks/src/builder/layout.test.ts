@@ -45,8 +45,8 @@ describe('the layout rules', () => {
   it('keeps the zone order fixed whatever order the blocks are turned on in', () => {
     const one = on(empty, 'settings', 'threads', 'projects');
     const two = on(empty, 'projects', 'settings', 'threads');
-    expect(blocksIn(one.layout, 'primary')).toEqual(['threads', 'settings', 'projects']);
-    expect(blocksIn(two.layout, 'primary')).toEqual(['threads', 'settings', 'projects']);
+    expect(blocksIn(one.layout, 'primary')).toEqual(['projects', 'threads', 'settings']);
+    expect(blocksIn(two.layout, 'primary')).toEqual(['projects', 'threads', 'settings']);
   });
 
   it('puts a Filter in the primary panel under Threads and above Settings', () => {
@@ -112,7 +112,7 @@ describe('the layout rules', () => {
 
   it('lists every block that may stand in a zone, in the zone order', () => {
     // Prosjekter last, under Innstillinger, while it is «kommer».
-    expect(blocksAllowedIn('primary')).toEqual(['threads', 'filter', 'settings', 'projects']);
+    expect(blocksAllowedIn('primary')).toEqual(['projects', 'threads', 'filter', 'settings']);
     expect(blocksAllowedIn('main')).toEqual(['approach', 'filter', 'chat', 'document-view']);
     expect(blocksAllowedIn('secondary')).toEqual([
       'approach',
@@ -133,7 +133,12 @@ describe('the layout rules', () => {
   });
 
   it('starts from every built block in its default zone, and none that is not built', () => {
-    expect(blocksIn(defaultLayout, 'primary')).toEqual(['threads', 'filter', 'settings']);
+    expect(blocksIn(defaultLayout, 'primary')).toEqual([
+      'projects',
+      'threads',
+      'filter',
+      'settings',
+    ]);
     expect(blocksIn(defaultLayout, 'main')).toEqual(['approach', 'chat']);
     expect(blocksIn(defaultLayout, 'secondary')).toEqual(['sources', 'document-view']);
   });

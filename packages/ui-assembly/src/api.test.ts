@@ -102,6 +102,76 @@ describe("the host's fetch", () => {
   });
 });
 
+describe('projects', () => {
+  it('moves a thread made from a project\u2019s page into the project before its first question', async () => {
+    const seen: { method: string; url: string; body?: unknown }[] = [];
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({
+        method: init?.method ?? 'GET',
+        url: String(url),
+        ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {}),
+      });
+      const path = String(url);
+      if (path.endsWith('/api/conversations')) return json({ conversation: { id: 't1' } });
+      if (path.endsWith('/project')) return json({ conversation: { id: 't1', projectId: 'p1' } });
+      return stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]');
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    const events: StreamEvent[] = [];
+    for await (const event of sent.ask({
+      question: 'Hei?',
+      model: 'ka__default',
+      projectId: 'p1',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      events.push(event);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
+      'POST /genki/api/conversations',
+      'PUT /genki/api/conversations/t1/project',
+      'POST /genki/v1/chat/completions',
+    ]);
+    expect(seen[1]?.body).toEqual({ projectId: 'p1' });
+  });
+
+  it('reads the project a thread is in, and lists, makes, changes and deletes projects', async () => {
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const path = String(url);
+      const method = init?.method ?? 'GET';
+      if (path.endsWith('/api/conversations?page_size=100&page_index=0'))
+        return json({
+          conversations: [
+            { id: 't1', topic: 'Inne', tags: [], created: 1, projectId: 'p1' },
+            { id: 't2', topic: 'Ute', tags: [], created: 2, projectId: null },
+          ],
+        });
+      if (path.endsWith('/api/projects') && method === 'GET')
+        return json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.', created: 1, updated: 1 }] });
+      if (path.endsWith('/api/projects'))
+        return json({ project: { id: 'p2', name: 'B', goal: 'Mål.', created: 1, updated: 1 } });
+      if (method === 'PUT')
+        return json({ project: { id: 'p1', name: 'C', goal: 'Nytt.', created: 1, updated: 2 } });
+      return json({ success: true, threads: 3 });
+    });
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect((await sent.loadThreads()).map((t) => [t.id, t.projectId])).toEqual([
+      ['t1', 'p1'],
+      ['t2', undefined],
+    ]);
+    expect(await sent.projects.list()).toEqual([{ id: 'p1', name: 'A', goal: 'Mål.' }]);
+    expect(await sent.projects.create({ name: 'B', goal: 'Mål.' })).toEqual({
+      id: 'p2',
+      name: 'B',
+      goal: 'Mål.',
+    });
+    expect(await sent.projects.update('p1', { name: 'C', goal: 'Nytt.' })).toMatchObject({
+      name: 'C',
+    });
+    expect(await sent.projects.remove('p1')).toEqual({ threads: 3 });
+  });
+});
+
 describe("a streamed answer's pages", () => {
   it('keeps the page of each excerpt and its link to that page, as a reloaded thread does', async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';

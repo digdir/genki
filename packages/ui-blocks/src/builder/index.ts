@@ -21,7 +21,6 @@ const needKeys: Record<Need, BuilderKey> = {
   'channel:facets': 'builder.needChannelFacets',
   'channel:feedback': 'builder.needChannelFeedback',
   'component:sources|document-view': 'builder.needComponentSourcesOrDocumentView',
-  'genki:projects': 'builder.needGenkiProjects',
 };
 
 /** The catalogue key of the reason a need is not met. */

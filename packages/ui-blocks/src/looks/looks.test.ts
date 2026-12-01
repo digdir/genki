@@ -22,6 +22,7 @@ import * as filter from '../filter/i18n.js';
 import * as settings from '../settings/i18n.js';
 import * as sources from '../sources/i18n.js';
 import * as threads from '../threads/i18n.js';
+import * as projects from '../projects/i18n.js';
 import * as variantPicker from '../variant-picker/i18n.js';
 import * as welcome from '../welcome/i18n.js';
 
@@ -48,6 +49,7 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
         documents: documents.nb.documents,
       },
     },
+    projects: { sheets: ['projects'], texts: { projects: projects.nb.projects } },
     threads: { sheets: ['threads'], texts: { threads: threads.nb.threads } },
     settings: { sheets: ['settings'], texts: { settings: settings.nb.settings } },
     approach: { sheets: ['approach'], texts: { approach: approach.nb.approach } },

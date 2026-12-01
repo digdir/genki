@@ -47,6 +47,8 @@ import {
   type FilterSelection,
   type ModelRow,
   type Need,
+  type ProjectDraft,
+  type ProjectItem,
   type ShellLayout,
   type ShellRequest,
   type SourceTarget,
@@ -67,6 +69,7 @@ import {
   type AnswerData,
   type AssistantApi,
   type DatasetRef,
+  type ProjectsApi,
   type ThreadRow,
   type Turn,
 } from './api.js';
@@ -135,6 +138,8 @@ export interface AssistantOptions {
   /** A thread renamed or deleted in the list. Without them, neither is offered. */
   onRename?: ((thread: ThreadRow, title: string) => Promise<void>) | undefined;
   onDelete?: ((thread: ThreadRow) => Promise<void>) | undefined;
+  /** The reader's own projects. Without it, «Prosjekter» is not drawn, whatever the layout says. */
+  projects?: ProjectsApi | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
   onThreadChange?: ((id: string | undefined) => void) | undefined;
   /** An answer asked with steps came back with them, or without any. */
@@ -144,7 +149,13 @@ export interface AssistantOptions {
 }
 
 export type View = 'new' | 'loading' | 'ready' | 'notfound' | 'error';
-export type Page = 'chat' | 'settings';
+export type Page = 'chat' | 'settings' | 'project';
+
+/** What the main column shows of the reader's projects: a project's page, or its form. */
+export type ProjectView =
+  | { kind: 'page'; id: string; created?: boolean | undefined }
+  | { kind: 'new'; thread?: string | undefined }
+  | { kind: 'edit'; id: string };
 
 /** The document open in Dokumentvisning: the answer it is from, where in it, and the way back. */
 export interface OpenDocument {
@@ -282,6 +293,7 @@ export const useAssistant = ({
   onFeedback,
   onRename,
   onDelete,
+  projects: projectsApi,
   onThreadChange,
   onStepsReported,
   now = () => new Date(),
@@ -353,6 +365,8 @@ export const useAssistant = ({
   const chatZone = chatOn ? zoneOf(layout, 'chat') : undefined;
   const approachOn = has('approach');
   const settingsOn = has('settings');
+  // «Prosjekter» lists threads, so it stands only with «Tråder», and only where genki keeps them.
+  const projectsOn = has('projects') && has('threads') && projectsApi !== undefined;
   // A footnote goes to Kilder, or without it to Dokumentvisning; with neither, there are none.
   const footnotes = chatOn && option('chat', 'footnotes') && (sourcesOn || documentOn);
   const urlThreads = threadInUrl && threadsOn;
@@ -493,6 +507,22 @@ export const useAssistant = ({
     });
   }, [api, threadsOn]);
   useEffect(reloadThreads, [reloadThreads]);
+
+  // ── Projects ──
+  const [projectList, setProjectList] = useState<ProjectItem[]>();
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const reloadProjects = useCallback(() => {
+    if (!projectsOn || !projectsApi) return;
+    setProjectsFailed(false);
+    projectsApi.list().then(setProjectList, (error: Error) => {
+      console.error('[assistant] projects', error.message);
+      setProjectsFailed(true);
+    });
+  }, [projectsApi, projectsOn]);
+  useEffect(reloadProjects, [reloadProjects]);
+  const [projectView, setProjectView] = useState<ProjectView>();
+  // «Start en tråd i prosjektet»: the next new thread is made in it, before its first question.
+  const startsIn = useRef<string>(undefined);
   const threads = useMemo(
     () =>
       loadedThreads
@@ -535,7 +565,14 @@ export const useAssistant = ({
   );
   // Without Innstillinger, the page is the chat everywhere: in the main column, the tab's title,
   // the thread list's current thread and the skip link.
-  const page: Page = settingsOn ? pageShown : 'chat';
+  const page: Page =
+    pageShown === 'project'
+      ? projectsOn && projectView
+        ? 'project'
+        : 'chat'
+      : settingsOn
+        ? pageShown
+        : 'chat';
   const [currentId, setCurrentId] = useState<string | undefined>(() =>
     urlThreads ? threadInAddress() : undefined,
   );
@@ -606,6 +643,7 @@ export const useAssistant = ({
     (id: string | undefined) => {
       if (id === undefined || id !== showing.current) turnAway();
       if (id === undefined) setFresh((n) => n + 1);
+      startsIn.current = undefined;
       // A thread the reader leaves is opened afresh when they come back, whoever made it.
       ownThread.current = undefined;
       setRequest({ action: 'close-drawers' });
@@ -964,6 +1002,9 @@ export const useAssistant = ({
   const start = async ({ question: typed, replaces, fromField, about }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
+    // Taken once: a new thread is made in the project only by the question that makes it.
+    const inProject = startedIn ? undefined : startsIn.current;
+    startsIn.current = undefined;
     const id = `local-${Date.now()}`;
     reads.current += 1;
     setSourceTarget(undefined);
@@ -1052,6 +1093,7 @@ export const useAssistant = ({
         question,
         model,
         conversationId: startedIn,
+        ...(inProject ? { projectId: inProject } : {}),
         filters: filtersOf(),
         dataset: corpusKey ? { tenant: corpusTenant || tenant, key: corpusKey } : undefined,
         steps: approachOn,
@@ -1445,6 +1487,87 @@ export const useAssistant = ({
     },
     threadsFailed,
     reloadThreads,
+    // projects
+    projectsOn,
+    projectList,
+    projectsFailed,
+    reloadProjects,
+    projectView: page === 'project' ? projectView : undefined,
+    showProject: (id: string, created?: boolean) => {
+      setProjectView({ kind: 'page', id, ...(created ? { created } : {}) });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    /** «Nytt prosjekt»; with a thread, from «Legg i prosjekt», which the new project takes in. */
+    newProject: (thread?: string) => {
+      setProjectView({ kind: 'new', ...(thread ? { thread } : {}) });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
+    editProject: (id: string) => {
+      setProjectView({ kind: 'edit', id });
+      setPage('project');
+    },
+    /** Saves the form: makes the project and moves the picked threads in, or changes it. */
+    saveProject: async (draft: ProjectDraft) => {
+      if (!projectsApi || !projectView) return;
+      if (projectView.kind === 'edit') {
+        const changed = await projectsApi.update(projectView.id, {
+          name: draft.name,
+          goal: draft.goal,
+        });
+        setProjectList((all) => all?.map((p) => (p.id === changed.id ? changed : p)));
+        setProjectView({ kind: 'page', id: changed.id });
+        return;
+      }
+      const made = await projectsApi.create({ name: draft.name, goal: draft.goal });
+      const moving = [
+        ...draft.threads,
+        ...(projectView.kind === 'new' && projectView.thread ? [projectView.thread] : []),
+      ];
+      for (const thread of new Set(moving)) await projectsApi.moveThread(thread, made.id);
+      setProjectList((all) => [made, ...(all ?? [])]);
+      if (moving.length > 0) reloadThreads();
+      // Made from «Legg i prosjekt»: back to the thread, now in the project.
+      if (projectView.kind === 'new' && projectView.thread) {
+        onNotice?.(t('projects.moved', { name: made.name }));
+        go(projectView.thread);
+        return;
+      }
+      setProjectView({ kind: 'page', id: made.id, created: true });
+    },
+    cancelProject: () => {
+      if (projectView?.kind === 'edit') setProjectView({ kind: 'page', id: projectView.id });
+      else go(currentId);
+    },
+    /** Deletes the project: its threads go back to «Tråder», and the page to a new thread. */
+    deleteProject: async (id: string) => {
+      if (!projectsApi) return;
+      await projectsApi.remove(id);
+      setProjectList((all) => all?.filter((p) => p.id !== id));
+      reloadThreads();
+      leave(undefined);
+    },
+    moveThread: async (thread: string, project: string | null) => {
+      if (!projectsApi) return;
+      try {
+        await projectsApi.moveThread(thread, project);
+      } catch (error) {
+        console.error('[assistant] move', (error as Error).message);
+        onNotice?.(t('projects.moveFailed'));
+        return;
+      }
+      const name = projectList?.find((p) => p.id === project)?.name;
+      onNotice?.(name ? t('projects.moved', { name }) : t('projects.movedOut'));
+      reloadThreads();
+    },
+    /** «Start en tråd i prosjektet»: a new thread, made in the project by its first question. */
+    newThreadInProject: (id: string) => {
+      setSelection({});
+      leave(undefined);
+      startsIn.current = id;
+      setFocusField((n) => n + 1);
+    },
     renameThread: onRename
       ? async (thread: ThreadRow, title: string) => {
           await onRename(thread, title);

@@ -35,6 +35,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Ask, streamed                               | same with `"stream": true` (and `"genai_stream": "live"`)                                                       |
 | Stop an answer the person asked for         | `POST /v1/tasks/{task}/cancel` with the `genai-task` header value (see Stopping a run)                          |
 | Conversations                               | `GET/POST /api/conversations`, `GET/PUT/DELETE /api/conversations/{id}`                                         |
+| Projects of the caller                      | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{id}`, `PUT /api/conversations/{id}/project`            |
 | Datasets a service searches, with filters   | `_datasets` on `GET /v1/models` (see Datasets and filters)                                                      |
 | Datasets and the filter fields they declare | `GET /api/datasets`, `GET /api/datasets/{id}`                                                                   |
 | Facet values to build filters               | `GET /api/facets?tenant=&dataset-config-key=&fields=a,b&filter=<json>`                                          |
@@ -218,19 +219,37 @@ Older platforms without `_pickable` can fall back to `_chat || _default`.
 
 Shapes:
 
-| Call                             | Body                                                           | Answer                                                                        |
-| -------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `GET /api/conversations`         | query `page_size` (1 to 100, default 50), `page_index`, `tags` | `{ conversations: [Conversation], total, pageSize, pageIndex }`, newest first |
-| `POST /api/conversations`        | `{ "service"?, "title"?, "tags"? }`                            | `201 { conversation: Conversation }`                                          |
-| `GET /api/conversations/{id}`    |                                                                | `{ conversation: Conversation, messages: [Message] }`                         |
-| `PUT /api/conversations/{id}`    | `{ "title"?, "topic"?, "tags"? }`                              | `{ conversation: Conversation }`                                              |
-| `DELETE /api/conversations/{id}` |                                                                | `{ success: true }`                                                           |
+| Call                             | Body                                                                      | Answer                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET /api/conversations`         | query `page_size` (1 to 100, default 50), `page_index`, `tags`, `project` | `{ conversations: [Conversation], total, pageSize, pageIndex }`, newest first |
+| `POST /api/conversations`        | `{ "service"?, "title"?, "tags"? }`                                       | `201 { conversation: Conversation }`                                          |
+| `GET /api/conversations/{id}`    |                                                                           | `{ conversation: Conversation, messages: [Message] }`                         |
+| `PUT /api/conversations/{id}`    | `{ "title"?, "topic"?, "tags"? }`                                         | `{ conversation: Conversation }`                                              |
+| `DELETE /api/conversations/{id}` |                                                                           | `{ success: true }`                                                           |
 
 - `service` is a service id or a model `id`; `agent` and `agent-id` are accepted for headless-rag compatibility.
-- `Conversation` is `{ id, topic, serviceId, agentId, userId, tags, created }`; `agentId` is the same as `serviceId`, kept for compatibility; `created` is milliseconds since 1970.
+- `Conversation` is `{ id, topic, serviceId, agentId, userId, tags, created, projectId }`; `agentId` is the same as `serviceId`, kept for compatibility; `created` is milliseconds since 1970; `projectId` is the caller's project the conversation is in, or `null` (servers from before projects leave it out).
+- `project` on `GET /api/conversations` lists one project's conversations by its id, or those in no project with `none`; without it, every conversation.
 - `Message` is `{ id, role, text, created, tags, filterValue, chunks, sources?, markers?, task?, stopped?, runState?, attachments?, input? }`. `stopped: true` is on an assistant message whose run was cancelled: its `text` is the answer as far as it had come, with no sources. `role` is `user` or `assistant`; system prompts are never returned. On a user message, `input` holds the form values and `attachments` the attached file names. On an assistant message, `sources` are the sources as the answer gave them (`{ index?, title, url?, document_id?, excerpts, markers?, version?, published_at?, publisher?, document_type? }`, the same shape and rule as Citations and sources, so `[N]` in `text` is the source with `index: N`), `markers` is the answer's `markers` list when the service cites excerpts (ADR 0052), so `[N]` resolves to one excerpt as it did in the answer, and `task` is the id for feedback. A turn answered through MCP has no `sources`; when the service cites excerpts, its `markers` are the tool result's `structuredContent.markers`, and its `task` is the run's id, as on a `/v1` turn. Turns answered through MCP before that id was kept have no `task`. Messages stored before markers were kept have no `markers` list. `chunks` (`[{ chunkId, docTitle, docNum, contentMarkdown }]`) is the older per-chunk list, kept for headless-rag clients; use `sources`. Messages stored before `sources` existed have only `chunks`.
 - On a user message, `task` is the run that answers it, through `/v1` or MCP; questions stored before that have none. The last question on the active branch with no answer stored after it also carries `runState`. It is `running` while the run goes on, and after the run completed until the service's deadline, counted from the start of the run, since the answer may still be on its way to the store. It is `failed` when no answer will come: the run failed or stopped to wait for input, or the deadline has passed. It is `cancelled` when the run was cancelled. While it is `running`, read the thread again later. Only the key or signed-in person that asked gets `runState`, and only the state; it is absent when the answer is stored, when the run cannot be read, and on a question with no `task`.
 - `PUT` treats `title` and `topic` as the same field. Any other key answers `400 unknown_field`.
+
+### Projects
+
+A project groups the caller's own conversations under a name and a goal. On each turn of a conversation in a project, the platform reads the goal from the project and gives it to the model after the service's own instructions, and before the house style and the answer language. Nothing in the request sets it. A project is owned as a conversation is (Who owns a conversation): another owner's project answers `404 project_not_found`, as one that does not exist.
+
+| Call                                  | Body                              | Answer                                      |
+| ------------------------------------- | --------------------------------- | ------------------------------------------- |
+| `GET /api/projects`                   |                                   | `{ projects: [UserProject] }`, newest first |
+| `POST /api/projects`                  | `{ "name", "goal" }`              | `201 { project: UserProject }`              |
+| `GET /api/projects/{id}`              |                                   | `{ project: UserProject }`                  |
+| `PUT /api/projects/{id}`              | `{ "name"?, "goal"? }`            | `{ project: UserProject }`                  |
+| `DELETE /api/projects/{id}`           |                                   | `{ success: true, threads }`                |
+| `PUT /api/conversations/{id}/project` | `{ "projectId": string \| null }` | `{ conversation: Conversation }`            |
+
+- `UserProject` is `{ id, name, goal, created, updated }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
+- A conversation is in at most one project. `PUT /api/conversations/{id}/project` moves it into one of the caller's projects, or out with `null`; it gets the goal from its next question, and earlier answers do not change.
+- Deleting a project puts its conversations back in no project, and `threads` says how many. They answer without the goal from their next question.
 
 ### Who owns a conversation
 

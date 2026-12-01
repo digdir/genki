@@ -28,7 +28,11 @@ import {
   Filter,
   FilterBasis,
   FilterRead,
+  MoveThread,
   NotFoundState,
+  ProjectForm,
+  ProjectPage,
+  Projects,
   SettingsLinks,
   SettingsMenu,
   Shell,
@@ -878,9 +882,11 @@ const AssistantBody = ({
   );
 
   // ── Threads ──
+  // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
+  const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
   const threadList = (
     <Threads
-      threads={a.threadRows}
+      threads={looseThreads}
       failed={a.threadsFailed}
       onRetry={a.reloadThreads}
       currentId={a.page === 'chat' ? a.currentId : undefined}
@@ -921,6 +927,29 @@ const AssistantBody = ({
       // The dev-trader board's list in the next look: no search, and no way to the filter here.
       {...(next ? { variant: 'nav' as const, search: false } : {})}
     />
+  );
+
+  // ── Projects, always above the threads (the 00-Prosjekter canvas, F8) ──
+  const projectHref = () => a.hrefOf(a.currentId);
+  const projectsBlock = a.projectsOn ? (
+    <Projects
+      projects={a.projectList}
+      failed={a.projectsFailed}
+      onRetry={a.reloadProjects}
+      currentId={a.projectView?.kind === 'page' ? a.projectView.id : undefined}
+      projectHref={projectHref}
+      onOpenProject={(project) => a.showProject(project.id)}
+      onNewProject={() => a.newProject()}
+      {...(next ? { headingLevel: 3 as const } : {})}
+    />
+  ) : null;
+  const sidePanel = projectsBlock ? (
+    <>
+      {projectsBlock}
+      {threadList}
+    </>
+  ) : (
+    threadList
   );
 
   // ── The reader with its profile menu (`readerMenu`): the profile button at the primary panel's
@@ -998,7 +1027,7 @@ const AssistantBody = ({
         ? {
             label: threadsAndFilter,
             ...threadsTitle,
-            children: threadList,
+            children: sidePanel,
             ...footPart,
             ...nextPrimary,
           }
@@ -1027,7 +1056,7 @@ const AssistantBody = ({
     primary = {
       label: filterPanel ? threadsAndFilter : t('threads.heading'),
       ...threadsTitle,
-      children: threadList,
+      children: sidePanel,
       ...footPart,
       ...nextPrimary,
       ...(next ? { rail: newThreadRail } : {}),
@@ -1384,6 +1413,39 @@ const AssistantBody = ({
       ) : (
         <SettingsGeneral {...general} settingsNote={settingsNote} />
       );
+  } else if (a.page === 'project' && a.projectView) {
+    const view = a.projectView;
+    const shown = view.kind === 'new' ? undefined : a.projectList?.find((p) => p.id === view.id);
+    const rows = a.threadRows ?? [];
+    const inside = (id: string) =>
+      rows
+        .filter((row) => row.projectId === id)
+        .sort((x, y) => Number(new Date(y.updatedAt)) - Number(new Date(x.updatedAt)));
+    main =
+      view.kind === 'page' && shown ? (
+        <ProjectPage
+          project={shown}
+          threads={inside(shown.id)}
+          created={view.created}
+          threadHref={(thread) => a.hrefOf(thread.id)}
+          onOpenThread={(thread) => a.leave(thread.id)}
+          onNewThread={() => a.newThreadInProject(shown.id)}
+          onEdit={() => a.editProject(shown.id)}
+          onDelete={() => a.deleteProject(shown.id)}
+          headingLevel={framed ? 2 : 1}
+        />
+      ) : view.kind === 'page' ? null : (
+        <ProjectForm
+          key={view.kind === 'edit' ? view.id : 'new'}
+          project={shown}
+          threads={(looseThreads ?? [])
+            .filter((row) => row.id !== (view.kind === 'new' ? view.thread : undefined))
+            .toSorted((x, y) => Number(new Date(y.updatedAt)) - Number(new Date(x.updatedAt)))}
+          onSubmit={a.saveProject}
+          onCancel={a.cancelProject}
+          headingLevel={framed ? 2 : 1}
+        />
+      );
   } else if (a.page === 'settings' && settingsOn) {
     main = (
       <Settings
@@ -1498,15 +1560,31 @@ const AssistantBody = ({
   }
 
   const settingsPage = a.page === 'settings' && settingsOn;
+  const projectPage = a.page === 'project';
+  // P3: «Legg i prosjekt» over the conversation of a thread genki keeps.
+  const thread = a.currentId ? a.threadRows?.find((row) => row.id === a.currentId) : undefined;
+  const moveThread =
+    a.projectsOn && a.page === 'chat' && thread ? (
+      <MoveThread
+        projects={a.projectList ?? []}
+        currentProjectId={thread.projectId}
+        onMove={(project) => void a.moveThread(thread.id, project)}
+        onNewProject={() => a.newProject(thread.id)}
+      />
+    ) : undefined;
   return (
     <Shell
       primary={primary}
+      {...(moveThread ? { mainPinned: moveThread } : {})}
       secondary={nextSettings ? undefined : secondary}
       request={a.request}
       // The next look: cards, and the thread's title as the page's `h1` over the conversation.
       // «Innstillinger» keeps its own `h1` until it gets its own panels.
       {...(next
-        ? { frame: 'cards' as const, mainTitle: settingsPage ? undefined : a.threadTitle }
+        ? {
+            frame: 'cards' as const,
+            mainTitle: settingsPage || projectPage ? undefined : a.threadTitle,
+          }
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both
       // panels stay open there.
