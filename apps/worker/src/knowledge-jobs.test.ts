@@ -234,6 +234,7 @@ describe('the worker and the knowledge queues', () => {
       'knowledge.export',
       'knowledge.fill',
       'knowledge.index',
+      'knowledge.rederive',
       'knowledge.replace',
       'knowledge.seed',
     ]);
