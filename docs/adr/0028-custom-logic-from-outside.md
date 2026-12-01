@@ -1,8 +1,8 @@
 # 0028 Custom logic comes from outside
 
-Status: accepted, 2026-10-12 (partly built). Proposed 2026-10-09
+Status: accepted, 2026-10-12 (partly built; the run toolbox for remote agents amended by [ADR 0080](0080-run-toolbox-for-remote-agents.md), not built, 2026-12-01). Proposed 2026-10-09
 
-Not built yet: external step blocks.
+Not built yet: external step blocks, and `remote-agent/v2` with the run toolbox (ADR 0080).
 
 ## Decision
 

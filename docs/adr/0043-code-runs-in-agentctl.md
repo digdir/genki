@@ -1,6 +1,6 @@
 # 0043 Code runs in agentctl, not in the platform
 
-Status: proposed, 2026-10-29 (partly built: the dependency rule, 2026-11-03)
+Status: proposed, 2026-10-29 (partly built: the dependency rule, 2026-11-03; an engine may receive a run token, amended by [ADR 0080](0080-run-toolbox-for-remote-agents.md), not built, 2026-12-01)
 
 ## Context
 

@@ -1,10 +1,10 @@
 # 0031 Services, variants and ways of working
 
-Status: accepted, 2026-10-12 (partly built; fixed filters per variant, 2026-11-10; ways of working without a dataset, 2026-11-13)
+Status: accepted, 2026-10-12 (partly built; fixed filters per variant, 2026-11-10; ways of working without a dataset, 2026-11-13; Agent records and their labels, not built, 2026-12-01)
 
-Not built yet: the builder assistant panel in the portal's step-flow editor (the API route for step-flow drafts exists), and the read-only diagram on the assistant's proposal cards.
+Not built yet: the builder assistant panel in the portal's step-flow editor (the API route for step-flow drafts exists), the read-only diagram on the assistant's proposal cards, and everything under "Agent records" below (ADR 0079).
 
-Amends 0004, 0007 and 0017. Touches 0026 and 0030.
+Amends 0004, 0007 and 0017. Touches 0026 and 0030. Amended by 0079.
 
 ## Decision
 
@@ -25,6 +25,20 @@ Amends 0004, 0007 and 0017. Touches 0026 and 0030.
   - a service is never called an agent, and a variant is never called an agent.
 
   "Agent" stays as a protocol term in the integration screens (A2A, agent card) and in existing API names (`_agent_id`, `agent`, `agentId`, the operator plug-in kind `agents`).
+
+- **Agent records (decided 2026-12-01, not built).** While the flag `agentRecords` (ADR 0079) is on for the person reading, "Agent" means one thing: a record an owner makes, `kind: Agent`, which a variant runs through `agent-ref@1`. A service is still never called an agent, and a variant is still never called an agent. With the flag off, every text stays as above. The labels, all pending a Klarspråk check:
+
+  | Bokmål                | English                      | What it is                                                                    |
+  | --------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
+  | Agent                 | Agent                        | An Agent record, `runtime: genki`                                             |
+  | Egen motor            | Own engine                   | An Agent record with `runtime: remote`, and the `remote-agent` way of working |
+  | Flyt                  | Flow                         | `kind: StepFlow`, today shown as «Fast stegflyt»                              |
+  | Innsats               | Effort                       | The Agent's `effort` preset, named by behaviour (`fast`, `deep`, `custom`)    |
+  | Lesere                | Readers                      | Read-only helpers an Agent may start inside its run (subagents)               |
+  | Søker selv (klassisk) | Searches by itself (classic) | Today's `agent-loop` way of working, during the transition                    |
+  - **Innsats, not mode.** The rule against "Modus" and "mode" holds, so the preset is «Innsats» / "Effort". A service may give its own variants titles such as «Sparring» or «Grundig».
+  - **Lesere, not agents.** Helpers that only read are never called agents or subagents in text a person reads.
+  - **Transition labels.** While the flag is on, the way-of-working picker shows today's `agent-loop` as «Søker selv (klassisk)» / "Searches by itself (classic)" beside the Agent records, and "Agent" is used for records only. The step type `agent@1` keeps «La modellen søke selv». When `agent-loop` is retired (ADR 0079), the transition label goes with it.
 
 - **A variant may have its own way of working, including a step flow.** This replaces the rule in 0007 that a variant cannot switch to a step flow. A variant without its own `strategy` uses the service's. Every flow a service can run, from the service, a variant's own strategy, or a variant's `overrides.flow`, is checked at publish like the service-level one: the flow is published, its inputs match the input fields, its tool steps use tools the service lists, and a table output comes only from a flow. The runtime compiles one capability per variant with that variant's strategy, and the builder test run, the playground (`setup.service.variant`) and eval runs (`variant`) can run one named variant.
 - **A variant may pin a retrieval filter** (`variants[].filters`, the shape a caller sends as `filters`). It applies to every search the variant makes, a caller's filters are added to it, so a caller can narrow it but not widen it, and publish refuses a field that none of the service's datasets declares or a type the field cannot run. Reading a document by its id is not filtered.
