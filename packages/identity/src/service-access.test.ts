@@ -5,6 +5,7 @@ import {
   PLATFORM_RESOURCE,
   serviceAccessPolicy,
   type IdentityLookup,
+  type ServiceSelection,
 } from './index.js';
 
 const ORG = '991825827';
@@ -20,7 +21,10 @@ const service = (id: string, tenant = ORG): Ref => ({
   tenant,
 });
 
-const policy = (selected: Record<string, string[]>, fail = false) =>
+const selection = (value: string[] | ServiceSelection | undefined) =>
+  Array.isArray(value) ? { people: value, entraGroups: [] } : value;
+
+const policy = (selected: Record<string, string[] | ServiceSelection>, fail = false) =>
   serviceAccessPolicy(
     { decide: async () => ({ allow: true }) },
     {
@@ -28,7 +32,7 @@ const policy = (selected: Record<string, string[]>, fail = false) =>
       key,
       selectedFor: async (tenant, id) => {
         if (fail) throw new Error('store down');
-        return tenant === ORG ? selected[id] : undefined;
+        return tenant === ORG ? selection(selected[id]) : undefined;
       },
     },
   );
@@ -102,7 +106,7 @@ describe('access to a service limited to selected people', () => {
         identities,
         key,
         selectedFor: async (_tenant, id) =>
-          id === 'rapport' ? [key(pids.kari as string)] : undefined,
+          id === 'rapport' ? selection([key(pids.kari as string)]) : undefined,
         draftServiceOf: (id) => (id === draft.id ? { tenant: ORG, service: 'rapport' } : undefined),
       },
     );
@@ -123,5 +127,78 @@ describe('access to a service limited to selected people', () => {
     expect((await policy({ rapport: [] }).decide(per, 'read', service('rapport'))).allow).toBe(
       true,
     );
+  });
+});
+
+describe('access to a service limited to Entra ID groups', () => {
+  const PILOTS = '0f0e0d0c-0b0a-4908-8706-050403020100';
+  const OTHERS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const entraIn = (...groups: string[]): Principal => ({
+    kind: 'employee',
+    issuer: 'ansattporten',
+    subject: 'entra-1',
+    tenant: ORG,
+    assurance: 'entraid',
+    entraGroups: groups,
+  });
+  const pilotsOnly = { rapport: { people: [], entraGroups: [PILOTS] } };
+
+  it('lets an Entra login in a chosen group invoke the service', async () => {
+    const decision = await policy(pilotsOnly).decide(
+      entraIn(OTHERS, PILOTS),
+      'invoke',
+      service('rapport'),
+    );
+    expect(decision.allow).toBe(true);
+  });
+
+  it('refuses an Entra login in none of the chosen groups', async () => {
+    const decision = await policy(pilotsOnly).decide(entraIn(OTHERS), 'invoke', service('rapport'));
+    expect(decision).toMatchObject({
+      allow: false,
+      reason: 'the organisation has limited this service to selected people',
+    });
+  });
+
+  it('matches a group without regard to case', async () => {
+    const upper = { rapport: { people: [], entraGroups: [PILOTS.toUpperCase()] } };
+    expect((await policy(upper).decide(entraIn(PILOTS), 'invoke', service('rapport'))).allow).toBe(
+      true,
+    );
+  });
+
+  it('refuses a person with no groups on a service limited to groups only', async () => {
+    expect((await policy(pilotsOnly).decide(kari, 'invoke', service('rapport'))).allow).toBe(false);
+  });
+
+  it('lets chosen people and members of chosen groups in when the list has both', async () => {
+    const both = { rapport: { people: [key(pids.kari as string)], entraGroups: [PILOTS] } };
+    const decide = (who: Principal) => policy(both).decide(who, 'invoke', service('rapport'));
+    expect((await decide(kari)).allow).toBe(true);
+    expect((await decide(entraIn(PILOTS))).allow).toBe(true);
+    expect((await decide(per)).allow).toBe(false);
+    expect((await decide(entraIn(OTHERS))).allow).toBe(false);
+  });
+
+  it('counts groups only on an Entra login', async () => {
+    const claimed: Principal = { ...kari, entraGroups: [PILOTS] };
+    expect((await policy(pilotsOnly).decide(claimed, 'invoke', service('rapport'))).allow).toBe(
+      false,
+    );
+  });
+
+  it('still asks the inner policy about a group member', async () => {
+    const refusing = serviceAccessPolicy(
+      { decide: async () => ({ allow: false, reason: 'no use-services' }) },
+      {
+        identities,
+        key,
+        selectedFor: async () => ({ people: [], entraGroups: [PILOTS] }),
+      },
+    );
+    expect(await refusing.decide(entraIn(PILOTS), 'invoke', service('rapport'))).toMatchObject({
+      allow: false,
+      reason: 'no use-services',
+    });
   });
 });

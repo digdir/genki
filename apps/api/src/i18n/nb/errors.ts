@@ -706,8 +706,11 @@ export const routeErrors = defineNamespace({
   quotaRequestRejected: 'forespørselen om kvote er allerede avslått',
   onlyTenantLimitsServiceAccess: 'bare virksomheten begrenser hvem som kan bruke tjenestene sine',
   serviceAccessModeValues: 'modus må være all eller selected',
-  chooseAtLeastOnePerson: 'velg minst én person',
+  chooseAtLeastOnePersonOrGroup: 'velg minst én person eller Entra-gruppe',
   onlyPeopleInOrganisation: 'bare personer i virksomheten kan velges',
+  entraGroupsList: 'entraGroups må være en liste med gruppe-ID-er',
+  entraGroupByObjectId: 'en Entra-gruppe oppgis med objekt-ID-en, ikke «{notIds}»',
+  entraGroupsAtMost: 'høyst {maxServiceEntraGroups} Entra-grupper på én tjeneste',
 });
 
 export const demoErrors = defineNamespace({
