@@ -212,6 +212,22 @@ describe('heavy work waits for the night window', () => {
     ]);
   });
 
+  it('a change of the night window moves waiting re-derive batches to its next start', async () => {
+    let setting = '01:00-06:00';
+    const t = deps({ window: () => setting });
+    const window = heavyWindow(t.deps, {
+      build: noop(knowledgeBuildQueue),
+      fill: noop(knowledgeFillQueue),
+    });
+    await window.tick();
+    setting = 'always';
+    await window.tick();
+    expect(t.retimed.filter((r) => r.queues.includes('knowledge.rederive'))).toEqual([
+      { queues: ['knowledge.rederive'], startAfter: new Date(nextStart) },
+      { queues: ['knowledge.rederive'], startAfter: day },
+    ]);
+  });
+
   it("a change of the night window moves waiting replacement convert jobs, and leaves a run's own convert jobs as they are", async () => {
     let setting = 'always';
     const t = deps({ window: () => setting });

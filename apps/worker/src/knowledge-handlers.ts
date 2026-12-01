@@ -70,6 +70,7 @@ import {
 } from '@genai/port-knowledge';
 import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding';
 import type { RunProgress } from './run-progress.js';
+import { rederiveWork, type RederiveDeps } from './conversion-rederive.js';
 import { seedWork } from './conversion-seed.js';
 import { nativeOutputEntry, type NativeOutputStore } from '@genai/port-blob';
 import type { PortContext } from '@genai/kernel';
@@ -108,8 +109,14 @@ export interface KnowledgeHandlerDeps {
    * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
    * parts as `docling-parts` 3, with heading levels (issue 516) and without running headers (issue
    * 635), and version 2 beside it for one release. Without it, or when it fails, the parts are version 1.
+   * A re-derive job reads it too, on a worker without Docling (issue 1184).
    */
   pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
+  /**
+   * A dataset's files under a sha256 prefix, and a KUDOS file's verified bytes: with them, with
+   * `pdfLayout` and Docling's output in Blob, the worker works re-derive batches (issue 1184).
+   */
+  rederive?: Pick<RederiveDeps, 'files' | 'fetch'>;
   /**
    * The Blob container for converters' native output (#473), keyed by file sha256; the text layer
    * has none, so nothing is written there until Docling.
@@ -1289,6 +1296,21 @@ export const knowledgeWork = (
                 NonNullable<KnowledgeHandlerDeps['nativeOutputs']>
               >,
               sendIndex,
+              ...(deps.log ? { log: deps.log } : {}),
+              ...(deps.bound ? { bound: deps.bound } : {}),
+            }),
+          ]
+        : []),
+      ...(deps.conversions && deps.nativeOutputs?.read && deps.pdfLayout && deps.rederive
+        ? [
+            rederiveWork({
+              conversions: deps.conversions,
+              outputs: { read: deps.nativeOutputs.read },
+              ...deps.rederive,
+              pdfLayout: deps.pdfLayout,
+              sendIndex,
+              queue: deps.knowledge,
+              heavy: deps.heavy,
               ...(deps.log ? { log: deps.log } : {}),
               ...(deps.bound ? { bound: deps.bound } : {}),
             }),
