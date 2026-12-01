@@ -134,6 +134,8 @@ param assistantBffEnabled = true
 param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
+  // The assistant for the submissions to the new national AI strategy; stage 'hostnames' once DNS points at the host.
+  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'none' }
 ]
 var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
 param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
