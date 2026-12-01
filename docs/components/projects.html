@@ -120,10 +120,11 @@
               </li>
               <li>
                 On each turn the API reads the goal from the thread's project, never from the
-                request. The guard adds it to the answer calls of agent-loop, rag-single-shot,
-                single-call and step-flow, after the service's instructions and before the house
-                style and the answer language, so the owner's and the organisation's text comes last
-                and wins. remote-agent does not get it. It adds no model call. The service's input
+                request. The guard adds it, between marks of its own, to the calls marked as answer
+                calls: those of agent-loop, rag-single-shot, single-call, and step-flow's retrieval
+                step and streaming model step. It goes after the service's instructions and before
+                the house style and the answer language, so the organisation's text comes last and
+                wins. remote-agent does not get it. It adds no model call. The service's input
                 checks read the goal with the question, and its personal-data rule masks the goal as
                 it masks the question.
               </li>
@@ -297,7 +298,9 @@
               </li>
               <li>
                 The service owner's instructions and the organisation's house style must win over a
-                user's goal, so the goal comes before them in the answer call.
+                user's goal. The goal comes after the service's instructions and before the house
+                style and the answer language, and the model is told to follow it only where it goes
+                against neither.
               </li>
               <li>
                 «Om deg» sends nothing to the model today: the hosted assistant gives that page only
@@ -317,7 +320,14 @@
                 A run resumed after an interrupt, such as a person's review, answers without the
                 goal: the goal is read when a question is asked and is not kept with the run.
               </li>
-              <li>The project's page has no address of its own yet, so a reload opens the chat.</li>
+              <li>
+                The project's page has no address of its own yet, so a reload opens the chat, and a
+                project in «Prosjekter» is a button that cannot be opened in a new tab.
+              </li>
+              <li>
+                A step-flow model step that does not stream, and live-session, mark no answer call,
+                so they answer without the goal.
+              </li>
               <li>
                 A project has no retention of its own: it stays until its owner deletes it, also
                 when retention has deleted its threads.
