@@ -435,6 +435,7 @@ export const setupList = {
   noFields: 'No fields yet.',
   addField: 'Add field',
   fileTypes: 'File types',
+  fileTypesDocuments: 'Text, Markdown, CSV, JSON, PDF and Word (.docx)',
   fileTypesText: 'Text, Markdown, CSV and JSON',
   fileMax: 'Largest file',
   fileCount: 'Number of files',

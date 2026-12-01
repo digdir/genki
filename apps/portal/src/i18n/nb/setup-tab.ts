@@ -433,6 +433,7 @@ export const setupList = defineNamespace({
   noFields: 'Ingen felter ennå.',
   addField: 'Legg til felt',
   fileTypes: 'Filtyper',
+  fileTypesDocuments: 'Tekst, Markdown, CSV, JSON, PDF og Word (.docx)',
   fileTypesText: 'Tekst, Markdown, CSV og JSON',
   fileMax: 'Største fil',
   fileCount: 'Antall filer',
