@@ -16,6 +16,12 @@ import type {
 } from '../api/datasets';
 import { isOpen } from '../api/datasets';
 import type { MockHandler } from '../mock';
+import {
+  exampleExtraDatasets,
+  exampleExtraExecutions,
+  exampleExtraPipelines,
+  withRecentDates,
+} from './example/datasets';
 
 export interface DatasetsMockOptions {
   datasets?: DatasetDetailView[];
@@ -27,6 +33,7 @@ export interface DatasetsMockOptions {
   documents?: Record<string, DatasetDocumentDetail[]>;
   documentsFound?: Record<string, number | undefined>;
   listing?: Record<string, DocumentListing>;
+  example?: boolean;
 }
 
 const day = 86_400_000;
@@ -128,6 +135,8 @@ export const exampleLiveDatasets: DatasetDetailView[] = [
 
 const ownerNames: Record<string, string> = {
   '999888777': 'Testetaten',
+  '999777666': 'Prøvekommunen',
+  '999666555': 'Eksempeldirektoratet',
   digdir: 'Digitaliseringsdirektoratet',
 };
 
@@ -297,10 +306,28 @@ const sortValue = (d: DatasetDocumentDetail, key: DocumentSortKey) =>
 const slugOk = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => {
-  const datasets = structuredClone(options.datasets ?? exampleLiveDatasets);
-  const pipelines = new Map(Object.entries(structuredClone(options.pipelines ?? examplePipelines)));
+  const example = options.example ?? import.meta.env.MODE !== 'test';
+  const datasets = structuredClone(
+    options.datasets ??
+      (example
+        ? [...withRecentDates(exampleLiveDatasets), ...exampleExtraDatasets()]
+        : exampleLiveDatasets),
+  );
+  const pipelines = new Map(
+    Object.entries(
+      structuredClone(
+        options.pipelines ??
+          (example ? { ...examplePipelines, ...exampleExtraPipelines } : examplePipelines),
+      ),
+    ),
+  );
   const executions = new Map(
-    Object.entries(structuredClone(options.executions ?? exampleExecutions)),
+    Object.entries(
+      structuredClone(
+        options.executions ??
+          (example ? { ...exampleExecutions, ...exampleExtraExecutions() } : exampleExecutions),
+      ),
+    ),
   );
   const uploads = new Map(Object.entries(structuredClone(options.uploads ?? exampleUploads)));
   const polls = new Map<string, number>();
