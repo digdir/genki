@@ -387,7 +387,7 @@ const problemHeaders = { 'content-type': 'application/problem+json' };
 
 export const bodyLimits = {
   /**
-   * Two files of 10 MB as base64, with the rest of the question: a larger body held while the worker
+   * Two files of 10 MiB as base64, with the rest of the question: a larger body held while the worker
    * reads a PDF would take too much of an API replica's memory (ADR 0077).
    */
   chat: 32 * 1024 * 1024,
@@ -1194,7 +1194,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     model: string,
     conversationId: string | undefined,
     next: () => Promise<
-      | { refused: { status: number; body: unknown } }
+      | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
       | { task: string; stream: ReadableStream<Uint8Array> }
     >,
   ) => {
@@ -1230,7 +1230,17 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           const started = await next();
           clearInterval(keepAlive);
           if ('refused' in started) {
-            send(chunk(isRecord(started.refused.body) ? started.refused.body : {}, 'error'));
+            // The headers went first, so a quota refusal's retry-after comes in the chunk.
+            const retryAfter = Number(started.refused.headers?.['retry-after']);
+            send(
+              chunk(
+                {
+                  ...(isRecord(started.refused.body) ? started.refused.body : {}),
+                  ...(Number.isFinite(retryAfter) ? { retry_after: retryAfter } : {}),
+                },
+                'error',
+              ),
+            );
             write(encoder.encode('data: [DONE]\n\n'));
           } else {
             send(chunk({ genai_task: started.task }));
@@ -1239,15 +1249,10 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               write(part.value);
           }
         } catch (error) {
+          // The client gets a general message; what went wrong stays in the server's log.
+          console.error('a streamed question with files failed', error);
           send(
-            chunk(
-              errorBody(
-                'internal_error',
-                error instanceof Error ? error.message : String(error),
-                500,
-              ),
-              'error',
-            ),
+            chunk(errorBody('internal_error', 'The question could not be answered.', 500), 'error'),
           );
           write(encoder.encode('data: [DONE]\n\n'));
         } finally {

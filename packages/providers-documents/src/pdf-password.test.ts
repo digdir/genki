@@ -8,8 +8,8 @@ const word = () => randomBytes(6).toString('hex');
 describe('the password check of an uploaded PDF', () => {
   it('a PDF that needs a password to open is found before it is read', async () => {
     const locked = await encryptedPdf(['Hemmelig side'], {
-      userPassword: word(),
-      ownerPassword: word(),
+      open: word(),
+      owner: word(),
     });
 
     expect(await pdfNeedsPassword(locked)).toBe(true);
@@ -17,7 +17,7 @@ describe('the password check of an uploaded PDF', () => {
 
   it('a PDF locked only against printing opens, and its text is read', async () => {
     const printLocked = await encryptedPdf(['Fristen er 1. mars'], {
-      ownerPassword: word(),
+      owner: word(),
       print: false,
     });
 

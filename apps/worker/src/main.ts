@@ -247,6 +247,19 @@ const docling = process.env.DOCLING_URL
       onTask: (task) => log('docling task', { ...task }),
     })
   : undefined;
+// Files sent with a question get a Docling client of their own: a question waits 2 minutes, so the
+// server is asked to stop a task by then and the client polls often (ADR 0077). The worker gives it
+// up for the text layer before the wait ends, even while the client still waits for a replica.
+const uploadDocling = process.env.DOCLING_URL
+  ? doclingConverter({
+      url: process.env.DOCLING_URL,
+      credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
+      documentTimeoutSeconds: 100,
+      pollIntervalMs: 3_000,
+      countPages: pdfPageCount,
+      onTask: (task) => log('docling upload task', { ...task }),
+    })
+  : undefined;
 log('document converter', {
   converter: docling ? 'docling' : 'text-layer',
   convertConcurrency,
@@ -327,7 +340,7 @@ const work = [
   // PDF and Word files sent with a question, read next to their upload (ADR 0077).
   uploadConvertWork({
     blobs: new FileSystemBlobStore(blobDir),
-    ...(docling ? { docling } : {}),
+    ...(uploadDocling ? { docling: uploadDocling } : {}),
     converter: createLocalConverter({
       onUnreadablePage: (page) => log('a PDF page of an upload could not be read', { ...page }),
     }),

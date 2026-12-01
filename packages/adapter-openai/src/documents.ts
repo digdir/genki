@@ -31,6 +31,8 @@ export interface StoredDocuments {
   reading: string[];
   /** The parts the question gets, once every file is read, or why it cannot be asked. */
   parts: Promise<{ parts: Part[]; skipped: SkippedDocument[] } | DocumentProblem>;
+  /** Deletes every file this question kept and their readings, for a caller that keeps none. */
+  discard(): Promise<void>;
 }
 
 export interface RuntimeDocumentStore {

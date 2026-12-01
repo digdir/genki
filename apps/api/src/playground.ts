@@ -1010,18 +1010,23 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const uploaded = found ? {} : { uploaded: saved.path };
       const name = saved.path.slice(saved.path.lastIndexOf('/') + 1);
       const type = saved.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+      // A file it refuses is not kept; the one it reads stays as the run's input until the run ends.
+      const refuse = async (refused: { message: string; status: 400 | 413 | 415 | 422 | 504 }) => {
+        if (!found) await deps.blobs.delete({ tenant, path: saved.path });
+        return { path: 'input.file', message: refused.message, status: refused.status };
+      };
       const wrong = checkContent(name, type, saved.body);
-      if (wrong) return { path: 'input.file', message: wrong.message, status: wrong.status };
+      if (wrong) return refuse(wrong);
       if (convertedTypes.includes(type)) {
-        const read = await (
-          await deps.uploads.store(
-            principal,
-            [{ name, mediaType: type, body: saved.body }],
-            'playground',
-          )
-        ).parts;
-        if (!('parts' in read))
-          return { path: 'input.file', message: read.message, status: read.status };
+        const intake = await deps.uploads.store(
+          principal,
+          [{ name, mediaType: type, body: saved.body }],
+          'playground',
+        );
+        const read = await intake.parts;
+        // The run's input is the text, so the intake's copy and its reading go at once.
+        await intake.discard();
+        if (!('parts' in read)) return refuse(read);
         const text = read.parts.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []));
         return { ...uploaded, parts: [{ kind: 'text', text: text.join('\n\n') }] };
       }

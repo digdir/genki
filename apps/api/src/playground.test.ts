@@ -911,6 +911,51 @@ describe('the playground', () => {
     expect([scanned.status, notPdf.status]).toEqual([422, 415]);
   });
 
+  it('the playground keeps no file it refused, and no copy of a PDF it read', async () => {
+    const { blobs, run } = await boot();
+    const before = await blobs.list(tenant);
+
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'skannet.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n').toString('base64'),
+        },
+      },
+    });
+
+    expect([notPdf.status, scanned.status]).toEqual([415, 422]);
+    expect(await blobs.list(tenant)).toEqual(before);
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'søknad.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker\n%%EOF\n').toString(
+            'base64',
+          ),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
+  });
+
   it('the bundled sample file can be run without uploading anything', async () => {
     const { blobs, model, run } = await boot();
 

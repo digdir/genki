@@ -17,6 +17,7 @@ import {
   uploadFolder,
   uploadReading,
   uploadReadingName,
+  uploadWaitMs,
   type UploadConvertJob,
   type UploadReading,
 } from '@genai/jobs';
@@ -33,7 +34,14 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-export const runtimeDocumentTypes = (spec: unknown): string[] => {
+/**
+ * The document types a service's question takes: those it accepts that genki reads, PDF and Word
+ * only where a worker reads them (`converted`).
+ */
+export const runtimeDocumentTypes = (
+  spec: unknown,
+  { converted = true }: { converted?: boolean } = {},
+): string[] => {
   const s = (spec ?? {}) as {
     knowledge?: { runtimeDocuments?: unknown };
     input?: { accepts?: unknown };
@@ -44,7 +52,9 @@ export const runtimeDocumentTypes = (spec: unknown): string[] => {
     ...new Set(
       accepts.flatMap((a) => {
         const type = typeof a === 'string' ? (a.split(';')[0]?.trim().toLowerCase() ?? '') : '';
-        return readableTypes.has(type) ? [type] : [];
+        return readableTypes.has(type) && (converted || !convertedTypes.includes(type))
+          ? [type]
+          : [];
       }),
     ),
   ];
@@ -78,9 +88,9 @@ const specOf = (definition: unknown): unknown => {
     : undefined;
 };
 
-export const fileInputOf = (definition: unknown) => {
+export const fileInputOf = (definition: unknown, options: { converted?: boolean } = {}) => {
   const spec = specOf(definition);
-  const documents = runtimeDocumentTypes(spec);
+  const documents = runtimeDocumentTypes(spec, options);
   const media = runtimeMediaTypes(spec);
   return {
     documents: documents.length > 0 ? { accepts: documents, ...documentLimits } : null,
@@ -108,6 +118,13 @@ const safeName = (name: string) =>
     .replace(/[^A-Za-z0-9æøåÆØÅ._-]+/g, '_')
     .replace(/^[^A-Za-z0-9æøåÆØÅ]+/, '')
     .slice(0, 120) || 'dokument';
+
+/** The reading's folder in the upload's folder: an upload by that name is kept with a `_`. */
+const readingFolder = uploadReadingName.slice(0, uploadReadingName.indexOf('/'));
+const fileName = (name: string) => {
+  const safe = safeName(name);
+  return safe === readingFolder ? `${safe}_` : safe;
+};
 
 const safeConversation = (conversation: string) => conversation.replace(/[^A-Za-z0-9._-]+/g, '.');
 
@@ -140,8 +157,6 @@ export interface UploadReader {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
-
-export const uploadWaitMs = 2 * 60 * 1000;
 
 const unavailable: DocumentProblem = {
   code: 'documents_not_accepted',
@@ -183,8 +198,16 @@ export const runtimeDocumentStore = (
     const tenant = principal.tenant;
     if (!tenant) throw new Error('documents need an organisation');
     const converted = (d: RuntimeDocument) => !d.asFile && convertedTypes.includes(d.mediaType);
+    // What this question kept, so a caller that keeps nothing, or a failure, can delete it.
+    const kept: string[] = [];
+    const discard = async () => {
+      for (const folder of kept.splice(0))
+        for (const b of await blobs.list(tenant, `${folder}/`))
+          await blobs.delete({ tenant, path: b.path });
+    };
+    let stopped = false;
     if (documents.some(converted) && !reader.convert)
-      return { reading: [], parts: Promise.resolve(unavailable) };
+      return { reading: [], parts: Promise.resolve(unavailable), discard };
     const capabilityFolder = runDocumentFolder(capability);
     const conversationName = conversation && safeConversation(conversation);
     const folder = conversationName
@@ -199,6 +222,7 @@ export const runtimeDocumentStore = (
       const path = `${uploadFolder(job)}/${uploadReadingName}`;
       const until = now() + waitMs;
       for (;;) {
+        if (stopped) return unavailable;
         const found = await blobs.get({ tenant, path });
         if (found) {
           const parsed = uploadReading.safeParse(
@@ -237,8 +261,9 @@ export const runtimeDocumentStore = (
     const reading: string[] = [];
     for (const d of documents) {
       const upload = randomUUID();
+      kept.push(`${folder}/${upload}`);
       const info = await blobs.put(
-        { tenant, path: `${folder}/${upload}/${safeName(d.name)}` },
+        { tenant, path: `${folder}/${upload}/${fileName(d.name)}` },
         d.body,
         d.mediaType,
       );
@@ -269,7 +294,10 @@ export const runtimeDocumentStore = (
       try {
         await reader.convert?.(job);
       } catch {
-        return { reading: [], parts: Promise.resolve(unavailable) };
+        // No question runs: the reads already started stop, and the files kept are deleted.
+        stopped = true;
+        await discard();
+        return { reading: [], parts: Promise.resolve(unavailable), discard };
       }
       reading.push(d.name);
       reads.push(readByWorker(d, job, info));
@@ -295,6 +323,6 @@ export const runtimeDocumentStore = (
         } satisfies DocumentProblem;
       return { parts: all, skipped: read.flatMap((r) => (r.skipped ? [r.skipped] : [])) };
     })();
-    return { reading, parts };
+    return { reading, parts, discard };
   },
 });

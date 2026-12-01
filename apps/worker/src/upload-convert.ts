@@ -5,6 +5,7 @@ import {
   uploadConvertQueue,
   uploadFolder,
   uploadReadingName,
+  uploadWaitMs,
   type QueueWork,
   type UploadReading,
 } from '@genai/jobs';
@@ -12,7 +13,8 @@ import type { BlobStore } from '@genai/port-blob';
 
 /**
  * `UPLOAD_CONVERT_CONCURRENCY` (2 when unset): files sent with a question this worker reads at
- * once. The template keeps that many Docling replicas from ingestion for them (ADR 0077).
+ * once, so at most that many of Docling's replicas convert uploads at a time (ADR 0077). It is a
+ * cap, not a reservation: Docling scales on connections and a replica may be busy with ingestion.
  */
 export const uploadConvertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   const raw = env.UPLOAD_CONVERT_CONCURRENCY;
@@ -24,7 +26,7 @@ export const uploadConvertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
 };
 
 export interface UploadConvertDeps {
-  blobs: Pick<BlobStore, 'list' | 'get' | 'put'>;
+  blobs: Pick<BlobStore, 'list' | 'get' | 'put' | 'head' | 'delete'>;
   /** Docling, when the worker has a server: it reads PDFs, and the text layer what it refuses. */
   docling?: DocumentConverter;
   /** The text layer for PDFs and mammoth for Word. */
@@ -32,7 +34,56 @@ export interface UploadConvertDeps {
   pdfNeedsPassword(bytes: Uint8Array): Promise<boolean>;
   concurrency: number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
+  /** How long the question waits, from the upload's time: `uploadWaitMs`. */
+  waitMs?: number;
+  /** The end of the wait kept for the text layer when Docling is too slow: 20 seconds. */
+  textLayerMs?: number;
 }
+
+/** Resolves to undefined once `ms` have passed or `signal` aborts, whichever is first. */
+const within = <T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<T | undefined> =>
+  new Promise((resolve, reject) => {
+    // Work left behind still settles later; nothing waits for it.
+    work.catch(() => undefined);
+    if (signal.aborted || ms <= 0) return resolve(undefined);
+    const stop = () => end(undefined);
+    const timer = setTimeout(stop, ms);
+    signal.addEventListener('abort', stop, { once: true });
+    const end = (value: T | undefined) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      resolve(value);
+    };
+    work.then(end, (error: unknown) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      reject(error instanceof Error ? error : new Error(String(error)));
+    });
+  });
+
+/** The pictures in a Word file: the entries under `word/media/` in its zip's central directory. */
+export const docxPictures = (bytes: Uint8Array) => {
+  const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The end of central directory record is in the last 22 bytes plus a comment of at most 64 KiB.
+  let end = -1;
+  for (let at = view.length - 22; at >= Math.max(0, view.length - 22 - 0xffff); at -= 1)
+    if (view.readUInt32LE(at) === 0x06054b50) {
+      end = at;
+      break;
+    }
+  if (end < 0) return 0;
+  const entries = view.readUInt16LE(end + 10);
+  let at = view.readUInt32LE(end + 16);
+  let pictures = 0;
+  for (let i = 0; i < entries && at + 46 <= view.length; i += 1) {
+    if (view.readUInt32LE(at) !== 0x02014b50) break;
+    const nameLength = view.readUInt16LE(at + 28);
+    const name = view.toString('utf8', at + 46, at + 46 + nameLength);
+    if (name.startsWith('word/media/') && !name.endsWith('/')) pictures += 1;
+    at += 46 + nameLength + view.readUInt16LE(at + 30) + view.readUInt16LE(at + 32);
+  }
+  return pictures;
+};
 
 const startsWith = (bytes: Uint8Array, prefix: number[]) =>
   prefix.every((byte, i) => bytes[i] === byte);
@@ -40,7 +91,7 @@ const startsWith = (bytes: Uint8Array, prefix: number[]) =>
 const isPdf = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-', 0, 'latin1');
 
-/** Pictures Docling found, from its output; the text layer finds none. */
+/** Pictures Docling found, from its output; the text layer finds none in a PDF. */
 const picturesIn = (output: Uint8Array | undefined) => {
   if (!output) return 0;
   try {
@@ -65,16 +116,27 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       if (blobs.some((b) => b.path === `${folder}/${uploadReadingName}`)) return;
       const upload = blobs.find((b) => !b.path.slice(folder.length + 1).includes('/'));
       if (!upload) return;
+      // The question gave up on an upload older than its wait: reading it would only hold a slot.
+      const deadline = Date.parse(upload.createdAt) + (deps.waitMs ?? uploadWaitMs);
+      if (Date.now() >= deadline) {
+        deps.log?.('upload too old to read', { tenant, upload: job.data.upload });
+        return;
+      }
       const stored = await deps.blobs.get({ tenant, path: upload.path });
       if (!stored) return;
-      const write = (reading: UploadReading) =>
-        deps.blobs.put(
-          { tenant, path: `${folder}/${uploadReadingName}` },
-          new TextEncoder().encode(JSON.stringify(reading)),
-          'application/json',
-        );
-      const reading = await read(deps, stored.body);
-      await write(reading);
+      const readingKey = { tenant, path: `${folder}/${uploadReadingName}` };
+      const reading = await read(deps, stored.body, deadline, job.signal);
+      if (!reading || job.signal.aborted) return;
+      await deps.blobs.put(
+        readingKey,
+        new TextEncoder().encode(JSON.stringify(reading)),
+        'application/json',
+      );
+      // A conversation deleted while the file was read keeps none of its text.
+      if (!(await deps.blobs.head({ tenant, path: upload.path }))) {
+        await deps.blobs.delete(readingKey);
+        return;
+      }
       deps.log?.('upload read', {
         tenant,
         upload: job.data.upload,
@@ -86,7 +148,13 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
     { concurrency: deps.concurrency },
   ) as QueueWork;
 
-const read = async (deps: UploadConvertDeps, bytes: Uint8Array): Promise<UploadReading> => {
+/** The file's reading, or undefined when the attempt was stopped before it was read. */
+const read = async (
+  deps: UploadConvertDeps,
+  bytes: Uint8Array,
+  deadline: number,
+  signal: AbortSignal,
+): Promise<UploadReading | undefined> => {
   const pdf = isPdf(bytes);
   if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
     return { refused: 'unsupported_document_type' };
@@ -99,17 +167,32 @@ const read = async (deps: UploadConvertDeps, bytes: Uint8Array): Promise<UploadR
         bytes,
         mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       };
-  // Docling first when the worker has it; whatever it cannot do, the text layer reads.
+  // Docling first when the worker has it, until the text layer's share of the wait; whatever it
+  // cannot do in that time, the text layer reads.
   const docling = pdf ? deps.docling : undefined;
-  const viaDocling = docling
-    ? await docling.convert(file).catch((error: unknown) => {
-        deps.log?.('upload falls back to the text layer', {
-          reason: error instanceof ConversionRefused ? error.reason : 'error',
-        });
-        return undefined;
-      })
-    : undefined;
-  const conversion = viaDocling ?? (await deps.converter.convert(file).catch(() => undefined));
+  const doclingMs = deadline - (deps.textLayerMs ?? 20_000) - Date.now();
+  const viaDocling =
+    docling && doclingMs > 0
+      ? await within(docling.convert(file), doclingMs, signal).then(
+          (conversion) => {
+            if (!conversion && !signal.aborted)
+              deps.log?.('upload falls back to the text layer', { reason: 'time' });
+            return conversion;
+          },
+          (error: unknown) => {
+            deps.log?.('upload falls back to the text layer', {
+              reason: error instanceof ConversionRefused ? error.reason : 'error',
+            });
+            return undefined;
+          },
+        )
+      : undefined;
+  if (signal.aborted) return undefined;
+  const conversion =
+    viaDocling ??
+    (await within(deps.converter.convert(file), deadline - Date.now(), signal).catch(() => null));
+  // Stopped, or past the question's wait: nobody reads what this would write.
+  if (conversion === undefined) return undefined;
   // A file neither can open, such as a broken PDF, is not read.
   if (!conversion) return { refused: 'unsupported_document_type' };
   const pages = conversion.pages.map((text, i) => ({
@@ -121,7 +204,7 @@ const read = async (deps: UploadConvertDeps, bytes: Uint8Array): Promise<UploadR
     pages: pages.filter((p) => p.text !== ''),
     skipped: {
       pages: pdf ? pages.flatMap((p) => (p.text === '' && p.page ? [p.page] : [])) : [],
-      images: picturesIn(conversion.output),
+      images: pdf ? picturesIn(conversion.output) : docxPictures(bytes),
     },
   };
 };

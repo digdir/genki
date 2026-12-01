@@ -8,7 +8,10 @@ import {
 } from '@genai/identity';
 import type { Event } from '@genai/contracts';
 import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FileSystemBlobStore, InMemoryBlobStore } from '@genai/port-blob';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
@@ -49,7 +52,7 @@ const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
 /** The worker's part in the tests: what upload.convert writes next to each upload. */
 type Worker = (job: UploadConvertJob) => UploadReading | undefined;
 
-const boot = async (options: { worker?: Worker } = {}) => {
+const boot = async (options: { worker?: Worker; noWorker?: boolean } = {}) => {
   const jobs: UploadConvertJob[] = [];
   const model = await fakeHttp(() => ({
     status: 200,
@@ -79,16 +82,20 @@ const boot = async (options: { worker?: Worker } = {}) => {
   const tasks = new InMemoryTaskStore();
   const platform = await createPlatform({
     blobStore: blobs,
-    uploadConvert: async (job) => {
-      jobs.push(job);
-      const reading = options.worker?.(job);
-      if (reading)
-        await blobs.put(
-          { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
-          new TextEncoder().encode(JSON.stringify(reading)),
-          'application/json',
-        );
-    },
+    ...(options.noWorker
+      ? {}
+      : {
+          uploadConvert: async (job: UploadConvertJob) => {
+            jobs.push(job);
+            const reading = options.worker?.(job);
+            if (reading)
+              await blobs.put(
+                { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
+                new TextEncoder().encode(JSON.stringify(reading)),
+                'application/json',
+              );
+          },
+        }),
     log,
     tasks,
     catalogs: {
@@ -574,7 +581,8 @@ describe('the one intake reads PDF and Word sent with a question', () => {
   });
 
   it('a file whose content does not match its media type is refused', async () => {
-    const { send, jobs } = await boot();
+    // A worker that reads anything, so a missing check answers 200 at once instead of waiting.
+    const { send, jobs } = await boot({ worker: () => pages([1, 'Lest.']) });
     const refused = await Promise.all([
       send(
         '/v1/chat/completions',
@@ -759,5 +767,114 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     );
 
     expect(await stored.parts).toMatchObject({ code: 'documents_not_accepted' });
+  });
+  it('an upload named reading keeps its reading beside it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'runtime-documents-'));
+    try {
+      const blobs = new FileSystemBlobStore(root);
+      const store = runtimeDocumentStore(blobs, {
+        convert: async (job) => {
+          await blobs.put(
+            { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
+            new TextEncoder().encode(JSON.stringify(pages([1, 'Fristen er 1. mars.']))),
+            'application/json',
+          );
+        },
+      });
+
+      const stored = await store.store(
+        { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+        [{ name: 'reading', mediaType: pdfType, body: pdfBytes() }],
+        'klarsprak',
+      );
+
+      expect(await stored.parts).toMatchObject({
+        parts: [{ body: { kind: 'text', text: 'Fristen er 1. mars.' } }],
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('when a job cannot be sent, the files already kept are deleted and none is waited on', async () => {
+    const blobs = new InMemoryBlobStore();
+    let sent = 0;
+    let polls = 0;
+    const store = runtimeDocumentStore(blobs, {
+      convert: async () => {
+        sent += 1;
+        if (sent > 1) throw new Error('the queue is down');
+      },
+      sleep: async () => {
+        polls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+    });
+
+    const stored = await store.store(
+      { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+      [
+        { name: 'a.pdf', mediaType: pdfType, body: pdfBytes() },
+        { name: 'b.pdf', mediaType: pdfType, body: pdfBytes() },
+      ],
+      'klarsprak',
+    );
+    expect(await stored.parts).toMatchObject({ code: 'documents_not_accepted' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const after = polls;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(await blobs.list(digdir)).toEqual([]);
+    expect(polls).toBe(after);
+  });
+
+  it("discarding a question's files deletes them and their readings", async () => {
+    const { blobs } = await boot();
+    const store = runtimeDocumentStore(blobs, {
+      convert: async (job) => {
+        await blobs.put(
+          { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
+          new TextEncoder().encode(JSON.stringify(pages([1, 'Lest.']))),
+          'application/json',
+        );
+      },
+    });
+    const before = await blobs.list(digdir);
+
+    const stored = await store.store(
+      { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
+      [
+        { name: 'a.pdf', mediaType: pdfType, body: pdfBytes() },
+        { name: 'b.txt', mediaType: 'text/plain', body: new TextEncoder().encode('Hei') },
+      ],
+      'playground',
+    );
+    await stored.parts;
+    await stored.discard();
+
+    expect(await blobs.list(digdir)).toEqual(before);
+  });
+
+  it('PDF and Word are offered only where a worker can read them', async () => {
+    const { send } = await boot({ noWorker: true });
+    const body = (await (await send('/v1/models', 'frontend')).json()) as {
+      data: { id: string; _documents?: { accepts: string[] } }[];
+    };
+
+    expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents?.accepts).toEqual([
+      'text/plain',
+      'text/markdown',
+    ]);
+    expect(
+      fileInputOf(
+        {
+          spec: {
+            knowledge: { runtimeDocuments: true },
+            input: { accepts: [pdfType, 'text/plain'] },
+          },
+        },
+        { converted: false },
+      ).documents?.accepts,
+    ).toEqual(['text/plain']);
   });
 });

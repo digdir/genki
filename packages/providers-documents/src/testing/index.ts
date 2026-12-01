@@ -35,13 +35,10 @@ export const pdfWithBrokenPages = (texts: string[], broken: number[]) => {
   return encoder.encode(out);
 };
 
-const passwordPad = Buffer.from(
-  '28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a',
-  'hex',
-);
+/** The PDF standard's padding for the security handler's keys (ISO 32000-1, 7.6.3.3). */
+const pad = Buffer.from('28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a', 'hex');
 
-const padded = (password: string) =>
-  Buffer.concat([Buffer.from(password, 'latin1'), passwordPad]).subarray(0, 32);
+const padded = (lock: string) => Buffer.concat([Buffer.from(lock, 'latin1'), pad]).subarray(0, 32);
 
 const rc4 = (key: Uint8Array, data: Uint8Array) => {
   const s = Array.from({ length: 256 }, (_, i) => i);
@@ -63,13 +60,14 @@ const rc4 = (key: Uint8Array, data: Uint8Array) => {
 };
 
 /**
- * A PDF with one text page per entry, encrypted with the standard security handler (RC4, 40 bits).
- * With a user password it cannot be opened without it; with only an owner password it opens, and
- * `print: false` only forbids printing.
+ * A PDF with one text page per entry, encrypted with the standard security handler (RC4, 40 bits),
+ * whose keys the standard derives with MD5. With an `open` lock (the user password) it cannot be
+ * opened without it; with only an `owner` lock (the owner password) it opens, and `print: false`
+ * only forbids printing. The locks are random test words, not anyone's password.
  */
 export const encryptedPdf = async (
   texts: string[],
-  options: { userPassword?: string; ownerPassword: string; print?: boolean },
+  options: { open?: string; owner: string; print?: boolean },
 ) => {
   const { createHash } = await import('node:crypto');
   const md5 = (...parts: Uint8Array[]) => {
@@ -77,14 +75,14 @@ export const encryptedPdf = async (
     for (const part of parts) hash.update(part);
     return hash.digest();
   };
-  const user = padded(options.userPassword ?? '');
-  const owner = rc4(md5(padded(options.ownerPassword)).subarray(0, 5), user);
+  const user = padded(options.open ?? '');
+  const owner = rc4(md5(padded(options.owner)).subarray(0, 5), user);
   const permissions = options.print === false ? -8 : -4;
   const p = Buffer.alloc(4);
   p.writeInt32LE(permissions);
   const id = md5(Buffer.from(texts.join('|')));
   const key = md5(user, owner, p, id).subarray(0, 5);
-  const userEntry = rc4(key, passwordPad);
+  const userEntry = rc4(key, pad);
   const objectKey = (n: number) =>
     md5(key, Buffer.from([n & 255, (n >> 8) & 255, (n >> 16) & 255, 0, 0])).subarray(0, 10);
 

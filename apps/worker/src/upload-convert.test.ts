@@ -9,7 +9,7 @@ import {
   uploadReadingName,
   type UploadConvertJob,
 } from '@genai/jobs';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { docxBytes, InMemoryBlobStore, storeZip, type BlobStore } from '@genai/port-blob';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
 import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
@@ -17,16 +17,28 @@ import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.
 const tenant = '991825827';
 const word = () => randomBytes(6).toString('hex');
 
-const setup = (options: { docling?: DocumentConverter; concurrency?: number } = {}) => {
-  const blobs = new InMemoryBlobStore();
+const setup = (
+  options: {
+    docling?: DocumentConverter;
+    concurrency?: number;
+    blobs?: BlobStore;
+    waitMs?: number;
+    textLayerMs?: number;
+    signal?: AbortSignal;
+  } = {},
+) => {
+  const blobs = options.blobs ?? new InMemoryBlobStore();
   const work = uploadConvertWork({
     blobs,
     converter: createLocalConverter(),
     pdfNeedsPassword,
     concurrency: options.concurrency ?? 2,
     ...(options.docling ? { docling: options.docling } : {}),
+    ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+    ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
   });
-  const convert = async (name: string, bytes: Uint8Array) => {
+  /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
+  const run = async (name: string, bytes: Uint8Array) => {
     const job: UploadConvertJob = {
       tenant,
       folder: '991825827.klarsprak.default',
@@ -40,24 +52,50 @@ const setup = (options: { docling?: DocumentConverter; concurrency?: number } = 
       queue: uploadConvertQueue.name,
       data: job,
       retryCount: 0,
-      signal: new AbortController().signal,
+      signal: options.signal ?? new AbortController().signal,
     });
     const written = await blobs.get({ tenant, path: `${folder}/${uploadReadingName}` });
     return {
-      reading: uploadReading.parse(JSON.parse(new TextDecoder().decode(written?.body))),
+      reading: written
+        ? uploadReading.parse(JSON.parse(new TextDecoder().decode(written.body)))
+        : undefined,
       paths: (await blobs.list(tenant)).map((b) => b.path),
       folder,
     };
   };
-  return { blobs, work, convert };
+  const convert = async (name: string, bytes: Uint8Array) => {
+    const done = await run(name, bytes);
+    if (!done.reading) throw new Error('no reading was written');
+    return { ...done, reading: done.reading };
+  };
+  return { blobs, work, convert, run };
 };
+
+/** The entries of a zip whose files are stored, not compressed, such as `docxBytes` makes. */
+const zipEntries = (zip: Uint8Array) => {
+  const view = Buffer.from(zip);
+  const entries: { name: string; data: Uint8Array }[] = [];
+  for (let at = 0; view.readUInt32LE(at) === 0x04034b50;) {
+    const size = view.readUInt32LE(at + 18);
+    const nameLength = view.readUInt16LE(at + 26);
+    const start = at + 30 + nameLength + view.readUInt16LE(at + 28);
+    entries.push({
+      name: view.toString('utf8', at + 30, at + 30 + nameLength),
+      data: zip.slice(start, start + size),
+    });
+    at = start + size;
+  }
+  return entries;
+};
+
+const never: DocumentConverter = { convert: () => new Promise(() => {}) };
 
 describe('upload.convert reads a file sent with a question', () => {
   it('an encrypted PDF is refused with document_encrypted', async () => {
     const { convert } = setup();
     const locked = await encryptedPdf(['Hemmelig'], {
-      userPassword: word(),
-      ownerPassword: word(),
+      open: word(),
+      owner: word(),
     });
 
     expect((await convert('brev.pdf', locked)).reading).toEqual({
@@ -68,7 +106,7 @@ describe('upload.convert reads a file sent with a question', () => {
   it('a PDF locked only against printing is read', async () => {
     const { convert } = setup();
     const printLocked = await encryptedPdf(['Fristen er 1. mars'], {
-      ownerPassword: word(),
+      owner: word(),
       print: false,
     });
 
@@ -86,7 +124,7 @@ describe('upload.convert reads a file sent with a question', () => {
     });
   });
 
-  it('a PDF with some scanned pages is answered and lists the skipped pages in _documents', async () => {
+  it('a PDF with some scanned pages is answered and lists the skipped pages in skipped_documents', async () => {
     const { convert } = setup();
 
     expect(
@@ -215,5 +253,92 @@ describe('upload.convert reads a file sent with a question', () => {
       .toHaveLength(4);
     expect(most).toBe(2);
     await jobs.stop();
+  });
+  it("a job older than the question's wait is not read, so no question that gave up holds a slot", async () => {
+    const asked: string[] = [];
+    const docling: DocumentConverter = {
+      convert: async () => {
+        asked.push('docling');
+        return { pages: ['x'], converter: { name: 'docling', version: '1', settings: {} } };
+      },
+    };
+    let clock = Date.parse('2026-12-01T10:00:00Z');
+    const blobs = new InMemoryBlobStore(() => new Date(clock));
+    const { work } = setup({ docling, blobs });
+    const job: UploadConvertJob = { tenant, folder: 's', upload: randomUUID() };
+    await blobs.put(
+      { tenant, path: `${uploadFolder(job)}/brev.pdf` },
+      pdfWithBrokenPages(['x'], []),
+      'application/pdf',
+    );
+    clock += 2 * 60 * 1000 + 1;
+
+    await work.handler({
+      id: 'j1',
+      queue: uploadConvertQueue.name,
+      data: job,
+      retryCount: 1,
+      signal: new AbortController().signal,
+    });
+
+    expect(asked).toEqual([]);
+    expect((await blobs.list(tenant)).map((b) => b.path)).toEqual([
+      `${uploadFolder(job)}/brev.pdf`,
+    ]);
+  });
+
+  it("gives Docling up and reads with the text layer when Docling would outlast the question's wait", async () => {
+    const { convert } = setup({ docling: never, waitMs: 600, textLayerMs: 300 });
+    const started = Date.now();
+
+    const { reading } = await convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
+
+    expect(reading).toEqual({
+      pages: [{ page: 1, text: 'Fristen' }],
+      skipped: { pages: [], images: 0 },
+    });
+    expect(Date.now() - started).toBeLessThan(600);
+  });
+
+  it('a job whose attempt is stopped writes no reading', async () => {
+    const stop = new AbortController();
+    const { run } = setup({ docling: never, signal: stop.signal });
+    setTimeout(() => stop.abort(new Error('expired')), 50);
+
+    expect((await run('brev.pdf', pdfWithBrokenPages(['Fristen'], []))).reading).toBeUndefined();
+  });
+
+  it('a conversation deleted while its upload is read keeps none of its text', async () => {
+    const blobs = new InMemoryBlobStore();
+    const docling: DocumentConverter = {
+      convert: async () => {
+        for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        return { pages: ['Fristen'], converter: { name: 'docling', version: '1', settings: {} } };
+      },
+    };
+    const { run } = setup({ docling, blobs });
+
+    const { paths } = await run('brev.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(paths).toEqual([]);
+  });
+
+  it('a Word file is read, and its pictures are counted as skipped', async () => {
+    const { convert } = setup();
+    const plain = docxBytes(['Fristen er 1. mars.']);
+    const withPictures = storeZip([
+      ...zipEntries(plain),
+      { name: 'word/media/image1.png', data: new Uint8Array([1]) },
+      { name: 'word/media/image2.jpeg', data: new Uint8Array([2]) },
+    ]);
+
+    expect((await convert('brev.docx', plain)).reading).toEqual({
+      pages: [{ text: 'Fristen er 1. mars.' }],
+      skipped: { pages: [], images: 0 },
+    });
+    expect((await convert('brev.docx', withPictures)).reading).toEqual({
+      pages: [{ text: 'Fristen er 1. mars.' }],
+      skipped: { pages: [], images: 2 },
+    });
   });
 });

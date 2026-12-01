@@ -18,14 +18,21 @@ export const uploadConvertPayload = z.union([
 export type UploadConvertJob = z.infer<typeof uploadConvertPayload>;
 
 /**
- * Nobody waits past the question's 4 minutes (ADR 0077), so a failed job is tried once more and
- * then dropped, with no dead letter.
+ * How long a question waits for its files to be read: Azure's ingress ends a request at 240 s, and
+ * the answer needs the rest (ADR 0077). The worker reads no upload older than this.
+ */
+export const uploadWaitMs = 2 * 60 * 1000;
+
+/**
+ * Nobody waits past the question's 2 minutes (ADR 0077), so an attempt is stopped at 3, a failed
+ * job is tried once more and then dropped, with no dead letter, and a retry of an upload older
+ * than the wait ends at once.
  */
 export const uploadConvertQueue = defineQueue({
   name: 'upload.convert',
   policy: 'standard',
   payload: uploadConvertPayload,
-  expireInSeconds: 10 * minute,
+  expireInSeconds: 3 * minute,
   heartbeatSeconds: minute,
   retryLimit: 1,
   retryDelaySeconds: 5,
