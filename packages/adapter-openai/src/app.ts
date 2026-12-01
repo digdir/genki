@@ -386,8 +386,11 @@ export const toolProblem = (status: number, code: string, message: string) => ({
 const problemHeaders = { 'content-type': 'application/problem+json' };
 
 export const bodyLimits = {
-  /** Five files of 10 MB as base64, with the rest of the question (ADR 0077). */
-  chat: 70 * 1024 * 1024,
+  /**
+   * Two files of 10 MB as base64, with the rest of the question: a larger body held while the worker
+   * reads a PDF would take too much of an API replica's memory (ADR 0077).
+   */
+  chat: 32 * 1024 * 1024,
   tools: 1024 * 1024,
 };
 

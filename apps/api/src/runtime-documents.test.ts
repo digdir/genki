@@ -746,7 +746,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });
-    expect(files.maxRequestBytes).toBeGreaterThan(5 * 10 * 1024 * 1024 * (4 / 3));
+    expect(files.maxRequestBytes).toBe(32 * 1024 * 1024);
   });
 
   it('PDF and Word are refused at once where no worker can read them', async () => {

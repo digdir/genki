@@ -1327,8 +1327,11 @@ describe('request body limits', () => {
     expect(await res.json()).toMatchObject({ status: 413, code: 'request_too_large' });
   });
 
-  it('leaves room for the largest set of documents a chat request may carry', () => {
-    const encoded = Math.ceil((documentLimits.maxBytes * documentLimits.maxCount * 4) / 3);
-    expect(bodyLimits.chat).toBeGreaterThan(encoded);
+  it('a chat request carries two files of the largest size, and the body limit stays at 32 MiB', () => {
+    // Base64 adds a third; a larger body held while the worker reads a PDF takes too much of an
+    // API replica's memory (ADR 0077).
+    const twoFiles = Math.ceil((documentLimits.maxBytes * 2 * 4) / 3);
+    expect(bodyLimits.chat).toBeGreaterThan(twoFiles);
+    expect(bodyLimits.chat).toBe(32 * 1024 * 1024);
   });
 });
