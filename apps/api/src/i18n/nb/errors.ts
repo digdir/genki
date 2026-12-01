@@ -298,6 +298,8 @@ export const knowledgeErrors = defineNamespace({
   parquetUploadMissing: 'den opplastede Parquet-filen {upload} finnes ikke i datasettet',
   parquetUploadTooLarge: 'den opplastede Parquet-filen {upload} er større enn {limit} byte',
   parquetUploadScope: 'en opplastet Parquet-fil trenger datasettet sitt',
+  parquetListingBytes: 'Parquet-listen holder mer enn {parquetListingMaxBytes} byte med poster',
+  parquetNotARow: 'posten er ikke en Parquet-rad',
   parquetGlob: 'må være et .parquet-filmønster',
   parquetTableRequired: 'table kreves akkurat når urls er satt',
   parquetDuplicate: 'duplikat Parquet-rad-ID {sourceId} i tabellen {origin}',

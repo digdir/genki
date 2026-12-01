@@ -172,4 +172,11 @@ edges:
     witness:
       file: apps/worker/src/main.ts
       imports: '@genai/providers-documents'
+  - to: providers-parquet
+    label: Composes the Parquet reader of a parquet source on the knowledge database
+    kind: call
+    target: call
+    witness:
+      file: apps/worker/src/main.ts
+      imports: '@genai/providers-parquet'
 keywords: worker triggers batch schedule folder jobs

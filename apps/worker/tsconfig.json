@@ -58,6 +58,9 @@
     },
     {
       "path": "../../packages/providers-mcp-client"
+    },
+    {
+      "path": "../../packages/providers-parquet"
     }
   ]
 }

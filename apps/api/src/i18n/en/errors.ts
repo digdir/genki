@@ -297,6 +297,9 @@ export const knowledgeErrors = {
   parquetUploadMissing: 'the uploaded Parquet file {upload} is not in the dataset',
   parquetUploadTooLarge: 'the uploaded Parquet file {upload} is larger than {limit} bytes',
   parquetUploadScope: 'an uploaded Parquet file needs its dataset',
+  parquetListingBytes:
+    'the Parquet listing holds more than {parquetListingMaxBytes} bytes of records',
+  parquetNotARow: 'the record is not a Parquet row',
   parquetGlob: 'must be a .parquet glob',
   parquetTableRequired: 'table is required exactly when urls is set',
   parquetDuplicate: 'duplicate Parquet row id {sourceId} in table {origin}',

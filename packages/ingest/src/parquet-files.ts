@@ -1,10 +1,8 @@
 import { mkdir, mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
+import type { BlobStore } from '@genai/port-blob';
 import {
-  defaultFetchPolicy,
-  guardedFetchBytes,
-  guardedFetchStream,
   huggingFaceFile,
   huggingFaceFileUrl,
   huggingFaceOrigin,
@@ -15,18 +13,34 @@ import {
   parquetSource,
   parquetUploadName,
   parquetUploadOrigin,
-  readsParquetUpload,
-  uploadPrefix,
-  type GuardedFetchOptions,
   type HuggingFaceSource,
   type ParquetFile,
   type ParquetLookup,
   type ParquetLookupTable,
+  type ParquetReader,
+} from './parquet.js';
+import {
+  readsParquetUpload,
+  uploadPrefix,
+  type ParquetSources,
   type ParquetSourceSpec as ParquetSpec,
   type SourceScope,
-} from '@genai/ingest';
-import type { BlobStore } from '@genai/port-blob';
-import type { ParquetAccess } from './index-ingestion.js';
+} from './pipeline-sources.js';
+import {
+  defaultFetchPolicy,
+  guardedFetchBytes,
+  guardedFetchStream,
+  type GuardedFetchOptions,
+} from './website.js';
+
+/** How the platform reads Parquet files: its reader, scratch directory and limits. */
+export interface ParquetAccess {
+  reader: ParquetReader;
+  workingDirectory?: string;
+  maxBytes?: number;
+  fetch?: typeof fetch;
+  readTimeoutMs?: number;
+}
 export const parquetReadTimeoutMs = 120_000;
 export const defaultParquetMaxBytes = 1024 * 1024 * 1024;
 const maxShards = 1000;
@@ -311,3 +325,12 @@ export const parquetSourceOf = (
     ...(readsParquetUpload(source) ? { summary: () => ({ uploads: read }) } : {}),
   });
 };
+
+/** The Parquet hook of the ingest source options, reading uploads from the run's own dataset. */
+export const parquetSourcesOf = (
+  access: ParquetAccess,
+  blobs?: Pick<BlobStore, 'get'>,
+): ParquetSources => ({
+  source: (spec, web, scope) =>
+    parquetSourceOf(access, spec, web, { ...scope, ...(blobs ? { blobs } : {}) }),
+});

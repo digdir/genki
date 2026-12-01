@@ -10,13 +10,13 @@ import {
   sourceProblem,
   type IngestSource,
   type IngestSourceOptions,
-  type ParquetReader,
+  parquetSourcesOf,
+  type ParquetAccess,
   type PhraseCache,
   type PhraseStorage,
   type PipelineSpec,
 } from '@genai/ingest';
-import { parquetSourceOf } from './parquet-files.js';
-export { parquetLocation, parquetReadTimeoutMs } from './parquet-files.js';
+export { parquetLocation, parquetReadTimeoutMs, type ParquetAccess } from '@genai/ingest';
 export {
   chunkingOf,
   estimateKudos,
@@ -53,32 +53,12 @@ export interface EmbedderSource {
   models?(): { model: string; dimensions: number; residency?: Residency }[];
 }
 
-export interface ParquetAccess {
-  reader: ParquetReader;
-  workingDirectory?: string;
-  maxBytes?: number;
-  fetch?: typeof fetch;
-  readTimeoutMs?: number;
-}
-
 /** The API's source options: Parquet access as configuration, which `ingestSourceOptions` turns into the ingest hook. */
 export type IngestSourceConfig = Omit<IngestSourceOptions, 'parquet'> & { parquet?: ParquetAccess };
 
 export const ingestSourceOptions = (config: IngestSourceConfig): IngestSourceOptions => {
   const { parquet, ...rest } = config;
-  return parquet
-    ? {
-        ...rest,
-        parquet: {
-          // An uploaded file is read from the run's tenant and the pipeline's own dataset only.
-          source: (spec, web, scope) =>
-            parquetSourceOf(parquet, spec, web, {
-              ...scope,
-              ...(rest.uploads ? { blobs: rest.uploads } : {}),
-            }),
-        },
-      }
-    : rest;
+  return parquet ? { ...rest, parquet: parquetSourcesOf(parquet, rest.uploads) } : rest;
 };
 
 export interface IndexIngestionOptions extends IngestSourceConfig {
