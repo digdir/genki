@@ -465,6 +465,22 @@ describe('deleting a dataset', () => {
     expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
   });
 
+  it('deleting a dataset on the knowledge database through the catalog refuses while a run of it is open', async () => {
+    const booted = await boot({ drops: new InMemoryDatasetDrops() });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    const open = vi.spyOn(booted.platform.ingestion, 'openRuns').mockResolvedValue(['run-1']);
+    const path = `/tenants/${digdir}/catalog/dataset/arkiv`;
+
+    const refused = await booted.call(path, 'kari', { method: 'DELETE' });
+    expect(refused.status).toBe(409);
+    expect(booted.sent).toEqual([]);
+    expect((await booted.call(base('arkiv'), 'kari')).status).toBe(200);
+
+    open.mockResolvedValue([]);
+    expect((await booted.call(path, 'kari', { method: 'DELETE' })).status).toBe(200);
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
   it('the sweep sends the drop again for a deleted dataset whose drop has not finished', async () => {
     const drops = new InMemoryDatasetDrops();
     const booted = await boot({ drops });

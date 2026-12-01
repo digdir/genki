@@ -272,20 +272,53 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const target = `catalog:${kind}/${deps.catalog.qualify(scope, String(input.id))}`;
     if (!mayWrite(principal, scope))
       return refused(target, 'not allowed to remove this catalog entry');
-    const onKnowledgeServer =
-      kind === 'dataset' &&
-      deps.catalog.datasetOnKnowledgeServer(deps.catalog.qualify(scope, String(input.id)));
-    const result = await deps.catalog.remove({
-      kind,
-      scope,
-      id: String(input.id),
-      by: actor(principal),
-      reason: input.reason,
-      ...ifVersionOf(input),
-    });
-    if (!result.ok) return { ok: false, errors: result.errors, target };
-    if (onKnowledgeServer) await sendDatasetDrop(deps, scope, result.item.id);
-    return { ok: true, value: { deleted: result.item.id }, target, audit: { scope, kind } };
+    const id = deps.catalog.qualify(scope, String(input.id));
+    const onKnowledgeServer = kind === 'dataset' && deps.catalog.datasetOnKnowledgeServer(id);
+    const remove = async () => {
+      const result = await deps.catalog.remove({
+        kind,
+        scope,
+        id: String(input.id),
+        by: actor(principal),
+        reason: input.reason,
+        ...ifVersionOf(input),
+      });
+      if (!result.ok) return { ok: false as const, errors: result.errors, target };
+      if (onKnowledgeServer) await sendDatasetDrop(deps, scope, result.item.id);
+      return {
+        ok: true as const,
+        value: { deleted: result.item.id },
+        target,
+        audit: { scope, kind },
+      };
+    };
+    if (!onKnowledgeServer) return remove();
+    // Its drop removes the dataset's data from the knowledge database, so it waits, as a dataset
+    // delete does, until no run of the dataset is open, and holds new runs off meanwhile.
+    const release = await deps.ingestion.hold(id, actor(principal), String(input.reason ?? ''));
+    if (!release)
+      return {
+        ok: false,
+        conflict: true,
+        errors: [{ path: 'id', message: t('problems.datasetDeleting') }],
+        target,
+      };
+    try {
+      const running = await deps.ingestion.openRuns(scope, id);
+      if (running.length > 0)
+        return {
+          ok: false,
+          conflict: true,
+          errors: running.map((run) => ({
+            path: 'executions',
+            message: t('problems.datasetRunOpen', { run }),
+          })),
+          target,
+        };
+      return await remove();
+    } finally {
+      await release();
+    }
   },
   'platform.gate.save': async (input, principal) => {
     const scope = scopeOf(input);
