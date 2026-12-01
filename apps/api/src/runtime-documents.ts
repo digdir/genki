@@ -119,11 +119,14 @@ const safeName = (name: string) =>
     .replace(/^[^A-Za-z0-9æøåÆØÅ]+/, '')
     .slice(0, 120) || 'dokument';
 
-/** The reading's folder in the upload's folder: an upload by that name is kept with a `_`. */
+/**
+ * The reading's folder in the upload's folder: an upload by that name, in any case since Azure
+ * Files ignores case, is kept with a `_`.
+ */
 const readingFolder = uploadReadingName.slice(0, uploadReadingName.indexOf('/'));
 const fileName = (name: string) => {
   const safe = safeName(name);
-  return safe === readingFolder ? `${safe}_` : safe;
+  return safe.toLowerCase() === readingFolder ? `${safe}_` : safe;
 };
 
 const safeConversation = (conversation: string) => conversation.replace(/[^A-Za-z0-9._-]+/g, '.');

@@ -247,18 +247,23 @@ const docling = process.env.DOCLING_URL
       onTask: (task) => log('docling task', { ...task }),
     })
   : undefined;
-// Files sent with a question get a Docling client of their own: a question waits 2 minutes, so the
-// server is asked to stop a task by then and the client polls often (ADR 0077). The worker gives it
-// up for the text layer before the wait ends, even while the client still waits for a replica.
+// Files sent with a question get a Docling client of their own for each job: a question waits 2
+// minutes, so the server is asked to stop a task by then and the client polls often (ADR 0077).
+// `convert` takes no signal, so once the worker gives the try up for the text layer, the client's
+// clock jumps past every deadline it keeps: it stops at its next poll or busy wait instead of
+// asking for a replica for up to 50 minutes. Its task line then shows that jump in its times.
+const givenUpMs = 7 * 24 * 60 * 60 * 1000;
 const uploadDocling = process.env.DOCLING_URL
-  ? doclingConverter({
-      url: process.env.DOCLING_URL,
-      credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
-      documentTimeoutSeconds: 100,
-      pollIntervalMs: 3_000,
-      countPages: pdfPageCount,
-      onTask: (task) => log('docling upload task', { ...task }),
-    })
+  ? (gaveUp: () => boolean) =>
+      doclingConverter({
+        url: process.env.DOCLING_URL ?? '',
+        credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
+        documentTimeoutSeconds: 100,
+        pollIntervalMs: 3_000,
+        now: () => new Date(Date.now() + (gaveUp() ? givenUpMs : 0)),
+        countPages: pdfPageCount,
+        onTask: (task) => log('docling upload task', { ...task, gaveUp: gaveUp() }),
+      })
   : undefined;
 log('document converter', {
   converter: docling ? 'docling' : 'text-layer',

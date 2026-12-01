@@ -13,8 +13,9 @@ import type { BlobStore } from '@genai/port-blob';
 
 /**
  * `UPLOAD_CONVERT_CONCURRENCY` (2 when unset): files sent with a question this worker reads at
- * once, so at most that many of Docling's replicas convert uploads at a time (ADR 0077). It is a
- * cap, not a reservation: Docling scales on connections and a replica may be busy with ingestion.
+ * once (ADR 0077). It is a cap on the worker, not a reservation: Docling scales on connections and
+ * a replica may be busy with ingestion, and a task the worker gave up can still run on its replica
+ * for up to 100 seconds after the job's slot is free.
  */
 export const uploadConvertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   const raw = env.UPLOAD_CONVERT_CONCURRENCY;
@@ -28,7 +29,11 @@ export const uploadConvertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
 export interface UploadConvertDeps {
   blobs: Pick<BlobStore, 'list' | 'get' | 'put' | 'head' | 'delete'>;
   /** Docling, when the worker has a server: it reads PDFs, and the text layer what it refuses. */
-  docling?: DocumentConverter;
+  /**
+   * Docling for one job, when the worker has a server. `gaveUp` turns true once the worker reads
+   * the file with the text layer instead, so the client stops asking for a replica.
+   */
+  docling?: (gaveUp: () => boolean) => DocumentConverter;
   /** The text layer for PDFs and mammoth for Word. */
   converter: DocumentConverter;
   pdfNeedsPassword(bytes: Uint8Array): Promise<boolean>;
@@ -38,14 +43,23 @@ export interface UploadConvertDeps {
   waitMs?: number;
   /** The end of the wait kept for the text layer when Docling is too slow: 20 seconds. */
   textLayerMs?: number;
+  now?: () => number;
 }
 
-/** Resolves to undefined once `ms` have passed or `signal` aborts, whichever is first. */
-const within = <T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<T | undefined> =>
+/**
+ * Starts `start` and resolves to its result, or to undefined once `ms` have passed or `signal`
+ * aborts, whichever is first. With no time left, nothing starts.
+ */
+const within = <T>(
+  start: () => Promise<T>,
+  ms: number,
+  signal: AbortSignal,
+): Promise<T | undefined> =>
   new Promise((resolve, reject) => {
+    if (signal.aborted || ms <= 0) return resolve(undefined);
+    const work = start();
     // Work left behind still settles later; nothing waits for it.
     work.catch(() => undefined);
-    if (signal.aborted || ms <= 0) return resolve(undefined);
     const stop = () => end(undefined);
     const timer = setTimeout(stop, ms);
     signal.addEventListener('abort', stop, { once: true });
@@ -118,14 +132,15 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       if (!upload) return;
       // The question gave up on an upload older than its wait: reading it would only hold a slot.
       const deadline = Date.parse(upload.createdAt) + (deps.waitMs ?? uploadWaitMs);
-      if (Date.now() >= deadline) {
+      const now = deps.now ?? Date.now;
+      if (now() >= deadline) {
         deps.log?.('upload too old to read', { tenant, upload: job.data.upload });
         return;
       }
       const stored = await deps.blobs.get({ tenant, path: upload.path });
       if (!stored) return;
       const readingKey = { tenant, path: `${folder}/${uploadReadingName}` };
-      const reading = await read(deps, stored.body, deadline, job.signal);
+      const reading = await read(deps, stored.body, deadline, job.signal, now);
       if (!reading || job.signal.aborted) return;
       await deps.blobs.put(
         readingKey,
@@ -154,6 +169,7 @@ const read = async (
   bytes: Uint8Array,
   deadline: number,
   signal: AbortSignal,
+  now: () => number,
 ): Promise<UploadReading | undefined> => {
   const pdf = isPdf(bytes);
   if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
@@ -169,28 +185,30 @@ const read = async (
       };
   // Docling first when the worker has it, until the text layer's share of the wait; whatever it
   // cannot do in that time, the text layer reads.
-  const docling = pdf ? deps.docling : undefined;
-  const doclingMs = deadline - (deps.textLayerMs ?? 20_000) - Date.now();
-  const viaDocling =
-    docling && doclingMs > 0
-      ? await within(docling.convert(file), doclingMs, signal).then(
-          (conversion) => {
-            if (!conversion && !signal.aborted)
-              deps.log?.('upload falls back to the text layer', { reason: 'time' });
-            return conversion;
-          },
-          (error: unknown) => {
-            deps.log?.('upload falls back to the text layer', {
-              reason: error instanceof ConversionRefused ? error.reason : 'error',
-            });
-            return undefined;
-          },
-        )
-      : undefined;
+  let gaveUp = false;
+  const docling = pdf ? deps.docling?.(() => gaveUp) : undefined;
+  const doclingMs = deadline - (deps.textLayerMs ?? 20_000) - now();
+  const viaDocling = docling
+    ? await within(() => docling.convert(file), doclingMs, signal).then(
+        (conversion) => {
+          if (!conversion && !signal.aborted)
+            deps.log?.('upload falls back to the text layer', { reason: 'time' });
+          return conversion;
+        },
+        (error: unknown) => {
+          deps.log?.('upload falls back to the text layer', {
+            reason: error instanceof ConversionRefused ? error.reason : 'error',
+          });
+          return undefined;
+        },
+      )
+    : undefined;
+  // Docling's try, if it still runs, is given up: its client stops asking for a replica.
+  if (!viaDocling) gaveUp = true;
   if (signal.aborted) return undefined;
   const conversion =
     viaDocling ??
-    (await within(deps.converter.convert(file), deadline - Date.now(), signal).catch(() => null));
+    (await within(() => deps.converter.convert(file), deadline - now(), signal).catch(() => null));
   // Stopped, or past the question's wait: nobody reads what this would write.
   if (conversion === undefined) return undefined;
   // A file neither can open, such as a broken PDF, is not read.

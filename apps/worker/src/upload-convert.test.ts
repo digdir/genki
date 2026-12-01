@@ -20,7 +20,12 @@ const word = () => randomBytes(6).toString('hex');
 const setup = (
   options: {
     docling?: DocumentConverter;
+    /** Told whether the worker gave the Docling try up, as the worker's own client is. */
+    onDocling?: (gaveUp: () => boolean) => void;
     concurrency?: number;
+    now?: () => number;
+    pdfNeedsPassword?: (bytes: Uint8Array) => Promise<boolean>;
+    converter?: DocumentConverter;
     blobs?: BlobStore;
     waitMs?: number;
     textLayerMs?: number;
@@ -30,10 +35,18 @@ const setup = (
   const blobs = options.blobs ?? new InMemoryBlobStore();
   const work = uploadConvertWork({
     blobs,
-    converter: createLocalConverter(),
-    pdfNeedsPassword,
+    converter: options.converter ?? createLocalConverter(),
+    pdfNeedsPassword: options.pdfNeedsPassword ?? pdfNeedsPassword,
     concurrency: options.concurrency ?? 2,
-    ...(options.docling ? { docling: options.docling } : {}),
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.docling
+      ? {
+          docling: (gaveUp: () => boolean) => {
+            options.onDocling?.(gaveUp);
+            return options.docling as DocumentConverter;
+          },
+        }
+      : {}),
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
   });
@@ -262,16 +275,31 @@ describe('upload.convert reads a file sent with a question', () => {
         return { pages: ['x'], converter: { name: 'docling', version: '1', settings: {} } };
       },
     };
-    let clock = Date.parse('2026-12-01T10:00:00Z');
-    const blobs = new InMemoryBlobStore(() => new Date(clock));
-    const { work } = setup({ docling, blobs });
+    const converter: DocumentConverter = {
+      convert: async () => {
+        asked.push('text layer');
+        return { pages: ['x'], converter: { name: 'text-layer', version: '1', settings: {} } };
+      },
+    };
+    const created = Date.parse('2026-12-01T10:00:00Z');
+    const blobs = new InMemoryBlobStore(() => new Date(created));
+    const { work } = setup({
+      docling,
+      converter,
+      blobs,
+      // The wait has passed by the worker's clock, whatever the real one says.
+      now: () => created + 2 * 60 * 1000 + 1,
+      pdfNeedsPassword: async () => {
+        asked.push('password');
+        return false;
+      },
+    });
     const job: UploadConvertJob = { tenant, folder: 's', upload: randomUUID() };
     await blobs.put(
       { tenant, path: `${uploadFolder(job)}/brev.pdf` },
       pdfWithBrokenPages(['x'], []),
       'application/pdf',
     );
-    clock += 2 * 60 * 1000 + 1;
 
     await work.handler({
       id: 'j1',
@@ -288,11 +316,19 @@ describe('upload.convert reads a file sent with a question', () => {
   });
 
   it("gives Docling up and reads with the text layer when Docling would outlast the question's wait", async () => {
-    const { convert } = setup({ docling: never, waitMs: 600, textLayerMs: 300 });
+    let gaveUp = () => false;
+    const { convert } = setup({
+      docling: never,
+      waitMs: 600,
+      textLayerMs: 300,
+      onDocling: (told) => (gaveUp = told),
+    });
     const started = Date.now();
 
     const { reading } = await convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
 
+    // The Docling client is told, so it stops asking for a replica instead of submitting later.
+    expect(gaveUp()).toBe(true);
     expect(reading).toEqual({
       pages: [{ page: 1, text: 'Fristen' }],
       skipped: { pages: [], images: 0 },

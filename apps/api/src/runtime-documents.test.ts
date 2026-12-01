@@ -784,12 +784,19 @@ describe('the one intake reads PDF and Word sent with a question', () => {
 
       const stored = await store.store(
         { subject: 'kari', tenant: digdir } as Parameters<typeof store.store>[0],
-        [{ name: 'reading', mediaType: pdfType, body: pdfBytes() }],
+        [
+          { name: 'reading', mediaType: pdfType, body: pdfBytes() },
+          // Azure Files and macOS ignore case, so `Reading` is the same folder.
+          { name: 'Reading', mediaType: pdfType, body: pdfBytes() },
+        ],
         'klarsprak',
       );
 
       expect(await stored.parts).toMatchObject({
-        parts: [{ body: { kind: 'text', text: 'Fristen er 1. mars.' } }],
+        parts: [
+          { body: { kind: 'text', text: 'Fristen er 1. mars.' } },
+          { body: { kind: 'text', text: 'Fristen er 1. mars.' } },
+        ],
       });
     } finally {
       await rm(root, { recursive: true, force: true });
