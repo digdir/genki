@@ -334,14 +334,21 @@ const Loaded = ({
     return () => clearTimeout(timer);
   }, [polling, load, pollFailures, runs]);
 
-  const run = async (before?: () => Promise<unknown>) => {
+  /** Starts a run after `before`, unless `before` started a push run to watch instead. */
+  const run = async (before?: () => Promise<{ pushed: boolean }>) => {
     if (!pipeline || running) return;
     setFailure('');
     setFlash('');
     setFinished(undefined);
     try {
-      await before?.();
-      await api.datasets.execute(tenant, view.id, pipeline.id, tRef.current('datasets.runReason'));
+      const pushed = (await before?.())?.pushed ?? false;
+      if (!pushed)
+        await api.datasets.execute(
+          tenant,
+          view.id,
+          pipeline.id,
+          tRef.current('datasets.runReason'),
+        );
       watching.current = true;
       await load();
     } catch (error) {
@@ -367,6 +374,8 @@ const Loaded = ({
           tRef.current('datasets.uploadReason', { name: view.name }),
         );
         if (result.uploaded.length === 0) throw new Error(tRef.current('datasets.noneUploaded'));
+        // A dataset on the knowledge database writes the files in a push run of their own.
+        return { pushed: result.run !== undefined };
       });
     } finally {
       setUploading(false);

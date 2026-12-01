@@ -688,6 +688,18 @@ describe('dataset header', () => {
     expect(calls.every((c) => c.method === 'GET' || c.reason)).toBe(true);
   });
 
+  it('the portal starts no run after an upload into a dataset on the knowledge database', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
+    fireEvent.change(screen.getByLabelText('Velg filer å laste opp'), {
+      target: { files: [new File(['a'], 'Ny veileder.pdf', { type: 'application/pdf' })] },
+    });
+    // The push run it watches is listed as an upload.
+    expect((await screen.findAllByText('Opplasting')).length).toBeGreaterThan(0);
+    expect(writes(calls)).toEqual(['POST /tenants/999888777/datasets/veiledere/uploads']);
+  });
+
   it('fetches the uploaded files as the dataset opens, before Innstillinger is chosen', async () => {
     const { calls, fetch } = recorded();
     await renderLive(veiledere, fetch);

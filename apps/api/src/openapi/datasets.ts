@@ -378,6 +378,12 @@ const Execution = z
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
+        joined: z
+          .string()
+          .optional()
+          .describe(
+            'A push run that ended at once: every file of it already waited in this earlier push run, which writes it',
+          ),
         usage: z
           .record(z.string(), z.record(z.string(), z.unknown()))
           .optional()
@@ -409,6 +415,12 @@ const Execution = z
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    push: z
+      .literal(true)
+      .optional()
+      .describe(
+        "A push run: the files of one upload or one file delete in a dataset on the knowledge database, written beside the pipeline's other runs. It is never the dataset's latest run.",
+      ),
   })
   .openapi('IngestionExecution');
 const PipelineEstimate = z
@@ -696,6 +708,12 @@ const UploadResult = z
         reason: z.enum(['unsupported_type', 'too_large', 'empty', 'bad_name']),
       }),
     ),
+    run: z
+      .string()
+      .optional()
+      .describe(
+        "For a dataset on the knowledge database whose upload pipeline has had a full run that succeeded: the push run that writes the stored files, watched in the pipeline's executions. When the same file already waits in a push, the run is that earlier one. Without it, the files are only stored, and a run of the pipeline reads them.",
+      ),
   })
   .openapi('DatasetUploadResult');
 const UploadedFile = Upload.extend({ uploadedAt: z.string() }).openapi('DatasetUpload');
@@ -1605,10 +1623,14 @@ const uploadRoutes: RouteConfig[] = (() => {
           'multipart/form-data',
         ),
       },
+      description:
+        'In a dataset on the knowledge database, the stored files are pushed at once: one push run writes them beside any open run of the pipeline, and the answer names it under run. The upload is refused, and nothing stored, where a run start would be: 403 in lockdown, 409 while the dataset is being deleted or switched to another search engine.',
       responses: {
         201: json(UploadResult, 'What was stored and what was skipped'),
         400: problem('Not multipart/form-data, no files, or a missing reason'),
         ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
         413: problem('Too many files, or the request is too large'),
       },
     }),
@@ -1660,11 +1682,19 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'delete',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary: 'Remove an uploaded file (needs manage-datasets, audited)',
+      description:
+        "In a dataset on the knowledge database, the file's document is removed at once by a push run of one, listed in the pipeline's executions; refused as an upload is.",
       request: {
         params: params.extend({ name: param('veileder.pdf') }),
         headers: reasonHeader,
       },
-      responses: { 204: empty('Removed'), 400: problem('A missing reason'), ...failures },
+      responses: {
+        204: empty('Removed'),
+        400: problem('A missing reason'),
+        ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
+      },
     }),
   ];
 })();

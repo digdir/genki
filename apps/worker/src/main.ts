@@ -512,6 +512,9 @@ const knowledgeHandlers =
               `${run.dataset}#${run.pipeline}`,
             )
           ).find((entry) => entry.version === run.pipelineVersion && !entry.deleted)?.spec,
+        deletedFromCatalog: async (dataset) =>
+          (await db.configEntries.history('dataset', executionScope(dataset), dataset)).at(-1)
+            ?.deleted === true,
         dataset: (id, signal) => {
           try {
             return runtimeFor('read the catalog').writers.open(id, { signal }).dataset;

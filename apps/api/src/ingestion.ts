@@ -78,6 +78,8 @@ export interface IngestionReport {
   usage?: Record<string, Usage>;
   /** Source-specific facts, such as how many rows a Parquet lookup matched. */
   source?: Record<string, unknown>;
+  /** A push run that sent no job: the queued push of the same file, in this earlier run, reads it. */
+  joined?: string;
 }
 
 export interface IngestionBackend {
@@ -197,6 +199,11 @@ export interface Execution {
    * admission lasts until its files are converted.
    */
   replaces?: string;
+  /**
+   * A push run (issue 250): the documents of one upload request or file delete, written beside the
+   * pipeline's open run. It is not that open run, and is not the dataset's latest run.
+   */
+  push?: true;
 }
 
 export type JobRunResult =
@@ -240,7 +247,35 @@ export interface JobRunStore {
     execution: string;
     at: string;
   }): Promise<JobRunResult>;
+  /**
+   * Starts a push run with a `knowledge.push-2` job per document, in one transaction (issue 250).
+   * `joined` names the earlier push run whose queued jobs push every document of this one, which
+   * then ended at once; `missing` says the push queue does not exist yet.
+   */
+  push?(input: {
+    id: string;
+    dataset: string;
+    pipeline: string;
+    pipelineVersion: number;
+    backend: string;
+    startedBy: string;
+    startedAt: string;
+    admittedAt: string;
+    records: string[];
+  }): Promise<
+    { ok: true; value: Execution; joined?: string } | { ok: false; message: string; missing?: true }
+  >;
 }
+
+/** What starting a push gives: the run to watch, which is an earlier one when this one joined it. */
+export interface PushStarted {
+  run?: string;
+}
+
+export type PushPreparation =
+  | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
+  /** Without `push`, the dataset takes no pushes: its files are only stored. */
+  | { ok: true; push?: (records: string[]) => Promise<PushStarted> };
 
 export interface JobRuns {
   /** The datasets whose runs are jobs; #139 sets it to the datasets on `connection: knowledge`. */
@@ -723,6 +758,87 @@ export class IngestionService {
       .map((r) => r.execution);
   }
 
+  /**
+   * Why a run may not start now, as a run start refuses: in lockdown without a configured key,
+   * while the dataset is being deleted, and while an engine switch holds it.
+   */
+  async #startRefusal(dataset: string, principal: Principal | undefined, what: string) {
+    if (this.options.admits && !this.options.admits(principal)) {
+      this.options.onRefused?.(`${ingestionLockedMessage}; ${what}`);
+      return {
+        ok: false as const,
+        errors: [{ path: 'principal', message: ingestionLockedMessage }],
+      };
+    }
+    if (await this.#deleting(dataset))
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: deleteHoldMessage(dataset) }],
+      };
+    const holder = await this.#held(dataset);
+    if (holder)
+      return {
+        ok: false as const,
+        conflict: true,
+        errors: [{ path: 'dataset', message: switchHoldMessage(dataset, holder) }],
+      };
+    return undefined;
+  }
+
+  /**
+   * Prepares a push of uploaded or deleted files (issue 250), before anything is stored: refused as
+   * a run start is; for a dataset on the knowledge database whose upload pipeline has had a full
+   * run that succeeded, a `push` that starts one push run for the documents. Any other dataset
+   * gets no `push`, and its files are only stored, for a full run to read.
+   */
+  async preparePush(input: {
+    scope: string;
+    dataset: string;
+    by: string;
+    principal?: Principal;
+  }): Promise<PushPreparation> {
+    const jobs = this.options.jobs;
+    const start = jobs?.runs.push?.bind(jobs.runs);
+    if (!jobs?.runsAsJobs(input.dataset) || !start) return { ok: true };
+    const pipeline = (await this.list(input.scope, input.dataset)).find(
+      (p) => p.spec.source.kind === 'upload' && p.spec.enabled,
+    );
+    if (!pipeline) return { ok: true };
+    // A generation is built and attached by its first full run: until one has succeeded, a full
+    // run reads the files, so they are searchable once it ends.
+    const built = (await this.executions(input.dataset, pipeline.id)).some(
+      (run) => run.status === 'succeeded' && !run.push && !run.replaces,
+    );
+    if (!built) return { ok: true };
+    const refused = await this.#startRefusal(
+      input.dataset,
+      input.principal,
+      `a push into ${input.dataset} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
+    return {
+      ok: true,
+      push: async (records) => {
+        const now = this.#now();
+        const started = await start({
+          id: this.options.newId?.() ?? crypto.randomUUID(),
+          dataset: pipeline.dataset,
+          pipeline: pipeline.id,
+          pipelineVersion: pipeline.version,
+          backend: this.options.backend.name,
+          startedBy: input.by,
+          startedAt: now,
+          admittedAt: now,
+          records,
+        });
+        if (started.ok) return { run: started.joined ?? started.value.id };
+        if (started.missing) return {};
+        throw new Error(started.message);
+      },
+    };
+  }
+
   async execute(input: {
     pipeline: Pipeline;
     target: IngestionTarget;
@@ -733,25 +849,12 @@ export class IngestionService {
     | { ok: true; value: Execution; done: Promise<Execution> }
     | { ok: false; errors: { path: string; message: string }[]; conflict?: boolean }
   > {
-    if (this.options.admits && !this.options.admits(input.principal)) {
-      this.options.onRefused?.(
-        `${ingestionLockedMessage}; ${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
-      );
-      return { ok: false, errors: [{ path: 'principal', message: ingestionLockedMessage }] };
-    }
-    if (await this.#deleting(input.pipeline.dataset))
-      return {
-        ok: false,
-        conflict: true,
-        errors: [{ path: 'dataset', message: deleteHoldMessage(input.pipeline.dataset) }],
-      };
-    const holder = await this.#held(input.pipeline.dataset);
-    if (holder)
-      return {
-        ok: false,
-        conflict: true,
-        errors: [{ path: 'dataset', message: switchHoldMessage(input.pipeline.dataset, holder) }],
-      };
+    const refused = await this.#startRefusal(
+      input.pipeline.dataset,
+      input.principal,
+      `${input.pipeline.dataset}/${input.pipeline.id} by ${input.by} did not run`,
+    );
+    if (refused) return refused;
     const backend = this.options.backend;
     const status = this.availability(input.target, input.pipeline);
     if (!status.available)

@@ -10,6 +10,7 @@ import {
   knowledgeListingOf,
   parquetSourcesOf,
   pipelineSpec,
+  uploadDocumentId,
   uploadPrefix,
   type CopyListingOptions,
   type CopySource,
@@ -20,6 +21,8 @@ import {
   knowledgeFillQueue,
   knowledgeIndexQueue,
   knowledgeIngestQueue,
+  knowledgePlatformQueues,
+  knowledgePush2Queue,
   knowledgeServerQueues,
   type Job,
   type JobData,
@@ -48,6 +51,9 @@ import {
   ingestSender,
   LocalKeyWrapper,
   PostgresJobRunRecords,
+  PostgresJobRuns,
+  pushSender,
+  runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
@@ -169,6 +175,8 @@ const scenario = async (
     progress?: RunProgress;
     /** The filters the dataset declares, which its generation indexes. */
     filters?: DatasetConfig['filters'];
+    /** Whether the catalog's latest version of the dataset is a deletion. */
+    deleted?: () => boolean;
   } = {},
 ) => {
   datasets += 1;
@@ -261,6 +269,9 @@ const scenario = async (
       } as unknown as EmbeddingPort;
     },
     ...(extra.bound ? { bound: extra.bound } : {}),
+    ...(extra.deleted
+      ? { deletedFromCatalog: async () => (extra.deleted as () => boolean)() }
+      : {}),
     ...(extra.progress ? { progress: extra.progress } : {}),
     ...(extra.logged
       ? {
@@ -1171,4 +1182,201 @@ describe('a Parquet pipeline on the knowledge database', () => {
     expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['Title a', 'Title b']);
     expect(await readdir(s.scratch)).toEqual([]);
   }, 90_000);
+});
+
+describe('knowledge.push-2', () => {
+  /** The API's side on the platform server: push runs and their jobs, as genai_runtime. */
+  let apiQueue: PgBossJobQueue;
+  let apiRuns: PostgresJobRuns;
+
+  beforeAll(async () => {
+    await installJobQueue(platform.pool, knowledgePlatformQueues, {
+      worker: workerRole,
+      readers: [runtimeRole],
+      senders: [runtimeRole],
+    });
+    apiQueue = await PgBossJobQueue.start(platform.runtimePool, { works: false });
+    apiRuns = new PostgresJobRuns(platform.runtimePool, {
+      ...ingestSender(apiQueue),
+      ...pushSender(apiQueue),
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await apiQueue?.stop();
+  });
+
+  /** An upload dataset on the knowledge database, with the API's upload and delete of one file. */
+  const uploads = async (extra: Parameters<typeof scenario>[2] = {}) => {
+    const blobs = new InMemoryBlobStore();
+    const s = await scenario({ kind: 'upload' }, { uploads: blobs }, extra);
+    const prefix = uploadPrefix(s.dataset.id, ORG);
+    const record = (name: string) => uploadDocumentId(ORG, `${prefix}${name}`);
+    const put = (name: string, text: string) =>
+      blobs.put(
+        { tenant: ORG, path: `${prefix}${name}` },
+        new TextEncoder().encode(text),
+        'text/markdown',
+      );
+    const remove = (name: string) => blobs.delete({ tenant: ORG, path: `${prefix}${name}` });
+    /** The API's push run of these files, as an upload or a delete starts it. */
+    const pushed = async (...names: string[]) => {
+      const now = new Date().toISOString();
+      const started = await apiRuns.push({
+        id: crypto.randomUUID(),
+        dataset: s.dataset.id,
+        pipeline: 'docs',
+        pipelineVersion: 1,
+        backend: 'index-writer',
+        startedBy: 'employee:test:kari',
+        startedAt: now,
+        admittedAt: now,
+        records: names.map(record),
+      });
+      if (!started.ok) throw new Error(started.message);
+      return started;
+    };
+    const pushJob = (run: string, name: string) =>
+      job(knowledgePush2Queue.name, {
+        run,
+        tenant: ORG,
+        dataset: s.dataset.id,
+        record: record(name),
+      });
+    /** The worker's push job of one file, then each index job it sent. */
+    const pushAndIndex = async (run: string, name: string) => {
+      // As pg-boss would once the job is done, which frees its file's key for the next push.
+      await platform.pool.query(
+        `update pgboss.job set state = 'completed', completed_on = now()
+          where name = 'knowledge.push-2' and data ->> 'run' = $1 and data ->> 'record' = $2`,
+        [run, record(name)],
+      );
+      const before = s.sent.length;
+      await handler(s.work.platform, knowledgePush2Queue.name)(pushJob(run, name));
+      for (const data of s.sent.slice(before))
+        await handler(
+          s.work.knowledge,
+          knowledgeIndexQueue.name,
+        )(job(knowledgeIndexQueue.name, data));
+      return s.sent.slice(before);
+    };
+    return { ...s, put, remove, pushed, pushJob, pushAndIndex, record };
+  };
+
+  const pushJobsOf = async (run: string) =>
+    (
+      await platform.pool.query<{ state: string; singleton_key: string }>(
+        `select state, singleton_key from pgboss.job where name = 'knowledge.push-2'
+          and data ->> 'run' = $1`,
+        [run],
+      )
+    ).rows;
+
+  it('a file sent again while its push job runs reaches search with the newer file', async () => {
+    const s = await uploads();
+    await s.put('veileder.md', '# Veileder\n\nFørste utgave.');
+    const first = await s.pushed('veileder.md');
+    // The first push job is taken: it runs, and reads the file as it is now.
+    await platform.pool.query(
+      `update pgboss.job set state = 'active', started_on = now()
+        where name = 'knowledge.push-2' and data ->> 'run' = $1`,
+      [first.value.id],
+    );
+    await handler(
+      s.work.platform,
+      knowledgePush2Queue.name,
+    )(s.pushJob(first.value.id, 'veileder.md'));
+
+    // Sent again while it runs: a queue that kept one job per file would refuse this one.
+    await s.put('veileder.md', '# Veileder\n\nAndre utgave.');
+    const second = await s.pushed('veileder.md');
+    expect(second.joined).toBeUndefined();
+    expect(await pushJobsOf(second.value.id)).toEqual([
+      { state: 'created', singleton_key: `${s.dataset.id}#${s.record('veileder.md')}` },
+    ]);
+
+    await s.pushAndIndex(second.value.id, 'veileder.md');
+    for (const data of s.sent)
+      await handler(
+        s.work.knowledge,
+        knowledgeIndexQueue.name,
+      )(job(knowledgeIndexQueue.name, data));
+    const texts = (await chunkTexts(s.generation)).join(' ');
+    expect(texts).toContain('Andre utgave.');
+    expect(texts).not.toContain('Første utgave.');
+  }, 60_000);
+
+  it('a file deleted and uploaded again before its push runs stays searchable', async () => {
+    const s = await uploads();
+    await s.put('veileder.md', '# Veileder\n\nSlik søker du.');
+    const first = await s.pushed('veileder.md');
+    await s.pushAndIndex(first.value.id, 'veileder.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['veileder']);
+    // Its jobs have ended, so the reconciler ends it.
+    await runRecords.end(first.value, { status: 'succeeded' }, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+
+    await s.remove('veileder.md');
+    const deleted = await s.pushed('veileder.md');
+    await s.put('veileder.md', '# Veileder\n\nSlik søker du.');
+    // Its push is already queued and reads the file when it runs, so this one joins it.
+    const again = await s.pushed('veileder.md');
+    expect(again).toMatchObject({ joined: deleted.value.id, value: { status: 'succeeded' } });
+    expect(await pushJobsOf(again.value.id)).toEqual([]);
+
+    await s.pushAndIndex(deleted.value.id, 'veileder.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['veileder']);
+    expect((await chunkTexts(s.generation)).join(' ')).toContain('Slik søker du.');
+  }, 60_000);
+
+  it('deleting an uploaded file removes its document at once, without a run', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    await s.put('b.md', '# B\n\nInnhold i b.');
+    const added = await s.pushed('a.md', 'b.md');
+    await s.pushAndIndex(added.value.id, 'a.md');
+    await s.pushAndIndex(added.value.id, 'b.md');
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['a', 'b']);
+
+    await s.remove('a.md');
+    const removed = await s.pushed('a.md');
+    await s.pushAndIndex(removed.value.id, 'a.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['b']);
+    expect(await reportOf(removed.value.id)).toMatchObject({ deleted: 1 });
+  }, 60_000);
+
+  it('a handler run twice leaves the same result (knowledge.push-2)', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    const push = handler(s.work.platform, knowledgePush2Queue.name);
+    await push(s.pushJob(value.id, 'a.md'));
+    await push(s.pushJob(value.id, 'a.md'));
+    const { rows: queued } = await admin.query(
+      `select id from pgboss.job where name = 'knowledge.index' and data ->> 'run' = $1`,
+      [value.id],
+    );
+    expect(queued).toHaveLength(1);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    const data = s.sent.at(-1) as Record<string, string>;
+    await index(job(knowledgeIndexQueue.name, data));
+    const once = { docs: await docsIn(s.generation), chunks: await chunkTexts(s.generation) };
+    await push(s.pushJob(value.id, 'a.md'));
+    await index(job(knowledgeIndexQueue.name, data));
+    expect({ docs: await docsIn(s.generation), chunks: await chunkTexts(s.generation) }).toEqual(
+      once,
+    );
+    const v = await versions(s.dataset.id, s.generation);
+    expect(v?.data_version).toBe('1');
+    expect(v?.last_change).toBe('1');
+  }, 60_000);
+
+  it('a push into a dataset the catalog has deleted writes nothing', async () => {
+    const s = await uploads({ deleted: () => true });
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    expect(await s.pushAndIndex(value.id, 'a.md')).toEqual([]);
+    expect(await docsIn(s.generation)).toEqual([]);
+  }, 60_000);
 });

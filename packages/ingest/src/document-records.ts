@@ -407,3 +407,39 @@ export const ingestListing = async (options: IngestListingOptions): Promise<RunC
   );
   return plan.counts;
 };
+
+export interface PushRecordOptions extends Omit<IngestListingOptions, 'listing'> {
+  listing: Pick<Listing, 'deletes' | 'documents' | 'complete'>;
+  /** The one document the push writes; every other record of the pipeline is left as it is. */
+  record: string;
+}
+
+/**
+ * `knowledge.push-2` (issue 250): compares one document of the listing with its record and writes
+ * the change with its index job in one transaction, beside any open run of the pipeline. A listed
+ * file is new, changed or seen; a file the listing no longer has is deleted at once from an
+ * explicit source. Running it twice leaves the same result, as `ingestListing` does.
+ */
+export const pushRecord = async (options: PushRecordOptions): Promise<RunCounts> => {
+  const listed: ListedDocument[] = [];
+  for await (const doc of options.listing.documents())
+    if (doc.id === options.record) listed.push(doc);
+  const owned = (
+    await options.records.owned(options.dataset, options.pipeline, options.generation)
+  ).filter((record) => record.id === options.record);
+  const plan = planRun(listed, owned, {
+    complete: options.listing.complete(),
+    deletes: options.listing.deletes,
+  });
+  await options.onPlan?.(plan);
+  await options.records.apply(
+    {
+      dataset: options.dataset,
+      pipeline: options.pipeline,
+      generation: options.generation,
+      plan,
+    },
+    options.send,
+  );
+  return plan.counts;
+};

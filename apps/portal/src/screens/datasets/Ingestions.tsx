@@ -120,6 +120,7 @@ export const Run = ({
         <Tag data-size="sm" data-color={status.color}>
           {status.text}
         </Tag>
+        {run.push ? <Tag data-size="sm">{t('datasets.pushRun')}</Tag> : null}
         <span className="run-counts numeric">
           <span>{t('datasets.storedCount', { amount: f.number(stored) })}</span>
           <span>{t('datasets.skippedCount', { amount: f.number(skippedCount(run)) })}</span>
@@ -252,6 +253,7 @@ export const RunTable = ({
                   <Tag data-size="sm" data-color={status.color}>
                     {status.text}
                   </Tag>
+                  {run.push ? <Tag data-size="sm">{t('datasets.pushRun')}</Tag> : null}
                 </TableCell>
                 <TableCell className="wrap">
                   <span>{whatHappened(t, f, run)}</span>

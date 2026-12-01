@@ -266,6 +266,7 @@ const datasets = {
   storedSoFar: '{amount} ingested so far',
   startedBy: 'Started by',
   startedBySchedule: 'Scheduled ingestion',
+  pushRun: 'Upload',
   durationLabel: 'Duration',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',

@@ -263,6 +263,7 @@ export const datasets = defineNamespace({
   storedSoFar: '{amount} lest inn så langt',
   startedBy: 'Startet av',
   startedBySchedule: 'Fast innlesing',
+  pushRun: 'Opplasting',
   durationLabel: 'Varighet',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',
