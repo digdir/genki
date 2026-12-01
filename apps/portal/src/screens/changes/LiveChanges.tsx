@@ -98,6 +98,7 @@ export const LiveChanges = ({
   limit = 5,
   filters = false,
   paged = false,
+  initialArea,
 }: {
   api: ApiClient;
   tenant: string;
@@ -105,11 +106,12 @@ export const LiveChanges = ({
   limit?: number;
   filters?: boolean;
   paged?: boolean;
+  initialArea?: ChangeArea | undefined;
 }) => {
   const p = usePortalFormat();
   const { t, f } = p;
   const allowed = useRights().has('manage-services');
-  const [area, setArea] = useState<ChangeArea | ''>('');
+  const [area, setArea] = useState<ChangeArea | ''>(initialArea ?? '');
   const [person, setPerson] = useState('');
   const [digdir, setDigdir] = useState(false);
   const pages = useAuditPages(api, tenant, auditPageSize, allowed && paged);

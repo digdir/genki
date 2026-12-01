@@ -154,6 +154,17 @@ describe('change rows', () => {
     expect(areaOf('platform.setting.set')).toBe('settings');
   });
 
+  it('files API key and service access changes under Tilgang, not Tjenester', () => {
+    for (const action of [
+      'platform.apikeys.create',
+      'platform.apikeys.rotate',
+      'platform.apikeys.revoke',
+      'platform.service.access',
+    ])
+      expect(areaOf(action), action).toBe('access');
+    expect(areaOf('platform.service.publish')).toBe('services');
+  });
+
   it('files quota requests and incidents under settings, not services', () => {
     expect(areaOf('platform.quota.request')).toBe('settings');
     expect(areaOf('platform.quota.decide')).toBe('settings');

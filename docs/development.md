@@ -90,18 +90,19 @@ The platform login needs a TEST Ansattporten client of its own, a confidential c
 
 In `.env.local`:
 
-| Setting                                                            | Value                                                                                                                        |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `ANSATTPORTEN_ISSUER`                                              | `https://test.ansattporten.no`. With it set, the mock login is not mounted                                                   |
-| `ALTINN_PDP_URL`, `ALTINN_SUBSCRIPTION_KEY`                        | `https://platform.tt02.altinn.no` and the APIM subscription key                                                              |
-| `MASKINPORTEN_ISSUER`, `MASKINPORTEN_TOKEN_URL`                    | `https://test.maskinporten.no/` and `https://test.maskinporten.no/token`                                                     |
-| `ALTINN_PDP_MASKINPORTEN_CLIENT_ID`, `ALTINN_PDP_MASKINPORTEN_KEY` | The Maskinporten client that asks the PDP, and its private JWK                                                               |
-| `ALTINN_RESOURCE`                                                  | `urn:altinn:resource:digdir-genai-platform-test`                                                                             |
-| `PLATFORM_TENANT`                                                  | The platform organisation: genki-test's synthetic `312521172` in TT02, Digdir's `991825827` after the move in #464           |
-| `OPERATOR_ENTRA_GROUPS`, `ENTRA_EMAIL_DOMAIN`                      | The Entra group, `digdir.no`: needed to log in with Entra ID (below)                                                         |
-| `MEMBER_ENTRA_GROUPS`                                              | Optional: an Entra group whose members get the whole platform organisation, but are not operators (below)                    |
-| `SERVICE_ENTRA_GROUPS`, `SERVICE_ENTRA_CLIENT_IDS`                 | Optional: an Entra group whose members may only invoke the service of a listed, registered client or a hosted Client (below) |
-| `PLATFORM_LOGIN_CLIENT_ID`, `PLATFORM_LOGIN_CLIENT_SECRET`         | Your TEST platform login client and its secret (above)                                                                       |
+| Setting                                                            | Value                                                                                                                                               |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANSATTPORTEN_ISSUER`                                              | `https://test.ansattporten.no`. With it set, the mock login is not mounted                                                                          |
+| `ALTINN_PDP_URL`, `ALTINN_SUBSCRIPTION_KEY`                        | `https://platform.tt02.altinn.no` and the APIM subscription key                                                                                     |
+| `MASKINPORTEN_ISSUER`, `MASKINPORTEN_TOKEN_URL`                    | `https://test.maskinporten.no/` and `https://test.maskinporten.no/token`                                                                            |
+| `ALTINN_PDP_MASKINPORTEN_CLIENT_ID`, `ALTINN_PDP_MASKINPORTEN_KEY` | The Maskinporten client that asks the PDP, and its private JWK                                                                                      |
+| `ALTINN_RESOURCE`                                                  | `urn:altinn:resource:digdir-genai-platform-test`                                                                                                    |
+| `PLATFORM_TENANT`                                                  | The platform organisation: genki-test's synthetic `312521172` in TT02, Digdir's `991825827` after the move in #464                                  |
+| `OPERATOR_ENTRA_GROUPS`, `ENTRA_EMAIL_DOMAIN`                      | The Entra group, `digdir.no`: needed to log in with Entra ID (below)                                                                                |
+| `MEMBER_ENTRA_GROUPS`                                              | Optional: an Entra group whose members get the whole platform organisation, but are not operators (below)                                           |
+| `ACCESS_CONTACT`                                                   | Optional: who adds people to the Entra groups; the portal names them on Tilgang instead of pointing to Kontakt Digdir; not passed by the deploy yet |
+| `SERVICE_ENTRA_GROUPS`, `SERVICE_ENTRA_CLIENT_IDS`                 | Optional: an Entra group whose members may only invoke the service of a listed, registered client or a hosted Client (below)                        |
+| `PLATFORM_LOGIN_CLIENT_ID`, `PLATFORM_LOGIN_CLIENT_SECRET`         | Your TEST platform login client and its secret (above)                                                                                              |
 
 A git worktree does not get `.env.local`; copy or link it from your main checkout.
 

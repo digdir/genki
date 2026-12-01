@@ -25,7 +25,7 @@ import type {
   TenantFlag,
   TenantHostname,
   TenantOverview,
-  TenantPerson,
+  TenantPeople,
   TenantUsage,
 } from './operator-types';
 import { tenantLabel } from './tenant-names';
@@ -1475,14 +1475,10 @@ export const createApiClient = ({
         `/operator/tenants/${encodeURIComponent(tenant)}/private-networks`,
         { signal },
       ),
-    tenantPeople: async (tenant: string, signal?: AbortSignal) =>
-      (
-        await call<{ people: TenantPerson[] }>(
-          'GET',
-          `/tenants/${encodeURIComponent(tenant)}/access/people`,
-          { signal },
-        )
-      ).people,
+    tenantPeople: (tenant: string, signal?: AbortSignal) =>
+      call<TenantPeople>('GET', `/tenants/${encodeURIComponent(tenant)}/access/people`, {
+        signal,
+      }),
     failedRuns: async (from: string | undefined, signal?: AbortSignal) =>
       (
         await call<{ data: FailedRun[] }>(

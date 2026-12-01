@@ -164,6 +164,7 @@ export type PlatformOptions = Authentication & {
   now?: () => Date;
   lockdown?: boolean;
   rightsFromEntraGroups?: boolean;
+  accessContact?: string;
   loginRefusal?: (request: Request) => Promise<string | undefined>;
   platformClientIds?: readonly string[];
 };
@@ -361,6 +362,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       ...(options.platform.now ? { now: options.platform.now } : {}),
       lockdown,
       ...(options.platform.rightsFromEntraGroups ? { rightsFromEntraGroups: true } : {}),
+      ...(options.platform.accessContact ? { accessContact: options.platform.accessContact } : {}),
     });
   }
 
