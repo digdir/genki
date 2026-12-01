@@ -820,15 +820,13 @@ export const createGenkiApi = ({
           }),
           signal: params.signal,
         });
-        // Not signed in stops here, and so does any failure in a project, whose answer needs its
-        // thread for the goal; any other failure asks without a thread.
+        // Signed out, or a project without its thread, asks nothing; else it asks without one.
         if (response.status === 401 || (!response.ok && params.projectId))
           throw await httpError(response);
         if (response.ok) {
           const body = (await response.json()) as { conversation?: { id?: string } };
           conversationId = body.conversation?.id;
-          // Into its project before anyone sees it or asks in it, so the first answer has the goal.
-          // A failed move asks nothing, and takes back the thread it made: none is left without it.
+          // Moved in before it shows; a failed move deletes it and asks nothing (ADR 0078).
           if (conversationId && params.projectId) {
             const made = conversationId;
             await moveThread(made, params.projectId).catch(async (error: unknown) => {
