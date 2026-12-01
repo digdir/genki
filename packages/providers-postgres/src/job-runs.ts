@@ -177,7 +177,7 @@ export class PostgresJobRuns {
    * Starts a push run (issue 250): one run of the documents of an upload request or a file delete,
    * beside the pipeline's open run, with one `knowledge.push-2` job per document in the same
    * transaction. A document whose push is already queued joins it; when every one does, the run
-   * ends at once and names the latest other open push run of the pipeline, whose job reads it.
+   * ends at once and names the latest other open push run that sent a job of one of them.
    */
   async push(
     input: Omit<StartInput, 'generation' | 'engineSwitch'> & { records: string[] },
@@ -203,16 +203,22 @@ export class PostgresJobRuns {
           ],
         );
         const run = toExecution(rows[0] as Row);
-        let sent = 0;
+        const sent: string[] = [];
+        const refused: string[] = [];
         for (const record of new Set(input.records))
-          if ((await send(run, record, client)) !== null) sent += 1;
-        if (sent > 0) return { ok: true as const, value: run };
+          ((await send(run, record, client)) !== null ? sent : refused).push(record);
+        await client.query(`update ingestion_executions set push_records = $2 where id = $1`, [
+          run.id,
+          sent,
+        ]);
+        if (sent.length > 0) return { ok: true as const, value: run };
+        // The run whose job of the document is queued is the latest open push run that sent one.
         const { rows: earlier } = await client.query<{ id: string }>(
           `select id from ingestion_executions
             where dataset = $1 and pipeline = $2 and runs_as_jobs and push and status = 'running'
-              and id <> $3
+              and id <> $3 and push_records && $4::text[]
             order by started_at desc, id desc limit 1`,
-          [input.dataset, input.pipeline, run.id],
+          [input.dataset, input.pipeline, run.id, refused],
         );
         const joined = earlier[0]?.id;
         const { rows: ended } = await client.query<Row>(

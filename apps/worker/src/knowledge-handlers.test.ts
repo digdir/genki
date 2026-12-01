@@ -1352,6 +1352,17 @@ describe('knowledge.push-2', () => {
     expect((await chunkTexts(s.generation)).join(' ')).toContain('Slik søker du.');
   }, 60_000);
 
+  it('a push that joins names the run whose job is queued', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    await s.put('b.md', '# B\n\nInnhold i b.');
+    const first = await s.pushed('a.md');
+    const second = await s.pushed('b.md');
+    const third = await s.pushed('a.md');
+    expect(third.joined).toBe(first.value.id);
+    expect(second.joined).toBeUndefined();
+  }, 60_000);
+
   it('deleting an uploaded file removes its document at once, without a run', async () => {
     const s = await uploads();
     await s.put('a.md', '# A\n\nInnhold i a.');

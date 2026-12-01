@@ -1057,6 +1057,8 @@ const migrations: string[] = [
   // A push run writes the documents of one upload request beside its pipeline's open run (issue
   // 250); like a replacement run, it is not that open run.
   `alter table ingestion_executions add column if not exists push boolean`,
+  // The documents a push run sent jobs for, so a later push of one of them names the run it joins.
+  `alter table ingestion_executions add column if not exists push_records text[] collate "C"`,
   // Under its old name, so a release before this one, whose migration creates the name if it does
   // not exist, still starts beside a running replacement run or push run.
   `do $$ begin
