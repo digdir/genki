@@ -135,8 +135,8 @@ param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
   // The assistant for the submissions to the new national AI strategy. Added after the move, so it has
-  // no name under genki-test.digdir.cloud and its own stage: 'hostnames' once DNS points at the host.
-  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'none', previousZone: false }
+  // no name under genki-test.digdir.cloud and its own stage: 'certificates' once it is bound.
+  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'hostnames', previousZone: false }
 ]
 var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
 param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
