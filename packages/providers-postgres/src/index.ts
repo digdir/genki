@@ -34,6 +34,7 @@ import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
 import { PostgresChangeFeed } from './change-feed.js';
 import { PostgresDatasetDrops } from './dataset-drops.js';
+import { PostgresKnowledgeOrphans } from './knowledge-orphans.js';
 import { PostgresIngestionExecutions } from './executions.js';
 import { PostgresUsageBuckets } from './usage.js';
 import { PostgresRateLimiter } from './rate-limits.js';
@@ -88,6 +89,7 @@ export {
 export { PostgresConfigEntries, type PostgresConfigEntry } from './config-entries.js';
 export { PostgresConnections } from './connections.js';
 export { PostgresDatasetDrops, type DatasetDropRow } from './dataset-drops.js';
+export { PostgresKnowledgeOrphans, type KnowledgeOrphanRow } from './knowledge-orphans.js';
 export {
   PostgresCandidateStore,
   PostgresEvalRunStore,
@@ -251,6 +253,7 @@ export const createPostgresStores = async (
     configEntries: new PostgresConfigEntries(pool),
     ingestionExecutions: new PostgresIngestionExecutions(pool),
     datasetDrops: new PostgresDatasetDrops(pool),
+    knowledgeOrphans: new PostgresKnowledgeOrphans(pool),
     rateLimits: new PostgresRateLimiter(pool),
     usageBuckets: new PostgresUsageBuckets(pool),
     retention: new PostgresRetentionStore(pool),

@@ -152,6 +152,7 @@ import {
   type HeavyDeps,
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
+import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
 import {
   convertConcurrencyOf,
@@ -440,6 +441,22 @@ const heavyDeps: HeavyDeps | undefined = knowledgeServer?.pools.owner
       report: (id, counts, mode) =>
         knowledgeRunRecords?.report(id, counts, mode) ?? Promise.resolve(),
       running: heavyRunning(),
+      // Data for a dataset the catalog has never known is reported to operators (issue 250).
+      ...(db
+        ? {
+            orphans: {
+              server: knowledgeHeavyWork(knowledgeServer.pools.owner),
+              known: () =>
+                knownDatasets(
+                  db.configEntries,
+                  runtimeFor('compare the knowledge server with the catalog')
+                    .writers.datasetIds()
+                    .map((id) => ({ id })),
+                ),
+              store: db.knowledgeOrphans,
+            },
+          }
+        : {}),
     }
   : undefined;
 // Writers that give way log who holds the generation's lock, once a minute at most (issue 948).

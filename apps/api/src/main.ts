@@ -643,7 +643,7 @@ const platform = await createPlatform({
   ...(platformLogin
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
-  ...(db ? { datasetDrops: db.datasetDrops } : {}),
+  ...(db ? { datasetDrops: db.datasetDrops, knowledgeOrphans: db.knowledgeOrphans } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),

@@ -5,6 +5,7 @@ export * from './config-store.js';
 export * from './dataset-drops.js';
 export * from './document-scope.js';
 export * from './external-search.js';
+export * from './knowledge-orphans.js';
 export * from './failure-log.js';
 export * from './hook-runtime.js';
 export * from './knowledge-context.js';

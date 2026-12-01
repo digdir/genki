@@ -281,6 +281,67 @@ export const generationChunks = async (db: Pool, generation: string) => {
 };
 
 /**
+ * Every dataset with data on the knowledge server: a generation, a change sequence, a document
+ * record or a tombstone. The nightly check compares them with the catalog (issue 250).
+ */
+export const datasetsWithData = async (db: Pool) => {
+  const { rows } = await db.query<{ dataset: string }>(
+    `select dataset from kn_generations
+     union select dataset from src_changes
+     union select dataset from src_documents
+     union select dataset from src_tombstones
+     order by dataset`,
+  );
+  return rows.map((row) => row.dataset);
+};
+
+/** What a dataset holds on the knowledge server, as the nightly check reports data the catalog does not know. */
+export interface DatasetData {
+  generations: string[];
+  /** Document records, deleted ones left out. */
+  documents: number;
+  /** Chunks of every generation whose table exists. */
+  chunks: number;
+  /** The latest document record seen, generation made or tombstone written. */
+  lastChange?: string;
+}
+
+export const datasetData = async (db: Pool, dataset: string): Promise<DatasetData> => {
+  const { rows } = await db.query<{
+    generations: string[];
+    documents: string;
+    last_change: Date | null;
+  }>(
+    `select
+       coalesce((select array_agg(generation order by generation) from kn_generations
+                  where dataset = $1), '{}') as generations,
+       (select count(*) from src_documents
+         where dataset = $1 and state is distinct from 'deleted')::text as documents,
+       greatest(
+         (select max(last_seen) from src_documents where dataset = $1),
+         (select max(created_at) from kn_generations where dataset = $1),
+         (select max(deleted_on)::timestamptz from src_tombstones where dataset = $1)
+       ) as last_change`,
+    [dataset],
+  );
+  const row = rows[0];
+  const generations = row?.generations ?? [];
+  const { rows: tables } = await db.query<{ generation: string }>(
+    `select g as generation from unnest($1::text[], $2::text[]) as t(g, name)
+      where to_regclass(name) is not null`,
+    [generations, generations.map((g) => partitionOf('kn_chunks', g))],
+  );
+  let chunks = 0;
+  for (const { generation } of tables) chunks += await generationChunks(db, generation);
+  return {
+    generations,
+    documents: Number(row?.documents ?? 0),
+    chunks,
+    ...(row?.last_change ? { lastChange: row.last_change.toISOString() } : {}),
+  };
+};
+
+/**
  * Generations whose oldest partition is past half of `autovacuum_freeze_max_age`: PostgreSQL
  * starts an anti-wraparound autovacuum even with autovacuum off, which takes no advisory lock.
  */
@@ -493,6 +554,8 @@ export const knowledgeHeavyWork = (owner: Pool) => ({
   drop: (generation: string) => dropGeneration(owner, generation),
   dropDataset: (dataset: string) => dropDataset(owner, dataset),
   chunks: (generation: string) => generationChunks(owner, generation),
+  datasetsWithData: () => datasetsWithData(owner),
+  datasetData: (dataset: string) => datasetData(owner, dataset),
   vacuum: (generation: string, options: VacuumOptions) =>
     vacuumGeneration(owner, generation, options),
   build: (dataset: DatasetConfig, generation: string, options: MaintenanceOptions) =>

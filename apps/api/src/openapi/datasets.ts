@@ -1548,6 +1548,28 @@ const knowledgeEndpointRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/operator/knowledge/orphans',
+    summary:
+      'Data on the knowledge server for datasets the catalog has never known, as the nightly check found it; nothing deletes it (operators)',
+    responses: {
+      200: json(
+        list(
+          z.object({
+            dataset: z.string(),
+            generations: z.array(z.string()),
+            documents: z.number().int(),
+            chunks: z.number().int(),
+            lastChange: z.string().optional(),
+            checkedAt: z.string(),
+          }),
+        ),
+        'Knowledge data without a catalog entry',
+      ),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/operator/knowledge/secrets',
     summary: 'Platform secret references endpoints may use; never the values (operators)',
     responses: {

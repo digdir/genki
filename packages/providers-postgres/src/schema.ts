@@ -114,6 +114,8 @@ const definerFunctions = [
   'hostname_claim_holder(text)',
   'end_bff_sessions_by_logout_keys(text[])',
   'unadmitted_api_keys()',
+  'replace_knowledge_orphans(jsonb)',
+  'platform_knowledge_orphans()',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -1141,6 +1143,38 @@ const migrations: string[] = [
      primary key (scope, dataset, version)
    )`,
   ...tenantIsolation('dataset_drops', 'scope'),
+  // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+  // knowledge.check replaces as a whole (issue 250). Platform access only, like usage_unassigned.
+  `create table if not exists knowledge_orphans (
+     dataset text primary key,
+     generations text[] not null,
+     documents integer not null,
+     chunks bigint not null,
+     last_change text collate "C",
+     checked_at text collate "C" not null
+   )`,
+  `alter table knowledge_orphans enable row level security`,
+  `alter table knowledge_orphans force row level security`,
+  `drop policy if exists platform_access on knowledge_orphans`,
+  `create policy platform_access on knowledge_orphans to current_user
+     using (${platformAccess}) with check (${platformAccess})`,
+  // The roles reach it only through these, under an explicit platform access purpose.
+  `create or replace function replace_knowledge_orphans(p_rows jsonb) returns void
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       delete from knowledge_orphans where true;
+       insert into knowledge_orphans (dataset, generations, documents, chunks, last_change, checked_at)
+         select r.dataset, r.generations, r.documents, r.chunks, r.last_change, r.checked_at
+           from jsonb_to_recordset(p_rows) as r(dataset text, generations text[], documents integer,
+                                                chunks bigint, last_change text, checked_at text);
+     end $$`,
+  `create or replace function platform_knowledge_orphans() returns setof knowledge_orphans
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from knowledge_orphans order by dataset;
+     end $$`,
   `create or replace function job_ingestion_executions() returns setof ingestion_executions
      language plpgsql stable security definer set search_path = public
      as $$ begin
