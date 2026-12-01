@@ -29,11 +29,14 @@ const request = (
     join(dir, 'gh'),
     `#!/usr/bin/env bash
 case "$2" in
-  */runs/20) cat "$FAKE_DIR/current" ;;
-  */runs/10/jobs*) cat "$FAKE_DIR/jobs" ;;
-  */actions/runs[?]*) cat "$FAKE_DIR/runs" ;;
+  */runs/20) file=current ;;
+  */runs/10/jobs*) file=jobs ;;
+  */actions/runs[?]*) file=runs ;;
   *) exit 1 ;;
 esac
+[ "\${FAKE_FAILURE:-}" != "$file" ] || exit 1
+if [ "\${FAKE_FAILURE:-}" = "malformed-$file" ]; then echo unavailable; exit 0; fi
+cat "$FAKE_DIR/$file"
 `,
   );
   chmodSync(join(dir, 'gh'), 0o755);
@@ -108,6 +111,13 @@ describe.skipIf(process.platform === 'win32')('duplicate deploy requests', () =>
   it('deploys when no earlier deployment can be established', () => {
     expect(request([])).toBe('proceed=true');
   });
+
+  it.each(['current', 'runs', 'jobs', 'malformed-current', 'malformed-runs', 'malformed-jobs'])(
+    'deploys normally when the duplicate lookup cannot establish a result: %s',
+    (failure) => {
+      expect(request([prior], undefined, { FAKE_FAILURE: failure })).toBe('proceed=true');
+    },
+  );
 });
 
 it('checks for a duplicate before either CI or image building starts, with read permissions only', () => {
