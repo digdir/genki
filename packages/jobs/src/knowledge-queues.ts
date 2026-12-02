@@ -118,9 +118,25 @@ export const knowledgeIngestQueue = defineQueue({
   deadLetter: true,
 });
 
+/** Unused since issue 250, which pushes on `knowledge.push-2`; removed in a later release. */
 export const knowledgePushQueue = defineQueue({
   name: 'knowledge.push',
   policy: 'exclusive',
+  payload: pushPayload,
+  expireInSeconds: 15 * minute,
+  heartbeatSeconds: minute,
+  ...retried,
+  deadLetter: true,
+});
+
+/**
+ * One uploaded or deleted document of a push run (issue 250): `stately`, so a file sent again while
+ * its job runs waits as one queued job, which reads the file when it runs. A policy cannot change
+ * in place, so it is a new queue beside the unused `knowledge.push`.
+ */
+export const knowledgePush2Queue = defineQueue({
+  name: 'knowledge.push-2',
+  policy: 'stately',
   payload: pushPayload,
   expireInSeconds: 15 * minute,
   heartbeatSeconds: minute,
@@ -221,7 +237,10 @@ export const knowledgeBuildQueue = defineQueue({
   deadLetter: false,
 });
 
-/** Nightly at the window's start: the freeze check and the recall check (ADR 0042, "Heavy work"). */
+/**
+ * Nightly at the window's start: the freeze check, the check for knowledge data the catalog does
+ * not know (issue 250) and the recall check (ADR 0042, "Heavy work").
+ */
 export const knowledgeCheckQueue = defineQueue({
   name: 'knowledge.check',
   policy: 'singleton',
@@ -281,6 +300,7 @@ export const knowledgeRederiveQueue = defineQueue({
 export const knowledgePlatformQueues: QueueDefinition[] = [
   knowledgeIngestQueue,
   knowledgePushQueue,
+  knowledgePush2Queue,
   knowledgeActivateQueue,
   knowledgeDropQueue,
   knowledgeFieldsQueue,
@@ -307,6 +327,7 @@ export const heavyQueueNames = ['knowledge.build', 'knowledge.fill'] as const;
 export const runQueueNames = [
   'knowledge.ingest',
   'knowledge.push',
+  'knowledge.push-2',
   'knowledge.convert',
   'knowledge.replace',
   'knowledge.index',

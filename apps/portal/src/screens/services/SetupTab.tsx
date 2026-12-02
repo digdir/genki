@@ -391,6 +391,11 @@ const BuiltInInstructions = ({
 
 const inputChoiceIds = Object.keys(inputChoices) as InputChoice[];
 const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+/** PDF and Word, which the platform's worker reads to text before the question runs (ADR 0077). */
+const documentTypes = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
 
 export const datasetName = (ref: string, names?: Map<string, string>) =>
   names?.get(ref) ?? exampleDatasets[ref]?.name ?? ref;
@@ -1933,13 +1938,16 @@ export const SetupTab = ({
   const inputFields = s.input.fields ?? [];
   const [fieldsOn, setFieldsOn] = useState(false);
   const filesOn = s.knowledge?.runtimeDocuments === true;
-  const withFiles = (spec: ServiceSpec, on: boolean) =>
+  const fileTypes = documentTypes.some((m) => s.input.accepts.includes(m)) ? 'documents' : 'text';
+  // Files turned on take text, PDF and Word; turned off, none of them.
+  const withFiles = (spec: ServiceSpec, on: boolean, types: 'documents' | 'text' = 'documents') =>
     ({
       input: {
         ...spec.input,
         accepts: [
-          ...spec.input.accepts.filter((m) => !textTypes.includes(m)),
+          ...spec.input.accepts.filter((m) => !textTypes.includes(m) && !documentTypes.includes(m)),
           ...(on ? textTypes : []),
+          ...(on && types === 'documents' ? documentTypes : []),
         ],
       },
       knowledge: { ...spec.knowledge, runtimeDocuments: on },
@@ -1995,6 +2003,8 @@ export const SetupTab = ({
           });
       }}
       onFiles={(on) => patch((cur) => withFiles(cur.spec, on))}
+      fileTypes={fileTypes}
+      onFileTypes={(types) => patch((cur) => withFiles(cur.spec, true, types))}
       ask={ask}
     />
   );

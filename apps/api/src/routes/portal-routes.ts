@@ -233,6 +233,8 @@ export interface PortalRouteDeps {
   qualityWarnings?(tenant: string): Promise<{ service: string; message: string }[]>;
   batchTasks?(tenant: string): Promise<Set<string>>;
   drafts?: DraftRunner;
+  /** Whether a worker reads PDF and Word sent with a question, so the portal offers them. */
+  convertsUploads?: boolean;
   gatewayUsage?: UsageReads;
   countingRule?(): CountingRule;
   testRunnerKeys?: boolean;
@@ -2091,7 +2093,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       return problem(c, 400, 'Invalid request', [{ path: 'definition', message: 'required' }]);
     return c.json({
       fields: await deps.drafts.inputFields(g.principal, g.tenant, body.definition),
-      files: fileInputOf(body.definition),
+      files: fileInputOf(body.definition, { converted: deps.convertsUploads === true }),
     });
   });
 

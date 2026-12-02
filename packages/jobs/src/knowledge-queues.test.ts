@@ -49,6 +49,15 @@ describe('the knowledge queues', () => {
         deadLetter: true,
       },
       {
+        name: 'knowledge.push-2',
+        policy: 'stately',
+        expireInSeconds: 900,
+        heartbeatSeconds: 60,
+        retryLimit: 2,
+        retryBackoff: true,
+        deadLetter: true,
+      },
+      {
         name: 'knowledge.activate',
         policy: 'singleton',
         expireInSeconds: 900,
