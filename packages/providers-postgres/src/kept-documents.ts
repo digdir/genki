@@ -1,0 +1,208 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  KeptDocument,
+  KeptDocumentStore,
+  KeptLogin,
+  KeptRefusal,
+  KeptStatus,
+  NewKeptDocument,
+} from '@genai/jobs';
+import type { Pool, PoolClient } from 'pg';
+import { open, seal } from './crypto.js';
+import type { ContentKeys } from './keys.js';
+import { withTenant } from './tenancy.js';
+
+/** The content key a kept document's name is sealed with; erased with the document (ADR 0077). */
+export const keptDocumentScope = (id: string) => `kept-document:${id}`;
+
+interface Row {
+  tenant: string;
+  id: string;
+  user_id: string;
+  name: Buffer;
+  media_type: string;
+  size: string;
+  status: KeptStatus;
+  reason: KeptRefusal | null;
+  created_at: Date;
+  last_used: Date;
+}
+
+const columns =
+  'tenant, id, user_id, name, media_type, size, status, reason, created_at, last_used';
+
+const aad = (tenant: string, id: string) => `kept-document:${tenant}\u0000${id}`;
+
+export class PostgresKeptDocuments implements KeptDocumentStore {
+  constructor(
+    private readonly pool: Pool,
+    private readonly keys: ContentKeys,
+  ) {}
+
+  async #document(row: Row, db?: PoolClient): Promise<KeptDocument> {
+    const key = await this.keys.get(row.tenant, keptDocumentScope(row.id), false, db);
+    let name = '';
+    if (key)
+      try {
+        name = open(key, row.name, aad(row.tenant, row.id)).toString();
+      } catch {
+        name = '';
+      }
+    return {
+      tenant: row.tenant,
+      id: row.id,
+      user: row.user_id,
+      name,
+      mediaType: row.media_type,
+      size: Number(row.size),
+      status: row.status,
+      ...(row.reason ? { reason: row.reason } : {}),
+      createdAt: row.created_at.toISOString(),
+      lastUsed: row.last_used.toISOString(),
+    };
+  }
+
+  userOf(login: KeptLogin, create: boolean) {
+    return withTenant(this.pool, login.tenant, async (client) => {
+      if (create)
+        // Two replicas may create the same login's id at once: the first insert wins, both read it.
+        await client.query(
+          `insert into kept_users (tenant, issuer, subject, id) values ($1, $2, $3, $4)
+           on conflict (tenant, issuer, subject) do nothing`,
+          [login.tenant, login.issuer, login.subject, randomUUID()],
+        );
+      const { rows } = await client.query<{ id: string }>(
+        'select id from kept_users where tenant = $1 and issuer = $2 and subject = $3',
+        [login.tenant, login.issuer, login.subject],
+      );
+      return rows[0]?.id;
+    });
+  }
+
+  add(tenant: string, document: NewKeptDocument) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const key = await this.keys.get(tenant, keptDocumentScope(document.id), true, client);
+      if (!key) throw new Error('no content key');
+      const { rows } = await client.query<Row>(
+        `insert into kept_documents (tenant, id, user_id, name, media_type, size, status)
+         values ($1, $2, $3, $4, $5, $6, 'reading') returning ${columns}`,
+        [
+          tenant,
+          document.id,
+          document.user,
+          seal(key, Buffer.from(document.name), aad(tenant, document.id)),
+          document.mediaType,
+          document.size,
+        ],
+      );
+      return this.#document(rows[0]!, client);
+    });
+  }
+
+  list(tenant: string, user: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents
+         where tenant = $1 and user_id = $2 and status <> 'deleting'
+         order by created_at desc, id`,
+        [tenant, user],
+      );
+      return Promise.all(rows.map((row) => this.#document(row, client)));
+    });
+  }
+
+  get(tenant: string, user: string, id: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents
+         where tenant = $1 and user_id = $2 and id = $3 and status <> 'deleting'`,
+        [tenant, user, id],
+      );
+      return rows[0] ? this.#document(rows[0], client) : undefined;
+    });
+  }
+
+  find(tenant: string, id: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents where tenant = $1 and id = $2`,
+        [tenant, id],
+      );
+      return rows[0] ? this.#document(rows[0], client) : undefined;
+    });
+  }
+
+  settle(
+    tenant: string,
+    id: string,
+    outcome: { status: 'ready' } | { status: 'refused'; reason: KeptRefusal },
+  ) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rowCount } = await client.query(
+        `update kept_documents set status = $3, reason = $4
+         where tenant = $1 and id = $2 and status = 'reading'`,
+        [tenant, id, outcome.status, outcome.status === 'refused' ? outcome.reason : null],
+      );
+      return (rowCount ?? 0) > 0;
+    });
+  }
+
+  markDeleting(tenant: string, user: string, id: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rowCount } = await client.query(
+        `update kept_documents set status = 'deleting' where tenant = $1 and user_id = $2 and id = $3`,
+        [tenant, user, id],
+      );
+      return (rowCount ?? 0) > 0;
+    });
+  }
+
+  markUserDeleting(tenant: string, user: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting' where tenant = $1 and user_id = $2 returning id`,
+        [tenant, user],
+      );
+      return rows.map((r) => r.id);
+    });
+  }
+
+  markIdleDeleting(tenant: string, before: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting'
+         where tenant = $1 and status <> 'deleting' and last_used < $2 returning id`,
+        [tenant, before],
+      );
+      return rows.map((r) => r.id);
+    });
+  }
+
+  deleting(tenant: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `select id from kept_documents where tenant = $1 and status = 'deleting' order by id`,
+        [tenant],
+      );
+      return rows.map((r) => r.id);
+    });
+  }
+
+  touch(tenant: string, user: string, ids: string[], at: string) {
+    if (ids.length === 0) return Promise.resolve();
+    return withTenant(this.pool, tenant, async (client) => {
+      await client.query(
+        `update kept_documents set last_used = $4
+         where tenant = $1 and user_id = $2 and id = any($3::uuid[]) and last_used < $4`,
+        [tenant, user, ids, at],
+      );
+    });
+  }
+
+  async remove(tenant: string, id: string) {
+    await withTenant(this.pool, tenant, async (client) => {
+      await client.query('delete from kept_documents where tenant = $1 and id = $2', [tenant, id]);
+    });
+    await this.keys.erase(tenant, keptDocumentScope(id), 'erased');
+  }
+}

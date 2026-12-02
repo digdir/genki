@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { InMemoryBlobStore } from '@genai/port-blob';
+import { describe, expect, it } from 'vitest';
+import {
+  finishKeptDelete,
+  keptFolder,
+  purgeKeptDocuments,
+  type KeptDeleteDeps,
+  type KeptJob,
+} from './kept-documents.js';
+import { MemoryKeptDocuments } from './kept-documents-memory.js';
+
+const tenant = '991825827';
+const now = new Date('2026-12-02T10:00:00Z');
+
+const setup = async () => {
+  const steps: string[] = [];
+  const store = new MemoryKeptDocuments(() => now);
+  const blobs = new InMemoryBlobStore();
+  const chunks = new Set<string>();
+  const audited: unknown[] = [];
+  const user = (await store.userOf(
+    { tenant, issuer: 'https://ansattporten.no', subject: 'kari' },
+    true,
+  ))!;
+  const id = randomUUID();
+  await store.add(tenant, {
+    id,
+    user,
+    name: 'Kari sin lønnsavtale.pdf',
+    mediaType: 'application/pdf',
+    size: 1234,
+  });
+  const folder = keptFolder(user, id);
+  await blobs.put(
+    { tenant, path: `${folder}/Kari-sin-lnnsavtale.pdf` },
+    new Uint8Array([1]),
+    'application/pdf',
+  );
+  await blobs.put(
+    { tenant, path: `${folder}/reading/text.json` },
+    new Uint8Array([2]),
+    'application/json',
+  );
+  chunks.add(id);
+  const deps: KeptDeleteDeps = {
+    store: new Proxy(store, {
+      get: (target, property) => {
+        if (property === 'remove')
+          return async (t: string, d: string) => {
+            steps.push(
+              `row:${chunks.has(d) ? 'chunks-left' : 'chunks-gone'}:${(await blobs.list(t, `${folder}/`)).length}`,
+            );
+            await store.remove(t, d);
+          };
+        const value = Reflect.get(target, property) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    }),
+    chunks: {
+      remove: async (_t, d) => {
+        steps.push(`chunks:${(await blobs.list(tenant, `${folder}/`)).length}`);
+        chunks.delete(d);
+      },
+    },
+    blobs: {
+      list: (t, p) => blobs.list(t, p),
+      delete: async (key) => {
+        steps.push(`file:${chunks.has(id) ? 'chunks-left' : 'chunks-gone'}`);
+        await blobs.delete(key);
+      },
+    },
+    audit: {
+      deleted: async (entry) => {
+        audited.push(entry);
+        steps.push(`audit:${(await store.find(tenant, id)) ? 'row-left' : 'row-gone'}`);
+      },
+    },
+  };
+  return { store, blobs, chunks, audited, user, id, folder, deps, steps };
+};
+
+describe('deleting a kept document', () => {
+  it("deletes a kept document's chunks before its files, and its row last", async () => {
+    const s = await setup();
+    expect(await s.store.markDeleting(tenant, s.user, s.id)).toBe(true);
+    expect(await s.store.list(tenant, s.user)).toEqual([]);
+    await finishKeptDelete(s.deps, { tenant, document: s.id });
+    expect(s.steps).toEqual([
+      'chunks:2',
+      'file:chunks-gone',
+      'file:chunks-gone',
+      'row:chunks-gone:0',
+      'audit:row-gone',
+    ]);
+  });
+
+  it('deleting a document removes its chunks and its file', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    await finishKeptDelete(s.deps, { tenant, document: s.id });
+    expect(s.chunks.has(s.id)).toBe(false);
+    expect(await s.blobs.list(tenant, 'users/')).toEqual([]);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+  });
+
+  it('the audit log records a kept document deleted without its file name', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    await finishKeptDelete(s.deps, { tenant, document: s.id });
+    expect(s.audited).toEqual([
+      { tenant, document: s.id, scope: `user:${s.user}`, mediaType: 'application/pdf', size: 1234 },
+    ]);
+    expect(JSON.stringify(s.audited)).not.toMatch(/lønn|lnn|Kari/);
+  });
+
+  it('a delete stopped halfway is finished by the next try or the nightly retention', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    // The first try stops after the chunks are gone.
+    const failing = {
+      ...s.deps,
+      blobs: { ...s.deps.blobs, delete: () => Promise.reject(new Error('blob store down')) },
+    };
+    await expect(finishKeptDelete(failing, { tenant, document: s.id })).rejects.toThrow();
+    expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
+    // The nightly run sends the delete again, and the next try finishes it.
+    const sent: KeptJob[] = [];
+    await purgeKeptDocuments({
+      store: s.store,
+      tenants: async () => [tenant],
+      idleDays: () => 365,
+      sendDelete: async (job) => sent.push(job),
+      now: () => now,
+    });
+    expect(sent).toEqual([{ tenant, document: s.id }]);
+    await finishKeptDelete(s.deps, sent[0]!);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    expect(await s.blobs.list(tenant, 'users/')).toEqual([]);
+  });
+
+  it('a handler run twice leaves the same result', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(true);
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(false);
+    expect(s.audited).toHaveLength(1);
+  });
+
+  it('never deletes a document that is not marked deleting', async () => {
+    const s = await setup();
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(false);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('reading');
+  });
+});
+
+describe('the idle clock', () => {
+  it('deletes a kept document not used for uploads.keptIdleDays', async () => {
+    const s = await setup();
+    const later = (days: number) => new Date(now.getTime() + days * 86_400_000);
+    const sent: KeptJob[] = [];
+    const run = (at: Date, idleDays = 365) =>
+      purgeKeptDocuments({
+        store: s.store,
+        tenants: async () => [tenant],
+        idleDays: () => idleDays,
+        sendDelete: async (job) => sent.push(job),
+        now: () => at,
+      });
+    expect(await run(later(364))).toEqual({ expired: 0, resent: 0 });
+    // Reading it into a turn on day 300 restarts its clock.
+    await s.store.touch(tenant, s.user, [s.id], later(300).toISOString());
+    expect(await run(later(366))).toEqual({ expired: 0, resent: 0 });
+    expect(await run(later(666))).toEqual({ expired: 1, resent: 1 });
+    expect(sent).toEqual([{ tenant, document: s.id }]);
+    // An organisation with a shorter limit.
+    const t = await setup();
+    expect(
+      (
+        await purgeKeptDocuments({
+          store: t.store,
+          tenants: async () => [tenant],
+          idleDays: () => 30,
+          sendDelete: async () => undefined,
+          now: () => later(31),
+        })
+      ).expired,
+    ).toBe(1);
+  });
+
+  it("touches only the user's own documents", async () => {
+    const s = await setup();
+    const other = (await s.store.userOf(
+      { tenant, issuer: 'https://ansattporten.no', subject: 'ingrid' },
+      true,
+    ))!;
+    await s.store.touch(tenant, other, [s.id], '2027-06-01T00:00:00.000Z');
+    expect((await s.store.find(tenant, s.id))?.lastUsed).toBe(now.toISOString());
+  });
+});

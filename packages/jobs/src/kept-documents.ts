@@ -1,0 +1,204 @@
+import type { BlobStore } from '@genai/port-blob';
+import { z } from 'zod';
+import { defineQueue, queueWork, type QueueWork } from './job-queue.js';
+
+/**
+ * A person's kept documents («Mine dokumenter», ADR 0077): private to one login in one organisation,
+ * read by a worker job into the organisation's private space, and deleted in one order whoever
+ * deletes them.
+ */
+
+const minute = 60;
+
+/** A kept document's state as its owner sees it; `deleting` leaves the list at once. */
+export type KeptStatus = 'reading' | 'ready' | 'refused' | 'deleting';
+
+/** Why a kept document gives no text: the intake's codes (#796), and the reading's own time limit. */
+export const keptRefusals = [
+  'document_encrypted',
+  'document_no_text',
+  'unsupported_document_type',
+  'document_conversion_timeout',
+] as const;
+export type KeptRefusal = (typeof keptRefusals)[number];
+
+/** How long a kept document may stay `reading` before it is refused with `document_conversion_timeout`. */
+export const keptReadingMs = 15 * 60 * 1000;
+
+/** The days a kept document lasts unused, when the organisation sets none (ADR 0077, not yet confirmed by the personvernombud). */
+export const keptIdleDaysDefault = 365;
+
+/** A login genki verified itself: the only kind of caller with kept documents. */
+export interface KeptLogin {
+  tenant: string;
+  issuer: string;
+  subject: string;
+}
+
+export interface KeptDocument {
+  tenant: string;
+  id: string;
+  /** The random user id the login was given; never a name, a subject or an identity number. */
+  user: string;
+  name: string;
+  mediaType: string;
+  size: number;
+  status: KeptStatus;
+  reason?: KeptRefusal;
+  createdAt: string;
+  lastUsed: string;
+}
+
+export interface NewKeptDocument {
+  id: string;
+  user: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** The platform rows of kept documents; every read is inside one tenant. */
+export interface KeptDocumentStore {
+  /** The login's random user id; with `create`, one is made the first time, also when two replicas race. */
+  userOf(login: KeptLogin, create: boolean): Promise<string | undefined>;
+  add(tenant: string, document: NewKeptDocument): Promise<KeptDocument>;
+  /** The user's documents, without those being deleted. */
+  list(tenant: string, user: string): Promise<KeptDocument[]>;
+  /** One of the user's documents, unless it is another user's or being deleted. */
+  get(tenant: string, user: string, id: string): Promise<KeptDocument | undefined>;
+  /** Any document of the tenant, for the worker; `deleting` ones too. */
+  find(tenant: string, id: string): Promise<KeptDocument | undefined>;
+  /** Ends a reading; false when the document is no longer `reading`. */
+  settle(
+    tenant: string,
+    id: string,
+    outcome: { status: 'ready' } | { status: 'refused'; reason: KeptRefusal },
+  ): Promise<boolean>;
+  /** Marks one of the user's documents `deleting`; false when it is not theirs or already gone. */
+  markDeleting(tenant: string, user: string, id: string): Promise<boolean>;
+  /** Marks every document of one user `deleting`, and gives their ids. */
+  markUserDeleting(tenant: string, user: string): Promise<string[]>;
+  /** Marks the tenant's documents unused since `before` `deleting`, and gives their ids. */
+  markIdleDeleting(tenant: string, before: string): Promise<string[]>;
+  /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
+  deleting(tenant: string): Promise<string[]>;
+  /** Restarts the idle clock of the user's documents. */
+  touch(tenant: string, user: string, ids: string[], at: string): Promise<void>;
+  /** Deletes the row and the content key its name was sealed with: the delete's last step. */
+  remove(tenant: string, id: string): Promise<void>;
+}
+
+const segment = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/, 'a tenant');
+
+/** Ids only: the file's name and text never go in a job (ADR 0041, ADR 0077). */
+export const keptJobPayload = z.strictObject({ tenant: segment, document: z.uuid() });
+export type KeptJob = z.infer<typeof keptJobPayload>;
+
+/** Reads a kept document to text, chunks and embeds it, and writes it into the private space. */
+export const keptReadQueue = defineQueue({
+  name: 'kept.read',
+  policy: 'standard',
+  payload: keptJobPayload,
+  expireInSeconds: 15 * minute,
+  heartbeatSeconds: minute,
+  retryLimit: 3,
+  retryDelaySeconds: 30,
+  deadLetter: false,
+});
+
+/** Steps 2 to 4 of a kept document's delete, tried again until they are done (ADR 0077). */
+export const keptDeleteQueue = defineQueue({
+  name: 'kept.delete',
+  policy: 'standard',
+  payload: keptJobPayload,
+  expireInSeconds: 10 * minute,
+  heartbeatSeconds: minute,
+  retryLimit: 10,
+  retryDelaySeconds: 60,
+  deadLetter: false,
+});
+
+/** The folder of a kept document's files in the organisation's blob root: genki's ids only. */
+export const keptFolder = (user: string, document: string) => `users/${user}/${document}`;
+
+/** Who deleted a kept document, as the audit log names it. */
+export type KeptDeleter = 'user' | 'admin' | 'retention';
+
+export interface KeptAudit {
+  /** Written once per document, after its row is gone: never its name, text or hash. */
+  deleted(entry: {
+    tenant: string;
+    document: string;
+    scope: string;
+    mediaType: string;
+    size: number;
+  }): Promise<void>;
+}
+
+/** The private space as the delete needs it. */
+export interface KeptChunks {
+  remove(tenant: string, document: string): Promise<void>;
+}
+
+export interface KeptDeleteDeps {
+  store: KeptDocumentStore;
+  chunks: KeptChunks;
+  blobs: Pick<BlobStore, 'list' | 'delete'>;
+  audit: KeptAudit;
+}
+
+/**
+ * Steps 2 to 4: chunks, then files, then the row and its key, then the audit event. Each step can run
+ * again, so a delete stopped halfway is finished by the next try.
+ */
+export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
+  const document = await deps.store.find(job.tenant, job.document);
+  if (!document || document.status !== 'deleting') return false;
+  await deps.chunks.remove(job.tenant, job.document);
+  const folder = `${keptFolder(document.user, document.id)}/`;
+  for (const blob of await deps.blobs.list(job.tenant, folder))
+    await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
+  await deps.store.remove(job.tenant, job.document);
+  await deps.audit.deleted({
+    tenant: job.tenant,
+    document: document.id,
+    scope: `user:${document.user}`,
+    mediaType: document.mediaType,
+    size: document.size,
+  });
+  return true;
+};
+
+export const keptDeleteWork = (deps: KeptDeleteDeps): QueueWork =>
+  queueWork(keptDeleteQueue, async (job) => {
+    await finishKeptDelete(deps, job.data);
+  }) as QueueWork;
+
+export interface KeptRetentionDeps {
+  store: KeptDocumentStore;
+  tenants: () => Promise<string[]>;
+  /** The organisation's `uploads.keptIdleDays`. */
+  idleDays: (tenant: string) => number;
+  /** Sends `kept.delete`; the nightly run finishes a delete whose job was lost. */
+  sendDelete: (job: KeptJob) => Promise<unknown>;
+  now?: () => Date;
+}
+
+/**
+ * The nightly step: marks documents unused for the organisation's idle days `deleting`, and sends the
+ * delete of every `deleting` document again, so one stopped halfway is finished.
+ */
+export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
+  const now = (deps.now ?? (() => new Date()))();
+  let expired = 0;
+  let resent = 0;
+  for (const tenant of await deps.tenants()) {
+    const before = new Date(now.getTime() - deps.idleDays(tenant) * 86_400_000).toISOString();
+    expired += (await deps.store.markIdleDeleting(tenant, before)).length;
+    for (const document of await deps.store.deleting(tenant)) {
+      await deps.sendDelete({ tenant, document });
+      resent += 1;
+    }
+  }
+  return { expired, resent };
+};

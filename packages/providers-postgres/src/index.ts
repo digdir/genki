@@ -29,6 +29,7 @@ import {
 import { PostgresBffSessions } from './bff-sessions.js';
 import { PostgresHostnameClaims } from './hostname-claims.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
+import { PostgresKeptDocuments } from './kept-documents.js';
 import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
@@ -46,6 +47,7 @@ import {
 } from './retention.js';
 
 export { PostgresBlockDrafts } from './block-drafts.js';
+export { PostgresKeptDocuments, keptDocumentScope } from './kept-documents.js';
 export {
   createPool,
   defaultConnectionTimeoutMs,
@@ -236,6 +238,7 @@ export const createPostgresStores = async (
     bffSessions: new PostgresBffSessions(pool, keys),
     hostnameClaims: new PostgresHostnameClaims(pool),
     blockDrafts: new PostgresBlockDrafts(pool),
+    keptDocuments: new PostgresKeptDocuments(pool, keys),
     connections: new PostgresConnections(pool),
     eval: {
       testSets: new PostgresTestSetStore(pool),

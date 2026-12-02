@@ -1,0 +1,264 @@
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { stopPostgres } from '@genai/providers-postgres/testing';
+import { migrateKnowledgeServer, openKnowledgePools, setUpKnowledgeServer } from './index.js';
+import { knowledgeRoles } from './knowledge-setup.js';
+import {
+  privatePartitionOf,
+  privateSpaceReads,
+  privateSpaceWriter,
+  type PrivateChunk,
+} from './private-space.js';
+
+const loginPassword = 'login-pw';
+const digdir = '991825827';
+const nav = '889640782';
+const kari = 'user:0b6c7a52-4a7e-4c9b-9a51-2f7d3c1e8a10';
+const ingrid = 'user:5d1f0e2a-8c3b-4e6f-b7a9-1c2d3e4f5a6b';
+const model = 'text-embedding-3-small';
+
+let container: StartedPostgreSqlContainer;
+let admin: pg.Pool;
+let worker: ReturnType<typeof openKnowledgePools>;
+let api: ReturnType<typeof openKnowledgePools>;
+let writer: ReturnType<typeof privateSpaceWriter>;
+let reads: ReturnType<typeof privateSpaceReads>;
+
+const vector = (seed: number) => Array.from({ length: 8 }, (_, i) => Math.sin(seed * 7 + i));
+
+const chunks = (prefix: string, texts: string[], seed = 1): PrivateChunk[] =>
+  texts.map((text, i) => ({
+    id: `${prefix}#${i}`,
+    position: i,
+    page: i + 1,
+    text,
+    vector: vector(seed + i),
+  }));
+
+const asReader = async (sql: string, values: unknown[], settings: Record<string, string>) => {
+  const client = await (api.pools.reader as pg.Pool).connect();
+  try {
+    await client.query('begin');
+    for (const [key, value] of Object.entries(settings))
+      await client.query(`select set_config($1, $2, true)`, [key, value]);
+    return (await client.query(sql, values)).rows;
+  } finally {
+    await client.query('rollback').catch(() => undefined);
+    client.release();
+  }
+};
+
+const refusal = (run: () => Promise<unknown>) =>
+  run().then(
+    () => 'answered',
+    (error: { code?: string }) => error.code ?? String(error),
+  );
+
+beforeAll(async () => {
+  container = await new PostgreSqlContainer('pgvector/pgvector:0.8.2-pg17').start();
+  admin = new pg.Pool({ connectionString: container.getConnectionUri() });
+  for (const login of ['knowledge_api', 'knowledge_worker'])
+    await admin.query(`create role ${login} login password '${loginPassword}'`);
+  await setUpKnowledgeServer(admin, {
+    apiLogin: 'knowledge_api',
+    workerLogin: 'knowledge_worker',
+    platformId: '7f3c0d4e-1b2a-4c5d-8e9f-0a1b2c3d4e5f',
+  });
+  const source = {
+    host: container.getHost(),
+    port: container.getPort(),
+    database: container.getDatabase(),
+    password: loginPassword,
+  };
+  worker = openKnowledgePools({ ...source, user: 'knowledge_worker' }, 'worker');
+  api = openKnowledgePools({ ...source, user: 'knowledge_api' }, 'api');
+  await migrateKnowledgeServer(worker.pools.owner as pg.Pool);
+  writer = privateSpaceWriter(worker.pools.writer as pg.Pool, worker.pools.owner as pg.Pool);
+  reads = privateSpaceReads(api.pools.reader as pg.Pool);
+  await writer.replace({
+    tenant: digdir,
+    scope: kari,
+    document: 'kari-notat',
+    model,
+    chunks: chunks('kari-notat', ['Budsjettet for 2027 er 14 millioner kroner', 'Andre side'], 1),
+  });
+  await writer.replace({
+    tenant: digdir,
+    scope: ingrid,
+    document: 'ingrid-notat',
+    model,
+    chunks: chunks('ingrid-notat', ['Budsjettet for 2027 er hemmelig hos Ingrid'], 1),
+  });
+  await writer.replace({
+    tenant: nav,
+    scope: kari,
+    document: 'nav-notat',
+    model,
+    chunks: chunks('nav-notat', ['Budsjettet for 2027 i en annen organisasjon'], 1),
+  });
+}, 180_000);
+
+afterAll(async () => {
+  await worker?.close();
+  await api?.close();
+  await admin?.end();
+  await stopPostgres(container);
+});
+
+describe('the private space on the knowledge server', () => {
+  it('the reader role cannot select from the private space', async () => {
+    for (const table of ['kn_private_chunks', privatePartitionOf(digdir)])
+      expect(
+        await refusal(() =>
+          asReader(`select count(*) from ${table}`, [], {
+            'app.tenant': digdir,
+            'app.scopes': JSON.stringify([kari]),
+          }),
+        ),
+        table,
+      ).toBe('42501');
+  });
+
+  it('the private read function refuses a scope its connection did not set', async () => {
+    const calls: [string, unknown[]][] = [
+      [`select * from kn_private_search($1, $2, 'budsjett', null, null, 10)`, [digdir, [ingrid]]],
+      [`select * from kn_private_fetch($1, $2, array['ingrid-notat#0'])`, [digdir, [ingrid]]],
+      [`select * from kn_private_range($1, $2, 'ingrid-notat', 0, 5)`, [digdir, [ingrid]]],
+      // Kari's own scope, asked for in another organisation than the connection's.
+      [`select * from kn_private_search($1, $2, 'budsjett', null, null, 10)`, [nav, [kari]]],
+    ];
+    for (const [sql, values] of calls)
+      expect(
+        await refusal(() =>
+          asReader(sql, values, { 'app.tenant': digdir, 'app.scopes': JSON.stringify([kari]) }),
+        ),
+        sql,
+      ).toBe('42501');
+    // No settings at all: nothing is allowed.
+    expect(
+      await refusal(() =>
+        asReader(
+          `select * from kn_private_search($1, $2, 'budsjett', null, null, 10)`,
+          [digdir, [kari]],
+          {},
+        ),
+      ),
+    ).toBe('42501');
+  });
+
+  it('another user in the same organisation never gets my documents in a search', async () => {
+    const asIngrid = await reads.search(
+      { tenant: digdir, scopes: [ingrid] },
+      { query: 'budsjettet 2027', vector: vector(1), model },
+    );
+    expect(asIngrid.map((h) => h.document)).toEqual(['ingrid-notat']);
+    const asKari = await reads.search(
+      { tenant: digdir, scopes: [kari] },
+      { query: 'budsjettet 2027', vector: vector(1), model },
+    );
+    expect(new Set(asKari.map((h) => h.document))).toEqual(new Set(['kari-notat']));
+    expect(asKari[0]).toMatchObject({ document: 'kari-notat', page: 1, scope: kari });
+  });
+
+  it('the same person in another organisation has other kept documents', async () => {
+    const inNav = await reads.search(
+      { tenant: nav, scopes: [kari] },
+      { query: 'budsjettet 2027', vector: vector(1), model },
+    );
+    expect(inNav.map((h) => h.document)).toEqual(['nav-notat']);
+  });
+
+  it('searches by words alone, and by vector only among chunks of the same model', async () => {
+    const words = await reads.search({ tenant: digdir, scopes: [kari] }, { query: 'millioner' });
+    expect(words.map((h) => h.id)).toEqual(['kari-notat#0']);
+    const otherModel = await reads.search(
+      { tenant: digdir, scopes: [kari] },
+      { query: 'ingenting her', vector: vector(1), model: 'another-model' },
+    );
+    expect(otherModel).toEqual([]);
+  });
+
+  it('fetches and reads a range only inside the reach', async () => {
+    expect(
+      (
+        await reads.fetch({ tenant: digdir, scopes: [kari] }, ['kari-notat#1', 'ingrid-notat#0'])
+      ).map((h) => h.id),
+    ).toEqual(['kari-notat#1']);
+    expect(
+      (await reads.range({ tenant: digdir, scopes: [kari] }, 'kari-notat', 0, 9)).map(
+        (h) => h.page,
+      ),
+    ).toEqual([1, 2]);
+    expect(await reads.range({ tenant: digdir, scopes: [kari] }, 'ingrid-notat', 0, 9)).toEqual([]);
+  });
+
+  it('a handler run twice leaves the same result', async () => {
+    const doc = {
+      tenant: digdir,
+      scope: kari,
+      document: 'to-ganger',
+      model,
+      chunks: chunks('to-ganger', ['Første', 'Andre'], 3),
+    };
+    await writer.replace(doc);
+    await writer.replace(doc);
+    const read = await reads.range({ tenant: digdir, scopes: [kari] }, 'to-ganger', 0, 9);
+    expect(read.map((h) => h.id)).toEqual(['to-ganger#0', 'to-ganger#1']);
+    await writer.remove(digdir, 'to-ganger');
+    await writer.remove(digdir, 'to-ganger');
+    await writer.remove('000000000', 'to-ganger');
+    expect(await reads.range({ tenant: digdir, scopes: [kari] }, 'to-ganger', 0, 9)).toEqual([]);
+  });
+
+  it('plans a private search on the organisation partition and the scope index, never a sequential scan', async () => {
+    const many = Array.from({ length: 400 }, (_, i) => `Notat nummer ${i} om budsjett og plan`);
+    for (let u = 0; u < 20; u++)
+      await writer.replace({
+        tenant: digdir,
+        scope: `user:other-${u}`,
+        document: `other-${u}`,
+        model,
+        chunks: chunks(`other-${u}`, many, u),
+      });
+    const owner = worker.pools.owner as pg.Pool;
+    await owner.query(`analyze kn_private_chunks`);
+    const { rows } = await owner.query<{ sql: string }>(
+      `select kn_private_search_sql($1, $2, 'budsjett', $3::halfvec, $4, 10) as sql`,
+      [digdir, [kari], `[${vector(1).join(',')}]`, model],
+    );
+    const client = await owner.connect();
+    let plan: string;
+    try {
+      await client.query('begin');
+      await client.query('set local enable_seqscan = off');
+      const explained = await client.query<{ 'QUERY PLAN': string }>(`explain ${rows[0]!.sql}`);
+      plan = explained.rows.map((r) => r['QUERY PLAN']).join('\n');
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+    expect(plan).toContain(privatePartitionOf(digdir));
+    expect(plan).not.toContain(privatePartitionOf(nav));
+    expect(plan).not.toMatch(/Seq Scan/);
+    expect(plan).toMatch(
+      /Index (Only )?Scan using \w+ on kn_private_chunks_t_\w+|Bitmap Index Scan/,
+    );
+  });
+});
+
+describe('the reader role and the private space roles', () => {
+  it('grants the reader only the private read functions', async () => {
+    const { rows } = await admin.query<{ name: string }>(
+      `select p.proname as name from pg_proc p
+         where p.proname like 'kn_private%' and has_function_privilege($1, p.oid, 'execute')
+         order by 1`,
+      [knowledgeRoles.reader],
+    );
+    expect(rows.map((r) => r.name)).toEqual([
+      'kn_private_fetch',
+      'kn_private_range',
+      'kn_private_search',
+    ]);
+  });
+});

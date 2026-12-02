@@ -62,6 +62,8 @@ const tenantTables = [
   'hostname_claims',
   'block_drafts',
   'block_draft_entries',
+  'kept_users',
+  'kept_documents',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -1333,6 +1335,33 @@ const migrations: string[] = [
      primary key (tenant, block, draft, revision)
    )`,
   ...tenantIsolation('block_draft_entries'),
+  // A person's kept documents (ADR 0077): a random id per login, never a name or a subject.
+  `create table if not exists kept_users (
+     tenant text not null,
+     issuer text not null,
+     subject text not null,
+     id uuid not null unique,
+     created_at timestamptz not null default now(),
+     primary key (tenant, issuer, subject)
+   )`,
+  ...tenantIsolation('kept_users'),
+  // The file's name is sealed with the document's own content key, erased when it is deleted.
+  `create table if not exists kept_documents (
+     tenant text not null,
+     id uuid not null,
+     user_id uuid not null,
+     name bytea not null,
+     media_type text not null,
+     size bigint not null,
+     status text not null check (status in ('reading', 'ready', 'refused', 'deleting')),
+     reason text,
+     created_at timestamptz not null default now(),
+     last_used timestamptz not null default now(),
+     primary key (tenant, id)
+   )`,
+  `create index if not exists kept_documents_user on kept_documents (tenant, user_id, created_at)`,
+  `create index if not exists kept_documents_status on kept_documents (tenant, status, last_used)`,
+  ...tenantIsolation('kept_documents'),
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,
