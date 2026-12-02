@@ -190,5 +190,9 @@ export const steps = defineNamespace({
   media: 'Medier lagret for kjøringen',
   mediaBytes: '{bytes} byte, lagret som {id}',
   answerWithSources: 'Svar med {sources}',
+  phasePlan: 'Planlegg',
+  phaseSearch: 'Søk og les',
+  phaseAssess: 'Vurder grunnlaget',
+  phaseAnswer: 'Svar',
   unknownModel: 'ukjent',
 });
