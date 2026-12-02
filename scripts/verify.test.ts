@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -76,6 +76,22 @@ describe('the verify stamp', () => {
     sh(dir, 'commit', '-q', '-m', 'second');
     expect(stampFresh(readStamp(dir), sh(dir, 'rev-parse', 'HEAD^{tree}'))).toBe(true);
     expect(stampFresh(readStamp(dir), workingTree(dir))).toBe(true);
+  });
+
+  it('sees a same-size edit made in the same second the index was written', () => {
+    const dir = repo();
+    sh(dir, 'config', 'core.trustCtime', 'false');
+    sh(dir, 'config', 'core.checkStat', 'minimal');
+    const edited = Date.parse('2026-01-01T00:00:00.500Z') / 1000;
+    const indexWritten = Date.parse('2026-01-01T00:00:00.999Z') / 1000 + 0.0007;
+    utimesSync(join(dir, 'a.ts'), edited, edited);
+    sh(dir, 'update-index', '--refresh');
+    writeFileSync(join(dir, 'a.ts'), 'export const a = 2;\n');
+    utimesSync(join(dir, 'a.ts'), edited, edited);
+    utimesSync(join(dir, '.git', 'index'), indexWritten, indexWritten);
+    const stamp = workingTree(dir);
+    sh(dir, 'add', '-A');
+    expect(stamp).toBe(sh(dir, 'write-tree'));
   });
 
   it('goes stale after any later edit', () => {
