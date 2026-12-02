@@ -50,7 +50,10 @@ import {
   mediaLimits,
   readDocuments,
   readMedia,
+  uploadLimits,
+  type DocumentProblem,
   type RuntimeDocumentStore,
+  type SkippedDocument,
 } from './documents.js';
 import { tableMarker } from './table.js';
 
@@ -351,6 +354,18 @@ const nanoId = () => {
   return [...bytes].map((b) => alphabet[b & 63]).join('');
 };
 
+/** What the worker skipped in the files sent with the question: pages with no text, and pictures. */
+const skippedField = (skipped: SkippedDocument[]) =>
+  skipped.length
+    ? {
+        skipped_documents: skipped.map((d) => ({
+          name: d.name,
+          skipped_pages: d.pages,
+          skipped_images: d.images,
+        })),
+      }
+    : {};
+
 const errorBody = (code: string, message: string, status: number) => ({
   error: {
     message,
@@ -371,7 +386,11 @@ export const toolProblem = (status: number, code: string, message: string) => ({
 const problemHeaders = { 'content-type': 'application/problem+json' };
 
 export const bodyLimits = {
-  chat: 16 * 1024 * 1024,
+  /**
+   * Two files of 10 MiB as base64, with the rest of the question: a larger body held while the worker
+   * reads a PDF would take too much of an API replica's memory (ADR 0077).
+   */
+  chat: 32 * 1024 * 1024,
   tools: 1024 * 1024,
 };
 
@@ -918,10 +937,19 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       messages.findLast((m) => m.role === 'user')?.content,
       options.documents ? resolved.entry.media : undefined,
       options.documents ? resolved.entry.files : undefined,
+      options.documents ? resolved.entry.documents : undefined,
     );
     if (!Array.isArray(sentMedia))
       return fail(c, sentMedia.code, sentMedia.message, sentMedia.status);
     const read = [...sentDocuments, ...sentMedia];
+    // One count for every file of a question, whichever way it is sent (ADR 0077).
+    if (read.length > uploadLimits.maxCount)
+      return fail(
+        c,
+        'invalid_documents',
+        `Send at most ${uploadLimits.maxCount} files with a question.`,
+        400,
+      );
     if (read.length && options.documents && !principal.tenant)
       return fail(c, 'documents_not_accepted', 'Documents need an organisation.', 400);
     const attachments = read.map((d) => d.name);
@@ -943,10 +971,10 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       conversationId = opened.id;
       history = opened.history;
     }
-    let documentParts: Part[] = [];
+    let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
     if (read.length && options.documents)
       try {
-        documentParts = await options.documents.store(
+        stored = await options.documents.store(
           principal,
           read,
           resolved.entry.capability,
@@ -956,43 +984,74 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         await discard();
         return fail(c, 'documents_not_accepted', 'Documents need an organisation.', 400);
       }
-    const input: Input = {
-      data: {
-        ...values,
-        query,
-        history,
-        ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
-      },
-      parts: [fields?.length ? formTextPart(query) : textPart(query), ...documentParts],
-    };
-    let run: Run;
-    try {
-      run = await kernel.invoke(principal, resolved.entry.capability, input, {
-        entryPoint: 'openai',
-        ...(conversationId ? { thread: conversationId } : {}),
-        ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
-      });
-    } catch (error) {
-      await discard();
-      const refused = quotaRefused(c, error);
-      if (refused) return refused;
-      const e = invokeError(error);
-      return fail(c, e.code, e.message, e.status);
-    }
-    if (conversationId)
+    const documentsRead = stored?.parts ?? Promise.resolve({ parts: [], skipped: [] });
+
+    // Starts the run on the question and its files, and stores the user turn; a refusal is the response.
+    const begin = async (
+      documentParts: Part[],
+    ): Promise<
+      | { run: Run }
+      | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
+    > => {
+      const input: Input = {
+        data: {
+          ...values,
+          query,
+          history,
+          ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
+        },
+        parts: [fields?.length ? formTextPart(query) : textPart(query), ...documentParts],
+      };
+      let run: Run;
       try {
-        await options.conversations?.append(c.req.raw, conversationId, {
-          role: 'user',
-          text: query,
-          task: run.task,
-          ...(Object.keys(values).length ? { input: values } : {}),
-          ...(attachments.length ? { attachments } : {}),
+        run = await kernel.invoke(principal, resolved.entry.capability, input, {
+          entryPoint: 'openai',
+          ...(conversationId ? { thread: conversationId } : {}),
+          ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
         });
-      } catch {
-        await kernel.cancel(principal, run.task).catch(() => undefined);
+      } catch (error) {
         await discard();
-        return fail(c, 'internal_error', 'The question could not be stored.', 500);
+        const refused = quotaRefused(c, error);
+        // Its headers too: a quota refusal says when to try again (retry-after).
+        if (refused)
+          return {
+            refused: {
+              status: refused.status,
+              body: await refused.json(),
+              headers: Object.fromEntries(refused.headers.entries()),
+            },
+          };
+        const e = invokeError(error);
+        return { refused: { status: e.status, body: errorBody(e.code, e.message, e.status) } };
       }
+      if (conversationId)
+        try {
+          await options.conversations?.append(c.req.raw, conversationId, {
+            role: 'user',
+            text: query,
+            task: run.task,
+            ...(Object.keys(values).length ? { input: values } : {}),
+            ...(attachments.length ? { attachments } : {}),
+          });
+        } catch {
+          await kernel.cancel(principal, run.task).catch(() => undefined);
+          await discard();
+          return {
+            refused: {
+              status: 500,
+              body: errorBody('internal_error', 'The question could not be stored.', 500),
+            },
+          };
+        }
+      return { run };
+    };
+    const refusedDocuments = async (problem: DocumentProblem) => {
+      await discard();
+      return {
+        status: problem.status,
+        body: errorBody(problem.code, problem.message, problem.status),
+      };
+    };
 
     const id = `chatcmpl-${newId()}`;
     const created = now();
@@ -1003,30 +1062,73 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (conversationId)
         await options.conversations?.append(c.req.raw, conversationId, turn).catch(() => undefined);
     };
+    const streamOf = (run: Run, skipped: SkippedDocument[]) => ({
+      live: body[liveStreamField] === 'live',
+      steps: body[stepsField] === true,
+      conversationId,
+      skipped,
+      remember: (parts: Part[]) => keep(assistantTurn(parts, run.task)),
+      stopped: (events: Event[]) => keep(stoppedTurn(events, run.task)),
+    });
+    const streamHeaders = {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache, no-transform',
+      'x-accel-buffering': 'no',
+      connection: 'keep-alive',
+    };
+
+    // A streamed question whose files the worker still reads answers at once with a reading event,
+    // so the user sees the wait; the run starts when every file is read (ADR 0077).
+    if (body.stream === true && stored?.reading.length)
+      return new Response(
+        readingFirst(stored.reading, id, created, model, conversationId, async () => {
+          const documents = await documentsRead;
+          if (!('parts' in documents)) return { refused: await refusedDocuments(documents) };
+          const begun = await begin(documents.parts);
+          if ('refused' in begun) return begun;
+          return {
+            task: begun.run.task,
+            stream: streamCompletion(
+              begun.run,
+              id,
+              created,
+              model,
+              streamOf(begun.run, documents.skipped),
+            ),
+          };
+        }),
+        {
+          status: 200,
+          headers: {
+            ...streamHeaders,
+            ...(conversationId ? { 'genai-conversation': conversationId } : {}),
+            ...generatedHeaders([], version, environment),
+          },
+        },
+      );
+
+    const documents = await documentsRead;
+    if (!('parts' in documents)) {
+      const refused = await refusedDocuments(documents);
+      return c.json(refused.body, refused.status as 400);
+    }
+    const begun = await begin(documents.parts);
+    if ('refused' in begun)
+      return c.json(begun.refused.body, begun.refused.status as 400, begun.refused.headers);
+    const { run } = begun;
+    const skipped = documents.skipped;
 
     if (body.stream === true) {
-      const live = body[liveStreamField] === 'live';
-      const stream = {
-        live,
-        steps: body[stepsField] === true,
-        conversationId,
-        remember: (parts: Part[]) => keep(assistantTurn(parts, run.task)),
-        stopped: (events: Event[]) => keep(stoppedTurn(events, run.task)),
-      };
-      return new Response(streamCompletion(run, id, created, model, stream), {
+      return new Response(streamCompletion(run, id, created, model, streamOf(run, skipped)), {
         status: 200,
         headers: {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache, no-transform',
-          'x-accel-buffering': 'no',
-          connection: 'keep-alive',
+          ...streamHeaders,
           'genai-task': run.task,
           ...(conversationId ? { 'genai-conversation': conversationId } : {}),
           ...generatedHeaders([], version, environment),
         },
       });
     }
-
     const outcome = await collect(run);
     if (!outcome.ok) {
       if (!wasCancelled(outcome.error)) {
@@ -1076,9 +1178,97 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...(media.length ? { attachments: media } : {}),
       ...noAnswerMarker(outcome.parts),
       ...tableMarker(outcome.parts),
+      ...skippedField(skipped),
       ai_generated: true,
     });
   });
+
+  /**
+   * A stream that says at once which files the worker is reading, and goes on as the answer's
+   * stream once they are read; the run's task comes as `genai_task`, since the headers went first.
+   */
+  const readingFirst = (
+    reading: string[],
+    id: string,
+    created: number,
+    model: string,
+    conversationId: string | undefined,
+    next: () => Promise<
+      | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
+      | { task: string; stream: ReadableStream<Uint8Array> }
+    >,
+  ) => {
+    const encoder = new TextEncoder();
+    const chunk = (extra: object, finish: string | null = null) => ({
+      id,
+      object: 'chat.completion.chunk',
+      created,
+      model,
+      choices: [{ index: 0, delta: {}, logprobs: null, finish_reason: finish }],
+      ...extra,
+    });
+    return new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let open = true;
+        const write = (bytes: Uint8Array) => {
+          if (!open) return;
+          try {
+            controller.enqueue(bytes);
+          } catch {
+            open = false;
+          }
+        };
+        const send = (data: unknown) => write(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+        const keepAlive = setInterval(() => write(encoder.encode(': keep-alive\n\n')), keepAliveMs);
+        try {
+          send(
+            chunk({
+              genai_reading: { documents: reading },
+              ...(conversationId ? { conversation_id: conversationId } : {}),
+            }),
+          );
+          const started = await next();
+          clearInterval(keepAlive);
+          if ('refused' in started) {
+            // The headers went first, so a quota refusal's retry-after comes in the chunk.
+            const retryAfter = Number(started.refused.headers?.['retry-after']);
+            send(
+              chunk(
+                {
+                  ...(isRecord(started.refused.body) ? started.refused.body : {}),
+                  ...(Number.isFinite(retryAfter) ? { retry_after: retryAfter } : {}),
+                },
+                'error',
+              ),
+            );
+            write(encoder.encode('data: [DONE]\n\n'));
+          } else {
+            send(chunk({ genai_task: started.task }));
+            const reader = started.stream.getReader();
+            for (let part = await reader.read(); !part.done; part = await reader.read())
+              write(part.value);
+          }
+        } catch (error) {
+          // The client gets a general message; what went wrong stays in the server's log.
+          console.error('a streamed question with files failed', error);
+          send(
+            chunk(errorBody('internal_error', 'The question could not be answered.', 500), 'error'),
+          );
+          write(encoder.encode('data: [DONE]\n\n'));
+        } finally {
+          clearInterval(keepAlive);
+        }
+        if (open) {
+          open = false;
+          try {
+            controller.close();
+          } catch {
+            return;
+          }
+        }
+      },
+    });
+  };
 
   const streamCompletion = (
     run: Run,
@@ -1089,6 +1279,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       live: boolean;
       steps: boolean;
       conversationId: string | undefined;
+      skipped: SkippedDocument[];
       remember(parts: Part[]): Promise<void>;
       stopped(events: Event[]): Promise<void>;
     },
@@ -1129,6 +1320,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               stream.conversationId ? { conversation_id: stream.conversationId } : {},
             ),
           );
+          if (stream.skipped.length) send(chunk({}, null, skippedField(stream.skipped)));
           const draining = (async () => {
             for await (const e of run.events) {
               events.push(e);

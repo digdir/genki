@@ -235,7 +235,7 @@ param platformLoginSecretName string = 'platform-login-client-secret'
 @allowed(['none', 'hostnames', 'certificates'])
 param platformLoginStage string = 'none'
 
-@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex. See infra/README.md, "Hosted hostnames".')
+@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex?, previousZone? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex, previousZone false for a subdomain added after the move from previousDnsZoneName, which then has no name there to keep bound. See infra/README.md, "Hosted hostnames".')
 param hostedHostnames array = []
 
 @description('The hostname binder job, its identity and the apps.<dnsZoneName> zone it writes (ADR 0062, "Later: self-service claims"). Needs assistantHostEnabled and an existing host app; its role and policy are infra/hostname-binder-access.bicep, applied by an owner.')
@@ -322,7 +322,8 @@ var appOrigins = filter(
 var loginNames = platformLoginOn ? [{ hostname: platformLoginHostname, tenant: '', stage: platformLoginStage }] : []
 var previousServed = previousOn
   ? concat(
-      map(assignedNames, h => {
+      // A subdomain added after the move never had a name in the old zone: no records, no certificate.
+      map(filter(assignedNames, h => h.?previousZone ?? true), h => {
         hostname: toLower('${h.subdomain}.apps.${previousDnsZoneName}')
         tenant: h.tenant
         next: toLower('${h.subdomain}.apps.${dnsZoneName}')

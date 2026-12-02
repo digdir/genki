@@ -17,6 +17,8 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  type DatasetDrops,
+  type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
@@ -88,6 +90,7 @@ import {
   nynorskReference,
   type TraceDeliveryStore,
   type TriggerRunStore,
+  type UploadConvertJob,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -591,6 +594,8 @@ export interface PlatformInput {
   envFlags?: readonly FlagKey[];
   observe?: (log: EventLog) => EventLog;
   blobStore?: BlobStore;
+  /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
+  uploadConvert?: (job: UploadConvertJob) => Promise<void>;
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
@@ -648,6 +653,10 @@ export interface PlatformInput {
   /** Labels brought back from tenants' trace sinks, pending until an operator accepts them. */
   sinkLabels?: SinkLabelStore;
   configurables?: ConfigurablesInput;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: DatasetDrops;
+  /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -1487,6 +1496,7 @@ export const createPlatform = async (input: PlatformInput) => {
     secrets: input.secrets,
     vault,
     configEntries,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -1623,6 +1633,11 @@ export const createPlatform = async (input: PlatformInput) => {
     sync,
     blobStore,
   } = runtime;
+  // The one intake for files a person sends with a question or in the playground (ADR 0077).
+  const uploads = runtimeDocumentStore(
+    blobStore,
+    input.uploadConvert ? { convert: input.uploadConvert } : {},
+  );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
     ...input.configurables,
@@ -2043,6 +2058,7 @@ export const createPlatform = async (input: PlatformInput) => {
       runtimeDocumentTypes(
         (await definitions.get('Service', compiled.service.tenant, compiled.service.id))?.definition
           .spec,
+        { converted: Boolean(input.uploadConvert) },
       ),
     media: async (compiled) =>
       runtimeMediaTypes(
@@ -2386,6 +2402,7 @@ export const createPlatform = async (input: PlatformInput) => {
     plugins,
     settings,
     configEntries: configurables.store,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,
@@ -2414,6 +2431,7 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.tracing ? { tracing: input.tracing } : {}),
     connections,
     blobs: blobStore,
+    uploads,
     prices,
     quota,
     tenantOperations,
@@ -2703,6 +2721,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         traces: { enabled: Boolean(input.traces?.()), content: Boolean(input.traces?.()?.content) },
         drafts,
+        convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
@@ -2741,6 +2760,14 @@ export const createPlatform = async (input: PlatformInput) => {
       if (!principal) return problem(c, 401, 'Du er ikke logget inn');
       if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
       return c.json({ data: runtime.quarantined() });
+    });
+    // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+    // knowledge.check lists and nothing deletes (issue 250). It names datasets of every organisation.
+    app.get('/operator/knowledge/orphans', async (c) => {
+      const principal = (await callerOf(c.req.raw))?.principal;
+      if (!principal) return problem(c, 401, 'Du er ikke logget inn');
+      if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
+      return c.json({ data: (await input.knowledgeOrphans?.list()) ?? [] });
     });
     const caller = async (request: Request) => principalAuth.authenticate(request);
     documentDatasetRoutes(app, ['models']);
@@ -2835,7 +2862,7 @@ export const createPlatform = async (input: PlatformInput) => {
         overridePolicy,
         modelsOf,
         conversations: conversationTurns(conversations, callerOf, conversationId),
-        ...(blobStore ? { documents: runtimeDocumentStore(blobStore) } : {}),
+        ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
             const found = await blobStore.get({ tenant, path });

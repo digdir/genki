@@ -421,7 +421,13 @@
 }
 
 .file-limits > .ds-field {
-  flex: 1 1 160px;
+  flex: 1 1 120px;
+}
+
+/* The file types read in full when closed, beside the two short limits; the three fit in one row
+   from about 520 px. */
+.file-limits > .ds-field:first-child {
+  flex: 2 1 240px;
 }
 
 .file-limits-note {

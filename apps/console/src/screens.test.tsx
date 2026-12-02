@@ -637,6 +637,39 @@ describe('drift', () => {
     await waitFor(() => expect(within(row).getByText('Testetaten')).toBeTruthy());
   });
 
+  it('lists knowledge data without a catalog entry, and says genki never deletes it', async () => {
+    await open('#/operations');
+
+    const panel = await screen.findByRole('region', {
+      name: 'Kunnskapsdata uten katalogoppføring',
+    });
+    expect(within(panel).getByText(/genki sletter dem aldri/)).toBeTruthy();
+    const row = (await within(panel).findByText('999888777/gamle-vedtak')).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByText('g-20261020-a1b2c3')).toBeTruthy();
+    expect(within(row).getByText('1 240')).toBeTruthy();
+    expect(within(row).getByText('18 600')).toBeTruthy();
+  });
+
+  it('says so when the knowledge server holds no data without a catalog entry', async () => {
+    const base = mockFetch();
+    const none: typeof fetch = async (input, init) =>
+      String(input).endsWith('/operator/knowledge/orphans')
+        ? new Response(JSON.stringify({ data: [] }), {
+            headers: { 'content-type': 'application/json' },
+          })
+        : base(input, init);
+    await open('#/operations', none);
+
+    const panel = await screen.findByRole('region', {
+      name: 'Kunnskapsdata uten katalogoppføring',
+    });
+    expect(
+      await within(panel).findByText('Kunnskapsserveren har ingen data uten katalogoppføring.'),
+    ).toBeTruthy();
+  });
+
   it('falls back to API health when the platform does not report components', async () => {
     const base = mockFetch();
     const live: typeof fetch = async (input, init) =>
