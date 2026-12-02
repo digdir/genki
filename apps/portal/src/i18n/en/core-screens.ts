@@ -12,6 +12,7 @@ export const overview = {
   title: 'Overview',
   loading: 'Loading the overview',
   lead: '{name} · {month}',
+  christmasGreeting: 'Merry Christmas',
   newService: 'New service',
   attention: 'Needs you now',
   nothing: 'Nothing needs you now. Last checked at {time}.',

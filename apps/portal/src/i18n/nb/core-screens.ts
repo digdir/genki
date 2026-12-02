@@ -4,6 +4,7 @@ export const overview = defineNamespace({
   title: 'Oversikt',
   loading: 'Henter oversikten',
   lead: '{name} · {month}',
+  christmasGreeting: 'God jul',
   newService: 'Ny tjeneste',
   attention: 'Trenger deg nå',
   nothing: 'Ingenting trenger deg nå. Sist sjekket kl. {time}.',
