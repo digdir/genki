@@ -65,6 +65,9 @@ import {
   knowledgeFieldsQueue,
   knowledgeKeys,
   uploadConvertQueue,
+  keptDeleteQueue,
+  keptReadQueue,
+  type KeptJob,
   type UploadConvertJob,
 } from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
@@ -190,6 +193,13 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
     // A PDF or Word file sent with a question, read by the worker while the question waits (ADR 0077).
     uploadConvert: async (job: UploadConvertJob) => {
       await (await started()).send(uploadConvertQueue, job);
+    },
+    // A kept document read into the private space, and the last steps of its delete (ADR 0077).
+    keptRead: async (job: KeptJob) => {
+      await (await started()).send(keptReadQueue, job);
+    },
+    keptDelete: async (job: KeptJob) => {
+      await (await started()).send(keptDeleteQueue, job);
     },
     // New fields on a dataset's stored documents, written by the worker (ADR 0042).
     refreshFields: async (input: { tenant: string; dataset: string; fill: string }) => {
@@ -760,6 +770,15 @@ const platform = await createPlatform({
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
   // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
   ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
+  ...(db && jobRuns
+    ? {
+        kept: {
+          store: db.keptDocuments,
+          sendRead: jobRuns.keptRead,
+          sendDelete: jobRuns.keptDelete,
+        },
+      }
+    : {}),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },

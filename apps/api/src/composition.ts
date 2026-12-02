@@ -169,6 +169,7 @@ import { datasetDeleteModule } from './dataset-delete.js';
 import { datasetSearchModule } from './dataset-search.js';
 import { datasetReaderCounts, datasetReaders } from './dataset-readers.js';
 import { datasetUploadsModule } from './dataset-uploads.js';
+import { keptDocumentsModule, type KeptDocumentsService } from './kept-documents.js';
 import { documentOriginals } from './document-originals.js';
 import { type ApiLog } from './failure-log.js';
 import {
@@ -494,6 +495,7 @@ export const platformModules: PlatformModuleFactory[] = [
   strategyCatalogueModule,
   definitionCompletionModule,
   datasetUploadsModule,
+  keptDocumentsModule,
   datasetDeleteModule,
   datasetSearchModule,
   datasetEnrichmentModule,
@@ -605,6 +607,8 @@ export interface PlatformInput {
   blobStore?: BlobStore;
   /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
   uploadConvert?: (job: UploadConvertJob) => Promise<void>;
+  /** A person's kept documents: their rows, and the worker's read and delete jobs (ADR 0077). */
+  kept?: KeptDocumentsService;
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
@@ -2485,6 +2489,7 @@ export const createPlatform = async (input: PlatformInput) => {
     connections,
     blobs: blobStore,
     uploads,
+    ...(input.kept ? { kept: input.kept } : {}),
     prices,
     quota,
     tenantOperations,
