@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { demoBriefMaxChars } from '@genai/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
@@ -250,6 +251,52 @@ describe('the demo writer', () => {
     expect((await draft({ description: 'Vis tjenestene.', minutes: 2 })).status).toBe(200);
     expect(seen[0]?.messages[1]?.content).toContain('omtrent 2 min');
     expect((await draft({ description: 'Vis tjenestene.', minutes: 9 })).status).toBe(400);
+  });
+
+  it('plans about eight steps a minute, so a five minute film asks for forty', async () => {
+    const { draft, seen } = await booted([JSON.stringify(drafted)]);
+
+    expect((await draft({ description: 'Vis hele plattformen.', minutes: 5 })).status).toBe(200);
+    expect(seen[0]?.messages[1]?.content).toContain('omtrent 5 min, med rundt 40 steg');
+  });
+
+  it('lets the brief decide the length when none is picked: one step per scene it numbers', async () => {
+    const { draft, seen } = await booted([JSON.stringify(drafted), JSON.stringify(drafted)]);
+    const scenes = Array.from({ length: 16 }, (_, i) => `${i + 1}. Vis skjerm ${i + 1}.`);
+
+    expect((await draft({ description: `En gjennomgang.\n${scenes.join('\n')}` })).status).toBe(
+      200,
+    );
+    expect(seen[0]?.messages[1]?.content).toContain('Beskrivelsen har 16 scener');
+    expect(seen[0]?.messages[1]?.content).not.toContain('Filmen bør vare');
+    expect(seen[0]?.messages[0]?.content).not.toMatch(/Høyst 12 steg/);
+
+    expect((await draft({ description: 'Vis tjenestene.' })).status).toBe(200);
+    expect(seen[1]?.messages[1]?.content).toContain(
+      'Skriv så mange steg som beskrivelsen trenger, høyst 50',
+    );
+  });
+
+  it('takes a brief of up to the shared limit whole, and refuses a longer one before the model', async () => {
+    const steps = Array.from({ length: 16 }, (_, i) => ({ say: `Dette er scene ${i + 1}.` }));
+    const { draft, seen } = await booted([JSON.stringify({ ...drafted, steps })]);
+    const scene = (n: number) =>
+      `Scene ${n}: vis skjermen for tjenester og si hva operatøren ser der, rolig og tydelig. `;
+    const brief = Array.from({ length: 400 }, (_, i) => scene(i + 1))
+      .join('')
+      .slice(0, demoBriefMaxChars);
+
+    const response = await draft({ description: brief, minutes: 4 });
+    const body = await readJson<{ spec: { steps: unknown[] } }>(response);
+    expect(response.status).toBe(200);
+    expect(body.spec.steps).toHaveLength(16);
+    expect(seen[0]?.messages[1]?.content).toContain(brief.trim());
+
+    const over = await draft({ description: `${brief}x` });
+    const problem = await readJson<{ errors: { path: string }[] }>(over);
+    expect(over.status).toBe(400);
+    expect(problem.errors).toMatchObject([{ path: 'description' }]);
+    expect(seen).toHaveLength(1);
   });
 
   it('refuses a cue word the step does not say, naming the item', () => {
