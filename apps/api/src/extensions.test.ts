@@ -78,6 +78,25 @@ const boot = async (options: { quotaExhausted?: boolean; contentReason?: string 
         service: { capability: { id: `${digdir}/svar/default` } },
       };
     },
+    events: async function* (_principal: Principal, id: string) {
+      yield {
+        seq: 1,
+        ts: '2026-10-07T08:00:00.000Z',
+        task: id,
+        type: 'kernel.task.input',
+        audience: 'audit',
+        data: {
+          input: {
+            parts: [
+              {
+                mime: 'text/plain',
+                body: { kind: 'text', text: `Spørsmål fra Kari Nordmann ${id}` },
+              },
+            ],
+          },
+        },
+      };
+    },
     annotate: async () => undefined,
     invoke: async () => {
       if (options.quotaExhausted)
@@ -421,15 +440,66 @@ describe('feedback privacy', () => {
     const listed = await read(`/tenants/${digdir}/feedback?service=svar`);
 
     expect(saved.status).toBe(201);
-    expect(stored?.comment).toBe('Ring Ola på [phone], svaret var feil');
+    expect(stored?.comment).toBe('[name] på [phone], svaret var feil');
     expect(JSON.stringify(listed.body)).not.toContain('kari');
-    expect(listed.body).toEqual({ data: [{ rating: 'down', at: stored?.at.slice(0, 10) }] });
+    expect(listed.body).toEqual({
+      data: [
+        {
+          rating: 'down',
+          at: stored?.at.slice(0, 10),
+          question: 'Spørsmål fra [name] t1',
+          comment: stored?.comment,
+        },
+      ],
+    });
   });
 
-  it('shows comments only for ratings given at least five times', async () => {
+  it('the feedback list never gives a way back to the run or the person', async () => {
     const { read, feedback } = await boot();
-    for (const i of [1, 2, 3, 4, 5]) await feedback.save(given(i, 'up'));
-    await feedback.save(given(6, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(1, 'down', 'Feil svar'));
+    await feedback.save(given(2, 'up'));
+
+    const body = (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+      data: Record<string, unknown>[];
+    };
+    const text = JSON.stringify(body);
+
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('task');
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('by');
+    expect(text).not.toMatch(/"t[12]"/);
+    expect(text).not.toContain('ansatt');
+    expect(body.data.map((f) => f.question).sort()).toEqual([
+      'Spørsmål fra [name] t1',
+      'Spørsmål fra [name] t2',
+    ]);
+  });
+
+  it('lists feedback with the day only, never the time, so it cannot be matched to a run', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save({ ...given(1, 'up'), at: '2026-10-07T23:59:00.000Z' });
+    await feedback.save({ ...given(2, 'down'), at: '2026-10-07T00:01:00.000Z' });
+    await feedback.save({ ...given(3, 'up', 'b'), at: '2026-10-08T12:00:00.000Z' });
+    await feedback.save({ ...given(4, 'up', 'a'), at: '2026-10-08T03:00:00.000Z' });
+
+    const listed = (
+      (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+        data: { at: string; rating: string; comment?: string }[];
+      }
+    ).data;
+
+    expect(listed.map((f) => [f.at, f.rating, f.comment])).toEqual([
+      ['2026-10-08', 'up', 'a'],
+      ['2026-10-08', 'up', 'b'],
+      ['2026-10-07', 'down', 'kommentar 2'],
+      ['2026-10-07', 'up', 'kommentar 1'],
+    ]);
+    expect(JSON.stringify(listed)).not.toMatch(/T\d{2}:\d{2}/);
+  });
+
+  it('lists every feedback whatever the count, with names removed from comments written before removal existed', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(2, 'down'));
 
     const listed = (
       (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
@@ -437,9 +507,8 @@ describe('feedback privacy', () => {
       }
     ).data;
 
-    expect(listed).toHaveLength(6);
-    expect(listed.filter((f) => f.rating === 'up' && f.comment)).toHaveLength(5);
-    expect(listed.find((f) => f.rating === 'down')).toEqual({ rating: 'down', at: '2026-10-07' });
+    expect(listed.map((f) => f.comment).sort()).toEqual(['[name] fikk feil svar', 'kommentar 2']);
+    expect(JSON.stringify(listed)).not.toContain('Per Hansen');
     expect(listed.some((f) => 'by' in f)).toBe(false);
   });
 

@@ -50,6 +50,10 @@ const seconds = (from: string, to: string) =>
 
 const auditKept = new Set(['kernel.error', 'kernel.usage', 'kernel.task.input', 'x.search.error']);
 
+export async function* withoutFeedback(events: AsyncIterable<Event>): AsyncGenerator<Event> {
+  for await (const e of events) if (e.type !== 'kernel.feedback') yield e;
+}
+
 export const erasureOf = ({ reason, at }: TaskErasure): Erasure => ({
   reason,
   ...(at ? { at } : {}),
@@ -84,7 +88,9 @@ export const kernelTaskReader = (
       if (error instanceof KernelError && error.code === 'not_found') return [];
       throw error;
     }
-    return events.filter((e) => e.audience !== 'audit' || auditKept.has(e.type));
+    return events.filter(
+      (e) => e.type !== 'kernel.feedback' && (e.audience !== 'audit' || auditKept.has(e.type)),
+    );
   },
 });
 

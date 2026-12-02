@@ -1071,12 +1071,15 @@ export const createAdmin = (options: AdminOptions) => {
       new Map((await (options.tenants?.() ?? [])).map((t) => [t.orgNumber, t.name])),
     check,
     importCheck,
-    audit: (tenant?: string) => records.audit(tenant),
+    audit: async (tenant?: string) =>
+      (await records.audit(tenant)).filter(
+        (e) => !(e.action === 'platform.hook.feedback' && e.target.startsWith('task:')),
+      ),
     events: async (task: string): Promise<Event[]> => {
       const events: Event[] = [];
       try {
         for await (const e of await kernel.events(auditReader, task, { audience: 'audit' }))
-          events.push(e);
+          if (e.type !== 'kernel.feedback') events.push(e);
       } catch (error) {
         if (error instanceof KernelError && error.code === 'not_found') return [];
         throw error;

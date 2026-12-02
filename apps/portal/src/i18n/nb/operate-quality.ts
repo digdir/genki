@@ -452,7 +452,6 @@ export const qualityArea = {
     addCase: 'Legg til testtilfelle',
     next: 'Neste',
     cancel: 'Avbryt',
-    run: 'Kjøring {id}',
     sentAsProposal: 'Sendt som forslag',
     addedAs: 'Lagt til som {id}',
     noQuestion: 'Spørsmålet er ikke tilgjengelig',
@@ -461,19 +460,14 @@ export const qualityArea = {
     underlined: 'Understreket tekst er lagt til.',
     comment: 'Kommentar:',
     makeCase: 'Lag testtilfelle',
-    tooFew:
-      '<strong>For få til å vise.</strong> Grupper med færre enn 5 tilbakemeldinger vises ikke, så ingen ansatte kan kjennes igjen. De telles med i tallene for tjenesten.',
-    anonymousNote:
-      '<strong>Tilbakemeldinger gjelder tjenesten, ikke den enkelte ansatte.</strong> Du ser aldri hvem som ga en tilbakemelding eller endret et utkast, og tallene kan ikke brukes til å vurdere ansatte. Navn i teksten fjernes før noe blir en testtilfelle.',
+    anonymous: 'Anonymt. Navn fjernes fra teksten.',
     type: 'Type',
     all: 'Alle',
     groupSimilar: 'Grupper like',
     none: 'Ingen tilbakemeldinger ennå',
     noneText:
       'Når brukerne svarer Ja eller Nei på om svaret hjalp, vises det her. Tilbakemeldinger lagres for tjenesten, ikke for den som ga dem.',
-    fewerThan: 'Færre enn 5',
     count: { one: '{count} tilbakemelding', other: '{count} tilbakemeldinger' },
-    seeProposal: 'Se forbedringsforslaget',
   }),
   qualityProposals: defineNamespace({
     oneOfTwo: '1 av 2 godkjent',
@@ -575,7 +569,6 @@ export const qualityArea = {
     feedbackNoneInFilter: 'Ingen tilbakemeldinger de siste 30 dagene passer valget.',
     thumbUp: 'Tommel opp',
     thumbDown: 'Tommel ned',
-    openRun: 'Åpne kjøringen',
     hiddenQuestion: 'Spørsmålet vises ikke når for få har gitt samme vurdering.',
     allFeedback: 'Se alle tilbakemeldinger',
     proposalsLink: 'Forslag fra tilbakemeldinger',

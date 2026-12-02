@@ -799,7 +799,12 @@ describe('the integrated platform', () => {
 
     expect(res.status).toBe(201);
     expect(((await listed.json()) as { data: unknown[] }).data).toEqual([
-      { rating: 'up', at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown },
+      {
+        rating: 'up',
+        at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown,
+        question: expect.any(String) as unknown,
+        comment: 'Bra svar',
+      },
     ]);
   });
 

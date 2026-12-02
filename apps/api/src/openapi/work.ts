@@ -1475,10 +1475,13 @@ const ServiceEvalRun = z
 
 const FeedbackView = z.object({
   rating: z.enum(['up', 'down']),
-  at: z.string().describe('Only the date while fewer than five share the rating'),
-  task: z.string().optional(),
-  comment: z.string().optional(),
-  reasons: z.array(z.string()).optional(),
+  at: z.string().describe('The day, YYYY-MM-DD, never the time'),
+  question: z
+    .string()
+    .optional()
+    .describe('What was asked, with names removed and cut at 300 characters'),
+  comment: z.string().optional().describe('With personal data and names removed'),
+  reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });
 
 const evalProblems = {
@@ -1776,7 +1779,7 @@ const evalRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/feedback',
     summary:
-      'Feedback on runs, the latest per run and credential; a rating given fewer than five times shows only rating and date',
+      'Feedback on runs, the latest per run and credential, never who gave it and with names removed from the text',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),

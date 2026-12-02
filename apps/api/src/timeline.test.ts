@@ -1,7 +1,7 @@
 import type { Event, Task } from '@genai/contracts';
 import type { Kernel } from '@genai/kernel';
 import { describe, expect, it } from 'vitest';
-import { kernelTaskReader, toTimeline, warningText } from './timeline.js';
+import { kernelTaskReader, toTimeline, warningText, withoutFeedback } from './timeline.js';
 
 const task = {
   id: 'tp1',
@@ -419,5 +419,52 @@ describe('decisions in the timeline', () => {
     ]);
     expect(steps[1]?.blocks[0]?.rows).toContainEqual(['Modellen ville ikke svare', 'Ja']);
     expect(steps[1]?.blocks[0]?.rows?.map((r) => r[0])).not.toContain('Sannsynlighet');
+  });
+});
+
+describe('feedback on a run', () => {
+  const given = {
+    seq: 5,
+    ts: '2026-10-07T12:40:00.000Z',
+    task: 'tp1',
+    type: 'kernel.feedback',
+    data: { rating: 'down', comment: 'Feil', by: { kind: 'employee', id: 'test:kari' } },
+  } as unknown as Event;
+  const input = {
+    seq: 1,
+    ts: '2026-10-07T12:32:00.000Z',
+    task: 'tp1',
+    type: 'kernel.task.input',
+    audience: 'audit',
+    data: {},
+  } as unknown as Event;
+
+  it("a run's timeline does not show the feedback given on it", async () => {
+    const kernel = {
+      task: async () => task,
+      events: async function* () {
+        yield input;
+        yield given;
+      },
+    } as unknown as Kernel;
+    const reader = kernelTaskReader(kernel, { kind: 'employee' } as never);
+
+    const events = await reader.events('tp1');
+    const timeline = toTimeline(task, events, new Date('2026-10-07T12:41:00.000Z'), undefined, {
+      details: true,
+    });
+    const shown: Event[] = [];
+    for await (const e of withoutFeedback(
+      (async function* () {
+        yield input;
+        yield given;
+      })(),
+    ))
+      shown.push(e);
+
+    expect(events.map((e) => e.type)).toEqual(['kernel.task.input']);
+    expect(shown.map((e) => e.type)).toEqual(['kernel.task.input']);
+    expect(JSON.stringify(timeline)).not.toContain('Feil');
+    expect(JSON.stringify(timeline)).not.toContain('test:kari');
   });
 });

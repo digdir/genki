@@ -457,7 +457,6 @@ export const qualityArea = {
     addCase: 'Add test case',
     next: 'Next',
     cancel: 'Cancel',
-    run: 'Run {id}',
     sentAsProposal: 'Sent as a proposal',
     addedAs: 'Added as {id}',
     noQuestion: 'The question is not available',
@@ -466,19 +465,14 @@ export const qualityArea = {
     underlined: 'Underlined text has been added.',
     comment: 'Comment:',
     makeCase: 'Make a test case',
-    tooFew:
-      '<strong>Too few to show.</strong> Groups with fewer than 5 pieces of feedback are not shown, so no employee can be recognised. They are counted in the figures for the service.',
-    anonymousNote:
-      '<strong>Feedback is about the service, not the individual employee.</strong> You never see who gave feedback or edited a draft, and the figures cannot be used to assess employees. Names in the text are removed before anything becomes a test case.',
+    anonymous: 'Anonymous. Names are removed from the text.',
     type: 'Type',
     all: 'All',
     groupSimilar: 'Group similar',
     none: 'No feedback yet',
     noneText:
       'When users answer Yes or No on whether the answer helped, it shows here. Feedback is stored for the service, not for the person who gave it.',
-    fewerThan: 'Fewer than 5',
     count: { one: '{count} piece of feedback', other: '{count} pieces of feedback' },
-    seeProposal: 'See the improvement proposal',
   },
   qualityProposals: {
     oneOfTwo: '1 of 2 approved',
@@ -584,7 +578,6 @@ export const qualityArea = {
     feedbackNoneInFilter: 'No feedback from the last 30 days matches the choice.',
     thumbUp: 'Thumbs up',
     thumbDown: 'Thumbs down',
-    openRun: 'Open the run',
     hiddenQuestion: 'The question is not shown when too few gave the same rating.',
     allFeedback: 'See all feedback',
     proposalsLink: 'Proposals from feedback',

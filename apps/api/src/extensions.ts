@@ -11,9 +11,10 @@ import type { ApiLog } from './failure-log.js';
 import { hidesInternalServices } from './internal-services.js';
 import { t } from './i18n/index.js';
 import { quotaRefused } from './rate-limit.js';
-import type { Event, Principal, Task, TaskStatus } from '@genai/contracts';
+import type { Event, Part, Principal, Task, TaskStatus } from '@genai/contracts';
 import {
   anonymousFeedback,
+  feedbackQuestion,
   basicPiiRedactor,
   candidateOrigins,
   candidateView,
@@ -28,6 +29,7 @@ import {
   type ComparableField,
   type TestCaseCandidate,
   type EvalRunStore,
+  type FeedbackRecord,
   type FeedbackStore,
   type TestSetStore,
 } from '@genai/eval';
@@ -1080,6 +1082,39 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
       return evalProblem(c, error);
     }
   });
+  const questionsOf = async (principal: Principal, records: FeedbackRecord[]) => {
+    const out = new Map<string, string>();
+    await Promise.all(
+      records.map(async ({ task }) => {
+        try {
+          for await (const e of await deps.eval.kernel.events(principal, task, {
+            audience: 'audit',
+          })) {
+            if (e.type !== 'kernel.task.input') continue;
+            const data = (e.data ?? {}) as {
+              erased?: boolean;
+              input?: { data?: { query?: unknown }; parts?: Part[] };
+            };
+            if (data.erased === true) return;
+            const query = data.input?.data?.query;
+            const text =
+              typeof query === 'string'
+                ? query
+                : (data.input?.parts ?? [])
+                    .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
+                    .join(' ');
+            const shown = feedbackQuestion(text);
+            if (shown) out.set(task, shown);
+            return;
+          }
+        } catch {
+          return;
+        }
+      }),
+    );
+    return out;
+  };
+
   app.get('/tenants/:tenant/feedback', async (c) => {
     const tenant = param(c, 'tenant');
     const guard = await evalGuard(c, tenant);
@@ -1099,7 +1134,10 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
         return true;
       }
     });
-    if (!service) return c.json({ data: anonymousFeedback(records) });
+    if (!service)
+      return c.json({
+        data: anonymousFeedback(records, await questionsOf(guard.principal, records)),
+      });
     const prefix = `${tenant}/${service}/`;
     const kept = [];
     for (const record of records) {
@@ -1114,7 +1152,7 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
         continue;
       }
     }
-    return c.json({ data: anonymousFeedback(kept) });
+    return c.json({ data: anonymousFeedback(kept, await questionsOf(guard.principal, kept)) });
   });
 
   const feedbackKernel = contentGatedKernel(deps.eval.kernel, deps.admin, {

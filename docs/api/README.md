@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: feedback shown whatever the count
+
+- `GET /tenants/{tenant}/feedback` lists every feedback with the question that was asked, day (`YYYY-MM-DD`, never the time), comment and reasons, never the run id or who gave it, also for a rating given fewer than five times. The `task` field is gone: nothing in the list leads back to the run, and a run's timeline, its raw events and a task export no longer carry the feedback given on it (new feedback is no longer written to the run at all). Names are removed from comments and reasons when they are given and again when they are listed. The rule of at least five now applies only to counts that could point to a person, such as `people` in `GET /tenants/{tenant}/usage`.
+
 ### 2026-12-01: claim support, evaluators a test set turns on, and gates that only report
 
 - A test set may list `spec.evaluators`, each `{ id, model? }` with `id` `claim-support` or `trajectory`, on `POST /tenants/{tenant}/test-sets`, `PUT /tenants/{tenant}/test-sets/{id}` and in `GET` answers. A service's eval run (`POST /tenants/{tenant}/services/{id}/eval-runs`) runs them beside the default evaluators; a test set without the field runs as before.
