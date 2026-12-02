@@ -1,4 +1,4 @@
-import { Button, Heading } from '@digdir/designsystemet-react';
+import { Button, Heading, Tag } from '@digdir/designsystemet-react';
 import type { BlockZone } from '@genai/contracts/blocks';
 import { XMarkIcon } from '@navikt/aksel-icons';
 import { useEffect, useRef, useState } from 'react';
@@ -11,13 +11,28 @@ import { designPath, zoneKey } from './naming';
 
 const places: BlockZone[] = ['main', 'secondary', 'primary'];
 
-export const newElementPrompt = (t: T, zone: BlockZone, what: string) =>
-  [
+const artifactLink = /^https:\/\/\S+$/;
+
+export const newElementPrompt = (
+  t: T,
+  zone: BlockZone,
+  what: string,
+  from: { shot?: boolean; html?: string } = {},
+) => {
+  const html = from.html?.trim() ?? '';
+  return [
     t('studio.newPrompt', { zone: t(zoneKey[zone]) }),
     what.trim() ? t('studio.newPromptWhat', { what: what.trim() }) : '',
+    from.shot ? t('studio.newPromptShot') : '',
+    artifactLink.test(html)
+      ? t('studio.newPromptLink', { link: html })
+      : html
+        ? t('studio.newPromptHtml', { html })
+        : '',
   ]
     .filter(Boolean)
     .join(' ');
+};
 
 export const useNewArrival = (
   api: ApiClient,
@@ -58,6 +73,7 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
   const fileRef = useRef<HTMLInputElement>(null);
   const [shot, setShot] = useState<{ name: string; url: string } | null>(null);
   const [what, setWhat] = useState('');
+  const [html, setHtml] = useState('');
   const [zone, setZone] = useState<BlockZone>('main');
   const [waiting, setWaiting] = useState(false);
   useEffect(() => {
@@ -71,7 +87,8 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
     [shot],
   );
   useNewArrival(api, tenant, waiting, arrive);
-  const prompt = newElementPrompt(t, zone, what);
+  const prompt = newElementPrompt(t, zone, what, { shot: Boolean(shot), html });
+  const given = Boolean(shot || what.trim() || html.trim());
   const pick = (file: File | undefined) => {
     if (file && /^image\/(png|jpeg)$/.test(file.type))
       setShot({ name: file.name, url: URL.createObjectURL(file) });
@@ -102,10 +119,12 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
         <>
           <div className="studio-sec" role="status">
             <div className="studio-row">
-              <span className="studio-spin" aria-hidden="true" />
               <strong>{t('studio.waiting')}</strong>
+              <Tag data-size="sm" data-color="warning">
+                {t('studio.stateWaiting')}
+              </Tag>
             </div>
-            <span>{t('studio.newWaiting')}</span>
+            <span>{t(shot ? 'studio.newWaitingShot' : 'studio.newWaiting')}</span>
             <pre className="studio-hand">{prompt}</pre>
             <div className="studio-row">
               <OpenClaude prompt={prompt} />
@@ -121,6 +140,16 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
       ) : (
         <>
           <div className="studio-sec">
+            <div className="studio-fld">
+              <label htmlFor="studio-new-what">{t('studio.newWhat')}</label>
+              <input
+                id="studio-new-what"
+                className="studio-cin"
+                value={what}
+                placeholder={t('studio.newWhatHint')}
+                onChange={(e) => setWhat(e.target.value)}
+              />
+            </div>
             {shot ? (
               <div className="studio-shot">
                 <img src={shot.url} alt={t('studio.shotAlt', { name: shot.name })} />
@@ -153,13 +182,13 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
               </div>
             )}
             <div className="studio-fld">
-              <label htmlFor="studio-new-what">{t('studio.newWhat')}</label>
-              <input
-                id="studio-new-what"
+              <label htmlFor="studio-new-html">{t('studio.newHtml')}</label>
+              <textarea
+                id="studio-new-html"
                 className="studio-cin"
-                value={what}
-                placeholder={t('studio.newWhatHint')}
-                onChange={(e) => setWhat(e.target.value)}
+                rows={3}
+                value={html}
+                onChange={(e) => setHtml(e.target.value)}
               />
             </div>
             <div className="studio-fld">
@@ -187,8 +216,8 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
             <Button variant="secondary" onClick={close}>
               {t('design.archiveCancel')}
             </Button>
-            {shot ? null : <span className="studio-sub">{t('studio.shotFirst')}</span>}
-            <Button aria-disabled={!shot || undefined} onClick={() => shot && setWaiting(true)}>
+            {given ? null : <span className="studio-sub">{t('studio.newNeedsOne')}</span>}
+            <Button aria-disabled={!given || undefined} onClick={() => given && setWaiting(true)}>
               {t('studio.makeInClaude')}
             </Button>
           </div>

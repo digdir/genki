@@ -179,10 +179,11 @@ export const clientMock = (
     ? [...exampleClients, exampleTeamsBot(), exampleHostedClient]
     : exampleClients,
   initialKeys: ServiceKeyView[] = example ? exampleServiceKeys() : [],
+  extra: { clients?: ClientView[]; hostnames?: HostnameView[]; keys?: ServiceKeyView[] } = {},
 ) => {
-  let clients = structuredClone(initial);
-  let keys: ServiceKeyView[] = structuredClone(initialKeys);
-  let hostnames: HostnameView[] = [];
+  let clients = structuredClone([...initial, ...(extra.clients ?? [])]);
+  let keys: ServiceKeyView[] = structuredClone([...initialKeys, ...(extra.keys ?? [])]);
+  let hostnames: HostnameView[] = structuredClone(extra.hostnames ?? []);
   const hostnameOf = (
     client: string,
     hostname: string,

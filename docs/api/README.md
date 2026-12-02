@@ -80,6 +80,24 @@ To announce one, add a line to a new dated entry below that names the operation 
 - A service gets its address when the version prod runs moves to one with an assistant interface: at a publish, a promote and a rollback, not only at a publish (ADR 0062).
 - New: `address` on the publish answer of a service and on the answer of an environment change that moved prod, `{ outcome: 'assigned', hostname, state }`, `{ outcome: 'skipped', reason }` with `no_zone`, `not_published`, `no_interface`, `had_address`, `has_hostname` or `operators_only`, or `{ outcome: 'failed' }`.
 
+### 2026-12-01: claim support, evaluators a test set turns on, and gates that only report
+
+- A test set may list `spec.evaluators`, each `{ id, model? }` with `id` `claim-support` or `trajectory`, on `POST /tenants/{tenant}/test-sets`, `PUT /tenants/{tenant}/test-sets/{id}` and in `GET` answers. A service's eval run (`POST /tenants/{tenant}/services/{id}/eval-runs`) runs them beside the default evaluators; a test set without the field runs as before.
+- `judge:claim-support` scores `judge.claim-support` (supported claims of all claims), `judge.citation-precision` (cited excerpts that support their claim, of all cited) and `judge.claim-coverage` (cited claims of all claims), with the claims that failed in `reason`. Its model is the one the test set names, else the tenant's judge model setting, always from another family than the answer's models and through the model gate.
+- `trajectory` scores `trajectory.searched-before-answer` and `trajectory.cited-only-read`, without model calls.
+- A gate may have `kind: no-decrease`, which fails when the paired mean is below the baseline by more than `maxRegression`, and `mode: report`, which reports a failure without blocking a publish. The built-in gates `claim-support-no-decrease` and `citation-precision-no-decrease` are both, in report mode.
+
+### 2026-12-01: how many people ran a service
+
+- `GET /tenants/{tenant}/usage` adds `people` to each service in `byService`: how many different people ran it in the period, or `null` when fewer than 5. API keys and other systems are not counted.
+
+### 2026-12-01: PDF and Word sent with a question, one intake
+
+- `POST /v1/chat/completions` reads a PDF or Word (.docx) file sent in `genai_documents` or as a `file` content part when the service takes that type, waits at most 2 minutes for it, and gives it to the model one page at a time ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md), [frontend contract](../frontend-contract.md)). New errors: `422 document_encrypted`, `422 document_no_text`, `422 document_too_long` and `504 document_conversion_timeout`. New response fields: `skipped_documents`, and on a stream with such a file a first chunk with `genai_reading` and the run's task as `genai_task` in a chunk, not the `genai-task` header; a quota refusal on that stream carries `retry_after` in its error chunk.
+- `POST /v1/chat/completions` now takes less: at most 5 files a question in all, documents, audio, images and file parts together; every file's type checked from its content (text must be UTF-8, images and audio must start as their type does); and text over 100,000 characters across a question's files refused with `document_too_long`, where it was cut at 24,000 before. A step-flow file of PDF or Word is checked the same way and goes to its step unread.
+- `POST /v1/chat/completions` takes a request body of up to 32 MiB (16 before), and a document up to 10 MiB (2 before).
+- `GET /v1/models` shows `_documents.max_bytes` as 10 MiB and lists PDF and Word in `_documents.accepts` for a service that takes them, only where a worker can read them.
+
 ### 2026-11-30: the demo director in a conversation, scene edits and line previews
 
 - New: `POST /operator/demos/{id}/director` and `GET /operator/demos/{id}/director` (demo editors; an optional change reason, never the message, goes to the audit): a message to the demo director, which edits the scenes with its tools through the model gate and saves what it changed, and the conversation. The answer has `threadId`, `reply`, `changes` (each with an `id` to undo), `skipped`, `proposals` (runs to approve; the director starts none), `runId`, `usage`, `costUsd` (null without a USD/NOK rate), `costNok`, `demoVersion` and `refused` when the API's check refused the edited demo and saved nothing. `502` `urn:genai:problem:demo-director-failed` when the model did not answer, `429` `urn:genai:problem:demo-writer-budget` once the shared `writerDailyTokens` are used, `503` `urn:genai:problem:demo-director-unavailable` without the service or a model with tools.
@@ -102,6 +120,7 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 - No route gives an operator's name to anyone but an operator: `publishedByName`, `updatedByName`, `byName`, `actorName`, `operatorName` and the other `*Name` fields beside an operator's id are left out for everyone else (ADR 0010). `GET /tenants/{tenant}/audit` gives `actorName` for an operator's entries when an operator reads it. A name is never an email.
 - `GET /tenants/{tenant}/audit`, `GET /operator/audit` and `latestAudit` in `GET /operator/tenants/{tenant}` give a reason that matches one the platform or the portal writes itself in the reader's language, with the new `systemReason: true`.
+- Audit entries carry the new optional `via` (`design-connector` when the person acted through Claude in Utforming), and `GET /tenants/{tenant}/audit` the new optional `targetName`, such as a demo's title for `demo-recording:{id}`.
 - An `actor-name` header that is an email is ignored.
 
 ### 2026-11-29: real answers and saved cases for design elements

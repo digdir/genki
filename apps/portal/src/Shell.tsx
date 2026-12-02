@@ -15,6 +15,7 @@ import {
   SidebarLeftIcon,
 } from '@navikt/aksel-icons';
 import { Alert, Avatar, Button, Divider, SkipLink } from '@digdir/designsystemet-react';
+import { altinnActionNames } from '@genai/contracts';
 import {
   createContext,
   useCallback,
@@ -167,15 +168,6 @@ const allRights = Object.keys(rightKeys) as PortalRight[];
 const legacyRights: Record<string, readonly PortalRight[]> = {
   read: ['use-services', 'view-usage'],
   write: ['manage-services', 'manage-datasets', 'register-building-blocks', 'view-usage'],
-};
-
-// The action names in the Altinn resource; the portal's own labels may differ.
-const altinnActionNames: Record<PortalRight, string> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere datasett',
-  'register-building-blocks': 'Registrere byggeklosser',
-  'view-usage': 'Se forbruk og kostnad',
 };
 
 const toRight = (action: string) =>

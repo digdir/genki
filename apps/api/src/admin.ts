@@ -34,6 +34,7 @@ import {
 import { ModelError } from '@genai/port-model';
 import type { Context } from 'hono';
 import { osloDayEnd } from './content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
 import { t } from './i18n/index.js';
 import { blockRefProblems } from './interface-catalogue.js';
 import { isOperator, refusedAction, type RightProblem } from './rights.js';
@@ -64,12 +65,15 @@ export interface ContentReason {
   endedAt?: string;
 }
 
+export const auditVias = ['design-connector'] as const;
+
 export interface AuditEntry {
   task: string;
   tenant: string;
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: (typeof auditVias)[number];
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -203,6 +207,15 @@ export const actorOf = (principal: Principal) =>
   principal.kind === 'workload' && principal.issuer === 'platform'
     ? `platform:${principal.subject}`
     : `${principal.kind}:${principal.issuer}:${principal.subject}`;
+
+export const auditActorOf = (person: Principal, tenant: string) =>
+  actorOf(
+    person.kind === 'operator' && person.authorizedFor?.some((a) => a.org === tenant)
+      ? { ...person, kind: 'employee' }
+      : person,
+  );
+
+const samePerson = (a: Principal, b: Principal) => a.issuer === b.issuer && a.subject === b.subject;
 
 export const platformActor = (subject: string, tenant: string): Principal => ({
   kind: 'workload',
@@ -877,12 +890,15 @@ export const createAdmin = (options: AdminOptions) => {
           target?: string;
         };
     const actor = principal.actor ?? principal;
+    const tenant = principal.tenant ?? platformTenant;
+    const connector = connectorCaller()?.principal;
     await records.appendAudit({
       task: started.task,
-      tenant: principal.tenant ?? platformTenant,
+      tenant,
       action,
-      actor: actorOf(actor),
+      actor: auditActorOf(actor, tenant),
       ...(principal.actor ? { onBehalfOf: principal.tenant } : {}),
+      ...(connector && samePerson(connector, actor) ? { via: 'design-connector' as const } : {}),
       at: now().toISOString(),
       outcome: result.ok ? 'applied' : 'rejected',
       target: result.target || action,

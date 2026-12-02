@@ -8,7 +8,7 @@ import { mockFetch, type MockExtras } from '../../mock';
 import type { QualityMockOptions } from '../../mock/quality';
 import { exampleQualityRunsFor, exampleRunningRunFor } from '../../mock/quality-example';
 import { expectAccessible, kari } from '../../test-utils';
-import type { FeedbackItem, Organisation, TaskRow } from '../../types';
+import type { FeedbackItem, Organisation, TaskRow, UsageReport } from '../../types';
 import { feedbackRowsToReserve } from './QualityPage';
 
 const base = '#/services/rapportassistenten/quality';
@@ -107,7 +107,7 @@ const useServices: Organisation[] = [
 ];
 
 describe('the Kvalitet page', () => {
-  it('shows quality now, gates, test sets, cases, judges, comparison and quality in use in that order', async () => {
+  it('shows quality now, gates, test sets, cases, judges, comparison, feedback, use and quality in use in that order', async () => {
     await open('', example);
     await section('Saker i siste kjøring');
     await waitFor(() =>
@@ -118,6 +118,8 @@ describe('the Kvalitet page', () => {
         'Saker i siste kjøring',
         'Automatiske vurderinger',
         'Sammenligning',
+        'Tilbakemeldinger fra brukerne',
+        'Bruk av tjenesten',
         'I bruk',
       ]),
     );
@@ -420,7 +422,7 @@ describe('judges and quality in use', () => {
   });
 });
 
-describe('Tilbakemeldinger and Forslag til forbedringer behind the forslag link', () => {
+describe('Forslag til forbedringer behind the forslag link', () => {
   it('lists the proposals the forslag link counts on the page it opens', async () => {
     await open('?view=feedback', example);
     expect(
@@ -428,28 +430,36 @@ describe('Tilbakemeldinger and Forslag til forbedringer behind the forslag link'
     ).toBeTruthy();
   });
 
-  it('opens both lists from the link in Testsett, with a way back to Kvalitet', async () => {
+  it('shows the feedback on Kvalitet itself and the proposals behind the link in Testsett, with a way back', async () => {
     await open('', example);
     const sets = await section('Testsett');
     const link = await within(sets).findByRole('link', { name: /forslag fra tilbakemeldinger$/ });
     expect(link.getAttribute('href')).toBe(`${base}?view=feedback`);
     expect(
-      screen.queryByRole('heading', { level: 2, name: 'Tilbakemeldinger fra brukerne' }),
-    ).toBeNull();
-
-    window.location.hash = `${base}?view=feedback`;
-    expect(
       await screen.findByRole('heading', { level: 2, name: 'Tilbakemeldinger fra brukerne' }),
     ).toBeTruthy();
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Forslag til forbedringer' }),
+      screen.getByRole('link', { name: 'Se alle tilbakemeldinger' }).getAttribute('href'),
+    ).toBe(`${base}?view=feedback-all`);
+
+    window.location.hash = `${base}?view=feedback`;
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Forslag til forbedringer' }),
     ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Tilbakemeldinger fra brukerne' }),
+    ).toBeNull();
     expect(screen.getByRole('link', { name: 'Tilbake til Kvalitet' }).getAttribute('href')).toBe(
       base,
     );
-    expect(
-      screen.getByRole('link', { name: 'Se alle tilbakemeldinger' }).getAttribute('href'),
-    ).toBe(`${base}?view=feedback-all`);
+  });
+
+  it('names the link to the proposals without a count when none wait for review', async () => {
+    await open('', { candidates: [] });
+    const sets = await section('Testsett');
+    const link = await within(sets).findByRole('link', { name: 'Forslag fra tilbakemeldinger' });
+    expect(link.getAttribute('href')).toBe(`${base}?view=feedback`);
+    expect(within(sets).queryByRole('link', { name: /^0 forslag/ })).toBeNull();
   });
 });
 
@@ -472,14 +482,14 @@ describe('feedback from users', () => {
   const tasks = [task('t-1', 'Hvilke kommuner i Vestland fikk pålegg i 2025?')];
 
   it('counts thumbs up and down from the last 30 days only', async () => {
-    await open('?view=feedback', {}, { feedback, tasks });
+    await open('', {}, { feedback, tasks });
     const fb = await section('Tilbakemeldinger fra brukerne');
     expect(await within(fb).findByText('Siste 30 dager: 2 tommel opp, 1 tommel ned.')).toBeTruthy();
     expect(within(fb).queryByText('«Gammelt.»')).toBeNull();
   });
 
   it('links each feedback to its run, named by the question that was asked', async () => {
-    await open('?view=feedback', {}, { feedback, tasks });
+    await open('', {}, { feedback, tasks });
     const fb = await section('Tilbakemeldinger fra brukerne');
     const question = await within(fb).findByRole('link', {
       name: 'Hvilke kommuner i Vestland fikk pålegg i 2025?',
@@ -491,10 +501,13 @@ describe('feedback from users', () => {
     ).toBe('#/log/t-2');
   });
 
-  it('filters the feedback to thumbs down or to those with a comment', async () => {
-    await open('?view=feedback', {}, { feedback, tasks });
+  it('filters the feedback to thumbs up, thumbs down or those with a comment', async () => {
+    await open('', {}, { feedback, tasks });
     const fb = await section('Tilbakemeldinger fra brukerne');
     await within(fb).findByText('«Manglet Askøy.»');
+    fireEvent.click(within(fb).getByRole('radio', { name: 'Tommel opp' }));
+    expect(within(fb).queryByText('«Manglet Askøy.»')).toBeNull();
+    expect(within(fb).getByText('«Fint med lenke.»')).toBeTruthy();
     fireEvent.click(within(fb).getByRole('radio', { name: 'Tommel ned' }));
     expect(within(fb).queryByText('«Fint med lenke.»')).toBeNull();
     expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
@@ -505,7 +518,7 @@ describe('feedback from users', () => {
 
   it('says the feedback could not be loaded, keeps the rest of the page and loads it again', async () => {
     let failing = true;
-    await open('?view=feedback', {}, { feedback, tasks }, (path) =>
+    await open('', {}, { feedback, tasks }, (path) =>
       failing && /\/feedback\?service=/.test(path)
         ? Response.json({ title: 'Feil' }, { status: 500 })
         : undefined,
@@ -514,22 +527,20 @@ describe('feedback from users', () => {
     const alert = await within(fb).findByRole('alert');
     expect(within(alert).getByText('Vi fikk ikke hentet tilbakemeldingene')).toBeTruthy();
     expect(within(alert).getByText('Resten av siden er oppdatert.')).toBeTruthy();
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Forslag til forbedringer' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Testsett' })).toBeTruthy();
     failing = false;
     fireEvent.click(within(alert).getByRole('button', { name: 'Prøv igjen' }));
     expect(await within(fb).findByText('Siste 30 dager: 2 tommel opp, 1 tommel ned.')).toBeTruthy();
   });
 
   it('asks for the questions of the last 30 days with the same window on every visit within the hour, so a return is served at once', async () => {
-    const { calls } = await open('?view=feedback', {}, { feedback, tasks });
+    const { calls } = await open('', {}, { feedback, tasks });
     const fb = await section('Tilbakemeldinger fra brukerne');
     await within(fb).findByText('«Manglet Askøy.»');
     vi.setSystemTime(new Date(now.getTime() + 25 * 60_000));
     window.location.hash = '#/services/rapportassistenten';
     await screen.findByRole('heading', { name: 'Slik går det' });
-    window.location.hash = `${base}?view=feedback`;
+    window.location.hash = base;
     await within(await section('Tilbakemeldinger fra brukerne')).findByText('«Manglet Askøy.»');
 
     const windows = calls
@@ -539,14 +550,14 @@ describe('feedback from users', () => {
     expect(new Set(windows)).toEqual(new Set(['2026-10-18T12:00:00.000Z']));
   });
 
-  it('reserves as many feedback rows as the last visit listed, so Forslag til forbedringer stays put', async () => {
+  it('reserves as many feedback rows as the last visit listed, so the sections below stay put', async () => {
     sessionStorage.clear();
     const many: FeedbackItem[] = Array.from({ length: 7 }, (_, i) => ({
       task: `t-${i}`,
       rating: 'up',
       at: '2026-11-16T10:00:00Z',
     }));
-    await open('?view=feedback', {}, { feedback: many, tasks });
+    await open('', {}, { feedback: many, tasks });
     const fb = await section('Tilbakemeldinger fra brukerne');
     await within(fb).findByText('Siste 30 dager: 7 tommel opp, 0 tommel ned.');
 
@@ -554,10 +565,82 @@ describe('feedback from users', () => {
     expect(feedbackRowsToReserve('999888777', 'en-annen-tjeneste')).toBe(4);
   });
 
-  it('says so when no one has given feedback yet', async () => {
-    await open('?view=feedback', {}, { feedback: [] });
+  it('says plainly that no feedback has come in when there is none', async () => {
+    await open('', {}, { feedback: [] });
     const fb = await section('Tilbakemeldinger fra brukerne');
-    expect(await within(fb).findByText(/^Ingen tilbakemeldinger ennå\./)).toBeTruthy();
+    expect(
+      await within(fb).findByText('Ingen tilbakemeldinger har kommet inn de siste 30 dagene.'),
+    ).toBeTruthy();
+  });
+});
+
+describe('use of the service', () => {
+  const usage = (runsPerDay: number[], people: number | null): UsageReport => {
+    const totals = (runs: number) => ({
+      inputTokens: 0,
+      outputTokens: 0,
+      requests: runs,
+      runs,
+      costMicroNok: 0,
+    });
+    const daily = runsPerDay.map((runs, i) => ({
+      date: new Date(Date.UTC(2026, 10, 17 - (runsPerDay.length - 1 - i)))
+        .toISOString()
+        .slice(0, 10),
+      usage: totals(runs),
+      byService: { rapportassistenten: totals(runs) },
+    }));
+    const all = runsPerDay.reduce((n, r) => n + r, 0);
+    return {
+      from: `${daily[0]?.date ?? ''}T00:00:00.000Z`,
+      to: now.toISOString(),
+      priced: true,
+      totals: totals(all),
+      daily,
+      byService: [{ service: 'rapportassistenten', usage: totals(all), people }],
+      byModel: [],
+    };
+  };
+
+  it('shows the runs, the runs per day and how many different people ran the service', async () => {
+    await open('', {}, { usage: usage([0, 2, 4], 7) });
+    const use = await section('Bruk av tjenesten');
+    const figures = await within(use).findByText('Ulike personer');
+    expect(figures.closest('div')?.textContent).toBe('Ulike personer7');
+    expect(within(use).getByText('Kjøringer').closest('div')?.textContent).toBe('Kjøringer6');
+    expect(within(use).getByText('Per dag').closest('div')?.textContent).toBe('Per dag2');
+    expect(
+      within(within(use).getByRole('list', { name: 'Kjøringer per dag' })).getAllByRole('listitem'),
+    ).toHaveLength(3);
+  });
+
+  it('says fewer than five instead of a count when fewer than five people ran the service', async () => {
+    await open('', {}, { usage: usage([1, 1], null) });
+    const use = await section('Bruk av tjenesten');
+    expect((await within(use).findByText('Ulike personer')).closest('div')?.textContent).toBe(
+      'Ulike personerFærre enn 5',
+    );
+  });
+
+  it('asks for the last 30 days first and for the period chosen after', async () => {
+    const { calls } = await open('', {}, { usage: usage([1], 5) });
+    const use = await section('Bruk av tjenesten');
+    await within(use).findByText('Ulike personer');
+    fireEvent.click(within(use).getByRole('radio', { name: '7 dager' }));
+    await waitFor(() =>
+      expect(calls.filter((c) => /\/usage\?days=/.test(c.path)).map((c) => c.path)).toEqual(
+        expect.arrayContaining([
+          '/tenants/999888777/usage?days=30',
+          '/tenants/999888777/usage?days=7',
+        ]),
+      ),
+    );
+  });
+
+  it('is left out for someone without the right to see usage', async () => {
+    await open('', {}, {}, undefined, useServices);
+    await section('Testsett');
+    expect(screen.queryByRole('heading', { level: 2, name: 'Bruk av tjenesten' })).toBeNull();
   });
 });
 
@@ -592,13 +675,14 @@ describe('the Kvalitet page in English', () => {
     await open('', {}, {}, undefined, kari.organisations, ['en']);
     expect(await screen.findByRole('heading', { level: 2, name: 'Test sets' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Automatic evaluations' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Feedback from users' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Use of the service' })).toBeTruthy();
     expect(screen.queryByText('Testsett')).toBeNull();
     cleanup();
 
     await open('?view=feedback', {}, {}, undefined, kari.organisations, ['en']);
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Feedback from users' }),
+      await screen.findByRole('heading', { level: 2, name: 'Improvement proposals' }),
     ).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Improvement proposals' })).toBeTruthy();
   });
 });

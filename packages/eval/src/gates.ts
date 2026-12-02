@@ -54,6 +54,7 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
       });
       continue;
     }
+    const first = results.length;
     const scopes = input.evaluation.testSets.flatMap((set) =>
       gate.languages
         ? gate.languages.map((language) => ({ set, language: language as string | undefined }))
@@ -172,7 +173,11 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
             ...(tag === undefined ? {} : { tag }),
           });
           if (tag === undefined) overall = { difference: c.difference, ci: c.ci };
-          if (c.ci[1] < -gate.maxRegression)
+          const lowered =
+            gate.kind === 'no-decrease'
+              ? c.difference < -gate.maxRegression
+              : c.ci[1] < -gate.maxRegression;
+          if (lowered)
             regressions.push(
               `${tag ?? 'all'} ${c.difference.toFixed(3)} [${c.ci[0].toFixed(3)}, ${c.ci[1].toFixed(3)}]`,
             );
@@ -188,10 +193,17 @@ export const evaluateGates = (input: GateInput): GateOutcome => {
         ...(overall ? { value: overall.difference, ci: overall.ci } : {}),
         reason:
           regressions.length === 0
-            ? `no ${gate.metric} regression beyond the confidence interval${note}`
-            : `regressed: ${regressions.join('; ')}${note}`,
+            ? gate.kind === 'no-decrease'
+              ? `no ${gate.metric} decrease${note}`
+              : `no ${gate.metric} regression beyond the confidence interval${note}`
+            : `${gate.kind === 'no-decrease' ? 'decreased' : 'regressed'}: ${regressions.join('; ')}${note}`,
       });
     }
+    if (gate.mode === 'report')
+      for (const result of results.slice(first)) {
+        result.blocking = false;
+        result.reason = `${result.reason} (report only)`;
+      }
   }
   return { pass: results.every((r) => r.pass || !r.blocking), results };
 };

@@ -321,6 +321,18 @@ const ChatResponse = z
       .describe(
         'Media that steps of the run made, each fetched from its `url` with the same credential.',
       ),
+    skipped_documents: z
+      .array(
+        z.object({
+          name: z.string(),
+          skipped_pages: z.array(z.number().int()),
+          skipped_images: z.number().int(),
+        }),
+      )
+      .optional()
+      .describe(
+        'Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077).',
+      ),
     no_answer: z.boolean().optional(),
     notice: z.string().optional(),
     table: z
@@ -466,7 +478,9 @@ export const frontendRoutes: RouteConfig[] = [
       409: v1Error('version_not_found'),
       413: v1Error('document_too_large, request_too_large'),
       415: v1Error('unsupported_document_type'),
+      422: v1Error('document_encrypted, document_no_text, document_too_long'),
       503: v1Error('service_paused'),
+      504: v1Error('document_conversion_timeout'),
     },
   }),
   createRoute({

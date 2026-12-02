@@ -18,6 +18,7 @@ export interface PostgresAuditEntry {
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -41,6 +42,7 @@ interface AuditRow {
   action: string;
   actor: string;
   on_behalf_of: string | null;
+  via?: string | null;
   at: Date;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -64,6 +66,7 @@ const toAudit = (row: AuditRow): PostgresAuditEntry => ({
   action: row.action,
   actor: row.actor,
   ...(row.on_behalf_of === null ? {} : { onBehalfOf: row.on_behalf_of }),
+  ...(row.via === 'design-connector' ? { via: row.via } : {}),
   at: row.at.toISOString(),
   outcome: row.outcome,
   target: row.target,
@@ -134,8 +137,8 @@ export class PostgresAdminRecords {
   async appendAudit(entry: PostgresAuditEntry): Promise<void> {
     await withTenant(this.pool, entry.tenant, (client) =>
       client.query(
-        `insert into admin_audit (task, tenant, action, actor, on_behalf_of, at, outcome, target, reason)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `insert into admin_audit (task, tenant, action, actor, on_behalf_of, at, outcome, target, reason, via)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           entry.task,
           entry.tenant,
@@ -146,6 +149,7 @@ export class PostgresAdminRecords {
           entry.outcome,
           entry.target,
           entry.reason,
+          entry.via ?? null,
         ],
       ),
     );

@@ -18,6 +18,7 @@ import {
 } from '@genai/jobs';
 import type { DatasetConfig } from '@genai/port-knowledge';
 import { executionScope, type IngestionExecution } from '@genai/providers-postgres';
+import { reportOrphans, type OrphanCheck } from './knowledge-orphans.js';
 
 /** The convert queue by its name, as the night window moves its waiting jobs. */
 const convertQueue = knowledgeConvertQueue(defaultMarkerTimeoutMs);
@@ -124,6 +125,8 @@ export interface HeavyDeps {
    * none outlives it holding a generation's lock (issue 948).
    */
   running?: HeavyRunning;
+  /** Reports data for datasets the catalog has never known (issue 250); without it, nothing is reported. */
+  orphans?: OrphanCheck;
 }
 
 /**
@@ -478,7 +481,8 @@ export const buildWork = (deps: HeavyDeps) =>
 
 /**
  * `knowledge.check`, nightly at the window start: sends `VACUUM (FREEZE)` for partitions past half
- * the freeze age, and a REINDEX for an active generation whose sampled recall dropped.
+ * the freeze age, replaces the list of data the catalog has never known (issue 250), and sends a
+ * REINDEX for an active generation whose sampled recall dropped.
  */
 export const checkWork = (deps: HeavyDeps) =>
   queueWork(knowledgeCheckQueue, async (job) => {
@@ -489,6 +493,14 @@ export const checkWork = (deps: HeavyDeps) =>
       if (!dataset) continue;
       await sendHeavy(deps, { tenant: tenantOf(dataset), generation, kind: 'freeze' });
     }
+    // Before the recall check, which may take the rest of its time; a failure here leaves the
+    // last list and lets the recall check run.
+    if (deps.orphans)
+      await reportOrphans(deps.orphans, nowOf(deps).toISOString(), deps.log).catch((error) =>
+        deps.log?.('knowledge orphan check failed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     // Smallest first, so a large generation takes only the time left.
     const active: { dataset: DatasetConfig; generation: string; chunks: number }[] = [];
     for (const dataset of deps.datasets())

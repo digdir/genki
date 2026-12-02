@@ -101,6 +101,8 @@ const instructions = () =>
 const draftWrites = (calls: Call[], method: string) =>
   calls.filter((c) => c.method === method && c.url.endsWith('/rapportassistenten/draft'));
 
+const docxMediaType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 describe('the draft bar on Oppsett for an existing service', () => {
   it('says everything is published, with no bar, while the test edition matches the edition in use', async () => {
     await openService('#/services/rapportassistenten/setup');
@@ -462,11 +464,39 @@ describe('Oppsett wired to the draft, dataset and input API', () => {
     ).toBe(true);
   });
 
-  it('offers only the file types the platform reads at run time under Inndata', async () => {
-    await openService('#/services/rapportassistenten/setup/input');
+  it('offers PDF and Word beside text under Inndata, and writes the chosen types into the service', async () => {
+    const calls = await openService('#/services/rapportassistenten/setup/input');
     fireEvent.click(await screen.findByRole('checkbox', { name: /^Filer/ }));
     const types = (await screen.findByRole('combobox', { name: 'Filtyper' })) as HTMLSelectElement;
-    expect([...types.options].map((o) => o.textContent)).toEqual(['Tekst, Markdown, CSV og JSON']);
+    expect([...types.options].map((o) => o.textContent)).toEqual([
+      'PDF, Word og tekst',
+      'Bare tekst',
+    ]);
+    expect(types.selectedOptions[0]?.textContent).toBe('PDF, Word og tekst');
+    await waitFor(() => expect(draftWrites(calls, 'PUT').length).toBeGreaterThan(0), {
+      timeout: 3000,
+    });
+    expect(
+      (
+        draftWrites(calls, 'PUT').at(-1)?.body as {
+          definition: { spec: { input: { accepts: string[] } } };
+        }
+      ).definition.spec.input.accepts,
+    ).toEqual(expect.arrayContaining(['text/plain', 'application/pdf', docxMediaType]));
+
+    fireEvent.change(types, { target: { value: 'text' } });
+
+    await waitFor(
+      () =>
+        expect(
+          (
+            draftWrites(calls, 'PUT').at(-1)?.body as {
+              definition: { spec: { input: { accepts: string[] } } };
+            }
+          ).definition.spec.input.accepts,
+        ).not.toContain('application/pdf'),
+      { timeout: 3000 },
+    );
   });
 
   it('says which model the edition in use has when the draft changes it', async () => {

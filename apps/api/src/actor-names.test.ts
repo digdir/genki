@@ -58,7 +58,7 @@ describe('actor names', () => {
     let asked = 0;
     const history = store.history.bind(store);
     store.history = async (...args: Parameters<typeof history>) => {
-      asked += 1;
+      if (args[2] === 'employee:x:ola') asked += 1;
       return history(...args);
     };
     let clock = 0;
@@ -96,6 +96,26 @@ describe('actor names', () => {
         () => names.nameOf(actors[0] ?? ''),
       ),
     ).toBeUndefined();
+  });
+
+  it('names a person acting as a member by the name they signed in with as an operator, to anyone', async () => {
+    const names = actorNames(new InMemoryConfigEntryStore());
+    const member = 'employee:test:drift';
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.nameOf(member),
+      ),
+    ).toBeUndefined();
+
+    await names.remember({ kind: 'operator', issuer: 'test', subject: 'drift' }, 'Ola Drift');
+
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.namesOf([member]),
+      ),
+    ).toEqual(new Map([[member, 'Ola Drift']]));
   });
 
   it('drops a name stored beside an operator and keeps one beside an employee', () => {

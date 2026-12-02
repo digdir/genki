@@ -327,5 +327,9 @@ export const changedOnly = (lines: readonly DiffLine[], context = 2) =>
 export const issueUrl = (title: string, body: string) =>
   `https://github.com/digdir/genki/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 
-export const claudeUrl = (prompt: string) =>
-  `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+const longestQuery = 8000;
+
+export const claudeUrl = (prompt: string) => {
+  const query = encodeURIComponent(prompt);
+  return query.length > longestQuery ? 'https://claude.ai/new' : `https://claude.ai/new?q=${query}`;
+};

@@ -141,7 +141,8 @@ export const reconcileKnowledgeRuns = async (deps: ReconcilerDeps): Promise<Reco
     let open = 0;
     for (const server of deps.servers) open += await server.open(run.id);
     if (open > 0) continue;
-    const finished = deps.finishing ? await deps.finishing(stopping) : true;
+    // A push run writes beside the open run and ends without its build or VACUUM (issue 250).
+    const finished = deps.finishing && !stopping.push ? await deps.finishing(stopping) : true;
     if (finished === false) continue;
     const dead: Record<string, number> = {};
     for (const server of deps.servers)

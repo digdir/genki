@@ -1,7 +1,10 @@
 import {
   Alert,
   Button,
+  Field,
   Heading,
+  Label,
+  Select,
   Paragraph,
   Table,
   TableBody,
@@ -14,7 +17,11 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import type { ApiClient } from '../../api';
 import type { DatasetReader } from '../../api/datasets';
-import { useAsync } from '../../hooks';
+import { navigate, useAsync } from '../../hooks';
+import { useRights } from '../../Shell';
+import { useState } from 'react';
+import { ErrorState } from '../../states';
+import { serviceSourcesPath } from './model';
 import { useT, type Format, type PlainKey, type T } from '../../i18n';
 import type { ServiceSummaryView, TaskRow } from '../../types';
 
@@ -41,19 +48,90 @@ const addedText = (t: T, f: Format, reader: DatasetReader) => {
 
 const logHref = (service: string) => `#/log?service=${encodeURIComponent(service)}`;
 
+const UseInService = ({
+  api,
+  tenant,
+  dataset,
+  label,
+  using,
+}: {
+  api: ApiClient;
+  tenant: string;
+  dataset: string;
+  label: PlainKey;
+  using: string[];
+}) => {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState('');
+  const [list] = useAsync(
+    async (signal) =>
+      open
+        ? (await api.services(tenant, signal)).data.filter(
+            (s) => s.lifecycle !== 'archived' && !using.includes(s.id),
+          )
+        : [],
+    [api, tenant, open, using.join(',')],
+  );
+  if (!open)
+    return (
+      <Button
+        variant="secondary"
+        data-size="sm"
+        className="align-start"
+        onClick={() => setOpen(true)}
+      >
+        {t(label)}
+      </Button>
+    );
+  if (list.status === 'loading') return <p className="meta">{t('datasets.loadingServices')}</p>;
+  if (list.status === 'error') return <ErrorState error={list.error} headingLevel={3} />;
+  if (list.data.length === 0)
+    return (
+      <p className="meta">
+        {t('datasets.noServicesYet')} <a href="#/services/new">{t('datasets.newService')}</a>
+      </p>
+    );
+  const chosen = picked || list.data[0]?.id || '';
+  return (
+    <Field>
+      <Label htmlFor="use-in-service">{t('datasets.pickService')}</Label>
+      <div className="row-wrap">
+        <Select id="use-in-service" value={chosen} onChange={(e) => setPicked(e.target.value)}>
+          {list.data.map((s) => (
+            <Select.Option key={s.id} value={s.id}>
+              {s.name}
+            </Select.Option>
+          ))}
+        </Select>
+        <Button
+          variant="primary"
+          data-size="sm"
+          onClick={() => chosen && navigate(serviceSourcesPath(chosen, dataset))}
+        >
+          {t('datasets.addToService')}
+        </Button>
+      </div>
+    </Field>
+  );
+};
+
 export const UsedBy = ({
   api,
   tenant,
+  dataset,
   readers,
   documents,
 }: {
   api: ApiClient;
   tenant: string;
+  dataset: string;
   readers: DatasetReader[];
   documents: string;
 }) => {
   const t = useT();
   const f = useFormat();
+  const canUse = useRights().has('manage-services');
   const services = readers.filter((r) => r.kind === 'service' && r.tenant === tenant);
   const others = readers.filter((r) => !(r.kind === 'service' && r.tenant === tenant));
   const ids = services.map((s) => s.id);
@@ -82,7 +160,15 @@ export const UsedBy = ({
           {t('datasets.usedByNoneTitle')}
         </Heading>
         <Paragraph data-size="sm">{t('datasets.usedByNoneText', { documents })}</Paragraph>
-        <a href="#/services">{t('datasets.useInService')}</a>
+        {canUse ? (
+          <UseInService
+            api={api}
+            tenant={tenant}
+            dataset={dataset}
+            label="datasets.useInService"
+            using={[]}
+          />
+        ) : null}
       </section>
     );
 
@@ -93,8 +179,16 @@ export const UsedBy = ({
         <Heading level={2} data-size="xs" id="used-by-h">
           {t('datasets.usedByCount', { count: readers.length })}
         </Heading>
-        <a href="#/services">{t('datasets.useInAnotherService')}</a>
       </div>
+      {canUse ? (
+        <UseInService
+          api={api}
+          tenant={tenant}
+          dataset={dataset}
+          label="datasets.useInAnotherService"
+          using={ids}
+        />
+      ) : null}
       <Paragraph data-size="sm">{t('datasets.usedByIntro')}</Paragraph>
       {facts.status === 'error' ? (
         <Alert data-color="warning" data-size="sm" role="alert">

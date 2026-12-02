@@ -49,6 +49,7 @@ export interface DatasetView {
   effectiveResidency?: Residency;
   index?: { endpoint?: string; collections?: Record<string, string> };
   facets?: string[];
+  filters?: Record<string, unknown>;
   source: DatasetSourceKind;
   state?: 'needs-pipeline' | 'configured' | 'running' | 'ready' | 'degraded' | 'external';
   documents: number | null;
@@ -105,6 +106,8 @@ export interface DatasetDeleteResult {
     generations: string[];
     endpoint?: string;
     secret?: string;
+    /** A dataset on the knowledge database, whose records a drop job removes; absent from an older API. */
+    knowledgeRecords?: boolean;
   };
   kept: { knowledgeRecords: boolean; generations: string[] };
 }
@@ -115,6 +118,7 @@ export type PipelineSource =
       sitemap: string;
       include: string[];
       exclude: string[];
+      baseUrl?: string;
     }
   | { kind: 'upload' }
   | { kind: 'kudos'; types: string[]; since?: string; orgs?: string[] };
@@ -143,12 +147,16 @@ export interface ExecutionView {
   admissionRunsOutAt?: string;
   /** Set once someone asked to cancel the run; it ends with its jobs. */
   cancelRequestedAt?: string;
+  /** A push run: the files of one upload or delete, written beside the pipeline's runs. */
+  push?: boolean;
   report?: {
     stored: number;
     skipped: number | SkippedDocument[];
     skippedDocuments?: SkippedDocument[];
     failed: string[];
+    failedDocuments?: number;
   };
+  runsAsJobs?: boolean;
 }
 
 export interface ExecutionsView {
@@ -165,6 +173,8 @@ export interface UploadedFile {
 export interface UploadResult {
   uploaded: UploadedFile[];
   skipped: { name: string; reason: SkipReason }[];
+  /** The push run that writes the files, for a dataset on the knowledge database. */
+  run?: string;
 }
 
 export type EndpointAuth = { kind: 'api-key'; apiKey: string; header?: string } | { kind: 'none' };
@@ -195,6 +205,10 @@ export interface DatasetChange {
   name?: string;
   description?: string;
   searchScope?: SearchScope;
+  residency?: Residency;
+  filters?: Record<string, string | string[]>;
+  facets?: string[];
+  valueTypes?: Record<string, 'string' | 'integer'>;
 }
 
 export interface OriginalFile {
@@ -378,6 +392,19 @@ export const datasetsApi = (ctx: ApiContext) => {
       ctx.request<ExecutionView>(
         'POST',
         `${pipeline(tenant, id, pipelineId)}/executions/${enc(execution)}/cancel`,
+        {},
+        reasonHeader(reason),
+      ),
+    redriveExecution: (
+      tenant: string,
+      id: string,
+      pipelineId: string,
+      execution: string,
+      reason: string,
+    ) =>
+      ctx.request<ExecutionView>(
+        'POST',
+        `${pipeline(tenant, id, pipelineId)}/executions/${enc(execution)}/redrive`,
         {},
         reasonHeader(reason),
       ),

@@ -12,6 +12,7 @@ import {
   scoreStates,
   splits,
   testCase,
+  testSetEvaluator,
 } from '@genai/eval';
 import { customRuleSpec, ruleKinds } from '@genai/guardrails';
 import { hookPoints, hookSpec } from '@genai/hooks';
@@ -21,6 +22,14 @@ import { incidentResolvedType } from '../platform-status.js';
 import { quotaRequestDecidedType, quotaRequestPendingType } from '../quota-requests.js';
 import { auditFilterQuery } from '../audit-filter.js';
 import { inboxTypes } from '../operator-inbox.js';
+import {
+  approvalAnsweredType,
+  approvalAssignedType,
+  approvalExpiredType,
+  approvalPeopleOnlyType,
+  notAnApprovalType,
+  runNotWaitingType,
+} from '../tenant-run-approval.js';
 import { runFinishedType, runNotCancellableType } from '../tenant-run-cancel.js';
 import { sinkJudgeFields, staleJudgesField } from './services.js';
 import { withContentReasons } from './content-reason.js';
@@ -293,6 +302,16 @@ const TaskRow = TaskBase.extend({
     .describe(
       "The registered frontend the run came in through, from the verified login or key; for runs of the caller's own tenant only",
     ),
+  cancellable: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether POST /tenants/{tenant}/tasks/{task}/cancel can stop the run: it came in through an API entry point, is not a child task and has not ended',
+    ),
+  interrupt: z
+    .object({ id: z.string(), reason: z.string(), expiresAt: z.string().optional() })
+    .optional()
+    .describe("The approval a waiting run needs; for runs of the caller's own tenant only"),
 }).openapi('TaskRow');
 
 const MyTask = TaskBase.extend({
@@ -1130,6 +1149,46 @@ const taskRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/tasks/{task}/resume',
+    summary: 'Approve or reject a run that waits for approval; the run goes on with the answer',
+    description: described(
+      'use-services for who started the run or the assignee, otherwise manage-services; an approval with an assignee only that person or who started the run; only a person of the organisation signed in as themselves, never a system, workload, citizen or operator outside it',
+      'Audited as platform.run.approve or platform.run.reject with the change reason. The same answer again answers 200 without a new entry.',
+    ),
+    request: {
+      params: z.object({ tenant, task }),
+      headers: namedWriteHeaders,
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              decision: z.enum(['approve', 'reject']),
+              interrupt: z.string().describe('interrupt.id from the run row'),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: json(
+        z.object({
+          task: z.string(),
+          status: taskStatus,
+          decision: z.enum(['approve', 'reject']),
+        }),
+        'Answered',
+      ),
+      409: problem(
+        `${runNotWaitingType}: the run is not waiting on this approval; ${approvalAnsweredType}: it was answered the other way; ${approvalExpiredType}: the approval has expired; ${notAnApprovalType}: the run waits for an answer other than an approval, such as a purpose review`,
+      ),
+      ...memberWrite,
+      403: problem(
+        `A missing right; ${approvalAssignedType}: the approval is assigned to someone else; ${approvalPeopleOnlyType}: not a person of the organisation signed in as themselves (a system, workload, citizen, or an operator outside it or acting for someone)`,
+      ),
+    },
+  }),
+  createRoute({
     method: 'get',
     path: '/operator/tasks',
     summary: 'Tasks on the platform; running (queued or running) by default',
@@ -1202,6 +1261,7 @@ const TestSetShape = {
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z.array(testSetEvaluator).optional(),
     cases: z.array(testCase),
   }),
 };
@@ -1214,6 +1274,12 @@ const TestSetInput = z
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z
+      .array(testSetEvaluator)
+      .optional()
+      .describe(
+        'Evaluators the test set turns on beside the default ones, each with its judge model',
+      ),
     cases: z
       .array(z.record(z.string(), z.unknown()))
       .optional()
@@ -1878,12 +1944,16 @@ const GateDefinition = z.object({ ...definitionStamp, spec: gate }).openapi('Gat
 const GateInput = z
   .object({
     metric: z.string(),
-    kind: z.enum(['threshold', 'no-regression']),
+    kind: z.enum(['threshold', 'no-regression', 'no-decrease']),
     threshold: z.number().min(0).max(1).optional().describe('Required for a threshold gate'),
     maxRegression: z.number().min(0).max(1).optional(),
     perTag: z.boolean().optional(),
     languages: z.array(z.enum(['nb', 'nn', 'en'])).optional(),
     split: z.enum(splits).optional(),
+    mode: z
+      .enum(['block', 'report'])
+      .optional()
+      .describe('report: the gate is shown, never blocks'),
     mandatory: z.boolean().optional().describe('Only the platform makes a gate mandatory'),
   })
   .openapi('GateInput');
@@ -2008,7 +2078,7 @@ const scopedRoutes = (
 
 const configRoutes: RouteConfig[] = [
   ...scopedRoutes('gates', 'gate', GateDefinition, GateInput, gate, {
-    kinds: z.array(z.enum(['threshold', 'no-regression'])),
+    kinds: z.array(z.enum(['threshold', 'no-regression', 'no-decrease'])),
   }),
   ...scopedRoutes('guardrail-rules', 'guardrail rule', RuleDefinition, RuleInput, customRuleSpec, {
     kinds: z.array(z.enum(ruleKinds)),
@@ -2858,6 +2928,12 @@ const TenantUsage = z
         latency: Latency.nullable().describe(
           "Milliseconds from a run's start to its end in the period, by nearest rank; null when no run ended",
         ),
+        people: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe('Different people who ran the service in the period; null when fewer than 5'),
         title: z.string().optional(),
       }),
     ),
@@ -2922,6 +2998,10 @@ const AuditRecord = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(['design-connector'])
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),

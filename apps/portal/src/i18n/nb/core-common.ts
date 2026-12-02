@@ -28,6 +28,7 @@ export const common = defineNamespace({
   actorOperator: 'genki-administrator',
   approverDigdir: 'Digdir',
   actorEmployee: 'Ansatt i virksomheten',
+  actorViaClaude: '{who} via Claude',
   actorPlatform: 'Plattformen',
   seconds: '{value} s',
   ore: '{value} øre',

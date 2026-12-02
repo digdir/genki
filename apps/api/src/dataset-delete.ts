@@ -1,15 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import type { Principal } from '@genai/contracts';
 import { uploadPrefix } from '@genai/ingest';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorOf, routeOnlyActions } from './admin.js';
 import { catalogSecretRef, type CatalogItem } from './catalog-registry.js';
-import { platformScope } from './config-store.js';
+import { appendVersion, platformScope } from './config-store.js';
 import { datasetReaders } from './dataset-readers.js';
 import { endpointSourceEngine, endpointSourceId, endpointSourceSecret } from './endpoint-source.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
-import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
+import type { ModuleDeps, PlatformModule, PlatformModuleFactory } from './platform-modules.js';
 
 export const datasetInUseType = 'urn:genai:problem:dataset-in-use';
 export const datasetRunOpenType = 'urn:genai:problem:dataset-run-open';
@@ -23,12 +24,28 @@ export interface DatasetDeleteResult {
     generations: string[];
     endpoint?: string;
     secret?: string;
+    /** A dataset on the knowledge database: a `knowledge.drop` job removes its records and partitions. */
+    knowledgeRecords: boolean;
   };
   kept: {
+    /** Deprecated, the same as `removed.knowledgeRecords`; removed in a later release. */
     knowledgeRecords: boolean;
     generations: string[];
   };
 }
+
+export interface DatasetDeleteModule extends PlatformModule {
+  /** Sends `knowledge.drop` again for every deleted dataset on the knowledge database not dropped yet. */
+  sweep(): Promise<{ ran: boolean; sent: number }>;
+}
+
+export interface DatasetDeleteOptions {
+  sweepIntervalMs?: number;
+  now?: () => Date;
+}
+
+const leaseKind = 'dataset-drop-lease';
+const systemActor = 'platform:dataset-drop';
 
 type Problem = { path: string; message: string };
 
@@ -49,7 +66,86 @@ const problem = (
     'content-type': 'application/problem+json',
   });
 
-export const datasetDeleteModule: PlatformModuleFactory = (deps): PlatformModule => ({
+/**
+ * Sends the `knowledge.drop` of a deleted dataset on the knowledge database once its deletion has
+ * committed (issue 250). A send that fails is sent again by the sweep.
+ */
+export const sendDatasetDrop = async (
+  deps: Pick<ModuleDeps, 'ingestion' | 'logger'>,
+  scope: string,
+  dataset: string,
+) => {
+  try {
+    await deps.ingestion.dropDataset({ scope, dataset });
+  } catch (error) {
+    deps.logger?.('knowledge drop not sent; the sweep sends it again', {
+      dataset,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+};
+
+export const createDatasetDeleteModule =
+  (options: DatasetDeleteOptions = {}): PlatformModuleFactory =>
+  (deps): DatasetDeleteModule => {
+    const now = options.now ?? (() => new Date());
+    const instance = randomUUID();
+
+    const takeLease = async () => {
+      const last = (await deps.configEntries.history(leaseKind, platformScope, 'sweep')).at(-1);
+      const held = last?.spec as { holder?: string; until?: string } | undefined;
+      if (held?.holder !== instance && held?.until && new Date(held.until) > now()) return false;
+      try {
+        await appendVersion(deps.configEntries, {
+          kind: leaseKind,
+          scope: platformScope,
+          id: 'sweep',
+          spec: { holder: instance, until: new Date(now().getTime() + 55 * 60_000).toISOString() },
+          deleted: false,
+          by: systemActor,
+          reason: 'Sender slettejobber for slettede dokumentsamlinger på nytt',
+          at: now().toISOString(),
+          ifVersion: last?.version ?? 0,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const sweep = async () => {
+      const drops = deps.datasetDrops;
+      if (!drops || !(await takeLease())) return { ran: false, sent: 0 };
+      const keyOf = (scope: string, dataset: string, version: number) =>
+        `${scope}\u0000${dataset}\u0000${version}`;
+      const done = new Set((await drops.list()).map((d) => keyOf(d.scope, d.dataset, d.version)));
+      let sent = 0;
+      for (const deleted of await deps.catalog.deletedOnKnowledgeServer()) {
+        if (done.has(keyOf(deleted.scope, deleted.id, deleted.version))) continue;
+        await sendDatasetDrop(deps, deleted.scope, deleted.id);
+        sent++;
+      }
+      return { ran: true, sent };
+    };
+
+    const routes = datasetDeleteRoutes(deps);
+    return {
+      ...routes,
+      sweep,
+      mount: (app, mounted) => {
+        routes.mount(app, mounted);
+        if (!deps.datasetDrops) return;
+        void sweep().catch(() => undefined);
+        const interval = options.sweepIntervalMs ?? 60 * 60_000;
+        if (interval > 0) {
+          const timer = setInterval(() => void sweep().catch(() => undefined), interval);
+          timer.unref?.();
+        }
+      },
+    };
+  };
+
+const datasetDeleteRoutes = (deps: ModuleDeps): PlatformModule => ({
   id: 'dataset-delete',
   handlers: routeOnlyActions(['platform.dataset.delete']),
   mount: (app, mounted) => {
@@ -226,6 +322,7 @@ export const datasetDeleteModule: PlatformModuleFactory = (deps): PlatformModule
         reason,
       });
       if (!removed.ok) throw new DeleteRefused(removed.errors);
+      if (onKnowledgeServer) await sendDatasetDrop(deps, scope, item.id);
       const source = await removeEndpointSource(scope, item, by, reason);
       if (route && active) {
         const served = active;
@@ -244,6 +341,7 @@ export const datasetDeleteModule: PlatformModuleFactory = (deps): PlatformModule
           uploads,
           generations: dropped,
           ...source,
+          knowledgeRecords: onKnowledgeServer,
         },
         kept: { knowledgeRecords: onKnowledgeServer, generations: failed },
       };
@@ -278,3 +376,5 @@ export const datasetDeleteModule: PlatformModuleFactory = (deps): PlatformModule
     });
   },
 });
+
+export const datasetDeleteModule = createDatasetDeleteModule();

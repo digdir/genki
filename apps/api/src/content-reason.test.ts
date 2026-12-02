@@ -199,6 +199,7 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/skills/:id/publish',
   'POST /tenants/:tenant/skills/:id/share',
   'POST /tenants/:tenant/tasks/:task/cancel',
+  'POST /tenants/:tenant/tasks/:task/resume',
   'POST /tenants/:tenant/tool-connections/:id/revoke',
   'POST /tenants/:tenant/tool-connections/:id/sync',
   'POST /tenants/:tenant/tracing/connections/:id/check',

@@ -40,7 +40,8 @@ export const datasets = defineNamespace({
   runQueued: 'I kø',
   notYet: 'Ikke ennå',
   notAvailable: 'Ikke tilgjengelig',
-  skipNoText: 'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.',
+  skipNoText:
+    'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument. Lagre den som søkbar PDF (OCR) eller som tekst, og last den opp på nytt.',
   skipUnsupported: 'Filtypen støttes ikke. Bruk PDF, Word (docx), tekst, Markdown eller HTML.',
   skipNoChunks: 'Dokumentet har tekst, men ingen deler som er lange nok til å bli søkbare.',
   skipConversion: 'Kunne ikke lese dokumentet.',
@@ -111,7 +112,9 @@ export const datasets = defineNamespace({
   uploadUploading: 'Laster opp',
   uploadDone: 'Lastet opp',
   uploadSkipped: 'Ikke lastet opp',
-  fileDeleted: '{name} er slettet. Les inn på nytt for å fjerne den fra søket.',
+  fileDeleted: '{name} er slettet. Den forsvinner fra søket når innlesingen er ferdig.',
+  changedNotIngested:
+    'Lagret, men ikke lest inn, så søket er som før. Dokumentsamlingen har ingen innlesing ennå.',
   fileDeleteFailed: 'Kunne ikke slette {name}. {problem}',
   files: 'Filer',
   uploadFiles: 'Last opp filer',
@@ -161,7 +164,7 @@ export const datasets = defineNamespace({
   sharedIngestions:
     'Dokumentsamlingen deles med dere. Innlesingene styres av virksomheten som eier den.',
   sharedWithYou: 'Dokumentsamlingen deles med dere. Dere kan søke i den, men ikke endre kilden.',
-  filesUploaded: 'Filene er lastet opp. Trykk «Les inn på nytt» for å gjøre dem søkbare.',
+  filesUploaded: 'Filene er lastet opp og leses inn nå.',
   deleteTitle: 'Slett dokumentsamlingen',
   deleteIntro:
     'Sletting fjerner dokumentsamlingen fra katalogen med kildene, de opplastede filene og innholdet i søkemotoren. Innlesingshistorikken og revisjonssporet beholdes.',
@@ -170,8 +173,8 @@ export const datasets = defineNamespace({
   deletedTitle: '{name} er slettet',
   deletedRemoved:
     'Katalogoppføringen, {pipelines} kilder, {uploads} opplastede filer og {generations} generasjoner i søkemotoren er fjernet.',
-  deletedKeptRecords:
-    'Dokumentene og partisjonene på kunnskapsserveren blir liggende til slettejobben er bygd (sak 250). Navnet kan ikke brukes på nytt før det.',
+  deletedDroppingRecords:
+    'Dokumentene og partisjonene på kunnskapsserveren fjernes av en slettejobb like etter. Navnet kan brukes på nytt når jobben er ferdig.',
   deletedKeptGenerations:
     'Søkemotoren nektet å fjerne {count} generasjoner: {list}. Si fra til plattformteamet.',
   deletedNothingKept: 'Ingenting ble igjen i søkemotoren.',
@@ -255,7 +258,7 @@ export const datasets = defineNamespace({
   scheduleLineWeekly: 'Dokumentsamlingen leses inn på nytt hver uke, natt til mandag.',
   scheduleLineManual: 'Dokumentsamlingen leses bare inn når noen ber om det.',
   scheduleLineUpload:
-    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer.',
+    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer. Ligger den på kunnskapsserveren og er lest inn én gang, leses opplastede filer inn med en gang.',
   nextRunAt: 'Neste innlesing: {when}.',
   showDetails: 'Vis detaljer',
   hideDetails: 'Skjul',
@@ -263,6 +266,7 @@ export const datasets = defineNamespace({
   storedSoFar: '{amount} lest inn så langt',
   startedBy: 'Startet av',
   startedBySchedule: 'Fast innlesing',
+  pushRun: 'Opplasting',
   durationLabel: 'Varighet',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',
@@ -484,12 +488,12 @@ export const datasets = defineNamespace({
     other: 'Fjerne {count} filer fra dokumentsamlingen?',
   },
   removeText:
-    'Filene slettes nå og kan ikke hentes tilbake her. Dokumentene forsvinner fra søket ved neste innlesing.',
+    'Filene slettes og kan ikke hentes tilbake. Dokumentsamlingen leses inn på nytt, så dokumentene forsvinner fra søket.',
   removeConfirm: { one: 'Fjern {count} fil', other: 'Fjern {count} filer' },
   removeReason: 'Fjernet {name} fra {dataset} i Innhold',
   removedFiles: {
-    one: '{count} fil er fjernet. Dokumentet forsvinner fra søket ved neste innlesing.',
-    other: '{count} filer er fjernet. Dokumentene forsvinner fra søket ved neste innlesing.',
+    one: '{count} fil er fjernet. Den forsvinner fra søket når innlesingen er ferdig.',
+    other: '{count} filer er fjernet. De forsvinner fra søket når innlesingen er ferdig.',
   },
   removeFailed: 'Vi fikk ikke fjernet {names}.',
   downloadSomeFailed: 'Vi fikk ikke lastet ned {names}.',
@@ -497,7 +501,36 @@ export const datasets = defineNamespace({
   sharedByOther: 'Delt med dere av en annen virksomhet',
   deletedEndpoint: 'Tilkoblingen {endpoint} er fjernet.',
   deletedEndpointAndKey: 'Tilkoblingen {endpoint} og API-nøkkelen til den er fjernet.',
-  deleteEndpointToo: 'Tilkoblingen til endepunktet og API-nøkkelen slettes også.',
+  deleteEndpointToo:
+    'Tilkoblingen til endepunktet og API-nøkkelen slettes. Dokumentene ligger hos dere og berøres ikke. Det kan ikke angres.',
+  redrive: 'Send tilbake de som feilet',
+  redriveReason: 'Sendt tilbake fra portalen',
+  redriveSent: 'Dokumentene som feilet, er sendt tilbake.',
+  redriveFailed: 'Vi fikk ikke sendt dem tilbake. {problem}',
+  failedDocuments: {
+    one: '{count} dokument feilet.',
+    other: '{count} dokumenter feilet.',
+  },
+  filtersHeading: 'Filtre',
+  filtersLoading: 'Henter feltene …',
+  filtersNone: 'Ingen felt å filtrere på ennå. De vises her etter første innlesing.',
+  filterNone: 'Ikke filter',
+  filterMultiselect: 'Velg flere',
+  filterSelect: 'Velg én',
+  filterRange: 'Fra og til',
+  filterText: 'Fritekst',
+  filterBoolean: 'Ja eller nei',
+  valueNumber: 'Tall',
+  valueText: 'Tekst',
+  endpointLocation: 'Hvor behandles dataene?',
+  endpointLocationHelp:
+    'Tjenester som krever Norge eller EU/EØS, kan bare publiseres med endepunktet når det stemmer.',
+  pickService: 'Tjeneste',
+  addToService: 'Legg til i tjenesten',
+  noServicesYet: 'Dere har ingen tjenester ennå.',
+  backToService: 'Tilbake til tjenesten',
+  loadingServices: 'Henter tjenestene',
+  newService: 'Lag en tjeneste',
   apiKeyProblem: 'Skriv inn nøkkelen.',
   statusQueued: 'I kø',
   statusWaiting: 'Venter',

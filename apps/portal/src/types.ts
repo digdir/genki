@@ -344,6 +344,8 @@ export interface TaskRow {
   failure?: { code: string; reason: string; step?: string };
   channel?: RunChannel | null;
   frontend?: string;
+  cancellable?: boolean;
+  interrupt?: { id: string; reason: string; expiresAt?: string };
 }
 
 export interface ServiceLifecycleView {
@@ -543,6 +545,7 @@ export interface UsageReport {
     title?: string;
     usage: UsageTotals;
     latency?: { p50Ms: number; p95Ms: number; runs: number } | null;
+    people?: number | null;
   }[];
   byModel: { model: string; source?: UsageSourceId; usage: UsageTotals }[];
   bySubject?: {
