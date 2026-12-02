@@ -690,6 +690,7 @@ interface Props {
   strategy?: ReactNode;
   guardrails?: ReactNode;
   instructionsAssist?: ReactNode;
+  improveChip?: ReactNode;
   languageTabs?: (shared: ReactNode) => ReactNode;
   inputLockedIds?: string[];
   inputLookup?: InputOptionLookup | undefined;
@@ -706,7 +707,6 @@ interface Props {
   productionHasApp?: boolean;
   showWebPage?: boolean;
   fileInput?: AsyncState<FileInput | undefined>;
-  assistantOff?: boolean;
 }
 
 const pickClass = (on: boolean) => (on ? 'pick-card picked' : 'pick-card');
@@ -733,6 +733,7 @@ export const SetupTab = ({
   strategy,
   guardrails,
   instructionsAssist,
+  improveChip,
   languageTabs,
   inputLockedIds,
   inputLookup,
@@ -749,7 +750,6 @@ export const SetupTab = ({
   productionHasApp = false,
   showWebPage = true,
   fileInput = { status: 'loading' },
-  assistantOff = false,
 }: Props) => {
   const t = useT();
   const userName = useUserName();
@@ -763,7 +763,18 @@ export const SetupTab = ({
     [api, !!modelCatalog],
   );
   const pickerModels: AsyncState<CatalogModel[]> =
-    modelCatalog && api ? liveModels : { status: 'ready', data: modelList.map(choiceModel) };
+    modelCatalog && api
+      ? liveModels.status === 'ready'
+        ? {
+            status: 'ready',
+            data: liveModels.data.map((m) =>
+              m.candidate
+                ? { ...m, name: t('playground.candidateName', { name: m.name ?? m.id }) }
+                : m,
+            ),
+          }
+        : liveModels
+      : { status: 'ready', data: modelList.map(choiceModel) };
   const [catalog, setCatalog] = useState(false);
   const [datasetPicker, setDatasetPicker] = useState(false);
   const [modelEdit, setModelEdit] = useState<'fallback' | 'operations'>();
@@ -2072,16 +2083,7 @@ export const SetupTab = ({
               onChange={(e) => setInstructions(e.target.value)}
             />
             <div className="area-instr-foot">
-              {ask ? (
-                <div className="area-instr-improve">
-                  <AskChip
-                    label={t('setupList.askImprove')}
-                    onAsk={ask}
-                    off={assistantOff}
-                    variant="tertiary"
-                  />
-                </div>
-              ) : null}
+              {improveChip ? <div className="area-instr-improve">{improveChip}</div> : null}
             </div>
           </Field>
         )}

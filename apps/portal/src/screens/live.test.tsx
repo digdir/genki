@@ -105,6 +105,8 @@ const kaPlatform: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  if (/\/(share|address)-requests$/.test(url.split('?')[0] ?? ''))
+    return json({ availableTo: '*', operatorOnly: false, data: [] });
   if (/\/tenants\/[^/]+\/services$/.test(url.split('?')[0] ?? ''))
     return json({
       data: [
@@ -315,11 +317,18 @@ describe('live mode shows only platform data', () => {
       return url.split('?')[0]?.endsWith('/usage')
         ? new Response(
             JSON.stringify({
-              from: '',
-              to: '',
+              from: '2026-12-01',
+              to: '2026-12-02',
               priced: true,
               totals: used,
-              daily: [],
+              daily: [
+                {
+                  date: '2026-12-01',
+                  usage: used,
+                  byService: { svar: used },
+                  byModel: {},
+                },
+              ],
               byService: [{ service: 'svar', title: 'Svartjenesten', usage: used }],
               byModel: [],
             }),

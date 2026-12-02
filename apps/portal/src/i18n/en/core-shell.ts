@@ -141,6 +141,7 @@ export const profile = {
   themeLight: 'Light',
   themeDark: 'Dark',
   themeAuto: 'Follow the system',
+  christmas: 'Christmas decorations',
   savedHere: 'Saved in this browser',
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',

@@ -10,6 +10,7 @@ export interface CatalogModel extends ModelOption {
   contextWindow?: number;
   releaseDate?: string;
   recommended?: boolean;
+  candidate?: boolean;
   available?: boolean;
   reason?: ModelUnavailableReason;
 }

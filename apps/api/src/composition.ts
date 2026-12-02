@@ -273,6 +273,7 @@ import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { createServiceRequestsModule } from './service-requests.js';
 import { blockCasesModule } from './block-cases.js';
 import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
@@ -344,7 +345,7 @@ import { demoCutModule } from './demo-cut-routes.js';
 import { playgroundModule } from './playground.js';
 import { proposalsModule } from './proposals.js';
 import { connectorsModule, privateNetworkRegistry } from './connectors.js';
-import { modelDisplayNames, ownedElsewhere } from './model-access.js';
+import { isCandidate, modelDisplayNames, modelsForTenant } from './model-access.js';
 import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
@@ -2594,6 +2595,12 @@ export const createPlatform = async (input: PlatformInput) => {
       policies: keyPolicies,
       keys: apiKeys,
     })(moduleDeps),
+    createServiceRequestsModule({
+      locked: input.lockdown !== undefined,
+      claims: hostnameSetup.claims,
+      clients,
+      ...(clock ? { now: () => new Date(clock()) } : {}),
+    })(moduleDeps),
     createServiceDeleteModule({
       clients,
       apiKeys,
@@ -2836,12 +2843,13 @@ export const createPlatform = async (input: PlatformInput) => {
         return problem(c, 400, 'Invalid request', {
           errors: [{ path: 'residency', message: `unknown residency ${residency}` }],
         });
-      const visible = models
-        .describe()
-        .filter((m) => m.enabled && servesModelPort(m))
-        .filter(
-          (m) => !principal.tenant || !ownedElsewhere(config.catalog, m.id, principal.tenant),
-        );
+      const visible = principal.tenant
+        ? modelsForTenant(
+            { catalog: config.catalog, models },
+            principal.tenant,
+            principal.kind === 'operator',
+          )
+        : models.describe().filter((m) => m.enabled && servesModelPort(m));
       const displayNames = modelDisplayNames(visible);
       const { endpoints } = runtime.catalog.effective().models;
       const policy = principal.tenant
@@ -2886,6 +2894,7 @@ export const createPlatform = async (input: PlatformInput) => {
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(releaseDate === undefined ? {} : { releaseDate }),
             recommended: recommended.has(id),
+            ...(isCandidate(config.catalog, id) ? { candidate: true } : {}),
             available: reason === undefined,
             ...(reason ? { reason } : {}),
           }),

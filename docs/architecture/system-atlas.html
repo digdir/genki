@@ -2363,6 +2363,7 @@
               'List the interface blocks an organisation may use across publishers, preview one, pin an edition in a service draft, and serve each pinned edition with the interface (ADR 0067)',
               "Put one design element's edition into one service environment by publishing a version with only that pin moved, without dragging environments that follow publishes (ADR 0004)",
               "Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)",
+              "Take an owner's request for a service address in lockdown or for sharing a service with other organisations, and let an operator approve it through the address and sharing actions that already exist, audited on both sides",
               "Give the studio a service's recent answers as block stage data, scrubbed, and keep saved cases with an organisation's own design element (ADR 0011)",
               {
                 'Serve the design connector for Claude':
@@ -2393,6 +2394,7 @@
               'apps/api/src/block-frames.ts',
               'apps/api/src/block-import-routes.ts',
               'apps/api/src/block-reviews.ts',
+              'apps/api/src/service-requests.ts',
               'apps/api/src/real-answers.ts',
               'apps/api/src/block-cases.ts',
               'apps/api/src/design-connector/oauth.ts',
@@ -5390,7 +5392,7 @@
             packages: ['@genai/strategy-rag'],
             summary: 'Retrieve context for the question, then synthesise one cited answer.',
             description:
-              'Uses the retrieval pipeline injected by the composition root and the agent-loop citation helpers, so citations number documents the same way KA does.',
+              'Uses the retrieval pipeline injected by the composition root and the agent-loop citation helpers, so citations number documents the same way KA does, or excerpts when the service sets citeBy excerpt.',
             responsibilities: [
               'Retrieve with the configured pipeline',
               'Synthesise a cited answer',
@@ -5470,6 +5472,7 @@
                     },
                     contextTopK: { type: 'integer', minimum: 1, maximum: 100 },
                     maxDocs: { type: 'integer', minimum: 1, maximum: 100 },
+                    citeBy: { type: 'string', enum: ['document', 'excerpt'] },
                     budget: {
                       type: 'object',
                       properties: {

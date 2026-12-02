@@ -918,9 +918,12 @@ export const createApiClient = ({
       call<LinePreview>('GET', `/operator/demo-line-previews/${encodeURIComponent(previewId)}`, {
         signal,
       }),
-    draftDemo: (description: string, demo?: string) =>
+    draftDemo: (
+      description: string,
+      options: { demo?: string; app?: 'portal' | 'console'; minutes?: number } = {},
+    ) =>
       call<DemoDraft>('POST', '/operator/demo-drafts', {
-        body: demo ? { description, demo } : { description },
+        body: { description, ...options },
       }),
     demoVoices: (signal?: AbortSignal) =>
       call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
@@ -1494,6 +1497,12 @@ export const createApiClient = ({
           { signal },
         )
       ).data,
+    decideServiceRequest: (tenant: string, id: string, approve: boolean, reason: string) =>
+      call<unknown>(
+        'POST',
+        `/operator/service-requests/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/${approve ? 'approve' : 'decline'}`,
+        { headers: { 'change-reason': reason } },
+      ),
     decideQuota: (tenant: string, id: string, decision: QuotaDecision, reason: string) =>
       call<QuotaRequestRow>(
         'POST',

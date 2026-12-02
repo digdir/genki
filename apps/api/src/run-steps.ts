@@ -37,8 +37,29 @@ export interface TimelineStep {
   iteration?: number;
   warning?: true;
   reads?: StepRead[];
+  /** The agent-loop stage, or the top-level step id of a step flow, the step belongs to. */
+  phase?: string;
+  phaseTitle?: string;
+  /** Kroner its model calls cost; null when any of them had no price. */
+  costNok?: number | null;
   raw?: unknown;
 }
+
+export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
+
+const phaseTitles: Record<AgentPhase, ApiKey> = {
+  plan: 'steps.phasePlan',
+  search: 'steps.phaseSearch',
+  assess: 'steps.phaseAssess',
+  answer: 'steps.phaseAnswer',
+};
+
+const phaseOrder: AgentPhase[] = ['plan', 'search', 'assess', 'answer'];
+
+const toolPhase = (name: string): AgentPhase =>
+  name === 'plan_queries' ? 'plan' : name === 'generate_response' ? 'answer' : 'search';
+
+const topStep = (path: string) => path.split(/[#/:]/)[0] ?? path;
 
 export interface ReadChunk {
   id: string;
@@ -46,6 +67,11 @@ export interface ReadChunk {
   position?: number;
   page?: number;
   title?: string;
+}
+
+interface StepCost {
+  microNok: number;
+  unpriced: boolean;
 }
 
 export interface StepRead {
@@ -76,6 +102,7 @@ export interface RunStats {
   units?: Record<string, number>;
   unpricedUnits?: Record<string, number>;
   byModel: ModelTokens[];
+  citedSources?: number;
 }
 
 const countedUnits = new Set(['input-token', 'output-token', 'cached-input-token', 'request']);
@@ -141,6 +168,12 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v) : [];
 
 const numberFormat = () => new Intl.NumberFormat(intlLocale(requestLocale()));
+/** Milliseconds as seconds with one decimal, in the reader's locale: 1400 is «1,4». */
+const secondsText = (ms: number) =>
+  new Intl.NumberFormat(intlLocale(requestLocale()), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(ms / 1000);
 export const nbCount = (n: number) => numberFormat().format(n);
 const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
@@ -454,6 +487,17 @@ const sourceTitles = (parts: Part[]) =>
     return title ? [title.replace(/^#+\s*/, '')] : [];
   });
 
+export const citedChunks = (parts: Part[]) => [
+  ...new Set(
+    parts.flatMap((p) =>
+      (Array.isArray(p.meta?.citations) ? (p.meta.citations as unknown[]) : []).flatMap((c) => {
+        const chunkId = str(record(c).chunkId);
+        return chunkId ? [chunkId] : [];
+      }),
+    ),
+  ),
+];
+
 const fieldRows = (value: unknown): [string, string][] =>
   Object.entries(record(value)).map(([k, v]) => [
     k,
@@ -504,6 +548,12 @@ export class RunMapper {
   private unpricedTokens = 0;
   private units: Record<string, number> = {};
   private unpricedUnits: Record<string, number> = {};
+  private loopPhase: AgentPhase | undefined;
+  private flowPhase: string | undefined;
+  private readonly turnsWithTools = new Set<TimelineStep>();
+  private readonly stepCosts = new Map<TimelineStep, StepCost>();
+  private carriedCost: StepCost | undefined;
+  private citedSources: number | undefined;
 
   constructor(options: RunMapperOptions = {}) {
     this.details = options.details ?? false;
@@ -527,7 +577,43 @@ export class RunMapper {
       ...(Object.keys(this.units).length ? { units: this.units } : {}),
       ...(Object.keys(this.unpricedUnits).length ? { unpricedUnits: this.unpricedUnits } : {}),
       byModel: [...this.byModel.values()],
+      ...(this.citedSources === undefined ? {} : { citedSources: this.citedSources }),
     };
+  }
+
+  private assignPhase(step: TimelineStep, phase?: AgentPhase) {
+    if (this.flowPhase !== undefined) {
+      step.phase = this.flowPhase;
+      step.phaseTitle = this.flowPhase;
+      return;
+    }
+    const current = phase ?? this.loopPhase;
+    if (!current) return;
+    step.phase = current;
+    step.phaseTitle = plain(phaseTitles[current]);
+  }
+
+  private enter(phase: AgentPhase) {
+    this.loopPhase = phase;
+  }
+
+  /** A model round that called no tool was the loop answering. */
+  private answeredWithoutTools(turn: TimelineStep | undefined) {
+    if (!turn || this.turnsWithTools.has(turn) || this.flowPhase !== undefined) return;
+    if (turn.phase === 'answer') return;
+    this.assignPhase(turn, 'answer');
+    this.emit(turn);
+  }
+
+  private charge(step: TimelineStep, cost: StepCost) {
+    if (!this.usageShown) return;
+    const known = this.stepCosts.get(step) ?? { microNok: 0, unpriced: false };
+    const total = {
+      microNok: known.microNok + cost.microNok,
+      unpriced: known.unpriced || cost.unpriced,
+    };
+    this.stepCosts.set(step, total);
+    step.costNok = total.unpriced ? null : total.microNok / 1_000_000;
   }
 
   push(e: Event): RunChange[] {
@@ -592,6 +678,16 @@ export class RunMapper {
   }
 
   private add(step: TimelineStep, absorb = false) {
+    if (step.phase === undefined) this.assignPhase(step);
+    const added = this.place(step, absorb);
+    if (this.carriedCost) {
+      this.charge(added, this.carriedCost);
+      this.carriedCost = undefined;
+    }
+    return added;
+  }
+
+  private place(step: TimelineStep, absorb: boolean) {
     if (absorb && this.pendingUsage.length) {
       const [first, ...rest] = this.pendingUsage;
       const host = first as TimelineStep;
@@ -599,6 +695,8 @@ export class RunMapper {
       for (const r of rest) {
         this.steps.splice(this.steps.indexOf(r), 1);
         this.out.push({ kind: 'remove', id: r.id });
+        const cost = this.stepCosts.get(r);
+        if (cost) this.charge(host, cost);
       }
       const end = step.at + (step.durationSeconds ?? 0);
       const modelBlocks = host.blocks.filter((b) => b.usage);
@@ -757,7 +855,8 @@ export class RunMapper {
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
     if (kind === 'decision') return this.decision(e, ts, data);
-    if (kind === 'documents')
+    if (kind === 'documents') {
+      this.enter('search');
       return void this.add(
         this.completed(e, ts, prev, {
           type: 'read',
@@ -767,6 +866,7 @@ export class RunMapper {
           ...this.rawOf(data),
         }),
       );
+    }
     if (kind === 'route')
       return void this.add({
         id: `e${e.seq}`,
@@ -802,10 +902,12 @@ export class RunMapper {
   }
 
   private iterationStarted(e: Event, ts: number, data: Data) {
+    this.answeredWithoutTools(this.turn);
     this.closeAll(ts);
     const iteration = num(data.iteration) ?? this.iterations;
     this.iterations = Math.max(this.iterations, iteration + 1);
     this.channel = 'reasoning';
+    this.loopPhase ??= 'plan';
     this.turn = this.add({
       id: `e${e.seq}`,
       type: 'model',
@@ -839,6 +941,19 @@ export class RunMapper {
     this.toolCalls += 1;
     this.channel = 'answer';
     const iteration = num(data.iteration);
+    const phase = toolPhase(name);
+    const turn = (iteration === undefined ? undefined : this.turns.get(iteration)) ?? this.turn;
+    if (turn) {
+      const known = this.turnsWithTools.has(turn)
+        ? phaseOrder.indexOf(turn.phase as AgentPhase)
+        : -1;
+      this.turnsWithTools.add(turn);
+      if (phaseOrder.indexOf(phase) > known) {
+        this.assignPhase(turn, phase);
+        this.emit(turn);
+      }
+    }
+    this.enter(phase);
     const step = this.add({
       id: `e${e.seq}`,
       type,
@@ -900,6 +1015,7 @@ export class RunMapper {
   }
 
   private retrieval(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('search');
     const hits = hitsOf(data.hits);
     this.remember(hits);
     const queries = strings(data.queries);
@@ -922,6 +1038,16 @@ export class RunMapper {
       step.warning = true;
       step.blocks.push({ kind: 'note', text: t('steps.filterFellBack') });
       this.warn(t('steps.warnFellBack'));
+    }
+    const rerankMs = num(record(data.reranked).ms);
+    if (rerankMs !== undefined)
+      step.summary = `${step.summary} · ${t('steps.searchReranked', { seconds: secondsText(rerankMs) })}`;
+    if (data.rerankFailed === true) {
+      if (open) this.stateOnClose.set(open, 'partial');
+      else step.state = 'partial';
+      step.warning = true;
+      step.blocks.push({ kind: 'note', text: t('steps.warnRerank') });
+      this.warn(t('steps.warnRerank'));
     }
     const everyFailed = data.failedCompletely !== undefined;
     const failed = everyFailed
@@ -953,6 +1079,7 @@ export class RunMapper {
   }
 
   private read(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('search');
     const chunks = hitsOf(data.chunks);
     this.remember(chunks);
     this.chunksRead += chunks.length;
@@ -1000,6 +1127,7 @@ export class RunMapper {
   }
 
   private plan(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('plan');
     const queries = strings(data.queries);
     const intent = str(data.userIntent);
     const ms = num(data.ms);
@@ -1082,6 +1210,7 @@ export class RunMapper {
   }
 
   private rerank(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('search');
     const ms = num(data.ms);
     const fallback = data.fallback === true;
     const hits = hitsOf(data.hits);
@@ -1113,6 +1242,7 @@ export class RunMapper {
   }
 
   private rerankFailed(e: Event, ts: number, data: Data) {
+    this.enter('search');
     this.warn(t('steps.warnRerank'));
     this.add({
       id: `e${e.seq}`,
@@ -1175,8 +1305,15 @@ export class RunMapper {
         });
       return;
     }
+    const key = typeof data.path === 'string' ? data.path : String(data.step ?? '');
+    const top = topStep(key);
+    this.flowPhase = top;
+    this.flowProgress(e, ts, data, key);
+    if (key === top && data.status !== 'started') this.flowPhase = undefined;
+  }
+
+  private flowProgress(e: Event, ts: number, data: Data, key: string) {
     const name = String(data.step ?? '');
-    const key = typeof data.path === 'string' ? data.path : name;
     const block = typeof data.block === 'string' ? ` (${data.block})` : '';
     const depth = depthOf(data.path);
     const nested = depth > 0 ? { depth } : {};
@@ -1208,6 +1345,8 @@ export class RunMapper {
         this.steps.splice(this.steps.indexOf(open), 1);
         this.out.push({ kind: 'remove', id: open.id });
         this.flow.delete(key);
+        const cost = this.stepCosts.get(open);
+        if (cost) this.carriedCost = cost;
       }
       this.add({
         id: `e${e.seq}`,
@@ -1244,8 +1383,11 @@ export class RunMapper {
         : timing),
       blocks: mediaBlock(mediaOfNotice(data.media)),
     };
+    this.assignPhase(step);
     if (open) {
       this.steps[this.steps.indexOf(open)] = step;
+      const cost = this.stepCosts.get(open);
+      if (cost) this.charge(step, cost);
       this.emit(step);
       if (data.status === 'started') this.flow.set(key, step);
       else this.flow.delete(key);
@@ -1256,6 +1398,7 @@ export class RunMapper {
   }
 
   private readSignal(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('assess');
     const status = String(data.status ?? '');
     this.add(
       this.completed(e, ts, prev, {
@@ -1273,6 +1416,7 @@ export class RunMapper {
   }
 
   private gate(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('assess');
     const status = String(data.status ?? '');
     const strategy = str(data.strategy);
     const move = strategy ? lookup(nextMoves, strategy) : undefined;
@@ -1302,6 +1446,7 @@ export class RunMapper {
   }
 
   private citations(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('answer');
     const action = String(data.action ?? '');
     const summary =
       action === 'backfill'
@@ -1322,6 +1467,7 @@ export class RunMapper {
   }
 
   private verifier(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('assess');
     const outcome = lookup(verifierOutcomes, String(data.outcome ?? ''));
     const gaps = (Array.isArray(data.gaps) ? data.gaps : []).filter(
       (g): g is string => typeof g === 'string',
@@ -1363,6 +1509,7 @@ export class RunMapper {
   }
 
   private sentenceCitations(e: Event, ts: number, prev: number, data: Data) {
+    this.enter('answer');
     const cited = num(data.cited) ?? 0;
     const claims = num(data.claims);
     const uncitedBlocks = num(data.uncited) ?? 0;
@@ -1389,9 +1536,12 @@ export class RunMapper {
   }
 
   private answerWritten(e: Event, ts: number, prev: number) {
+    this.answeredWithoutTools(this.turn);
+    this.enter('answer');
     const call = this.pendingUsage.pop();
     if (call) {
       call.title = t('steps.answerWritten');
+      this.assignPhase(call, 'answer');
       return void this.emit(call);
     }
     this.add(
@@ -1405,6 +1555,7 @@ export class RunMapper {
   }
 
   private truncated(e: Event, ts: number, data: Data) {
+    this.enter('answer');
     const tokens = num(data.maxTokens);
     const text = t('steps.truncated', { tokens: tokens === undefined ? '?' : nbCount(tokens) });
     this.warn(text);
@@ -1421,6 +1572,7 @@ export class RunMapper {
   }
 
   private adjusted(e: Event, ts: number, data: Data, text: string) {
+    this.enter('answer');
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({
       id: `e${e.seq}`,
@@ -1434,6 +1586,7 @@ export class RunMapper {
   }
 
   private discarded(e: Event, ts: number, data: Data) {
+    this.enter('answer');
     // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
     if (data.reason === 'renumbered' || data.reason === 'uncited-blocks') {
       this.out.push({ kind: 'retract', reason: 'discarded' });
@@ -1472,6 +1625,7 @@ export class RunMapper {
   }
 
   private refused(e: Event, ts: number, data: Data) {
+    this.enter('answer');
     const category = str(data.category);
     const text = category ? t('steps.refusedWithCategory', { category }) : t('steps.refused');
     this.warn(text);
@@ -1490,6 +1644,7 @@ export class RunMapper {
   }
 
   private exhausted(e: Event, ts: number, data: Data) {
+    this.enter('answer');
     const exhausted = data.stage === 'exhausted';
     const text = exhausted
       ? t('steps.exhausted', { count: num(data.iterations) ?? this.iterations })
@@ -1592,7 +1747,11 @@ export class RunMapper {
       calls: seen.calls + 1,
       ...(modelCost === undefined ? {} : { costMicroNok: modelCost }),
     });
-    if (data.port !== undefined && data.port !== 'model') return;
+    const charged: StepCost = {
+      microNok: cost ?? 0,
+      unpriced: cost === undefined && (input + output > 0 || otherUnits(usage as Usage).length > 0),
+    };
+    if (data.port !== undefined && data.port !== 'model') return this.chargeOpen(charged);
     const tokens = this.usageShown ? input + output : undefined;
     const tokenText = this.usageShown
       ? t('steps.modelTokens', { model, input: nbCount(input), output: nbCount(output) })
@@ -1620,6 +1779,7 @@ export class RunMapper {
       usage: true,
     });
     if (host) {
+      this.charge(host, charged);
       if (tokens !== undefined) host.tokens = (host.tokens ?? 0) + tokens;
       host.model = model;
       // The step shows how its latest call ended.
@@ -1647,9 +1807,32 @@ export class RunMapper {
       ...(this.usageShown ? this.rawOf(data) : {}),
     });
     step.blocks = [kv(step)];
+    // Between rounds of an agent loop, a call while it searches is a judge reading the sources.
+    this.assignPhase(
+      step,
+      this.iterations > 0 && this.loopPhase === 'search' ? 'assess' : undefined,
+    );
+    this.charge(step, charged);
     this.steps.push(step);
     this.emit(step);
     this.pendingUsage.push(step);
+  }
+
+  /** Embedding and rerank calls cost the step that is open, or the last one. */
+  private chargeOpen(cost: StepCost) {
+    const step =
+      (this.turn?.state === 'running' ? this.turn : undefined) ??
+      this.openOf('model', 'plan', 'tool', 'search', 'read') ??
+      this.steps.at(-1);
+    if (!step) {
+      this.carriedCost = {
+        microNok: (this.carriedCost?.microNok ?? 0) + cost.microNok,
+        unpriced: (this.carriedCost?.unpriced ?? false) || cost.unpriced,
+      };
+      return;
+    }
+    this.charge(step, cost);
+    if (this.usageShown) this.emit(step);
   }
 
   private attributionSteps(e: Event, ts: number, sources: Data[]) {
@@ -1667,6 +1850,7 @@ export class RunMapper {
         }
       }
     if (items.length) {
+      this.enter('search');
       const summary = t('runs.documentsSkipped', { count: items.length });
       this.warn(
         t('steps.warnSkippedDocs', { documents: counted('steps.documents', items.length) }),
@@ -1685,6 +1869,7 @@ export class RunMapper {
       .flatMap((a) => strings(a.warnings))
       .forEach((warning, i) => {
         const text = warningText(warning);
+        this.enter('search');
         this.warn(text ?? t('runs.searchAdjusted'));
         this.add({
           id: `e${e.seq}w${i}`,
@@ -1715,6 +1900,13 @@ export class RunMapper {
         }),
       );
     for (const s of this.steps) this.close(s, ts);
+    this.answeredWithoutTools(this.turn);
+    for (const call of this.pendingUsage) {
+      this.assignPhase(call, 'answer');
+      this.emit(call);
+    }
+    this.enter('answer');
+    this.citedSources = citedChunks(parts).length;
     const sources = sourceTitles(parts);
     const clarification = record(record(jsonOf(parts, sourcesMime)).clarification);
     const question = str(clarification.question);

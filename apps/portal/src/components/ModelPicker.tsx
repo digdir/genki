@@ -17,6 +17,7 @@ import type { AsyncState } from '../hooks';
 import {
   bestFitFirst,
   compareMax,
+  distinctNames,
   entriesOf,
   fitsOperation,
   matchesQuery,
@@ -129,6 +130,8 @@ export const ModelPicker = ({
 
   const all = entriesOf(models.data).sort(bestFitFirst(operation, value, residency));
   const chosen = all.find((m) => m.id === value);
+  const names = distinctNames(all);
+  const nameOf = (m: (typeof all)[number]) => names.get(m.id) ?? text.name(m);
   const operationName = text.use(operation).toLocaleLowerCase();
   const fits = all.filter(
     (m) =>
@@ -321,7 +324,7 @@ export const ModelPicker = ({
                             <span className="tag-row">
                               <span className="mp-name">
                                 <ModelMark model={m} size="sm" />
-                                <span>{text.name(m)}</span>
+                                <span>{nameOf(m)}</span>
                               </span>
                               {m.id === value ? (
                                 <Tag data-size="sm" data-color="accent">
@@ -364,7 +367,7 @@ export const ModelPicker = ({
                             label={
                               <>
                                 {`${t('modelWords.compare')} `}
-                                <span className="visually-hidden">{text.name(m)}</span>
+                                <span className="visually-hidden">{nameOf(m)}</span>
                               </>
                             }
                             checked={compared.includes(m.id)}
@@ -374,7 +377,7 @@ export const ModelPicker = ({
                           {m.reason === 'requires_approval' ? (
                             <Link
                               href={modelBlockHref(m.id)}
-                              aria-label={t('modelWords.requestAccess', { name: text.name(m) })}
+                              aria-label={t('modelWords.requestAccess', { name: nameOf(m) })}
                             >
                               {t('modelWords.requestAccessShort')}
                             </Link>

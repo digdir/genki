@@ -207,6 +207,14 @@ export const themesMock = (): MockHandler => {
     ];
   };
   return (req) => {
+    if (/^\/v1\/themes\/(1{64}|2{64})\.css$/.test(req.path) && req.method === 'GET') {
+      const theme = merged(digdir, organisation);
+      const accent = theme.colors.accent;
+      return new Response(
+        `:root, [data-color-scheme] { --ds-color-accent-base-default: ${accent}; --ds-color-accent-base-hover: ${accent}; --ds-color-accent-base-active: ${accent}; --ds-color-accent-text-default: ${accent}; --ds-border-radius-md: ${theme.borderRadius}px; }`,
+        { headers: { 'content-type': 'text/css; charset=utf-8' } },
+      );
+    }
     const found =
       /^\/tenants\/([^/]+)\/themes(?:\/(organisation|check|organisation\/promote|organisation\/rollback))?$/.exec(
         req.path,

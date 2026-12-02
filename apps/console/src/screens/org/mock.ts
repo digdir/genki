@@ -100,6 +100,7 @@ export const orgMock = (
     },
   ];
   let seededFlags = flagSeed;
+  const decidedServiceRequests = new Set<string>();
   const auditSeed: AuditEntry[] = [
     {
       task: 'a-org-1',
@@ -341,7 +342,50 @@ export const orgMock = (
         action: { method: 'PUT', path: '/operator/flags/blockStudio' },
       },
     ];
-    return [...quota, ...fixed].sort(
+    const service: InboxItem[] = [
+      {
+        type: 'service' as const,
+        id: 'addr-klagesaker',
+        tenant: '983555666',
+        tenantName: tenantName('983555666'),
+        what: 'klagesaker',
+        from: 'Arne Holm',
+        waitingSince: ago(now, 2),
+        blocks: false,
+        action: {
+          method: 'POST',
+          path: '/operator/service-requests/983555666/addr-klagesaker/approve',
+        },
+        detail: {
+          kind: 'service-address',
+          service: 'klagesaker',
+          reason: 'Testerne trenger en adresse før pilot',
+          requestedBy: 'employee:ansattporten:arne-holm',
+        },
+      },
+      {
+        type: 'service' as const,
+        id: 'share-veileder',
+        tenant: '910111222',
+        tenantName: tenantName('910111222'),
+        what: 'veileder',
+        from: 'Hanne Lund',
+        waitingSince: ago(now, 1),
+        blocks: false,
+        action: {
+          method: 'POST',
+          path: '/operator/service-requests/910111222/share-veileder/approve',
+        },
+        detail: {
+          kind: 'service-share',
+          service: 'veileder',
+          reason: 'Flere kommuner vil bruke veilederen',
+          requestedBy: 'employee:ansattporten:hanne-lund',
+          availableTo: '*' as const,
+        },
+      },
+    ].filter((i) => !decidedServiceRequests.has(i.id));
+    return [...quota, ...fixed, ...service].sort(
       (a, b) =>
         (a.due === undefined ? 0 : 1) - (b.due === undefined ? 0 : 1) ||
         (a.due ?? a.waitingSince).localeCompare(b.due ?? b.waitingSince),
@@ -527,6 +571,15 @@ export const orgMock = (
   ): Response | undefined => {
     const now = ctx.now();
     if (path === '/operator/inbox' && method === 'GET') return json({ data: inbox(now) });
+    const serviceDecision =
+      /^\/operator\/service-requests\/\d{9}\/([^/]+)\/(approve|decline)$/.exec(path);
+    if (serviceDecision && method === 'POST') {
+      if (!reason) return json({ title: 'Invalid request', status: 400 }, 400);
+      const id = decodeURIComponent(serviceDecision[1] ?? '');
+      if (decidedServiceRequests.has(id)) return json({ title: 'Conflict', status: 409 }, 409);
+      decidedServiceRequests.add(id);
+      return json({ id, state: serviceDecision[2] === 'approve' ? 'approved' : 'rejected' });
+    }
     if (path === '/operator/failed-runs' && method === 'GET') {
       const from = search.get('from') ?? startOfDay(now).toISOString();
       return json({ from, data: failedRuns(now).filter((r) => r.at >= from) });

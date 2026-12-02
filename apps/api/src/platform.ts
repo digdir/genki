@@ -316,6 +316,11 @@ const RunStats = z
         }),
       )
       .optional(),
+    citedSources: z
+      .number()
+      .int()
+      .optional()
+      .describe('How many distinct chunks the answer cites; absent until the run has a result'),
   })
   .openapi('RunStats');
 
@@ -382,6 +387,20 @@ const Timeline = z
           )
           .optional()
           .describe('The chunks a read step read, in order'),
+        phase: z
+          .string()
+          .optional()
+          .describe(
+            'The phase the step belongs to: plan, search, assess or answer for agent-loop, the top-level step id for a step flow',
+          ),
+        phaseTitle: z.string().optional().describe("The phase's name in the caller's language"),
+        costNok: z
+          .number()
+          .nullable()
+          .optional()
+          .describe(
+            "What the step's model, embedding and rerank calls cost in kroner; null when one had no price; absent without view-usage",
+          ),
         raw: z.unknown().optional(),
       }),
     ),

@@ -134,6 +134,7 @@ export const profile = defineNamespace({
   themeLight: 'Lyst',
   themeDark: 'Mørkt',
   themeAuto: 'Følg systemet',
+  christmas: 'Julepynt',
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',

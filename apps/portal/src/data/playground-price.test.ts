@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaygroundModelOption, PlaygroundPrice } from '../api/playground';
-import { priceText } from './playground';
+import type { PlaygroundModelOption, PlaygroundOptions, PlaygroundPrice } from '../api/playground';
+import { pickerModelsOf, priceText } from './playground';
 
 const option = (price: PlaygroundPrice | null): PlaygroundModelOption => ({
   id: 'm',
@@ -20,5 +20,15 @@ describe('the price of a model in the playground', () => {
     expect(priceText(option({ inputPerThousand: 0.0011125, outputPerThousand: 0.0055624 }))).toBe(
       'inn 1,11 kr / ut 5,56 kr per 1M tokens',
     );
+  });
+});
+
+describe('the playground model picker', () => {
+  it('shows an allowed model without a price, even when the model list does not have it', () => {
+    const options = { models: [option(null)] } as PlaygroundOptions;
+
+    expect(pickerModelsOf(options, [])).toEqual([
+      expect.objectContaining({ id: 'm', name: 'M', residency: 'norway', available: true }),
+    ]);
   });
 });

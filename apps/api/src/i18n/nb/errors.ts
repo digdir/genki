@@ -875,6 +875,14 @@ export const hostnameErrors = defineNamespace({
   binderStepMismatch: 'step_mismatch: kravet er på et annet steg',
 });
 
+export const serviceRequestErrors = defineNamespace({
+  serviceRequestWaiting: 'en forespørsel venter allerede på svar',
+  serviceRequestNotNeeded: 'gi adressen direkte i stedet',
+  serviceRequestOwnServices: 'virksomheten har egne tjenester allerede',
+  serviceRequestAlreadyShared: 'tjenesten er allerede delt',
+  serviceRequestServiceGone: 'tjenesten finnes ikke lenger',
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -887,4 +895,5 @@ export const errors = {
   definitionErrors,
   routeErrors,
   demoErrors,
+  serviceRequestErrors,
 };

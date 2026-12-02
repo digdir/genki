@@ -75,10 +75,25 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: models that are not released yet
+
+- `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.
+
+### 2026-12-02: longer demo briefs
+
+- `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.
+
 ### 2026-12-02: cited sentences in eval runs, and strict answers as an opt-in
 
 - A service's test-set run scores `claim-coverage` on every case that expects sources and an answer: `claims-cited` is the share of the answer's sentences, list items and table rows that state something and carry a `[N]` the run mapped to a source, with `claims` and `cited` in its details. It calls no model and only counts markers, where `judge.claim-coverage` from `judge:claim-support` asks a judge which units are claims (see [work.md](work.md#two-kinds-of-evaluation-run)). An answer the run marks as no answer is skipped.
 - The `agent-loop` strategy takes `strictAnswers` (off by default; [ADR 0052](../adr/0052-answers-cite-excerpts.md)). With it, an answer that cites nothing returns no sources on `/v1/chat/completions`, MCP and the stored turn unless the service sets `sources: read`, an answer cut at the output cap ends with a line that says so, and superscript footnotes are dropped. Sources an extra tool returns are listed as before. Its `returned-*` eval metrics then score 0 for an uncited answer. A service without it answers as before.
+
+### 2026-12-01: owners ask for an address in lockdown and for sharing a service
+
+- New: `GET` and `POST /tenants/{tenant}/services/{service}/address-requests`. In lockdown a person with `manage-services` who is no operator asks for an address with a change reason, while the service has no hosted client (`201`, audited as `platform.service.address.request`); asking again while one waits answers `200` with that request. `409` `urn:genai:problem:address-request-not-needed` when the caller may use `POST .../address` instead, and `urn:genai:problem:service-has-address`. `GET` has `operatorOnly`, whether the caller must ask.
+- New: `GET` and `POST /tenants/{tenant}/services/{service}/share-requests` with `{ "availableTo": "*" | [org numbers] }` and a change reason (`201`, audited as `platform.service.share.request`, `manage-services`). The same request while one waits answers `200`; another answers `409` `urn:genai:problem:service-request-pending`, and one the service has already `409` `urn:genai:problem:service-already-shared`. `GET` has the service's `availableTo`.
+- New, operators only: `GET /operator/service-requests` and `POST /operator/service-requests/{tenant}/{id}/approve` or `/decline` with a change reason, audited as `platform.service.request.decide` in the organisation's log. Approving an address request runs `platform.service.address` as the operator; approving a share request runs `platform.service.share` as `PUT /operator/shared-services/{tenant}/{id}` does, adding to whom the service is shared with. `409` `urn:genai:problem:service-request-decided` once decided, also by another operator at the same moment, `422` when the service is gone or archived. A refused approval leaves the request waiting. An approval whose address or share was made stays approved; when its outcome could not be saved, approving it again finishes it.
+- `GET /operator/inbox` has a new `type`, `service`, for both kinds of request, with `detail.kind` `service-address` or `service-share`.
 
 ### 2026-12-01: the address comes when prod moves, and the answer says so
 

@@ -13,6 +13,7 @@ import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
 import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
+import { serviceRequestsMock } from './mock/service-requests';
 import { flagsMock } from './mock/flags';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
@@ -603,6 +604,7 @@ const featureMocks = {
   design: designMock,
   themes: themesMock,
   serviceTabs: serviceTabsMock,
+  serviceRequests: serviceRequestsMock,
 };
 
 export type FeatureMockOptions = {
@@ -700,6 +702,8 @@ export const exampleModels: ModelOption[] = [
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
     operations: ['chat', 'generate-image'],
+    available: false,
+    reason: 'requires_approval',
   },
   {
     id: 'foundry-openai/gpt-4.1-mini',
@@ -1006,6 +1010,7 @@ export const mockFetch = (
     featureMocks.hooks(extras.features?.hooks),
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
+    featureMocks.serviceRequests(extras.features?.serviceRequests),
     featureMocks.flags(
       extras.features?.flags ?? (example ? { tenant: { blockStudio: true } } : undefined),
     ),
@@ -1504,19 +1509,21 @@ export const mockFetch = (
       const rows = (url.searchParams.get('origin') === 'playground' ? trialRows : tenantRows).map(
         withRunState,
       );
-      const matching = rows.filter(
-        (t) =>
-          (!needle ||
-            t.id.toLowerCase().includes(needle) ||
-            (t.excerpt ?? '').toLowerCase().includes(needle)) &&
-          (!status || t.status === status) &&
-          (!wanted || t.service === wanted) &&
-          (!environment || t.environment === environment) &&
-          (!wantedActor || t.actor?.id === wantedActor) &&
-          (!frontend || t.frontend === frontend) &&
-          (!from || t.createdAt >= from) &&
-          (!to || t.createdAt <= to),
-      );
+      const matching = rows
+        .filter(
+          (t) =>
+            (!needle ||
+              t.id.toLowerCase().includes(needle) ||
+              (t.excerpt ?? '').toLowerCase().includes(needle)) &&
+            (!status || t.status === status) &&
+            (!wanted || t.service === wanted) &&
+            (!environment || t.environment === environment) &&
+            (!wantedActor || t.actor?.id === wantedActor) &&
+            (!frontend || t.frontend === frontend) &&
+            (!from || t.createdAt >= from) &&
+            (!to || t.createdAt <= to),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return json({
         offset,
         limit,

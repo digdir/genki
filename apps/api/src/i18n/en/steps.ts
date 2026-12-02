@@ -116,6 +116,7 @@ export const steps = {
   detectedFilter: '{field}: {values}, used as a filter',
   topHits: 'Top hits',
   searchOne: '"{query}" · {hits}',
+  searchReranked: 'ranked again in {seconds} s',
   searchMany: '{searches}: {queries} · {hits}',
   filterFellBack: 'No hits with the filter, so it searched without it.',
   warnFellBack: 'The search found nothing with the filter and ran without it.',
@@ -192,5 +193,9 @@ export const steps = {
   media: 'Media kept for the run',
   mediaBytes: '{bytes} bytes, kept as {id}',
   answerWithSources: 'Answer with {sources}',
+  phasePlan: 'Plan',
+  phaseSearch: 'Search and read',
+  phaseAssess: 'Assess the basis',
+  phaseAnswer: 'Answer',
   unknownModel: 'unknown',
 } satisfies Translation<typeof source>;

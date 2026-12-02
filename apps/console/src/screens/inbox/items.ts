@@ -11,6 +11,7 @@ export const typeLabels: Record<InboxType, PlainKey> = {
   suggestion: 'inbox.typeSuggestion',
   incident: 'inbox.typeIncident',
   expiring: 'inbox.typeExpiring',
+  service: 'inbox.typeService',
 };
 
 export const isQuotaLimit = (item: InboxItem) =>
@@ -38,6 +39,12 @@ export const itemText = (item: InboxItem, t: T, f: Format) => {
         : t('inbox.catalogueShare', { what: item.what, version: d.version });
     case 'work-instruction':
       return t('inbox.workInstruction', { what: item.what });
+    case 'service':
+      return d.kind === 'service-address'
+        ? t('inbox.serviceAddress', { what: item.what })
+        : d.availableTo === '*' || d.availableTo === undefined
+          ? t('inbox.serviceShareAll', { what: item.what })
+          : t('inbox.serviceShareSome', { what: item.what, count: d.availableTo.length });
     case 'expiring':
       return t('inbox.expiring', {
         flag: flagName(item.what, t),
@@ -84,6 +91,8 @@ export const hrefOf = (item: InboxItem) => {
       return '#/operations';
     case 'expiring':
       return orgHref(tenant, 'flags');
+    case 'service':
+      return '#/queue';
   }
 };
 

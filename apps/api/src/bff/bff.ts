@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isLocale, negotiate, type Locale } from '@genai/i18n';
 import {
   AuthenticationError,
@@ -589,6 +589,12 @@ export const createBff = (deps: BffDeps) => {
           ? await within(host, () => deps.isOperator?.(tokens.accessToken) ?? false)
           : undefined;
       const keys = logoutKeysOf(deps.issuer ?? '', credentials.clientId, claims);
+      const person =
+        typeof claims.sub === 'string' && claims.sub && deps.proxyKey
+          ? createHmac('sha256', deps.proxyKey)
+              .update(`person\u0000${deps.issuer ?? ''}\u0000${host.clientId}\u0000${claims.sub}`)
+              .digest('base64url')
+          : undefined;
       return {
         accessToken: tokens.accessToken,
         accessExpiresAt: tokens.accessExpiresAt,
@@ -600,6 +606,7 @@ export const createBff = (deps: BffDeps) => {
           ? { organisation: organisations[0].orgNumber }
           : {}),
         ...(operator === undefined ? {} : { operator }),
+        ...(person ? { person } : {}),
         logoutKeys: Object.values(keys),
       };
     } catch (error) {
@@ -852,6 +859,7 @@ export const createBff = (deps: BffDeps) => {
     organisations: payload.organisations,
     expiresAt: new Date(row.expiresAt).toISOString(),
     ...(payload.operator === undefined ? {} : { operator: payload.operator }),
+    ...(payload.person ? { person: payload.person } : {}),
   });
 
   const me = async (request: Request, host: Host) => {
@@ -868,7 +876,17 @@ export const createBff = (deps: BffDeps) => {
         t('problems.bffSignedOut'),
         found ? { 'set-cookie': clearedCookie(sessionCookie) } : {},
       );
-    return json(describe(found.payload, found.row));
+    let payload: SessionPayload | undefined;
+    try {
+      payload = await fresh(host, found.idHash, found.payload);
+    } catch {
+      return problem(503, 'login-unavailable', t('problems.bffLoginUnavailable'));
+    }
+    if (!payload)
+      return problem(401, 'signed-out', t('problems.bffSignedOut'), {
+        'set-cookie': clearedCookie(sessionCookie),
+      });
+    return json(describe(payload, found.row));
   };
 
   const chooseOrganisation = async (request: Request, host: Host) => {

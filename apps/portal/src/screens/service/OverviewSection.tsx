@@ -29,6 +29,7 @@ import {
 } from './overview-model';
 import { PausedBanner } from './PausedBanner';
 import { ServiceWebPage } from './ServiceAddress';
+import { ServiceShareRequest } from './ServiceShareRequest';
 import { servicePath } from './sections';
 import './overview.css';
 
@@ -1126,6 +1127,12 @@ export const OverviewSection = ({
                       shared: sharedText,
                     })}
                   </span>
+                  <ServiceShareRequest
+                    api={api}
+                    tenant={tenant}
+                    service={id}
+                    canManage={canManage}
+                  />
                 </span>
                 <Link href={`#/access/services?open=${encodeURIComponent(id)}`}>
                   {t('serviceHealth.access')}
