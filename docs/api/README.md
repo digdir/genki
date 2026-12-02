@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: models that are not released yet
+
+- `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.
+
 ### 2026-12-01: claim support, evaluators a test set turns on, and gates that only report
 
 - A test set may list `spec.evaluators`, each `{ id, model? }` with `id` `claim-support` or `trajectory`, on `POST /tenants/{tenant}/test-sets`, `PUT /tenants/{tenant}/test-sets/{id}` and in `GET` answers. A service's eval run (`POST /tenants/{tenant}/services/{id}/eval-runs`) runs them beside the default evaluators; a test set without the field runs as before.
