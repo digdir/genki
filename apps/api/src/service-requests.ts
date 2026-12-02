@@ -492,7 +492,7 @@ export const createServiceRequestsModule =
               const request = asked;
               if (outcome === 'approved' && (await serviceGone(tenant, request.service)))
                 return {
-                  response: problem(c, 422, 'Unprocessable', [
+                  response: problem(c, 422, 'The change is invalid', [
                     { path: 'service', message: 'the service is gone' },
                   ]),
                 };

@@ -700,7 +700,7 @@ export const serviceUi = {
     operatorsOnly: "Only the platform's operators can give an address right now.",
     pending: "You have asked for an address. The platform's operators are handling the request.",
     rejected: 'The request for an address was declined: {reason}',
-    environment: 'Environment',
+    environment: 'Test edition or in use',
     purpose: 'The address should',
     purposeShow: 'Show the service',
     purposeRedirect: 'Send visitors on to another address',
@@ -716,5 +716,8 @@ export const serviceUi = {
     shareRejected: 'Sharing was declined: {reason}',
     shareSent: "The request has gone to the platform's operators.",
     shareFailed: 'We could not send the request. Try again shortly.',
+    addressNotNeeded: 'You can give the service an address yourself now.',
+    hasAddress: 'The service already has an address.',
+    askFailed: 'We could not send the request. Try again shortly.',
   },
 } satisfies Translation<typeof source>;

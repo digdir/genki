@@ -698,7 +698,7 @@ export const serviceUi = {
     operatorsOnly: 'Nå kan bare plattformens operatører gi en adresse.',
     pending: 'Du har bedt om en adresse. Plattformens operatører behandler forespørselen.',
     rejected: 'Forespørselen om adresse ble avslått: {reason}',
-    environment: 'Miljø',
+    environment: 'Testutgave eller i bruk',
     purpose: 'Adressen skal',
     purposeShow: 'Vise tjenesten',
     purposeRedirect: 'Sende videre til en annen adresse',
@@ -714,5 +714,8 @@ export const serviceUi = {
     shareRejected: 'Delingen ble avslått: {reason}',
     shareSent: 'Forespørselen er sendt til plattformens operatører.',
     shareFailed: 'Vi kunne ikke sende forespørselen. Prøv igjen om litt.',
+    addressNotNeeded: 'Du kan gi tjenesten en adresse selv nå.',
+    hasAddress: 'Tjenesten har allerede en adresse.',
+    askFailed: 'Vi kunne ikke sende forespørselen. Prøv igjen om litt.',
   }),
 } as const;

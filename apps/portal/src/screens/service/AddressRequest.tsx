@@ -1,10 +1,17 @@
 import { Alert, Button, Paragraph } from '@digdir/designsystemet-react';
 import { useState } from 'react';
-import type { ApiClient } from '../../api';
+import { ApiError, type ApiClient } from '../../api';
 import { ReasonField, reasonProblem } from '../../components/ReasonField';
 import { useAsync } from '../../hooks';
-import { useT } from '../../i18n';
-import { problemText } from './ServiceKeys';
+import { useT, type T } from '../../i18n';
+
+const requestFailure = (error: unknown, t: T) => {
+  const type = error instanceof ApiError ? error.problem?.type : undefined;
+  if (type === 'urn:genai:problem:address-request-not-needed')
+    return t('serviceRequests.addressNotNeeded');
+  if (type === 'urn:genai:problem:service-has-address') return t('serviceRequests.hasAddress');
+  return t('serviceRequests.askFailed');
+};
 
 export const GiveOrAskAddress = ({
   api,
@@ -21,7 +28,11 @@ export const GiveOrAskAddress = ({
 }) => {
   const t = useT();
   const [state, retry] = useAsync(
-    (signal) => api.serviceRequests.address(tenant, service, signal).catch(() => undefined),
+    (signal) =>
+      api.serviceRequests
+        .address(tenant, service, signal)
+        .then((r) => (Array.isArray(r.data) ? r : undefined))
+        .catch(() => undefined),
     [api, tenant, service],
   );
   const [sending, setSending] = useState(false);
@@ -64,7 +75,7 @@ export const GiveOrAskAddress = ({
       setOpen(false);
       retry();
     } catch (e) {
-      setError(problemText(e, t));
+      setError(requestFailure(e, t));
     } finally {
       setSending(false);
     }

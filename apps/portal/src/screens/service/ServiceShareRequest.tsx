@@ -18,7 +18,11 @@ export const ServiceShareRequest = ({
 }) => {
   const t = useT();
   const [state, retry] = useAsync(
-    (signal) => api.serviceRequests.share(tenant, service, signal).catch(() => undefined),
+    (signal) =>
+      api.serviceRequests
+        .share(tenant, service, signal)
+        .then((r) => (Array.isArray(r.data) ? r : undefined))
+        .catch(() => undefined),
     [api, tenant, service],
   );
   const [open, setOpen] = useState(false);

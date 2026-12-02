@@ -56,6 +56,7 @@ const backend = ({
   requests = [] as ServiceRequestView[],
   environments = undefined as string[] | undefined,
   availableTo = null as '*' | string[] | null,
+  addressFailure = undefined as { type: string; message: string } | undefined,
 } = {}) => {
   const sent: Sent[] = [];
   let listed = [...requests];
@@ -74,6 +75,16 @@ const backend = ({
     if (path.endsWith('/address-requests')) {
       if (method === 'GET')
         return json({ operatorOnly, data: listed.filter((r) => r.type === 'address') });
+      if (addressFailure)
+        return json(
+          {
+            type: addressFailure.type,
+            title: 'Conflict',
+            status: 409,
+            errors: [{ path: 'service', message: addressFailure.message }],
+          },
+          409,
+        );
       const made = request();
       listed = [made, ...listed];
       return json(made, 201);
@@ -136,6 +147,38 @@ const address = (api: ReturnType<typeof backend>['api'], canManage = true) => (
 );
 
 describe('an address in lockdown', () => {
+  it.each([
+    [
+      'urn:genai:problem:address-request-not-needed',
+      'not_needed: an operator is not needed',
+      'Du kan gi tjenesten en adresse selv nå.',
+    ],
+    [
+      'urn:genai:problem:service-has-address',
+      'has_address: the service has an address already',
+      'Tjenesten har allerede en adresse.',
+    ],
+    [
+      'urn:genai:problem:other',
+      'something: English detail',
+      'Vi kunne ikke sende forespørselen. Prøv igjen om litt.',
+    ],
+  ])(
+    'a failed address request shows catalogue text, not the API’s English (%s)',
+    async (type, message, text) => {
+      const { api } = backend({ operatorOnly: true, addressFailure: { type, message } });
+      show(address(api));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Be om en adresse' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Begrunnelse' }), {
+        target: { value: 'Testerne trenger en adresse før pilot' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send forespørselen' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(text);
+    },
+  );
+
   it('asks the platform for an address with the owner’s reason, and shows the request waiting', async () => {
     const { api, sent } = backend({ operatorOnly: true });
     show(address(api));
@@ -199,7 +242,7 @@ describe('an own domain', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Eget domene' }), {
       target: { value: 'test.klarsprak.no' },
     });
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Miljø' }), {
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Testutgave eller i bruk' }), {
       target: { value: 'test' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Legg til' }));
