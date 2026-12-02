@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentConverter } from '@genai/ingest';
 import { keptFolder, keptReadingMs, MemoryKeptDocuments } from '@genai/jobs';
@@ -12,17 +11,20 @@ import {
   privateSpaceWriter,
   setUpKnowledgeServer,
 } from '@genai/providers-pgvector';
+import { createPool } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import { readKeptDocument, type KeptReadDeps } from './kept-documents.js';
 import { readUpload } from './upload-convert.js';
 
 const tenant = '991825827';
 const model = 'text-embedding-3-small';
+
+type Pool = ReturnType<typeof createPool>;
 const start = Date.parse('2026-12-02T10:00:00Z');
 const signal = new AbortController().signal;
 
 let container: StartedPostgreSqlContainer;
-let admin: pg.Pool;
+let admin: Pool;
 let worker: ReturnType<typeof openKnowledgePools>;
 let api: ReturnType<typeof openKnowledgePools>;
 
@@ -64,7 +66,7 @@ const setup = async (
     pdfBytes,
     'application/pdf',
   );
-  const writer = privateSpaceWriter(worker.pools.writer as pg.Pool, worker.pools.owner as pg.Pool);
+  const writer = privateSpaceWriter(worker.pools.writer as Pool, worker.pools.owner as Pool);
   const embedded: string[][] = [];
   const now = options.now ?? (() => start + 1000);
   const uploadDeps = {
@@ -93,7 +95,7 @@ const setup = async (
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer('pgvector/pgvector:0.8.2-pg17').start();
-  admin = new pg.Pool({ connectionString: container.getConnectionUri() });
+  admin = createPool({ connectionString: container.getConnectionUri() });
   for (const login of ['knowledge_api', 'knowledge_worker'])
     await admin.query(`create role ${login} login password 'login-pw'`);
   await setUpKnowledgeServer(admin, {
@@ -109,7 +111,7 @@ beforeAll(async () => {
   };
   worker = openKnowledgePools({ ...source, user: 'knowledge_worker' }, 'worker');
   api = openKnowledgePools({ ...source, user: 'knowledge_api' }, 'api');
-  await migrateKnowledgeServer(worker.pools.owner as pg.Pool);
+  await migrateKnowledgeServer(worker.pools.owner as Pool);
 }, 180_000);
 
 afterAll(async () => {
@@ -120,7 +122,7 @@ afterAll(async () => {
 });
 
 const search = (user: string, query: string) =>
-  privateSpaceReads(api.pools.reader as pg.Pool).search(
+  privateSpaceReads(api.pools.reader as Pool).search(
     { tenant, scopes: [`user:${user}`] },
     { query, vector: embedText(query), model },
   );
@@ -166,11 +168,11 @@ describe('reading a kept document', () => {
   });
 
   it('a private upload neither reads nor writes the shared conversion cache', async () => {
-    const owner = worker.pools.owner as pg.Pool;
+    const owner = worker.pools.owner as Pool;
     const cached = async () =>
       Number(
         (
-          await owner.query<{ n: string }>(
+          await owner.query(
             `select (select count(*) from src_conversions) + (select count(*) from src_conversion_units) as n`,
           )
         ).rows[0]?.n,
@@ -197,7 +199,7 @@ describe('reading a kept document', () => {
     expect(doc).toBeDefined();
     if (doc) doc.status = 'reading';
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
-    const read = await privateSpaceReads(api.pools.reader as pg.Pool).range(
+    const read = await privateSpaceReads(api.pools.reader as Pool).range(
       { tenant, scopes: [`user:${s.user}`] },
       s.id,
       0,
