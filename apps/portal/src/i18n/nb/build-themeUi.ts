@@ -10,7 +10,7 @@ export const themeUi = {
     layers: 'Lag',
     base: 'Grunnlag',
     organisation: 'Virksomhet',
-    apps: 'Apper',
+    apps: 'Tjenester',
     digdir: 'Digdir',
     digdirNote: 'Standard, kan ikke endres',
     colorsChanged: '{count} farger endret',
@@ -20,7 +20,7 @@ export const themeUi = {
     shell: 'Panelbredder',
     primaryWidth: 'Venstre panel, px',
     secondaryWidth: 'Høyre panel, px',
-    mainMinWidth: 'Hovedkolonne minst, px',
+    mainMinWidth: 'Midten minst, px',
     mainMaxWidth: 'Lesebredde, px',
     shellPart: 'panelbredder',
     radiusPart: 'hjørner {value}',
@@ -72,5 +72,8 @@ export const themeUi = {
     reasonPromote: 'Tema for virksomheten tatt i bruk',
     saved: 'Lagret i testutgaven',
     savedDraft: 'Lagret i utkastet til tjenesten',
+    noServiceLayer:
+      'Tjenesten får sitt eget tema når den er publisert med et oppsett. Dette er organisasjonens tema.',
+    toPublish: 'Publiser {name} når dere er klare',
   }),
 } as const;

@@ -4,6 +4,7 @@ import {
   blocksIn,
   defaultLayout,
   factsFromDefinition,
+  optionOfferOf,
   zones,
   type ServiceFacts,
 } from '@genai/ui-blocks/builder';
@@ -54,34 +55,45 @@ const plainChat = factsFromDefinition(
   { channels: draftChannels },
 );
 
+describe('a service draft', () => {
+  it('offers «Tilbakemelding» under each answer, as the hosted page draws it', () => {
+    expect(optionOfferOf('chat', 'feedback', plainChat)).toMatchObject({
+      offered: true,
+      unmet: [],
+    });
+  });
+});
+
 describe('the building blocks per panel', () => {
   it('moves Chat to the right panel when it is turned on there', () => {
     render(<Harness />);
     expect(switchIn('Midten', 'Samtale').checked).toBe(true);
-    expect(switchIn('Høyre', 'Samtale').disabled).toBe(false);
-    fireEvent.click(switchIn('Høyre', 'Samtale'));
-    expect(switchIn('Høyre', 'Samtale').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Samtale').disabled).toBe(false);
+    fireEvent.click(switchIn('Høyre panel', 'Samtale'));
+    expect(switchIn('Høyre panel', 'Samtale').checked).toBe(true);
     expect(switchIn('Midten', 'Samtale').checked).toBe(false);
   });
 
   it('marks Prosjekter and Notater as coming, from the catalogue, and keeps them off', () => {
     render(<Harness />);
     for (const [group, name] of [
-      ['Venstre', /^Prosjekter\s*Kommer$/],
-      ['Høyre', /^Notater\s*Kommer$/],
+      ['Venstre panel', /^Prosjekter\s*Kommer$/],
+      ['Høyre panel', /^Notater\s*Kommer$/],
     ] as const) {
       expect(switchIn(group, name).disabled).toBe(true);
       expect(switchIn(group, name).checked).toBe(false);
     }
-    expect(switchIn('Venstre', 'Tidligere samtaler').disabled).toBe(false);
+    expect(switchIn('Venstre panel', 'Tidligere samtaler').disabled).toBe(false);
     // Last in Venstre, under Innstillinger, while it is coming.
-    const left = within(screen.getByRole('group', { name: 'Venstre' })).getAllByRole('switch');
-    expect(left.at(-1)).toBe(switchIn('Venstre', /^Prosjekter\s*Kommer$/));
+    const left = within(screen.getByRole('group', { name: 'Venstre panel' })).getAllByRole(
+      'switch',
+    );
+    expect(left.at(-1)).toBe(switchIn('Venstre panel', /^Prosjekter\s*Kommer$/));
   });
 
   it('keeps a chosen block the draft cannot back as chosen, says why it waits, and does not draw it', () => {
     render(<Harness facts={plainChat} />);
-    const filter = switchIn('Venstre', 'Filter');
+    const filter = switchIn('Venstre panel', 'Filter');
     expect(filter.checked).toBe(true);
     expect(filter.disabled).toBe(false);
     expect(descriptionOf(filter)).toBe(
@@ -91,7 +103,7 @@ describe('the building blocks per panel', () => {
     expect(descriptionOf(switchIn('Midten', 'Filter'))).toBe(
       'Dokumentsamlingen har ingen felt å filtrere på.',
     );
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
     expect(drawn()).not.toContain('filter');
     expect(drawn()).not.toContain('sources');
     expect(drawn()).toContain('chat');
@@ -99,13 +111,13 @@ describe('the building blocks per panel', () => {
 
   it('lets go of a waiting block turned off, which then stays off and says only why it cannot be on', () => {
     const { rerender } = render(<Harness facts={plainChat} />);
-    fireEvent.click(switchIn('Venstre', 'Filter'));
-    const filter = switchIn('Venstre', 'Filter');
+    fireEvent.click(switchIn('Venstre panel', 'Filter'));
+    const filter = switchIn('Venstre panel', 'Filter');
     expect(filter.checked).toBe(false);
     expect(filter.disabled).toBe(true);
     expect(descriptionOf(filter)).toBe('Dokumentsamlingen har ingen felt å filtrere på.');
     rerender(<Harness facts={withDataset} />);
-    expect(switchIn('Venstre', 'Filter').checked).toBe(false);
+    expect(switchIn('Venstre panel', 'Filter').checked).toBe(false);
     expect(drawn()).not.toContain('filter');
     expect(drawn()).toContain('sources');
   });
@@ -125,7 +137,7 @@ describe('the options on a block', () => {
 
   it('offers Dokumentvisning with its own switch, and «PDF-visning (beta)» under its options, on until turned off', () => {
     render(<Harness />);
-    const view = switchIn('Høyre', 'Dokumentvisning');
+    const view = switchIn('Høyre panel', 'Dokumentvisning');
     expect(view.checked).toBe(true);
     fireEvent.click(screen.getByText('Valg for Dokumentvisning'));
     const whole = screen.getByRole('switch', { name: /PDF-visning \(beta\)/ });
@@ -139,14 +151,12 @@ describe('the options on a block', () => {
     expect(drawn()).not.toContain('document-view');
   });
 
-  it('lists an option the draft cannot back, or that is not built, with why and no switch', () => {
+  it('lists an option that is not built with why and no switch, and «Tilbakemelding» with its switch', () => {
     render(<Harness facts={plainChat} />);
     fireEvent.click(screen.getByText('Valg for Samtale'));
-    expect(
-      screen.getByText('Tilbakemelding: Tilbakemelding er ikke slått på for denne egne løsningen.'),
-    ).toBeTruthy();
     expect(screen.getByText('Vedlegg kommer senere.')).toBeTruthy();
-    expect(screen.queryByRole('switch', { name: /Tilbakemelding/ })).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Vedlegg/ })).toBeNull();
+    expect(screen.getByRole('switch', { name: /Tilbakemelding/ })).toBeTruthy();
   });
 });
 
@@ -184,8 +194,8 @@ describe('the blocks a draft cannot back yet', () => {
     const { rerender } = render(<Harness facts={plainChat} />);
     expect(drawn()).not.toContain('filter');
     rerender(<Harness facts={withDataset} />);
-    expect(switchIn('Venstre', 'Filter').checked).toBe(true);
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    expect(switchIn('Venstre panel', 'Filter').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
     expect(drawn()).toEqual(expect.arrayContaining(['filter', 'sources']));
   });
 });
@@ -201,7 +211,7 @@ describe('the templates', () => {
   it('start from the kept layout and no template when one is kept', () => {
     render(<WithTemplates start={everyBlock} />);
     expect(screen.queryAllByRole('button', { pressed: true })).toEqual([]);
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
   });
 
   it('take a template’s layout, and hold the blocks the draft cannot back until it can', () => {
@@ -213,8 +223,8 @@ describe('the templates', () => {
     expect(screen.getAllByText(/Valgt, men vises ikke ennå/).length).toBeGreaterThan(0);
     expect(switchIn('Midten', 'Samtale').checked).toBe(true);
     rerender(<WithTemplates facts={withDataset} />);
-    expect(switchIn('Venstre', 'Filter').checked).toBe(true);
-    expect(switchIn('Høyre', 'Kilder').checked).toBe(true);
+    expect(switchIn('Venstre panel', 'Filter').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Kilder').checked).toBe(true);
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(false);
   });
 
@@ -232,18 +242,18 @@ describe('a block that may stand in both its zones', () => {
   it('stands in the content and the right panel when it is turned on in each, and in one when turned off there', () => {
     render(<Harness />);
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(true);
-    expect(switchIn('Høyre', 'Fremgangsmåte').checked).toBe(false);
-    fireEvent.click(switchIn('Høyre', 'Fremgangsmåte'));
+    expect(switchIn('Høyre panel', 'Fremgangsmåte').checked).toBe(false);
+    fireEvent.click(switchIn('Høyre panel', 'Fremgangsmåte'));
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(true);
-    expect(switchIn('Høyre', 'Fremgangsmåte').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Fremgangsmåte').checked).toBe(true);
     fireEvent.click(switchIn('Midten', 'Fremgangsmåte'));
     expect(switchIn('Midten', 'Fremgangsmåte').checked).toBe(false);
-    expect(switchIn('Høyre', 'Fremgangsmåte').checked).toBe(true);
+    expect(switchIn('Høyre panel', 'Fremgangsmåte').checked).toBe(true);
   });
 
   it('draws one set of options for it, under its first zone', () => {
     render(<Harness />);
-    fireEvent.click(switchIn('Høyre', 'Fremgangsmåte'));
+    fireEvent.click(switchIn('Høyre panel', 'Fremgangsmåte'));
     expect(screen.getAllByText('Valg for Fremgangsmåte')).toHaveLength(1);
   });
 });

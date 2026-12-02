@@ -28,7 +28,7 @@ describe('Block Studio’s catalogue at Utforming', () => {
     await studioAt('#/design');
     await screen.findByRole('link', { name: /Samtale/ });
     const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(['Venstre panel 3', 'Innhold 7', 'Høyre panel 2']);
+    expect(groups).toEqual(['Venstre panel 3', 'Midten 7', 'Høyre panel 2']);
     const left = screen.getByRole('region', { name: 'Venstre panel 3' });
     expect(within(left).getByRole('link', { name: /Filter/ })).toBeTruthy();
   });

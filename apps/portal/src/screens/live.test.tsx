@@ -105,6 +105,8 @@ const kaPlatform: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  if (/\/(share|address)-requests$/.test(url.split('?')[0] ?? ''))
+    return json({ availableTo: '*', operatorOnly: false, data: [] });
   if (/\/tenants\/[^/]+\/services$/.test(url.split('?')[0] ?? ''))
     return json({
       data: [

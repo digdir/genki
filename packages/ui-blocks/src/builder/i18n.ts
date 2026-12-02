@@ -1,9 +1,9 @@
 import { defineNamespace, type Translation } from '@genai/i18n';
 
 export const nbBuilder = defineNamespace({
-  zonePrimary: 'Venstre',
+  zonePrimary: 'Venstre panel',
   zoneMain: 'Midten',
-  zoneSecondary: 'Høyre',
+  zoneSecondary: 'Høyre panel',
   zoneBoth: 'Begge steder',
   planned: 'kommer',
 
@@ -107,9 +107,9 @@ export const nbBuilder = defineNamespace({
 });
 
 export const enBuilder = {
-  zonePrimary: 'Left',
+  zonePrimary: 'Left panel',
   zoneMain: 'Middle',
-  zoneSecondary: 'Right',
+  zoneSecondary: 'Right panel',
   zoneBoth: 'Both places',
   planned: 'coming',
 

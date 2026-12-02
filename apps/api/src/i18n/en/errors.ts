@@ -865,6 +865,22 @@ export const hostnameErrors = {
   binderStepMismatch: 'step_mismatch: the claim is at another step',
 } satisfies Translation<typeof source.hostnameErrors>;
 
+export const serviceRequestErrors = {
+  serviceRequestWaiting: 'a request is already waiting for a decision',
+  serviceRequestNotNeeded: 'give the address directly instead',
+  serviceRequestOwnServices: 'the organisation has its own services already',
+  serviceRequestAlreadyShared: 'the service is shared so already',
+  serviceRequestServiceGone: 'the service is gone',
+} satisfies Translation<typeof source.serviceRequestErrors>;
+
+export const memberNameErrors = {
+  memberNameOperatorsOnly: 'only operators change the name list',
+  memberNameNoList: 'no name list',
+  memberNameNotFullName: 'a full name, at least two words',
+  memberNameAlreadyListed: 'the name is already on the list',
+  memberNameNotFound: 'no such name on the list',
+} satisfies Translation<typeof source.memberNameErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -877,4 +893,6 @@ export const errors = {
   definitionErrors,
   routeErrors,
   demoErrors,
+  serviceRequestErrors,
+  memberNameErrors,
 };

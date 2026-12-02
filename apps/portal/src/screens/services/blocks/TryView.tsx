@@ -1,6 +1,8 @@
 import {
   Assistant,
   profileOf,
+  useLogOnly,
+  useNotice,
   type AssistantApi,
   type AssistantProfile,
   type RefBlocks,
@@ -18,6 +20,7 @@ import { draftServiceOf, type DraftSource, type RunProblem } from './draftServic
 import { previewWidth } from './preview-size';
 import type { PinnedRef } from './layoutStore';
 import { drawnProfile } from './profileEdit';
+import { ThemedPreview, type PreviewTheme } from './previewTheme';
 
 /** What the try view needs to run the assistant: the person's own login, and the draft. */
 export interface TryRun {
@@ -27,6 +30,7 @@ export interface TryRun {
   pinned?: readonly PinnedRef[] | undefined;
   refBlocks?: RefBlocks | undefined;
   looks?: ElementLooks | undefined;
+  theme?: PreviewTheme | undefined;
 }
 
 /** Why the thread's answer failed, or without a thread why the draft was refused; or nothing. */
@@ -40,6 +44,8 @@ interface Kept {
 }
 
 const kept = new WeakMap<ApiClient, Map<string, Kept>>();
+
+const sentNowhere = () => undefined;
 
 /** One draft API per client, tenant and service, so this visit's threads outlive a remount. */
 const draftApiFor = (run: TryRun, service: string, name: string): Kept => {
@@ -120,18 +126,25 @@ export const TryView = ({
       entry.report = () => undefined;
     };
   }, [entry, onProblem]);
+  const [say, notice] = useNotice();
+  const { onFeedback } = useLogOnly(say, sentNowhere);
   return (
-    <Assistant
-      api={api}
-      layout={drawn}
-      service={service}
-      tenant={run.tenant}
-      channels={draftChannels}
-      frameWidth={previewWidth}
-      refBlocks={run.refBlocks}
-      {...(run.looks ? { looks: run.looks } : {})}
-      onThreadChange={onThreadChange}
-    />
+    <ThemedPreview theme={run.theme}>
+      <Assistant
+        api={api}
+        layout={drawn}
+        service={service}
+        tenant={run.tenant}
+        channels={draftChannels}
+        frameWidth={previewWidth}
+        refBlocks={run.refBlocks}
+        {...(run.looks ? { looks: run.looks } : {})}
+        onThreadChange={onThreadChange}
+        onFeedback={onFeedback}
+        shellSizes={run.theme?.shell}
+      />
+      {notice}
+    </ThemedPreview>
   );
 };
 

@@ -364,7 +364,6 @@ export const setupList = {
   limitsDefault: 'Default',
   limitsOwn: { one: '{count} own setting', other: '{count} own settings' },
   riskConfirmedSummary: '{level}, confirmed',
-  askImprove: 'Improve the instructions',
   languagesFact: 'Languages: {languages}',
   examplesFact: 'Examples of a good result: {count}',
   builtInFact: 'Built-in instructions: {count}',

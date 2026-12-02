@@ -6,7 +6,7 @@ import { useAsync } from '../../hooks';
 import type { T } from '../../i18n';
 import { useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
-import type { ClientView, ServiceKeyView, VersionSummary } from '../../types';
+import type { ClientView, HostnameView, ServiceKeyView, VersionSummary } from '../../types';
 import type { Format } from '@genai/i18n';
 import { placeName, shortWhen } from './dev-format';
 import { Environments, type EnvironmentFacts, type HistoryEntry } from './Environments';
@@ -76,6 +76,16 @@ const frontendsIn = (environment: string, clients: ClientView[], keys: ServiceKe
       : environment === productionEnvironment;
   }).length;
 
+export const hostnamesIn = (environment: string, hostnames: readonly HostnameView[]) =>
+  hostnames
+    .filter(
+      (h) =>
+        !h.redirectTo &&
+        (h.state === 'active' || h.state === 'binding' || h.state === 'pending-dns') &&
+        (h.environment ?? productionEnvironment) === environment,
+    )
+    .map((h) => ({ hostname: h.hostname, active: h.state === 'active' }));
+
 const sinceOf = (
   environment: string,
   version: number | null,
@@ -104,7 +114,7 @@ export const EnvironmentsSection = ({
       const today = new Date(now());
       today.setHours(0, 0, 0, 0);
       const from = today.toISOString();
-      const [environments, definition, keys, clients, changes, all] = await Promise.all([
+      const [environments, definition, keys, clients, changes, all, named] = await Promise.all([
         api.environments
           .list(tenant, serviceId, signal)
           .catch((e: unknown) =>
@@ -117,6 +127,7 @@ export const EnvironmentsSection = ({
           .environmentHistory(tenant, serviceId, { limit: 50 }, signal)
           .catch(() => undefined),
         api.tasks(tenant, { service: serviceId, from, limit: 1 }, signal).catch(() => undefined),
+        api.serviceHostnames(tenant, serviceId, signal).catch(() => undefined),
       ]);
       const runs = await Promise.allSettled(
         (environments?.environments ?? []).map((e) =>
@@ -137,6 +148,7 @@ export const EnvironmentsSection = ({
               : undefined,
             frontends: clients ? frontendsIn(e.name, clients.clients, active) : undefined,
             since: sinceOf(e.name, e.version, log, definition.versions),
+            hostnames: hostnamesIn(e.name, named?.hostnames ?? []),
           },
         ]),
       );
