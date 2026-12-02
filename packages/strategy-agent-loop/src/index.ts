@@ -973,6 +973,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             };
           if (outcome.read)
             yield { type: 'kernel.notice', data: { kind: 'read', ...outcome.read } };
+          if (outcome.rerankFailed)
+            yield { type: 'kernel.notice', data: { stage: 'rerank-failed' } };
           if (call.name === 'generate_response') {
             generated = true;
             drafted = outcome.generated;
