@@ -90,6 +90,7 @@ import {
   nynorskReference,
   type TraceDeliveryStore,
   type TriggerRunStore,
+  type UploadConvertJob,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -593,6 +594,8 @@ export interface PlatformInput {
   envFlags?: readonly FlagKey[];
   observe?: (log: EventLog) => EventLog;
   blobStore?: BlobStore;
+  /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
+  uploadConvert?: (job: UploadConvertJob) => Promise<void>;
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
@@ -1630,6 +1633,11 @@ export const createPlatform = async (input: PlatformInput) => {
     sync,
     blobStore,
   } = runtime;
+  // The one intake for files a person sends with a question or in the playground (ADR 0077).
+  const uploads = runtimeDocumentStore(
+    blobStore,
+    input.uploadConvert ? { convert: input.uploadConvert } : {},
+  );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
     ...input.configurables,
@@ -2050,6 +2058,7 @@ export const createPlatform = async (input: PlatformInput) => {
       runtimeDocumentTypes(
         (await definitions.get('Service', compiled.service.tenant, compiled.service.id))?.definition
           .spec,
+        { converted: Boolean(input.uploadConvert) },
       ),
     media: async (compiled) =>
       runtimeMediaTypes(
@@ -2422,6 +2431,7 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.tracing ? { tracing: input.tracing } : {}),
     connections,
     blobs: blobStore,
+    uploads,
     prices,
     quota,
     tenantOperations,
@@ -2711,6 +2721,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         traces: { enabled: Boolean(input.traces?.()), content: Boolean(input.traces?.()?.content) },
         drafts,
+        convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
@@ -2851,7 +2862,7 @@ export const createPlatform = async (input: PlatformInput) => {
         overridePolicy,
         modelsOf,
         conversations: conversationTurns(conversations, callerOf, conversationId),
-        ...(blobStore ? { documents: runtimeDocumentStore(blobStore) } : {}),
+        ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
             const found = await blobStore.get({ tenant, path });

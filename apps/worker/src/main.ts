@@ -96,7 +96,12 @@ import {
 } from '@genai/providers-ai-gateway';
 import { EgressGuard } from '@genai/providers-mcp-client';
 import { nativeOutputStoreFromEnv } from '@genai/providers-azure-blob';
-import { createLocalConverter, pdfPageCount, readPdfLayout } from '@genai/providers-documents';
+import {
+  createLocalConverter,
+  pdfNeedsPassword,
+  pdfPageCount,
+  readPdfLayout,
+} from '@genai/providers-documents';
 import { parquetReader } from '@genai/providers-parquet';
 import {
   createTraceExporter,
@@ -163,6 +168,7 @@ import {
 } from './knowledge-handlers.js';
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
+import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
 import { runProgress } from './run-progress.js';
@@ -227,6 +233,7 @@ const knowledgeSource = db ? knowledgeSourceFromEnv(process.env, 'worker') : und
 // Read at start, so a bad value stops the worker before it takes a job.
 const indexConcurrency = indexConcurrencyOf(process.env);
 const convertConcurrency = convertConcurrencyOf(process.env);
+const uploadConvertConcurrency = uploadConvertConcurrencyOf(process.env);
 // Docling, when DOCLING_URL names a server (ADR 0042, issue 477): convert jobs ask it first, and the
 // text layer reads what it refuses. Without it, the text layer converts. A URL without its key
 // stops the worker at start (`workerBootProblems`).
@@ -241,7 +248,29 @@ const docling = process.env.DOCLING_URL
       onTask: (task) => log('docling task', { ...task }),
     })
   : undefined;
-log('document converter', { converter: docling ? 'docling' : 'text-layer', convertConcurrency });
+// Files sent with a question get a Docling client of their own for each job: a question waits 2
+// minutes, so the server is asked to stop a task by then and the client polls often (ADR 0077).
+// `convert` takes no signal, so once the worker gives the try up for the text layer, the client's
+// clock jumps past every deadline it keeps: it stops at its next poll or busy wait instead of
+// asking for a replica for up to 50 minutes. Its task line then shows that jump in its times.
+const givenUpMs = 7 * 24 * 60 * 60 * 1000;
+const uploadDocling = process.env.DOCLING_URL
+  ? (gaveUp: () => boolean) =>
+      doclingConverter({
+        url: process.env.DOCLING_URL ?? '',
+        credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
+        documentTimeoutSeconds: 100,
+        pollIntervalMs: 3_000,
+        now: () => new Date(Date.now() + (gaveUp() ? givenUpMs : 0)),
+        countPages: pdfPageCount,
+        onTask: (task) => log('docling upload task', { ...task, gaveUp: gaveUp() }),
+      })
+  : undefined;
+log('document converter', {
+  converter: docling ? 'docling' : 'text-layer',
+  convertConcurrency,
+  uploadConvertConcurrency,
+});
 const knowledgeServer = knowledgeSource
   ? openKnowledgePools({ ...knowledgeSource, max: knowledgePoolSizeOf(indexConcurrency) }, 'worker')
   : undefined;
@@ -314,6 +343,17 @@ const polledSources: PolledSource[] =
 if (gatewayUsage.config && !db) log('gateway usage is off: it needs a database');
 const work = [
   ...platformWork,
+  // PDF and Word files sent with a question, read next to their upload (ADR 0077).
+  uploadConvertWork({
+    blobs: new FileSystemBlobStore(blobDir),
+    ...(uploadDocling ? { docling: uploadDocling } : {}),
+    converter: createLocalConverter({
+      onUnreadablePage: (page) => log('a PDF page of an upload could not be read', { ...page }),
+    }),
+    pdfNeedsPassword,
+    concurrency: uploadConvertConcurrency,
+    log,
+  }),
   ...(db && polledSources.length > 0
     ? [usagePollWork({ sources: polledSources, store: db.usageBuckets, log })]
     : []),

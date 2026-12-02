@@ -57,7 +57,13 @@ import {
   PostgresJobRuns,
   postgresSourceFromEnv,
 } from '@genai/providers-postgres';
-import { knowledgeDropQueue, knowledgeFieldsQueue, knowledgeKeys } from '@genai/jobs';
+import {
+  knowledgeDropQueue,
+  knowledgeFieldsQueue,
+  knowledgeKeys,
+  uploadConvertQueue,
+  type UploadConvertJob,
+} from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
 import { parse as parseYaml } from 'yaml';
 import { FileSystemBlobStore } from '@genai/port-blob';
@@ -176,6 +182,10 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
       await (
         await started()
       ).send(knowledgeDropQueue, input, { key: knowledgeKeys.drop(input.dataset) });
+    },
+    // A PDF or Word file sent with a question, read by the worker while the question waits (ADR 0077).
+    uploadConvert: async (job: UploadConvertJob) => {
+      await (await started()).send(uploadConvertQueue, job);
     },
     // New fields on a dataset's stored documents, written by the worker (ADR 0042).
     refreshFields: async (input: { tenant: string; dataset: string; fill: string }) => {
@@ -597,6 +607,7 @@ const assembly = readAssembly(
   assemblyVersion(version, buildTimeOf(process.env.APP_BUILT_AT)),
 );
 log('assistant assembly', { script: assembly?.script ?? null });
+const jobRuns = db ? knowledgeJobRuns(db.runtimePool) : undefined;
 const platform = await createPlatform({
   envFlags: envFlagsIn(process.env),
   platformTenant,
@@ -666,7 +677,7 @@ const platform = await createPlatform({
     gateSeed: seedList('gates.yaml'),
     ruleSeed: seedList('guardrail-rules.yaml'),
     // The platform adds every dataset on `connection: knowledge` (createPlatform).
-    ...(db ? { jobRuns: { runsAsJobs: () => false, ...knowledgeJobRuns(db.runtimePool) } } : {}),
+    ...(jobRuns ? { jobRuns: { runsAsJobs: () => false, ...jobRuns } } : {}),
   },
   traces: () =>
     traces && process.env.TRACES_ENDPOINT
@@ -728,6 +739,8 @@ const platform = await createPlatform({
     onError: (error) => log('live drafts failed', { error: String(error) }),
   },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
+  // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
+  ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
