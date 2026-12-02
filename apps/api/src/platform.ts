@@ -27,6 +27,7 @@ import { refusedRight, type Access } from './access.js';
 import { requireRight, rights, rightsOf, seesUsage } from './rights.js';
 import {
   actorOf,
+  auditVias,
   operatorOnlyRefused,
   operatorOnlySettingType,
   settingsConflictMessage,
@@ -57,6 +58,7 @@ import { readOnlyInLockdown } from './lockdown.js';
 import { onlyTypes, toTimeline, type TaskReader } from './timeline.js';
 import { withContentReason } from './openapi/content-reason.js';
 import { isPersonActor, type ActorNames } from './actor-names.js';
+import type { AuditTargetNames } from './audit-target-names.js';
 import { shownReason } from './system-reasons.js';
 import type { ServiceDrafts } from './service-drafts.js';
 
@@ -87,6 +89,7 @@ export interface PlatformApiOptions {
   inbox?: (viewer: Principal) => Promise<InboxItem[]>;
   lifecycle?: (tenant: string, service: string) => Promise<{ state: string }>;
   names?: ActorNames;
+  targetNames?: AuditTargetNames;
   drafts?: Pick<ServiceDrafts, 'followPublish'>;
   now?: () => Date;
   lockdown?: boolean;
@@ -228,9 +231,17 @@ const AuditEntry = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(auditVias)
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
+    targetName: z
+      .string()
+      .optional()
+      .describe('The human name of the target, such as the title of a demo, when it has one'),
     reason: z.string(),
     systemReason: z
       .literal(true)
@@ -1451,11 +1462,20 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
       entries.filter((e) => named(e.actor)).map((e) => e.actor),
     );
     const detailed = await withFlagDetails(entries, { events: admin.events, names: options.names });
+    const targetNames = await options.targetNames?.(
+      tenant,
+      entries.map((e) => e.target),
+    );
     return c.json(
       {
         data: detailed.map((e) => {
           const actorName = named(e.actor) ? names?.get(e.actor) : undefined;
-          const shown = { ...e, ...shownReason(e.reason) };
+          const targetName = targetNames?.get(e.target);
+          const shown = {
+            ...e,
+            ...shownReason(e.reason),
+            ...(targetName ? { targetName } : {}),
+          };
           return actorName ? { ...shown, actorName } : shown;
         }),
         total: shown.length,

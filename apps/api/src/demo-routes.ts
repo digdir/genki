@@ -75,6 +75,7 @@ import { sceneTag, sceneTags, withSceneIds } from './demo-director.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
+import { storedSystemReason } from './system-reasons.js';
 
 export const demoActions = [
   'platform.demo.save',
@@ -913,7 +914,7 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.start',
-              'recorded by the demo recorder',
+              storedSystemReason('demoRecorder'),
               `demo-recording:${id}`,
               () =>
                 one(async () => {
@@ -1023,7 +1024,7 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.finish',
-              'recorded by the demo recorder',
+              storedSystemReason(status === 'failed' ? 'recordingFailed' : 'recordingRecorded'),
               `demo-recording:${g.found.id}`,
               () =>
                 one(() =>
@@ -1289,7 +1290,7 @@ export const createDemosModule =
                 const done = await audited(
                   principal,
                   'platform.demo.recording.finish',
-                  'recorded by the demo recorder',
+                  storedSystemReason('demoRecorder'),
                   `demo-voice-sample:${voice.id}`,
                   () =>
                     one(async () => {
@@ -1348,7 +1349,7 @@ export const createDemosModule =
             const done = await audited(
               principal,
               'platform.demo.recording.finish',
-              'recorded by the demo recorder',
+              storedSystemReason('demoRecorder'),
               `demo-voice-sample:${voice.id}`,
               () =>
                 one(async () => {

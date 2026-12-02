@@ -300,6 +300,7 @@ const targetOf = (
       service,
     };
   }
+  if (entry.targetName) return { text: entry.targetName };
   const id = typed[2].replace(/^\d{9}\//, '');
   const versioned = /^(.+)@(\d+)$/.exec(id);
   return {
@@ -391,7 +392,7 @@ export const changeText = (entry: AuditRow, t: T = nbT, tenantName = '') => {
   return `${target ? `${label} ${target.text}` : label}${suffix}`;
 };
 
-export const actorOf = (
+export const personOf = (
   entry: AuditRow,
   t: T,
   keyName: (id: string) => string | undefined = () => undefined,
@@ -405,6 +406,15 @@ export const actorOf = (
   if (/^(platform|worker):/.test(entry.actor)) return t('common.actorPlatform');
   if (entry.actor.startsWith('employee:')) return entry.actorName ?? t('common.actorEmployee');
   return t('logRuns.actorSystem');
+};
+
+export const actorOf = (
+  entry: AuditRow,
+  t: T,
+  keyName: (id: string) => string | undefined = () => undefined,
+) => {
+  const who = personOf(entry, t, keyName);
+  return entry.via === 'design-connector' ? t('common.actorViaClaude', { who }) : who;
 };
 
 const sameMinutes = 10 * 60_000;

@@ -75,9 +75,11 @@ export interface AuditRow {
   actor: string;
   actorName?: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
+  targetName?: string;
   reason: string;
   flag?: { key: string; on?: boolean | null; person?: { self: boolean; name?: string } };
 }
