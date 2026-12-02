@@ -313,6 +313,7 @@ export class Workspace {
   quotedText: string | undefined;
   /** The resolved answer differs from what the stream showed, so it is sent again. */
   restream = false;
+  cutAnswers: string[] = [];
   attached: Chunk[] = [];
   sourceOrder: Chunk[] = [];
   citationValidation: CitationValidation | undefined;

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import {
   nodeMismatch,
   parseOptions,
   readStamp,
+  repoLocalGitVars,
   rerunNote,
   rerunStep,
   rerunsEverything,
@@ -21,6 +22,7 @@ import {
   testReporter,
   verifySteps,
   vitestWorkers,
+  withoutRepoGitVars,
   workingTree,
   writeStamp,
   type Plan,
@@ -29,8 +31,9 @@ import {
 import { repoRoot } from './setup.ts';
 
 const dirs: string[] = [];
+// The repositories here are the tests' own, never the one a git hook running the tests points at.
 const sh = (cwd: string, ...args: string[]) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  execFileSync('git', args, { cwd, encoding: 'utf8', env: withoutRepoGitVars(process.env) }).trim();
 
 const repo = () => {
   const dir = mkdtempSync(join(tmpdir(), 'genki-verify-test-'));
@@ -47,6 +50,49 @@ const repo = () => {
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('git variables from a hook', () => {
+  it('runs the tests without the repository-local git variables of whoever started them', () => {
+    expect(repoLocalGitVars.filter((name) => name in process.env)).toEqual([]);
+  });
+
+  it('leaves out every variable that ties git to one repository and keeps the rest', () => {
+    const env = withoutRepoGitVars({
+      GIT_DIR: '/repo/.git',
+      GIT_WORK_TREE: '/repo',
+      GIT_INDEX_FILE: '/repo/.git/index',
+      GIT_COMMON_DIR: '/repo/.git',
+      GIT_OBJECT_DIRECTORY: '/repo/.git/objects',
+      GIT_AUTHOR_NAME: 'kept',
+      PATH: '/usr/bin',
+    });
+    expect(env).toEqual({ GIT_AUTHOR_NAME: 'kept', PATH: '/usr/bin' });
+  });
+
+  it('lists what git itself calls repository-local', () => {
+    const listed = sh(tmpdir(), 'rev-parse', '--local-env-vars').split('\n');
+    const dropped = Object.keys(
+      withoutRepoGitVars(Object.fromEntries(listed.map((n) => [n, 'x']))),
+    );
+    expect(dropped).toEqual([]);
+  });
+
+  it('builds a test repository of its own while GIT_DIR points at another one', () => {
+    const outer = repo();
+    const before = sh(outer, 'rev-parse', 'HEAD');
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = join(outer, '.git');
+    try {
+      const inner = repo();
+      expect(sh(inner, 'rev-list', '--count', 'HEAD')).toBe('1');
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+    }
+    expect(sh(outer, 'rev-parse', 'HEAD')).toBe(before);
+    expect(sh(outer, 'rev-list', '--count', 'HEAD')).toBe('1');
+  });
 });
 
 describe('the verify stamp', () => {
@@ -76,6 +122,22 @@ describe('the verify stamp', () => {
     sh(dir, 'commit', '-q', '-m', 'second');
     expect(stampFresh(readStamp(dir), sh(dir, 'rev-parse', 'HEAD^{tree}'))).toBe(true);
     expect(stampFresh(readStamp(dir), workingTree(dir))).toBe(true);
+  });
+
+  it('sees a same-size edit made in the same second the index was written', () => {
+    const dir = repo();
+    sh(dir, 'config', 'core.trustCtime', 'false');
+    sh(dir, 'config', 'core.checkStat', 'minimal');
+    const edited = Date.parse('2026-01-01T00:00:00.500Z') / 1000;
+    const indexWritten = Date.parse('2026-01-01T00:00:00.999Z') / 1000 + 0.0007;
+    utimesSync(join(dir, 'a.ts'), edited, edited);
+    sh(dir, 'update-index', '--refresh');
+    writeFileSync(join(dir, 'a.ts'), 'export const a = 2;\n');
+    utimesSync(join(dir, 'a.ts'), edited, edited);
+    utimesSync(join(dir, '.git', 'index'), indexWritten, indexWritten);
+    const stamp = workingTree(dir);
+    sh(dir, 'add', '-A');
+    expect(stamp).toBe(sh(dir, 'write-tree'));
   });
 
   it('goes stale after any later edit', () => {

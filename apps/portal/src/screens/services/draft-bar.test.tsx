@@ -51,7 +51,11 @@ type Reply = (url: string, method: string) => Response | undefined;
 
 const openService = async (
   hash: string,
-  { draft, reply }: { draft?: Record<string, unknown>; reply?: Reply } = {},
+  {
+    draft,
+    reply,
+    address,
+  }: { draft?: Record<string, unknown>; reply?: Reply; address?: Record<string, unknown> } = {},
 ) => {
   const calls: Call[] = [];
   const base = mockFetch(exampleServices, logTimelines, liveModels, exampleDatasets, {
@@ -64,7 +68,9 @@ const openService = async (
     const method = init?.method ?? 'GET';
     const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
     calls.push({ url, method, body });
-    return reply?.(url, method) ?? base(input, init);
+    const answer = reply?.(url, method) ?? (await base(input, init));
+    if (!address || method !== 'POST' || !url.endsWith('/api/definitions')) return answer;
+    return Response.json({ ...((await answer.json()) as object), address }, answer);
   };
   const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
   await auth.login();
@@ -349,6 +355,37 @@ describe('the publish page', () => {
     expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
     const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
     expect(post).toBeTruthy();
+  });
+});
+
+describe('the address after a publish', () => {
+  it('says the address comes in a few minutes after the publish that gives it one', async () => {
+    const reply: Reply = (url, method) =>
+      method === 'GET' && url.endsWith('/rapportassistenten/draft/checks')
+        ? Response.json({ service: 'rapportassistenten', revision: 1, ready: true, problems: [] })
+        : undefined;
+    const calls = await openService('#/services/rapportassistenten/setup', {
+      draft: withInstructions('Svar kort.'),
+      reply,
+      address: {
+        outcome: 'assigned',
+        hostname: 'rapportassistenten.apps.genki.digdir.cloud',
+        state: 'binding',
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Publiser' }));
+    await screen.findByRole('heading', { level: 1, name: 'Publiser Rapportassistenten' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
+    const button = screen.getByRole('button', { name: 'Publiser' });
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.click(button);
+
+    expect(
+      await screen.findByText(
+        'Utgave 8 er publisert. Tjenesten får adressen rapportassistenten.apps.genki.digdir.cloud om noen minutter.',
+      ),
+    ).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'))).toBe(true);
   });
 });
 

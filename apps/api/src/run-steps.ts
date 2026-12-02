@@ -172,7 +172,14 @@ const stopText = (reason: string, category: string | undefined) => {
 };
 
 const counted = (
-  key: 'steps.hits' | 'steps.searches' | 'steps.chunks' | 'steps.documents' | 'steps.sources',
+  key:
+    | 'steps.hits'
+    | 'steps.searches'
+    | 'steps.chunks'
+    | 'steps.documents'
+    | 'steps.sources'
+    | 'steps.uncitedBlocks'
+    | 'steps.adjustedDeadMarkers',
   n: number,
 ) => t(key, { count: n });
 
@@ -318,6 +325,12 @@ const nextMoves: Record<string, ApiKey> = {
   finalize: 'steps.nextFinalize',
   'ask-clarification': 'steps.nextClarify',
   grounding: 'steps.nextGrounding',
+};
+
+const verifierOutcomes: Record<string, ApiKey> = {
+  answer: 'steps.verifierAnswer',
+  partial: 'steps.verifierPartial',
+  'not-covered': 'steps.verifierNotCovered',
 };
 
 const citationActions: Record<string, ApiKey> = {
@@ -736,7 +749,11 @@ export class RunMapper {
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
     if (stage === 'citations') return this.citations(e, ts, prev, data);
+    if (stage === 'verifier') return this.verifier(e, ts, prev, data);
     if (stage === 'answer-discarded') return this.discarded(e, ts, data);
+    if (stage === 'sentence-citations') return this.sentenceCitations(e, ts, prev, data);
+    if (stage === 'answer-written') return this.answerWritten(e, ts, prev);
+    if (stage === 'answer-truncated') return this.truncated(e, ts, data);
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
     if (kind === 'decision') return this.decision(e, ts, data);
@@ -1304,18 +1321,142 @@ export class RunMapper {
     );
   }
 
+  private verifier(e: Event, ts: number, prev: number, data: Data) {
+    const outcome = lookup(verifierOutcomes, String(data.outcome ?? ''));
+    const gaps = (Array.isArray(data.gaps) ? data.gaps : []).filter(
+      (g): g is string => typeof g === 'string',
+    );
+    const claims = num(data.claims) ?? 0;
+    const removed = num(data.removed) ?? 0;
+    const summary =
+      data.degraded === true
+        ? t('steps.verifierUnchecked')
+        : data.called === false
+          ? t('steps.verifierNoCall', { outcome })
+          : outcome;
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'guard',
+        title: t('steps.verifierTitle'),
+        summary,
+        blocks: [
+          ...(claims
+            ? [
+                {
+                  kind: 'kv' as const,
+                  rows: [
+                    [t('steps.verifierClaims'), String(claims)],
+                    [t('steps.verifierRemoved'), String(removed)],
+                  ] as [string, string][],
+                },
+              ]
+            : []),
+          ...(gaps.length
+            ? [{ kind: 'list' as const, label: t('steps.verifierGaps'), items: gaps }]
+            : []),
+        ],
+        ...(data.outcome === 'answer' ? {} : { warning: true }),
+        ...this.rawOf(data),
+      }),
+      true,
+    );
+  }
+
+  private sentenceCitations(e: Event, ts: number, prev: number, data: Data) {
+    const cited = num(data.cited) ?? 0;
+    const claims = num(data.claims);
+    const uncitedBlocks = num(data.uncited) ?? 0;
+    const summary = [
+      cited ? t('steps.sentenceLocated', { located: num(data.located) ?? 0, cited }) : '',
+      claims
+        ? t('steps.uncitedClaims', { uncited: num(data.uncitedClaims) ?? 0, claims })
+        : uncitedBlocks
+          ? counted('steps.uncitedBlocks', uncitedBlocks)
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'guard',
+        title: t('steps.sentenceCitationsTitle'),
+        summary,
+        blocks: [],
+        ...this.rawOf(data),
+      }),
+      true,
+    );
+  }
+
+  private answerWritten(e: Event, ts: number, prev: number) {
+    const call = this.pendingUsage.pop();
+    if (call) {
+      call.title = t('steps.answerWritten');
+      return void this.emit(call);
+    }
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'model',
+        title: t('steps.answerWritten'),
+        summary: t('steps.answerWritten'),
+        blocks: [],
+      }),
+    );
+  }
+
+  private truncated(e: Event, ts: number, data: Data) {
+    const tokens = num(data.maxTokens);
+    const text = t('steps.truncated', { tokens: tokens === undefined ? '?' : nbCount(tokens) });
+    this.warn(text);
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.truncatedTitle'),
+      summary: text,
+      at: this.offset(ts),
+      warning: true,
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private adjusted(e: Event, ts: number, data: Data, text: string) {
+    this.out.push({ kind: 'retract', reason: 'discarded' });
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.adjustedTitle'),
+      summary: text,
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
   private discarded(e: Event, ts: number, data: Data) {
     // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
     if (data.reason === 'renumbered' || data.reason === 'uncited-blocks') {
       this.out.push({ kind: 'retract', reason: 'discarded' });
       return;
     }
+    if (data.reason === 'chunk-ids') return this.adjusted(e, ts, data, t('steps.adjustedChunkIds'));
+    if (data.reason === 'unknown-markers')
+      return this.adjusted(e, ts, data, t('steps.adjustedUnknownMarkers'));
+    if (data.reason === 'dead-markers')
+      return this.adjusted(e, ts, data, counted('steps.adjustedDeadMarkers', num(data.count) ?? 0));
+    if (data.reason === 'no-answer') return this.adjusted(e, ts, data, t('steps.adjustedNoAnswer'));
     const text =
       data.reason === 'uncited'
         ? t('steps.discardedUncited')
         : data.reason === 'beyond-decline'
           ? t('steps.discardedBeyondDecline')
-          : t('steps.discardedGate');
+          : data.reason === 'unsupported-claims'
+            ? t('steps.discardedUnsupported')
+            : data.reason === 'not-covered'
+              ? t('steps.discardedNotCovered')
+              : data.reason === undefined
+                ? t('steps.discardedGate')
+                : t('steps.discardedOther');
     this.warn(text);
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({

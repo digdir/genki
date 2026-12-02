@@ -176,7 +176,8 @@ describe('shell', () => {
   it.each([
     ['#/status', '#/developer/status'],
     ['#/developer/api/code', '#/developer/api'],
-    ['#/developer/settings', '#/settings/all'],
+    ['#/settings/all', '#/developer/settings'],
+    ['#/settings/all?setting=search.top_k', '#/developer/settings?setting=search.top_k'],
     ['#/step-flows', '#/developer/step-flows'],
     ['#/step-flows/ai-overview', '#/developer/step-flows/ai-overview'],
     ['#/log?tab=changes', '#/log/changes'],

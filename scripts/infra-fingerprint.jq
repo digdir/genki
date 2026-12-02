@@ -10,6 +10,18 @@ def used($template; $seed):
 
 def apps_module: .type == "Microsoft.Resources/deployments" and .name == "containerapps";
 
+def resource_ref:
+  "resourceId('" + .type + "', " +
+  (if .name | startswith("[") then .name[1:-1] else "'" + .name + "'" end) + ")";
+
+def database_resources($all):
+  def grow:
+    . as $selected
+    | . + [$all[] | select(.type and .name) | resource_ref as $ref | select(any($selected[]; tojson | contains($ref)))]
+    | unique_by([.type, .name]);
+  [$all[] | select(.type == "Microsoft.Resources/deployments" and (.name == "postgres" or .name == "knowledge-postgres"))]
+  | until(. == grow; grow);
+
 def apps_interface:
   .properties.template as $inner
   | [
@@ -31,7 +43,10 @@ def apps_interface:
 
 (.templateJson | fromjson) as $template
 | (.parametersJson | fromjson | .parameters) as $values
-| [$template.resources[] | if apps_module then apps_interface else . end] as $resources
+| (if $ARGS.named.scope == "databases"
+    then database_resources($template.resources)
+    else [$template.resources[] | if apps_module then apps_interface else . end]
+  end) as $resources
 | [$resources[] | if .template.outputs then del(.template) else del(.properties.template) end] as $seed
 | used($template; $seed) as $u
 | {

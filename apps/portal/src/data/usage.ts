@@ -97,15 +97,21 @@ export const usageServices: UsageServiceInfo[] = [
   },
 ];
 
-const shape: Record<string, { base: number; weekend: number; inputShare: number; perRun: number }> =
-  {
-    rapportassistenten: { base: 520000, weekend: 0.12, inputShare: 0.92, perRun: 4500 },
-    vedtaksutkast: { base: 430000, weekend: 0, inputShare: 0.88, perRun: 20000 },
-    soknadsuttrekk: { base: 240000, weekend: 0.05, inputShare: 0.95, perRun: 3100 },
-    'nettsider-nynorsk': { base: 260000, weekend: 1, inputShare: 0.5, perRun: 7000 },
-    horingsoppsummering: { base: 0, weekend: 0, inputShare: 0.93, perRun: 3000 },
-    motereferat: { base: 70000, weekend: 0, inputShare: 0.8, perRun: 25000 },
-  };
+export interface UsageShape {
+  base: number;
+  weekend: number;
+  inputShare: number;
+  perRun: number;
+}
+
+const shape: Record<string, UsageShape> = {
+  rapportassistenten: { base: 520000, weekend: 0.12, inputShare: 0.92, perRun: 4500 },
+  vedtaksutkast: { base: 430000, weekend: 0, inputShare: 0.88, perRun: 20000 },
+  soknadsuttrekk: { base: 240000, weekend: 0.05, inputShare: 0.95, perRun: 3100 },
+  'nettsider-nynorsk': { base: 260000, weekend: 1, inputShare: 0.5, perRun: 7000 },
+  horingsoppsummering: { base: 0, weekend: 0, inputShare: 0.93, perRun: 3000 },
+  motereferat: { base: 70000, weekend: 0, inputShare: 0.8, perRun: 25000 },
+};
 
 const modelInputShare: Record<string, number> = {
   'aivar/borealis-27b': 0.85,
@@ -122,16 +128,17 @@ const modelPerRun: Record<string, number> = {
 };
 
 const MINI = 'foundry-openai/gpt-4.1-mini';
-const growth: Record<number, number> = {
-  2: 0.5,
-  3: 0.5,
-  4: 0.55,
-  5: 0.66,
-  6: 0.34,
-  7: 0.82,
-  8: 1,
-  9: 1,
+const growthByMonthsAgo: Record<number, number> = {
+  0: 1,
+  1: 1,
+  2: 0.82,
+  3: 0.34,
+  4: 0.66,
+  5: 0.55,
+  6: 0.5,
+  7: 0.5,
 };
+const bursts: Record<number, number> = { 0: 590000, 1: 310000, 13: 40000, 14: 40000 };
 const random = (i: number) => {
   const x = Math.sin(i * 12.9898) * 43758.5453;
   return x - Math.floor(x);
@@ -169,31 +176,25 @@ export const zeroUsage = (): UsageTotals => ({
 });
 
 const tokensFor = (
+  s: UsageShape | undefined,
   service: string,
-  month: number,
-  day: number,
-  weekday: number,
-  partial: boolean,
+  date: Date,
+  daysAgo: number,
+  monthsAgo: number,
   index: number,
 ) => {
-  const s = shape[service] ?? { base: 0, weekend: 0, inputShare: 0.9, perRun: 4000 };
+  const weekday = date.getUTCDay();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const base = s ?? { base: 0, weekend: 0, inputShare: 0.9, perRun: 4000 };
   const weekend = weekday === 0 || weekday === 6;
-  let t =
-    s.base *
-    (weekend ? s.weekend : 1) *
+  if (service === 'horingsoppsummering') return bursts[daysAgo] ?? 0;
+  const t =
+    base.base *
+    (weekend ? base.weekend : 1) *
     (0.8 + random(month * 100 + day * 7 + index) * 0.4) *
-    (growth[month] ?? 1);
-  if (service === 'horingsoppsummering')
-    t =
-      month === 9 && day === 5
-        ? 310000
-        : month === 9 && day === 6
-          ? 590000
-          : month === 8 && (day === 22 || day === 23)
-            ? 40000
-            : 0;
-  if (partial && service !== 'horingsoppsummering') t *= 0.45;
-  return t;
+    (growthByMonthsAgo[monthsAgo] ?? 0.5);
+  return daysAgo === 0 ? t * 0.45 : t;
 };
 
 const latencyOf = (runs: number, seed: number) =>
@@ -213,6 +214,10 @@ export const buildExampleUsage = (
   to = '2026-10-06T10:00:00.000Z',
   days = 190,
   project?: string,
+  catalogue: { services: UsageServiceInfo[]; shapes: Record<string, UsageShape> } = {
+    services: usageServices,
+    shapes: shape,
+  },
 ): UsageReport => {
   const only = project
     ? (exampleProjects.find((p) => p.id === project)?.services ?? [])
@@ -226,16 +231,17 @@ export const buildExampleUsage = (
     const date = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - i));
     const month = date.getUTCMonth();
     const day = date.getUTCDate();
-    const partial = i === 0;
+    const monthsAgo =
+      (end.getUTCFullYear() - date.getUTCFullYear()) * 12 + end.getUTCMonth() - month;
     const services: NonNullable<UsageReport['daily'][number]['byService']> = {};
     const models: Record<string, UsageTotals> = {};
     let dayTotal = zeroUsage();
-    usageServices.forEach((s, index) => {
+    catalogue.services.forEach((s, index) => {
       if (only && !only.includes(s.id)) return;
-      const t = tokensFor(s.id, month, day, date.getUTCDay(), partial, index);
+      const t = tokensFor(catalogue.shapes[s.id], s.id, date, i, monthsAgo, index);
       const fb = fallbackShare(s.id);
       const cost = ((t / 1000) * (priceOf(s.model) * (1 - fb) + priceOf(MINI) * fb)) / 100;
-      const shp = shape[s.id] ?? { inputShare: 0.9, perRun: 4000 };
+      const shp = catalogue.shapes[s.id] ?? { inputShare: 0.9, perRun: 4000 };
       const u = totals(t, shp.inputShare, shp.perRun, cost);
       services[s.id] = { ...u, latency: latencyOf(u.requests, month * 100 + day + index) };
       byService[s.id] = add(byService[s.id] ?? zeroUsage(), u);
@@ -273,6 +279,9 @@ export const buildExampleUsage = (
     daily,
     byService: Object.entries(byService).map(([service, usage], index) => ({
       service,
+      ...(usageServices.some((s) => s.id === service)
+        ? {}
+        : { title: catalogue.services.find((s) => s.id === service)?.name ?? service }),
       usage,
       latency: latencyOf(usage.requests, index),
       people: index === 0 ? null : 6 + index * 4,

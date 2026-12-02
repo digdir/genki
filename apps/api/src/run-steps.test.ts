@@ -688,6 +688,107 @@ describe('the run mapper', () => {
     expect(mapper.steps.filter((s) => s.type === 'note')).toEqual([]);
   });
 
+  it('shows the sentence check with the share of located citations and the sentences without a citation', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'gate', status: 'sufficient' }),
+      usage(4000, 900, 120),
+      notice(4100, {
+        stage: 'sentence-citations',
+        located: 28,
+        missed: 0,
+        cited: 32,
+        uncited: 1,
+        claims: 40,
+        uncitedClaims: 3,
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    const step = mapper.steps.find((s) => s.type === 'guard' && s.title !== 'Kontrollerte kildene');
+    expect(step).toMatchObject({
+      title: 'Kontrollerte kildehenvisningene per setning',
+      summary: '28 av 32 peker på setninger i kilden · 3 av 40 setninger uten kildehenvisning',
+      tokens: 1020,
+    });
+    expect(mapper.steps.some((s) => s.title === 'Ukjent hendelse')).toBe(false);
+  });
+
+  it('shows the paragraphs without a citation when a run from before the sentence count has only those', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'sentence-citations', located: 0, missed: 0, cited: 0, uncited: 2 }),
+    ]).steps;
+
+    expect(steps[0]).toMatchObject({ summary: '2 avsnitt uten kildehenvisning' });
+  });
+
+  it('gives the call that wrote the answer a step of its own, so the citation check shows only its own time and tokens', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'gate', status: 'sufficient', strategy: 'finalize' }),
+      usage(25_000, 19_678, 2_893),
+      notice(25_010, { stage: 'answer-written', iteration: 1 }),
+      usage(30_000, 14_000, 2_500),
+      notice(30_010, { stage: 'citations', action: 'backfill', adopted: true }),
+    ]).steps;
+
+    expect(steps.map((s) => [s.title, s.tokens, s.durationSeconds])).toEqual([
+      ['Kontrollerte kildene', undefined, 0],
+      ['Skrev svaret', 22_571, 25],
+      ['Kontrollerte kildehenvisningene', 16_500, 5],
+    ]);
+  });
+
+  it('warns that an answer was cut at the output cap and names the cap', () => {
+    seq = 0;
+    const run = mapRun([notice(0, { stage: 'answer-truncated', maxTokens: 4000 })]);
+
+    expect(run.steps[0]).toMatchObject({
+      type: 'note',
+      title: 'Svaret ble kuttet',
+      summary: 'Svaret nådde lengdegrensen på 4\u00a0000 tokens og ble kuttet.',
+      warning: true,
+    });
+  });
+
+  it.each([
+    ['chunk-ids', {}, 'Gjorde tekstbit-id-er i svaret om til kildehenvisninger.'],
+    ['unknown-markers', {}, 'Fjernet kildehenvisninger som ikke pekte på noen kilde.'],
+    ['dead-markers', { count: 3 }, 'Fjernet 3 fotnotetegn som ikke pekte på noen kilde.'],
+    ['no-answer', {}, 'Svarte med tjenestens egen tekst for spørsmål kildene ikke dekker.'],
+  ])(
+    'names an answer changed for %s as an adjustment, never as sources that did not hold',
+    (reason, extra, summary) => {
+      const mapper = new RunMapper({ details: true });
+      const changes = [notice(0, { stage: 'answer-discarded', reason, ...extra })].flatMap((e) =>
+        mapper.push(e),
+      );
+
+      expect(changes).toContainEqual({ kind: 'retract', reason: 'discarded' });
+      expect(mapper.steps).toEqual([
+        expect.objectContaining({ title: 'Justerte svaret', summary }),
+      ]);
+      expect(mapper.steps[0]?.warning).toBeUndefined();
+    },
+  );
+
+  it('keeps the warning that the sources did not hold for a draft the gate discarded', () => {
+    seq = 0;
+    const steps = mapRun([notice(0, { stage: 'answer-discarded', iteration: 2 })]).steps;
+
+    expect(steps[0]).toMatchObject({
+      summary: 'Et svarutkast ble forkastet fordi kildene ikke holdt.',
+      warning: true,
+    });
+  });
+
+  it('calls a draft discarded for a reason it does not know discarded, without blaming the sources', () => {
+    seq = 0;
+    const steps = mapRun([notice(0, { stage: 'answer-discarded', reason: 'x-new' })]).steps;
+
+    expect(steps[0]).toMatchObject({ summary: 'Et svarutkast ble forkastet.', warning: true });
+  });
+
   it('shows a decline cut to its decline and offer as a cut, not as a rewrite for citations', () => {
     const mapper = new RunMapper({ details: true });
     [
@@ -699,6 +800,67 @@ describe('the run mapper', () => {
     expect(mapper.steps.map((s) => [s.title, s.summary])).toEqual([
       ['Kontrollerte kildehenvisningene', 'Beholdt avslaget uten det som ble lagt til etter det'],
       ['Svarutkast forkastet', 'Svaret ble kortet ned til avslaget.'],
+    ]);
+  });
+
+  it('shows the final verifier with its claims, what it removed and what is missing', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        verdict: 'partial',
+        called: true,
+        claims: 4,
+        removed: 1,
+        gaps: ['budsjettet for 2025'],
+      }),
+      notice(1, { stage: 'answer-discarded', reason: 'unsupported-claims' }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
+      ['Kontrollerte svaret mot kildene', 'Delvis svar: noe mangler eller ble tatt ut', true],
+      ['Svarutkast forkastet', 'Påstander uten støtte i kildene ble tatt ut av svaret.', true],
+    ]);
+    expect(mapper.steps[0]?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '4'],
+          ['Tatt ut', '1'],
+        ],
+      },
+      { kind: 'list', label: 'Dette mangler', items: ['budsjettet for 2025'] },
+    ]);
+  });
+
+  it('shows a verifier that could not check the answer as unchecked', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        called: true,
+        claims: 0,
+        removed: 0,
+        gaps: [],
+        degraded: true,
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
+      ['Svaret kunne ikke kontrolleres', true],
+    ]);
+  });
+
+  it('shows a not covered verdict reached without a model call', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'verifier', outcome: 'not-covered', called: false, claims: 0, gaps: [] }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Kontrollerte svaret mot kildene', 'Kildene dekker ikke spørsmålet (uten modellkall)'],
     ]);
   });
 

@@ -49,8 +49,8 @@ export const setup = {
   startChatOwn: "The platform's chat",
   startFrontends: 'own frontends: {names}',
   registeredFrontends:
-    'Registered own frontends: {names}. They are managed under "Own frontends" above.',
-  noFrontends: 'No own frontends are registered. Register them under "Own frontends" above.',
+    'Registered own frontends: {names}. They are managed under "Own frontends" below.',
+  noFrontends: 'No own frontends are registered. Register them under "Own frontends" below.',
   startApi: 'API',
   startMcp: 'MCP',
   startOpenai: 'OpenAI-compatible API',
