@@ -151,8 +151,9 @@ export interface AssistantOptions {
 export type View = 'new' | 'loading' | 'ready' | 'notfound' | 'error';
 export type Page = 'chat' | 'settings' | 'project';
 
-/** What the main column shows of the reader's projects: a project's page, or its form. */
+/** What the main column shows of the reader's projects: all of them, one's page, or its form. */
 export type ProjectView =
+  | { kind: 'list' }
   | { kind: 'page'; id: string; created?: boolean | undefined }
   | { kind: 'new'; thread?: string | undefined }
   | { kind: 'edit'; id: string };
@@ -1495,6 +1496,12 @@ export const useAssistant = ({
     projectsFailed,
     reloadProjects,
     projectView: page === 'project' ? projectView : undefined,
+    /** «Prosjekter»: the projects page, from the side panel or its icon on the rail. */
+    showProjects: () => {
+      setProjectView({ kind: 'list' });
+      setPage('project');
+      setRequest({ action: 'close-drawers' });
+    },
     showProject: (id: string, created?: boolean) => {
       setProjectView({ kind: 'page', id, ...(created ? { created } : {}) });
       setPage('project');
@@ -1545,9 +1552,11 @@ export const useAssistant = ({
       }
       setProjectView({ kind: 'page', id: made.id, created: true });
     },
+    /** «Avbryt»: back to the project, to the thread it was made from, or to the projects page. */
     cancelProject: () => {
       if (projectView?.kind === 'edit') setProjectView({ kind: 'page', id: projectView.id });
-      else go(currentId);
+      else if (projectView?.kind === 'new' && projectView.thread) go(currentId);
+      else setProjectView({ kind: 'list' });
     },
     /** Deletes the project: its threads go back to «Tråder», and the page to a new thread. */
     deleteProject: async (id: string) => {

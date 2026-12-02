@@ -10,6 +10,8 @@ describe('the Projects page', () => {
     ['types.ts', 'ProjectItem'],
     ['types.ts', 'ProjectDraft'],
     ['Projects.tsx', 'ProjectsProps'],
+    ['ProjectList.tsx', 'ProjectListProps'],
+    ['ProjectList.tsx', 'ProjectListEntry'],
     ['ProjectForm.tsx', 'ProjectFormProps'],
     ['ProjectPage.tsx', 'ProjectPageProps'],
     ['ProjectPage.tsx', 'DeleteProjectDialogProps'],

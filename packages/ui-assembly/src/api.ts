@@ -233,9 +233,16 @@ interface ApiProject {
   id: string;
   name: string;
   goal: string;
+  /** When the name or the goal last changed. */
+  updated?: number;
 }
 
-const projectOf = (p: ApiProject): ProjectItem => ({ id: p.id, name: p.name, goal: p.goal });
+const projectOf = (p: ApiProject): ProjectItem => ({
+  id: p.id,
+  name: p.name,
+  goal: p.goal,
+  ...(typeof p.updated === 'number' ? { updatedAt: p.updated } : {}),
+});
 
 interface WireSource {
   index?: number;

@@ -4,6 +4,8 @@ export interface ProjectItem {
   name: string;
   /** «Hva er målet med prosjektet?»: given to the model in every thread of the project. */
   goal: string;
+  /** When the name or the goal last changed, in milliseconds; moving a thread does not change it. */
+  updatedAt?: number | undefined;
 }
 
 /** A project's name and goal as the form gives them, with the threads picked to move in. */

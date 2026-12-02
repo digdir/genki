@@ -31,6 +31,7 @@ import {
   MoveThread,
   NotFoundState,
   ProjectForm,
+  ProjectList,
   ProjectPage,
   Projects,
   SettingsLinks,
@@ -67,7 +68,7 @@ import {
 } from '@genai/ui-blocks';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
-import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
+import { ArrowLeftIcon, FileTextIcon, FolderIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   lazy,
   startTransition,
@@ -884,6 +885,12 @@ const AssistantBody = ({
   // ── Threads ──
   // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
   const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
+  // «Prosjekter» (V1): `page` on the projects page, `true` on a project's page or form.
+  const projectsCurrent: 'page' | 'true' | undefined =
+    a.projectView?.kind === 'list' ? 'page' : a.projectView ? 'true' : undefined;
+  const projectsLink = a.projectsOn ? (
+    <Projects current={projectsCurrent} onOpen={() => a.showProjects()} />
+  ) : undefined;
   const threadList = (
     <Threads
       threads={looseThreads}
@@ -893,6 +900,7 @@ const AssistantBody = ({
       threadHref={(thread) => a.hrefOf(thread.id)}
       onOpenThread={(thread) => a.leave(thread.id)}
       newThreadHref={a.hrefOf()}
+      {...(projectsLink ? { shortcuts: projectsLink } : {})}
       onNewThread={() => {
         // The next look stays on «Tråder»: its filter is to get a panel of its own.
         if (twoViews && !next) {
@@ -929,27 +937,6 @@ const AssistantBody = ({
     />
   );
 
-  // ── Projects, always above the threads (the 00-Prosjekter canvas, F8) ──
-  const projectsBlock = a.projectsOn ? (
-    <Projects
-      projects={a.projectList}
-      failed={a.projectsFailed}
-      onRetry={a.reloadProjects}
-      currentId={a.projectView?.kind === 'page' ? a.projectView.id : undefined}
-      onOpenProject={(project) => a.showProject(project.id)}
-      onNewProject={() => a.newProject()}
-      {...(next ? { headingLevel: 3 as const } : {})}
-    />
-  ) : null;
-  const sidePanel = projectsBlock ? (
-    <>
-      {projectsBlock}
-      {threadList}
-    </>
-  ) : (
-    threadList
-  );
-
   // ── The reader with its profile menu (`readerMenu`): the profile button at the primary panel's
   // foot, which opens the menu, «Innstillinger» first. Only with a name to show. ──
   const profile: ShellProfileProps | undefined =
@@ -979,8 +966,7 @@ const AssistantBody = ({
     ? { foot: <ShellProfile {...profile} />, footPinned: true }
     : {};
 
-  // The folded threads panel in the next look: its button, then «Ny tråd» as a plus (dev-navbar).
-  const newThreadRail = (
+  const newThreadPlus = (
     <Tooltip content={t('threads.newThread')} placement="right">
       <Button asChild data-size="md" icon>
         <a
@@ -996,6 +982,28 @@ const AssistantBody = ({
         </a>
       </Button>
     </Tooltip>
+  );
+
+  // The folded panel (V4): «Ny tråd» as a plus, then «Prosjekter» as a folder.
+  const newThreadRail = (
+    <>
+      {newThreadPlus}
+      {a.projectsOn ? (
+        <Tooltip content={t('projects.heading')} placement="right">
+          <Button
+            variant="tertiary"
+            data-color="neutral"
+            data-size="md"
+            icon
+            aria-label={t('projects.heading')}
+            aria-current={projectsCurrent}
+            onClick={() => a.showProjects()}
+          >
+            <FolderIcon aria-hidden />
+          </Button>
+        </Tooltip>
+      ) : null}
+    </>
   );
 
   // ── Settings, from the primary panel's foot ──
@@ -1025,7 +1033,7 @@ const AssistantBody = ({
         ? {
             label: threadsAndFilter,
             ...threadsTitle,
-            children: sidePanel,
+            children: threadList,
             ...footPart,
             ...nextPrimary,
           }
@@ -1054,7 +1062,7 @@ const AssistantBody = ({
     primary = {
       label: filterPanel ? threadsAndFilter : t('threads.heading'),
       ...threadsTitle,
-      children: sidePanel,
+      children: threadList,
       ...footPart,
       ...nextPrimary,
       ...(next ? { rail: newThreadRail } : {}),
@@ -1413,37 +1421,68 @@ const AssistantBody = ({
       );
   } else if (a.page === 'project' && a.projectView) {
     const view = a.projectView;
-    const shown = view.kind === 'new' ? undefined : a.projectList?.find((p) => p.id === view.id);
     const rows = a.threadRows ?? [];
+    const threadsRead = a.threadRows !== undefined;
+    const time = (at: string | number | Date) => Number(new Date(at));
     const inside = (id: string) =>
       rows
         .filter((row) => row.projectId === id)
-        .sort((x, y) => Number(new Date(y.updatedAt)) - Number(new Date(x.updatedAt)));
-    main =
-      view.kind === 'page' && shown ? (
-        <ProjectPage
-          project={shown}
-          threads={inside(shown.id)}
-          created={view.created}
-          threadHref={(thread) => a.hrefOf(thread.id)}
-          onOpenThread={(thread) => a.leave(thread.id)}
-          onNewThread={() => a.newThreadInProject(shown.id)}
-          onEdit={() => a.editProject(shown.id)}
-          onDelete={() => a.deleteProject(shown.id)}
-          headingLevel={framed ? 2 : 1}
-        />
-      ) : view.kind === 'page' ? null : (
-        <ProjectForm
-          key={view.kind === 'edit' ? view.id : 'new'}
-          project={shown}
-          threads={(looseThreads ?? [])
-            .filter((row) => row.id !== (view.kind === 'new' ? view.thread : undefined))
-            .toSorted((x, y) => Number(new Date(y.updatedAt)) - Number(new Date(x.updatedAt)))}
-          onSubmit={a.saveProject}
-          onCancel={a.cancelProject}
+        .sort((x, y) => time(y.updatedAt) - time(x.updatedAt));
+    const shown =
+      view.kind === 'page' || view.kind === 'edit'
+        ? a.projectList?.find((p) => p.id === view.id)
+        : undefined;
+    if (view.kind === 'list') {
+      // A card counts threads, so it waits for them. «Endret»: the later of the edit and newest thread.
+      main = (
+        <ProjectList
+          projects={(threadsRead ? a.projectList : undefined)?.map((project) => {
+            const threads = inside(project.id);
+            return {
+              project,
+              threads: threads.length,
+              changedAt: Math.max(
+                project.updatedAt ?? 0,
+                ...threads.map((row) => time(row.updatedAt)),
+              ),
+            };
+          })}
+          failed={a.projectsFailed || (a.threadsFailed && !threadsRead)}
+          onRetry={() => {
+            if (a.projectsFailed) a.reloadProjects();
+            if (!threadsRead) a.reloadThreads();
+          }}
+          onOpenProject={(project) => a.showProject(project.id)}
+          onNewProject={() => a.newProject()}
           headingLevel={framed ? 2 : 1}
         />
       );
+    } else
+      main =
+        view.kind === 'page' && shown ? (
+          <ProjectPage
+            project={shown}
+            threads={inside(shown.id)}
+            created={view.created}
+            threadHref={(thread) => a.hrefOf(thread.id)}
+            onOpenThread={(thread) => a.leave(thread.id)}
+            onNewThread={() => a.newThreadInProject(shown.id)}
+            onEdit={() => a.editProject(shown.id)}
+            onDelete={() => a.deleteProject(shown.id)}
+            headingLevel={framed ? 2 : 1}
+          />
+        ) : view.kind === 'page' ? null : (
+          <ProjectForm
+            key={view.kind === 'edit' ? view.id : 'new'}
+            project={shown}
+            threads={(looseThreads ?? [])
+              .filter((row) => row.id !== (view.kind === 'new' ? view.thread : undefined))
+              .toSorted((x, y) => time(y.updatedAt) - time(x.updatedAt))}
+            onSubmit={a.saveProject}
+            onCancel={a.cancelProject}
+            headingLevel={framed ? 2 : 1}
+          />
+        );
   } else if (a.page === 'settings' && settingsOn) {
     main = (
       <Settings

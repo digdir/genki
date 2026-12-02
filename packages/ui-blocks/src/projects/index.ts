@@ -1,4 +1,5 @@
 export { Projects, type ProjectsProps } from './Projects.js';
+export { ProjectList, type ProjectListEntry, type ProjectListProps } from './ProjectList.js';
 export { ProjectForm, type ProjectFormProps } from './ProjectForm.js';
 export {
   ProjectPage,

@@ -215,16 +215,27 @@ describe('projects', () => {
       ['t1', 'p1'],
       ['t2', undefined],
     ]);
-    expect(await sent.projects.list()).toEqual([{ id: 'p1', name: 'A', goal: 'Mål.' }]);
+    expect(await sent.projects.list()).toEqual([
+      { id: 'p1', name: 'A', goal: 'Mål.', updatedAt: 1 },
+    ]);
     expect(await sent.projects.create({ name: 'B', goal: 'Mål.' })).toEqual({
       id: 'p2',
       name: 'B',
       goal: 'Mål.',
+      updatedAt: 1,
     });
     expect(await sent.projects.update('p1', { name: 'C', goal: 'Nytt.' })).toMatchObject({
       name: 'C',
     });
     expect(await sent.projects.remove('p1')).toEqual({ threads: 3 });
+  });
+});
+
+describe('a project’s last change', () => {
+  it('is left out when the server sends none', async () => {
+    const own = vi.fn(async () => json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.' }] }));
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect(await sent.projects.list()).toEqual([{ id: 'p1', name: 'A', goal: 'Mål.' }]);
   });
 });
 

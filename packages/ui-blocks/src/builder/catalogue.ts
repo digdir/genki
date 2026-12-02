@@ -117,9 +117,9 @@ export const blockCatalogue: readonly BlockSpec[] = [
   {
     id: 'projects',
     zones: ['primary'],
-    // First in Venstre, always above Tråder (the 00-Prosjekter canvas, F8); its threads are threads.
+    // «Prosjekter» is one link under «Ny tråd» (V1), opening the projects page (V3).
     order: { primary: 0 },
-    members: ['Projects', 'ProjectForm', 'ProjectPage', 'MoveThread'],
+    members: ['Projects', 'ProjectList', 'ProjectForm', 'ProjectPage', 'MoveThread'],
     needs: ['channel:conversations'],
     covers: ['organise-work'],
     options: [],

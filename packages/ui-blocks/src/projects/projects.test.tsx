@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ThreadItem } from '../threads/types.js';
 import { MoveThread } from './MoveThread.js';
 import { ProjectForm } from './ProjectForm.js';
+import { ProjectList, type ProjectListEntry } from './ProjectList.js';
 import { ProjectPage } from './ProjectPage.js';
 import { Projects } from './Projects.js';
 import type { ProjectItem } from './types.js';
@@ -31,27 +32,114 @@ const utredning: ProjectItem = {
 const tildeling: ProjectItem = { id: 'p2', name: 'Tildelingsbrev 2025', goal: 'Svar kort.' };
 
 describe('«Prosjekter» in the side panel', () => {
-  it('lists each project by name, marks the one on screen, and offers «Nytt prosjekt»', () => {
+  it('is one link to the projects page, with no list of projects in the panel', () => {
     const onOpen = vi.fn();
+    render(<Projects onOpen={onOpen} />);
+    const link = screen.getByRole('button', { name: 'Prosjekter' });
+    expect(link.getAttribute('aria-current')).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it('is marked as the page on the projects page, and as the place on a project’s own page', () => {
+    const { rerender } = render(<Projects current="page" onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Prosjekter' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    rerender(<Projects current="true" onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Prosjekter' }).getAttribute('aria-current')).toBe(
+      'true',
+    );
+  });
+});
+
+describe('the «Prosjekter» page', () => {
+  const entries: ProjectListEntry[] = [
+    { project: utredning, threads: 2, changedAt: now - 60_000 },
+    { project: tildeling, threads: 1, changedAt: Date.parse('2026-11-26T12:00:00Z') },
+    {
+      project: { id: 'p3', name: 'Årsrapportanalyse', goal: 'Samme spørsmål som i fjor.' },
+      threads: 0,
+      changedAt: Date.parse('2025-03-04T12:00:00Z'),
+    },
+  ];
+
+  it('has the heading, the lead and «Nytt prosjekt»', () => {
     const onNew = vi.fn();
     render(
-      <Projects
-        projects={[utredning, tildeling]}
-        currentId="p2"
-        onOpenProject={onOpen}
-        onNewProject={onNew}
+      <ProjectList projects={entries} now={now} onOpenProject={() => {}} onNewProject={onNew} />,
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'Prosjekter' })).toBeTruthy();
+    expect(
+      screen.getByText('Et prosjekt samler tråder som hører sammen, med et felles mål.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nytt prosjekt' }));
+    expect(onNew).toHaveBeenCalled();
+  });
+
+  it('shows each project as a card with its name, its goal, how many threads and when it changed', () => {
+    render(
+      <ProjectList projects={entries} now={now} onOpenProject={() => {}} onNewProject={() => {}} />,
+    );
+    const cards = screen.getAllByRole('listitem');
+    expect(cards).toHaveLength(3);
+    const [first, second, third] = cards as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(first).getByRole('heading', { level: 2, name: utredning.name })).toBeTruthy();
+    expect(within(first).getByText(utredning.goal)).toBeTruthy();
+    expect(within(first).getByText('2 tråder · Endret i dag')).toBeTruthy();
+    expect(within(second).getByText('1 tråd · Endret 26.11.2026')).toBeTruthy();
+    expect(within(third).getByText('Ingen tråder · Endret 04.03.2025')).toBeTruthy();
+  });
+
+  it('leaves «Endret» out of a card when it does not know when the project changed', () => {
+    render(
+      <ProjectList
+        projects={[{ project: tildeling, threads: 0, changedAt: 0 }]}
+        now={now}
+        onOpenProject={() => {}}
+        onNewProject={() => {}}
       />,
     );
-    const list = screen.getByRole('region', { name: 'Prosjekter' });
-    const rows = within(list)
-      .getAllByRole('button')
-      .filter((b) => b.classList.contains('uib-projects-project'));
-    expect(rows.map((l) => l.textContent)).toEqual([utredning.name, tildeling.name]);
-    expect(rows[1]?.getAttribute('aria-current')).toBe('page');
-    fireEvent.click(rows[0] as HTMLElement);
-    expect(onOpen).toHaveBeenCalledWith(utredning);
-    fireEvent.click(within(list).getByRole('button', { name: 'Nytt prosjekt' }));
-    expect(onNew).toHaveBeenCalled();
+    expect(screen.getByText('Ingen tråder')).toBeTruthy();
+    expect(screen.queryByText(/Endret/)).toBeNull();
+  });
+
+  it('opens a project from its card, a button, as a project has no address yet', () => {
+    const onOpen = vi.fn();
+    render(
+      <ProjectList projects={entries} now={now} onOpenProject={onOpen} onNewProject={() => {}} />,
+    );
+    const open = screen.getByRole('button', { name: tildeling.name });
+    expect(screen.queryByRole('link', { name: tildeling.name })).toBeNull();
+    fireEvent.click(open);
+    expect(onOpen).toHaveBeenCalledWith(tildeling);
+  });
+
+  it('says so when there are no projects yet, and keeps «Nytt prosjekt»', () => {
+    render(<ProjectList projects={[]} onOpenProject={() => {}} onNewProject={() => {}} />);
+    expect(screen.getByText('Du har ingen prosjekter ennå.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Nytt prosjekt' })).toBeTruthy();
+  });
+
+  it('says it is loading, and offers «Prøv igjen» when the projects could not be read', () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <ProjectList projects={undefined} onOpenProject={() => {}} onNewProject={() => {}} />,
+    );
+    expect(screen.getByLabelText('Henter prosjekter').getAttribute('aria-busy')).toBe('true');
+    rerender(
+      <ProjectList
+        projects={undefined}
+        failed
+        onRetry={onRetry}
+        onOpenProject={() => {}}
+        onNewProject={() => {}}
+      />,
+    );
+    expect(screen.getByText('Klarte ikke å hente prosjektene.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv igjen' }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });
 

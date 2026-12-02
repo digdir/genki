@@ -41,7 +41,7 @@
               <dt>UI name</dt>
               <dd>«Prosjekter»</dd>
               <dt>Sits in</dt>
-              <dd>Primary sidebar, always above the threads</dd>
+              <dd>Primary sidebar, as «Prosjekter» under «Ny tråd» and above the threads</dd>
               <dt>Issue</dt>
               <dd>
                 <a href="https://github.com/digdir/genki/issues/1172">genki#1172</a>,
@@ -50,7 +50,7 @@
                 >
               </dd>
               <dt>Canvas</dt>
-              <dd>00-Prosjekter (P1 to P3, F8, SP7)</dd>
+              <dd>00-Venstre sidepanel (V1, V3, V4); 00-Prosjekter (P1 to P3, F8, SP7)</dd>
             </dl>
           </div>
           <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
@@ -93,8 +93,14 @@
             <h2>Variants</h2>
             <ul>
               <li>
-                <code>Projects</code>: «Prosjekter» in the side panel, each project by name, and
-                «Nytt prosjekt». The folded panel has no project shortcuts.
+                <code>Projects</code> (V1): «Prosjekter» in the side panel, one link with a folder
+                under «Ny tråd» and above the threads, over a thin line. The panel lists no
+                projects. The folded panel (V4) has «Prosjekter» as a folder under «Ny tråd».
+              </li>
+              <li>
+                <code>ProjectList</code> (V3): the projects page «Prosjekter» opens: what a project
+                is, «Nytt prosjekt», and each project as a card in two columns, with its name, its
+                goal and a line such as «2 tråder · Endret i dag».
               </li>
               <li>
                 <code>ProjectForm</code> (P1): «Nytt prosjekt» with «Navn på prosjektet», «Hva er
@@ -134,6 +140,12 @@
                 from its next question; earlier answers do not change.
               </li>
               <li>
+                A card's «Endret» is the later of when the name or the goal last changed and when
+                the project's newest thread was started: genki's API gives a thread no later time.
+                Moving a thread in or out changes it only through that start time; the move itself
+                is not counted. A card waits for the reader's threads before it counts them.
+              </li>
+              <li>
                 Deleting a project puts its threads back in «Tråder», where they answer without the
                 goal from their next question. The dialog says how many go back.
               </li>
@@ -152,15 +164,22 @@
             <h2>Props</h2>
             <ul>
               <li>
-                <code>ProjectItem</code>: <code>id</code>, <code>name</code> and <code>goal</code>.
+                <code>ProjectItem</code>: <code>id</code>, <code>name</code>, <code>goal</code>, and
+                <code>updatedAt</code>, when the name or the goal last changed.
                 <code>ProjectDraft</code>, what the form gives: <code>name</code>,
                 <code>goal</code> and the <code>threads</code> picked to move in.
               </li>
               <li>
-                <code>Projects</code>: <code>projects</code>, undefined while they load;
-                <code>failed</code> and <code>onRetry</code>; <code>currentId</code>;
-                <code>onOpenProject</code>; <code>onNewProject</code>; <code>headingLevel</code>, 2
-                by default.
+                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page
+                and <code>true</code> on a project's own page or its form; and <code>onOpen</code>.
+              </li>
+              <li>
+                <code>ProjectList</code>: <code>projects</code>, undefined while they load, each a
+                <code>ProjectListEntry</code> of the <code>project</code>, how many
+                <code>threads</code> are in it and when it last <code>changedAt</code>;
+                <code>failed</code> and <code>onRetry</code>; <code>onOpenProject</code>;
+                <code>onNewProject</code>; <code>now</code>, which «Endret i dag» is reckoned from;
+                <code>headingLevel</code>, 1 by default.
               </li>
               <li>
                 <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
@@ -199,8 +218,8 @@
             <p>
               A brand is a Designsystemet theme. The block sits in
               <code>@layer genai.components</code> and reads every token through its own variable,
-              with the token as the fallback. The side panel's names are pinned to neutral, as the
-              threads' rows are.
+              with the token as the fallback. «Prosjekter» in the side panel is pinned to neutral,
+              as the threads' rows are, and tinted in the brand's colour where the reader is.
             </p>
             <table>
               <thead>
@@ -217,49 +236,101 @@
                   <td>gap between the buttons under the form, the page and in the delete dialog</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-color</code></td>
-                  <td><code>--ds-color-neutral-text-default</code></td>
-                  <td>a project's name in the side panel</td>
+                  <td><code>--genai-projects-card-hover-background</code></td>
+                  <td><code>--ds-color-surface-hover</code></td>
+                  <td>a card under the pointer on the projects page</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-current-weight</code></td>
-                  <td><code>--ds-font-weight-semibold</code></td>
-                  <td>the name of the project on screen</td>
+                  <td><code>--genai-projects-cards-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap between the cards</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-color</code></td>
+                  <td><code>--ds-color-neutral-text-default</code></td>
+                  <td>«Prosjekter» in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-current-background</code></td>
+                  <td><code>--ds-color-background-tinted</code></td>
+                  <td>«Prosjekter» where the reader is</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-current-color</code></td>
+                  <td><code>--ds-color-text-default</code></td>
+                  <td>its word and folder there</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-focus-offset</code></td>
                   <td><code>--ds-border-width-focus</code></td>
-                  <td>space between a project's name and its focus ring</td>
+                  <td>space between «Prosjekter» or a card and its focus ring</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-gap</code></td>
-                  <td><code>--ds-size-2</code></td>
-                  <td>gap between the side panel's heading, list and «Nytt prosjekt»</td>
+                  <td><code>--genai-projects-head-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap between the projects page's heading and «Nytt prosjekt»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-icon-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>the folder before «Prosjekter»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-icon-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>gap between a project's folder and its name</td>
+                  <td>gap between the folder and «Prosjekter»</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-list-gap</code></td>
-                  <td><code>--ds-size-1</code></td>
-                  <td>gap between the projects in the side panel</td>
+                  <td><code>--genai-projects-icon-size</code></td>
+                  <td><code>--ds-font-size-5</code></td>
+                  <td>size of the folder</td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-margin-end</code></td>
-                  <td><code>--ds-size-6</code></td>
-                  <td>space between «Prosjekter» and «Tråder» under it</td>
+                  <td><code>--genai-projects-lead-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space above the projects page's lead</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-hover-background</code></td>
+                  <td><code>--ds-color-neutral-surface-hover</code></td>
+                  <td>«Prosjekter» under the pointer</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-padding-block</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>padding above and below «Prosjekter»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-padding-inline</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>padding before and after it</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>its corners</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-link-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>its weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-list-width</code></td>
+                  <td><code>60rem</code></td>
+                  <td>widest the projects page gets</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-note-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
-                  <td>the note under «Flytt tråden til»</td>
+                  <td>
+                    the note under «Flytt tråden til», the projects page's lead and each card's line
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-note-padding</code></td>
                   <td><code>--ds-size-2</code> <code>--ds-size-3</code></td>
-                  <td>padding of that note</td>
+                  <td>padding of the note under «Flytt tråden til»</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-note-size</code></td>
@@ -269,22 +340,25 @@
                 <tr>
                   <td><code>--genai-projects-page-gap</code></td>
                   <td><code>--ds-size-6</code></td>
-                  <td>gap between the parts of the project's page and its form</td>
+                  <td>gap between the parts of the projects page, a project's page and its form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-page-padding</code></td>
                   <td><code>--ds-size-6</code></td>
-                  <td>padding of the page and the form</td>
+                  <td>padding of those pages and the form</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-page-width</code></td>
                   <td><code>44rem</code></td>
-                  <td>widest the page and the form get</td>
+                  <td>widest a project's page and the form get</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-section-gap</code></td>
                   <td><code>--ds-size-2</code></td>
-                  <td>gap inside «Målet med prosjektet» and «Tråder i prosjektet»</td>
+                  <td>
+                    gap inside «Målet med prosjektet» and «Tråder i prosjektet», and between the
+                    projects page's failure note and «Prøv igjen»
+                  </td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-threads-indent</code></td>
@@ -315,6 +389,11 @@
                 A thread moved into a project gets the goal from the next question. Earlier answers
                 don't change.
               </li>
+              <li>
+                The left panel board (V1, V3, V4) puts one «Prosjekter» link in the side panel and
+                the projects on a page of their own as cards with their goal, in place of a list of
+                names that grew with every project.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -322,12 +401,21 @@
             <ul>
               <li>Does the goal win over «Om deg» once «Om deg» reaches the model?</li>
               <li>
+                Open in the left panel board: should «Tråder» stay the panel's heading now that it
+                also holds «Prosjekter»? It does for now.
+              </li>
+              <li>
+                Open in the left panel board: should a thread in a project also stand under
+                «Tråder»? For now it stands only on its project's page.
+              </li>
+              <li>
                 A run resumed after an interrupt, such as a person's review, answers without the
                 goal: the goal is read when a question is asked and is not kept with the run.
               </li>
               <li>
-                The project's page has no address of its own yet, so a reload opens the chat, and a
-                project in «Prosjekter» is a button that cannot be opened in a new tab.
+                The projects page and a project's page have no address of their own yet, so a reload
+                opens the chat, and «Prosjekter» and a card are buttons that cannot be opened in a
+                new tab.
               </li>
               <li>
                 A step-flow model step that does not stream, and live-session, mark no answer call,
