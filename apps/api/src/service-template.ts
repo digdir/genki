@@ -4,6 +4,7 @@ import type { ModelDescription } from '@genai/port-model';
 import type { Context } from 'hono';
 import { blockKey, blockStatusFor, readBlockPolicy, type BlockPolicy } from './building-blocks.js';
 import { modelsForTenant } from './model-access.js';
+import { newServiceResidency } from './residency.js';
 import { t } from './i18n/index.js';
 import type { ModuleDeps, PlatformModuleFactory } from './platform-modules.js';
 import { requireRight, rightRefused } from './rights.js';
@@ -86,7 +87,7 @@ export const serviceTemplate = (
     knowledge: { datasets: [] },
     tools: [],
     skills: [],
-    model: { primary: model.id, residency: model.residency },
+    model: { primary: model.id, residency: newServiceResidency(model.residency) },
     guardrails: templateGuardrails(deps),
     exposure: { chat: true },
     improve: { allow: ['instructions'] },

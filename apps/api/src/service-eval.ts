@@ -3,6 +3,7 @@ import { adoptionKind, blockKey, latestUsdNok } from '@genai/composition';
 import type { Part, Principal } from '@genai/contracts';
 import { validateDefinition, variantId, variantModelOf, type Variant } from '@genai/definitions';
 import { residencies, residencyAllows, type Residency } from '@genai/port-model';
+import { newServiceResidency } from './residency.js';
 import { z } from 'zod';
 import {
   answerText,
@@ -915,7 +916,7 @@ export const serviceEval = (
     return reasons;
   };
 
-  /** The residency a run of the definition has: as stated, or its primary model's. */
+  /** The residency a run of the definition has: as stated, or as completion fills it from its primary model. */
   const runResidency = (definition: Record<string, unknown>): Residency => {
     const stated = (
       isRecord(definition.spec) && isRecord(definition.spec.model)
@@ -924,7 +925,7 @@ export const serviceEval = (
     ) as Residency | undefined;
     if (stated && residencies.includes(stated)) return stated;
     const primary = modelsOf(definition)[0];
-    return primary ? choice.residencyOf(primary) : 'global';
+    return primary ? newServiceResidency(choice.residencyOf(primary)) : 'global';
   };
 
   /**

@@ -12,13 +12,15 @@ export const widest = (...values: (Residency | undefined)[]): Residency =>
     'norway',
   );
 
+export const newServiceResidency = (model: Residency) => widest(model, platformDataLocation);
+
 export interface LocationDeps {
   catalog: Pick<CatalogRegistry, 'get' | 'qualify'>;
   engines(): EngineDescription[];
   embeddingResidency(model: string): Residency | undefined;
 }
 
-const isResidency = (value: unknown): value is Residency =>
+export const isResidency = (value: unknown): value is Residency =>
   residencies.includes(value as Residency);
 
 export const locationOf = (deps: LocationDeps, item: CatalogItem): DatasetLocation => {

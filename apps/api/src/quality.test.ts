@@ -1471,7 +1471,7 @@ describe('eval runs sent to a trace connection', () => {
     expect(collector.spans).toEqual([]);
   });
 
-  it('checks the residency the draft runs with, filled from its model when the draft leaves it out', async () => {
+  it('checks the residency the draft runs with, filled as completion fills it when the draft leaves it out', async () => {
     const collector = await otlpCollector();
     const env = await boot(undefined, { tracing: { devMode: true }, localModel: true });
     await connect(env, collector.url, 'global');
@@ -1487,7 +1487,7 @@ describe('eval runs sent to a trace connection', () => {
 
     expect(refused.status).toBe(409);
     expect(JSON.stringify(refused.body)).toContain(
-      "the service's residency norway does not allow the connection's global",
+      "the service's residency eu does not allow the connection's global",
     );
   });
 

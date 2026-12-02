@@ -23,6 +23,7 @@ import {
   pickerVisible,
   residencies,
   usable,
+  withinResidency,
 } from '../models';
 import { ErrorState, Loading } from '../states';
 import type { Residency } from '../types';
@@ -36,11 +37,13 @@ const Chosen = ({
   id,
   text,
   action,
+  residency,
 }: {
   model: CatalogModel | undefined;
   id: string;
   text: ModelText;
   action: ReactNode;
+  residency: Residency | undefined;
 }) => (
   <div className="mp-chosen">
     {model ? <ModelMark model={model} /> : null}
@@ -60,6 +63,11 @@ const Chosen = ({
         {model && !usable(model) ? (
           <Tag data-size="sm" data-color="warning">
             {text.reason(model)}
+          </Tag>
+        ) : null}
+        {model && !withinResidency(model, residency) ? (
+          <Tag data-size="sm" data-color="warning">
+            {text.t('modelPicker.outsideRequirement')}
           </Tag>
         ) : null}
       </div>
@@ -206,6 +214,7 @@ export const ModelPicker = ({
         model={chosen}
         id={value}
         text={text}
+        residency={residency}
         action={
           readOnly ? null : (
             <button
@@ -338,6 +347,11 @@ export const ModelPicker = ({
                                   {note}
                                 </Tag>
                               ) : null}
+                              {withinResidency(m, residency) ? null : (
+                                <Tag data-size="sm" data-color="warning">
+                                  {t('modelPicker.outsideRequirement')}
+                                </Tag>
+                              )}
                             </span>
                           }
                           description={

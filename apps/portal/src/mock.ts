@@ -1,4 +1,5 @@
 import { buildExampleUsage, exampleProjects, quotaTokensPerMonth } from './data/usage';
+import { newServiceResidency } from './data/service-form';
 import { platformStepBlocks } from './mock/step-blocks';
 import { examplePng, exampleStepOperations } from './mock/step-operations';
 import { platformRecipes } from './mock/recipes';
@@ -876,7 +877,7 @@ export const serviceTemplate = (tenant: string, models: ModelOption[] = exampleM
       strategy: { id: 'single-call', version: 1, config: { instructions: '' } },
       knowledge: { datasets: [], runtimeDocuments: false },
       tools: [],
-      model: { primary: model?.id ?? '', residency: model?.residency ?? 'norway' },
+      model: { primary: model?.id ?? '', residency: newServiceResidency(model?.residency) },
       guardrails: {
         'pii-before-model': { categories: ['national-id', 'd-number', 'phone', 'email'] },
         'pii-out-of-log': { categories: ['national-id', 'd-number', 'phone', 'email'] },
