@@ -176,7 +176,7 @@ export const serviceUi = {
     inUse: 'I bruk',
     tryIt: 'Prøv',
     testService: 'Test tjenesten',
-    openService: 'Åpne versjonen i bruk',
+    openService: 'Åpne tjenesten i bruk',
     opensInNewTab: '(åpnes i ny fane)',
     noAddress: 'Ingen adresse ennå',
     addressOnPublish: 'Får adresse når du publiserer',

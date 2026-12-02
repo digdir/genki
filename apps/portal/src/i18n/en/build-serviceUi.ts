@@ -177,7 +177,7 @@ export const serviceUi = {
     inUse: 'In use',
     tryIt: 'Try',
     testService: 'Test the service',
-    openService: 'Open the version in use',
+    openService: 'Open the service in use',
     opensInNewTab: '(opens in a new tab)',
     noAddress: 'No address yet',
     addressOnPublish: 'Gets an address when you publish',
