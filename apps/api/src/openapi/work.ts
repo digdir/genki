@@ -12,6 +12,7 @@ import {
   scoreStates,
   splits,
   testCase,
+  testSetEvaluator,
 } from '@genai/eval';
 import { customRuleSpec, ruleKinds } from '@genai/guardrails';
 import { hookPoints, hookSpec } from '@genai/hooks';
@@ -1202,6 +1203,7 @@ const TestSetShape = {
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z.array(testSetEvaluator).optional(),
     cases: z.array(testCase),
   }),
 };
@@ -1214,6 +1216,12 @@ const TestSetInput = z
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z
+      .array(testSetEvaluator)
+      .optional()
+      .describe(
+        'Evaluators the test set turns on beside the default ones, each with its judge model',
+      ),
     cases: z
       .array(z.record(z.string(), z.unknown()))
       .optional()
@@ -1878,12 +1886,16 @@ const GateDefinition = z.object({ ...definitionStamp, spec: gate }).openapi('Gat
 const GateInput = z
   .object({
     metric: z.string(),
-    kind: z.enum(['threshold', 'no-regression']),
+    kind: z.enum(['threshold', 'no-regression', 'no-decrease']),
     threshold: z.number().min(0).max(1).optional().describe('Required for a threshold gate'),
     maxRegression: z.number().min(0).max(1).optional(),
     perTag: z.boolean().optional(),
     languages: z.array(z.enum(['nb', 'nn', 'en'])).optional(),
     split: z.enum(splits).optional(),
+    mode: z
+      .enum(['block', 'report'])
+      .optional()
+      .describe('report: the gate is shown, never blocks'),
     mandatory: z.boolean().optional().describe('Only the platform makes a gate mandatory'),
   })
   .openapi('GateInput');
@@ -2008,7 +2020,7 @@ const scopedRoutes = (
 
 const configRoutes: RouteConfig[] = [
   ...scopedRoutes('gates', 'gate', GateDefinition, GateInput, gate, {
-    kinds: z.array(z.enum(['threshold', 'no-regression'])),
+    kinds: z.array(z.enum(['threshold', 'no-regression', 'no-decrease'])),
   }),
   ...scopedRoutes('guardrail-rules', 'guardrail rule', RuleDefinition, RuleInput, customRuleSpec, {
     kinds: z.array(z.enum(ruleKinds)),

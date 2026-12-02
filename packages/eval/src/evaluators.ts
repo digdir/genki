@@ -354,7 +354,7 @@ const parseJson = (text: string, judge: string): Record<string, unknown> => {
   throw new EvalError(`judge ${judge} did not return a JSON object`);
 };
 
-const assertOtherFamily = (judge: JudgeModel, ctx: EvalContext) => {
+export const assertOtherFamily = (judge: JudgeModel, ctx: EvalContext) => {
   for (const model of ctx.servedModels) {
     const family = ctx.modelFamily(model);
     if (family === undefined)

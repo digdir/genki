@@ -32,12 +32,15 @@ export const ruleTemplate = {
 };
 
 const describeGate = (e: ConfigEntry, t: T) => {
-  const s = e.spec as { metric?: string; kind?: string; threshold?: number };
+  const s = e.spec as { metric?: string; kind?: string; threshold?: number; mode?: string };
   return [
     s.metric,
     s.kind === 'threshold'
       ? t('policies.atLeast', { threshold: s.threshold ?? '' })
-      : t('policies.noRegression'),
+      : s.kind === 'no-decrease'
+        ? t('policies.noDecrease')
+        : t('policies.noRegression'),
+    s.mode === 'report' ? t('policies.reportOnly') : undefined,
   ]
     .filter(Boolean)
     .join(' · ');

@@ -70,6 +70,8 @@ import {
   InMemoryTestSetStore,
   publishGate,
   retrievalRecall,
+  trajectoryChecks,
+  trajectoryId,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -740,6 +742,18 @@ export const defaultGates = new Map<string, Gate>([
       split: 'validation',
     } as Gate,
   ],
+  ...(['claim-support', 'citation-precision'] as const).map((metric): [string, Gate] => [
+    `${metric}-no-decrease`,
+    {
+      id: `${metric}-no-decrease`,
+      metric: `judge.${metric}`,
+      kind: 'no-decrease',
+      maxRegression: 0,
+      perTag: false,
+      split: 'validation',
+      mode: 'report',
+    } as Gate,
+  ]),
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1385,6 +1399,7 @@ export const createPlatform = async (input: PlatformInput) => {
     new Map<string, Evaluator>([
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
+      [trajectoryId, trajectoryChecks()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
     ]);
