@@ -315,11 +315,18 @@ describe('live mode shows only platform data', () => {
       return url.split('?')[0]?.endsWith('/usage')
         ? new Response(
             JSON.stringify({
-              from: '',
-              to: '',
+              from: '2026-12-01',
+              to: '2026-12-02',
               priced: true,
               totals: used,
-              daily: [],
+              daily: [
+                {
+                  date: '2026-12-01',
+                  usage: used,
+                  byService: { svar: used },
+                  byModel: {},
+                },
+              ],
               byService: [{ service: 'svar', title: 'Svartjenesten', usage: used }],
               byModel: [],
             }),

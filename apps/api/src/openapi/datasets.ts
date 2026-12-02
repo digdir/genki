@@ -944,6 +944,10 @@ const PublicModel = z
       .describe(
         'Listed in the setting models.recommended, or, when that is empty, the model new services start with (services.defaultModel)',
       ),
+    candidate: z
+      .literal(true)
+      .optional()
+      .describe('Not released yet: listed only to operators until the quality matrix releases it'),
     available: z
       .boolean()
       .describe(
@@ -1993,7 +1997,7 @@ const publicModelRoutes: RouteConfig[] = [
     summary:
       'Enabled models the caller may use, with price, filtered by residency, capabilities or the needs of a strategy (any signed-in caller or API key)',
     description:
-      "A model the tenant's building block policy refuses or holds for approval is left out, unless all=true, which lists it with available false and a reason. Models another tenant owns are never listed.",
+      "A model the tenant's building block policy refuses or holds for approval is left out, unless all=true, which lists it with available false and a reason. Models another tenant owns are never listed. A model that is not released yet is listed only to operators, marked candidate.",
     request: {
       query: z.object({
         all: z

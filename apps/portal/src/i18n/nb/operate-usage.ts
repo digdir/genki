@@ -26,6 +26,8 @@ export const usageArea = {
     counted:
       'Tallene gjelder kjøringer av tjenestene og tester i prøveområdet og byggeren, som alle teller med i kvoten. Assistenten har sitt eget daglige budsjett og er ikke med.',
     legend: 'Forklaring',
+    others: 'Andre',
+    noUsageDay: 'Ingen bruk denne dagen.',
     barFuture: '{period}: ikke kommet ennå',
     barTokens: '{period}: {tokens} tokens',
     selectedTotal: '{tokens} tokens · {cost}',

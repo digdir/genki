@@ -80,6 +80,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 - New, behind `blockStudio`: `GET /tenants/{tenant}/design-connector/status` (`manage-services`), the caller's own status in that organisation: `authorized` while a grant they approved there is live, `authorizedUntil` when it ends, and `lastUsedAt`. `DELETE /tenants/{tenant}/design-connector/grants` ends it at once.
 - `GET /tenants/{tenant}/design-connector/request` adds `readAt`, when Claude first read the request.
 
+### 2026-12-02: models that are not released yet
+
+- `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.
+
 ### 2026-12-02: longer demo briefs
 
 - `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.

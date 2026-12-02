@@ -344,7 +344,7 @@ import { demoCutModule } from './demo-cut-routes.js';
 import { playgroundModule } from './playground.js';
 import { proposalsModule } from './proposals.js';
 import { connectorsModule, privateNetworkRegistry } from './connectors.js';
-import { modelDisplayNames, ownedElsewhere } from './model-access.js';
+import { isCandidate, modelDisplayNames, modelsForTenant } from './model-access.js';
 import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
@@ -2836,12 +2836,13 @@ export const createPlatform = async (input: PlatformInput) => {
         return problem(c, 400, 'Invalid request', {
           errors: [{ path: 'residency', message: `unknown residency ${residency}` }],
         });
-      const visible = models
-        .describe()
-        .filter((m) => m.enabled && servesModelPort(m))
-        .filter(
-          (m) => !principal.tenant || !ownedElsewhere(config.catalog, m.id, principal.tenant),
-        );
+      const visible = principal.tenant
+        ? modelsForTenant(
+            { catalog: config.catalog, models },
+            principal.tenant,
+            principal.kind === 'operator',
+          )
+        : models.describe().filter((m) => m.enabled && servesModelPort(m));
       const displayNames = modelDisplayNames(visible);
       const { endpoints } = runtime.catalog.effective().models;
       const policy = principal.tenant
@@ -2886,6 +2887,7 @@ export const createPlatform = async (input: PlatformInput) => {
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(releaseDate === undefined ? {} : { releaseDate }),
             recommended: recommended.has(id),
+            ...(isCandidate(config.catalog, id) ? { candidate: true } : {}),
             available: reason === undefined,
             ...(reason ? { reason } : {}),
           }),

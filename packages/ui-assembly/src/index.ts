@@ -3,6 +3,7 @@ export {
   failureOf,
   filterSet,
   HttpError,
+  isSignedOut,
   NotAsked,
   sourceFromWire,
   type AnswerData,
