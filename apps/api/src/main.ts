@@ -13,6 +13,7 @@ import { hostnameSetupFrom } from './hostname-claims.js';
 import {
   assistantHostnameFrom,
   hostedHostnamesFrom,
+  hostedStagesFrom,
   hostView,
   reservedDomainsFrom,
 } from './hosts.js';
@@ -47,6 +48,7 @@ import { createTraceExporter, observedEventLog } from '@genai/providers-langfuse
 import {
   createPostgresStores,
   ingestSender,
+  pushSender,
   knowledgeReadSourceFromEnv,
   knowledgeSourceFromEnv,
   LocalKeyWrapper,
@@ -56,7 +58,13 @@ import {
   PostgresJobRuns,
   postgresSourceFromEnv,
 } from '@genai/providers-postgres';
-import { knowledgeDropQueue, knowledgeFieldsQueue, knowledgeKeys } from '@genai/jobs';
+import {
+  knowledgeDropQueue,
+  knowledgeFieldsQueue,
+  knowledgeKeys,
+  uploadConvertQueue,
+  type UploadConvertJob,
+} from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
 import { parse as parseYaml } from 'yaml';
 import { FileSystemBlobStore } from '@genai/port-blob';
@@ -85,6 +93,7 @@ import {
   revokesTestIdEra,
 } from './testid-era.js';
 import { clientRegistry, notifyingClients, type ClientListener } from './frontends.js';
+import { auditTargetNames } from './audit-target-names.js';
 import { actorNames } from './actor-names.js';
 import {
   databaseHosts,
@@ -165,12 +174,20 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
   return {
     runs: new PostgresJobRuns(runtimePool, {
       send: async (run, transaction) => ingestSender(await started()).send(run, transaction),
+      // An upload's documents, pushed beside the open run (issue 250).
+      push: async (run, record, transaction) =>
+        pushSender(await started()).push(run, record, transaction),
     }),
-    // A generation an engine switch left on the knowledge server is dropped by the worker (ADR 0025).
-    drop: async (input: { tenant: string; dataset: string; generation: string }) => {
+    // A generation an engine switch left on the knowledge server (ADR 0025), or a deleted dataset
+    // (issue 250), is dropped by the worker.
+    drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
       await (
         await started()
       ).send(knowledgeDropQueue, input, { key: knowledgeKeys.drop(input.dataset) });
+    },
+    // A PDF or Word file sent with a question, read by the worker while the question waits (ADR 0077).
+    uploadConvert: async (job: UploadConvertJob) => {
+      await (await started()).send(uploadConvertQueue, job);
     },
     // New fields on a dataset's stored documents, written by the worker (ADR 0042).
     refreshFields: async (input: { tenant: string; dataset: string; fill: string }) => {
@@ -558,6 +575,7 @@ if (platformLogin)
 const hostnameClaims = db?.hostnameClaims ?? new InMemoryHostnameClaims();
 const hosting = {
   hostnames: hostedHostnames,
+  stages: hostedStagesFrom(process.env),
   reservedDomains: reservedDomainsFrom(process.env),
   assistantHostname: assistantHostnameFrom(process.env),
   claims: hostnameClaims,
@@ -592,6 +610,7 @@ const assembly = readAssembly(
   assemblyVersion(version, buildTimeOf(process.env.APP_BUILT_AT)),
 );
 log('assistant assembly', { script: assembly?.script ?? null });
+const jobRuns = db ? knowledgeJobRuns(db.runtimePool) : undefined;
 const platform = await createPlatform({
   envFlags: envFlagsIn(process.env),
   platformTenant,
@@ -638,6 +657,7 @@ const platform = await createPlatform({
   ...(platformLogin
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
+  ...(db ? { datasetDrops: db.datasetDrops, knowledgeOrphans: db.knowledgeOrphans } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),
@@ -660,7 +680,7 @@ const platform = await createPlatform({
     gateSeed: seedList('gates.yaml'),
     ruleSeed: seedList('guardrail-rules.yaml'),
     // The platform adds every dataset on `connection: knowledge` (createPlatform).
-    ...(db ? { jobRuns: { runsAsJobs: () => false, ...knowledgeJobRuns(db.runtimePool) } } : {}),
+    ...(jobRuns ? { jobRuns: { runsAsJobs: () => false, ...jobRuns } } : {}),
   },
   traces: () =>
     traces && process.env.TRACES_ENDPOINT
@@ -722,6 +742,8 @@ const platform = await createPlatform({
     onError: (error) => log('live drafts failed', { error: String(error) }),
   },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
+  // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
+  ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
@@ -881,11 +903,16 @@ const app = createApp(version, {
     lifecycle: platform.lifecycle,
     drafts: platform.serviceDrafts,
     environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
+    serviceAddress: platform.serviceAddress,
     unmaskedInput: platform.unmaskedInput,
     themeProblems: platform.themeProblems,
     names: actorNames(configEntries),
+    targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
     rightsFromEntraGroups: accessPeople.kind === 'entra-groups',
+    ...(process.env.ACCESS_CONTACT?.trim()
+      ? { accessContact: process.env.ACCESS_CONTACT.trim() }
+      : {}),
     loginRefusal: async (request) => {
       const checked = await authenticator.check(request);
       return checked.ok ? undefined : checked.code;

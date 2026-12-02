@@ -18,6 +18,7 @@ import {
   exampleQualitySetsFor,
   exampleRunningRunFor,
 } from './quality-example';
+import { exampleNewDrafts } from './example/services';
 
 interface MockSet {
   id: string;
@@ -140,7 +141,20 @@ export const qualityMock = (options: QualityMockOptions = {}): MockHandler => {
     ]),
   );
   if (example && !options.drafts)
-    for (const service of exampleServices) {
+    for (const [service, draft] of Object.entries(exampleNewDrafts()))
+      drafts.set(service, {
+        base: undefined,
+        revision: 4,
+        definition: draft.definition,
+        files: {},
+        deleted: false,
+        at: draft.at,
+        reason: 'Første utkast',
+        by: 'employee:ansattporten:lise',
+        byName: 'Lise Dahl',
+      });
+  if (example && !options.drafts)
+    for (const service of [...exampleServices, 'soknadsuttrekk']) {
       const published = options.published?.(service);
       if (!published) continue;
       const at = new Date();
@@ -321,7 +335,12 @@ export const qualityMock = (options: QualityMockOptions = {}): MockHandler => {
     if (rest === 'service-drafts' && req.method === 'GET')
       return req.json({
         data: [...drafts.entries()]
-          .filter(([, d]) => !d.deleted)
+          .filter(
+            ([, d]) =>
+              !d.deleted &&
+              ((d.definition.metadata as { tenant?: string } | undefined)?.tenant ??
+                tenantRoute[1]) === tenantRoute[1],
+          )
           .sort(([, a], [, b]) => b.at.localeCompare(a.at))
           .map(([service, d]) => {
             const metadata = (d.definition.metadata ?? {}) as { name?: unknown };
@@ -392,8 +411,15 @@ export const qualityMock = (options: QualityMockOptions = {}): MockHandler => {
       );
       const refused = (tested?.metrics?.refusal?.mean ?? 1) < 0.9;
       const subject = `draft-${parts[1]}-${draft.revision}`;
+      const evaluation = (
+        draft.definition.spec as
+          { evaluation?: { gates?: unknown[]; testSets?: unknown[] } } | undefined
+      )?.evaluation;
+      const gated =
+        options.published?.(parts[1]) !== undefined &&
+        [evaluation?.gates, evaluation?.testSets].some((list) => (list?.length ?? 0) > 0);
       const problems =
-        tested && !refused
+        !gated || (tested && !refused)
           ? []
           : [
               {

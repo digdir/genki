@@ -17,6 +17,8 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  type DatasetDrops,
+  type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
@@ -60,6 +62,7 @@ import {
   type SkillFinder,
 } from '@genai/definitions';
 import {
+  claimCoverageMetric,
   contractAssertions,
   evalRunStrategy,
   InMemoryCandidateStore,
@@ -70,6 +73,8 @@ import {
   InMemoryTestSetStore,
   publishGate,
   retrievalRecall,
+  trajectoryChecks,
+  trajectoryId,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -88,6 +93,7 @@ import {
   nynorskReference,
   type TraceDeliveryStore,
   type TriggerRunStore,
+  type UploadConvertJob,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -117,7 +123,7 @@ import {
 } from '@genai/providers-mcp-client';
 import type { RegisteredAgent } from '@genai/strategy-remote';
 import { checkFlow } from '@genai/strategy-step-flow';
-import { platformActor, type Admin } from './admin.js';
+import { actorOf, platformActor, type Admin } from './admin.js';
 import { contentGatedKernel } from './content-reason.js';
 import {
   capabilityModes,
@@ -243,7 +249,7 @@ import {
 } from './routes/portal-routes.js';
 import { tenantAccess } from './access.js';
 import { actorNames } from './actor-names.js';
-import { platformScope } from './config-store.js';
+import { platformScope, serialized } from './config-store.js';
 import {
   forTenant,
   operationsOverview,
@@ -344,6 +350,7 @@ import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
 import { resultReviewsModule } from './result-reviews.js';
+import { createTenantRunApprovalModule } from './tenant-run-approval.js';
 import { tenantRunCancelModule } from './tenant-run-cancel.js';
 import { userPreferencesModule } from './user-preferences.js';
 import { featureFlagsModule, onForTenant } from './feature-flags.js';
@@ -378,7 +385,8 @@ import {
   serviceAddressAction,
   type ClaimDeps,
   type HostnameSetup,
-  wantsAutoAddress,
+  addressDecision,
+  type AddressOutcome,
 } from './hostname-claims.js';
 import type { WorkloadTrust } from './binder-token.js';
 import { InMemoryHostnameClaims, type HostnameClaimStore } from '@genai/kernel';
@@ -492,6 +500,7 @@ export const platformModules: PlatformModuleFactory[] = [
   projectsModule,
   resultReviewsModule,
   tenantRunCancelModule,
+  createTenantRunApprovalModule,
   quotaRequestsModule,
   operatorInboxModule,
   platformStatusModule,
@@ -592,6 +601,8 @@ export interface PlatformInput {
   envFlags?: readonly FlagKey[];
   observe?: (log: EventLog) => EventLog;
   blobStore?: BlobStore;
+  /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
+  uploadConvert?: (job: UploadConvertJob) => Promise<void>;
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
@@ -649,6 +660,10 @@ export interface PlatformInput {
   /** Labels brought back from tenants' trace sinks, pending until an operator accepts them. */
   sinkLabels?: SinkLabelStore;
   configurables?: ConfigurablesInput;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: DatasetDrops;
+  /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -741,6 +756,18 @@ export const defaultGates = new Map<string, Gate>([
       split: 'validation',
     } as Gate,
   ],
+  ...(['claim-support', 'citation-precision'] as const).map((metric): [string, Gate] => [
+    `${metric}-no-decrease`,
+    {
+      id: `${metric}-no-decrease`,
+      metric: `judge.${metric}`,
+      kind: 'no-decrease',
+      maxRegression: 0,
+      perTag: false,
+      split: 'validation',
+      mode: 'report',
+    } as Gate,
+  ]),
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1386,6 +1413,8 @@ export const createPlatform = async (input: PlatformInput) => {
     new Map<string, Evaluator>([
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
+      [trajectoryId, trajectoryChecks()],
+      ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
     ]);
@@ -1488,6 +1517,7 @@ export const createPlatform = async (input: PlatformInput) => {
     secrets: input.secrets,
     vault,
     configEntries,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -1624,6 +1654,11 @@ export const createPlatform = async (input: PlatformInput) => {
     sync,
     blobStore,
   } = runtime;
+  // The one intake for files a person sends with a question or in the playground (ADR 0077).
+  const uploads = runtimeDocumentStore(
+    blobStore,
+    input.uploadConvert ? { convert: input.uploadConvert } : {},
+  );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
     ...input.configurables,
@@ -1929,25 +1964,54 @@ export const createPlatform = async (input: PlatformInput) => {
   ) {
     if (definition.kind !== 'Service' || !hostnameSetup.zone) return;
     const { tenant, id } = definition.metadata as { tenant: string; id: string };
+    await serviceAddress(tenant, id, by, publisher, 'Adresse ved publisering');
+  }
+
+  const addressWrites = serialized();
+  function serviceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
+    return addressWrites(() => assignServiceAddress(tenant, service, by, publisher, reason));
+  }
+
+  async function assignServiceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
     const operator =
       by.startsWith('operator:') || (publisher !== undefined && isOperator(publisher));
     try {
       const admin = claimHooks.admin;
-      if (!admin || !(await wantsAutoAddress(claimDeps(), tenant, id, { operator }))) return;
+      const decided = await addressDecision(claimDeps(), tenant, service, { operator });
+      if (decided.outcome !== 'assign') return decided;
+      if (!admin) return { outcome: 'failed' };
       const result = await admin.perform(platformActor('hostnames', tenant), serviceAddressAction, {
         tenant,
-        service: id,
+        service,
         by,
         byOperator: operator,
-        reason: 'Adresse ved publisering',
+        reason,
       });
-      if (!result.ok) input.logger?.('service address not assigned', { tenant, service: id });
+      if (result.ok) {
+        const now = await addressDecision(claimDeps(), tenant, service, { operator });
+        if (now.outcome !== 'assign') return now;
+      }
+      input.logger?.('service address not assigned', { tenant, service });
+      return { outcome: 'failed' };
     } catch (error) {
       input.logger?.('service address failed', {
         tenant,
-        service: id,
+        service,
         error: error instanceof Error ? error.name : 'unknown',
       });
+      return { outcome: 'failed' };
     }
   }
 
@@ -2044,6 +2108,7 @@ export const createPlatform = async (input: PlatformInput) => {
       runtimeDocumentTypes(
         (await definitions.get('Service', compiled.service.tenant, compiled.service.id))?.definition
           .spec,
+        { converted: Boolean(input.uploadConvert) },
       ),
     media: async (compiled) =>
       runtimeMediaTypes(
@@ -2387,6 +2452,7 @@ export const createPlatform = async (input: PlatformInput) => {
     plugins,
     settings,
     configEntries: configurables.store,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,
@@ -2415,11 +2481,14 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.tracing ? { tracing: input.tracing } : {}),
     connections,
     blobs: blobStore,
+    uploads,
     prices,
     quota,
     tenantOperations,
     drafts,
     evalSlots: caseSlots,
+    serviceAddress: (tenant, service, principal, reason) =>
+      serviceAddress(tenant, service, actorOf(principal.actor ?? principal), principal, reason),
     pinService: async (tenant, service, version) => {
       const compiled = (await definitions.capabilities()).find(
         (c) => c.service.tenant === tenant && c.service.id === service,
@@ -2710,6 +2779,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         traces: { enabled: Boolean(input.traces?.()), content: Boolean(input.traces?.()?.content) },
         drafts,
+        convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
@@ -2748,6 +2818,14 @@ export const createPlatform = async (input: PlatformInput) => {
       if (!principal) return problem(c, 401, 'Du er ikke logget inn');
       if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
       return c.json({ data: runtime.quarantined() });
+    });
+    // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+    // knowledge.check lists and nothing deletes (issue 250). It names datasets of every organisation.
+    app.get('/operator/knowledge/orphans', async (c) => {
+      const principal = (await callerOf(c.req.raw))?.principal;
+      if (!principal) return problem(c, 401, 'Du er ikke logget inn');
+      if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
+      return c.json({ data: (await input.knowledgeOrphans?.list()) ?? [] });
     });
     const caller = async (request: Request) => principalAuth.authenticate(request);
     documentDatasetRoutes(app, ['models']);
@@ -2842,7 +2920,7 @@ export const createPlatform = async (input: PlatformInput) => {
         overridePolicy,
         modelsOf,
         conversations: conversationTurns(conversations, callerOf, conversationId),
-        ...(blobStore ? { documents: runtimeDocumentStore(blobStore) } : {}),
+        ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
             const found = await blobStore.get({ tenant, path });
@@ -3115,6 +3193,14 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    serviceAddress: (tenant: string, service: string, principal: Principal) =>
+      serviceAddress(
+        tenant,
+        service,
+        actorOf(principal.actor ?? principal),
+        principal,
+        'Adresse ved publisering',
+      ),
     themeProblems: async (d: Definition) =>
       (await modules.find((m) => m.id === 'themes')?.checkPublish?.(d, d.metadata.tenant)) ?? [],
     liveSessions: runtime.liveSessions,

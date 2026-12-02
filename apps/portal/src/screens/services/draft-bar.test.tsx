@@ -51,7 +51,11 @@ type Reply = (url: string, method: string) => Response | undefined;
 
 const openService = async (
   hash: string,
-  { draft, reply }: { draft?: Record<string, unknown>; reply?: Reply } = {},
+  {
+    draft,
+    reply,
+    address,
+  }: { draft?: Record<string, unknown>; reply?: Reply; address?: Record<string, unknown> } = {},
 ) => {
   const calls: Call[] = [];
   const base = mockFetch(exampleServices, logTimelines, liveModels, exampleDatasets, {
@@ -64,7 +68,9 @@ const openService = async (
     const method = init?.method ?? 'GET';
     const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
     calls.push({ url, method, body });
-    return reply?.(url, method) ?? base(input, init);
+    const answer = reply?.(url, method) ?? (await base(input, init));
+    if (!address || method !== 'POST' || !url.endsWith('/api/definitions')) return answer;
+    return Response.json({ ...((await answer.json()) as object), address }, answer);
   };
   const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
   await auth.login();
@@ -94,6 +100,8 @@ const instructions = () =>
   screen.getByLabelText('Instruksjoner til tjenesten') as HTMLTextAreaElement;
 const draftWrites = (calls: Call[], method: string) =>
   calls.filter((c) => c.method === method && c.url.endsWith('/rapportassistenten/draft'));
+
+const docxMediaType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 describe('the draft bar on Oppsett for an existing service', () => {
   it('says everything is published, with no bar, while the test edition matches the edition in use', async () => {
@@ -350,6 +358,37 @@ describe('the publish page', () => {
   });
 });
 
+describe('the address after a publish', () => {
+  it('says the address comes in a few minutes after the publish that gives it one', async () => {
+    const reply: Reply = (url, method) =>
+      method === 'GET' && url.endsWith('/rapportassistenten/draft/checks')
+        ? Response.json({ service: 'rapportassistenten', revision: 1, ready: true, problems: [] })
+        : undefined;
+    const calls = await openService('#/services/rapportassistenten/setup', {
+      draft: withInstructions('Svar kort.'),
+      reply,
+      address: {
+        outcome: 'assigned',
+        hostname: 'rapportassistenten.apps.genki.digdir.cloud',
+        state: 'binding',
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Publiser' }));
+    await screen.findByRole('heading', { level: 1, name: 'Publiser Rapportassistenten' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
+    const button = screen.getByRole('button', { name: 'Publiser' });
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.click(button);
+
+    expect(
+      await screen.findByText(
+        'Utgave 8 er publisert. Tjenesten får adressen rapportassistenten.apps.genki.digdir.cloud om noen minutter.',
+      ),
+    ).toBeTruthy();
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'))).toBe(true);
+  });
+});
+
 describe('a new service', () => {
   it('keeps the new-service flow without a draft bar or the section list', async () => {
     const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
@@ -425,11 +464,39 @@ describe('Oppsett wired to the draft, dataset and input API', () => {
     ).toBe(true);
   });
 
-  it('offers only the file types the platform reads at run time under Inndata', async () => {
-    await openService('#/services/rapportassistenten/setup/input');
+  it('offers PDF and Word beside text under Inndata, and writes the chosen types into the service', async () => {
+    const calls = await openService('#/services/rapportassistenten/setup/input');
     fireEvent.click(await screen.findByRole('checkbox', { name: /^Filer/ }));
     const types = (await screen.findByRole('combobox', { name: 'Filtyper' })) as HTMLSelectElement;
-    expect([...types.options].map((o) => o.textContent)).toEqual(['Tekst, Markdown, CSV og JSON']);
+    expect([...types.options].map((o) => o.textContent)).toEqual([
+      'PDF, Word og tekst',
+      'Bare tekst',
+    ]);
+    expect(types.selectedOptions[0]?.textContent).toBe('PDF, Word og tekst');
+    await waitFor(() => expect(draftWrites(calls, 'PUT').length).toBeGreaterThan(0), {
+      timeout: 3000,
+    });
+    expect(
+      (
+        draftWrites(calls, 'PUT').at(-1)?.body as {
+          definition: { spec: { input: { accepts: string[] } } };
+        }
+      ).definition.spec.input.accepts,
+    ).toEqual(expect.arrayContaining(['text/plain', 'application/pdf', docxMediaType]));
+
+    fireEvent.change(types, { target: { value: 'text' } });
+
+    await waitFor(
+      () =>
+        expect(
+          (
+            draftWrites(calls, 'PUT').at(-1)?.body as {
+              definition: { spec: { input: { accepts: string[] } } };
+            }
+          ).definition.spec.input.accepts,
+        ).not.toContain('application/pdf'),
+      { timeout: 3000 },
+    );
   });
 
   it('says which model the edition in use has when the draft changes it', async () => {

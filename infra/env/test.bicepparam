@@ -71,6 +71,7 @@ param appEnv = {
   SERVICE_ENTRA_GROUPS: readEnvironmentVariable('SERVICE_ENTRA_GROUPS', '')
   SERVICE_ENTRA_CLIENT_IDS: readEnvironmentVariable('SERVICE_ENTRA_CLIENT_IDS', '')
   ENTRA_EMAIL_DOMAIN: empty(emailDomain) ? 'digdir.no' : emailDomain
+  ACCESS_CONTACT: readEnvironmentVariable('ACCESS_CONTACT', '')
   OPERATOR_CLIENT_IDS: readEnvironmentVariable('OPERATOR_CLIENT_IDS', '')
   GATEWAY_USAGE_URL: 'https://api.aivar.no'
   GATEWAY_USAGE_APP_CLIENT_ID: '334f8fa1-437e-4b84-bceb-f320fb60f3ed'
@@ -132,6 +133,7 @@ param previousDnsZoneName = 'genki-test.digdir.cloud'
 param assistantHostEnabled = true
 param assistantBffEnabled = true
 param assistantHostnameStage = hostnamesStage
+// Being phased out: a new app gets its address by a claim at publish (ADR 0062), not an entry here.
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
   // The assistant for the submissions to the new national AI strategy. Added after the move, so it has

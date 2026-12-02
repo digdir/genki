@@ -111,6 +111,10 @@ export const countFailedRuns = (rows: TaskRow[], total: number, now: Date): Fail
   };
 };
 
+const shownApprovals = 3;
+
+const waitingRunsHref = '#/log?status=interrupted&period=30';
+
 export const failedRunsToday = (service: string, now: Date) =>
   `#/log/runs?status=failed&service=${encodeURIComponent(service)}&date=${localDate(now)}`;
 
@@ -493,6 +497,23 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
     [api, tenant, now, hasServices],
   );
   const failed = failedRuns.status === 'ready' ? failedRuns.data : undefined;
+  const canAnswer = rights.has('use-services') || rights.has('manage-services');
+  const [waitingRuns] = useAsync(
+    async (signal) =>
+      hasServices && canAnswer
+        ? await api.tasks(
+            tenant,
+            {
+              status: 'interrupted',
+              limit: shownApprovals,
+              ...(rights.has('manage-services') ? {} : { actor: 'me' }),
+            },
+            signal,
+          )
+        : undefined,
+    [api, tenant, hasServices, canAnswer, rights.has('manage-services')],
+  );
+  const waiting = waitingRuns.status === 'ready' ? waitingRuns.data : undefined;
   const [listed] = useAsync(
     async (signal) => {
       const [all, drafts] = await Promise.all([
@@ -567,6 +588,37 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
 
   const names = new Map(services.map((s) => [s.id, s.name]));
   const items: Item[] = [];
+  if (waiting && waiting.total > shownApprovals)
+    items.push({
+      key: 'approvals',
+      badge: t('overview.badgeApproval'),
+      color: 'warning',
+      text: t('overview.approvalsWaiting', { count: waiting.total }),
+      action: <a href={waitingRunsHref}>{t('overview.seeRuns')}</a>,
+    });
+  else
+    for (const run of waiting?.data ?? []) {
+      const name = names.get(run.service) ?? run.serviceName ?? run.service;
+      items.push({
+        key: `approval-${run.id}`,
+        badge: t('overview.badgeApproval'),
+        color: 'warning',
+        text: (
+          <>
+            <a href={`#/services/${encodeURIComponent(run.service)}`}>{name}</a>
+            {t('overview.approvalWaiting')}
+          </>
+        ),
+        action: (
+          <a
+            href={`#/log/${encodeURIComponent(run.id)}`}
+            aria-label={t('overview.answerFor', { service: name })}
+          >
+            {t('overview.answer')}
+          </a>
+        ),
+      });
+    }
   if (datasets.status === 'error')
     items.push({
       key: 'datasets',
@@ -785,7 +837,8 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
     datasets.status === 'loading' ||
     usage.status === 'loading' ||
     settings.status === 'loading' ||
-    failedRuns.status === 'loading';
+    failedRuns.status === 'loading' ||
+    waitingRuns.status === 'loading';
 
   return (
     <div className="stack overview">

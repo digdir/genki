@@ -36,7 +36,8 @@ export const auditFilterQuery = {
     .optional()
     .openapi({
       param: { name: 'by', in: 'query' },
-      description: 'operator: changes an operator made; tenant: every other change',
+      description:
+        'operator: changes an operator made in an organisation they do not belong to; tenant: every other change',
     }),
 };
 

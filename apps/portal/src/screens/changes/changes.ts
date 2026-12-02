@@ -192,6 +192,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.quota.postpone': 'changes.quotaPostpone',
   'platform.quota.request': 'changes.quotaRequest',
   'platform.run.cancel': 'changes.taskCancel',
+  'platform.run.approve': 'changes.runApprove',
+  'platform.run.reject': 'changes.runReject',
   'platform.service.copy': 'logChanges.serviceCopy',
   'platform.tools.revoke': 'logChanges.toolsRevoke',
 };
@@ -217,6 +219,8 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.keypolicy.', 'access'],
   ['platform.maskinporten-client.', 'access'],
   ['platform.clients.', 'access'],
+  ['platform.apikeys.', 'access'],
+  ['platform.service.access', 'access'],
   ['platform.setting.', 'settings'],
   ['platform.quota.', 'settings'],
   ['platform.incident.', 'settings'],
@@ -227,6 +231,9 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.private-networks.', 'settings'],
   ['platform.tenant.', 'settings'],
 ];
+
+export const isChangeArea = (value: string | null): value is ChangeArea =>
+  (changeAreas as readonly (string | null)[]).includes(value);
 
 export const areaOf = (action: string): ChangeArea =>
   areaPrefixes.find(([prefix]) => action.startsWith(prefix))?.[1] ?? 'services';
@@ -303,6 +310,7 @@ const targetOf = (
       service,
     };
   }
+  if (entry.targetName) return { text: entry.targetName };
   const id = typed[2].replace(/^\d{9}\//, '');
   const versioned = /^(.+)@(\d+)$/.exec(id);
   return {
@@ -394,7 +402,7 @@ export const changeText = (entry: AuditRow, t: T = nbT, tenantName = '') => {
   return `${target ? `${label} ${target.text}` : label}${suffix}`;
 };
 
-export const actorOf = (
+export const personOf = (
   entry: AuditRow,
   t: T,
   keyName: (id: string) => string | undefined = () => undefined,
@@ -408,6 +416,15 @@ export const actorOf = (
   if (/^(platform|worker):/.test(entry.actor)) return t('common.actorPlatform');
   if (entry.actor.startsWith('employee:')) return entry.actorName ?? t('common.actorEmployee');
   return t('logRuns.actorSystem');
+};
+
+export const actorOf = (
+  entry: AuditRow,
+  t: T,
+  keyName: (id: string) => string | undefined = () => undefined,
+) => {
+  const who = personOf(entry, t, keyName);
+  return entry.via === 'design-connector' ? t('common.actorViaClaude', { who }) : who;
 };
 
 const sameMinutes = 10 * 60_000;

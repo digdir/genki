@@ -76,9 +76,11 @@ export interface AuditRow {
   actor: string;
   actorName?: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
+  targetName?: string;
   reason: string;
   flag?: { key: string; on?: boolean | null; person?: { self: boolean; name?: string } };
 }
@@ -376,7 +378,7 @@ export const createApiClient = ({
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
     me: (signal?: AbortSignal) =>
-      get<{ email?: string; rightsFrom?: 'entra-groups' }>('/me', signal),
+      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
     ...featureClients({
       get,
       request,
@@ -692,6 +694,25 @@ export const createApiClient = ({
       ),
     task: (tenant: string, task: string, signal?: AbortSignal) =>
       get<TaskRow>(`${tenantPath(tenant)}/tasks/${encodeURIComponent(task)}`, signal),
+    cancelTask: (tenant: string, task: string, reason: string) =>
+      request<{ task: string; status: string }>(
+        'POST',
+        `${tenantPath(tenant)}/tasks/${encodeURIComponent(task)}/cancel`,
+        undefined,
+        { 'change-reason': reason },
+      ),
+    answerApproval: (
+      tenant: string,
+      task: string,
+      answer: { decision: 'approve' | 'reject'; interrupt: string },
+      reason: string,
+    ) =>
+      request<{ task: string; status: string; decision: 'approve' | 'reject' }>(
+        'POST',
+        `${tenantPath(tenant)}/tasks/${encodeURIComponent(task)}/resume`,
+        answer,
+        { 'change-reason': reason },
+      ),
     sharedServices: async (signal?: AbortSignal) =>
       (await get<{ data: SharedService[] }>('/shared-services', signal)).data,
     access: (tenant: string, signal?: AbortSignal) =>
@@ -836,10 +857,18 @@ export const createApiClient = ({
         to?: string;
         origin?: 'playground';
         limit?: number;
+        offset?: number;
+        q?: string;
+        actor?: string;
+        frontend?: string;
       },
       signal?: AbortSignal,
     ) => {
       const query = new URLSearchParams();
+      if (filter.q) query.set('q', filter.q);
+      if (filter.actor) query.set('actor', filter.actor);
+      if (filter.frontend) query.set('frontend', filter.frontend);
+      if (filter.offset) query.set('offset', String(filter.offset));
       if (filter.status) query.set('status', filter.status);
       if (filter.service) query.set('service', filter.service);
       if (filter.environment) query.set('environment', filter.environment);
@@ -848,7 +877,7 @@ export const createApiClient = ({
       if (filter.origin) query.set('origin', filter.origin);
       if (filter.limit) query.set('limit', String(filter.limit));
       const suffix = query.size > 0 ? `?${query.toString()}` : '';
-      return get<{ data: TaskRow[]; total: number }>(
+      return get<{ data: TaskRow[]; total: number; searched?: number }>(
         `${tenantPath(tenant)}/tasks${suffix}`,
         signal,
       );

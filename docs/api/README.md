@@ -75,12 +75,44 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: longer demo briefs
+
+- `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.
+
+### 2026-12-02: cited sentences in eval runs, and strict answers as an opt-in
+
+- A service's test-set run scores `claim-coverage` on every case that expects sources and an answer: `claims-cited` is the share of the answer's sentences, list items and table rows that state something and carry a `[N]` the run mapped to a source, with `claims` and `cited` in its details. It calls no model and only counts markers, where `judge.claim-coverage` from `judge:claim-support` asks a judge which units are claims (see [work.md](work.md#two-kinds-of-evaluation-run)). An answer the run marks as no answer is skipped.
+- The `agent-loop` strategy takes `strictAnswers` (off by default; [ADR 0052](../adr/0052-answers-cite-excerpts.md)). With it, an answer that cites nothing returns no sources on `/v1/chat/completions`, MCP and the stored turn unless the service sets `sources: read`, an answer cut at the output cap ends with a line that says so, and superscript footnotes are dropped. Sources an extra tool returns are listed as before. Its `returned-*` eval metrics then score 0 for an uncited answer. A service without it answers as before.
+
 ### 2026-12-01: owners ask for an address in lockdown and for sharing a service
 
 - New: `GET` and `POST /tenants/{tenant}/services/{service}/address-requests`. In lockdown a person with `manage-services` who is no operator asks for an address with a change reason, while the service has no hosted client (`201`, audited as `platform.service.address.request`); asking again while one waits answers `200` with that request. `409` `urn:genai:problem:address-request-not-needed` when the caller may use `POST .../address` instead, and `urn:genai:problem:service-has-address`. `GET` has `operatorOnly`, whether the caller must ask.
 - New: `GET` and `POST /tenants/{tenant}/services/{service}/share-requests` with `{ "availableTo": "*" | [org numbers] }` and a change reason (`201`, audited as `platform.service.share.request`, `manage-services`). The same request while one waits answers `200`; another answers `409` `urn:genai:problem:service-request-pending`, and one the service has already `409` `urn:genai:problem:service-already-shared`. `GET` has the service's `availableTo`.
 - New, operators only: `GET /operator/service-requests` and `POST /operator/service-requests/{tenant}/{id}/approve` or `/decline` with a change reason, audited as `platform.service.request.decide` in the organisation's log. Approving an address request runs `platform.service.address` as the operator; approving a share request runs `platform.service.share` as `PUT /operator/shared-services/{tenant}/{id}` does, adding to whom the service is shared with. `409` `urn:genai:problem:service-request-decided` once decided, also by another operator at the same moment, `422` when the service is gone or archived. A refused approval leaves the request waiting. An approval whose address or share was made stays approved; when its outcome could not be saved, approving it again finishes it.
 - `GET /operator/inbox` has a new `type`, `service`, for both kinds of request, with `detail.kind` `service-address` or `service-share`.
+
+### 2026-12-01: the address comes when prod moves, and the answer says so
+
+- A service gets its address when the version prod runs moves to one with an assistant interface: at a publish, a promote and a rollback, not only at a publish (ADR 0062).
+- New: `address` on the publish answer of a service and on the answer of an environment change that moved prod, `{ outcome: 'assigned', hostname, state }`, `{ outcome: 'skipped', reason }` with `no_zone`, `not_published`, `no_interface`, `had_address`, `has_hostname` or `operators_only`, or `{ outcome: 'failed' }`.
+
+### 2026-12-01: claim support, evaluators a test set turns on, and gates that only report
+
+- A test set may list `spec.evaluators`, each `{ id, model? }` with `id` `claim-support` or `trajectory`, on `POST /tenants/{tenant}/test-sets`, `PUT /tenants/{tenant}/test-sets/{id}` and in `GET` answers. A service's eval run (`POST /tenants/{tenant}/services/{id}/eval-runs`) runs them beside the default evaluators; a test set without the field runs as before.
+- `judge:claim-support` scores `judge.claim-support` (supported claims of all claims), `judge.citation-precision` (cited excerpts that support their claim, of all cited) and `judge.claim-coverage` (cited claims of all claims), with the claims that failed in `reason`. Its model is the one the test set names, else the tenant's judge model setting, always from another family than the answer's models and through the model gate.
+- `trajectory` scores `trajectory.searched-before-answer` and `trajectory.cited-only-read`, without model calls.
+- A gate may have `kind: no-decrease`, which fails when the paired mean is below the baseline by more than `maxRegression`, and `mode: report`, which reports a failure without blocking a publish. The built-in gates `claim-support-no-decrease` and `citation-precision-no-decrease` are both, in report mode.
+
+### 2026-12-01: how many people ran a service
+
+- `GET /tenants/{tenant}/usage` adds `people` to each service in `byService`: how many different people ran it in the period, or `null` when fewer than 5. API keys and other systems are not counted.
+
+### 2026-12-01: PDF and Word sent with a question, one intake
+
+- `POST /v1/chat/completions` reads a PDF or Word (.docx) file sent in `genai_documents` or as a `file` content part when the service takes that type, waits at most 2 minutes for it, and gives it to the model one page at a time ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md), [frontend contract](../frontend-contract.md)). New errors: `422 document_encrypted`, `422 document_no_text`, `422 document_too_long` and `504 document_conversion_timeout`. New response fields: `skipped_documents`, and on a stream with such a file a first chunk with `genai_reading` and the run's task as `genai_task` in a chunk, not the `genai-task` header; a quota refusal on that stream carries `retry_after` in its error chunk.
+- `POST /v1/chat/completions` now takes less: at most 5 files a question in all, documents, audio, images and file parts together; every file's type checked from its content (text must be UTF-8, images and audio must start as their type does); and text over 100,000 characters across a question's files refused with `document_too_long`, where it was cut at 24,000 before. A step-flow file of PDF or Word is checked the same way and goes to its step unread.
+- `POST /v1/chat/completions` takes a request body of up to 32 MiB (16 before), and a document up to 10 MiB (2 before).
+- `GET /v1/models` shows `_documents.max_bytes` as 10 MiB and lists PDF and Word in `_documents.accepts` for a service that takes them, only where a worker can read them.
 
 ### 2026-11-30: the demo director in a conversation, scene edits and line previews
 
@@ -104,6 +136,7 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 - No route gives an operator's name to anyone but an operator: `publishedByName`, `updatedByName`, `byName`, `actorName`, `operatorName` and the other `*Name` fields beside an operator's id are left out for everyone else (ADR 0010). `GET /tenants/{tenant}/audit` gives `actorName` for an operator's entries when an operator reads it. A name is never an email.
 - `GET /tenants/{tenant}/audit`, `GET /operator/audit` and `latestAudit` in `GET /operator/tenants/{tenant}` give a reason that matches one the platform or the portal writes itself in the reader's language, with the new `systemReason: true`.
+- Audit entries carry the new optional `via` (`design-connector` when the person acted through Claude in Utforming), and `GET /tenants/{tenant}/audit` the new optional `targetName`, such as a demo's title for `demo-recording:{id}`.
 - An `actor-name` header that is an email is ignored.
 
 ### 2026-11-29: real answers and saved cases for design elements

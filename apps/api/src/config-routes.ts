@@ -45,6 +45,7 @@ import type { GateRegistry, GuardrailRuleRegistry, ScopedResult } from './scoped
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
 import type { DatasetReader } from './dataset-readers.js';
+import { sendDatasetDrop } from './dataset-delete.js';
 import { datasetStatus } from './dataset-status.js';
 import {
   endpointNotAllowedType,
@@ -189,7 +190,7 @@ const nextSet = (
     ...(current?.spec ?? {}),
     ...(op === 'create' || op === 'update'
       ? Object.fromEntries(
-          ['service', 'corpus', 'provenance']
+          ['service', 'corpus', 'provenance', 'evaluators']
             .filter((k) => body[k] !== undefined)
             .map((k) => [k, body[k]]),
         )
@@ -271,16 +272,53 @@ export const configAdminHandlers = (deps: ConfigDeps): Record<string, AdminHandl
     const target = `catalog:${kind}/${deps.catalog.qualify(scope, String(input.id))}`;
     if (!mayWrite(principal, scope))
       return refused(target, 'not allowed to remove this catalog entry');
-    const result = await deps.catalog.remove({
-      kind,
-      scope,
-      id: String(input.id),
-      by: actor(principal),
-      reason: input.reason,
-      ...ifVersionOf(input),
-    });
-    if (!result.ok) return { ok: false, errors: result.errors, target };
-    return { ok: true, value: { deleted: result.item.id }, target, audit: { scope, kind } };
+    const id = deps.catalog.qualify(scope, String(input.id));
+    const onKnowledgeServer = kind === 'dataset' && deps.catalog.datasetOnKnowledgeServer(id);
+    const remove = async () => {
+      const result = await deps.catalog.remove({
+        kind,
+        scope,
+        id: String(input.id),
+        by: actor(principal),
+        reason: input.reason,
+        ...ifVersionOf(input),
+      });
+      if (!result.ok) return { ok: false as const, errors: result.errors, target };
+      if (onKnowledgeServer) await sendDatasetDrop(deps, scope, result.item.id);
+      return {
+        ok: true as const,
+        value: { deleted: result.item.id },
+        target,
+        audit: { scope, kind },
+      };
+    };
+    if (!onKnowledgeServer) return remove();
+    // Its drop removes the dataset's data from the knowledge database, so it waits, as a dataset
+    // delete does, until no run of the dataset is open, and holds new runs off meanwhile.
+    const release = await deps.ingestion.hold(id, actor(principal), String(input.reason ?? ''));
+    if (!release)
+      return {
+        ok: false,
+        conflict: true,
+        errors: [{ path: 'id', message: t('problems.datasetDeleting') }],
+        target,
+      };
+    try {
+      const running = await deps.ingestion.openRuns(scope, id);
+      if (running.length > 0)
+        return {
+          ok: false,
+          conflict: true,
+          errors: running.map((run) => ({
+            path: 'executions',
+            message: t('problems.datasetRunOpen', { run }),
+          })),
+          target,
+        };
+      return await remove();
+    } finally {
+      await release();
+    }
   },
   'platform.gate.save': async (input, principal) => {
     const scope = scopeOf(input);
@@ -1011,6 +1049,8 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
             ...(view.embedding ? { embedding: view.embedding } : {}),
             facets: view.facets,
             filters: view.filters,
+            ...(view.valueTypes ? { valueTypes: view.valueTypes } : {}),
+            ...(view.links ? { links: view.links } : {}),
             ...(view.maxFacetValues !== undefined ? { maxFacetValues: view.maxFacetValues } : {}),
             ...('searchScope' in view ? { searchScope: view.searchScope } : {}),
             ...Object.fromEntries(
@@ -1034,10 +1074,14 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
         })),
       );
     }
+    const keptTenants = scope === platformScope ? existing?.spec.tenants : undefined;
     const response = await perform(c, principal, 'platform.catalog.publish', scope, {
       kind: 'dataset',
       id: datasetId,
-      spec: datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+      spec: {
+        ...datasetSpec(parsed.data, adapterOf(scope, parsed.data.index.endpoint)),
+        ...(keptTenants ? { tenants: keptTenants } : {}),
+      },
     });
     if (response.status !== 200) {
       await undoSource?.();
@@ -1500,7 +1544,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     deps.gates,
     { save: 'platform.gate.save', remove: 'platform.gate.delete' },
     () => ({
-      kinds: ['threshold', 'no-regression'],
+      kinds: ['threshold', 'no-regression', 'no-decrease'],
     }),
   );
   scopedRoutes(

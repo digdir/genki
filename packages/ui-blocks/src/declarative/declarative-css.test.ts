@@ -27,6 +27,12 @@ describe('the declarative block styles', () => {
     }
   });
 
+  it('draws subtle text in the neutral muted colour, not the accent colour the page may default to', () => {
+    expect(css).toContain(
+      '.uib-declarative-subtle { color: var(--genai-declarative-subtle-color, var(--ds-color-neutral-text-subtle)); }',
+    );
+  });
+
   it('sits in one layer after Designsystemet’s, so a host’s own CSS wins', () => {
     expect(
       css.trim().startsWith('@layer ds.theme, ds.base, ds.components, genai.components;'),

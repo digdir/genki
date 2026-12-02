@@ -232,6 +232,7 @@ export const problems = defineNamespace({
   status504: 'En tjeneste bak plattformen svarte ikke i tide',
   altinnNotConnected: 'Altinn er ikke koblet til',
   altinnUnavailable: 'Altinn svarte ikke',
+  noPlatformRight: 'Du trenger en rettighet i organisasjonen for å se hvem som har tilgang',
   definitionOutdated:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Bruk den nyeste versjonen, {latest}.',
   definitionOutdatedNewest:

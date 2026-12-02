@@ -5,6 +5,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
@@ -20,6 +22,31 @@ export interface Step {
   display: string;
 }
 
+// What `git rev-parse --local-env-vars` lists; git sets some of them for a hook.
+export const repoLocalGitVars = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_PREFIX',
+  'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR',
+] as const;
+
+/** The environment without the variables that point git at the repository the caller is in. */
+export const withoutRepoGitVars = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const local = new Set<string>(repoLocalGitVars);
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !local.has(name)));
+};
+
 export const git = (root: string, args: string[], env?: NodeJS.ProcessEnv) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', env: env ?? process.env }).trim();
 
@@ -28,7 +55,11 @@ export const workingTree = (root: string): string => {
   try {
     const index = join(dir, 'index');
     const realIndex = resolve(root, git(root, ['rev-parse', '--git-path', 'index']));
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
+    if (existsSync(realIndex)) {
+      const written = Math.floor(statSync(realIndex).mtimeMs / 1000);
+      copyFileSync(realIndex, index);
+      utimesSync(index, written, written);
+    }
     const env = { ...process.env, GIT_INDEX_FILE: index };
     git(root, ['add', '--all', '--', ':/'], env);
     return git(root, ['write-tree'], env);

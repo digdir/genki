@@ -28,7 +28,7 @@ import {
   trustedEntraScope,
   type createTokenVerifier,
 } from '@genai/identity';
-import type { EnvironmentTier } from '@genai/composition';
+import type { EnvironmentTier, KnowledgeOrphans } from '@genai/composition';
 import type { BlobStore } from '@genai/port-blob';
 import type { DiscoveredModelStore, ProcessorRecordCheck } from '@genai/port-model';
 import type { FederatedTokens } from '@genai/kernel';
@@ -192,6 +192,7 @@ export const setup = (
     lifecycle?: PlatformOptions['lifecycle'];
     organisationName?: PlatformOptions['organisationName'];
     registeredName?: PlatformOptions['registeredName'];
+    targetNames?: PlatformOptions['targetNames'];
     settings?: SettingDefinition[];
   } = {},
 ) => {
@@ -225,6 +226,7 @@ export const setup = (
       ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
       ...(options.organisationName ? { organisationName: options.organisationName } : {}),
       ...(options.registeredName ? { registeredName: options.registeredName } : {}),
+      ...(options.targetNames ? { targetNames: options.targetNames } : {}),
     },
   });
   const send = (path: string, who: string | undefined, init: SendInit = {}) =>
@@ -310,6 +312,7 @@ export interface BootOptions {
   appLockdown?: boolean;
   hostnames?: Parameters<typeof createPlatform>[0]['hostnames'];
   binder?: Parameters<typeof createPlatform>[0]['binder'];
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
 }
 
 const noLiveDrafts: NonNullable<PlatformInput['liveDrafts']> = {
@@ -356,6 +359,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.discoveredModels ? { discoveredModels: options.discoveredModels } : {}),
     ...(options.hostnames ? { hostnames: options.hostnames } : {}),
     ...(options.binder ? { binder: options.binder } : {}),
+    ...(options.knowledgeOrphans ? { knowledgeOrphans: options.knowledgeOrphans } : {}),
     ...(options.demoRecorderKeyDigest
       ? { demoRecorderKeyDigest: options.demoRecorderKeyDigest }
       : {}),

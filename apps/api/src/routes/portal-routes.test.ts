@@ -411,6 +411,48 @@ describe('portal routes', () => {
     expect(body.byService[0]?.usage.runs).toBe(2);
   });
 
+  const ranBy = (runners: Task['principal'][]) => {
+    const tasks = runners.map((principal, i) => ({
+      ...task(`r${i}`, digdir, '2026-10-06T09:00:00Z'),
+      principal,
+    }));
+    return setup({
+      tasks: () =>
+        tasks.map((t) => ({ task: t.id, tenant: t.tenant, status: t.status, at: t.createdAt })),
+      task: async (id: string) => tasks.find((t) => t.id === id),
+    });
+  };
+  const person = (name: string) => ({
+    kind: 'employee',
+    id: JSON.stringify(['test', name]),
+    tenant: digdir,
+  });
+  const peopleOf = async (send: Awaited<ReturnType<typeof setup>>['send']) =>
+    (
+      await json<{ byService: { service: string; people?: number | null }[] }>(
+        await send(`/tenants/${digdir}/usage?days=3`, 'kari'),
+      )
+    ).byService.find((s) => s.service === 'klarsprak')?.people;
+
+  it('counts each person who ran a service in the period once, however many runs they made', async () => {
+    const { send } = await ranBy(['a', 'b', 'c', 'd', 'e', 'a', 'b'].map((name) => person(name)));
+
+    expect(await peopleOf(send)).toBe(5);
+  });
+
+  it('leaves out how many people ran a service when fewer than five did, so nobody can be singled out', async () => {
+    const { send } = await ranBy(['a', 'b', 'c', 'd', 'a'].map((name) => person(name)));
+
+    expect(await peopleOf(send)).toBeNull();
+  });
+
+  it('counts only people towards the people who ran a service, not API keys', async () => {
+    const key = { kind: 'agency-system', id: JSON.stringify([LEGACY_KEY_ISSUER, 'k1']) };
+    const { send } = await ranBy([...['a', 'b', 'c', 'd'].map((name) => person(name)), key]);
+
+    expect(await peopleOf(send)).toBeNull();
+  });
+
   it('counts the failed runs next to the runs, in total, per service and per day', async () => {
     const { send } = await setup();
     type Runs = { runs: number; failedRequests: number };

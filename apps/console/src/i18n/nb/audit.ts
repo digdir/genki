@@ -166,6 +166,8 @@ export const audit = defineNamespace({
   actionQuotaPostpone: 'Utsatte en forespørsel om kvote',
   actionQuotaRequest: 'Ba om større kvote',
   actionRunCancel: 'Avbrøt en kjøring',
+  actionRunApprove: 'Godkjente en kjøring',
+  actionRunReject: 'Avviste en kjøring',
   actionSecretsDelete: 'Fjernet hemmelighet',
   actionSecretsHosts: 'Endret adressene til en hemmelighet',
   actionServiceAccess: 'Endret hvem som kan bruke tjenesten',

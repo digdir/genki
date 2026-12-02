@@ -403,6 +403,14 @@ describe('numbers and links back, as in Sources', () => {
     expect(within(passageOf(/internkontroll/)).queryByRole('link')).toBeNull();
   });
 
+  it('labels nothing uncited when no footnote in the answer pairs', () => {
+    for (const citations of [[], cite('kudos::gone-1')]) {
+      const { unmount } = draw({ citations });
+      expect(document.body.textContent).not.toMatch(/Utdrag \d|Ikke vist til i svaret/);
+      unmount();
+    }
+  });
+
   it('numbers nothing and links nothing back when the footnotes name only documents', () => {
     draw({ citations: [{ index: 1 }], onShowUse: () => {} });
     expect(document.body.textContent).not.toMatch(/Utdrag \d|Ikke vist til i svaret/);

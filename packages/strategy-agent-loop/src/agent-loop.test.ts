@@ -69,6 +69,39 @@ describe('agent-loop strategy', () => {
     expect(out.sources[0]).toMatchObject({ chunkId: 'attached:abc:0', title: 'brev.txt' });
   });
 
+  it('a PDF sent with a question is cited with its page', async () => {
+    const page = (n: number, text: string) => ({
+      mime: 'text/markdown',
+      body: { kind: 'text' as const, text },
+      meta: { attached: true, name: 'rapport.pdf', sha256: 'pdf1', page: n },
+    });
+    const out = await run({
+      parts: [page(2, 'Innledning.'), page(3, 'Fristen er 1. mars.')],
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('generate_response', { query: 'frist' })])],
+          synth: [
+            (request) =>
+              String(request.messages.at(-1)?.content).includes(
+                '--- page=3 ---\nFristen er 1. mars.',
+              )
+                ? 'Fristen er 1. mars [1].'
+                : 'Fant ikke dokumentet.',
+          ],
+        },
+      },
+    });
+
+    expect(out.text).toBe('Fristen er 1. mars [1].');
+    expect(out.sources.find((s) => s.page === 3)).toMatchObject({
+      chunkId: 'attached:pdf1:3:0',
+      document: 'attached:pdf1',
+      title: 'rapport.pdf',
+      page: 3,
+      position: 1,
+    });
+  });
+
   it('finalizes by synthesis as soon as read signals cover every claim, numbering markers by the cited sources', async () => {
     const out = await run({
       scripts: {
@@ -1140,6 +1173,70 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
 
     expect(out.seen.filter((x) => x.kind === 'loop')).toHaveLength(4);
     expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c5']);
+  });
+
+  it('an agent search tells the timeline it was reranked and how long the rerank took', async () => {
+    const r = retrieval();
+    const searchWith = (attribution: Record<string, unknown>) =>
+      run({
+        retrieval: {
+          ...r.impl,
+          search: async (queries, options, signal) => ({
+            ...(await r.impl.search(queries, options, signal)),
+            attribution,
+          }),
+        },
+        scripts: {
+          primary: {
+            loop: [
+              () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
+              () => result('Ferdig.'),
+            ],
+          },
+        },
+      });
+
+    const reranked = await searchWith({ rerankEnabled: true, rerankMs: 1400 });
+    const failed = await searchWith({
+      rerankEnabled: true,
+      rerankMs: 10000,
+      rerankError: 'HTTP 500',
+    });
+    const none = await searchWith({});
+
+    const searchOf = (out: typeof none) => out.notices.find((n) => n.kind === 'retrieval');
+    expect(searchOf(reranked)).toMatchObject({ reranked: { ms: 1400 } });
+    expect(searchOf(reranked)?.rerankFailed).toBeUndefined();
+    expect(searchOf(failed)).toMatchObject({ rerankFailed: true });
+    expect(searchOf(failed)?.reranked).toBeUndefined();
+    expect(searchOf(none)?.reranked).toBeUndefined();
+    expect(searchOf(none)?.rerankFailed).toBeUndefined();
+  });
+
+  it('the rerank_results tool warns when the reranker fails and keeps the search order', async () => {
+    const r = retrieval();
+    const out = await run({
+      retrieval: {
+        ...r.impl,
+        rerank: async (_query, chunks, _signal, onDegraded) => {
+          onDegraded?.('HTTP 500');
+          return chunks;
+        },
+      },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+            () => result('', [call('rerank_results', { query: 'tildelingsbrev' })]),
+            () => result('Ferdig.'),
+          ],
+        },
+      },
+    });
+
+    expect(out.notices).toContainEqual(expect.objectContaining({ stage: 'rerank-failed' }));
+    expect(out.notices.filter((n) => n.stage === 'rerank-failed')).toHaveLength(1);
   });
 
   it('publishes nothing it only saw in search results', async () => {

@@ -144,7 +144,7 @@ export const CommonSettings = ({
   live: boolean;
   rows: SettingRow[];
   onSaved: (rows: SettingRow[]) => void;
-  onDirty: (dirty: boolean) => void;
+  onDirty?: (dirty: boolean) => void;
   now?: () => Date;
 }) => {
   const t = useT();
@@ -182,7 +182,7 @@ export const CommonSettings = ({
     [api, tenant],
   );
 
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -431,7 +431,7 @@ export const CommonSettings = ({
       </section>
       {quotaSection}
       <Paragraph data-size="sm">
-        {t.rich('settings.commonAllLink', { all: (c) => <a href="#/settings/all">{c}</a> })}
+        {t.rich('settings.commonAllLink', { all: (c) => <a href="#/developer/settings">{c}</a> })}
       </Paragraph>
       {dirty ? (
         <section className="common-save-bar stack-sm" aria-label={t('settings.commonUnsaved')}>

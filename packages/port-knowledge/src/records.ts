@@ -81,13 +81,17 @@ export interface OwnedRecord {
   copied?: boolean;
 }
 
-/** A change to one record. `new`, `changed` and `delete` take the next number in the change sequence. */
+/**
+ * A change to one record. `new`, `changed` and `delete` take the next number in the change sequence.
+ * `read` is the record's change when the run read it, 0 when its pipeline owned no such record: a
+ * write whose record has changed since, such as by a push (issue 250), is left out.
+ */
 export type RecordWrite =
-  | { kind: 'new' | 'changed'; listed: ListedDocument; metadataHash: string }
+  | { kind: 'new' | 'changed'; listed: ListedDocument; metadataHash: string; read?: number }
   /** A listed record with no change; `earlierIds` replaces its earlier ids without a new change. */
   | { kind: 'seen'; id: string; earlierIds?: string[] }
   | { kind: 'missing'; id: string }
-  | { kind: 'delete'; id: string };
+  | { kind: 'delete'; id: string; read?: number };
 
 export interface RunCounts {
   new: number;

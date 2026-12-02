@@ -643,19 +643,16 @@ export const orgMock = (
                   id: 'p-bjorn',
                   name: 'Bjørn Aas',
                   rights: ['use-services', 'manage-services', 'view-usage'],
-                  lastLogin: ago(now, 0),
                 },
                 {
                   id: 'p-marte',
                   name: 'Marte Solheim',
                   rights: ['use-services', 'manage-datasets'],
-                  lastLogin: ago(now, 2),
                 },
                 {
                   id: 'p-ola',
                   name: 'Ola Brekke',
                   rights: ['use-services'],
-                  lastLogin: ago(now, 8),
                 },
               ]
             : [],

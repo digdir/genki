@@ -11,6 +11,7 @@ export {
 export {
   addChunkColumns,
   attachGeneration,
+  dropDataset,
   dropGeneration,
   migrateKnowledgeServer,
   partitionOf,

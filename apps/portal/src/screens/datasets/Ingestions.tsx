@@ -93,11 +93,15 @@ export const Run = ({
   open,
   onToggle,
   onCancel,
+  onRedrive,
+  redriving = false,
 }: {
   run: ExecutionView;
   open: boolean;
   onToggle: () => void;
   onCancel?: () => void;
+  onRedrive?: () => void;
+  redriving?: boolean;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -110,7 +114,15 @@ export const Run = ({
     <li id={`run-${run.id}`} className={open ? 'run open' : 'run'}>
       <button type="button" className="run-toggle" aria-expanded={open} onClick={onToggle}>
         <span className="run-when">
-          <strong>{f.dateTime(run.startedAt)}</strong>
+          {run.push ? (
+            // Beside the date, so the run's row keeps the width of the others.
+            <span className="run-when-line">
+              <strong>{f.dateTime(run.startedAt)}</strong>
+              <Tag data-size="sm">{t('datasets.pushRun')}</Tag>
+            </span>
+          ) : (
+            <strong>{f.dateTime(run.startedAt)}</strong>
+          )}
           <span className="meta">
             {run.endedAt
               ? t('datasets.finishedAt', { when: f.dateTime(run.endedAt) })
@@ -189,6 +201,22 @@ export const Run = ({
               })}
             </p>
           ) : null}
+          {run.report?.failedDocuments ? (
+            <p className="meta">
+              {t('datasets.failedDocuments', { count: run.report.failedDocuments })}
+            </p>
+          ) : null}
+          {onRedrive ? (
+            <Button
+              variant="secondary"
+              data-size="sm"
+              className="align-start"
+              loading={redriving}
+              onClick={onRedrive}
+            >
+              {t('datasets.redrive')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -224,9 +252,15 @@ const whatHappened = (t: T, f: Format, run: ExecutionView) => {
 export const RunTable = ({
   runs,
   onCancel,
+  canRedrive = () => false,
+  onRedrive,
+  redriving = false,
 }: {
   runs: ExecutionView[];
   onCancel?: (run: ExecutionView) => void;
+  canRedrive?: (run: ExecutionView) => boolean;
+  onRedrive?: (run: ExecutionView) => void;
+  redriving?: boolean;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -252,6 +286,7 @@ export const RunTable = ({
                   <Tag data-size="sm" data-color={status.color}>
                     {status.text}
                   </Tag>
+                  {run.push ? <Tag data-size="sm">{t('datasets.pushRun')}</Tag> : null}
                 </TableCell>
                 <TableCell className="wrap">
                   <span>{whatHappened(t, f, run)}</span>
@@ -269,6 +304,16 @@ export const RunTable = ({
                         </Button>
                       ) : null}
                     </span>
+                  ) : null}
+                  {onRedrive && canRedrive(run) ? (
+                    <Button
+                      variant="secondary"
+                      data-size="sm"
+                      loading={redriving}
+                      onClick={() => onRedrive(run)}
+                    >
+                      {t('datasets.redrive')}
+                    </Button>
                   ) : null}
                 </TableCell>
                 <TableCell>{startedByText(t, run)}</TableCell>

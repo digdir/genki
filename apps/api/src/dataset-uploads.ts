@@ -1,13 +1,14 @@
 import { extname } from 'node:path';
 import type { Principal } from '@genai/contracts';
-import { uploadPrefix } from '@genai/ingest';
+import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { enterTenant } from './access.js';
-import { routeOnlyActions } from './admin.js';
+import { actorOf, routeOnlyActions } from './admin.js';
 import type { CatalogItem } from './catalog-registry.js';
 import { changeReasonOf } from './http.js';
 import { t } from './i18n/index.js';
+import type { PushStarted } from './ingestion.js';
 import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
 
 export const uploadTypes: Record<string, string> = {
@@ -27,7 +28,12 @@ export const maxUploadRequestBytes = 100 * 1024 * 1024;
 
 export type UploadSkipReason = 'unsupported_type' | 'too_large' | 'empty' | 'bad_name';
 
-const problem = (c: Context, status: 400 | 401 | 404 | 413 | 500, title: string, detail?: string) =>
+const problem = (
+  c: Context,
+  status: 400 | 401 | 403 | 404 | 409 | 413 | 500,
+  title: string,
+  detail?: string,
+) =>
   c.json({ type: 'about:blank', title, status, ...(detail ? { detail } : {}) }, status, {
     'content-type': 'application/problem+json',
   });
@@ -107,6 +113,44 @@ export const createDatasetUploadsModule =
         };
         const base = '/tenants/:tenant/datasets/:id/uploads';
 
+        /**
+         * A push of the files a request changes (issue 250), prepared before anything is stored: a
+         * response when it is refused as a run start would be, else the push to start once they are.
+         */
+        const pushFor = async (
+          c: Context,
+          g: { principal: Principal; tenant: string; item: CatalogItem },
+        ) => {
+          const prepared = await deps.ingestion.preparePush({
+            scope: g.item.scope,
+            dataset: g.item.id,
+            by: actorOf(g.principal),
+            principal: g.principal,
+          });
+          if (prepared.ok) {
+            const push = prepared.push;
+            const prefix = uploadPrefix(g.item.id, g.tenant);
+            return {
+              push: async (names: string[]): Promise<PushStarted> => {
+                // A Parquet file is a table for a parquet pipeline, which the upload pipeline leaves out.
+                const documents = names.filter((name) => !isParquetUpload(name));
+                return push && documents.length > 0
+                  ? push(documents.map((name) => uploadDocumentId(g.tenant, `${prefix}${name}`)))
+                  : {};
+              },
+            };
+          }
+          const locked = prepared.errors.some((e) => e.path === 'principal');
+          return {
+            response: problem(
+              c,
+              locked ? 403 : 409,
+              t(locked ? 'problems.status403' : 'problems.status409'),
+              prepared.errors.map((e) => e.message).join('; '),
+            ),
+          };
+        };
+
         const tooLarge = (c: Context) =>
           problem(
             c,
@@ -148,6 +192,9 @@ export const createDatasetUploadsModule =
             else if (file.size === 0) skipped.push({ name: file.name, reason: 'empty' });
             else accepted.push({ name, type, file });
           }
+          if (accepted.length === 0) return c.json({ uploaded: [], skipped }, 201);
+          const pushing = await pushFor(c, g);
+          if ('response' in pushing) return pushing.response;
           const store = async () => {
             const uploaded: { name: string; size: number; type: string }[] = [];
             for (const { name, type, file } of accepted) {
@@ -158,12 +205,12 @@ export const createDatasetUploadsModule =
               );
               uploaded.push({ name, size: info.size, type });
             }
+            const { run } = await pushing.push(uploaded.map((u) => u.name));
             return {
-              value: { uploaded, skipped },
-              audit: { uploaded: uploaded.map((u) => u.name), skipped },
+              value: { uploaded, skipped, ...(run ? { run } : {}) },
+              audit: { uploaded: uploaded.map((u) => u.name), skipped, ...(run ? { run } : {}) },
             };
           };
-          if (accepted.length === 0) return c.json({ uploaded: [], skipped }, 201);
           return c.json(await inTask(c, g, 'platform.dataset.upload', store), 201);
         };
 
@@ -228,9 +275,12 @@ export const createDatasetUploadsModule =
             (b) => b.path === path,
           );
           if (!exists) return problem(c, 404, 'Not found');
+          const pushing = await pushFor(c, g);
+          if ('response' in pushing) return pushing.response;
           await inTask(c, g, 'platform.dataset.upload.delete', async () => {
             await deps.blobs.delete({ tenant: g.tenant, path });
-            return { value: undefined, audit: { removed: name } };
+            const { run } = await pushing.push([name]);
+            return { value: undefined, audit: { removed: name, ...(run ? { run } : {}) } };
           });
           return c.body(null, 204);
         });

@@ -8,6 +8,7 @@ import {
   changeParts,
   changeText,
   collapseRepeats,
+  personOf,
 } from './changes';
 
 const apiSources = import.meta.glob<string>(
@@ -137,6 +138,31 @@ describe('change rows', () => {
     expect(actorOf(entry, nb)).toBe('Ansatt i virksomheten');
   });
 
+  it('marks a person who acted through Claude in Utforming, in bokmål and English', () => {
+    const entry: AuditRow = {
+      ...row('platform.block.draft.edit', 'block:kort'),
+      actor: 'employee:ap:123',
+      actorName: 'Kari Nordmann',
+      via: 'design-connector',
+    };
+    expect(actorOf(entry, nb)).toBe('Kari Nordmann via Claude');
+    expect(actorOf(entry, translator('en'))).toBe('Kari Nordmann via Claude');
+    expect(personOf(entry, nb)).toBe('Kari Nordmann');
+  });
+
+  it('shows the name the API gives a target instead of its id', () => {
+    const unnamed = row(
+      'platform.demo.recording.start',
+      'demo-recording:6b206e0a-1111-2222-3333-444455556666',
+    );
+    expect(changeText({ ...unnamed, targetName: 'Testing the new studio' }, nb)).toBe(
+      'startet et opptak av en demo Testing the new studio',
+    );
+    expect(changeText(unnamed, nb)).toBe(
+      'startet et opptak av en demo 6b206e0a-1111-2222-3333-444455556666',
+    );
+  });
+
   it('collapses the same change repeated within minutes into one row', () => {
     const at = (time: string) => ({
       ...row('platform.service.lifecycle', 'service:991825827/x'),
@@ -152,6 +178,17 @@ describe('change rows', () => {
     expect(areaOf('platform.pipeline.execute')).toBe('datasets');
     expect(areaOf('platform.support.open')).toBe('access');
     expect(areaOf('platform.setting.set')).toBe('settings');
+  });
+
+  it('files API key and service access changes under Tilgang, not Tjenester', () => {
+    for (const action of [
+      'platform.apikeys.create',
+      'platform.apikeys.rotate',
+      'platform.apikeys.revoke',
+      'platform.service.access',
+    ])
+      expect(areaOf(action), action).toBe('access');
+    expect(areaOf('platform.service.publish')).toBe('services');
   });
 
   it('files quota requests and incidents under settings, not services', () => {

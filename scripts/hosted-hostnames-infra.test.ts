@@ -178,6 +178,19 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     120_000,
   );
 
+  it.each([
+    ['test', ['kunnskap', 'ki-strategi']],
+    ['prod', []],
+  ])(
+    'adds no hosted hostname in %s beyond %j, since hostname claims replace the list',
+    (file, allowed) => {
+      const entries = paramValues(file).hostedHostnames?.value as Entry[];
+      const names = entries.map((e) => String(e.subdomain ?? e.hostname));
+      expect(names.filter((n) => !allowed.includes(n))).toEqual([]);
+    },
+    120_000,
+  );
+
   it('gives kunnskap in test the platform tenant, Digdir when PLATFORM_TENANT is empty, so a tenant move changes only PLATFORM_TENANT', () => {
     for (const [set, tenant] of [
       ['312521172', '312521172'],
@@ -243,6 +256,16 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     >;
     expect(env.GENAI_HOSTED_HOSTNAMES).toBe(
       "[join(map(variables('allServedNames'), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').tenant))), ',')]",
+    );
+  });
+
+  it('gives the API each served hostname’s stage as host=stage, so the portal shows how far it is bound', () => {
+    const env = module('containerapps').properties.parameters?.identityEnv?.value as Record<
+      string,
+      string
+    >;
+    expect(env.GENAI_HOSTED_HOSTNAME_STAGES).toBe(
+      "[join(map(concat(variables('servedNames'), variables('previousHosted')), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').stage))), ',')]",
     );
   });
 

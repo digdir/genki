@@ -1,4 +1,5 @@
 import type { ApiContext } from '../api';
+import type { AddressOutcome } from '../types';
 
 export interface EnvironmentView {
   name: string;
@@ -11,6 +12,7 @@ export interface EnvironmentView {
 export interface ServiceEnvironments {
   environments: EnvironmentView[];
   latestVersion: number;
+  address?: AddressOutcome;
 }
 
 export const productionEnvironment = 'prod';

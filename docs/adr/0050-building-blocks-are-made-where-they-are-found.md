@@ -1,6 +1,6 @@
 # 0050 Building blocks are made where they are found
 
-Status: proposed, 2026-11-05 (partly built; step flows placed in Integrasjoner as ADR 0037 has them, 2026-11-05; the console models area built, 2026-11-05)
+Status: proposed, 2026-11-05 (partly built; step flows placed in Integrasjoner as ADR 0037 has them, 2026-11-05; the console models area built, 2026-11-05; a service may hold its own blocks, amended by [ADR 0079](0079-agentic-blocks-and-recipes-inside-a-service.md), not built, 2026-12-01)
 
 Builds on ADR 0031, ADR 0037, ADR 0047 and ADR 0048. Where things sit in Integrasjoner is ADR 0037's; this record says what the step-flow library, the editor and the model choice do there.
 
@@ -25,7 +25,7 @@ In the console, adding a new API spans Modeller and Modelloperasjoner, four kind
 - **Katalog is where reusable parts are found.** Each kind lists its blocks and opens the place a block is made: skills, tools, guardrails and judges open their editors, Arbeidsflyter opens the library in Integrasjoner, and Dokumentsamlinger and Delte tjenester open their own pages.
 - **The step-flow library is Integrasjoner → Arbeidsflyter** (ADR 0037), at `/developer/step-flows`, and `/developer/step-flows/{id}` is the editor, with a name field, the services that pin each version, and "Bruk i en tjeneste" that picks a service and pins the flow. Platform flows are listed beside the organisation's own.
 - **Step types are their own kind**, Stegtyper, listing the step blocks such as `call-operation@1` with what each needs. They are not step flows.
-- **A service picks a flow, it does not contain one.** The service's Teknisk tab → Arbeidsflyt picks a flow and version with a searchable list and opens the editor with the service as context (`?tjeneste={id}`), so the editor offers "Tilbake til {tjeneste}" and "Fest denne utgaven". Without that context the editor shows no service.
+- **A service picks a flow, or holds its own steps.** The service's Teknisk tab → Arbeidsflyt picks a flow and version with a searchable list and opens the editor with the service as context (`?tjeneste={id}`), so the editor offers "Tilbake til {tjeneste}" and "Fest denne utgaven". Without that context the editor shows no service. A service may instead hold its blocks inline, from a recipe (ADR 0079); a shared flow is then pinned by `flow` or as a `subflow` step.
 - **Models are a block kind with the facts an owner needs**: provider and connection, where data is processed, the price per unit (ADR 0048), whether the connection has a processor record, and the operations the model offers with the API bound for each. The model picker in Oppsett shows the same facts.
 - **A model per operation is chosen in one place**, the service's Teknisk tab → Modell og arbeidsmåte, listing each kind its flow uses. A step's own `params.model` is shown there when it overrides. The owner's Oppsett keeps the model in plain words (ADR 0037).
 

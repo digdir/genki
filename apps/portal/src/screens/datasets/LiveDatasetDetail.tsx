@@ -48,7 +48,7 @@ import {
   lastSucceeded,
   uploadAccept,
 } from './live-model';
-import { datasetTabPath, type DetailTab } from './model';
+import { datasetTabPath, type DetailTab, type PushedBy } from './model';
 import { SearchEngine } from './SearchEngine';
 import { UsedBy } from './UsedBy';
 import { Uploads } from './Uploads';
@@ -71,14 +71,15 @@ const Deleted = ({ name, result }: { name: string; result: DatasetDeleteResult }
         endpoint: result.removed.endpoint,
       })
     : '';
-  const kept = result.kept.knowledgeRecords
-    ? t('datasets.deletedKeptRecords')
-    : result.kept.generations.length
-      ? t('datasets.deletedKeptGenerations', {
-          count: result.kept.generations.length,
-          list: result.kept.generations.join(', '),
-        })
-      : t('datasets.deletedNothingKept');
+  const kept =
+    (result.removed.knowledgeRecords ?? result.kept.knowledgeRecords)
+      ? t('datasets.deletedDroppingRecords')
+      : result.kept.generations.length
+        ? t('datasets.deletedKeptGenerations', {
+            count: result.kept.generations.length,
+            list: result.kept.generations.join(', '),
+          })
+        : t('datasets.deletedNothingKept');
   return (
     <div className="stack dataset-page">
       <BackLink label={t('datasets.title')} href="#/datasets" />
@@ -165,10 +166,7 @@ export const LiveDatasetDetail = ({
       <div className="stack dataset-page">
         <BackLink label={t('datasets.title')} href="#/datasets" />
         <Skeleton variant="rectangle" width="40%" height={32} aria-hidden="true" />
-        <Tabs
-          value={tab === 'filters' ? 'content' : tab}
-          onChange={(next) => navigate(datasetTabPath(id, next as DetailTab))}
-        >
+        <Tabs value={tab} onChange={(next) => navigate(datasetTabPath(id, next as DetailTab))}>
           <DatasetTabs />
         </Tabs>
         <Loading label={t('datasets.loadingOne')} shape="detail" onRetry={retryDetail} />
@@ -198,7 +196,7 @@ export const LiveDatasetDetail = ({
       tenant={tenant}
       tenantName={tenantName}
       initial={detail.data}
-      tab={tab === 'filters' ? 'content' : tab}
+      tab={tab}
       onTab={(next) => navigate(datasetTabPath(id, next))}
     />
   );
@@ -253,6 +251,8 @@ const Loaded = ({
   const [formKey, setFormKey] = useState(0);
   const onDirty = useCallback((next: boolean) => setDirty(next), []);
   const watching = useRef(isOpen(initial.lastExecution));
+  /** The run this page started or an upload named: watched by id, since a push run may end first. */
+  const watched = useRef<string | undefined>(undefined);
   const rights = useRights();
   const editable = view.editable !== false;
   const canEdit = editable && rights.has('manage-datasets');
@@ -301,14 +301,17 @@ const Loaded = ({
     if (!pipeline) return;
     const next = await api.datasets.executions(tenant, view.id, pipeline.id);
     setRuns(next);
-    const latest = next.data[0];
+    const id = watched.current;
+    // A watched run not listed yet is still starting.
+    const latest = id === undefined ? next.data[0] : next.data.find((r) => r.id === id);
     if (latest && !isOpen(latest) && watching.current) {
       watching.current = false;
+      watched.current = undefined;
       setFinished(latest);
       setOpenRun(latest.id);
       setView(await api.datasets.get(tenant, view.id));
     }
-    if (isOpen(latest)) watching.current = true;
+    if (isOpen(latest) || (id !== undefined && !latest)) watching.current = true;
   }, [api, tenant, view.id, pipeline]);
 
   const load = useCallback(async () => {
@@ -327,21 +330,33 @@ const Loaded = ({
   }, [load]);
 
   const running = isOpen(runs?.data[0]);
-  const polling = running || (runsError !== undefined && watching.current);
+  const polling =
+    running || (watching.current && (runsError !== undefined || watched.current !== undefined));
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(() => void load(), backoffDelay(pollMs, pollFailures));
     return () => clearTimeout(timer);
   }, [polling, load, pollFailures, runs]);
 
-  const run = async (before?: () => Promise<unknown>) => {
+  /** Starts a run after `before`, unless `before` started a push run to watch instead. */
+  const run = async (before?: () => Promise<{ pushed?: string }>) => {
     if (!pipeline || running) return;
     setFailure('');
     setFlash('');
     setFinished(undefined);
     try {
-      await before?.();
-      await api.datasets.execute(tenant, view.id, pipeline.id, tRef.current('datasets.runReason'));
+      const pushed = (await before?.())?.pushed;
+      const started =
+        pushed ??
+        (
+          await api.datasets.execute(
+            tenant,
+            view.id,
+            pipeline.id,
+            tRef.current('datasets.runReason'),
+          )
+        ).id;
+      watched.current = started;
       watching.current = true;
       await load();
     } catch (error) {
@@ -355,6 +370,86 @@ const Loaded = ({
     }
   };
 
+  const pushedSince = async (pipelineId: string, before: ReadonlySet<string>) =>
+    (await api.datasets.executions(tenant, view.id, pipelineId)).data.find(
+      (r) => r.push && !before.has(r.id),
+    )?.id;
+
+  const awaitingPipeline = useRef<Parameters<typeof ingestChanged> | undefined>(undefined);
+  const ingestChanged = async (
+    done: string,
+    push: PushedBy,
+    before: ReadonlySet<string> = new Set(runs?.data.map((r) => r.id)),
+  ) => {
+    if (pipelines.status === 'loading') {
+      awaitingPipeline.current = [done, push, before];
+      return;
+    }
+    if (!pipeline) {
+      if (pipelines.status === 'error') setFailure(failureText(tRef.current, pipelines.error));
+      else setFlash(tRef.current('datasets.changedNotIngested'));
+      return;
+    }
+    setFailure('');
+    try {
+      const started =
+        (push === 'find' ? await pushedSince(pipeline.id, before) : push.run) ??
+        (
+          await api.datasets.execute(
+            tenant,
+            view.id,
+            pipeline.id,
+            tRef.current('datasets.runReason'),
+          )
+        ).id;
+      watched.current = started;
+      watching.current = true;
+      setFlash(done);
+      await load();
+    } catch (error) {
+      if (runAlreadyQueued(error)) setFlash(done);
+      else setFailure(failureText(tRef.current, error));
+    }
+  };
+
+  useEffect(() => {
+    const waiting = awaitingPipeline.current;
+    if (waiting === undefined || pipelines.status === 'loading') return;
+    awaitingPipeline.current = undefined;
+    void ingestChanged(...waiting);
+  }, [pipelines.status]);
+
+  const [redriving, setRedriving] = useState(false);
+  const [redriveFailure, setRedriveFailure] = useState('');
+  const redrive = async (execution: ExecutionView) => {
+    if (!pipeline || redriving) return;
+    setRedriveFailure('');
+    setFlash('');
+    setRedriving(true);
+    try {
+      await api.datasets.redriveExecution(
+        tenant,
+        view.id,
+        pipeline.id,
+        execution.id,
+        tRef.current('datasets.redriveReason'),
+      );
+      watching.current = true;
+      setFlash(tRef.current('datasets.redriveSent'));
+      await load();
+    } catch (error) {
+      setRedriveFailure(refusalText(tRef.current, error));
+    } finally {
+      setRedriving(false);
+    }
+  };
+  const canRedrive = (r: ExecutionView) =>
+    canEdit &&
+    !!r.runsAsJobs &&
+    !isOpen(r) &&
+    (r.status === 'succeeded' || r.status === 'failed') &&
+    (r.report?.failedDocuments ?? 0) > 0;
+
   const uploadAndRun = async (files: File[]) => {
     if (!files.length || uploading) return;
     setUploading(true);
@@ -367,6 +462,8 @@ const Loaded = ({
           tRef.current('datasets.uploadReason', { name: view.name }),
         );
         if (result.uploaded.length === 0) throw new Error(tRef.current('datasets.noneUploaded'));
+        // A dataset on the knowledge database writes the files in a push run of their own.
+        return result.run === undefined ? {} : { pushed: result.run };
       });
     } finally {
       setUploading(false);
@@ -527,9 +624,20 @@ const Loaded = ({
             </p>
             {canEdit && pipeline ? (
               <div className="row-wrap">
-                <Button variant="secondary" data-size="sm" onClick={() => void run()}>
-                  {t('common.tryAgain')}
-                </Button>
+                {canRedrive(failedRun) ? (
+                  <Button
+                    variant="secondary"
+                    data-size="sm"
+                    loading={redriving}
+                    onClick={() => void redrive(failedRun)}
+                  >
+                    {t('datasets.redrive')}
+                  </Button>
+                ) : (
+                  <Button variant="secondary" data-size="sm" onClick={() => void run()}>
+                    {t('common.tryAgain')}
+                  </Button>
+                )}
                 {pipeline.spec.source.kind === 'website' ? (
                   <a href={`#${datasetTabPath(view.fullId, 'source')}`}>
                     {t('datasets.changeAddress')}
@@ -598,6 +706,11 @@ const Loaded = ({
             {t('datasets.couldNotStart', { problem: failure })}
           </Alert>
         ) : null}
+        {redriveFailure ? (
+          <Alert data-color="danger" data-size="sm" role="alert">
+            {t('datasets.redriveFailed', { problem: redriveFailure })}
+          </Alert>
+        ) : null}
         {flash ? (
           <Alert data-color="success" data-size="sm" role="status">
             {flash}
@@ -616,6 +729,7 @@ const Loaded = ({
               canUpload={canEdit && view.source === 'upload' && !!pipeline}
               canManage={canEdit}
               onUpload={() => uploadInput.current?.click()}
+              onRemoved={() => void ingestChanged('', 'find')}
             />
           ) : null}
         </Tabs.Panel>
@@ -667,6 +781,9 @@ const Loaded = ({
                     <RunTable
                       runs={runs.data}
                       {...(canEdit ? { onCancel: (r: ExecutionView) => setAskCancel(r) } : {})}
+                      canRedrive={canRedrive}
+                      onRedrive={(r) => void redrive(r)}
+                      redriving={redriving}
                     />
                   ) : (
                     <ol className="runs" aria-label={t('datasets.tabIngestions')}>
@@ -677,6 +794,8 @@ const Loaded = ({
                           open={openRun === r.id}
                           onToggle={() => setOpenRun(openRun === r.id ? undefined : r.id)}
                           {...(canEdit && isOpen(r) ? { onCancel: () => setAskCancel(r) } : {})}
+                          {...(canRedrive(r) ? { onRedrive: () => void redrive(r) } : {})}
+                          redriving={redriving}
                         />
                       ))}
                     </ol>
@@ -690,6 +809,7 @@ const Loaded = ({
           <UsedBy
             api={api}
             tenant={tenant}
+            dataset={view.fullId}
             readers={view.usedBy ?? []}
             documents={countText(t, f, view.documents)}
           />
@@ -711,6 +831,7 @@ const Loaded = ({
               view={view}
               pipeline={pipeline}
               onDirty={onDirty}
+              active={tab === 'source'}
               onSaved={(text) => {
                 setFlash(text);
                 retryPipelines();
@@ -724,7 +845,7 @@ const Loaded = ({
                   dataset={view.id}
                   datasetName={view.name}
                   canEdit={canEdit}
-                  onUploaded={() => setFlash(t('datasets.filesUploaded'))}
+                  onChanged={(text, push) => void ingestChanged(text, push)}
                 />
               ) : null}
             </SourceSettings>
@@ -769,7 +890,7 @@ const Loaded = ({
                   dataset={view.id}
                   datasetName={view.name}
                   canEdit={false}
-                  onUploaded={() => undefined}
+                  onChanged={() => undefined}
                 />
               ) : null}
             </div>
@@ -819,3 +940,7 @@ const Loaded = ({
     </div>
   );
 };
+const runAlreadyQueued = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 409 &&
+  !!error.problem?.errors?.some((e) => e.path === 'dataset');
