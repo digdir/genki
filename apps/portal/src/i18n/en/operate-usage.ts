@@ -27,6 +27,8 @@ export const usageArea = {
     counted:
       'The figures cover runs of the services and tests in the playground and the builder, which all count towards the quota. The assistant has its own daily budget and is not included.',
     legend: 'Legend',
+    others: 'Others',
+    noUsageDay: 'No usage this day.',
     barFuture: '{period}: not here yet',
     barTokens: '{period}: {tokens} tokens',
     selectedTotal: '{tokens} tokens · {cost}',
