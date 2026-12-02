@@ -6,12 +6,15 @@ import {
   type ConfigEntryStore,
   type RecipeShareSpec,
 } from '@genai/composition';
+import type { StrategyPhase } from '@genai/contracts';
 import type { DefinitionStore, StepFlowDefinition } from '@genai/definitions';
+import { builtinBlocks, stepFlowPhases } from '@genai/strategy-step-flow';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorOf, type AdminHandler } from './admin.js';
 import { changeReasonOf, isReasonLongEnough, problem, reasonTooShort } from './http.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
+import { describeBlocks } from './step-blocks.js';
 
 export interface Recipe {
   ref: string;
@@ -25,12 +28,16 @@ export interface Recipe {
   purpose: string;
   settings: Record<string, unknown>;
   steps: StepFlowDefinition['spec']['steps'];
+  phases: StrategyPhase[];
 }
 
 export interface RecipeSources {
   platformTenant: string;
   configEntries: ConfigEntryStore;
 }
+
+const blocks = builtinBlocks();
+const blockTexts = new Map(describeBlocks(blocks).map((b) => [b.name, b]));
 
 const recipeOf = (
   flow: StepFlowDefinition | undefined,
@@ -49,6 +56,7 @@ const recipeOf = (
         purpose: flow.spec.purpose,
         settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
         steps: flow.spec.steps,
+        phases: stepFlowPhases(flow.spec.steps, blocks, (name) => blockTexts.get(name)),
       }
     : undefined;
 

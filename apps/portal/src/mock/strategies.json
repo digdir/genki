@@ -45,6 +45,60 @@
           }
         }
       ],
+      "phases": [
+        {
+          "id": "input",
+          "title": {
+            "nb": "Les inn",
+            "en": "Read input"
+          },
+          "description": {
+            "nb": "Teksten eller filen som kommer inn.",
+            "en": "The text or file that comes in."
+          },
+          "settings": [],
+          "tools": []
+        },
+        {
+          "id": "model",
+          "title": {
+            "nb": "Modellkall",
+            "en": "Model call"
+          },
+          "description": {
+            "nb": "Ett kall med instruksjonene og eksemplene.",
+            "en": "One call with the instructions and the examples."
+          },
+          "settings": [
+            "instructions",
+            "languageInstructions",
+            "examples",
+            "temperature",
+            "maxTokens",
+            "reasoning"
+          ],
+          "models": [
+            {
+              "use": "primary"
+            }
+          ],
+          "tools": [],
+          "instructions": "instructions"
+        },
+        {
+          "id": "guardrails",
+          "title": {
+            "nb": "Sikkerhetsregler",
+            "en": "Guardrails"
+          },
+          "description": {
+            "nb": "Kontroll etter risikonivå før resultatet leveres.",
+            "en": "Checks by risk level before the result is delivered."
+          },
+          "settings": [],
+          "tools": []
+        }
+      ],
       "newConfig": {},
       "takes": {
         "instructions": "required",
@@ -107,6 +161,134 @@
             "nb": "Svar med kilder. Sikkerhetsreglene kjøres før svaret sendes.",
             "en": "Answer with sources. Guardrails run before the answer is sent."
           }
+        }
+      ],
+      "phases": [
+        {
+          "id": "plan",
+          "title": {
+            "nb": "Planlegg",
+            "en": "Plan"
+          },
+          "description": {
+            "nb": "Agenten lager en plan ut fra spørsmålet.",
+            "en": "The agent makes a plan from the question."
+          },
+          "settings": [
+            "instructions",
+            "promptSections.role",
+            "promptSections.workflow",
+            "temperature",
+            "maxIterations"
+          ],
+          "instructions": "promptSections.workflow",
+          "models": [
+            {
+              "use": "primary"
+            },
+            {
+              "use": "planner",
+              "fallback": "primary"
+            }
+          ],
+          "tools": ["plan_queries", "inspect_filters"]
+        },
+        {
+          "id": "search-read",
+          "title": {
+            "nb": "Søk og les",
+            "en": "Search and read"
+          },
+          "description": {
+            "nb": "Gjentas til agenten har nok, eller til budsjettet for søk og lesing er brukt.",
+            "en": "Repeats until the agent has enough, or until the budget for searching and reading is used up."
+          },
+          "repeats": true,
+          "settings": [
+            "promptSections.reasoning",
+            "budget.searches",
+            "budget.reads",
+            "budget.readChars",
+            "budget.chunksPerRead",
+            "budget.seconds",
+            "search.titleOverlapWeight",
+            "search.strategyQuota",
+            "search.autoReadTopK",
+            "search.displayLimit",
+            "search.snippets",
+            "noToolCallRetry"
+          ],
+          "instructions": "promptSections.reasoning",
+          "models": [
+            {
+              "use": "primary"
+            }
+          ],
+          "tools": ["search", "read_chunks", "rerank_results"]
+        },
+        {
+          "id": "assess",
+          "title": {
+            "nb": "Vurder grunnlaget",
+            "en": "Assess the basis"
+          },
+          "description": {
+            "nb": "Agenten sjekker om kildene holder til å svare.",
+            "en": "The agent checks whether the sources are enough to answer."
+          },
+          "repeats": true,
+          "settings": [
+            "promptSections.gate",
+            "evaluatorTemperature",
+            "ablate",
+            "verification",
+            "abstain.partial"
+          ],
+          "instructions": "promptSections.gate",
+          "models": [
+            {
+              "use": "judge",
+              "fallback": "primary"
+            },
+            {
+              "use": "verifier",
+              "fallback": "judge"
+            }
+          ],
+          "tools": []
+        },
+        {
+          "id": "answer",
+          "title": {
+            "nb": "Svar",
+            "en": "Answer"
+          },
+          "description": {
+            "nb": "Svar med kilder. Sikkerhetsreglene kjøres før svaret sendes.",
+            "en": "Answer with sources. Guardrails run before the answer is sent."
+          },
+          "settings": [
+            "generationPrompt",
+            "synthesisTemperature",
+            "synthesisMaxTokens",
+            "instructionsInAnswer",
+            "languageInstructions",
+            "citeBy",
+            "sources",
+            "strictAnswers",
+            "noAnswerText"
+          ],
+          "instructions": "generationPrompt",
+          "models": [
+            {
+              "use": "synthesis",
+              "fallback": "primary"
+            },
+            {
+              "use": "primary"
+            }
+          ],
+          "tools": ["generate_response"]
         }
       ],
       "newConfig": {
@@ -224,6 +406,67 @@
           }
         }
       ],
+      "phases": [
+        {
+          "id": "search",
+          "title": {
+            "nb": "Søk",
+            "en": "Search"
+          },
+          "description": {
+            "nb": "Ett søk i dokumentsamlingene med spørsmålet.",
+            "en": "One search in the document collections with the question."
+          },
+          "settings": ["topK"],
+          "models": [
+            {
+              "use": "planner",
+              "fallback": "primary"
+            }
+          ],
+          "tools": []
+        },
+        {
+          "id": "rank",
+          "title": {
+            "nb": "Ranger",
+            "en": "Rank"
+          },
+          "description": {
+            "nb": "De beste tekstbitene velges ut.",
+            "en": "The best passages are selected."
+          },
+          "settings": ["contextTopK", "maxDocs"],
+          "tools": []
+        },
+        {
+          "id": "answer",
+          "title": {
+            "nb": "Skriv svar",
+            "en": "Write answer"
+          },
+          "description": {
+            "nb": "Ett modellkall med treffene som grunnlag.",
+            "en": "One model call based on the hits."
+          },
+          "settings": [
+            "generate",
+            "instructions",
+            "languageInstructions",
+            "generationPrompt",
+            "synthesisTemperature",
+            "synthesisMaxTokens"
+          ],
+          "models": [
+            {
+              "use": "synthesis",
+              "fallback": "primary"
+            }
+          ],
+          "tools": [],
+          "instructions": "generationPrompt"
+        }
+      ],
       "newConfig": {},
       "takes": {
         "instructions": "optional",
@@ -255,6 +498,7 @@
         "en": "Fixed steps in a set order. The flow is data, not code, and every change becomes a new version."
       },
       "pipeline": [],
+      "phases": [],
       "newConfig": {},
       "takes": {
         "instructions": "no",
@@ -307,6 +551,47 @@
           }
         }
       ],
+      "phases": [
+        {
+          "id": "open",
+          "title": {
+            "nb": "Åpner økten",
+            "en": "Opens the session"
+          },
+          "description": {
+            "nb": "Plattformen kobler til leverandøren med nøkkelen sin, aldri med din.",
+            "en": "The platform connects to the provider with its own key, never yours."
+          },
+          "settings": [],
+          "tools": []
+        },
+        {
+          "id": "check",
+          "title": {
+            "nb": "Sjekker hver melding",
+            "en": "Checks every message"
+          },
+          "description": {
+            "nb": "Tekst maskeres på vei ut og gjenopprettes på vei inn. Lyd krever at tjenesten har sagt ja til det.",
+            "en": "Text is masked on the way out and restored on the way back. Audio needs the service to have agreed to it."
+          },
+          "settings": [],
+          "tools": []
+        },
+        {
+          "id": "close",
+          "title": {
+            "nb": "Avslutter og lagrer",
+            "en": "Ends and records"
+          },
+          "description": {
+            "nb": "Økten stopper ved lengste varighet eller når typen settes tilbake til test. Utskrift, forbruk og logg følger kjøringen.",
+            "en": "The session stops at its longest duration or when the kind is set back to test. Transcript, usage and log follow the run."
+          },
+          "settings": [],
+          "tools": []
+        }
+      ],
       "newConfig": {},
       "takes": {
         "instructions": "no",
@@ -357,6 +642,47 @@
             "nb": "Svaret sjekkes og vises i alle kanaler, og stegene vises i Hva skjedde.",
             "en": "The answer is checked and shown in every channel, and the steps show in What happened."
           }
+        }
+      ],
+      "phases": [
+        {
+          "id": "send",
+          "title": {
+            "nb": "Sender samtalen",
+            "en": "Sends the conversation"
+          },
+          "description": {
+            "nb": "Spørsmålet, tidligere meldinger og det tjenesten har sagt ja til å dele.",
+            "en": "The question, earlier messages and what the service has agreed to share."
+          },
+          "settings": [],
+          "tools": []
+        },
+        {
+          "id": "remote",
+          "title": {
+            "nb": "Din motor svarer",
+            "en": "Your engine answers"
+          },
+          "description": {
+            "nb": "Svar, kilder, steg og forbruk kommer tilbake i en avtalt form.",
+            "en": "The answer, sources, steps and usage come back in an agreed form."
+          },
+          "settings": [],
+          "tools": []
+        },
+        {
+          "id": "receive",
+          "title": {
+            "nb": "Plattformen tar imot",
+            "en": "The platform receives it"
+          },
+          "description": {
+            "nb": "Svaret sjekkes og vises i alle kanaler, og stegene vises i Hva skjedde.",
+            "en": "The answer is checked and shown in every channel, and the steps show in What happened."
+          },
+          "settings": [],
+          "tools": []
         }
       ],
       "newConfig": {},

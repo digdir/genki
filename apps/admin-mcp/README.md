@@ -136,28 +136,28 @@ Flags are on only for the exact value `true`.
 
 ## Tools
 
-| Tool                   | What it does                                                                                                                                 | Kind        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `list_services`        | The organisation's services with id, name, latest version, status and variants                                                               | Reads       |
-| `get_service`          | A definition as YAML (latest or a given `version`), its prompt files, version history and who called it in the last 50 runs                  | Reads       |
-| `new_service_template` | A minimal valid definition for a new service, with the platform's defaults                                                                   | Reads       |
-| `describe_strategy`    | Without `id`, the strategies; with `id`, the config keys (also what a variant may override), the starting config and built-in instructions   | Reads       |
-| `list_models`          | The models the organisation can choose, whether it may use them, where data is processed and the price per 1,000 tokens                      | Reads       |
-| `search_dataset`       | Searches a dataset as a service run does, with filters, and shows the raw hits; no chat model call                                           | Reads       |
-| `validate_definition`  | Checks a definition without saving it and lists the fields that differ from the published version                                            | Reads       |
-| `publish_definition`   | Validates, then publishes the next version to the testutgave with a `reason` of at least 10 characters; `newService: true` for a new service | Writes      |
-| `run_playground`       | Runs a published version or an unsaved `yaml`, optionally next to a second setup in `compareWith`, and returns answer, sources, cost, time   | Costs money |
-| `list_runs`            | Recent service runs or playground runs (`origin`), filtered by `service` or `status`                                                         | Reads       |
-| `get_run`              | One run with its timeline, compact by default; `full: true` gives the steps as JSON; read steps name the chunks they read                    | Reads       |
-| `explain_run`          | A diagnosis of a run: where it failed, a search that found nothing or sources never read, warnings, and where the time went                  | Reads       |
-| `evaluate_change`      | Runs a test set on an unsaved `yaml` and on the published version, and says which cases it fixed or broke and whether that is chance         | Costs money |
-| `give_content_reason`  | Operators: gives today's reason for reading an organisation's content; it and every read after it are in the organisation's log              | Writes      |
-| `list_blocks`          | The design elements the organisation may use: its own, genki's and those shared with everyone, by `origin`                                   | Reads       |
-| `get_block`            | One design element as YAML (newest or a given `version`), its editions and the organisation's services that pin it                           | Reads       |
-| `validate_block`       | Checks a design element without saving it                                                                                                    | Reads       |
-| `preview_block`        | Checks an unsaved design element and outlines what a host would draw with genki's made-up data, per state                                    | Reads       |
-| `save_block`           | Validates, then saves the next edition, shared with the organisation only, with a `reason` of at least 10 characters                         | Writes      |
-| `import_design`        | Turns a design's HTML (`html` or `htmlPath`) into a proposed design element without code; a design that needs code is refused; saves nothing | Reads       |
+| Tool                   | What it does                                                                                                                                                                                                        | Kind        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `list_services`        | The organisation's services with id, name, latest version, status and variants                                                                                                                                      | Reads       |
+| `get_service`          | A definition as YAML (latest or a given `version`), its prompt files, version history and who called it in the last 50 runs                                                                                         | Reads       |
+| `new_service_template` | A minimal valid definition for a new service, with the platform's defaults                                                                                                                                          | Reads       |
+| `describe_strategy`    | Without `id`, the strategies; with `id`, its phases with the config keys, instructions, models and tools of each, the config keys (also what a variant may override), the starting config and built-in instructions | Reads       |
+| `list_models`          | The models the organisation can choose, whether it may use them, where data is processed and the price per 1,000 tokens                                                                                             | Reads       |
+| `search_dataset`       | Searches a dataset as a service run does, with filters, and shows the raw hits; no chat model call                                                                                                                  | Reads       |
+| `validate_definition`  | Checks a definition without saving it and lists the fields that differ from the published version                                                                                                                   | Reads       |
+| `publish_definition`   | Validates, then publishes the next version to the testutgave with a `reason` of at least 10 characters; `newService: true` for a new service                                                                        | Writes      |
+| `run_playground`       | Runs a published version or an unsaved `yaml`, optionally next to a second setup in `compareWith`, and returns answer, sources, cost, time                                                                          | Costs money |
+| `list_runs`            | Recent service runs or playground runs (`origin`), filtered by `service` or `status`                                                                                                                                | Reads       |
+| `get_run`              | One run with its timeline, compact by default; `full: true` gives the steps as JSON; read steps name the chunks they read                                                                                           | Reads       |
+| `explain_run`          | A diagnosis of a run: where it failed, a search that found nothing or sources never read, warnings, and where the time went                                                                                         | Reads       |
+| `evaluate_change`      | Runs a test set on an unsaved `yaml` and on the published version, and says which cases it fixed or broke and whether that is chance                                                                                | Costs money |
+| `give_content_reason`  | Operators: gives today's reason for reading an organisation's content; it and every read after it are in the organisation's log                                                                                     | Writes      |
+| `list_blocks`          | The design elements the organisation may use: its own, genki's and those shared with everyone, by `origin`                                                                                                          | Reads       |
+| `get_block`            | One design element as YAML (newest or a given `version`), its editions and the organisation's services that pin it                                                                                                  | Reads       |
+| `validate_block`       | Checks a design element without saving it                                                                                                                                                                           | Reads       |
+| `preview_block`        | Checks an unsaved design element and outlines what a host would draw with genki's made-up data, per state                                                                                                           | Reads       |
+| `save_block`           | Validates, then saves the next edition, shared with the organisation only, with a `reason` of at least 10 characters                                                                                                | Writes      |
+| `import_design`        | Turns a design's HTML (`html` or `htmlPath`) into a proposed design element without code; a design that needs code is refused; saves nothing                                                                        | Reads       |
 
 Details worth knowing:
 
