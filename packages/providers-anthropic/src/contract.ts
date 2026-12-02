@@ -36,7 +36,7 @@ export const anthropicMessagesFixture: ModelContractFixture = {
       return {
         status: 200,
         json:
-          scenario.kind === 'text'
+          scenario.kind !== 'tool'
             ? message([{ type: 'text', text: scenario.text }], 'end_turn')
             : message(
                 [
@@ -50,8 +50,26 @@ export const anthropicMessagesFixture: ModelContractFixture = {
                 'tool_use',
               ),
       };
-    const text = scenario.kind === 'text' ? scenario.text : '';
+    const text = scenario.kind === 'tool' ? '' : scenario.text;
     const half = Math.ceil(text.length / 2);
+    if (scenario.kind === 'stream-error')
+      return {
+        status: 200,
+        sse: [
+          frame({ type: 'message_start', message: message([], null) }),
+          frame({
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'text', text: '' },
+          }),
+          frame({
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: text.slice(0, half) },
+          }),
+          frame({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }),
+        ],
+      };
     return {
       status: 200,
       sse: [

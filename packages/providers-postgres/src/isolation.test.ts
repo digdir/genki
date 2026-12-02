@@ -8,6 +8,8 @@ import {
   grantRuntimeRole,
   LocalKeyWrapper,
   migrate,
+  PostgresDatasetDrops,
+  PostgresKnowledgeOrphans,
   runtimeRole,
   withPlatformAccess,
   withTenant,
@@ -47,6 +49,24 @@ const asTenant = <T = Record<string, unknown>>(
 const tenantRows: Record<string, (tenant: string, key: string) => [string, unknown[]]> = {
   tenants: (tenant, key) => [
     `insert into tenants (org_number, created_by) values ($1, $2)`,
+    [tenant, key],
+  ],
+  hostname_claims: (tenant, key) => [
+    `insert into hostname_claims (id, tenant, client, service, hostname, apex, assigned, token,
+       state, step, state_since, created_at, created_by, updated_at, version)
+     values ($2, $1, 'c', 's', $2 || '.example.no', false, false, 't', 'active', 'done',
+       now(), now(), 'test', now(), 1)`,
+    [tenant, key],
+  ],
+  block_drafts: (tenant, key) => [
+    `insert into block_drafts (tenant, block, draft, revision, base_version, source, definition,
+       updated_by, updated_at)
+     values ($1, $2, 'd', 0, 0, '', '{}', 'test', '2026-11-29')`,
+    [tenant, key],
+  ],
+  block_draft_entries: (tenant, key) => [
+    `insert into block_draft_entries (tenant, block, draft, revision, entry)
+     values ($1, $2, 'd', 1, '{}')`,
     [tenant, key],
   ],
   conversations: (tenant, key) => [
@@ -346,6 +366,45 @@ describe('row-level security under a non-superuser owner', () => {
     },
   );
 
+  it("lets the runtime role's drop sweep see every organisation's finished dataset drops", async () => {
+    const drops = new PostgresDatasetDrops(stores.runtimePool);
+    await drops.record({ scope: ORG_A, dataset: 'a/gone', version: 3, droppedAt: 'then' });
+    await drops.record({ scope: 'platform', dataset: 'p/gone', version: 2, droppedAt: 'then' });
+
+    expect((await drops.list()).map((d) => `${d.scope}:${d.dataset}:${d.version}`)).toEqual([
+      `${ORG_A}:a/gone:3`,
+      'platform:p/gone:2',
+    ]);
+    expect(await asTenant(stores.runtimePool, ORG_B, 'select * from dataset_drops')).toEqual([]);
+  });
+
+  it('reaches knowledge data without a catalog entry only through its definer functions', async () => {
+    const orphans = new PostgresKnowledgeOrphans(stores.runtimePool);
+    await orphans.replace([
+      {
+        dataset: `${ORG_A}/glemt`,
+        generations: ['g-glemt'],
+        documents: 2,
+        chunks: 7,
+        checkedAt: '2026-12-01T01:00:00.000Z',
+      },
+    ]);
+    expect((await orphans.list()).map((o) => o.dataset)).toEqual([`${ORG_A}/glemt`]);
+
+    // A direct read is refused, in an organisation's transaction or with a purpose.
+    await expect(
+      asTenant(stores.runtimePool, ORG_A, 'select * from knowledge_orphans'),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      withPlatformAccess(stores.runtimePool, 'test', (client) =>
+        client.query('select * from knowledge_orphans'),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      stores.runtimePool.query('select * from platform_knowledge_orphans()'),
+    ).rejects.toThrow(/explicit platform access purpose/);
+  });
+
   it('ignores a platform access purpose on direct table reads by the runtime role', async () => {
     const rows = await withPlatformAccess(stores.runtimePool, 'test', async (client) => {
       const found = await client.query('select * from tenant_settings');
@@ -412,6 +471,9 @@ describe('cross-tenant definer functions', () => {
     'platform_clients()',
     'platform_tenants()',
     `find_ingestion_execution('ingestion_executions-${ORG_A}')`,
+    `hostname_claims_in(array['active'], 10)`,
+    `find_hostname_claim('hostname_claims-${ORG_A}')`,
+    `hostname_claim_holder('hostname_claims-${ORG_A}.example.no')`,
   ];
 
   it.each(definers)('refuses %s without an explicit platform access purpose', async (call) => {

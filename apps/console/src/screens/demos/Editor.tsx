@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  Details,
   Fieldset,
   FieldsetLegend,
   Heading,
@@ -25,8 +26,21 @@ import { navigate } from '../../hooks';
 import { useT } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
-import { commandsText, parseCommands } from './commands';
-import { appLabel, audienceLabel, clock, Crumbs, demoHref, requestRecording } from './shared';
+import { commandsText, describeCommand, parseCommands } from './commands';
+import {
+  appLabel,
+  audienceLabel,
+  canRecord,
+  clock,
+  Crumbs,
+  demoHref,
+  failureText,
+  problemText,
+  requestRecording,
+  specOnly,
+  useOnce,
+} from './shared';
+import { VoiceSelect } from './VoiceSelect';
 
 const idPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -74,24 +88,6 @@ const emptySpec = (voice: string, viewport: [number, number]): DemoSpec => ({
   steps: [{ say: '' }],
 });
 
-const specOnly = (spec: DemoSpec): DemoSpec => ({
-  title: spec.title,
-  description: spec.description ?? '',
-  audience: spec.audience ?? [],
-  language: spec.language,
-  voice: spec.voice,
-  ...(spec.viewport ? { viewport: spec.viewport } : {}),
-  app: spec.app,
-  path: spec.path,
-  ...(spec.signedIn !== undefined ? { signedIn: spec.signedIn } : {}),
-  ...(spec.ready ? { ready: spec.ready } : {}),
-  steps: spec.steps.map((s) => ({
-    say: s.say,
-    ...(s.do && s.do.length > 0 ? { do: s.do } : {}),
-    ...(s.hold !== undefined ? { hold: s.hold } : {}),
-  })),
-});
-
 type Built = { ok: true; spec: DemoSpec } | { ok: false; message: string };
 
 const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
@@ -105,20 +101,12 @@ const build = (draft: Draft, t: ReturnType<typeof useT>): Built => {
   return { ok: true, spec: specOnly({ ...draft.spec, steps }) };
 };
 
-const problemText = (error: unknown, t: ReturnType<typeof useT>) => {
-  if (error instanceof ApiError && error.status === 409) return t('demos.saveMoved');
-  if (error instanceof ApiError && error.problem?.errors?.length)
-    return `${t('demos.saveRefused')} ${error.problem.errors
-      .map((e) => (e.path ? `${e.path}: ${e.message}` : e.message))
-      .join('; ')}`;
-  return undefined;
-};
-
 export interface EditorState {
   id: string | undefined;
   version: number | undefined;
   recorder: RecorderMode;
   initial: DemoSpec;
+  ownDraft: boolean;
 }
 
 const useEditorState = (api: ApiClient, id: string | undefined) => {
@@ -142,6 +130,7 @@ const useEditorState = (api: ApiClient, id: string | undefined) => {
               version: demo.version,
               recorder: demo.recorder ?? 'workflow',
               initial: specOnly(demo),
+              ownDraft: demo.storyboard?.ownDraft ?? false,
             },
           });
         } else {
@@ -153,6 +142,7 @@ const useEditorState = (api: ApiClient, id: string | undefined) => {
               version: undefined,
               recorder: settings.recorder,
               initial: emptySpec(settings.voice, settings.viewport),
+              ownDraft: true,
             },
           });
         }
@@ -228,6 +218,8 @@ const EditorForm = ({
   const [yamlError, setYamlError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
   const [trying, setTrying] = useState<number | undefined>();
+  const [saveError, setSaveError] = useState<string | undefined>();
+  const [pending, once] = useOnce((error) => setSaveError(failureText(error, t)));
   const id = loaded.id ?? (idTouched ? newId : slugOf(draft.spec.title));
   const built = useMemo(() => build(draft, t), [draft, t]);
   const dirty =
@@ -334,6 +326,17 @@ const EditorForm = ({
   };
 
   const steps = draft.spec.steps;
+  const saveOwn = () =>
+    once(async () => {
+      setSaveError(undefined);
+      const saved = await saveWith(t('studio.reasonOwnDraft'));
+      navigate('/demos', { demo: saved.id });
+    });
+  const tryStep = async (n: number, reason: string) => {
+    const saved = dirty ? await saveWith(reason) : undefined;
+    const started = await requestRecording(api, saved?.id ?? id, reason, t, n);
+    navigate('/demos', { recording: started.id });
+  };
   return (
     <>
       <Crumbs
@@ -353,7 +356,11 @@ const EditorForm = ({
         ) : null}
       </div>
       <div className="actions-row demo-editor-actions">
-        <Button data-size="sm" onClick={() => setSaving(true)} disabled={!dirty}>
+        <Button
+          data-size="sm"
+          onClick={() => (loaded.ownDraft ? saveOwn() : setSaving(true))}
+          disabled={!dirty || pending}
+        >
           {t('demos.save')}
         </Button>
         <Button
@@ -364,11 +371,17 @@ const EditorForm = ({
         >
           {yaml === undefined ? t('demos.showYaml') : t('demos.showForm')}
         </Button>
+        {loaded.id ? null : (
+          <Button asChild data-size="sm" variant="tertiary">
+            <a href="#/demos?new=1">{t('studio.draftAgain')}</a>
+          </Button>
+        )}
         <Button asChild data-size="sm" variant="tertiary">
           <a href={loaded.id ? demoHref(loaded.id) : '#/demos'}>{t('demos.discard')}</a>
         </Button>
       </div>
       {!built.ok && yaml === undefined ? <Alert data-color="warning">{built.message}</Alert> : null}
+      {saveError ? <Alert data-color="danger">{saveError}</Alert> : null}
       <ReasonDialog
         open={saving}
         title={t('demos.saveTitle')}
@@ -386,12 +399,7 @@ const EditorForm = ({
         text={`${t('demos.tryStepText', { n: trying ?? 0 })}${dirty ? ` ${t('demos.tryStepSaveText')}` : ''}`}
         confirmLabel={dirty ? t('demos.tryStepConfirm') : t('demos.tryStepConfirmSaved')}
         onClose={() => setTrying(undefined)}
-        onConfirm={async (reason) => {
-          const n = trying ?? 1;
-          const saved = dirty ? await saveWith(reason) : undefined;
-          const started = await requestRecording(api, saved?.id ?? id, reason, t, n);
-          navigate('/demos', { recording: started.id });
-        }}
+        onConfirm={(reason) => tryStep(trying ?? 1, reason)}
       />
       <div className="demo-editor">
         <div className="stack">
@@ -443,6 +451,19 @@ const EditorForm = ({
                 ))}
               </Select>
             </div>
+            <div className="field">
+              <Label htmlFor="demo-color-scheme">{t('demos.fieldColorScheme')}</Label>
+              <Select
+                id="demo-color-scheme"
+                value={draft.spec.colorScheme ?? 'dark'}
+                onChange={(e) =>
+                  setSpec({ colorScheme: e.target.value === 'light' ? 'light' : 'dark' })
+                }
+              >
+                <Select.Option value="dark">{t('demos.colorSchemeDark')}</Select.Option>
+                <Select.Option value="light">{t('demos.colorSchemeLight')}</Select.Option>
+              </Select>
+            </div>
             <Textfield
               label={t('demos.fieldPath')}
               description={t('demos.fieldPathHelp')}
@@ -471,10 +492,21 @@ const EditorForm = ({
                 />
               ))}
             </Fieldset>
-            <Textfield
+            <VoiceSelect
+              api={api}
               label={t('demos.fieldVoice')}
+              description={t('demos.fieldVoiceHelp')}
               value={draft.spec.voice}
-              onChange={(e) => setSpec({ voice: e.target.value })}
+              onChange={(voice, known) =>
+                setSpec({
+                  voice,
+                  language:
+                    known?.language ??
+                    (voice === loaded.initial.voice
+                      ? loaded.initial.language
+                      : draft.spec.language),
+                })
+              }
             />
           </section>
         </div>
@@ -502,6 +534,8 @@ const EditorForm = ({
               <ol className="demo-step-list">
                 {steps.map((s, i) => {
                   const n = i + 1;
+                  const read = parseCommands(draft.commands[i] ?? '');
+                  const clicks = read.ok ? read.commands : [];
                   return (
                     <li
                       key={i}
@@ -552,15 +586,30 @@ const EditorForm = ({
                         value={s.say}
                         onChange={(e) => setStep(i, { say: e.target.value })}
                       />
-                      <Textfield
-                        label={t('demos.stepDo')}
-                        description={t('demos.stepDoHelp')}
-                        multiline
-                        rows={Math.max(2, (draft.commands[i] ?? '').split('\n').length)}
-                        className="demo-commands"
-                        value={draft.commands[i] ?? ''}
-                        onChange={(e) => setCommands(i, e.target.value)}
-                      />
+                      {clicks.length ? (
+                        <div className="stack-sm">
+                          <span className="ds-label">{t('demos.stepDo')}</span>
+                          <ol className="demo-step-clicks">
+                            {clicks.map((command, j) => (
+                              <li key={j}>{describeCommand(command, t)}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      ) : null}
+                      <Details>
+                        <Details.Summary>{t('demos.advanced')}</Details.Summary>
+                        <Details.Content>
+                          <Textfield
+                            label={t('demos.stepDo')}
+                            description={t('demos.stepDoHelp')}
+                            multiline
+                            rows={Math.max(2, (draft.commands[i] ?? '').split('\n').length)}
+                            className="demo-commands"
+                            value={draft.commands[i] ?? ''}
+                            onChange={(e) => setCommands(i, e.target.value)}
+                          />
+                        </Details.Content>
+                      </Details>
                       <Textfield
                         label={t('demos.stepHold')}
                         type="number"
@@ -574,12 +623,16 @@ const EditorForm = ({
                         <Button
                           data-size="sm"
                           variant="secondary"
-                          disabled={loaded.recorder !== 'job' || !built.ok}
-                          onClick={() => setTrying(n)}
+                          disabled={!canRecord(loaded.recorder) || !built.ok || pending}
+                          onClick={() =>
+                            loaded.ownDraft
+                              ? once(() => tryStep(n, t('studio.reasonTrialOwn', { n })))
+                              : setTrying(n)
+                          }
                         >
                           {t('demos.tryStep')}
                         </Button>
-                        {loaded.recorder !== 'job' ? (
+                        {!canRecord(loaded.recorder) ? (
                           <Paragraph data-size="sm" className="muted">
                             {t('demos.tryNeedsJob')}
                           </Paragraph>

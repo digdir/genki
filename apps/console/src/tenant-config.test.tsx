@@ -72,7 +72,7 @@ const shared = {
   scope: 'platform',
   origin: 'seed',
   version: 2,
-  spec: { engine: 'typesense', baseURL: 'https://search.example.no' },
+  spec: { engine: 'elasticsearch', baseURL: 'https://search.example.no' },
 };
 
 const own = {
@@ -146,7 +146,7 @@ describe('an operator working on one tenant', () => {
     fireEvent.change(screen.getByRole('textbox', { name: /Begrunnelse/ }), {
       target: { value: 'Ny adresse etter flytting' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny versjon' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre ny utgave' }));
 
     expect(
       await screen.findByText('sok er lagret. Endringen er logget hos Testetaten.'),
@@ -171,7 +171,7 @@ describe('an operator working on one tenant', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Vis search' }));
     const json = screen.getByRole('textbox', { name: 'Innhold (JSON)' });
     expect(json.hasAttribute('readonly')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Lagre ny versjon' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lagre ny utgave' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Slett' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: /Begrunnelse/ })).toBeNull();
 
@@ -278,11 +278,11 @@ describe("an agency's dataset in the console", () => {
       scope: org,
       origin: 'api',
       version: 1,
-      spec: { name: 'Notater', endpoint: 'kudos-typesense', residency: 'norway' },
+      spec: { name: 'Notater', endpoint: 'kudos-elastic', residency: 'norway' },
     };
     const engine = {
       dataset: `${org}/notater`,
-      endpoint: 'kudos-typesense',
+      endpoint: 'kudos-elastic',
       embedding: null,
       canSwitch: true,
       retentionDays: 14,

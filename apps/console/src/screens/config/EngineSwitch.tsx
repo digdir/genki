@@ -25,6 +25,7 @@ import type {
   SwitchEstimate,
   ValidationProblem,
 } from '../../types';
+import { ReasonField } from '../../components/ReasonField';
 
 const stateLabels: Record<EngineSwitchState, PlainKey> = {
   running: 'engineSwitch.stateRunning',
@@ -111,7 +112,7 @@ const Loaded = ({
     { target: string; model: string; estimate: SwitchEstimate } | undefined
   >();
   const modelId = useId();
-  // A dataset with no embedding of its own, such as one on Typesense, gets one chosen here (#366).
+  // A dataset with no embedding of its own, such as one on an external engine, gets one chosen here (#366).
   const [model, setModel] = useState('');
   const [named, setNamed] = useState('');
 
@@ -171,12 +172,12 @@ const Loaded = ({
     void act(min, (r) => api.engineSwitchAction(base, sid, name, r));
 
   const reasonField = (
-    <Textfield
+    <ReasonField
+      single
       className="reason"
-      label={t('common.reason')}
       value={reason}
-      onChange={(e) => {
-        setReason(e.target.value);
+      onChange={(value) => {
+        setReason(value);
         setReasonError(undefined);
       }}
       error={reasonError}
@@ -419,7 +420,7 @@ const Loaded = ({
       {copying && needsModel && !embedding ? (
         <Paragraph data-size="sm">{t('engineSwitch.chooseModelFirst')}</Paragraph>
       ) : repricing ? (
-        <Loading label={t('engineSwitch.loadingEstimate')} />
+        <Loading label={t('engineSwitch.loadingEstimate')} shape="list" rows={2} />
       ) : offer?.available && estimate ? (
         <Paragraph data-size="sm">
           {t(copying ? 'engineSwitch.copyEstimate' : 'engineSwitch.estimate', {
@@ -436,7 +437,7 @@ const Loaded = ({
           {estimate.reingest.reason ?? t('engineSwitch.notAvailable')}
         </Alert>
       ) : (
-        <Loading label={t('engineSwitch.loadingEstimate')} />
+        <Loading label={t('engineSwitch.loadingEstimate')} shape="list" rows={2} />
       )}
       {reasonField}
       <div className="actions-row">
@@ -489,7 +490,7 @@ export const EngineSwitchSection = ({
   now = () => new Date(),
 }: {
   api: ApiClient;
-  /** The dataset's path: `/operator/datasets/{id}`, or `/tenants/{org}/datasets/{id}` under a support session. */
+  /** The dataset's path: `/operator/datasets/{id}`, or `/tenants/{org}/datasets/{id}` for an organisation's dataset. */
   base: string;
   pollMs?: number;
   now?: () => Date;
@@ -519,7 +520,7 @@ export const EngineSwitchSection = ({
         {t('engineSwitch.title')}
       </Heading>
       {state.status === 'loading' ? (
-        <Loading label={t('engineSwitch.loading')} />
+        <Loading label={t('engineSwitch.loading')} shape="list" onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : (

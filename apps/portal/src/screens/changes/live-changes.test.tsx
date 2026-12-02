@@ -130,4 +130,28 @@ describe('Logg › Endringer', () => {
       within(screen.getByRole('list', { name: 'Endringer' })).getAllByRole('listitem'),
     ).toHaveLength(3);
   });
+
+  it('opens filtered to Tilgang from a link, with key and service access changes in it', async () => {
+    const withAccessChanges: typeof fetch = async (input, init) => {
+      if (!/\/tenants\/[^/]+\/audit(\?|$)/.test(String(input))) return platform(input, init);
+      const data = [
+        ...audit,
+        entry({ task: 'e', action: 'platform.apikeys.create', target: 'apikey:k2' }),
+        entry({
+          task: 'f',
+          action: 'platform.service.access',
+          target: 'service:999888777/rapport',
+        }),
+      ];
+      return Response.json({ data, total: data.length });
+    };
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/log/changes?area=access';
+    render(<App auth={auth} fetch={withAccessChanges} live />);
+
+    const list = await screen.findByRole('list', { name: 'Endringer' });
+    expect(screen.getByRole('radio', { name: 'Tilgang' })).toHaveProperty('checked', true);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+  });
 });

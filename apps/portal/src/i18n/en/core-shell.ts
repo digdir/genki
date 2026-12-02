@@ -10,6 +10,7 @@ import type {
 export const shell = {
   navOverview: 'Overview',
   navServices: 'Services',
+  navDesign: 'Design',
   navSharedServices: 'Shared services',
   navDatasets: 'Document collections',
   navBuildingBlocks: 'Catalogue',
@@ -36,8 +37,6 @@ export const shell = {
   userMenu: 'User menu',
   actingFor: 'Acting for {name}',
   yourRights: 'Your rights',
-  rightsGivenBy: 'The rights are granted by the access managers at your organisation, in Altinn.',
-  seeInAltinn: 'View or change in Altinn (opens in a new tab)',
   logout: 'Log out',
   status: 'Service status',
   contact: 'Contact Digdir',
@@ -52,10 +51,6 @@ export const shell = {
   menuProfile: 'Profile',
   menuDeveloper: 'Integrations',
   menuDataHandling: 'How data is handled',
-  badgeIngest: {
-    one: '{count} document collection needs attention',
-    other: '{count} document collections need attention',
-  },
 } satisfies Translation<typeof shellSource>;
 
 export const app = {
@@ -133,6 +128,7 @@ export const profile = {
   noRights: 'You have no rights in {name} yet.',
   howToAsk: 'How to ask for access',
   rightsLead: 'Granted in Altinn for {name}. Your access manager changes them.',
+  rightsLeadGroups: 'Given by your groups in Entra ID for {name}.',
   useServicesLine: 'Ask questions and get answers in the services your organisation uses.',
   manageServicesLine: 'Build, change and publish services, and see what has changed.',
   manageDatasetsLine: 'Add sources, upload files and ingest again.',
@@ -147,6 +143,21 @@ export const profile = {
   themeAuto: 'Follow the system',
   savedHere: 'Saved in this browser',
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
+  newFeatures: 'New features',
+  newFeaturesLead:
+    'Try features before they are finished. Your choice applies only to you and can be changed at any time.',
+  flagBlockStudio: 'New design tools',
+  flagBlockStudioText:
+    "Build and edit the design elements of a service's look, with or without code.",
+  flagForYou: 'Turn on for me',
+  flagForOrganisation: 'On for all of {name}',
+  flagFollowOrganisation: "Follow the organisation's choice",
+  flagOnForYou: 'On for you',
+  flagOffForYou: 'Off for you',
+  flagOnForOrganisation: 'On for the whole organisation',
+  flagOn: 'On',
+  flagOff: 'Off',
+  flagFailed: 'The change was not saved. Try again.',
 } satisfies Translation<typeof profileSource>;
 
 export const notFound = {

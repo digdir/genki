@@ -27,7 +27,7 @@ export const apiTags = [
   {
     name: 'Operations',
     description:
-      'Operator-only routes for the console: tenants and organisations, support sessions, platform datasets, models and catalogue, shared services, quality matrix, plugins and building blocks, demos, usage, audit, tracing and running tasks, and the upload routes of the demo recorder.',
+      'Operator-only routes for the console: tenants and organisations, daily content reasons, platform datasets, models and catalogue, shared services, quality matrix, plugins and building blocks, demos, usage, audit, tracing and running tasks, and the upload routes of the demo recorder.',
   },
   {
     name: 'Platform',
@@ -41,8 +41,9 @@ export type ApiTag = (typeof apiTags)[number]['name'];
 const rules: [RegExp, ApiTag][] = [
   [/^\/(health|up|openapi\.json|reference)(\/|$)|^\/schemas(\/|$)/, 'Platform'],
   [/^\/(v1|api|a2a)(\/|$)/, 'Frontend'],
-  [/^\/(operator|support-sessions|recorder)(\/|$)/, 'Operations'],
-  [/^\/mock\/|^\/onboarding\/|^\/me$/, 'Access and extensions'],
+  [/^\/(mcp\/design|oauth\/design|\.well-known)(\/|$)/, 'Frontend'],
+  [/^\/(operator|recorder|internal)(\/|$)/, 'Operations'],
+  [/^\/mock\/|^\/onboarding\/|^\/me(\/flags)?$/, 'Access and extensions'],
   [/^\/(eval-tasks|eval-runs|testcase-candidates|tasks)\//, 'Work and quality'],
   [/^\/models$/, 'Datasets and knowledge'],
   [/^\/tenants\/\{tenant\}\/services\/\{service\}\/api-keys$/, 'Access and extensions'],
@@ -52,7 +53,7 @@ const rules: [RegExp, ApiTag][] = [
   ],
   [/^\/tenants\/\{tenant\}\/(datasets|knowledge|catalog)(\/|$)/, 'Datasets and knowledge'],
   [
-    /^\/tenants\/\{tenant\}\/(access|api-keys|api-key-policies|clients|maskinporten-clients|me|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
+    /^\/tenants\/\{tenant\}\/(access|api-keys|api-key-policies|clients|maskinporten-clients|design-connector|me|flags|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
     'Access and extensions',
   ],
   [
@@ -60,7 +61,7 @@ const rules: [RegExp, ApiTag][] = [
     'Work and quality',
   ],
   [
-    /^\/tenants\/\{tenant\}\/(definitions|blocks|services|service-drafts|skills|skill-tools|step-flows|playground|proposals|settings|pins|export|import)(\/|$)/,
+    /^\/tenants\/\{tenant\}\/(definitions|blocks|block-drafts|themes|services|service-drafts|skills|skill-tools|step-flows|playground|proposals|settings|pins|export|import)(\/|$)/,
     'Services and definitions',
   ],
   [/^\/(definitions|services|settings|shared-services)(\/|$)/, 'Services and definitions'],

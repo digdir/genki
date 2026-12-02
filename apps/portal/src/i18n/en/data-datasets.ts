@@ -43,6 +43,7 @@ const datasets = {
   notAvailable: 'Not available',
   skipNoText: 'The file has no text we can read, such as a scanned document.',
   skipUnsupported: 'The file type is not supported. Use PDF, Word (docx), text, Markdown or HTML.',
+  skipNoChunks: 'The document has text, but no part long enough to be searchable.',
   skipConversion: 'Could not read the document.',
   skipOutsideAccess: 'The document is outside what the platform has access to.',
   skipTooLarge: 'The file is larger than 50 MB.',
@@ -169,8 +170,8 @@ const datasets = {
   deletedTitle: '{name} is deleted',
   deletedRemoved:
     'The catalogue entry, {pipelines} sources, {uploads} uploaded files and {generations} generations in the search engine are removed.',
-  deletedKeptRecords:
-    'The documents and partitions on the knowledge server stay until the drop job is built (issue 250). The name cannot be used again before then.',
+  deletedDroppingRecords:
+    'A drop job removes the documents and partitions on the knowledge server shortly after. The name can be used again once it has finished.',
   deletedKeptGenerations:
     'The search engine refused to remove {count} generations: {list}. Tell the platform team.',
   deletedNothingKept: 'Nothing was left in the search engine.',
@@ -257,7 +258,7 @@ const datasets = {
     'The document collection is ingested again every week, on the night before Monday.',
   scheduleLineManual: 'The document collection is ingested only when someone asks for it.',
   scheduleLineUpload:
-    'The document collection is ingested when someone asks for it, for example after you have uploaded files.',
+    'The document collection is ingested when someone asks for it, for example after you have uploaded files. On the knowledge server, once it has been ingested, uploaded files are ingested at once.',
   nextRunAt: 'Next ingestion: {when}.',
   showDetails: 'Show details',
   hideDetails: 'Hide',
@@ -265,6 +266,7 @@ const datasets = {
   storedSoFar: '{amount} ingested so far',
   startedBy: 'Started by',
   startedBySchedule: 'Scheduled ingestion',
+  pushRun: 'Upload',
   durationLabel: 'Duration',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',

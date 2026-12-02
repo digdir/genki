@@ -1,7 +1,13 @@
 import type { Principal } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { actorNames, personNameOf } from './actor-names.js';
-import { InMemoryConfigEntryStore } from './config-store.js';
+import {
+  actorNameKind,
+  actorNames,
+  personNameOf,
+  withNameViewer,
+  withoutOperatorNames,
+} from './actor-names.js';
+import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
 
 const kari: Principal = {
   kind: 'employee',
@@ -21,15 +27,30 @@ describe('actor names', () => {
     expect(personNameOf(kari, 'Kari Nordmann')).toBe('Kari Nordmann');
   });
 
-  it('keeps the email when nothing better is known', () => {
-    expect(personNameOf(kari, 'kari.nordmann@example.no')).toBe('kari.nordmann@example.no');
+  it('an email is never a name, from the token or the sign-in', () => {
+    expect(personNameOf(kari, 'kari.nordmann@example.no')).toBeUndefined();
+    expect(personNameOf(kari, undefined)).toBeUndefined();
   });
 
-  it('a stored email is replaced by the real name at the next sign-in', async () => {
+  it('never stores an email as a name, so it cannot replace a real one', async () => {
     const names = actorNames(new InMemoryConfigEntryStore());
+    await names.remember(kari, 'Kari Nordmann');
     await names.remember(kari, 'kari.nordmann@example.no');
-    await names.remember(kari, personNameOf(kari, 'Kari Nordmann') ?? '');
     expect(await names.nameOf('employee:https://login.example:kari')).toBe('Kari Nordmann');
+  });
+
+  it('reads an email stored as a name before as no name', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await appendVersion(store, {
+      kind: actorNameKind,
+      scope: 'platform',
+      id: 'employee:https://login.example:kari',
+      spec: { name: 'kari.nordmann@example.no' },
+      deleted: false,
+      by: 'employee:https://login.example:kari',
+      reason: 'test',
+    });
+    expect(await actorNames(store).nameOf('employee:https://login.example:kari')).toBeUndefined();
   });
 
   it('asks the store again for a person without a name only after a while', async () => {
@@ -37,7 +58,7 @@ describe('actor names', () => {
     let asked = 0;
     const history = store.history.bind(store);
     store.history = async (...args: Parameters<typeof history>) => {
-      asked += 1;
+      if (args[2] === 'employee:x:ola') asked += 1;
       return history(...args);
     };
     let clock = 0;
@@ -49,5 +70,69 @@ describe('actor names', () => {
     await names.nameOf('employee:x:ola');
 
     expect(asked).toBe(2);
+  });
+
+  it("hides an operator's stored name from a viewer who is not an operator, and shows an employee's", async () => {
+    const names = actorNames(new InMemoryConfigEntryStore());
+    const drift: Principal = { kind: 'operator', issuer: 'test', subject: 'drift' };
+    await names.remember(drift, 'Ola Drift');
+    await names.remember({ ...kari, name: 'Kari Nordmann' }, 'Kari Nordmann');
+    const actors = ['operator:test:drift', 'employee:https://login.example:kari'];
+
+    const asTenant = await withNameViewer(
+      async () => false,
+      () => names.namesOf(actors),
+    );
+    const asOperator = await withNameViewer(
+      async () => true,
+      () => names.namesOf(actors),
+    );
+
+    expect([...asTenant.values()]).toEqual(['Kari Nordmann']);
+    expect([...asOperator.values()]).toEqual(['Ola Drift', 'Kari Nordmann']);
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.nameOf(actors[0] ?? ''),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('names a person acting as a member by the name they signed in with as an operator, to anyone', async () => {
+    const names = actorNames(new InMemoryConfigEntryStore());
+    const member = 'employee:test:drift';
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.nameOf(member),
+      ),
+    ).toBeUndefined();
+
+    await names.remember({ kind: 'operator', issuer: 'test', subject: 'drift' }, 'Ola Drift');
+
+    expect(
+      await withNameViewer(
+        async () => false,
+        () => names.namesOf([member]),
+      ),
+    ).toEqual(new Map([[member, 'Ola Drift']]));
+  });
+
+  it('drops a name stored beside an operator and keeps one beside an employee', () => {
+    expect(
+      withoutOperatorNames({
+        data: [
+          { by: 'operator:test:drift', byName: 'Ola Drift', reason: 'ok' },
+          { publishedBy: 'employee:test:kari', publishedByName: 'Kari Nordmann' },
+          { operator: 'operator:test:drift', operatorName: 'Ola Drift' },
+        ],
+      }),
+    ).toEqual({
+      data: [
+        { by: 'operator:test:drift', reason: 'ok' },
+        { publishedBy: 'employee:test:kari', publishedByName: 'Kari Nordmann' },
+        { operator: 'operator:test:drift' },
+      ],
+    });
   });
 });

@@ -1,4 +1,4 @@
-import type { Principal } from '@genai/contracts';
+import { rightLabelsByLanguage, type Principal } from '@genai/contracts';
 import {
   carriesAltinnActions,
   isTestRunnerKey,
@@ -19,13 +19,7 @@ export type Right =
 
 export const rights: readonly Right[] = PLATFORM_RIGHTS;
 
-export const rightLabels: Readonly<Record<Right, string>> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere dokumentsamlinger',
-  'register-building-blocks': 'Legge til i katalogen',
-  'view-usage': 'Se forbruk og kostnad',
-};
+export const rightLabels: Readonly<Record<Right, string>> = rightLabelsByLanguage.nb;
 
 export interface RightProblem {
   type: 'about:blank';
@@ -100,6 +94,18 @@ export const adminActionRights: Readonly<
   'platform.service.lifecycle': 'manage-services',
   'platform.service.delete': 'manage-services',
   'platform.step-flow.archive': 'manage-services',
+  'platform.block.archive': 'manage-services',
+  'platform.block.draft.start': 'manage-services',
+  'platform.block.draft.edit': 'manage-services',
+  'platform.block.draft.discard': 'manage-services',
+  'platform.block.propose': 'manage-services',
+  'platform.block.proposal-close': 'manage-services',
+  'platform.theme.organisation.set': 'manage-services',
+  'platform.theme.organisation.remove': 'manage-services',
+  'platform.theme.organisation.promote': 'manage-services',
+  'platform.theme.organisation.rollback': 'manage-services',
+  'platform.design-connector.connect': 'manage-services',
+  'platform.design-connector.disconnect': 'use-services',
   'platform.service.access': 'manage-services',
   'platform.service.environments.add': 'manage-services',
   'platform.service.environments.remove': 'manage-services',
@@ -128,6 +134,10 @@ export const adminActionRights: Readonly<
   'platform.clients.save': 'manage-services',
   'platform.clients.remove': 'manage-services',
   'platform.client.hosted': 'operator',
+  'platform.client.hostnames.add': 'manage-services',
+  'platform.client.hostnames.remove': 'manage-services',
+  'platform.client.hostnames.bind': 'operator',
+  'platform.service.address': 'manage-services',
   'platform.maskinporten-client.save': 'manage-services',
   'platform.maskinporten-client.remove': 'manage-services',
   'platform.trigger.pause': 'manage-services',
@@ -168,6 +178,11 @@ export const adminActionRights: Readonly<
   'platform.block.adopt': byKind,
   'platform.block.request': byKind,
   'platform.block.settings': byKind,
+  'platform.block-share.request': 'manage-services',
+  'platform.block-case.save': 'manage-services',
+  'platform.block-case.remove': 'manage-services',
+  'platform.block-share.approve': 'operator',
+  'platform.block-share.decline': 'operator',
   'platform.proposal.create': 'manage-services',
   'platform.proposal.decide': (input) =>
     input.op === 'send-for-approval'
@@ -208,9 +223,7 @@ export const adminActionRights: Readonly<
   'platform.tracing.connection.save': 'manage-services',
   'platform.tracing.connection.remove': 'manage-services',
   'platform.tracing.connection.residency': 'operator',
-  'platform.support.open': 'operator',
-  'platform.support.end': 'operator',
-  'platform.support.extend': 'operator',
+  'platform.content.reason': 'operator',
   'platform.models.refresh': 'operator',
   'platform.models.classify': 'operator',
   'platform.tenant.create': 'operator',
@@ -237,6 +250,9 @@ export const adminActionRights: Readonly<
   'platform.eval-run.cancel': (input) => (input.own === true ? 'use-services' : 'manage-services'),
   'platform.quota.request': 'manage-services',
   'platform.quota.decide': 'operator',
+  'platform.quota.postpone': 'operator',
+  'platform.flag.person': { anyOf: PLATFORM_RIGHTS },
+  'platform.flag.tenant': 'manage-services',
   'platform.incident.save': 'operator',
   'platform.incident.resolve': 'operator',
   'platform.clients.webhook-test': 'manage-services',
@@ -245,6 +261,7 @@ export const adminActionRights: Readonly<
   'platform.demo.save': 'operator',
   'platform.demo.recording.start': 'operator',
   'platform.demo.recording.finish': 'operator',
+  'platform.demo.draft': 'operator',
   'platform.operations.maturity': 'operator',
   'platform.operations.processor-record': 'operator',
   'platform.operations.descriptor-upload': 'operator',

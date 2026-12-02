@@ -7,13 +7,15 @@ import {
   DatabaseIcon,
   HouseIcon,
   MenuHamburgerIcon,
+  PaletteIcon,
   PersonGroupIcon,
   RectangleSectionsIcon,
   SandboxIcon,
   ShieldLockIcon,
   SidebarLeftIcon,
 } from '@navikt/aksel-icons';
-import { Alert, Avatar, Button, Divider, SkipLink, Tag } from '@digdir/designsystemet-react';
+import { Alert, Avatar, Button, Divider, SkipLink } from '@digdir/designsystemet-react';
+import { altinnActionNames } from '@genai/contracts';
 import {
   createContext,
   useCallback,
@@ -28,10 +30,10 @@ import {
 } from 'react';
 import type { ApiClient } from './api';
 import { Icon, type IconComponent } from './components/Icon';
+import { useFlag } from './flags';
 import { formatOrgNumber, hasOwnName, organisationName, profileFor } from './data/organisations';
 import { restoringScroll, useEscape, useNarrow } from './hooks';
 import { translator, useT, type PlainKey, type T } from './i18n';
-import { needsFollowUp } from './screens/datasets/live-model';
 import { Unregistered } from './screens/Unregistered';
 import type { Organisation, PortalRight, Session } from './types';
 
@@ -104,6 +106,15 @@ export const navigationGroups: readonly NavGroup[] = [
   },
 ];
 
+export const designNavItem: NavItem = {
+  path: '/design',
+  label: 'shell.navDesign',
+  icon: PaletteIcon,
+};
+
+const withDesign = (items: readonly NavItem[]) =>
+  items.flatMap((item) => (item.path === '/services' ? [item, designNavItem] : [item]));
+
 export const navigation: readonly NavItem[] = navigationGroups.flatMap(
   (g): readonly NavItem[] => g.items,
 );
@@ -159,15 +170,6 @@ const legacyRights: Record<string, readonly PortalRight[]> = {
   write: ['manage-services', 'manage-datasets', 'register-building-blocks', 'view-usage'],
 };
 
-// The action names in the Altinn resource; the portal's own labels may differ.
-const altinnActionNames: Record<PortalRight, string> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere datasett',
-  'register-building-blocks': 'Registrere byggeklosser',
-  'view-usage': 'Se forbruk og kostnad',
-};
-
 const toRight = (action: string) =>
   allRights.find(
     (r) =>
@@ -201,6 +203,16 @@ export const useRights = () => {
 
 export const needsRight = (right: PortalRight, t: T = nbT) =>
   t('common.needsRight', { right: rightLabel(t, right) });
+
+const FocusContext = createContext<(on: boolean) => void>(() => undefined);
+
+export const useFocusMode = () => {
+  const setFocus = useContext(FocusContext);
+  useEffect(() => {
+    setFocus(true);
+    return () => setFocus(false);
+  }, [setFocus]);
+};
 
 const UserNameContext = createContext('');
 
@@ -258,12 +270,10 @@ interface ShellProps {
   onSwitch: (organisation: Organisation) => void;
   onLogout: () => void;
   path: string;
-  badges?: Partial<Record<string, { count: number; label: string }>>;
   unregistered?: boolean;
   registeredElsewhere?: string[];
   api: ApiClient;
   onRights?: (rights: readonly PortalRight[]) => void;
-  onFollowUp?: (count: number) => void;
   children: ReactNode;
 }
 
@@ -294,16 +304,15 @@ export const LockdownBanner = ({
 
 const NavLinks = ({
   path,
-  badges,
   onNavigate,
   compact = false,
 }: {
   path: string;
-  badges: ShellProps['badges'];
   onNavigate: () => void;
   compact?: boolean;
 }) => {
   const t = useT();
+  const studio = useFlag('blockStudio');
   return (
     <div className="nav-groups">
       {navigationGroups.map((group, i) => {
@@ -317,9 +326,8 @@ const NavLinks = ({
               </span>
             ) : null}
             <ul className="nav-list" aria-labelledby={headingId}>
-              {group.items.map((item: NavItem) => {
+              {(studio ? withDesign(group.items) : group.items).map((item: NavItem) => {
                 const active = isActive(path, item);
-                const badge = badges?.[item.path];
                 return (
                   <li key={item.path}>
                     <a
@@ -335,11 +343,6 @@ const NavLinks = ({
                           {t(item.label)}
                         </span>
                       </span>
-                      {badge && badge.count > 0 ? (
-                        <Tag data-color="danger" data-size="sm" aria-label={badge.label}>
-                          {badge.count}
-                        </Tag>
-                      ) : null}
                     </a>
                   </li>
                 );
@@ -358,12 +361,10 @@ export const Shell = ({
   onSwitch,
   onLogout,
   path,
-  badges,
   unregistered = false,
   registeredElsewhere = [],
   api,
   onRights,
-  onFollowUp,
   children,
 }: ShellProps) => {
   const t = useT();
@@ -371,6 +372,13 @@ export const Shell = ({
   const [open, setOpen] = useState<'user' | undefined>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [focus, setFocus] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const focusMode = useCallback((on: boolean) => {
+    setFocus(on);
+    setFocusOpen(false);
+  }, []);
+  const folded = focus ? !focusOpen : collapsed;
   const closeAll = useCallback(() => {
     setOpen(undefined);
     setMenuOpen(false);
@@ -390,10 +398,12 @@ export const Shell = ({
     menuButton.current?.focus();
   }, []);
   const toggleCollapsed = () =>
-    setCollapsed((c) => {
-      storeCollapsed(!c);
-      return !c;
-    });
+    focus
+      ? setFocusOpen((o) => !o)
+      : setCollapsed((c) => {
+          storeCollapsed(!c);
+          return !c;
+        });
   useEscape(open !== undefined || menuOpen, closeToButton);
   useEffect(() => {
     if (open === 'user')
@@ -411,16 +421,6 @@ export const Shell = ({
     closeAll();
   }, [path, closeAll]);
   const area = path.split('/')[1] ?? '';
-  const tenant = organisation.orgNumber;
-  useEffect(() => {
-    if (!onFollowUp || unregistered) return;
-    const controller = new AbortController();
-    api.datasets
-      .list(tenant, controller.signal)
-      .then((views) => onFollowUp(views.filter(needsFollowUp).length))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [api, tenant, unregistered, onFollowUp]);
   const shownArea = useRef(area);
   useEffect(() => {
     if (shownArea.current === area) return;
@@ -467,7 +467,7 @@ export const Shell = ({
   const brand = (
     <a className="brand" href="#/overview">
       <img src="/emblem-felleslosning.svg" alt="" width={32} height={32} />
-      {userInSidebar && collapsed ? (
+      {userInSidebar && folded ? (
         <span className="visually-hidden">{t('shell.brandFull')}</span>
       ) : (
         <span className="brand-text">
@@ -500,7 +500,7 @@ export const Shell = ({
         <Avatar data-size="sm" aria-hidden="true">
           {initials(session.name)}
         </Avatar>
-        {(narrow && !userInMenu) || (userInSidebar && collapsed) ? null : (
+        {(narrow && !userInMenu) || (userInSidebar && folded) ? null : (
           <span className="user-button-text">
             <span className="user-button-name">{session.name}</span>
             {userBelow ? <span className="user-button-org">{orgName}</span> : null}
@@ -633,7 +633,7 @@ export const Shell = ({
           </div>
           {menuOpen && userInMenu ? (
             <nav id="hovedmeny" aria-label={t('shell.mainMenu')} className="narrow-nav">
-              <NavLinks path={path} badges={badges} onNavigate={closeAll} />
+              <NavLinks path={path} onNavigate={closeAll} />
               <div className="narrow-account">{userMenu}</div>
             </nav>
           ) : null}
@@ -643,7 +643,7 @@ export const Shell = ({
         {narrow || unregistered ? null : (
           <nav
             aria-label={t('shell.mainMenu')}
-            className={collapsed ? 'sidebar collapsed' : 'sidebar'}
+            className={folded ? 'sidebar collapsed' : 'sidebar'}
           >
             <div className="sidebar-top">
               {brand}
@@ -651,13 +651,13 @@ export const Shell = ({
                 variant="tertiary"
                 data-size="sm"
                 icon
-                aria-label={t(collapsed ? 'shell.showSidebar' : 'shell.hideSidebar')}
+                aria-label={t(folded ? 'shell.showSidebar' : 'shell.hideSidebar')}
                 onClick={toggleCollapsed}
               >
                 <Icon icon={SidebarLeftIcon} />
               </Button>
             </div>
-            <NavLinks path={path} badges={badges} onNavigate={closeAll} compact={collapsed} />
+            <NavLinks path={path} onNavigate={closeAll} compact={folded} />
             <div className="sidebar-account">{userMenu}</div>
           </nav>
         )}
@@ -677,7 +677,7 @@ export const Shell = ({
               <UserNameContext.Provider value={session.name}>
                 <RightsContext.Provider value={rights}>
                   <RightLabelsContext.Provider value={labels}>
-                    {children}
+                    <FocusContext.Provider value={focusMode}>{children}</FocusContext.Provider>
                   </RightLabelsContext.Provider>
                 </RightsContext.Provider>
               </UserNameContext.Provider>

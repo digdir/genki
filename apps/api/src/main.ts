@@ -1,12 +1,22 @@
-import { actingClient, createBff, InMemoryBffSessions } from './bff/index.js';
+import {
+  actingClient,
+  createBff,
+  InMemoryBffSessions,
+  organisationsOf,
+  platformAppActing,
+} from './bff/index.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
+import { binderTrustFrom, recorderTrustFrom } from './binder-token.js';
+import { recorderJobFrom } from './demo-recorder-job.js';
+import { hostnameSetupFrom } from './hostname-claims.js';
 import {
   assistantHostnameFrom,
   hostedHostnamesFrom,
   hostView,
   reservedDomainsFrom,
 } from './hosts.js';
+import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { attachSessionUpgrade } from './session-upgrade.js';
 import { mockClientSync } from './mock-clients.js';
@@ -28,6 +38,7 @@ import {
 import {
   envSecrets,
   InMemoryEventLog,
+  InMemoryHostnameClaims,
   InMemoryStateStore,
   InMemoryTaskStore,
   type EventLog,
@@ -36,6 +47,7 @@ import { createTraceExporter, observedEventLog } from '@genai/providers-langfuse
 import {
   createPostgresStores,
   ingestSender,
+  pushSender,
   knowledgeReadSourceFromEnv,
   knowledgeSourceFromEnv,
   LocalKeyWrapper,
@@ -45,7 +57,13 @@ import {
   PostgresJobRuns,
   postgresSourceFromEnv,
 } from '@genai/providers-postgres';
-import { knowledgeDropQueue, knowledgeFieldsQueue, knowledgeKeys } from '@genai/jobs';
+import {
+  knowledgeDropQueue,
+  knowledgeFieldsQueue,
+  knowledgeKeys,
+  uploadConvertQueue,
+  type UploadConvertJob,
+} from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
 import { parse as parseYaml } from 'yaml';
 import { FileSystemBlobStore } from '@genai/port-blob';
@@ -53,13 +71,28 @@ import type { PolicyDecisionPoint } from '@genai/kernel';
 import { documentConverterFrom, phraseArchiveFrom } from './document-converter.js';
 import { evalSlotLimitsFromEnv, shutdownGraceFromEnv } from './eval-slots.js';
 import { drainBeforeExit } from './shutdown.js';
-import { createAdmin, platformActor } from './admin.js';
+import {
+  blockOriginFrom,
+  blockOriginRouter,
+  blockPortFrom,
+  frameAncestorsFrom,
+} from './block-origin.js';
+import { assemblyVersion, defaultAssemblyDir, readAssembly } from './assembly.js';
+import { createBlockFrames } from './block-frames.js';
+import { createAdmin, platformActor, type AuditEntry } from './admin.js';
 import { createAccessPeopleModule, peopleSourceFrom, selectedPeople } from './access-people.js';
 import { draftServices } from './access-draft-services.js';
 import { InMemoryTenantApiKeys, type TenantApiKeys } from './routes/portal-routes.js';
 import type { PriceSpec, Principal } from '@genai/contracts';
 import { postgresKeyPolicies, postgresTenantKeys } from './tenant-keys.js';
+import {
+  forgetsTestIdEraRevocation,
+  forgetTestIdEraRevocation,
+  revokeTestIdEra,
+  revokesTestIdEra,
+} from './testid-era.js';
 import { clientRegistry, notifyingClients, type ClientListener } from './frontends.js';
+import { auditTargetNames } from './audit-target-names.js';
 import { actorNames } from './actor-names.js';
 import {
   databaseHosts,
@@ -75,10 +108,16 @@ import {
   modelDiscoveryFromEnv,
   scheduleModelRelist,
   tenantSampleRate,
+  envFlagsIn,
 } from '@genai/composition';
 import { buildTimeOf, createApp } from './app.js';
+import type { OrganisationNameSources } from './organisation-names.js';
 import { defaultSlowRequestMs } from './request-timing.js';
 import { sharedLimiter } from './rate-limit.js';
+import { designConnectorModule } from './design-connector/consent.js';
+import { previewImagesFrom } from './design-connector/preview-images.js';
+import { createDesignConnector } from './design-connector/oauth.js';
+import { designConnectorFrom } from './design-connector/settings.js';
 import { kernelTaskReader } from './timeline.js';
 import { followChanges, refreshEverywhere } from './change-feed.js';
 import { postgresTaskIndex, postgresTenantDirectory } from './postgres-adapters.js';
@@ -102,7 +141,7 @@ import { readPipelineSeeds, seedPipelines } from './pipeline-seeds.js';
 import { readDemoSeeds, seedDemos } from './demos.js';
 import { operatorDirectory, operatorSubjectsFrom, splitOperators } from './operators.js';
 import { testRunnerKeysAllowed } from './test-runner.js';
-import { altinnPdpFrom, withPdpActions } from './altinn-pdp.js';
+import { altinnPdpFrom, loginAcrValues, withPdpActions } from './altinn-pdp.js';
 import { federatedAppTokens, gatewayUsageConfigFromEnv } from '@genai/providers-ai-gateway';
 import {
   bootProblems,
@@ -134,12 +173,20 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
   return {
     runs: new PostgresJobRuns(runtimePool, {
       send: async (run, transaction) => ingestSender(await started()).send(run, transaction),
+      // An upload's documents, pushed beside the open run (issue 250).
+      push: async (run, record, transaction) =>
+        pushSender(await started()).push(run, record, transaction),
     }),
-    // A generation an engine switch left on the knowledge server is dropped by the worker (ADR 0025).
-    drop: async (input: { tenant: string; dataset: string; generation: string }) => {
+    // A generation an engine switch left on the knowledge server (ADR 0025), or a deleted dataset
+    // (issue 250), is dropped by the worker.
+    drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
       await (
         await started()
       ).send(knowledgeDropQueue, input, { key: knowledgeKeys.drop(input.dataset) });
+    },
+    // A PDF or Word file sent with a question, read by the worker while the question waits (ADR 0077).
+    uploadConvert: async (job: UploadConvertJob) => {
+      await (await started()).send(uploadConvertQueue, job);
     },
     // New fields on a dataset's stored documents, written by the worker (ADR 0042).
     refreshFields: async (input: { tenant: string; dataset: string; fill: string }) => {
@@ -227,15 +274,41 @@ if (platformLogin)
     hostname: platformLogin.hostname,
     secret: platformLogin.secret !== undefined,
     subjectsKept: platformLogin.subjectKeyKept,
+    apps: platformLogin.apps.map((a) => a.app),
   });
+const designConnectorSettings = designConnectorFrom(
+  process.env,
+  platformLogin?.apps.find((a) => a.app === 'portal')?.origin,
+);
+const designConnector =
+  designConnectorSettings &&
+  createDesignConnector({
+    settings: designConnectorSettings,
+    store: db?.bffSessions ?? new InMemoryBffSessions(),
+    partition: platformTenant,
+    inner: (request) => app.fetch(request),
+    shoot: previewImagesFrom(process.env),
+    ...(db
+      ? {
+          limiter: sharedLimiter(db.rateLimits, (error) =>
+            log('shared rate limit unavailable', { error: String(error) }),
+          ),
+        }
+      : {}),
+    log,
+  });
+if (designConnectorSettings)
+  log('design connector for Claude', { resource: designConnectorSettings.resource });
 const registeredClients = clientRegistry(
   clients,
   platformLogin && { ...platformLogin, current: actingClient },
 );
 
 const trustedEntra = trustedEntraFrom(process.env, platformTenant, resource);
+const entraOnly = altinnPdp.kind === 'none';
 if (trustedEntra)
-  log('lockdown: Entra logins in the configured groups are admitted', {
+  log('Entra logins in the configured groups get rights in the platform organisation', {
+    entraOnly,
     groups: trustedEntra.groups.length,
     userGroups: trustedEntra.userGroups?.length ?? 0,
     serviceGroups: trustedEntra.serviceGroups?.length ?? 0,
@@ -251,7 +324,9 @@ const { trusted, mock, mockIssuer } = await loginIssuers({
   registeredClients,
   platformLoginClients: platformLogin ? [platformLogin.clientId] : [],
   ...(platformLogin ? { platformLoginKey: platformLogin.subjectKey } : {}),
+  platformAppSession: () => platformAppActing() !== undefined,
   ...(trustedEntra ? { trustedEntra } : {}),
+  entraOnly,
   onKeysNotFetched: (fields) => log('login keys not fetched', fields),
 });
 let clientSecretOf: (tenant: string, name: string) => Promise<string | undefined> = async () =>
@@ -260,8 +335,8 @@ if (mock) mockRegistration = mockClientSync(mock.clients, audience, (t, n) => cl
 if (mock && platformLogin?.secret)
   mock.clients.register({
     clientId: platformLogin.clientId,
-    redirectUris: [`https://${platformLogin.hostname}/auth/callback`],
-    postLogoutRedirectUris: [`https://${platformLogin.hostname}/auth/logged-out`],
+    redirectUris: [`${platformLogin.origin}/auth/callback`],
+    postLogoutRedirectUris: [`${platformLogin.origin}/auth/logged-out`],
     audience,
     tokenEndpointAuthMethod: 'client_secret_basic',
     clientSecret: platformLogin.secret,
@@ -270,7 +345,10 @@ const operatorSubjects = operatorSubjectsFrom(process.env);
 const operators = operatorDirectory({
   pids: identityFile.operatorPids,
   subjects: operatorSubjects,
-  clientIds: operatorClientIds(process.env),
+  clientIds: [
+    ...operatorClientIds(process.env),
+    ...(platformLogin && platformLogin.apps.length > 0 ? [platformLogin.clientId] : []),
+  ],
   ...(mockIssuer ? { mockIssuer } : {}),
 });
 if (!mock && identityFile.operatorPids.length > 0)
@@ -490,14 +568,52 @@ if (testRunnerKeys)
 const processorRecords = processorRecordCheckOf(process.env);
 
 const hostedHostnames = hostedHostnamesFrom(process.env);
-if (platformLogin) hostedHostnames.delete(platformLogin.hostname);
+if (platformLogin)
+  for (const name of [platformLogin.hostname, ...platformLogin.apps.map((a) => a.hostname)])
+    hostedHostnames.delete(name);
+const hostnameClaims = db?.hostnameClaims ?? new InMemoryHostnameClaims();
 const hosting = {
   hostnames: hostedHostnames,
   reservedDomains: reservedDomainsFrom(process.env),
   assistantHostname: assistantHostnameFrom(process.env),
+  claims: hostnameClaims,
 };
+const blockOrigin = blockOriginFrom(process.env);
+const hostnames = hostnameSetupFrom(process.env, hostnameClaims, hosting);
+const binder = binderTrustFrom(process.env);
+const recorderTrust = recorderTrustFrom(process.env);
+const recorderJob = recorderJobFrom(
+  process.env,
+  managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
+);
+const startRecorderJob =
+  recorderJob &&
+  ((recording: string) =>
+    recorderJob(recording).catch((error: unknown) => {
+      log('demo recorder job did not start', { recording, error: String(error) });
+      throw error;
+    }));
+log('demo recorder', {
+  mode: process.env.GENAI_DEMO_RECORDER ?? null,
+  job: recorderJob !== undefined,
+  identity: recorderTrust !== undefined,
+});
+log('hostname claims', {
+  zone: hostnames.zone ?? null,
+  target: Object.keys(hostnames.target),
+  binder: binder !== undefined,
+});
+const assembly = readAssembly(
+  defaultAssemblyDir,
+  assemblyVersion(version, buildTimeOf(process.env.APP_BUILT_AT)),
+);
+log('assistant assembly', { script: assembly?.script ?? null });
+const jobRuns = db ? knowledgeJobRuns(db.runtimePool) : undefined;
 const platform = await createPlatform({
+  envFlags: envFlagsIn(process.env),
   platformTenant,
+  blockOrigin,
+  ...(assembly ? { assembly } : {}),
   federatedTokens: federatedAppTokens({
     assertion: managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
   }),
@@ -505,6 +621,11 @@ const platform = await createPlatform({
   ...(process.env.DEMO_RECORDER_KEY_SHA256
     ? { demoRecorderKeyDigest: process.env.DEMO_RECORDER_KEY_SHA256 }
     : {}),
+  ...(process.env.GENAI_DEMO_RECORDER === 'scheduled'
+    ? { demoRecorder: 'scheduled' as const }
+    : {}),
+  ...(recorderTrust ? { demoRecorderTrust: recorderTrust } : {}),
+  ...(startRecorderJob ? { demoRecorderJob: startRecorderJob } : {}),
   tracing: {
     ...(process.env.LANGFUSE_BASE_URL ? { instance: process.env.LANGFUSE_BASE_URL } : {}),
     instanceReceivesContent: process.env.LANGFUSE_INSTANCE_RECEIVES_CONTENT === 'true',
@@ -519,16 +640,22 @@ const platform = await createPlatform({
     ...platformModules,
     createDefinitionSourcesModule(definitionSources, platformTenant),
     createAccessPeopleModule(accessPeople),
+    ...(designConnector && designConnectorSettings
+      ? [designConnectorModule(designConnector, designConnectorSettings)]
+      : []),
   ],
   settings,
   verifyPluginsOnBoot: true,
   clients,
   reservedClientIds,
   hosting,
+  hostnames,
+  ...(binder ? { binder } : {}),
   documentFileOrigins: remoteFileOriginsFrom(process.env.GENAI_DOCUMENT_FILE_ORIGINS),
   ...(platformLogin
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
+  ...(db ? { datasetDrops: db.datasetDrops, knowledgeOrphans: db.knowledgeOrphans } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),
@@ -541,7 +668,7 @@ const platform = await createPlatform({
       trusted.filter((t) => t.kind === 'ansattporten').map((t) => ['issuer', t.issuer]),
     ),
     audience,
-    altinnResource: resource,
+    ...(entraOnly ? {} : { altinnResource: resource }),
   },
   apiKeys: tenantKeys,
   ...(db ? { keyPolicies: postgresKeyPolicies(db.apiKeys) } : {}),
@@ -551,7 +678,7 @@ const platform = await createPlatform({
     gateSeed: seedList('gates.yaml'),
     ruleSeed: seedList('guardrail-rules.yaml'),
     // The platform adds every dataset on `connection: knowledge` (createPlatform).
-    ...(db ? { jobRuns: { runsAsJobs: () => false, ...knowledgeJobRuns(db.runtimePool) } } : {}),
+    ...(jobRuns ? { jobRuns: { runsAsJobs: () => false, ...jobRuns } } : {}),
   },
   traces: () =>
     traces && process.env.TRACES_ENDPOINT
@@ -607,7 +734,14 @@ const platform = await createPlatform({
   log: baseLog,
   ...(traces ? { observe: (l: EventLog) => observedEventLog(l, traces) } : {}),
   tasks,
+  ...(db?.blockDrafts ? { blockDrafts: db.blockDrafts } : {}),
+  liveDrafts: {
+    ...(db ? { bus: db.broadcast } : {}),
+    onError: (error) => log('live drafts failed', { error: String(error) }),
+  },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
+  // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
+  ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
@@ -661,6 +795,33 @@ const platform = await createPlatform({
   ...(documentConverter ? { documentConverter } : {}),
   ...(phraseArchive ? { phraseArchive } : {}),
 });
+if (db) {
+  const switchDeps = {
+    platformTenant,
+    config: configEntries,
+    audit: (entry: AuditEntry) => db.adminRecords.appendAudit(entry),
+    now: () => new Date(),
+    newId: () => randomUUID(),
+  };
+  if (revokesTestIdEra(process.env, entraOnly)) {
+    const revoked = await revokeTestIdEra({
+      ...switchDeps,
+      apiKeys: {
+        unadmitted: () => db.apiKeys.unadmitted(),
+        revoke: tenantKeys.revoke.bind(tenantKeys),
+      },
+      configuredKeys,
+      definitions: platform.definitions,
+      audited: (tenant) => db.adminRecords.audit(tenant),
+    });
+    if (revoked)
+      log('TestID-era credentials revoked at the production login switch', { ...revoked });
+  } else if (
+    forgetsTestIdEraRevocation(process.env) &&
+    (await forgetTestIdEraRevocation(switchDeps))
+  )
+    log('back on test Ansattporten: the next production login switch revokes again');
+}
 
 const learnAndAnnounce = async (actor?: Principal) => {
   const result = await platform.learnModelCapabilities(actor);
@@ -677,6 +838,8 @@ void learnAndAnnounce().catch((error: unknown) =>
 );
 const admin = createAdmin({
   platformTenant,
+  blockOrigin: platform.blockOrigin,
+  flags: platform.flags,
   store: platform.definitions,
   lifecycle: platform.lifecycle,
   plugins: platform.plugins,
@@ -701,6 +864,12 @@ const relist = scheduleModelRelist({
   onError: (error) => log('scheduled model listing failed', { error: String(error) }),
 });
 const builtAt = buildTimeOf(process.env.APP_BUILT_AT);
+const organisationNameSources = {
+  tenantDirectory: () => platform.directory.list(),
+  organisationName: (orgNumber: string) =>
+    (testData.organisations ?? []).find((o) => o.orgno === orgNumber)?.name,
+  registeredName: async (orgNumber: string) => (await platform.organization(orgNumber))?.name,
+} satisfies OrganisationNameSources;
 const app = createApp(version, {
   ...(builtAt ? { builtAt } : {}),
   ...(process.env.GENAI_ENV ? { environment: process.env.GENAI_ENV } : {}),
@@ -723,11 +892,9 @@ const app = createApp(version, {
       { kind: 'operator', issuer: 'platform', subject: 'task-reader' },
       tasks,
     ),
-    tenantDirectory: () => platform.directory.list(),
-    organisationName: (orgNumber) =>
-      (testData.organisations ?? []).find((o) => o.orgno === orgNumber)?.name,
-    registeredName: async (orgNumber) => (await platform.organization(orgNumber))?.name,
+    ...organisationNameSources,
     tenantQuota: platform.quota,
+    inbox: platform.inbox,
     tenantGate: platform.tenantGate,
     registered: platform.registered,
     caller: platform.caller,
@@ -735,8 +902,14 @@ const app = createApp(version, {
     drafts: platform.serviceDrafts,
     environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
     unmaskedInput: platform.unmaskedInput,
+    themeProblems: platform.themeProblems,
     names: actorNames(configEntries),
+    targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
+    rightsFromEntraGroups: accessPeople.kind === 'entra-groups',
+    ...(process.env.ACCESS_CONTACT?.trim()
+      ? { accessContact: process.env.ACCESS_CONTACT.trim() }
+      : {}),
     loginRefusal: async (request) => {
       const checked = await authenticator.check(request);
       return checked.ok ? undefined : checked.code;
@@ -827,7 +1000,7 @@ await platform.toolConnections
 if (db)
   followChanges(db.changes, {
     settings,
-    supportSessions: db.adminRecords,
+    contentReasons: db.adminRecords,
     catalog: platform.catalog,
     descriptors: platform.descriptors,
     definitions: platform,
@@ -900,27 +1073,63 @@ const bff = createBff({
     )) !== undefined,
   issuer: ansattportenIssuer,
   platformLogin,
-  altinnResource: resource,
+  platformTenant,
+  isOperator: async (accessToken) =>
+    operators.isOperator((await verifier.verify(accessToken)).principal),
+  altinnResource: entraOnly ? undefined : resource,
+  acrValues: loginAcrValues(entraOnly, trustedEntra !== undefined),
   secrets: {
     value: clientSecretOf,
     hosts: (tenant, name) => platform.vault.hosts(tenant, name),
   },
   organisations: async (accessToken) => {
     const verified = await verifier.verify(accessToken);
-    return [...new Set((verified.principal.authorizedFor ?? []).map((a) => a.org))].map(
-      (orgNumber) => ({ orgNumber }),
-    );
+    return organisationsOf(verified.principal, organisationNameSources);
   },
   log,
 });
 
+const blockFrames =
+  blockOrigin &&
+  createBlockFrames({
+    origin: blockOrigin,
+    store: platform.definitions,
+    frameAncestors: frameAncestorsFrom(process.env, hosting),
+  });
+const apiFetch = (request: Request, env?: object) =>
+  designConnector?.handles(new URL(request.url))
+    ? designConnector.fetch(request, env)
+    : bff.handle(request, (r) => app.fetch(r, env));
 const server = serve(
-  { fetch: (request, env) => bff.handle(request, (r) => app.fetch(r, env)), port },
+  {
+    fetch: blockOriginRouter(blockOrigin, blockFrames ? blockFrames.fetch : undefined, apiFetch),
+    port,
+  },
   (info) => {
     log('api listening', { port: info.port, version, mockLogin: Boolean(mock) });
   },
 );
-attachSessionUpgrade(server as unknown as Server, app, platform.liveSessions);
+const upgradeFetch = (request: Request) => app.fetch(request);
+attachSessionUpgrade(
+  server as unknown as Server,
+  {
+    fetch: blockOriginRouter(
+      blockOrigin,
+      blockFrames ? blockFrames.fetch : undefined,
+      upgradeFetch,
+    ),
+  },
+  platform.liveSessions,
+);
+const blockServer =
+  blockFrames &&
+  serve(
+    {
+      fetch: blockFrames.fetch,
+      port: blockPortFrom(process.env),
+    },
+    (info) => log('block origin listening', { port: info.port, origin: blockOrigin }),
+  );
 
 // A deploy stops this instance: start no new test-set case, let the ones running finish, then go.
 const shutdownGraceMs = shutdownGraceFromEnv(process.env);
@@ -941,6 +1150,7 @@ const stop = (signal: string) => {
       runsInFlight: platform.kernel.running(),
     });
     server.close();
+    if (blockServer) blockServer.close();
     process.exit(0);
   });
 };

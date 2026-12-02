@@ -25,6 +25,7 @@ import {
   changeParts,
   collapseRepeats,
   isDigdirCatalogChange,
+  personOf,
   keyOfActor,
   newestFirst,
   type ChangeArea,
@@ -94,20 +95,24 @@ const load = async (
 export const LiveChanges = ({
   api,
   tenant,
+  tenantName,
   limit = 5,
   filters = false,
   paged = false,
+  initialArea,
 }: {
   api: ApiClient;
   tenant: string;
+  tenantName?: string;
   limit?: number;
   filters?: boolean;
   paged?: boolean;
+  initialArea?: ChangeArea | undefined;
 }) => {
   const p = usePortalFormat();
   const { t, f } = p;
   const allowed = useRights().has('manage-services');
-  const [area, setArea] = useState<ChangeArea | ''>('');
+  const [area, setArea] = useState<ChangeArea | ''>(initialArea ?? '');
   const [person, setPerson] = useState('');
   const [digdir, setDigdir] = useState(false);
   const pages = useAuditPages(api, tenant, auditPageSize, allowed && paged);
@@ -145,10 +150,11 @@ export const LiveChanges = ({
       </div>
     );
   const who = (e: AuditRow) => actorOf(e, t, (id) => data.keys.get(id));
-  const people = [...new Set(entries.map(who))].sort((a, b) => a.localeCompare(b));
+  const personWho = (e: AuditRow) => personOf(e, t, (id) => data.keys.get(id));
+  const people = [...new Set(entries.map(personWho))].sort((a, b) => a.localeCompare(b));
   const matching = entries
     .filter((e) => !area || areaOfEntry(e) === area)
-    .filter((e) => !person || who(e) === person);
+    .filter((e) => !person || personWho(e) === person);
   const shown = paged ? matching : matching.slice(0, limit);
   const reset = () => {
     setArea('');
@@ -166,6 +172,7 @@ export const LiveChanges = ({
             ? data.datasets.get(id)?.name
             : undefined,
       (id) => data.datasets.get(id)?.fullId,
+      tenantName,
     );
     return (
       <>

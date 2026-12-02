@@ -275,7 +275,7 @@ describe('Innstillinger for virksomheten', () => {
       await screen.findByRole('heading', { level: 2, name: 'Innstillingsnøkler' }),
     ).toBeTruthy();
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Vi fikk ikke hentet innstillingene deres' }),
+      screen.getByRole('heading', { level: 3, name: 'Vi fikk ikke hentet innstillingene deres' }),
     ).toBeTruthy();
     fail = false;
     fireEvent.click(await screen.findByRole('button', { name: 'Prøv igjen' }));

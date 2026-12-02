@@ -63,7 +63,7 @@ describe('access in English', () => {
     await renderEnglish('#/access');
     expect(await screen.findByRole('heading', { level: 1, name: 'Access' })).toBeTruthy();
     expect(await screen.findByText('Showing 4 of 10')).toBeTruthy();
-    expect(screen.getAllByText(/Use the services/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Use services/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Give a colleague access' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Show those who can'), {
       target: { value: 'manage-datasets' },

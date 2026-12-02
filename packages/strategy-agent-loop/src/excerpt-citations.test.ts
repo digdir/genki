@@ -52,7 +52,7 @@ describe('citing excerpts, not documents', () => {
     const out = await answerFrom('Sykefraværet var 5,1 prosent [1]. Turnover var 8 prosent [2].');
 
     expect(synthPrompts(out)[0]).toContain(
-      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\nSykefraværet var 5,1 prosent.\n</untrusted_data>\n\n[2] <untrusted_data kind="source" id="d1" title="Rapport 1">\nTurnover var 8 prosent.\n</untrusted_data>\n\n[3] <untrusted_data kind="source" id="d3" title="Rapport 3">\nBudsjettet var 120 millioner.\n</untrusted_data>',
+      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\n⟨1⟩ Sykefraværet var 5,1 prosent.\n</untrusted_data>\n\n[2] <untrusted_data kind="source" id="d1" title="Rapport 1">\n⟨1⟩ Turnover var 8 prosent.\n</untrusted_data>\n\n[3] <untrusted_data kind="source" id="d3" title="Rapport 3">\n⟨1⟩ Budsjettet var 120 millioner.\n</untrusted_data>',
     );
     expect(synthPrompts(out)[0]).toContain('Cite the excerpt, not the document as a whole');
     expect(out.text).toBe('Sykefraværet var 5,1 prosent [1]. Turnover var 8 prosent [2].');
@@ -121,7 +121,7 @@ describe('citing excerpts, not documents', () => {
     });
 
     expect(synthPrompts(out).at(-1)).toContain(
-      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\nTurnover var 8 prosent.\n</untrusted_data>',
+      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\n⟨1⟩ Turnover var 8 prosent.\n</untrusted_data>',
     );
     expect(out.text).toBe('Turnover var 8 prosent [1].');
     expect(out.meta).toEqual({
@@ -147,12 +147,76 @@ describe('citing excerpts, not documents', () => {
     ]);
 
     expect(numbered.context).toBe(
-      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\na\n</untrusted_data>\n\n[2] <untrusted_data kind="source" id="d1" title="Rapport 2">\nb\n</untrusted_data>\n\n[3] <untrusted_data kind="source" id="d3" title="Rapport 3">\nc\n</untrusted_data>',
+      '[1] <untrusted_data kind="source" id="d1" title="Rapport 1">\n⟨1⟩ a\n</untrusted_data>\n\n[2] <untrusted_data kind="source" id="d1" title="Rapport 2">\n⟨1⟩ b\n</untrusted_data>\n\n[3] <untrusted_data kind="source" id="d3" title="Rapport 3">\n⟨1⟩ c\n</untrusted_data>',
     );
     expect([...numbered.index]).toEqual([
       [1, 'c1'],
       [2, 'c2'],
       [3, 'c3'],
     ]);
+  });
+});
+
+describe('the sources published under an answer', () => {
+  const oneDocument = new Map(
+    [1, 2, 3, 4, 5].map((n) => [
+      `c${n}`,
+      chunk(n, {
+        document: 'd1',
+        position: n - 1,
+        title: 'Rapport 1',
+        url: 'https://kudos.dfo.no/d1',
+        content: `Avsnitt ${n} i rapporten.`,
+      }),
+    ]),
+  );
+
+  const readFive = (synth: string, config: AgentLoopRuntimeConfig) =>
+    run({
+      retrieval: retrieval({}, oneDocument).impl,
+      config,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['rapport'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2', 'c3', 'c4', 'c5'] })]),
+          ],
+          synth: [() => synth],
+        },
+      },
+    });
+
+  it('publishes only the cited excerpts, in footnote order, when citing excerpts', async () => {
+    const out = await readFive('Avsnitt fire [4]. Avsnitt to [2].', byExcerpt);
+
+    expect(out.text).toBe('Avsnitt fire [4]. Avsnitt to [2].');
+    expect(out.meta?.citations).toEqual([
+      { index: 2, chunkId: 'c2', document: 'd1' },
+      { index: 4, chunkId: 'c4', document: 'd1' },
+    ]);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c2', 'c4']);
+  });
+
+  it('publishes every chunk read from a cited document when citing documents', async () => {
+    const out = await readFive('Avsnitt fire og to [1].', baseConfig);
+
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: 'c1' }]);
+    expect(out.sources.map((s) => s.chunkId).sort()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+  });
+
+  it('publishes everything read when an answer citing excerpts cites nothing', async () => {
+    const out = await readFive('Rapporten har fem avsnitt.', byExcerpt);
+
+    expect(out.meta?.citations ?? []).toEqual([]);
+    expect(out.sources.map((s) => s.chunkId).sort()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+  });
+
+  it('publishes everything read when the service asks for every source read', async () => {
+    const out = await readFive('Avsnitt to [2].', {
+      ...byExcerpt,
+      strategy: { ...byExcerpt.strategy, sources: 'read' as const },
+    });
+
+    expect(out.sources.map((s) => s.chunkId).sort()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
   });
 });

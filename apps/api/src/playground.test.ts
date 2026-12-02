@@ -14,6 +14,7 @@ import {
 import { parseTestSet } from '@genai/eval';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { uploadFolder, uploadReadingName, type UploadReading } from '@genai/jobs';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
 import { outsideEuRule } from './building-blocks.js';
@@ -23,7 +24,7 @@ import { platformScope } from './config-store.js';
 import { localeMiddleware } from './i18n/index.js';
 import type { TaskIndex } from './extensions.js';
 import type { PlaygroundOptions, PlaygroundRunResponse } from './playground.js';
-import { seedOnTypesense } from '@genai/composition/typesense-seed.test-utils';
+import { seededKnowledge, seedOnMemory } from '@genai/composition/memory-seed.test-utils';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -122,7 +123,7 @@ const service = (id: string, instructions: string) => ({
 const knowledgeWith = (
   datasets: (list: Record<string, unknown>[]) => Record<string, unknown>[],
 ) => {
-  const catalog = seedOnTypesense(yaml('knowledge.yaml')) as {
+  const catalog = seedOnMemory(yaml('knowledge.yaml')) as {
     datasets: Record<string, unknown>[];
   };
   return { ...catalog, datasets: datasets(catalog.datasets) };
@@ -162,28 +163,36 @@ const boot = async ({
   store?: (plugins: PluginSchemas) => DefinitionStore;
 } = {}) => {
   const model = await fakeHttp(modelReply);
-  const search = await fakeHttp((body) => ({
-    status: 200,
-    json: Array.isArray(body.searches)
-      ? { results: body.searches.map(() => ({ found: 0, hits: [] })) }
-      : {},
-  }));
-  servers.push(model, search);
-  const env = {
-    FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1`,
-    TYPESENSE_URL: search.url,
-  };
+  const search = await seededKnowledge({});
+  servers.push(model);
+  const env = { FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1` };
   const settings = new SettingsRegistry(platformSettings);
   const blobs = new InMemoryBlobStore();
   const platform = await createPlatform({
     blobStore: blobs,
+    // The worker's part: a PDF reads as one page of text, unless its content says it has none.
+    uploadConvert: async (job) => {
+      const folder = uploadFolder(job);
+      const upload = (await blobs.list(job.tenant, `${folder}/`))[0];
+      const body = upload && (await blobs.get({ tenant: job.tenant, path: upload.path }))?.body;
+      const text = /^% text: (.*)$/m.exec(new TextDecoder().decode(body))?.[1]?.trim() ?? '';
+      const reading: UploadReading = text
+        ? { pages: [{ page: 1, text }], skipped: { pages: [], images: 0 } }
+        : { refused: 'document_no_text' };
+      await blobs.put(
+        { tenant: job.tenant, path: `${folder}/${uploadReadingName}` },
+        new TextEncoder().encode(JSON.stringify(reading)),
+        'application/json',
+      );
+    },
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
       knowledge: resolveCatalog(knowledgeWith(datasets), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
     prices: { [modelId]: { inputPerThousand: 1, outputPerThousand: 2 } },
-    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm', TYPESENSE_KEY: 't' }),
+    secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
+    knowledgeEngines: [search.engine],
     definitions: store,
     settings,
     ...(taskIndex ? { taskIndex } : {}),
@@ -242,7 +251,10 @@ const own = (instructions: string) => ({
 // The run answers with excerpts c7 and c8 of two documents, and the answer part cites as given.
 const citing = (
   platform: Awaited<ReturnType<typeof boot>>['platform'],
-  meta: { citations: { index: number; chunkId: string; document?: string }[]; citeBy?: string },
+  meta: {
+    citations: { index: number; chunkId: string; document?: string; quote?: unknown }[];
+    citeBy?: string;
+  },
 ) => {
   const runDraft = platform.drafts.run.bind(platform.drafts);
   const sources = [
@@ -363,6 +375,17 @@ describe('the playground', () => {
       { index: 1, chunkId: 'c7' },
     ]);
     expect(body).not.toHaveProperty('citeBy');
+  });
+
+  it('gives the words a footnote rests on with its marker, as chat does', async () => {
+    const { platform, run } = await boot();
+    const quote = { type: 'TextQuoteSelector', exact: 'Ventetid.', prefix: '', suffix: '' };
+    citing(platform, {
+      citeBy: 'excerpt',
+      citations: [{ index: 1, chunkId: 'c7', document: 'd1', quote }],
+    });
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body.markers).toEqual([{ marker: '1', chunk_id: 'c7', document: 'd1', quote }]);
   });
 
   it('pairs no footnote with an excerpt that is not among the answer’s sources', async () => {
@@ -856,6 +879,104 @@ describe('the playground', () => {
     expect(JSON.stringify(model.seen.at(-1))).toContain('Eksempel IL');
   });
 
+  it('a PDF tried in the playground is read through the same intake as a question', async () => {
+    const { model, run } = await boot();
+    const pdf = (text: string) =>
+      Buffer.from(`%PDF-1.4\n1 0 obj << >> endobj\n% text: ${text}\n%%EOF\n`).toString('base64');
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: { name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf('Søker: Eksempel IL') },
+      },
+    });
+    const prompt = JSON.stringify(model.seen.at(-1));
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: { file: { name: 'skannet.pdf', mediaType: 'application/pdf', data: pdf('') } },
+    });
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(prompt).toContain('Søker: Eksempel IL');
+    expect([scanned.status, notPdf.status]).toEqual([422, 415]);
+  });
+
+  it('the playground keeps no file it refused, and no copy of a PDF it read', async () => {
+    const { blobs, run } = await boot();
+    const before = await blobs.list(tenant);
+
+    const notPdf = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'falsk.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('bare tekst').toString('base64'),
+        },
+      },
+    });
+    const scanned = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'skannet.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n').toString('base64'),
+        },
+      },
+    });
+
+    expect([notPdf.status, scanned.status]).toEqual([415, 422]);
+    expect(await blobs.list(tenant)).toEqual(before);
+
+    const read = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'søknad.pdf',
+          mediaType: 'application/pdf',
+          data: Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker\n%%EOF\n').toString(
+            'base64',
+          ),
+        },
+      },
+    });
+
+    expect(read.status).toBe(200);
+    expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
+  });
+
+  it('a text file over 100,000 characters tried in the playground is refused before a model call', async () => {
+    const { blobs, model, run } = await boot();
+    const before = await blobs.list(tenant);
+    const calls = model.seen.length;
+
+    const long = await run({
+      setup: own('Svar på bokmål.'),
+      input: {
+        file: {
+          name: 'lang.txt',
+          mediaType: 'text/plain',
+          data: Buffer.from('x'.repeat(100_001)).toString('base64'),
+        },
+      },
+    });
+
+    expect(long.status).toBe(422);
+    expect(model.seen.length).toBe(calls);
+    expect(await blobs.list(tenant)).toEqual(before);
+  });
+
   it('the bundled sample file can be run without uploading anything', async () => {
     const { blobs, model, run } = await boot();
 
@@ -1322,17 +1443,17 @@ describe('playground changes on top of a service version', () => {
       },
       input: { text: 'Hei' },
     });
-    const searched = JSON.stringify(search.seen);
+    const searched = new Set(search.searches().map((s) => s.dataset));
 
     expect(res.status).toBe(200);
-    expect(searched).toContain('website_');
-    expect(searched).not.toContain('KUDOS_');
+    expect(searched).toContain('digdir/public-docs');
+    expect(searched).not.toContain('digdir/kudos');
   });
 
   it('refuses a dataset another tenant owns on top of a service version, before any search or model call', async () => {
     const { platform, run, search, model } = await boot({ datasets: withOthersDataset });
     await platform.definitions.publish(ragService('svar'), 'test', 'første');
-    const before = { search: search.seen.length, model: model.seen.length };
+    const before = { search: search.reads.length, model: model.seen.length };
 
     const res = await run({
       setup: {
@@ -1347,7 +1468,7 @@ describe('playground changes on top of a service version', () => {
     expect(res.body).toMatchObject({
       errors: [{ path: 'setup.datasets[1]', message: expect.stringContaining('annen/hemmelig') }],
     });
-    expect({ search: search.seen.length, model: model.seen.length }).toEqual(before);
+    expect({ search: search.reads.length, model: model.seen.length }).toEqual(before);
   });
 
   it('answers a dataset another tenant owns and an unknown dataset alike, also without a service', async () => {

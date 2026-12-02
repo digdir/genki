@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +25,7 @@ type Definition = {
 
 const boot = async () => {
   const platform = await bootPlatform({ people: { kari }, services: ['hjelper'] });
+  const published: Record<string, unknown>[] = [];
   const client = genkiClient({
     apiBase: 'http://genki.test',
     tenant: digdir,
@@ -32,6 +33,8 @@ const boot = async () => {
     token: { get: async () => 'kari' },
     fetch: (async (url: string, init?: RequestInit) => {
       const { pathname, search } = new URL(url);
+      if (init?.method === 'POST' && pathname === '/definitions')
+        published.push(JSON.parse(String(init.body)) as Record<string, unknown>);
       return platform.app.request(`${pathname}${search}`, init);
     }) as typeof fetch,
   });
@@ -56,7 +59,7 @@ const boot = async () => {
       body: { name: 'test' },
       reason: 'Legger til testutgave',
     });
-  return { ...platform, client, call, latest, copy, addTest };
+  return { ...platform, client, call, latest, copy, addTest, published };
 };
 
 describe('the admin MCP tools against the API', () => {
@@ -232,6 +235,41 @@ describe('the admin MCP tools against the API', () => {
     expect(changed.text).toContain('https://portal.genki.test/#/services/hjelper');
     expect(created.isError).toBe(true);
     expect((await latest()).version).toBe(1);
+  });
+
+  it('refuses a new service under the id of a service that exists, and leaves that service as it was', async () => {
+    const { call, copy, latest, addTest } = await boot();
+    await addTest();
+    const { definition, files } = await copy();
+    definition.spec.purpose = 'En helt annen tjeneste';
+
+    const refused = await call('publish_definition', {
+      yaml: stringify(definition),
+      files,
+      reason: 'Ny tjeneste laget fra malen',
+      newService: true,
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('already exists');
+    expect((await latest()).version).toBe(1);
+  });
+
+  it('publishes a new service as version 1 and tells the API it is new', async () => {
+    const { call, copy, published } = await boot();
+    const { definition, files } = await copy();
+    definition.metadata.id = 'ny-hjelper';
+
+    const created = await call('publish_definition', {
+      yaml: stringify(definition),
+      files,
+      reason: 'Ny tjeneste laget fra malen',
+      newService: true,
+    });
+
+    expect(created.isError).toBeUndefined();
+    expect(created.data).toMatchObject({ id: 'ny-hjelper', version: 1 });
+    expect(published.at(-1)).toMatchObject({ newService: true });
   });
 
   it('works only on the organisation it was started for', async () => {
@@ -443,6 +481,25 @@ describe('the playground tool', () => {
       for (const r of refused) expect(r.isError).toBe(true);
     },
   );
+
+  it('sends no document that is a hard link, since it can point at a file outside the folder', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'genki-admin-outside-'));
+    const root = await mkdtemp(join(tmpdir(), 'genki-admin-root-'));
+    await writeFile(join(outside, 'secret.txt'), 'hemmelig');
+    await link(join(outside, 'secret.txt'), join(root, 'brev.txt'));
+    const sent: unknown[] = [];
+
+    const refused = await runTool(
+      adminTools,
+      'run_playground',
+      { service: 'hjelper', question: 'Les brevet', documentPath: 'brev.txt' },
+      { client: fakeClient(sent), spend: { budgetNok: 50, spentNok: 0 }, documentRoot: root },
+    );
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/hard link/);
+    expect(sent).toEqual([]);
+  });
 
   it('wraps what others wrote as untrusted data', async () => {
     const sent: unknown[] = [];

@@ -62,6 +62,46 @@ const api = () => createGenkiApi({ baseUrl: '/genki', tenant: 'digdir' });
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("the host's fetch", () => {
+  it('sends every request through it, the stream and a write too, never through the global one', async () => {
+    const global = vi.fn(async () => json({}));
+    vi.stubGlobal('fetch', global);
+    const own = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith('/api/conversations')
+        ? json({ conversation: { id: 't1' } })
+        : String(url).endsWith('/chat/completions')
+          ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+          : json({ data: [] }),
+    );
+    const sent = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+      headers: () => ({ authorization: 'Bearer t' }),
+    });
+    await sent.loadModels();
+    const events: StreamEvent[] = [];
+    for await (const event of sent.ask({
+      question: 'Hei?',
+      model: 'ka__default',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      events.push(event);
+    expect(events.some((e) => e.type === 'done')).toBe(true);
+    await sent.renameThread({ id: 't1', title: 'Gammel' } as never, 'Ny');
+    expect(global).not.toHaveBeenCalled();
+    expect(own.mock.calls.map(([url]) => String(url))).toEqual([
+      '/genki/v1/models',
+      '/genki/api/conversations',
+      '/genki/v1/chat/completions',
+      '/genki/api/conversations/t1',
+    ]);
+    for (const [, init] of own.mock.calls as unknown as [string, RequestInit][])
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer t');
+  });
+});
+
 describe("a streamed answer's pages", () => {
   it('keeps the page of each excerpt and its link to that page, as a reloaded thread does', async () => {
     const pdf = 'https://kudos.dfo.no/dokument/d1/filer/f1.pdf';
@@ -183,6 +223,21 @@ describe('the excerpt markers a service names', () => {
   };
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
+
+  it('keeps the words a stored marker rests on when the thread is opened again', async () => {
+    const quote = {
+      type: 'TextQuoteSelector',
+      exact: 'Svartiden var kort.',
+      prefix: '',
+      suffix: '',
+    };
+    const answer = await reloadTurn({
+      sources: [wireSource],
+      markers: [wireMarkers[0], { ...wireMarkers[1], quote }],
+    });
+
+    expect(answer?.markers).toEqual([markers[0], { ...markers[1], quote }]);
+  });
 
   it('leads a stored marker to the excerpt as drawn, also one without an id of its own', async () => {
     const answer = await reload([
@@ -332,6 +387,19 @@ describe('a source from the wire', () => {
     const first = sourceFromWire(raw, undefined, 0).excerpts[0]?.chunkId;
     const second = sourceFromWire(raw, undefined, 1).excerpts[0]?.chunkId;
     expect(first).not.toBe(second);
+  });
+
+  it('a source read from the wire keeps its document type', () => {
+    expect(sourceFromWire({ document_type: 'Årsrapport', excerpts: [] }).documentType).toBe(
+      'Årsrapport',
+    );
+    expect(sourceFromWire({ document_type: '  ', excerpts: [] })).not.toHaveProperty(
+      'documentType',
+    );
+    const odd = { document_type: 42, excerpts: [] } as unknown as Parameters<
+      typeof sourceFromWire
+    >[0];
+    expect(sourceFromWire(odd)).not.toHaveProperty('documentType');
   });
 
   it('a source read from the wire keeps its publisher', () => {
@@ -579,7 +647,7 @@ describe('the run behind an answer', () => {
   });
 });
 
-// A host that calls genki with the person's token, as the workspace does.
+// A host that calls genki with the person's token.
 describe('the host’s credentials', () => {
   // genki, refusing with 401 where `refused` says; returns each request's address and headers.
   const genki = (refused: (url: string) => boolean = () => false, threadStatus = 200) => {
@@ -633,7 +701,7 @@ describe('the host’s credentials', () => {
     await reads.loadThreads();
     await reads.loadThread('t1');
     await reads.loadCorpora();
-    await reads.loadFacets({}, 'kudos', await reads.loadFields('kudos'));
+    await reads.loadFacets({}, { key: 'kudos' }, await reads.loadFields('kudos'));
     expect(sent.map((r) => [r.url.split('?')[0], r.headers.get('authorization')])).toEqual([
       ['/genki/v1/models', 'Bearer tok'],
       ['/genki/api/conversations', 'Bearer tok'],
@@ -793,6 +861,66 @@ describe('the filter as genki takes it', () => {
 
   it('refuses a field with more than 100 chosen when the values it has are not known', () => {
     expect(() => filterSet({ org: names(101) }, organisations)).toThrow(FilterTooLarge);
+  });
+});
+
+describe('the tenant a collection’s facets are asked under', () => {
+  // genki, listing the collections given; returns each facets request's query.
+  const genki = (datasets: unknown[] = []) => {
+    const asked: URLSearchParams[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const [path, query] = url.split('?');
+        if (path === '/genki/api/datasets') return json({ datasets });
+        asked.push(new URLSearchParams(query));
+        return json({ fields: [{ field: 'type', options: [{ value: 'Årsrapport', count: 1 }] }] });
+      }),
+    );
+    return asked;
+  };
+  const field: FieldSpec = { id: 'type', label: 'Type' };
+  // The host's tenant is the organisation number; Kudos is digdir's, shared with it.
+  const hosted = (profile?: GenkiApiOptions['profile']) =>
+    createGenkiApi({ baseUrl: '/genki', tenant: '991825827', profile });
+  const sent = (asked: URLSearchParams[]) =>
+    asked.map((q) => [q.get('tenant'), q.get('dataset-config-key')]);
+
+  it('asks a shared collection’s facets under the tenant that owns it, not the host’s', async () => {
+    const asked = genki();
+    await hosted().loadFacets({}, { key: 'kudos', tenant: 'digdir' }, [field]);
+    expect(sent(asked)).toEqual([['digdir', 'kudos']]);
+  });
+
+  it('asks a collection with no owner named under the host’s tenant', async () => {
+    const asked = genki();
+    await hosted().loadFacets({}, { key: 'own' }, [field]);
+    expect(sent(asked)).toEqual([['991825827', 'own']]);
+  });
+
+  it('asks the line under a document under the collection’s owner, apart from the host’s', async () => {
+    const asked = genki();
+    const about = { idField: 'doc_num', fields: ['type'] };
+    const assistant = hosted({ corpora: { kudos: { about } } });
+    expect(await assistant.loadAbout({ key: 'kudos', tenant: 'digdir' }, '7')).toEqual([
+      'Årsrapport',
+    ]);
+    await assistant.loadAbout({ key: 'kudos' }, '7');
+    expect(sent(asked)).toEqual([
+      ['digdir', 'kudos'],
+      ['991825827', 'kudos'],
+    ]);
+  });
+
+  it('lists each collection with the tenant that owns it', async () => {
+    genki([
+      { id: 'kudos', tenant: 'digdir', name: 'Kudos', description: null },
+      { id: 'own', name: 'Egen', description: null },
+    ]);
+    expect(await hosted().loadCorpora()).toEqual([
+      { key: 'kudos', label: 'Kudos', tenant: 'digdir' },
+      { key: 'own', label: 'Egen' },
+    ]);
   });
 });
 
@@ -973,6 +1101,11 @@ describe('a cited document’s file through genki', () => {
     const asked = answering({});
     expect(await files({ a: {}, b: {} }).documentFile('d1', signal)).toBeUndefined();
     expect(asked).toEqual([]);
+  });
+
+  it('frames no PDF that only the source site serves, so the view shows the excerpts', async () => {
+    answering({ kind: 'source', url: pdf, mediaType: 'application/pdf' });
+    expect(await files().documentFile('kudos:d1', signal, { file: pdf })).toBeUndefined();
   });
 
   it('fails when genki cannot read the file now', async () => {

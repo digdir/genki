@@ -1,6 +1,134 @@
 {
   "openapi": "3.1.0",
   "paths": {
+    "/v1/assembly/{file}": {
+      "get": {
+        "summary": "A file of this deploy's assistant assembly, or an earlier deploy's, by the SHA-256 of its bytes (public, immutable, cached a year)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "0000000000000000000000000000000000000000000000000000000000000000.js"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ES module that exports `contract` and `mountAssistant`, or its stylesheet",
+            "content": {
+              "text/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No assembly file has that name: `urn:genai:problem:assembly-not-found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
+    "/v1/looks/{file}": {
+      "get": {
+        "summary": "The stylesheet of a service's look editions by the SHA-256 of its bytes (public, immutable, cached a year)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "0000000000000000000000000000000000000000000000000000000000000000.css"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stylesheet",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No stylesheet has that hash",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
+    "/v1/themes/{file}": {
+      "get": {
+        "summary": "A theme stylesheet by the SHA-256 of its configuration and library version (public, immutable, cached a year)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "0000000000000000000000000000000000000000000000000000000000000000.css"
+            },
+            "required": true,
+            "name": "file",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stylesheet",
+            "content": {
+              "text/css": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No stylesheet has that hash",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Frontend"
+        ]
+      }
+    },
     "/v1/models/{id}/schema": {
       "get": {
         "summary": "The input form and the output shape of one service as JSON Schema 2020-12 with UI metadata",
@@ -78,7 +206,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`",
+            "description": "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }`, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code",
             "content": {
               "application/json": {
                 "schema": {
@@ -326,8 +454,28 @@
               }
             }
           },
+          "422": {
+            "description": "document_encrypted, document_no_text, document_too_long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "service_paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "document_conversion_timeout",
             "content": {
               "application/json": {
                 "schema": {
@@ -533,106 +681,169 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "hostname": {
-                      "type": "string"
-                    },
-                    "tenant": {
-                      "type": "string"
-                    },
-                    "service": {
-                      "type": "string"
-                    },
-                    "environment": {
-                      "type": "string"
-                    },
-                    "name": {},
-                    "login": {
+                  "anyOf": [
+                    {
                       "type": "object",
                       "properties": {
-                        "issuer": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "clientId": {
+                        "hostname": {
                           "type": "string"
                         },
-                        "audience": {
+                        "redirectTo": {
                           "type": "string"
-                        },
-                        "altinnResource": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         }
                       },
                       "required": [
-                        "issuer",
-                        "clientId",
-                        "audience",
-                        "altinnResource"
-                      ]
-                    },
-                    "languages": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "nb",
-                          "en"
-                        ]
-                      },
-                      "description": "The service's languages the host's own words come in, in the service's order; bokmål when none do"
-                    },
-                    "theme": {
-                      "type": "null",
-                      "description": "Designsystemet's default (Digdir) theme, until a service's own is built"
-                    },
-                    "icon": {
-                      "type": [
-                        "string",
-                        "null"
+                        "hostname",
+                        "redirectTo"
                       ],
-                      "description": "The service's icon for the browser tab, a base64 PNG or SVG data: address"
+                      "description": "A redirect hostname: the host sends visitors to the same path on redirectTo"
                     },
-                    "menu": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": {}
-                      }
-                    },
-                    "pages": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "title": {}
+                    {
+                      "type": "object",
+                      "properties": {
+                        "hostname": {
+                          "type": "string"
                         },
-                        "required": [
-                          "id"
-                        ]
-                      }
+                        "tenant": {
+                          "type": "string"
+                        },
+                        "service": {
+                          "type": "string"
+                        },
+                        "environment": {
+                          "type": "string"
+                        },
+                        "name": {},
+                        "login": {
+                          "type": "object",
+                          "properties": {
+                            "issuer": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "clientId": {
+                              "type": "string"
+                            },
+                            "audience": {
+                              "type": "string"
+                            },
+                            "altinnResource": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "issuer",
+                            "clientId",
+                            "audience",
+                            "altinnResource"
+                          ]
+                        },
+                        "languages": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "nb",
+                              "en"
+                            ]
+                          },
+                          "description": "The service's languages the host's own words come in, in the service's order; bokmål when none do"
+                        },
+                        "theme": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "css": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "The effective theme's stylesheet under the API, /v1/themes/{hash}.css, loaded after Designsystemet's default"
+                            },
+                            "colorScheme": {
+                              "type": "string",
+                              "enum": [
+                                "light",
+                                "dark",
+                                "auto"
+                              ]
+                            },
+                            "shell": {
+                              "type": "object",
+                              "properties": {
+                                "primaryWidth": {
+                                  "type": "integer"
+                                },
+                                "secondaryWidth": {
+                                  "type": "integer"
+                                },
+                                "mainMinWidth": {
+                                  "type": "integer"
+                                },
+                                "mainMaxWidth": {
+                                  "type": "integer"
+                                }
+                              },
+                              "description": "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels"
+                            }
+                          },
+                          "required": [
+                            "css",
+                            "colorScheme",
+                            "shell"
+                          ],
+                          "description": "The organisation's and the service's theme over Digdir's default (ADR 0063), or null when neither has one"
+                        },
+                        "icon": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The service's icon for the browser tab, a base64 PNG or SVG data: address"
+                        },
+                        "menu": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "pages": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {}
+                            },
+                            "required": [
+                              "id"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "hostname",
+                        "tenant",
+                        "service",
+                        "environment",
+                        "login",
+                        "languages",
+                        "theme",
+                        "icon",
+                        "menu",
+                        "pages"
+                      ]
                     }
-                  },
-                  "required": [
-                    "hostname",
-                    "tenant",
-                    "service",
-                    "environment",
-                    "login",
-                    "languages",
-                    "theme",
-                    "icon",
-                    "menu",
-                    "pages"
                   ]
                 }
               }
@@ -949,6 +1160,33 @@
                 },
                 "document": {
                   "type": "string"
+                },
+                "quote": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "TextQuoteSelector"
+                      ]
+                    },
+                    "exact": {
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "type": "string"
+                    },
+                    "suffix": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "exact",
+                    "prefix",
+                    "suffix"
+                  ],
+                  "description": "The words the marker rests on, found word for word in its excerpt text (W3C TextQuoteSelector). Present only when the model cited sentences of the excerpt."
                 }
               },
               "required": [
@@ -965,6 +1203,32 @@
               "$ref": "#/components/schemas/Attachment"
             },
             "description": "Media that steps of the run made, each fetched from its `url` with the same credential."
+          },
+          "skipped_documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "skipped_pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "skipped_images": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "skipped_pages",
+                "skipped_images"
+              ]
+            },
+            "description": "Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077)."
           },
           "no_answer": {
             "type": "boolean"
@@ -1500,6 +1764,10 @@
           "publisher": {
             "type": "string",
             "description": "The organisation that published the document, several joined with a comma. Present only when the document's fields name one; on Kudos, the publisher, or the owners when Kudos lists none."
+          },
+          "document_type": {
+            "type": "string",
+            "description": "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives."
           }
         },
         "required": [

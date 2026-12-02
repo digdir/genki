@@ -2,9 +2,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { rightsFor } from './Shell';
+import { rightLabelsByLanguage } from '@genai/contracts';
+import { rightKeys, rightsFor } from './Shell';
+import { translator } from './i18n';
 import { mockAnsattporten, type AuthClient } from './auth';
 import { mockFetch } from './mock';
+import { withStudio } from './screens/design/studio.test-utils';
 import { expectAccessible, go, kari, renderAt } from './test-utils';
 import type { Session } from './types';
 
@@ -174,6 +177,7 @@ describe('shell', () => {
     ['#/status', '#/developer/status'],
     ['#/developer/api/code', '#/developer/api'],
     ['#/settings/all', '#/developer/settings'],
+    ['#/settings/all?setting=search.top_k', '#/developer/settings?setting=search.top_k'],
     ['#/step-flows', '#/developer/step-flows'],
     ['#/step-flows/ai-overview', '#/developer/step-flows/ai-overview'],
     ['#/log?tab=changes', '#/log/changes'],
@@ -252,6 +256,21 @@ describe('shell', () => {
     expect(localStorage.getItem('genki.sidebarCollapsed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Vis sidepanelet' }));
     expect(within(menu).getByRole('link', { name: 'Tjenester' })).toBeTruthy();
+  });
+
+  it('folds the sidebar to its rail on a focus screen without changing what the person chose', async () => {
+    localStorage.removeItem('genki.sidebarCollapsed');
+    await renderAt('#/design/999888777/kildeliste', withStudio());
+    await screen.findByRole('heading', { level: 1, name: 'Kildeliste' }, { timeout: 5000 });
+    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
+    expect(menu.className).toContain('collapsed');
+    expect(localStorage.getItem('genki.sidebarCollapsed')).not.toBe('true');
+    fireEvent.click(within(menu).getByRole('button', { name: 'Vis sidepanelet' }));
+    expect(menu.className).not.toContain('collapsed');
+    expect(localStorage.getItem('genki.sidebarCollapsed')).not.toBe('true');
+    await go('#/overview');
+    await screen.findByRole('heading', { level: 1, name: 'Oversikt' });
+    expect(menu.className).not.toContain('collapsed');
   });
 
   it('switches organisation from Handler for in the user menu and closes it back on its button', async () => {
@@ -440,32 +459,29 @@ describe('shell', () => {
   );
 });
 
-describe('login through Ansattporten in live mode', () => {
-  const callbackClient = (): AuthClient => {
+describe('login through the platform login in live mode', () => {
+  const signedInClient = (): AuthClient => {
     let session: Session | undefined;
-    let pending = true;
     return {
       current: () => session,
-      callbackPending: () => pending,
-      login: async () => {
-        pending = false;
+      restore: async () => {
         session = {
           name: 'Ingrid Berg',
           organisations: [
             { orgNumber: '405003309', name: 'Testdepartementet', actions: ['read', 'write'] },
           ],
-          token: 'access',
         };
         return session;
       },
+      login: () => Promise.reject(new Error('unused')),
       logout: async () => {
         session = undefined;
       },
     };
   };
 
-  it('finishes the login on return and shows the person and organisation from the token', async () => {
-    render(<App auth={callbackClient()} fetch={mockFetch()} live />);
+  it('reads the signed-in person and organisation from the session on start', async () => {
+    render(<App auth={signedInClient()} fetch={mockFetch()} live />);
 
     expect(await screen.findByText('Testdepartementet')).toBeTruthy();
     go('#/profile');
@@ -516,7 +532,7 @@ describe('login through Ansattporten in live mode', () => {
   });
 
   it('returns to the start page after Logg ut', async () => {
-    render(<App auth={callbackClient()} fetch={mockFetch()} live />);
+    render(<App auth={signedInClient()} fetch={mockFetch()} live />);
     await screen.findByRole('button', { name: 'Brukermeny for Ingrid Berg, Testdepartementet' });
 
     await waitFor(() => {
@@ -533,21 +549,19 @@ describe('login through Ansattporten in live mode', () => {
   });
 });
 
-it('shows the Dokumentsamlinger badge on a deep link with the same count as the Trenger oppfølging filter', async () => {
+it('keeps the Dokumentsamlinger menu item free of a follow-up count', async () => {
   const auth = mockAnsattporten(kari);
   await auth.login();
   window.location.hash = '#/services';
   render(<App auth={auth} fetch={mockFetch()} live />);
   const menu = await screen.findByRole('navigation', { name: 'Hovedmeny' });
-  await waitFor(() =>
-    expect(within(menu).getByRole('link', { name: /Dokumentsamlinger/ }).textContent).toBe(
-      'Dokumentsamlinger2',
-    ),
-  );
 
   await go('#/datasets');
 
   expect(await screen.findByText('Trenger oppfølging (2)')).toBeTruthy();
+  expect(within(menu).getByRole('link', { name: /Dokumentsamlinger/ }).textContent).toBe(
+    'Dokumentsamlinger',
+  );
 });
 
 it('derives rights from the old read and write actions the same way as the API', () => {
@@ -568,6 +582,16 @@ it('reads a right from its Altinn action name and shows the portal label for it'
     rights: ['manage-datasets', 'register-building-blocks'],
     labels: ['Administrere dokumentsamlinger', 'Legge til i katalogen'],
   });
+});
+
+it('names each right as the console and the API do, in both languages', () => {
+  for (const language of ['nb', 'en'] as const) {
+    const t = translator(language);
+    const labels = Object.fromEntries(
+      Object.entries(rightKeys).map(([right, key]) => [right, t(key)]),
+    );
+    expect(labels).toEqual(rightLabelsByLanguage[language]);
+  }
 });
 
 describe('language choice on the profile page', () => {

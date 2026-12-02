@@ -39,7 +39,7 @@
             </p>
             <dl class="facts">
               <dt>UI name</dt>
-              <dd>«Mine innstillinger»</dd>
+              <dd>«Innstillinger», in the builder «Mine innstillinger»</dd>
               <dt>Sits in</dt>
               <dd>A page of its own, or a dialog</dd>
               <dt>Issues</dt>
@@ -671,6 +671,12 @@
                 it is already the navigation landmark. The page on screen is marked by weight, not
                 colour.
               </li>
+              <li>
+                In the assembled assistant the pages load when «Innstillinger» is first opened, as a
+                chunk of their own, behind <code>aria-busy</code>; moving between pages keeps the
+                one on screen until the next has loaded. The menu and the words stay in the first
+                load.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -693,7 +699,7 @@
                 reader signs out, and a development section such as kunnskapsassistenten's choice of
                 a pinned or scrolling foot.
               </li>
-              <li>genki's portal, console and workspace are light only today.</li>
+              <li>genki's portal and console are light only today.</li>
             </ul>
           </div>
           <div class="wide open-questions">

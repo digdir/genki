@@ -75,7 +75,8 @@ export const actorNameOf = (c: { req: Pick<HonoRequest, 'header'> }) => {
   } catch {
     name = raw;
   }
-  return name.trim().slice(0, 120) || undefined;
+  const trimmed = name.trim().slice(0, 120);
+  return trimmed && !/^[^\s@]+@[^\s@]+$/.test(trimmed) ? trimmed : undefined;
 };
 
 export const changeReasonOf = (c: { req: Pick<HonoRequest, 'header'> }) => {

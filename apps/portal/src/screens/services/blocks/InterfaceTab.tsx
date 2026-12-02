@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../../api';
 import { useT } from '../../../i18n';
+import { useServiceAddress } from '../../service/service-address';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
 import { useDatasetFilters } from './datasetFilters';
@@ -20,8 +21,11 @@ import {
   keptStart,
   storedLayout,
   type BlocksStart,
+  type PinnedRef,
 } from './layoutStore';
-import { collectionsOf, type Collection } from './profileEdit';
+import type { PinnedDraft } from '../../../api/design';
+import { FromLibrary, usePinnedBlocks, usePinnedLooks, type PinActions } from './FromDesign';
+import { useFlag, useFlags } from '../../../flags';
 import type { TryRun } from './TryView';
 
 /**
@@ -39,11 +43,11 @@ export const InterfaceTab = ({
   fullscreen,
   backHref,
   adding,
-  assistant,
   onAdded,
   onFullscreen,
   onExitFullscreen,
-  simple = false,
+  pins,
+  published = false,
 }: {
   api: ApiClient;
   tenant: string;
@@ -55,24 +59,23 @@ export const InterfaceTab = ({
   narrow: boolean;
   /** Writes a layout into the draft; without it the builder changes nothing that is kept. */
   onLayout?: ((layout: AssistantLayout) => void) | undefined;
-  /** Only Maler and Designelementer, as in the new Oppsett. */
-  simple?: boolean;
   /** The preview on its own, larger. */
   fullscreen: boolean;
   backHref: string;
   /** Blocks the builder assistant chose, turned on once per key. */
   adding?: { key: string; blocks: readonly string[] } | undefined;
-  assistant?: ReactNode;
   onAdded?: () => void;
   onFullscreen: () => void;
   onExitFullscreen: () => void;
+  pins?: PinActions | undefined;
+  /** Published once, so it may have an address to look up. */
+  published?: boolean;
 }) => {
+  const t = useT();
+  const studio = useFlag('blockStudio');
+  const flagsReady = useFlags().ready;
   const datasets = useMemo(() => datasetsOfDefinition(definition), [definition]);
   const datasetFilters = useDatasetFilters(api, datasets);
-  const collections = useMemo(
-    () => collectionsOf(datasets, (dataset) => datasetFilters[dataset]),
-    [datasets, datasetFilters],
-  );
   const facts = useMemo(
     () =>
       factsFromDefinition(definition, {
@@ -81,15 +84,23 @@ export const InterfaceTab = ({
       }),
     [definition, datasetFilters],
   );
-  const run = useMemo(
-    () => ({ api, tenant, source: { definition, files } }),
-    [api, tenant, definition, files],
-  );
-  const id = (definition.metadata as { id?: unknown } | undefined)?.id;
-  const address = `${typeof id === 'string' && id ? id : service}.genki.no`;
-
   const stored = draftLayoutOf(definition);
   const storedJson = JSON.stringify(stored ?? null);
+  const start = draftStart(stored, studio);
+  const pinned = useMemo<readonly PinnedRef[]>(() => {
+    const found = draftStart(JSON.parse(storedJson) ?? undefined, studio);
+    return found && found !== 'foreign' ? (found.pinned ?? []) : [];
+  }, [storedJson, studio]);
+  const refBlocks = usePinnedBlocks(api, tenant, pinned);
+  const looks = usePinnedLooks(api, tenant, stored);
+  const run = useMemo(
+    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks }),
+    [api, tenant, definition, files, pinned, refBlocks, looks],
+  );
+  // The address Åpne tjenesten opens; a service never published has none to look up yet.
+  const { address: serviceUrl } = useServiceAddress(api, tenant, service, published);
+  const address = serviceUrl ? new URL(serviceUrl).host : t('builderBlocks.noAddress');
+
   const written = useRef(storedJson);
   const [generation, setGeneration] = useState(0);
   // A layout changed elsewhere, by another tab, person or the YAML, starts the builder again.
@@ -113,8 +124,23 @@ export const InterfaceTab = ({
     },
     [onLayout, offer, tenant, service],
   );
-  const start = draftStart(stored);
-  if (start === 'foreign') return <ForeignLayout />;
+  const shown = useRef<AssistantLayout | undefined>(undefined);
+  if (start === 'foreign') return flagsReady ? <ForeignLayout /> : null;
+  const actions =
+    studio && pins
+      ? {
+          ...pins,
+          beforePin: () => {
+            const first = stored === undefined ? shown.current : undefined;
+            if (first) written.current = JSON.stringify(first);
+            return pins.beforePin(first);
+          },
+          onPinned: (draft: PinnedDraft, isPinned: boolean) => {
+            written.current = JSON.stringify(draftLayoutOf(draft.definition) ?? null);
+            pins.onPinned(draft, isPinned);
+          },
+        }
+      : undefined;
   const builder = (
     <InterfaceBuilder
       key={generation}
@@ -125,14 +151,25 @@ export const InterfaceTab = ({
       onAdded={onAdded}
       fullscreen={fullscreen}
       narrow={narrow}
-      assistant={simple ? undefined : assistant}
-      collections={simple ? undefined : collections}
-      transfer={!simple}
+      transfer={false}
       run={run}
       address={address}
       backHref={backHref}
       onFullscreen={onFullscreen}
       onExitFullscreen={onExitFullscreen}
+      shown={shown}
+      pinned={pinned}
+      refs={
+        actions ? (
+          <FromLibrary
+            api={api}
+            tenant={tenant}
+            service={service}
+            pinned={pinned}
+            actions={actions}
+          />
+        ) : undefined
+      }
     />
   );
   return (
@@ -192,14 +229,15 @@ const InterfaceBuilder = ({
   onAdded,
   fullscreen,
   narrow,
-  assistant,
-  collections,
   transfer,
   run,
   address,
   backHref,
   onFullscreen,
   onExitFullscreen,
+  shown,
+  pinned,
+  refs,
 }: {
   start: BlocksStart | undefined;
   facts: ServiceFacts | undefined;
@@ -208,29 +246,33 @@ const InterfaceBuilder = ({
   onAdded?: (() => void) | undefined;
   fullscreen: boolean;
   narrow: boolean;
-  assistant?: ReactNode;
-  collections: Collection[] | undefined;
   transfer: boolean;
   run: TryRun;
   address: string;
   backHref: string;
   onFullscreen: () => void;
   onExitFullscreen: () => void;
+  shown: { current: AssistantLayout | undefined };
+  pinned: readonly PinnedRef[];
+  refs?: ReactNode;
 }) => {
   const [first] = useState(start);
+  const pins = useRef(pinned);
+  pins.current = pinned;
   const begin = useCallback(() => first, [first]);
   const kept = useRef<string | undefined>(undefined);
   // The layout the builder opened with is not a change; only what the person does is written.
   const keep = useCallback(
     (next: BlocksStart) => {
-      const layout = storedLayout(next);
+      const layout = storedLayout({ ...next, pinned: pins.current });
+      shown.current = layout;
       const json = JSON.stringify(layout);
       const opened = kept.current === undefined;
       if (json === kept.current) return;
       kept.current = json;
       if (!opened) write(layout);
     },
-    [write],
+    [write, shown],
   );
   const blocks = useBlocksState(begin, facts, keep);
   const added = useRef<string | undefined>(undefined);
@@ -253,12 +295,11 @@ const InterfaceBuilder = ({
     <BlocksStep
       state={blocks}
       narrow={narrow}
-      assistant={assistant}
-      collections={collections}
       transfer={transfer}
       run={run}
       address={address}
       onFullscreen={onFullscreen}
+      refs={refs}
     />
   );
 };

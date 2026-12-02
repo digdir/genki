@@ -20,6 +20,18 @@
       "path": "packages/definitions"
     },
     {
+      "path": "packages/block-import"
+    },
+    {
+      "path": "packages/block-ops"
+    },
+    {
+      "path": "packages/block-live"
+    },
+    {
+      "path": "packages/block-export"
+    },
+    {
       "path": "packages/providers-postgres"
     },
     {
@@ -51,9 +63,6 @@
     },
     {
       "path": "packages/port-knowledge"
-    },
-    {
-      "path": "packages/providers-typesense"
     },
     {
       "path": "packages/strategy-single-call"
@@ -143,9 +152,6 @@
       "path": "packages/ingest"
     },
     {
-      "path": "packages/providers-typesense-writer"
-    },
-    {
       "path": "packages/providers-mcp-client"
     },
     {
@@ -177,9 +183,6 @@
     },
     {
       "path": "apps/worker"
-    },
-    {
-      "path": "apps/workspace"
     },
     {
       "path": "apps/assistant"

@@ -18,6 +18,15 @@
       "path": "../../packages/definitions"
     },
     {
+      "path": "../../packages/block-import"
+    },
+    {
+      "path": "../../packages/block-ops"
+    },
+    {
+      "path": "../../packages/block-live"
+    },
+    {
       "path": "../../packages/kernel"
     },
     {
@@ -64,9 +73,6 @@
     },
     {
       "path": "../../packages/providers-openai"
-    },
-    {
-      "path": "../../packages/providers-typesense"
     },
     {
       "path": "../../packages/providers-postgres"
@@ -132,9 +138,6 @@
       "path": "../../packages/providers-postgres-source"
     },
     {
-      "path": "../../packages/providers-typesense-writer"
-    },
-    {
       "path": "../../packages/strategy-builder"
     },
     {
@@ -148,6 +151,9 @@
     },
     {
       "path": "../../packages/providers-ai-gateway"
+    },
+    {
+      "path": "../../packages/ui-blocks"
     }
   ]
 }

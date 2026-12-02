@@ -18,8 +18,16 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { clientRegistry } from '../frontends.js';
 import { defaultReservedDomains } from '../hosts.js';
 import { operatorDirectory } from '../operators.js';
+import { loginAcrValues } from '../altinn-pdp.js';
 import { actingClient } from './acting.js';
-import { createBff, handoffCookie, loginCookie, sessionCookie, type BffDeps } from './bff.js';
+import {
+  createBff,
+  handoffCookie,
+  loginCookie,
+  organisationsOf,
+  sessionCookie,
+  type BffDeps,
+} from './bff.js';
 import { InMemoryBffSessions } from './sessions.js';
 
 const ISSUER = 'https://login.test';
@@ -35,6 +43,8 @@ const OWN_SECRET = 'own-secret-value';
 const LOGIN_HOST = 'login.apps.genki-test.digdir.cloud';
 const start = Date.parse('2026-11-19T10:00:00Z');
 const SUBJECT_KEY = new Uint8Array(32).fill(7);
+const MEMBER_GROUP = '789b5488-39ec-47b3-9217-840e5cd957fd';
+const EMPLOYEE_GROUP = '30a76637-d1ff-4040-bc1f-fb9b8ccd749c';
 
 let key: Awaited<ReturnType<typeof createSigningKey>>;
 beforeAll(async () => {
@@ -71,12 +81,18 @@ const setup = async (
     inactive?: string[];
     tokenEndpoint?: string;
     noSecret?: boolean;
+    entraGroups?: string[];
+    altinn?: boolean;
+    issuer?: string;
+    loginPage?: string;
+    directory?: { orgNumber: string; name: string }[] | 'unreadable';
   } = {},
 ) => {
+  const issuer = options.issuer ?? ISSUER;
   let clock = start;
   const now = () => clock;
   const mock = createMockAnsattporten({
-    issuer: ISSUER,
+    issuer,
     key,
     testData: {
       persons: [
@@ -84,6 +100,9 @@ const setup = async (
           pid: PID,
           name: 'Kari Nordmann',
           parties: [{ orgno: ORG_A, name: 'Digdir', resources: { [RESOURCE]: ['read'] } }],
+          ...(options.entraGroups
+            ? { entra: { groups: options.entraGroups, email: 'kari@digdir.no' } }
+            : {}),
         },
       ],
     },
@@ -119,7 +138,7 @@ const setup = async (
     issuers: [
       {
         kind: 'ansattporten',
-        issuer: ISSUER,
+        issuer,
         audience: AUDIENCE,
         keys: createLocalJWKSet({ keys: [key.publicJwk] }),
         ...(options.platformClients ? { trustedClients: options.platformClients } : {}),
@@ -130,6 +149,19 @@ const setup = async (
         }),
         platformLoginClients: [PLATFORM_CLIENT],
         platformLoginKey: SUBJECT_KEY,
+        ...(options.entraGroups
+          ? {
+              trustedEntra: {
+                groups: [],
+                userGroups: [MEMBER_GROUP],
+                serviceGroups: [EMPLOYEE_GROUP],
+                clientIds: [],
+                tenant: ORG_A,
+                resource: RESOURCE,
+              },
+              ...(options.altinn ? {} : { entraOnly: true }),
+            }
+          : {}),
       },
     ],
     now: () => new Date(clock),
@@ -142,10 +174,22 @@ const setup = async (
       authorization: new Headers(init?.headers).get('authorization'),
     });
     const answer = await mock.app.request(`${url.pathname}${url.search}`, init);
-    if (!options.tokenEndpoint || url.pathname !== '/.well-known/openid-configuration')
+    if (
+      !(options.tokenEndpoint || options.loginPage) ||
+      url.pathname !== '/.well-known/openid-configuration'
+    )
       return answer;
-    const discovery = (await answer.json()) as Record<string, unknown>;
-    return Response.json({ ...discovery, token_endpoint: options.tokenEndpoint });
+    const discovery = (await answer.json()) as Record<string, string>;
+    const onLoginPage = (endpoint: string | undefined) =>
+      options.loginPage && endpoint
+        ? `${options.loginPage}${new URL(endpoint).pathname}`
+        : endpoint;
+    return Response.json({
+      ...discovery,
+      authorization_endpoint: onLoginPage(discovery.authorization_endpoint),
+      end_session_endpoint: onLoginPage(discovery.end_session_endpoint),
+      ...(options.tokenEndpoint ? { token_endpoint: options.tokenEndpoint } : {}),
+    });
   }) as typeof fetch;
   const sessions = new InMemoryBffSessions(now);
   const principals: (Principal | Error)[] = [];
@@ -175,8 +219,12 @@ const setup = async (
       reservedDomains: defaultReservedDomains,
     },
     hostActive: async (hostname) => !options.inactive?.includes(hostname),
-    issuer: ISSUER,
-    altinnResource: RESOURCE,
+    issuer,
+    altinnResource: options.entraGroups && !options.altinn ? undefined : RESOURCE,
+    acrValues: loginAcrValues(
+      Boolean(options.entraGroups) && !options.altinn,
+      Boolean(options.entraGroups),
+    ),
     platformLogin: {
       clientId: PLATFORM_CLIENT,
       secret: options.noSecret ? undefined : PLATFORM_SECRET,
@@ -185,14 +233,15 @@ const setup = async (
     },
     secrets: {
       value: async () => OWN_SECRET,
-      hosts: async () => [ISSUER],
+      hosts: async () => [issuer],
     },
-    organisations: async (accessToken) => {
-      const { principal } = await verifier.verify(accessToken);
-      return [...new Set((principal.authorizedFor ?? []).map((a) => a.org))].map((orgNumber) => ({
-        orgNumber,
-      }));
-    },
+    organisations: async (accessToken) =>
+      organisationsOf((await verifier.verify(accessToken)).principal, {
+        tenantDirectory: async () => {
+          if (options.directory === 'unreadable') throw new Error('directory unavailable');
+          return options.directory ?? [];
+        },
+      }),
     fetch: fetcher,
     now,
   };
@@ -287,6 +336,13 @@ const setup = async (
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
+const organisationsAt = async (s: Setup, id: string) =>
+  (
+    (await (await s.via('/bff/auth/me', 'ka.example.no', `${sessionCookie}=${id}`)).json()) as {
+      organisations: unknown;
+    }
+  ).organisations;
+
 describe('the platform login for hosted assistants', () => {
   let s: Setup;
   beforeEach(async () => {
@@ -311,6 +367,16 @@ describe('the platform login for hosted assistants', () => {
     expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const me = await s.via('/bff/auth/me', 'ka.example.no', `${sessionCookie}=${id}`);
     expect(me.status).toBe(200);
+  });
+
+  it('the token’s organisation name wins over the directory', async () => {
+    const t = await setup({
+      directory: [{ orgNumber: ORG_A, name: 'Digitaliseringsdirektoratet' }],
+    });
+
+    const { id } = await t.signIn();
+
+    expect(await organisationsAt(t, id)).toEqual([{ orgNumber: ORG_A, name: 'Digdir' }]);
   });
 
   it.each(['nynorsk.example.no', 'ola.example.no'])(
@@ -650,5 +716,205 @@ describe('the subject of a platform login', () => {
     await expect(remote.kernel.task(onNynorsk, task)).rejects.toMatchObject({
       code: 'not_found',
     });
+  });
+});
+
+describe('the platform login when Entra groups give the rights', () => {
+  it('sends people straight to Entra ID and asks Altinn for nothing', async () => {
+    const s = await setup({ entraGroups: [EMPLOYEE_GROUP] });
+
+    const { started } = await s.toHandoff();
+
+    const authorize = s.atLocation(started).searchParams;
+    expect(authorize.get('acr_values')).toBe('entraid');
+    expect(authorize.has('authorization_details')).toBe(false);
+  });
+
+  it('offers ID-porten with the Altinn resource beside Entra ID once Altinn is on too', async () => {
+    const s = await setup({ entraGroups: [EMPLOYEE_GROUP], altinn: true });
+
+    const { started } = await s.toHandoff();
+
+    const authorize = s.atLocation(started).searchParams;
+    expect(authorize.get('acr_values')).toBe('substantial entraid');
+    expect(JSON.parse(authorize.get('authorization_details') ?? '[]')).toEqual([
+      { type: 'ansattporten:altinn:resource', resource: RESOURCE },
+    ]);
+  });
+
+  it('lets an employee in the service group into a hosted assistant', async () => {
+    const s = await setup({ entraGroups: [EMPLOYEE_GROUP] });
+
+    const { id } = await s.signIn();
+
+    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it('an Entra login sees its organisation’s name from the directory', async () => {
+    const s = await setup({
+      entraGroups: [EMPLOYEE_GROUP],
+      directory: [
+        { orgNumber: ORG_A, name: 'Digitaliseringsdirektoratet' },
+        { orgNumber: ORG_B, name: 'Brønnøysundregistrene' },
+      ],
+    });
+
+    const { id } = await s.signIn();
+
+    expect(await organisationsAt(s, id)).toEqual([
+      { orgNumber: ORG_A, name: 'Digitaliseringsdirektoratet' },
+    ]);
+  });
+
+  it('an Entra login whose organisation the directory names only by its number sees the number', async () => {
+    const s = await setup({
+      entraGroups: [EMPLOYEE_GROUP],
+      directory: [{ orgNumber: ORG_A, name: ORG_A }],
+    });
+
+    const { id } = await s.signIn();
+
+    expect(await organisationsAt(s, id)).toEqual([{ orgNumber: ORG_A }]);
+  });
+
+  it('an Entra login still signs in, named by its number, when the directory cannot be read', async () => {
+    const s = await setup({ entraGroups: [EMPLOYEE_GROUP], directory: 'unreadable' });
+
+    const { id } = await s.signIn();
+
+    expect(await organisationsAt(s, id)).toEqual([{ orgNumber: ORG_A }]);
+  });
+
+  it('shows a person in no group a page that says they have no access, with no session', async () => {
+    const s = await setup({ entraGroups: ['00000000-0000-4000-8000-000000000000'] });
+
+    const { callback } = await s.toHandoff();
+
+    expect(callback.status).toBe(403);
+    expect(callback.headers.get('location')).toBeNull();
+    expect(await callback.text()).toContain('Denne assistenten er bare åpen for ansatte i Digdir');
+    expect(callback.headers.getSetCookie().some((c) => c.startsWith(`${handoffCookie}=`))).toBe(
+      false,
+    );
+  });
+
+  it('the no-access page speaks the language the app asked for at login, not the browser’s', async () => {
+    const s = await setup({ entraGroups: ['00000000-0000-4000-8000-000000000000'] });
+    const english = { 'accept-language': 'en-GB,en;q=0.9' };
+
+    const begin = await s.via(
+      '/bff/auth/login?next=%2F&lang=nb',
+      'ka.example.no',
+      undefined,
+      english,
+    );
+    const atLoginHost = s.atLocation(begin);
+    const started = await s.via(
+      `/bff/auth/login${atLoginHost.search}`,
+      atLoginHost.hostname,
+      undefined,
+      english,
+    );
+    const back = await s.ansattporten(s.atLocation(started));
+    const callback = await s.via(
+      `/bff/auth/callback${back.search}`,
+      back.hostname,
+      `${loginCookie}=${s.cookieValue(started, loginCookie) ?? ''}`,
+      english,
+    );
+
+    expect(callback.status).toBe(403);
+    const page = await callback.text();
+    expect(page).toContain('lang="nb"');
+    expect(page).toContain('Denne assistenten er bare åpen for ansatte i Digdir');
+  });
+
+  it('the no-access page of a Client with its own oidc speaks the language asked for at login', async () => {
+    const s = await setup({ entraGroups: ['00000000-0000-4000-8000-000000000000'] });
+    const english = { 'accept-language': 'en-GB,en;q=0.9' };
+
+    const begin = await s.via(
+      '/bff/auth/login?next=%2F&lang=nb',
+      'own.example.no',
+      undefined,
+      english,
+    );
+    const back = await s.ansattporten(s.atLocation(begin));
+    const callback = await s.via(
+      `/bff/auth/callback${back.search}`,
+      'own.example.no',
+      `${loginCookie}=${s.cookieValue(begin, loginCookie) ?? ''}`,
+      english,
+    );
+
+    expect(callback.status).toBe(403);
+    expect(await callback.text()).toContain('lang="nb"');
+  });
+});
+
+describe('the platform login on production Ansattporten', () => {
+  const production = (options: { tokenEndpoint?: string } = {}) =>
+    setup({
+      issuer: 'https://ansattporten.no',
+      loginPage: 'https://login.ansattporten.no',
+      entraGroups: [EMPLOYEE_GROUP],
+      ...options,
+    });
+
+  it('asks for the API audience as resource, since production puts no aud in a token without it', async () => {
+    const s = await production();
+
+    const { started } = await s.toHandoff();
+
+    expect(s.atLocation(started).searchParams.get('resource')).toBe(AUDIENCE);
+  });
+
+  it('sends people to production’s login page straight to Entra ID, asking Altinn for nothing', async () => {
+    const s = await production();
+
+    const { started } = await s.toHandoff();
+
+    const authorize = s.atLocation(started);
+    expect(authorize.origin).toBe('https://login.ansattporten.no');
+    expect(authorize.searchParams.get('acr_values')).toBe('entraid');
+    expect(authorize.searchParams.has('authorization_details')).toBe(false);
+  });
+
+  it('signs in with genki’s secret sent to the issuer’s origin', async () => {
+    const s = await production();
+
+    const { id } = await s.signIn();
+
+    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const withSecret = s.sent.filter((r) => r.authorization?.startsWith('Basic '));
+    expect(withSecret.length).toBeGreaterThan(0);
+    expect(new Set(withSecret.map((r) => r.origin))).toEqual(new Set(['https://ansattporten.no']));
+  });
+
+  it('never sends genki’s secret to the login page, even when discovery puts the token endpoint there', async () => {
+    const s = await production({ tokenEndpoint: 'https://login.ansattporten.no/token' });
+
+    await s.toHandoff();
+
+    expect(s.sent.filter((r) => r.authorization?.startsWith('Basic '))).toEqual([]);
+  });
+
+  it('refuses a callback whose iss is test Ansattporten before any token call', async () => {
+    const s = await production();
+    const begin = await s.via('/bff/auth/login', 'ka.example.no');
+    const atLoginHost = s.atLocation(begin);
+    const started = await s.via(`/bff/auth/login${atLoginHost.search}`, atLoginHost.hostname);
+    const back = await s.ansattporten(s.atLocation(started));
+    back.searchParams.set('iss', 'https://test.ansattporten.no');
+    const before = s.sent.length;
+
+    const callback = await s.via(
+      `/bff/auth/callback${back.search}`,
+      back.hostname,
+      `${loginCookie}=${s.cookieValue(started, loginCookie) ?? ''}`,
+    );
+
+    expect(callback.headers.get('location')).toBe('https://ka.example.no/');
+    expect(s.sent.slice(before).filter((r) => r.authorization !== null)).toEqual([]);
   });
 });

@@ -68,7 +68,7 @@ export const admitMaskinportenClients =
   (registry: MaskinportenClientRegistry, maskinportenIssuers: readonly string[]) =>
   async (principal: Principal): Promise<Principal> => {
     if (
-      principal.kind !== 'agency-system' ||
+      (principal.kind !== 'agency-system' && principal.kind !== 'vendor-system') ||
       !maskinportenIssuers.includes(principal.issuer) ||
       !principal.tenant ||
       !principal.client
@@ -118,7 +118,10 @@ export const maskinportenClientsModule: PlatformModuleFactory = (deps) => {
         const { tenant, reason } = input;
         const clientId = String(input.clientId ?? '');
         const target = `maskinporten-client:${tenant}/${clientId}`;
-        if (principal.kind === 'operator' || principal.actor)
+        if (
+          principal.kind === 'operator' ||
+          (principal.actor && !principal.authorizedFor?.some((a) => a.org === tenant))
+        )
           return failed(
             target,
             'principal',

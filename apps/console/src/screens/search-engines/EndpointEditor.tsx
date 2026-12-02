@@ -17,10 +17,8 @@ import {
   Paragraph,
   Select,
   SelectOption,
-  Spinner,
   Switch,
   Tag,
-  Textarea,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
@@ -47,6 +45,7 @@ import {
   type FormValues,
 } from './schema-form';
 import { reasonProblem } from '../../reason';
+import { ReasonField } from '../../components/ReasonField';
 
 interface Props {
   api: ApiClient;
@@ -472,6 +471,7 @@ export const EndpointEditor = ({
           <Button
             variant="secondary"
             aria-disabled={testing || undefined}
+            loading={testing}
             onClick={() => {
               if (!testing) void runTest();
             }}
@@ -479,12 +479,7 @@ export const EndpointEditor = ({
             {t('searchEngines.testConnection')}
           </Button>
           <span role="status" className="test-status">
-            {testing ? (
-              <>
-                <Spinner aria-hidden data-size="xs" />
-                {t('searchEngines.connecting')}
-              </>
-            ) : null}
+            {testing ? t('searchEngines.connecting') : null}
             {test ? (
               <>
                 <Tag data-size="sm" data-color={test.ok ? 'success' : 'danger'}>
@@ -503,19 +498,15 @@ export const EndpointEditor = ({
             ? t('searchEngines.impactNew')
             : t('searchEngines.impactExisting', { count: endpoint.datasetCount })}
         </p>
-        <Field className="endpoint-reason">
-          <Label>{t('common.reason')}</Label>
-          <Textarea
-            rows={2}
-            value={reason}
-            aria-invalid={reasonError ? true : undefined}
-            onChange={(e) => {
-              setReason(e.target.value);
-              setReasonError('');
-            }}
-          />
-          {reasonError ? <ValidationMessage>{reasonError}</ValidationMessage> : null}
-        </Field>
+        <ReasonField
+          className="endpoint-reason"
+          value={reason}
+          error={reasonError || undefined}
+          onChange={(value) => {
+            setReason(value);
+            setReasonError('');
+          }}
+        />
         {problem ? (
           <Alert data-color="danger" data-size="sm">
             {problem}

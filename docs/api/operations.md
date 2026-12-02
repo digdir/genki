@@ -1,20 +1,19 @@
 # Operations
 
-Operator-only routes, used by the console: tenants and organisations, onboarding decisions, support sessions, platform datasets, pipelines and engine switches, knowledge endpoints, model endpoints, models and prices, the platform catalogue, shared services, platform gates, guardrail rules and hooks, plugins and building blocks, the quality matrix, usage across tenants, the whole audit log, operations health, tracing and running tasks.
+Operator-only routes, used by the console: tenants and organisations, onboarding decisions, content reasons, platform datasets, pipelines and engine switches, knowledge endpoints, model endpoints, models and prices, the platform catalogue, shared services, platform gates, guardrail rules and hooks, plugins and building blocks, the quality matrix, usage across tenants, the whole audit log, operations health, tracing and running tasks.
 
 ## Rights
 
 - Every route here needs an operator. Other callers get `403`.
-- Operators reach a tenant's own routes only inside a support session with a reason and a time limit. The session shows in the tenant's audit log. In lockdown an operator also has every right in the platform organisation without a session (ADR 0033).
+- Operators call a tenant's own routes directly, as operators, and every change is in that tenant's log. Its content (runs, documents, evaluations, people) needs a reason first: `POST /operator/tenants/{tenant}/content-reason` with `{ "reason" }`, which holds for you and that tenant until the Oslo day ends; every content read is logged with it ([ADR 0072](../adr/0072-operators-own-the-platform.md)). In lockdown an operator has every right in the platform organisation as one of its people (ADR 0033).
 - Changes need `change-reason` and are audited; the ones that touch a tenant are also in that tenant's log.
 
 ## Typical sequence: help a tenant
 
-1. `GET /operator/tenants`: find the tenant.
-2. `POST /support-sessions` with `{ "tenant", "reason", "minutes" }`: the response has the session `id`.
-3. Call the tenant's routes with `support-session: <id>`, for example `GET /tenants/{tenant}/definitions`.
-4. `POST /operator/support-sessions/{id}/extend` if you need more time, and `POST /operator/support-sessions/{id}/end` when done.
-5. `GET /operator/audit`: what was done, by whom, and why.
+1. `GET /operator/inbox`: what waits on an operator, or `GET /operator/tenants`: find the tenant, with what waits for it in `waiting`. `GET /operator/tenants/{tenant}` gives one tenant at a glance: `needsAction`, tokens against the quota with a month-end forecast, cost, services in use and failed runs in the last seven days, and its latest audit entries. `GET /operator/tenants/{tenant}/flags` and `GET /operator/tenants/{tenant}/hostnames` show its flags and addresses, and `GET /operator/failed-runs` today's failed runs in every tenant with the cause.
+2. Call the tenant's routes, for example `GET /tenants/{tenant}/definitions`, or `PUT /tenants/{tenant}/settings/usage.monthlyTokens` with `change-reason`.
+3. Before reading content, such as `GET /tenants/{tenant}/tasks/{task}/timeline`, `POST /operator/tenants/{tenant}/content-reason` with `{ "reason" }`. A content route answers `403` `urn:genai:problem:content-reason-required` until then.
+4. `GET /operator/audit`: what was done, by whom, and why. `from`, `to` (ISO times, or dates for whole Oslo days), `actor`, `action` (a prefix such as `platform.flag`), `by` (`operator` or `tenant`) and `tenant` narrow it, and `limit` and `offset` page it with `total`. `GET /tenants/{tenant}/audit` takes the same filters, without `tenant`.
 
 Prices name units per kind: the built-in units and any unit a descriptor names, such as `{ "ocr": { "page": 0.05 } }`; a unit name is lowercase letters, digits and hyphens.
 

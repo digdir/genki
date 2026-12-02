@@ -3,6 +3,7 @@ import { defineNamespace } from '@genai/i18n';
 export const shell = defineNamespace({
   navOverview: 'Oversikt',
   navServices: 'Tjenester',
+  navDesign: 'Utforming',
   navSharedServices: 'Delte tjenester',
   navDatasets: 'Dokumentsamlinger',
   navBuildingBlocks: 'Katalog',
@@ -29,8 +30,6 @@ export const shell = defineNamespace({
   userMenu: 'Brukermeny',
   actingFor: 'Handler for {name}',
   yourRights: 'Rettighetene dine',
-  rightsGivenBy: 'Rettighetene er gitt av tilgangsstyrerne i virksomheten din, i Altinn.',
-  seeInAltinn: 'Se eller endre i Altinn (åpnes i ny fane)',
   logout: 'Logg ut',
   status: 'Driftsstatus',
   contact: 'Kontakt Digdir',
@@ -45,10 +44,6 @@ export const shell = defineNamespace({
   menuProfile: 'Profil',
   menuDeveloper: 'Integrasjoner',
   menuDataHandling: 'Slik behandles data',
-  badgeIngest: {
-    one: '{count} dokumentsamling trenger oppfølging',
-    other: '{count} dokumentsamlinger trenger oppfølging',
-  },
 });
 
 export const app = defineNamespace({
@@ -126,6 +121,7 @@ export const profile = defineNamespace({
   noRights: 'Du har ingen rettigheter i {name} ennå.',
   howToAsk: 'Slik ber du om tilgang',
   rightsLead: 'Gitt i Altinn for {name}. Det er tilgangsstyreren deres som endrer dem.',
+  rightsLeadGroups: 'Gitt av gruppene dine i Entra ID for {name}.',
   useServicesLine: 'Stille spørsmål og få svar i tjenestene virksomheten har tatt i bruk.',
   manageServicesLine: 'Lage, endre og publisere tjenester, og se hva som er endret.',
   manageDatasetsLine: 'Legge til kilder, laste opp filer og lese inn på nytt.',
@@ -140,6 +136,21 @@ export const profile = defineNamespace({
   themeAuto: 'Følg systemet',
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
+  newFeatures: 'Nye funksjoner',
+  newFeaturesLead:
+    'Prøv funksjoner før de er ferdige. Valget ditt gjelder bare deg og kan endres når som helst.',
+  flagBlockStudio: 'Ny utforming',
+  flagBlockStudioText:
+    'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
+  flagForYou: 'Slå på for meg',
+  flagForOrganisation: 'På for hele {name}',
+  flagFollowOrganisation: 'Følg virksomhetens valg',
+  flagOnForYou: 'På for deg',
+  flagOffForYou: 'Av for deg',
+  flagOnForOrganisation: 'På for hele virksomheten',
+  flagOn: 'På',
+  flagOff: 'Av',
+  flagFailed: 'Endringen ble ikke lagret. Prøv igjen.',
 });
 
 export const notFound = defineNamespace({

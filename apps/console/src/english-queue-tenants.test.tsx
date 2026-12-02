@@ -29,10 +29,12 @@ afterEach(cleanup);
 
 describe('console in English', () => {
   it('shows the queue with English headings, columns and decision dialog', async () => {
-    await open('#/queue');
+    await open('#/queue?tab=blocks');
 
     expect(await screen.findByRole('heading', { name: 'For processing' })).toBeTruthy();
-    const table = (await screen.findAllByRole('region', { name: /^Waiting \(/ }))[0] as HTMLElement;
+    const table = (
+      await screen.findAllByRole('region', { name: /^Waiting \(\d+\)$/ })
+    )[0] as HTMLElement;
     expect(within(table).getByRole('columnheader', { name: 'Request' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: 'Sent by' })).toBeTruthy();
     expect(screen.getAllByRole('region', { name: 'Handled' }).length).toBeGreaterThan(0);
@@ -49,10 +51,9 @@ describe('console in English', () => {
 
     expect(await screen.findByRole('heading', { name: 'Organisations' })).toBeTruthy();
     const table = await screen.findByRole('region', { name: 'Organisations' });
-    expect(within(table).getByRole('columnheader', { name: 'Services' })).toBeTruthy();
-    expect(
-      within(table).getAllByRole('button', { name: /^Support access to / }).length,
-    ).toBeGreaterThan(0);
+    expect(within(table).getByRole('columnheader', { name: 'Organisation' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: /^Cost in / })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Register organisation' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Console menu' })).toBeTruthy();
   });
 

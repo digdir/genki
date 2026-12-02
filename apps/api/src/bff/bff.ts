@@ -1,21 +1,24 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { negotiate } from '@genai/i18n';
+import { isLocale, negotiate, type Locale } from '@genai/i18n';
 import {
+  AuthenticationError,
   isHostname,
   oidcAudienceOf,
   usesPlatformLogin,
   type ClientDefinition,
   type ClientStore,
 } from '@genai/identity';
-import { openedTo, type HostingRules } from '../hosts.js';
+import { openingOf, type HostingRules } from '../hosts.js';
+import { organisationNames, type OrganisationNameSources } from '../organisation-names.js';
 import { t, translatorFor } from '../i18n/index.js';
-import { actFor } from './acting.js';
+import { actAsPlatformApp, actFor, type PlatformApp } from './acting.js';
 import {
   codeChallenge,
   createOidc,
   randomValue,
   TokenRefused,
   type ClientCredentials,
+  type LogoutClaims,
   type Oidc,
 } from './oidc.js';
 import {
@@ -37,6 +40,8 @@ export const handoffCookie = '__Host-genki_handoff';
 const sessionMs = 8 * 3600_000;
 const loginMs = 10 * 60_000;
 const handoffMs = 60_000;
+const logoutTokenMs = 10 * 60_000;
+const logoutBodyLimit = 16_384;
 const refreshAheadMs = 60_000;
 const safeMethods = new Set(['GET', 'HEAD', 'OPTIONS']);
 const strippedHeaders = [
@@ -62,8 +67,14 @@ export interface BffDeps {
   hostActive: (hostname: string) => Promise<boolean>;
   issuer: string | undefined;
   altinnResource?: string | undefined;
-  /** genki's own Ansattporten client, which a hosted Client without `oidc` logs in through. */
+  /** Sent as `acr_values`: the login methods Ansattporten offers. */
+  acrValues?: string | undefined;
+  /** genki's own Ansattporten client, which a hosted Client without `oidc` and the platform apps log in through. */
   platformLogin?: PlatformLogin | undefined;
+  /** The tenant a platform app's sessions and back-channel logouts are kept under. */
+  platformTenant?: string;
+  /** Whether the access token is a platform operator's, as the API sees it from the console. */
+  isOperator?: (accessToken: string) => Promise<boolean>;
   secrets: ClientSecrets;
   /** The organisations the API lets the access token act for; throws when it refuses the token. */
   organisations: (accessToken: string) => Promise<Organisation[]>;
@@ -77,15 +88,23 @@ export interface PlatformLogin {
   secret: string | undefined;
   /** The login host, `login.apps.<zone>`, with the client's one redirect URI. */
   hostname: string;
+  /** The login host's origin, `https://<hostname>` unless dev mode serves it elsewhere. */
+  origin?: string;
+  /** The portal and console, each on a hostname of its own. */
+  apps?: readonly { app: PlatformApp; hostname: string; origin: string }[];
   /** The resource the login asks for, the API's audience as the portal asks. */
   audience: string;
 }
 
 interface Host {
   hostname: string;
+  origin: string;
   tenant: string;
-  client: ClientDefinition;
+  /** The Client's registration id, or `platform-app:<app>` for a platform app. */
+  clientId: string;
+  client?: ClientDefinition;
   platform: boolean;
+  app?: PlatformApp;
 }
 
 interface Login {
@@ -94,6 +113,7 @@ interface Login {
   verifier: string;
   next: string;
   at: number;
+  lang?: Locale;
 }
 
 interface PlatformPending {
@@ -102,6 +122,7 @@ interface PlatformPending {
   verifier: string;
   binding: string;
   at: number;
+  lang?: Locale;
 }
 
 interface HandoffPending {
@@ -116,6 +137,22 @@ interface Handoff {
 
 const handoffHash = (code: string) => sessionIdHash(`handoff:${code}`);
 
+const logoutJtiHash = (jti: string) => sessionIdHash(`logout-jti:${jti}`);
+
+/** Keys that find a person's sessions from a back-channel logout: by the issuer's session id and by subject. */
+export const logoutKeysOf = (
+  issuer: string,
+  clientId: string,
+  claims: { sid?: unknown; sub?: unknown },
+) => ({
+  ...(typeof claims.sid === 'string' && claims.sid
+    ? { sid: sessionIdHash(`sid\u0000${issuer}\u0000${clientId}\u0000${claims.sid}`) }
+    : {}),
+  ...(typeof claims.sub === 'string' && claims.sub
+    ? { sub: sessionIdHash(`sub\u0000${issuer}\u0000${clientId}\u0000${claims.sub}`) }
+    : {}),
+});
+
 const bindingOf = (bind: string) => createHash('sha256').update(bind).digest('base64url');
 
 const opaque = /^[A-Za-z0-9_-]{43}$/;
@@ -123,6 +160,30 @@ const opaque = /^[A-Za-z0-9_-]{43}$/;
 const sameSecret = (a: string, b: string) => {
   const digest = (v: string) => createHash('sha256').update(v).digest();
   return timingSafeEqual(digest(a), digest(b));
+};
+
+const text = (value: unknown) =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+
+/** The person's name: `name`, else the given and family names. */
+export const personName = (claims: Record<string, unknown>) =>
+  text(claims.name) ??
+  ([text(claims.given_name), text(claims.family_name)].filter(Boolean).join(' ') || undefined);
+
+/** The organisations a login may act for, each by its name where one is known. */
+export const organisationsOf = async (
+  principal: {
+    authorizedFor?: readonly { org: string }[] | undefined;
+    orgNames?: Readonly<Record<string, string>> | undefined;
+  },
+  sources: OrganisationNameSources,
+): Promise<Organisation[]> => {
+  const orgs = [...new Set((principal.authorizedFor ?? []).map((a) => a.org))];
+  const names = await organisationNames(orgs, principal.orgNames, sources);
+  return orgs.map((orgNumber, i) => {
+    const name = names[i];
+    return { orgNumber, ...(name ? { name } : {}) };
+  });
 };
 
 const cookie = (name: string, value: string, maxAgeSeconds: number) =>
@@ -193,14 +254,49 @@ const json = (body: unknown, status = 200, cookies: string[] = []) => {
 
 const notFound = () => problem(404, 'host-not-found', t('problems.hostNotFoundTitle'));
 
-const signedOutPage = (request: Request, cookies: string[] = []) => {
-  const lang = negotiate(request.headers.get('accept-language')) ?? 'nb';
-  const say = translatorFor(lang);
-  const body = `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${say('problems.bffLoggedOutTitle')}</title><h1>${say('problems.bffLoggedOutTitle')}</h1><p>${say('problems.bffLoggedOutBody')}</p></html>`;
+type Say = ReturnType<typeof translatorFor>;
+
+const page = (
+  request: Request,
+  words: (say: Say) => { title: string; text: string },
+  cookies: string[] = [],
+  status = 200,
+  chosen?: Locale,
+) => {
+  const lang = chosen ?? negotiate(request.headers.get('accept-language')) ?? 'nb';
+  const { title, text } = words(translatorFor(lang));
+  const body = `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><h1>${title}</h1><p>${text}</p></html>`;
   const headers = new Headers({ 'content-type': 'text/html; charset=utf-8', ...noStore });
   for (const c of cookies) headers.append('set-cookie', c);
-  return new Response(body, { headers });
+  return new Response(body, { status, headers });
 };
+
+const signedOutPage = (request: Request, cookies: string[] = []) =>
+  page(
+    request,
+    (say) => ({ title: say('problems.bffLoggedOutTitle'), text: say('problems.bffLoggedOutBody') }),
+    cookies,
+  );
+
+const noAccessPage = (request: Request, host: Host, cookies: string[], lang?: Locale) =>
+  page(
+    request,
+    (say) =>
+      host.app
+        ? { title: say('problems.entraNotTrusted'), text: say('problems.entraNotTrustedDetail') }
+        : { title: say('problems.serviceLocked'), text: say('problems.serviceLockedDetail') },
+    cookies,
+    403,
+    lang,
+  );
+
+const chosenLocale = (request: Request) => {
+  const lang = new URL(request.url).searchParams.get('lang');
+  return isLocale(lang) ? lang : undefined;
+};
+
+const refusedLogin = (error: unknown) =>
+  error instanceof AuthenticationError && error.code === 'entra_not_trusted';
 
 const encodeHostCookie = (hostname: string, sealed: string) =>
   Buffer.from(JSON.stringify({ h: hostname, s: sealed })).toString('base64url');
@@ -236,26 +332,63 @@ export const createBff = (deps: BffDeps) => {
   const log = deps.log ?? (() => undefined);
 
   const platformLogin = deps.platformLogin;
+  const platformTenant = deps.platformTenant ?? '';
+  const appOf = (hostname: string) =>
+    platformLogin?.secret !== undefined && platformTenant
+      ? platformLogin.apps?.find((a) => a.hostname === hostname)
+      : undefined;
 
   const hostOf = async (hostname: string): Promise<Host | undefined> => {
-    const tenant = openedTo(deps.rules, hostname);
-    if (!tenant) return undefined;
-    const client = (await deps.clients.list(tenant)).find(
+    const app = appOf(hostname);
+    if (app)
+      return {
+        hostname,
+        origin: app.origin,
+        tenant: platformTenant,
+        clientId: `platform-app:${app.app}`,
+        platform: true,
+        app: app.app,
+      };
+    const opening = await openingOf(deps.rules, hostname);
+    if (!opening || opening.redirectTo) return undefined;
+    const { tenant } = opening;
+    const candidates = opening.client
+      ? [await deps.clients.get(tenant, opening.client)].flatMap((c) => (c ? [c] : []))
+      : (await deps.clients.list(tenant)).filter((c) =>
+          (c.definition.spec.hostnames ?? []).some((n) => n.hostname === hostname),
+        );
+    const client = candidates.find(
       (c) =>
         c.definition.metadata.tenant === tenant &&
         c.definition.spec.hosted === true &&
         (c.definition.spec.oidc !== undefined ||
-          (platformLogin !== undefined && usesPlatformLogin(c.definition))) &&
-        (c.definition.spec.hostnames ?? []).some((n) => n.hostname === hostname),
+          (platformLogin !== undefined && usesPlatformLogin(c.definition))),
     )?.definition;
-    return client && { hostname, tenant, client, platform: usesPlatformLogin(client) };
+    return (
+      client && {
+        hostname,
+        origin: `https://${hostname}`,
+        tenant,
+        clientId: client.metadata.id,
+        client,
+        platform: usesPlatformLogin(client),
+      }
+    );
   };
 
-  const origin = (host: Host) => `https://${host.hostname}`;
+  const origin = (host: Host) => host.origin;
   const redirectUri = (host: Host) => `${origin(host)}/auth/callback`;
-  const loginOrigin = () => `https://${platformLogin?.hostname ?? ''}`;
+  const loginOrigin = () => platformLogin?.origin ?? `https://${platformLogin?.hostname ?? ''}`;
   const platformRedirectUri = () => `${loginOrigin()}/auth/callback`;
-  const actingFor = (host: Host) => ({ tenant: host.tenant, client: host.client.metadata.id });
+  const active = async (host: Host) =>
+    host.app !== undefined || (await deps.hostActive(host.hostname));
+  /** Runs an API call as the session's hosted Client or platform app, inside this process only. */
+  const within = <T>(host: Host, work: () => T): T =>
+    host.app
+      ? actAsPlatformApp(host.app, work)
+      : host.platform
+        ? actFor({ tenant: host.tenant, client: host.clientId }, work)
+        : work();
 
   /** genki's own secret goes only to an endpoint on the issuer's origin. */
   const platformCredentials = (endpoint: string): ClientCredentials | undefined => {
@@ -272,7 +405,7 @@ export const createBff = (deps: BffDeps) => {
   /** The client's secret, only for an endpoint whose origin the tenant secret is bound to. */
   const credentialsFor = async (host: Host, endpoint: string) => {
     if (host.platform) return platformCredentials(endpoint);
-    const oidc = host.client.spec.oidc;
+    const oidc = host.client?.spec.oidc;
     if (!oidc?.secret) return undefined;
     const hosts = await deps.secrets.hosts(host.tenant, oidc.secret);
     if (!hosts?.includes(new URL(endpoint).origin)) {
@@ -290,7 +423,7 @@ export const createBff = (deps: BffDeps) => {
     deps.issuer !== undefined &&
     (host.platform
       ? platformLogin?.secret !== undefined
-      : host.client.spec.oidc?.secret !== undefined &&
+      : host.client?.spec.oidc?.secret !== undefined &&
         host.client.spec.oidc.redirectUris.includes(redirectUri(host)));
 
   const sessionOf = async (request: Request, host: Host) => {
@@ -301,7 +434,7 @@ export const createBff = (deps: BffDeps) => {
     if (
       !row ||
       row.hostname !== host.hostname ||
-      row.client !== host.client.metadata.id ||
+      row.client !== host.clientId ||
       row.expiresAt <= now()
     )
       return { idHash, row: undefined, payload: undefined };
@@ -360,6 +493,7 @@ export const createBff = (deps: BffDeps) => {
     query.set('code_challenge', codeChallenge(pending.verifier));
     query.set('code_challenge_method', 'S256');
     if (audience) query.set('resource', audience);
+    if (deps.acrValues) query.set('acr_values', deps.acrValues);
     if (deps.altinnResource)
       query.set(
         'authorization_details',
@@ -384,21 +518,25 @@ export const createBff = (deps: BffDeps) => {
     const start = new URL(`${loginOrigin()}/auth/login`);
     start.searchParams.set('host', host.hostname);
     start.searchParams.set('binding', bindingOf(bind));
+    const lang = chosenLocale(request);
+    if (lang) start.searchParams.set('lang', lang);
     return redirect(start.toString(), [cookie(handoffCookie, sealed, loginMs / 1000)]);
   };
 
   const login = async (request: Request, host: Host) => {
-    if (!deps.issuer || !(await deps.hostActive(host.hostname))) return notFound();
+    if (!deps.issuer || !(await active(host))) return notFound();
     if (!ready(host)) return problem(404, 'bff-not-configured', t('problems.bffNotConfigured'));
     if (host.platform) return handoffLogin(request, host);
-    const oidcSettings = host.client.spec.oidc;
-    if (!oidcSettings) return notFound();
+    const oidcSettings = host.client?.spec.oidc;
+    if (!host.client || !oidcSettings) return notFound();
+    const lang = chosenLocale(request);
     const pending: Login = {
       state: randomValue(),
       nonce: randomValue(),
       verifier: randomValue(),
       next: safeReturn(new URL(request.url).searchParams.get('next')),
       at: now(),
+      ...(lang ? { lang } : {}),
     };
     const sealed = await deps.sessions.seal(
       host.tenant,
@@ -414,7 +552,7 @@ export const createBff = (deps: BffDeps) => {
     return redirect(location, [cookie(loginCookie, sealed, loginMs / 1000)]);
   };
 
-  /** Swaps an authorization code for the person's tokens, or undefined when anything is refused. */
+  /** Swaps an authorization code for the person's tokens, `refused` when the person has no access, or undefined when anything else fails. */
   const signedIn = async (
     host: Host,
     credentials: ClientCredentials,
@@ -422,7 +560,7 @@ export const createBff = (deps: BffDeps) => {
     redirect: string,
     verifier: string,
     nonce: string,
-  ): Promise<SessionPayload | undefined> => {
+  ): Promise<SessionPayload | 'refused' | undefined> => {
     const discovery = await oidc.discover(deps.issuer ?? '');
     try {
       const tokens = await oidc.token(discovery, credentials, {
@@ -438,21 +576,37 @@ export const createBff = (deps: BffDeps) => {
         credentials.clientId,
         nonce,
       );
-      const organisations = host.platform
-        ? await actFor(actingFor(host), () => deps.organisations(tokens.accessToken))
-        : await deps.organisations(tokens.accessToken);
+      const name = personName(claims);
+      // Which claims came, never their values, so a login without a name can be traced.
+      if (!name)
+        log('bff login without a name', {
+          hostname: host.hostname,
+          claims: Object.keys(claims).sort(),
+        });
+      const organisations = await within(host, () => deps.organisations(tokens.accessToken));
+      const operator =
+        host.app === 'console'
+          ? await within(host, () => deps.isOperator?.(tokens.accessToken) ?? false)
+          : undefined;
+      const keys = logoutKeysOf(deps.issuer ?? '', credentials.clientId, claims);
       return {
         accessToken: tokens.accessToken,
         accessExpiresAt: tokens.accessExpiresAt,
         ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
         idToken: tokens.idToken,
-        ...(typeof claims.name === 'string' ? { name: claims.name } : {}),
+        ...(name ? { name } : {}),
         organisations,
         ...(organisations.length === 1 && organisations[0]
           ? { organisation: organisations[0].orgNumber }
           : {}),
+        ...(operator === undefined ? {} : { operator }),
+        logoutKeys: Object.values(keys),
       };
     } catch (error) {
+      if (refusedLogin(error)) {
+        log('bff login refused', { hostname: host.hostname, reason: 'no-access' });
+        return 'refused';
+      }
       log('bff login failed', {
         hostname: host.hostname,
         error: error instanceof Error ? error.name : 'unknown',
@@ -467,13 +621,14 @@ export const createBff = (deps: BffDeps) => {
     const id = newSessionId();
     await deps.sessions.create(host.tenant, sessionIdHash(id), {
       hostname: host.hostname,
-      client: host.client.metadata.id,
+      client: host.clientId,
       expiresAt: now() + sessionMs,
       payload: JSON.stringify(payload),
+      logoutKeys: payload.logoutKeys ?? [],
     });
     log('bff signed in', {
       hostname: host.hostname,
-      client: host.client.metadata.id,
+      client: host.clientId,
       platformLogin: host.platform,
     });
     return cookie(sessionCookie, id, sessionMs / 1000);
@@ -520,6 +675,13 @@ export const createBff = (deps: BffDeps) => {
       pending.verifier,
       pending.nonce,
     );
+    if (payload === 'refused')
+      return noAccessPage(
+        request,
+        host,
+        [clear],
+        isLocale(pending.lang) ? pending.lang : undefined,
+      );
     if (!payload) return back();
     return redirect(pending.next, [await startSession(request, host, payload), clear]);
   };
@@ -529,7 +691,7 @@ export const createBff = (deps: BffDeps) => {
     const hostname = (asked ?? '').toLowerCase();
     if (!isHostname(hostname) || hostname === platformLogin?.hostname) return undefined;
     const host = await hostOf(hostname);
-    if (!host?.platform || !(await deps.hostActive(host.hostname))) return undefined;
+    if (!host?.platform || !(await active(host))) return undefined;
     return host;
   };
 
@@ -541,12 +703,14 @@ export const createBff = (deps: BffDeps) => {
     if (!host || !deps.issuer || !platformLogin) return notFound();
     if (!opaque.test(binding) || !ready(host))
       return problem(404, 'bff-not-configured', t('problems.bffNotConfigured'));
+    const lang = chosenLocale(request);
     const pending: PlatformPending = {
       state: randomValue(),
       nonce: randomValue(),
       verifier: randomValue(),
       binding,
       at: now(),
+      ...(lang ? { lang } : {}),
     };
     const sealed = await deps.sessions.seal(
       host.tenant,
@@ -607,14 +771,26 @@ export const createBff = (deps: BffDeps) => {
       pending.verifier,
       pending.nonce,
     );
+    if (session === 'refused')
+      return noAccessPage(
+        request,
+        host,
+        [clear],
+        isLocale(pending.lang) ? pending.lang : undefined,
+      );
     if (!session) return refused('login', host);
+    if (host.app === 'console' && session.operator !== true) {
+      log('bff platform login refused', { reason: 'not-operator', hostname: host.hostname });
+      return redirect(`${origin(host)}/?signin=not-operator`, [clear]);
+    }
     const handoff = randomValue();
     const row: Handoff = { handoff: { binding: pending.binding, session } };
     await deps.sessions.create(host.tenant, handoffHash(handoff), {
       hostname: host.hostname,
-      client: host.client.metadata.id,
+      client: host.clientId,
       expiresAt: now() + handoffMs,
       payload: JSON.stringify(row),
+      ...(session.logoutKeys ? { logoutKeys: session.logoutKeys } : {}),
     });
     const target = new URL(`${origin(host)}/auth/handoff`);
     target.searchParams.set('code', handoff);
@@ -623,8 +799,7 @@ export const createBff = (deps: BffDeps) => {
 
   /** On the service's hostname: swaps a one-time code for the session cookie, in the browser that asked. */
   const handoff = async (request: Request, host: Host) => {
-    if (!host.platform || !ready(host) || !(await deps.hostActive(host.hostname)))
-      return notFound();
+    if (!host.platform || !ready(host) || !(await active(host))) return notFound();
     const clear = clearedCookie(handoffCookie);
     const refused = (reason: string) => {
       log('bff handoff refused', { hostname: host.hostname, reason });
@@ -648,7 +823,7 @@ export const createBff = (deps: BffDeps) => {
     })();
     if (
       row.hostname !== host.hostname ||
-      row.client !== host.client.metadata.id ||
+      row.client !== host.clientId ||
       row.expiresAt <= now() ||
       !stored ||
       typeof stored.binding !== 'string' ||
@@ -676,10 +851,11 @@ export const createBff = (deps: BffDeps) => {
     organisation: payload.organisation ?? null,
     organisations: payload.organisations,
     expiresAt: new Date(row.expiresAt).toISOString(),
+    ...(payload.operator === undefined ? {} : { operator: payload.operator }),
   });
 
   const me = async (request: Request, host: Host) => {
-    if (!(await deps.hostActive(host.hostname))) return notFound();
+    if (!(await active(host))) return notFound();
     if (!ready(host))
       return host.platform
         ? problem(404, 'bff-not-configured', t('problems.bffNotConfigured'))
@@ -749,7 +925,7 @@ export const createBff = (deps: BffDeps) => {
         end.searchParams.set('client_id', platformLogin?.clientId ?? '');
       } else {
         end.searchParams.set('post_logout_redirect_uri', `${origin(host)}/`);
-        end.searchParams.set('client_id', host.client.spec.oidc?.clientId ?? '');
+        end.searchParams.set('client_id', host.client?.spec.oidc?.clientId ?? '');
       }
       return redirect(end.toString(), cleared);
     } catch {
@@ -757,7 +933,59 @@ export const createBff = (deps: BffDeps) => {
     }
   };
 
+  /** On the login host: Ansattporten's back-channel logout ends every session of that login. */
+  const backchannelLogout = async (request: Request) => {
+    const refused = (reason: string) => {
+      log('bff back-channel logout refused', { reason });
+      return new Response(JSON.stringify({ error: 'invalid_request' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json', ...noStore },
+      });
+    };
+    if (!platformLogin || !deps.issuer || !platformTenant) return notFound();
+    if (
+      !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(
+        request.headers.get('content-type') ?? '',
+      )
+    )
+      return refused('content-type');
+    const body = await request.text();
+    if (body.length > logoutBodyLimit) return refused('size');
+    const token = new URLSearchParams(body).get('logout_token');
+    if (!token) return refused('token');
+    let claims: LogoutClaims;
+    try {
+      claims = await oidc.verifyLogoutToken(
+        await oidc.discover(deps.issuer),
+        token,
+        platformLogin.clientId,
+      );
+    } catch (error) {
+      if (!(error instanceof TokenRefused)) throw error;
+      return refused(error.message);
+    }
+    const jti = logoutJtiHash(claims.jti);
+    const fresh = await deps.sessions.claim(platformTenant, jti, {
+      hostname: platformLogin.hostname,
+      client: 'back-channel-logout',
+      expiresAt: now() + logoutTokenMs,
+      payload: '{}',
+    });
+    if (!fresh) return refused('replayed');
+    const keys = logoutKeysOf(deps.issuer, platformLogin.clientId, claims);
+    const ended = await deps.sessions
+      .endByLogoutKeys(keys.sid ? [keys.sid] : keys.sub ? [keys.sub] : [])
+      .catch(async (error: unknown) => {
+        await deps.sessions.delete(platformTenant, jti);
+        throw error;
+      });
+    log('bff back-channel logout', { ended, by: keys.sid ? 'sid' : 'sub' });
+    return new Response(null, { status: 200, headers: noStore });
+  };
+
   const loginHostAuth = (request: Request, path: string) => {
+    if (path === '/bff/auth/backchannel-logout' && request.method === 'POST')
+      return backchannelLogout(request);
     if (request.method !== 'GET') return notFound();
     if (path === '/bff/auth/login') return platformStart(request);
     if (path === '/bff/auth/callback') return platformCallback(request);
@@ -791,6 +1019,9 @@ export const createBff = (deps: BffDeps) => {
     const headers = new Headers(request.headers);
     for (const name of strippedHeaders) headers.delete(name);
     let clear = cookieOf(request, sessionCookie) !== undefined;
+    let swapped = false;
+    const own = request.headers.get('authorization');
+    if (host?.app && !clear && own) headers.set('authorization', own);
     const found = host && (await sessionOf(request, host));
     if (host && found?.row && found.payload) {
       if (csrfRefused(request, host))
@@ -806,20 +1037,19 @@ export const createBff = (deps: BffDeps) => {
           'set-cookie': clearedCookie(sessionCookie),
         });
       headers.set('authorization', `Bearer ${payload.accessToken}`);
-      if (payload.organisation) headers.set('genai-acting-for', payload.organisation);
+      if (payload.organisation && !host.app) headers.set('genai-acting-for', payload.organisation);
       clear = false;
+      swapped = true;
     }
     const hasBody = !safeMethods.has(request.method);
-    const swapped = new Request(request.url, {
+    const outgoing = new Request(request.url, {
       method: request.method,
       headers,
       ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
       signal: request.signal,
     } as RequestInit);
     const response =
-      host?.platform && !clear
-        ? await actFor(actingFor(host), () => next(swapped))
-        : await next(swapped);
+      host && swapped ? await within(host, () => next(outgoing)) : await next(outgoing);
     return clear ? withSetCookie(response, clearedCookie(sessionCookie)) : response;
   };
 
@@ -833,7 +1063,7 @@ export const createBff = (deps: BffDeps) => {
     if (!deps.proxyKey || !sameSecret(key, deps.proxyKey))
       return problem(403, 'proxy-refused', t('problems.bffProxyRefused'));
     const hostname = (request.headers.get('x-forwarded-host') ?? '').trim().toLowerCase();
-    if (!isHostname(hostname)) return notFound();
+    if (!isHostname(hostname) && hostname !== platformLogin?.hostname) return notFound();
     const onLoginHost = platformLogin !== undefined && hostname === platformLogin.hostname;
     const host = onLoginHost ? undefined : await hostOf(hostname);
     const path = new URL(request.url).pathname;

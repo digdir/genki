@@ -19,6 +19,7 @@ import type { AccessRequest, Tenant, ValidationProblem } from '../types';
 import { Flash, formatWhen, isMissing, NotDecided, PageHeader, useFlash } from '../ui';
 import { formatOrgNumber } from './Tenants';
 import { minimumReasonLength, reasonProblem } from '../reason';
+import { ReasonField } from '../components/ReasonField';
 
 const weights = [3, 2, 7, 6, 5, 4, 3, 2];
 
@@ -124,12 +125,13 @@ export const RegisterTenant = ({
         onChange={(e) => setName(e.target.value)}
         error={tried ? errors.navn : undefined}
       />
-      <Textfield
+      <ReasonField
+        single
         id="reg-begrunnelse"
         label={t('onboarding.reason')}
         description={t('onboarding.reasonSaved')}
         value={reason}
-        onChange={(e) => setReason(e.target.value)}
+        onChange={setReason}
         error={tried ? errors.begrunnelse : undefined}
       />
       <div>
@@ -171,8 +173,6 @@ const stateTag: Record<StepState, [PlainKey, 'success' | 'info' | 'warning' | 'n
   later: ['onboarding.stateLater', 'neutral'],
 };
 
-const personOf = (actor: string) => actor.replace(/^operator:(entra:)?/, '');
-
 export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowUp[] => {
   const servicesOf = (org: string) => tenants.find((t) => t.orgNumber === org)?.services ?? 0;
   const asked = new Set(requests.map((r) => r.org));
@@ -182,7 +182,7 @@ export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowU
       org: r.org,
       name: tenants.find((t) => t.orgNumber === r.org)?.name ?? r.orgName ?? r.org,
       contact: r.contactName ?? r.requestedBy,
-      ...(r.decision ? { registeredBy: personOf(r.decision.by) } : {}),
+      ...(r.decision?.byName ? { registeredBy: r.decision.byName } : {}),
       registeredAt: r.decision?.at,
       services: servicesOf(r.org),
     }));
@@ -200,20 +200,9 @@ export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowU
 const daysSince = (iso: string | undefined, now: number) =>
   iso ? Math.floor((now - new Date(iso).getTime()) / dayMs) : 0;
 
-const Card = ({
-  item,
-  reminded,
-  canRemind,
-  onRemind,
-}: {
-  item: FollowUp;
-  reminded: boolean;
-  canRemind: boolean;
-  onRemind: () => Promise<void>;
-}) => {
+const Card = ({ item }: { item: FollowUp }) => {
   const t = useT();
   const f = useFormat();
-  const [busy, setBusy] = useState(false);
   const live = item.services > 0;
   const waited = daysSince(item.registeredAt, Date.now());
   const late = !live && waited > lateAfterDays;
@@ -243,10 +232,7 @@ const Card = ({
       return i === stepNames.length - 1
         ? t('onboarding.servicesPublished', { count: item.services })
         : t('onboarding.timeNotRecorded');
-    if (states[i] === 'late')
-      return t(reminded ? 'onboarding.noProgressReminded' : 'onboarding.noProgress', {
-        days: waited,
-      });
+    if (states[i] === 'late') return t('onboarding.noProgress', { days: waited });
     if (i === 2 && states[i] === 'waiting') return t('onboarding.scopesNote');
     return '';
   };
@@ -287,22 +273,6 @@ const Card = ({
                   {i === 2 ? <NotDecided /> : null}
                 </span>
                 {text ? <span className="meta">{text}</span> : null}
-                {state !== 'late' || reminded ? null : !canRemind ? (
-                  <span className="meta">{t('onboarding.reminderUnavailable')}</span>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    data-size="sm"
-                    className="align-start"
-                    loading={busy}
-                    onClick={() => {
-                      setBusy(true);
-                      void onRemind().finally(() => setBusy(false));
-                    }}
-                  >
-                    {t('onboarding.sendReminder')}
-                  </Button>
-                )}
               </span>
             </li>
           );
@@ -425,14 +395,13 @@ const RegisterDialog = ({
             onChange={(e) => setName(e.target.value)}
             error={tried ? errors.navn : undefined}
           />
-          <Textfield
+          <ReasonField
             id="reg-begrunnelse"
             label={t('onboarding.reason')}
             description={t('onboarding.reasonHint')}
-            multiline
             rows={3}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={setReason}
             error={tried ? errors.begrunnelse : undefined}
           />
           <Details>
@@ -459,11 +428,11 @@ const RegisterDialog = ({
   );
 };
 
-export const Onboarding = ({ api, live = false }: { api: ApiClient; live?: boolean }) => {
+export const Onboarding = ({ api }: { api: ApiClient }) => {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
-  const [state, retry] = useAsync(
+  const [state, retry, refreshing] = useAsync(
     async (signal) => {
       const tenants = await api.listTenants(signal);
       try {
@@ -476,23 +445,7 @@ export const Onboarding = ({ api, live = false }: { api: ApiClient; live?: boole
     [api],
   );
   const [registering, setRegistering] = useState(false);
-  const [reminded, setReminded] = useState<Set<string>>(() => new Set());
   const flash = useFlash();
-
-  const remind = (item: FollowUp) => async () => {
-    try {
-      await api.remindOnboarding(item.org);
-      setReminded((all) => new Set(all).add(item.org));
-      flash.show(
-        tRef.current('onboarding.reminderSent', {
-          contact: item.contact ?? tRef.current('onboarding.contactFallback'),
-          name: item.name,
-        }),
-      );
-    } catch {
-      flash.show(tRef.current('onboarding.reminderFailed'), 'danger');
-    }
-  };
 
   const ready = state.status === 'ready' ? state.data : undefined;
   const list = ready ? followUps(ready.requests, ready.tenants) : [];
@@ -519,7 +472,7 @@ export const Onboarding = ({ api, live = false }: { api: ApiClient; live?: boole
       </div>
       <Flash message={flash.message} />
       {state.status === 'loading' ? (
-        <Loading label={t('onboarding.loading')} />
+        <Loading label={t('onboarding.loading')} shape="cards" rows={3} onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : !state.data.live ? (
@@ -540,15 +493,9 @@ export const Onboarding = ({ api, live = false }: { api: ApiClient; live?: boole
           </Paragraph>
         </EmptyState>
       ) : (
-        <div className="card-grid wide">
+        <div className="card-grid wide refreshing" aria-busy={refreshing || undefined}>
           {list.map((item) => (
-            <Card
-              key={item.org}
-              item={item}
-              reminded={reminded.has(item.org)}
-              canRemind={!live}
-              onRemind={remind(item)}
-            />
+            <Card key={item.org} item={item} />
           ))}
         </div>
       )}

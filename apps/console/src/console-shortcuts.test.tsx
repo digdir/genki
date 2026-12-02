@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { mockEntra, operatorRole } from './auth';
-import { exampleTenants, mockFetch } from './mock';
+import { mockFetch } from './mock';
 import type { EffectiveSettings, SettingInfo } from './types';
 
 document.getAnimations ??= () => [];
@@ -85,20 +85,14 @@ const recording = (base = mockFetch(), settings = false) => {
   return { calls, fetch };
 };
 
-const open = async (hash: string, fetch: typeof globalThis.fetch, live = false) => {
+const open = async (hash: string, fetch: typeof globalThis.fetch) => {
   const auth = mockEntra({ name: 'Lise Dahl', roles: [operatorRole] });
   await auth.login();
   window.location.hash = hash;
-  render(<App auth={auth} fetch={fetch} live={live} />);
+  render(<App auth={auth} fetch={fetch} />);
 };
 
-const startSupport = async () => {
-  fireEvent.change(await screen.findByRole('textbox', { name: /Begrunnelse/ }), {
-    target: { value: 'Kunden er nær kvoten, sak DIG-4421' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Start støttetilgang' }));
-  return screen.findByRole('region', { name: 'Innstillinger › Virksomhet' });
-};
+const settingsFrame = () => screen.findByRole('region', { name: 'Innstillinger › Virksomhet' });
 
 beforeEach(() => {
   window.location.hash = '';
@@ -108,51 +102,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('near quota on the tenants screen', () => {
-  it('links the near quota tag to the monthly token setting in support access', async () => {
-    await open('#/tenants', mockFetch());
-
-    const link = await screen.findByRole('link', {
-      name: 'Nær kvoten: juster månedlig tokenkvote for Eksempeldirektoratet',
-    });
-    expect(link.getAttribute('href')).toBe(
-      '#/support-access?tenant=974222333&tab=settings&setting=usage.monthlyTokens',
-    );
-  });
-
-  it('explains instead of linking when the tenant is still onboarding', async () => {
-    const tenants = exampleTenants.map((x) =>
-      x.orgNumber === '921444555' ? { ...x, tokensMillions: 19, quotaMillions: 20 } : x,
-    );
-    await open('#/tenants', mockFetch(tenants));
-
-    const row = (await screen.findByRole('rowheader', { name: /Fylkeskommunen i Testfylke/ }))
-      .parentElement as HTMLElement;
-    expect(within(row).getByText('Nær kvoten')).toBeTruthy();
-    expect(
-      within(row).getByText('Kvoten kan justeres i støttetilgang når oppstarten er ferdig.'),
-    ).toBeTruthy();
-    expect(within(row).queryByRole('link', { name: /Nær kvoten/ })).toBeNull();
-  });
-});
-
-describe('support access settings', () => {
+describe('organisation settings', () => {
   it('opens on the setting named in the query and focuses it', async () => {
     const { fetch } = recording(mockFetch(), true);
     await open('#/support-access?tenant=974222333&tab=settings&setting=usage.monthlyTokens', fetch);
-    await startSupport();
+    await settingsFrame();
 
-    expect(screen.getByRole('tab', { name: 'Innstillinger' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
     const field = await screen.findByRole('textbox', { name: 'Tokens per måned' });
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
   it('groups settings under their category and shows locked ones with the reason', async () => {
     const { fetch } = recording(mockFetch(), true);
-    await open('#/support-access?tenant=974222333', fetch);
-    const frame = await startSupport();
+    await open('#/support-access?tenant=974222333&tab=settings', fetch);
+    const frame = await settingsFrame();
 
     const groups = within(frame)
       .getAllByRole('heading', { level: 3 })
@@ -169,8 +132,8 @@ describe('support access settings', () => {
 
   it('filters settings by key, label and description', async () => {
     const { fetch } = recording(mockFetch(), true);
-    await open('#/support-access?tenant=974222333', fetch);
-    const frame = await startSupport();
+    await open('#/support-access?tenant=974222333&tab=settings', fetch);
+    const frame = await settingsFrame();
     const search = within(frame).getByRole('searchbox', { name: 'Søk i innstillinger' });
 
     fireEvent.change(search, { target: { value: 'answer.' } });
@@ -194,8 +157,8 @@ describe('support access settings', () => {
 
   it('keeps the search after saving a setting', async () => {
     const { fetch } = recording(mockFetch(), true);
-    await open('#/support-access?tenant=974222333', fetch);
-    const frame = await startSupport();
+    await open('#/support-access?tenant=974222333&tab=settings', fetch);
+    const frame = await settingsFrame();
     const search = within(frame).getByRole('searchbox', { name: 'Søk i innstillinger' });
     fireEvent.change(search, { target: { value: 'answer' } });
 
@@ -204,6 +167,9 @@ describe('support access settings', () => {
     });
     fireEvent.click(within(frame).getByRole('button', { name: 'Lagre' }));
     const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
+      target: { value: 'Kunden er nær kvoten, sak DIG-4421' },
+    });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lagre som endring fra Digdir' }));
     await screen.findByText(/Lagret som endring fra Digdir/);
 
@@ -212,34 +178,6 @@ describe('support access settings', () => {
     expect(
       (within(frame).getByRole('textbox', { name: 'answer.maxWords' }) as HTMLInputElement).value,
     ).toBe('250');
-  });
-});
-
-describe('actions the platform does not have yet', () => {
-  it('hides save, test and disconnect for tracing tools outside mock mode', async () => {
-    await open('#/tracing', mockFetch(), true);
-
-    await screen.findByRole('heading', { name: /Langfuse/ });
-    expect(screen.queryByRole('button', { name: /^(Lagre|Koble til)$/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Koble fra' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Send testspor' })).toBeNull();
-    expect(screen.getByText(/^Ikke tilgjengelig ennå\. Plattformen kan ikke lagre/)).toBeTruthy();
-  });
-
-  it('keeps the tracing actions in mock mode', async () => {
-    await open('#/tracing', mockFetch());
-
-    expect(await screen.findByRole('button', { name: /^(Lagre|Koble til)$/ })).toBeTruthy();
-  });
-
-  it('replaces the onboarding reminder with a reason outside mock mode', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-12T10:00:00Z'));
-    await open('#/onboarding', mockFetch(), true);
-
-    const fylke = await screen.findByRole('article', { name: 'Fylkeskommunen i Testfylke' });
-    expect(within(fylke).queryByRole('button', { name: 'Send påminnelse' })).toBeNull();
-    expect(within(fylke).getByText('Påminnelse: ikke tilgjengelig ennå.')).toBeTruthy();
   });
 });
 

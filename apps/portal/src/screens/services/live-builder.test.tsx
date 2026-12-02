@@ -7,7 +7,6 @@ import { mockAnsattporten } from '../../auth';
 import { logTimelines } from '../../data/log';
 import { exampleDatasets, exampleOrganisations, exampleServices, mockFetch } from '../../mock';
 import type { ModelOption } from '../../types';
-import { openArea } from './setup-areas.test-utils';
 
 document.getAnimations ??= () => [];
 beforeAll(() => {
@@ -85,11 +84,11 @@ const toFirstPublish = async () => {
 
 const leftHeading = 'Dette gjenstår før du kan publisere';
 
+/** Opens the publish page from the header and confirms the risk level there, where it is set. */
 const publishPage = async (reason: string) => {
-  window.location.hash = '#/services/rapportassistenten/setup/risk';
-  fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Publiser' }));
   await screen.findByRole('heading', { level: 1, name: 'Publiser Rapportassistenten' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
   fireEvent.change(screen.getByLabelText(/^Hva er endret, og hvorfor\?/), {
     target: { value: reason },
   });
@@ -293,6 +292,141 @@ describe('the live builder', () => {
     expect(within(published).getByText(/^Lagres i testutgaven med en gang\./)).toBeTruthy();
   });
 
+  const withArchived = (base: typeof globalThis.fetch, refusePublish = false) => {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (/\/tenants\/[^/]+\/services$/.test(url) && (init?.method ?? 'GET') === 'GET')
+        return refusePublish
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              data: [{ id: 'ny-tjeneste', name: 'Ny tjeneste', lifecycle: 'archived' }],
+            });
+      if (refusePublish && init?.method === 'POST' && url.endsWith('/api/definitions'))
+        return new Response(
+          JSON.stringify({
+            type: 'urn:genai:problem:service-archived',
+            title: 'Service archived',
+            status: 409,
+            errors: [{ path: 'lifecycle', message: 'Tjenesten er arkivert' }],
+          }),
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        );
+      return base(input, init);
+    };
+    return fetch;
+  };
+
+  const publishFirst = async () => {
+    const page = await toFirstPublish();
+    fireEvent.click(within(page).getByRole('button', { name: 'Bekreft risikonivå' }));
+    fireEvent.change(within(page).getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Første versjon av tjenesten' },
+    });
+    await waitFor(() => expect(within(page).queryByText(leftHeading)).toBeNull());
+    fireEvent.click(within(page).getByRole('button', { name: 'Publiser' }));
+    return page;
+  };
+
+  it('never gives a new service the id of an archived service in the organisation', async () => {
+    const { calls, fetch } = recorded();
+    await startBuilder(withArchived(fetch));
+    await publishFirst();
+    const published = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
+      expect(call).toBeTruthy();
+      return call?.body as { definition: { metadata: { id: string } } };
+    });
+    expect(published.definition.metadata.id).toBe('ny-tjeneste-2');
+  });
+
+  it('gives a new service published under a free id the public name of that id, not of the service that has the name', async () => {
+    const { calls, fetch } = recorded();
+    await startBuilder(withArchived(fetch));
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Ny tjeneste' } });
+    await publishFirst();
+    const published = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
+      expect(call).toBeTruthy();
+      return call?.body as { definition: { spec: { variants?: { publicName?: string }[] } } };
+    });
+    expect(published.definition.spec.variants?.[0]?.publicName).toBe('ny-tjeneste-2__default');
+  });
+
+  it('says the id belongs to an archived service when the platform refuses it, and links to that service', async () => {
+    const { fetch } = recorded();
+    await startBuilder(withArchived(fetch, true));
+    const page = await publishFirst();
+    expect(
+      await within(page).findByText(
+        'Id-en er brukt av en arkivert tjeneste. Velg en annen id, eller gjenopprett den arkiverte tjenesten.',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(page)
+        .getByRole('link', { name: 'Åpne den arkiverte tjenesten ny-tjeneste' })
+        .getAttribute('href'),
+    ).toBe('#/services/ny-tjeneste');
+    expect(within(page).queryByText(/Teknisk tekst/)).toBeNull();
+  });
+
+  it("publishes a new service's first edition as a new service, so the platform refuses an id another service has", async () => {
+    const { calls, fetch } = recorded();
+    await startBuilder(fetch);
+    await publishFirst();
+    const published = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
+      expect(call).toBeTruthy();
+      return call?.body as { newService?: boolean };
+    });
+    expect(published.newService).toBe(true);
+  });
+
+  it('warns that the id is taken when the platform refuses a new service under it, and links to that service', async () => {
+    const { fetch: base } = recorded();
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === 'POST' && url.endsWith('/api/definitions'))
+        return new Response(
+          JSON.stringify({
+            type: 'urn:genai:problem:service-id-taken',
+            title: 'Navnet er i bruk',
+            status: 409,
+            id: 'ny-tjeneste',
+          }),
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        );
+      return base(input, init);
+    };
+    await startBuilder(fetch);
+    const page = await publishFirst();
+    expect(
+      await within(page).findByText(
+        'Tjenesten «ny-tjeneste» finnes allerede, kanskje arkivert. Publiser igjen for å få neste ledige id, eller gi den nye tjenesten et annet navn under Formål og målgruppe.',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(page).getByRole('link', { name: 'Åpne tjenesten ny-tjeneste' }).getAttribute('href'),
+    ).toBe('#/services/ny-tjeneste');
+    expect(
+      within(page).queryByText('Publiseringen feilet. Ingenting er endret. Prøv igjen.'),
+    ).toBeNull();
+  });
+
+  it("shows the first publish page's API call as the publish of a new service under the free id", async () => {
+    const { fetch } = recorded();
+    await startBuilder(withArchived(fetch));
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Ny tjeneste' } });
+    const page = await toFirstPublish();
+    fireEvent.click(within(page).getByRole('button', { name: /Vis API-kall/ }));
+    const panel = await screen.findByRole('dialog', { name: /Publiser/ });
+    await waitFor(() => {
+      const text = panel.textContent ?? '';
+      expect(text).toContain('"newService":true');
+      expect(text).toContain('"id":"ny-tjeneste-2"');
+      expect(text).toContain('"publicName":"ny-tjeneste-2__default"');
+    });
+  });
+
   it('checks the definition again when the risk level is fixed on the first publish page, and then publishes', async () => {
     const riskError = 'a service that decides about people needs the high risk class';
     const { calls, fetch } = recorded((body) =>
@@ -458,7 +592,11 @@ describe('the live builder and the server draft', () => {
     createdAt: '2026-10-07T10:00:00Z',
   };
 
-  const openService = async (hash: string, quality = {}) => {
+  const openService = async (
+    hash: string,
+    quality = {},
+    reply: (url: string, init?: RequestInit) => Response | undefined = () => undefined,
+  ) => {
     const calls: Call[] = [];
     const base = mockFetch(exampleServices, logTimelines, liveModels, exampleDatasets, {
       features: { quality },
@@ -467,7 +605,7 @@ describe('the live builder and the server draft', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined;
       calls.push({ url, method: init?.method ?? 'GET', body });
-      return base(input, init);
+      return reply(url, init) ?? base(input, init);
     };
     const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
     await auth.login();
@@ -500,7 +638,39 @@ describe('the live builder and the server draft', () => {
     expect(published?.body).toMatchObject({
       definition: { spec: { strategy: { config: { instructions: after } } } },
     });
-    expect(draftWrites(calls, 'DELETE')[0]?.body).toEqual({ revision: 2 });
+    // The risk level is confirmed on the publish page, which publishes what the page holds.
+    expect(draftWrites(calls, 'DELETE')[0]?.body).toEqual({ revision: 1 });
+  });
+
+  it('opens the publish page from Publiser with nothing changed, so a published service can change only a Sikkerhetsregel', async () => {
+    const { calls } = await openService('#/services/rapportassistenten/setup/instructions');
+    await screen.findByLabelText('Instruksjoner til tjenesten', {}, { timeout: 5000 });
+    const header = screen
+      .getByRole('heading', { level: 1, name: 'Rapportassistenten' })
+      .closest('header') as HTMLElement;
+    const open = within(header).getByRole('button', { name: 'Publiser' });
+    expect(open.getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.click(open);
+    await screen.findByRole('heading', { level: 1, name: 'Publiser Rapportassistenten' });
+
+    const guards = screen.getByRole('region', { name: 'Sikkerhetsregler' });
+    fireEvent.click(within(guards).getByRole('button', { name: 'Legg til sikkerhetsregel' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /^Fjern personopplysninger/ }));
+    await waitFor(() => expect(draftWrites(calls, 'PUT').length).toBeGreaterThan(0));
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekreft risikonivå' }));
+    fireEvent.change(screen.getByLabelText(/^Hva er endret, og hvorfor\?/), {
+      target: { value: 'Filtrer personopplysninger' },
+    });
+    await publishOnPage(document.body);
+
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions')),
+      ).toBeTruthy(),
+    );
+    const sent = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'))
+      ?.body as { definition: { spec: Spec } };
+    expect(sent.definition.spec.guardrails['pii-before-model']).toBeTruthy();
   });
 
   it('publishes a service in use from the publish page, saves a new edition and returns to Oppsett', async () => {
@@ -521,6 +691,22 @@ describe('the live builder and the server draft', () => {
     expect(published[0]?.body).toMatchObject({
       definition: { spec: { strategy: { config: { instructions: 'Svar kort.' } } } },
     });
+  });
+
+  it('publishes a service in use as its next version, not as a new service', async () => {
+    const { calls } = await openService('#/services/rapportassistenten/setup/instructions');
+    await screen.findByLabelText('Instruksjoner til tjenesten');
+    fireEvent.change(instructions(), { target: { value: 'Svar kort.' } });
+    await waitFor(() => expect(draftWrites(calls, 'PUT').length).toBeGreaterThan(0));
+
+    await publishOnPage(await publishPage('Kortere svar til brukerne'));
+
+    const published = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
+      expect(call).toBeTruthy();
+      return call?.body as Record<string, unknown>;
+    });
+    expect(published).not.toHaveProperty('newService');
   });
 
   it('publishes nothing when the person cancels on the publish page of a service in use', async () => {
@@ -650,21 +836,9 @@ describe('the live builder and the server draft', () => {
       '#/services/rapportassistenten/setup/purpose?edition=in-use',
     );
     await within(header).findByText(/^Det brukerne har nå/);
-    expect(await screen.findByRole('tab', { name: 'Prøv' })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: 'Byggeassistent' })).toBeNull();
-  });
-
-  it('says Prøv in the in use view tries the edition users have, not the test edition', async () => {
-    const header = await openWith(
-      olderInUse(),
-      '#/services/rapportassistenten/setup/purpose?edition=in-use',
-    );
-    await within(header).findByText(/^Det brukerne har nå/);
-    expect(
-      await screen.findByText(
-        'Prøver utgave 6, som brukerne har. Bare du ser svaret. Koster som en vanlig kjøring.',
-      ),
-    ).toBeTruthy();
+    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
+    expect(screen.queryByRole('textbox', { name: 'Skriv til assistenten' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Byggeassistent' })).toBeNull();
   });
 
   it('offers no Publiser on Historikk, which shows what users have', async () => {
@@ -717,7 +891,7 @@ describe('the live builder and the server draft', () => {
       ['interface', 'Utforming'],
       ['versions', 'Historikk'],
       ['quality', 'Kvalitet'],
-      ['settings', 'Oppsett'],
+      ['settings', 'Avansert'],
       ['log', 'Teknisk'],
       ['setup', 'Oppsett'],
     ] as const) {
@@ -794,13 +968,49 @@ describe('the live builder and the server draft', () => {
     );
   });
 
-  it('offers Prøv in the header, leading to the service in Prøveområdet', async () => {
-    await openService('#/services/rapportassistenten');
-    const header = (
-      await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' })
-    ).closest('header') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Prøv' }).getAttribute('href')).toBe(
-      '#/playground?service=rapportassistenten',
+  it('publishes a second copy of a service as a new service under the next free id, with the public name of that id', async () => {
+    const { calls } = await openService('#/services/rapportassistenten', {}, (url, init) =>
+      /\/tenants\/[^/]+\/services$/.test(url) && (init?.method ?? 'GET') === 'GET'
+        ? Response.json({
+            data: [
+              { id: 'rapportassistenten', name: 'Rapportassistenten', lifecycle: 'active' },
+              {
+                id: 'kopi-av-rapportassistenten',
+                name: 'Kopi av Rapportassistenten',
+                lifecycle: 'active',
+              },
+            ],
+          })
+        : undefined,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    await waitFor(() =>
+      expect(window.location.hash).toMatch(/^#\/services\/utkast-[0-9a-f]{8}\/setup$/),
+    );
+    await screen.findByLabelText('Navn');
+
+    const page = await toFirstPublish();
+    const confirm = within(page).queryByRole('button', { name: 'Bekreft risikonivå' });
+    if (confirm) fireEvent.click(confirm);
+    fireEvent.change(within(page).getByLabelText('Hva er endret, og hvorfor?'), {
+      target: { value: 'Andre kopi av rapportassistenten' },
+    });
+    await waitFor(() => expect(within(page).queryByText(leftHeading)).toBeNull());
+    fireEvent.click(within(page).getByRole('button', { name: 'Publiser' }));
+
+    const published = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'POST' && c.url.endsWith('/api/definitions'));
+      expect(call).toBeTruthy();
+      return call?.body as {
+        newService?: boolean;
+        definition: { metadata: { id: string }; spec: { variants?: { publicName?: string }[] } };
+      };
+    });
+    expect(published.newService).toBe(true);
+    expect(published.definition.metadata.id).toBe('kopi-av-rapportassistenten-2');
+    expect(published.definition.spec.variants?.[0]?.publicName).toBe(
+      'kopi-av-rapportassistenten-2__default',
     );
   });
 
@@ -826,7 +1036,7 @@ describe('the live builder and the server draft', () => {
     window.location.hash = '#/services/rapportassistenten/quality';
     await new Promise((resolve) => setTimeout(resolve, 50));
     window.location.hash = '#/services/rapportassistenten/setup';
-    await screen.findByRole('navigation', { name: 'Deler av oppsettet' });
+    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(definitionReads()).toBe(before);
@@ -929,7 +1139,7 @@ describe('the live builder when the draft is outdated', () => {
     const warning = await within(dialog).findByText('Testutgaven bygger på en eldre utgave');
     const alert = warning.closest('[role="alert"]') as HTMLElement;
     expect(within(alert).getByText('Modell')).toBeTruthy();
-    expect(publishes(calls)[0]?.body).toMatchObject({ draftRevision: 2 });
+    expect(publishes(calls)[0]?.body).toMatchObject({ draftRevision: 1 });
 
     fireEvent.click(within(alert).getByRole('button', { name: 'Oppdater testutgaven' }));
     expect(await within(dialog).findByText(/Testutgaven er oppdatert/)).toBeTruthy();
@@ -966,8 +1176,7 @@ describe('the live builder when the draft is outdated', () => {
       definition: { spec: { strategy: { config: { instructions: 'Svar utfyllende.' } } } },
     });
     fireEvent.click(within(dialog).getByRole('link', { name: 'Avbryt' }));
-    await screen.findByRole('navigation', { name: 'Deler av oppsettet' });
-    openArea(/^Formål og målgruppe/);
+    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
     await waitFor(() =>
       expect(
         (screen.getByLabelText('Instruksjoner til tjenesten') as HTMLTextAreaElement).value,
@@ -1075,8 +1284,6 @@ describe('a new service saved as a draft on the server', () => {
         calls.push({ url, method: 'PUT', body: undefined });
         return new Promise<Response>(() => undefined);
       }
-      if (url.includes('/tenants/999777666/definitions/template'))
-        await new Promise((resolve) => setTimeout(resolve, 50));
       return base(input, init);
     };
     const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
@@ -1092,6 +1299,31 @@ describe('a new service saved as a draft on the server', () => {
 
     expect(draftWrites(calls, 'PUT').filter((c) => c.url.includes('/tenants/999777666/'))).toEqual(
       [],
+    );
+  });
+
+  it('saves the new service in the organisation the address names when the address changes it', async () => {
+    const { calls, fetch: base } = quiet();
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === 'PUT' && url.includes('/tenants/999888777/') && draftPath.test(url)) {
+        calls.push({ url, method: 'PUT', body: undefined });
+        return new Promise<Response>(() => undefined);
+      }
+      return base(input, init);
+    };
+    const auth = mockAnsattporten({ name: 'Ingrid Berg', organisations: exampleOrganisations });
+    await auth.login();
+    window.location.hash = '#/services/new';
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(draftWrites(calls, 'PUT')).toHaveLength(1));
+
+    window.location.hash = '#/services/new?org=999777666';
+
+    await waitFor(() =>
+      expect(
+        draftWrites(calls, 'PUT').filter((c) => c.url.includes('/tenants/999777666/')),
+      ).toHaveLength(1),
     );
   });
 
@@ -1173,6 +1405,19 @@ describe('a new service saved as a draft on the server', () => {
     ).toBeTruthy();
   });
 
+  it('goes on from the setup of a draft to Utforming, the next tab, at the address the tab links to', async () => {
+    const { id } = await startNamed('Permisjonssvar');
+
+    const next = await screen.findByRole('link', { name: 'Videre til Utforming' });
+    expect(next.getAttribute('href')).toBe(
+      screen.getByRole('tab', { name: 'Utforming' }).getAttribute('href'),
+    );
+    fireEvent.click(next);
+
+    await waitFor(() => expect(window.location.hash).toBe(`#/services/${id}/interface`));
+    expect(await screen.findByRole('tab', { name: 'Utforming', selected: true })).toBeTruthy();
+  });
+
   it('opens a saved draft-only service in the one-form Oppsett, with the assistant beside it', async () => {
     const { fetch, id } = await startNamed('Permisjonssvar');
 
@@ -1250,6 +1495,17 @@ describe('a new service saved as a draft on the server', () => {
       [id, { revision: revisions(calls).length }],
     ]);
     expect(await screen.findByText('Ingen tjenester ennå')).toBeTruthy();
+  });
+
+  it('offers a returning draft one delete, below its setup, and none in the header', async () => {
+    const { fetch, id } = await startNamed('Permisjonssvar');
+
+    await elsewhere(fetch, `#/services/${id}/setup`);
+
+    await screen.findByLabelText('Navn');
+    const head = document.querySelector('.service-head') as HTMLElement;
+    expect(within(head).queryByRole('button', { name: 'Slett utkastet' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Slett utkastet' })).toHaveLength(1);
   });
 
   it('offers to delete the draft of a service never published, and not the draft of a published one', async () => {

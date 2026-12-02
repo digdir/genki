@@ -214,8 +214,14 @@ export const keyAllows = (
 export const isGrantedClient = (principal: Principal) =>
   principal.scopes?.includes(CLIENT_GRANT_SCOPE) ?? false;
 
+export const isMaskinportenClient = (principal: Principal) =>
+  (principal.kind === 'agency-system' || principal.kind === 'vendor-system') &&
+  principal.client !== undefined &&
+  !isApiKeyPrincipal(principal);
+
 export const isUnregisteredClient = (principal: Principal) =>
-  principal.scopes?.includes(UNREGISTERED_CLIENT_SCOPE) ?? false;
+  (principal.scopes?.includes(UNREGISTERED_CLIENT_SCOPE) ?? false) ||
+  (isMaskinportenClient(principal) && !isGrantedClient(principal));
 
 export const clientGrants = (
   principal: Principal,
@@ -240,7 +246,12 @@ export const clientGrants = (
 };
 
 export const grantsOf = (principal: Principal): KeyGrants | undefined => {
-  if (!isApiKeyPrincipal(principal) && !isGrantedClient(principal)) return undefined;
+  if (
+    !isApiKeyPrincipal(principal) &&
+    !isGrantedClient(principal) &&
+    !isMaskinportenClient(principal)
+  )
+    return undefined;
   const scopes = principal.scopes ?? [];
   const after = (prefix: string) =>
     scopes.filter((s) => s.startsWith(prefix)).map((s) => s.slice(prefix.length));

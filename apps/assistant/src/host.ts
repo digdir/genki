@@ -1,6 +1,8 @@
 import type { Locale } from '@genai/i18n';
-import type { RefBlockPayload } from '@genai/ui-assembly';
+import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
+import type { ComponentType, ReactNode } from 'react';
+import type { InterfaceLooks } from './looks.js';
 
 export type Text = string | { nb: string; en: string };
 
@@ -18,6 +20,8 @@ export interface HostView {
     audience: string;
     altinnResource: string | null;
   };
+  languages?: Locale[];
+  theme?: HostTheme | null;
   icon?: string | null;
   menu: MenuItem[];
   pages: { id: string; title: Text }[];
@@ -33,6 +37,42 @@ export const showIcon = (icon: string | null | undefined) => {
   if (!icon?.startsWith('data:image/')) return;
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (link) link.href = icon;
+};
+
+export interface HostTheme {
+  css: string | null;
+  colorScheme: 'light' | 'dark' | 'auto';
+  shell?: ShellSizes | undefined;
+}
+
+export const themeStylesheet = (css: string) =>
+  /^\/v1\/themes\/[0-9a-f]{64}\.css$/.test(css) ? `/api${css}` : undefined;
+
+export const showTheme = (
+  theme: HostTheme | null | undefined,
+  doc: Document,
+  chosenScheme: string | null,
+) => {
+  const href = theme?.css ? themeStylesheet(theme.css) : undefined;
+  const linked = doc.querySelector<HTMLLinkElement>('link[data-genki-theme]');
+  if (!href) {
+    linked?.remove();
+  } else if (linked?.getAttribute('href') !== href) {
+    const link = linked ?? doc.createElement('link');
+    link.rel = 'stylesheet';
+    link.dataset.genkiTheme = '';
+    link.href = href;
+    if (!linked) doc.head.append(link);
+  }
+  if (chosenScheme) return;
+  doc.documentElement.dataset.colorScheme = theme?.colorScheme ?? 'auto';
+};
+
+export const choosesLanguage = (view: HostView) => (view.languages ?? []).length !== 1;
+
+export const lockedLanguage = (view: HostView, locale: Locale): Locale | undefined => {
+  const languages = view.languages ?? [];
+  return languages.length === 0 || languages.includes(locale) ? undefined : languages[0];
 };
 
 export const textIn = (text: Text, locale: Locale) =>
@@ -73,6 +113,17 @@ const found = async <T>(response: Response): Promise<T | undefined> => {
   return (await response.json()) as T;
 };
 
+const redirectLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export const redirectAddress = (answer: unknown, path: string): string | undefined => {
+  const to = (answer as { redirectTo?: unknown } | undefined)?.redirectTo;
+  if (typeof to !== 'string' || to.length > 253) return undefined;
+  const labels = to.split('.');
+  if (labels.length < 2 || !labels.every((l) => redirectLabel.test(l))) return undefined;
+  const rest = path.startsWith('/') && !path.startsWith('//') ? path : '/';
+  return `https://${to}${rest}`;
+};
+
 export const loadHost = async (fetcher: typeof fetch, hostname: string) =>
   found<HostView>(await fetcher(`/api/v1/hosts/${encodeURIComponent(hostname)}`));
 
@@ -84,6 +135,7 @@ export const loadPage = async (fetcher: typeof fetch, hostname: string, id: stri
 export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
+  LookScope?: ComponentType<{ children: ReactNode }> | undefined;
 }
 
 /** The layout the service runs and its pinned blocks, read as the signed-in person through its first variant. */
@@ -91,15 +143,21 @@ export const loadLayout = async (
   fetcher: typeof fetch,
   service: string,
   credentials: Record<string, string>,
-) => {
+): Promise<ShownInterface | undefined> => {
   const headers = { ...credentials, accept: 'application/json' };
   const models = await found<{ data: { id: string }[] }>(
     await fetcher('/api/v1/models', { headers }),
   );
   const model = models?.data.find((m) => m.id.startsWith(`${service}__`))?.id;
   if (!model) return undefined;
-  const shown = await found<{ layout?: AssistantLayout; blocks?: Record<string, RefBlockPayload> }>(
-    await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }),
-  );
-  return shown?.layout ? { layout: shown.layout, blocks: shown.blocks ?? {} } : undefined;
+  const shown = await found<{
+    layout?: AssistantLayout;
+    blocks?: Record<string, RefBlockPayload>;
+    looks?: InterfaceLooks | null;
+  }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
+  if (!shown?.layout) return undefined;
+  const LookScope = shown.looks
+    ? await (await import('./looks.js')).loadLook(shown.looks, document)
+    : undefined;
+  return { layout: shown.layout, blocks: shown.blocks ?? {}, LookScope };
 };

@@ -18,19 +18,18 @@ param minReplicas = 1
 param maxReplicas = 2
 param workerRevisionsMode = 'Multiple'
 
-// Test's own knowledge server (ADR 0042). Small to start (8 GiB, 64 GB): compute moves up or down with a short
-// restart, the disk only grows. Autogrow took the disk to 128 GB in November 2026, and the template follows it,
-// since Azure refuses a smaller size. Geo-redundant backup is set only when the server is created.
+// Test's own knowledge server (ADR 0042). Started at 8 GiB and 64 GB; moved to 32 GiB in November 2026 to keep the
+// Kudos vector index (13.6 GB) in memory. Compute moves up or down with a short restart, the disk only grows.
+// Autogrow took the disk to 128 GB in November 2026, and the template follows it, since Azure refuses a smaller size. Geo-redundant backup is set only when the server is created.
 // The workflows pass an unset variable as an empty value, which the default does not cover.
 var knowledgeStage = readEnvironmentVariable('KNOWLEDGE_SERVER_STAGE', '')
 param knowledgeServerStage = empty(knowledgeStage) ? 'none' : knowledgeStage
-param knowledgePostgresSkuName = 'Standard_D2ds_v5'
-param knowledgePostgresSkuTier = 'GeneralPurpose'
+param knowledgePostgresSkuName = 'Standard_E4ds_v5'
+param knowledgePostgresSkuTier = 'MemoryOptimized'
 param knowledgePostgresStorageSizeGB = 128
-// Raised to P30 by hand when the Kudos fill ran out of disk burst on 2026-11-14 (issue 599), and set here so infra
-// leaves it there. The tier test steps down to waits for a week of Kudos searches; see infra/README.md, "Disk tier".
-param knowledgePostgresPerformanceTier = 'P30'
-param knowledgePostgresVCores = 2
+// P30 by hand for the Kudos fill on 2026-11-14 (issue 599), then P20 from measured load; see infra/README.md, "Disk tier".
+param knowledgePostgresPerformanceTier = 'P20'
+param knowledgePostgresVCores = 4
 param knowledgePostgresBackupRetentionDays = 7
 param knowledgePostgresGeoRedundantBackup = 'Disabled'
 param knowledgePostgresHighAvailability = 'Disabled'
@@ -54,6 +53,8 @@ param keyVaultSecretNames = concat(
   empty(altinnPeople) || empty(altinnPeopleClient) ? [] : ['altinn-people-maskinporten-key']
 )
 
+var emailDomain = readEnvironmentVariable('ENTRA_EMAIL_DOMAIN', '')
+
 // An unset variable comes as an empty value here too.
 var langfuseContent = readEnvironmentVariable('LANGFUSE_INSTANCE_RECEIVES_CONTENT', '')
 
@@ -65,27 +66,44 @@ param appEnv = {
   LANGFUSE_INSTANCE_RECEIVES_CONTENT: empty(langfuseContent) ? 'true' : langfuseContent
   TRACES_ENDPOINT: readEnvironmentVariable('TRACES_ENDPOINT', '')
   TRACES_RESIDENCY: readEnvironmentVariable('TRACES_RESIDENCY', '')
-  LOCKDOWN_ENTRA_GROUPS: readEnvironmentVariable('LOCKDOWN_ENTRA_GROUPS', '')
-  LOCKDOWN_USER_GROUPS: readEnvironmentVariable('LOCKDOWN_USER_GROUPS', '')
-  LOCKDOWN_SERVICE_GROUPS: readEnvironmentVariable('LOCKDOWN_SERVICE_GROUPS', '')
-  LOCKDOWN_SERVICE_CLIENT_IDS: readEnvironmentVariable('LOCKDOWN_SERVICE_CLIENT_IDS', '')
-  LOCKDOWN_ENTRA_EMAIL_DOMAIN: readEnvironmentVariable('LOCKDOWN_ENTRA_EMAIL_DOMAIN', 'digdir.no')
+  OPERATOR_ENTRA_GROUPS: readEnvironmentVariable('OPERATOR_ENTRA_GROUPS', '')
+  MEMBER_ENTRA_GROUPS: readEnvironmentVariable('MEMBER_ENTRA_GROUPS', '')
+  SERVICE_ENTRA_GROUPS: readEnvironmentVariable('SERVICE_ENTRA_GROUPS', '')
+  SERVICE_ENTRA_CLIENT_IDS: readEnvironmentVariable('SERVICE_ENTRA_CLIENT_IDS', '')
+  ENTRA_EMAIL_DOMAIN: empty(emailDomain) ? 'digdir.no' : emailDomain
   OPERATOR_CLIENT_IDS: readEnvironmentVariable('OPERATOR_CLIENT_IDS', '')
   GATEWAY_USAGE_URL: 'https://api.aivar.no'
   GATEWAY_USAGE_APP_CLIENT_ID: '334f8fa1-437e-4b84-bceb-f320fb60f3ed'
   GATEWAY_USAGE_APP_TENANT: '008e560f-08af-4cec-a056-b35447503991'
   GATEWAY_USAGE_APP_SCOPE: 'api://3eca282e-8b4d-49d6-991f-79849dffd652/.default'
+  // The sites whose cited PDFs the API serves in Dokumentvisning (ADR 0066, infra/README.md).
+  GENAI_DOCUMENT_FILE_ORIGINS: 'https://kudos.dfo.no'
+  // The demo-recorder workflow records what the console queues (ADR 0059).
+  GENAI_DEMO_RECORDER: readEnvironmentVariable('DEMO_RECORDER_MODE', '') == 'job' ? 'job' : 'scheduled'
+  DEMO_RECORDER_KEY_SHA256: readEnvironmentVariable('DEMO_RECORDER_KEY_SHA256', '')
 }
 
 // What issue 464 turns when genki-test becomes production; the resource names stay genai-test-*.
 param platformTier = 'test'
-param lockdown = true
+param lockdown = !productionLogin
 param tracesEnvironment = 'test'
 param testRunnerKeys = true
 
-param ansattportenIssuer = readEnvironmentVariable('ANSATTPORTEN_ISSUER', '')
-param altinnResource = readEnvironmentVariable('ALTINN_RESOURCE', 'urn:altinn:resource:digdir-genai-platform')
-param altinnPdpUrl = readEnvironmentVariable('ALTINN_PDP_URL', '')
+// Production Ansattporten turns on its own client and turns lockdown off (docs/runbook.md, "Production Ansattporten").
+var issuer = readEnvironmentVariable('ANSATTPORTEN_ISSUER', '')
+var productionLogin = issuer == 'https://ansattporten.no'
+var altinnPdp = readEnvironmentVariable('ALTINN_PDP_URL', '')
+param ansattportenIssuer = !empty(issuer) && !contains(['https://test.ansattporten.no', 'https://ansattporten.no'], issuer)
+  ? fail('ANSATTPORTEN_ISSUER must be https://test.ansattporten.no or https://ansattporten.no')
+  : productionLogin && hostnamesStage != 'certificates'
+      ? fail('production Ansattporten knows only login.apps.genki.digdir.cloud; set HOSTNAMES_STAGE=certificates first')
+      : issuer
+param altinnResource = productionLogin
+  ? 'urn:altinn:resource:digdir-genai-platform'
+  : 'urn:altinn:resource:digdir-genai-platform-test'
+param altinnPdpUrl = productionLogin && !empty(altinnPdp) && altinnPdp != 'https://platform.altinn.no'
+  ? fail('production Ansattporten lists organisations from production Altinn; set ALTINN_PDP_URL to https://platform.altinn.no or delete it')
+  : altinnPdp
 param altinnPdpMaskinportenClientId = readEnvironmentVariable('ALTINN_PDP_MASKINPORTEN_CLIENT_ID', '')
 param maskinportenIssuer = readEnvironmentVariable('MASKINPORTEN_ISSUER', '')
 param maskinportenTokenUrl = readEnvironmentVariable('MASKINPORTEN_TOKEN_URL', '')
@@ -93,36 +111,57 @@ param altinnPeopleUrl = altinnPeople
 param altinnPeopleMaskinportenClientId = altinnPeopleClient
 param altinnPeopleMaskinportenScope = readEnvironmentVariable('ALTINN_PEOPLE_MASKINPORTEN_SCOPE', '')
 param operatorSubjects = readEnvironmentVariable('OPERATOR_SUBJECTS', '')
-param platformTenant = readEnvironmentVariable('PLATFORM_TENANT', '')
-param portalClientId = readEnvironmentVariable('PORTAL_CLIENT_ID', '')
-param workspaceClientId = readEnvironmentVariable('WORKSPACE_CLIENT_ID', '')
-param consoleClientId = readEnvironmentVariable('CONSOLE_CLIENT_ID', '')
-param consoleTokenEndpoint = readEnvironmentVariable('CONSOLE_TOKEN_ENDPOINT', '')
+var platformOrgSet = readEnvironmentVariable('PLATFORM_TENANT', '')
+var platformOrg = empty(platformOrgSet) ? '991825827' : platformOrgSet
+param platformTenant = platformOrg
 
+// The names moved to genki.digdir.cloud; those under genki-test.digdir.cloud stay bound and redirect (infra/README.md, "Moving to a new zone").
+var stage = readEnvironmentVariable('HOSTNAMES_STAGE', '')
+var hostnamesStage = empty(stage) ? 'none' : stage
 param hostnames = {
-  api: 'api.genki-test.digdir.cloud'
-  portal: 'portal.genki-test.digdir.cloud'
-  workspace: 'workspace.genki-test.digdir.cloud'
-  console: 'console.genki-test.digdir.cloud'
-  assistant: 'assistant.genki-test.digdir.cloud'
+  api: 'api.genki.digdir.cloud'
+  portal: 'portal.genki.digdir.cloud'
+  console: 'console.genki.digdir.cloud'
+  assistant: 'assistant.genki.digdir.cloud'
 }
-param customDomainsStage = readEnvironmentVariable('CUSTOM_DOMAINS_STAGE', 'none')
+param customDomainsStage = hostnamesStage
 param existingCertificates = {}
 param createDnsZone = true
-param dnsZoneName = 'genki-test.digdir.cloud'
-// Each hostname moves none, hostnames, certificates, one deploy at a time (infra/README.md, "Hosted hostnames").
+param dnsZoneName = 'genki.digdir.cloud'
+param previousDnsZoneName = 'genki-test.digdir.cloud'
 param assistantHostEnabled = true
 param assistantBffEnabled = true
-param assistantHostnameStage = 'certificates'
+param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
-  { subdomain: 'kunnskap', tenant: '312521172', stage: 'certificates' }
+  { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
+  // The assistant for the submissions to the new national AI strategy. Added after the move, so it has
+  // no name under genki-test.digdir.cloud and its own stage.
+  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'certificates', previousZone: false }
 ]
+var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
+param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
+param blockOriginStage = empty(blockStage) ? 'none' : blockStage
+param blockOriginDnsZone = readEnvironmentVariable('BLOCK_ORIGIN_DNS_ZONE', '')
 // genki's platform login client for hosted Clients without oidc (infra/README.md, "Platform login").
-param platformLoginClientId = 'dde98722-c952-4172-a5d6-10bdf721680f'
-param platformLoginStage = 'certificates'
+param platformLoginClientId = productionLogin ? 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5' : 'dde98722-c952-4172-a5d6-10bdf721680f'
+param platformLoginSecretName = productionLogin ? 'platform-login-client-secret-prod' : 'platform-login-client-secret'
+param platformLoginStage = hostnamesStage
+param hostnameBinderEnabled = readEnvironmentVariable('HOSTNAME_BINDER_ENABLED', 'true') != 'false'
+param hostnameBinderAudience = readEnvironmentVariable('HOSTNAME_BINDER_AUDIENCE', '')
+
+var recorderAudience = readEnvironmentVariable('DEMO_RECORDER_AUDIENCE', '')
+param demoRecorderEnabled = readEnvironmentVariable('DEMO_RECORDER_JOB_ENABLED', '') == 'true'
+param demoRecorderAudience = empty(recorderAudience) ? hostnameBinderAudience : recorderAudience
+param demoRecorderSettings = {
+  speechEndpoint: readEnvironmentVariable('DEMO_SPEECH_ENDPOINT', '')
+  audioEndpoint: readEnvironmentVariable('DEMO_AUDIO_ENDPOINT', '')
+  elevenLabsKeySecret: readEnvironmentVariable('DEMO_ELEVENLABS_KEY_SECRET_NAME', '')
+  signInKeySecret: readEnvironmentVariable('DEMO_SIGN_IN_KEY_SECRET_NAME', '')
+}
 
 param alertsEnabled = true
 param alertEmails = readEnvironmentVariable('ALERT_EMAILS', '')
+param alertMailMaxSeverity = 1
 param healthCheckFrequencySeconds = 300
 // Off until the deploy identity may write a rule scoped to the subscription (infra/README.md, "Backups").
 param serviceHealthAlertEnabled = false

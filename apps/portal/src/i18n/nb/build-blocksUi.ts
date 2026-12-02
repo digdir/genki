@@ -41,6 +41,7 @@ export const blocksUi = {
     tryNotReady:
       'Oppsettet er ikke klart til å prøves ennå. {problems} Fyll ut det som mangler i Oppsett, og prøv igjen. {notStored}',
     reload: 'Start samtalen på nytt',
+    noAddress: 'Forhåndsvisning',
     fullscreen: 'Vis større',
     exitFullscreen: 'Vis mindre',
     backToBuilder: 'Tilbake til byggeren',
@@ -105,8 +106,8 @@ export const blocksUi = {
     suggestion: 'Forslag {n}',
     addSuggestion: 'Legg til forslag',
     removeSuggestion: 'Fjern forslag {n}',
-    settingsNote: 'Notat i Mine innstillinger',
-    settingsNoteHelp: 'Står nederst i Mine innstillinger.',
+    settingsNote: 'Notat i Innstillinger',
+    settingsNoteHelp: 'Står nederst i Innstillinger.',
     collectionsTitle: 'Dokumentsamlinger',
     noCollections:
       'Tjenesten søker ikke i noen dokumentsamling ennå. Legg til en dokumentsamling i Oppsett.',

@@ -1,6 +1,14 @@
-import { Alert, Button, Heading, Link, Paragraph, Spinner } from '@digdir/designsystemet-react';
+import {
+  Alert,
+  Button,
+  Card,
+  Heading,
+  Link,
+  Paragraph,
+  Spinner,
+} from '@digdir/designsystemet-react';
 import type { Locale } from '@genai/i18n';
-import { LanguageChoice, useLocale } from '@genai/i18n/react';
+import { LocaleProvider, useLocale } from '@genai/i18n/react';
 import {
   Assistant,
   browserStorage,
@@ -11,22 +19,25 @@ import {
   type AssistantProfile,
 } from '@genai/ui-assembly';
 import { Markdown } from '@genai/ui-blocks';
-import { lookOf, type AssistantLayout } from '@genai/ui-blocks/builder';
 import { ArrowLeftIcon, ExternalLinkIcon, FileTextIcon } from '@navikt/aksel-icons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  choosesLanguage,
   inLanguage,
   isPageLink,
   loadHost,
+  redirectAddress,
   loadLayout,
   type ShownInterface,
   loadPage,
+  lockedLanguage,
   showIcon,
+  showTheme,
   textIn,
   type HostView,
   type Page,
 } from './host';
-import { bffSignIn, type HostSession, type HostSignIn } from './bff';
+import { bffSignIn, type HostSession, type HostSignIn, type SignedIn } from './bff';
 import type { HostLogin, Login } from './login';
 import { useT } from './i18n';
 
@@ -46,6 +57,12 @@ interface Session {
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
+
+/** The chosen organisation by its name where the login gave one, else its number. */
+const organisationOf = (who: SignedIn) =>
+  who.organisations.find((o) => o.orgNumber === who.organisation)?.name ??
+  who.organisation ??
+  undefined;
 
 const withToken = (session: { name: string; token: string }): Session => ({
   name: session.name,
@@ -72,45 +89,14 @@ const useLoaded = <T,>(load: () => Promise<T | undefined>, deps: readonly unknow
   return state;
 };
 
-const Header = ({
-  host,
-  session,
-  onSignOut,
-}: {
-  host: HostView;
-  session: Session | undefined;
-  onSignOut: () => void;
-}) => {
-  const t = useT();
+/** The service's name in the corner, a way home and nothing else: the choices are the assistant's. */
+const ServiceName = ({ host }: { host: HostView }) => {
   const { locale } = useLocale();
   return (
-    <header className="ah-header">
+    <header className="ah-top">
       <a className="ah-name" href="/">
         {textIn(host.name, locale)}
       </a>
-      {host.menu.length > 0 ? (
-        <nav aria-label={t('host.menu')}>
-          <ul className="ah-menu">
-            {host.menu.map((item) => (
-              <li key={'page' in item ? `page:${item.page}` : `href:${item.href}`}>
-                {'page' in item ? (
-                  <a href={`/${item.page}`}>{textIn(item.label, locale)}</a>
-                ) : (
-                  <a href={item.href} target="_blank" rel="noopener noreferrer">
-                    {textIn(item.label, locale)}
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </nav>
-      ) : null}
-      <LanguageChoice className="ah-language" />
-      {session ? (
-        <Button variant="tertiary" data-size="sm" onClick={onSignOut}>
-          {t('host.signOut')}
-        </Button>
-      ) : null}
     </header>
   );
 };
@@ -147,9 +133,6 @@ const PageView = ({ fetcher, host, id }: { fetcher: typeof fetch; host: HostView
   );
 };
 
-const drawsReader = (layout: AssistantLayout, session: Session) =>
-  lookOf(layout) === 'next' && session.name !== '';
-
 const profileMenu = (host: HostView, locale: Locale): AssistantProfile['menu'] => ({
   extra: host.menu.map((item) =>
     'page' in item
@@ -172,15 +155,15 @@ const AssistantPane = ({
   fetcher,
   host,
   session,
-  header,
   signOut,
+  onSignOut,
   files,
 }: {
   fetcher: typeof fetch;
   host: HostView;
   session: Session;
-  header: ReactNode;
   signOut: { href: string; onSignOut?: () => void };
+  onSignOut: () => void;
   files: boolean;
 }) => {
   const t = useT();
@@ -195,6 +178,7 @@ const AssistantPane = ({
     [layout, locale],
   );
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
+  const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -209,70 +193,108 @@ const AssistantPane = ({
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
-      ...(session.name ? { signedInAs: session.name } : {}),
-      ...(session.organisation ? { organisation: session.organisation } : {}),
+      signedInAs: session.name || session.organisation || t('host.signedIn'),
+      ...(session.name && session.organisation ? { organisation: session.organisation } : {}),
       menu: profileMenu(host, locale),
       signOut,
       ...(files && api ? { documentFile: api.documentFile } : {}),
     }),
-    [session, host, locale, signOut, files, api],
+    [session, host, locale, signOut, files, api, t],
   );
   const [say, notice] = useNotice();
   const storage = useMemo(() => browserStorage(`assistant.${host.service}.`), [host.service]);
   const alone = (content: ReactNode) => (
     <>
-      {header}
+      <ServiceName host={host} />
       <main className="ah-main" id="main">
         {content}
       </main>
     </>
   );
   if (layout.kind === 'loading') return alone(<Spinner aria-label={t('host.loading')} />);
-  if (layout.kind === 'failed') return alone(<Alert data-color="danger">{t('host.failed')}</Alert>);
+  // The one way out when the assistant cannot load, since its own «Logg ut» is in it.
+  if (layout.kind === 'failed')
+    return alone(
+      <Alert data-color="danger" className="ah-failed">
+        <Paragraph>{t('host.failed')}</Paragraph>
+        <Button variant="secondary" data-size="sm" onClick={onSignOut}>
+          {t('host.signOut')}
+        </Button>
+      </Alert>,
+    );
   if (!shown || !api) return alone(<Paragraph>{t('host.noLayout')}</Paragraph>);
+  const assistant = (
+    <Assistant
+      api={api}
+      layout={shown}
+      refBlocks={refBlocks}
+      shellSizes={host.theme?.shell}
+      service={host.service}
+      tenant={host.tenant}
+      profile={profile}
+      storage={storage}
+      colorScheme={colorScheme}
+      onColorSchemeChange={(scheme) => {
+        markChosen();
+        setColorScheme(scheme);
+      }}
+      language={locale}
+      {...(choosesLanguage(host) ? { onLanguageChange: setPreference } : {})}
+      onNotice={say}
+      onFeedback={api.sendFeedback}
+      onRename={api.renameThread}
+      onDelete={api.deleteThread}
+      mainId="main"
+      threadInUrl
+      paths={{ home: '/', settings: '/innstillinger' }}
+    />
+  );
   return (
     <>
-      {drawsReader(shown, session) ? null : header}
       <div className="ah-assistant">
-        <Assistant
-          api={api}
-          layout={shown}
-          refBlocks={refBlocks}
-          service={host.service}
-          tenant={host.tenant}
-          profile={profile}
-          storage={storage}
-          colorScheme={colorScheme}
-          onColorSchemeChange={setColorScheme}
-          language={locale}
-          onLanguageChange={setPreference}
-          onNotice={say}
-          onFeedback={api.sendFeedback}
-          onRename={api.renameThread}
-          onDelete={api.deleteThread}
-          mainId="main"
-          threadInUrl
-          paths={{ home: '/', settings: '/innstillinger' }}
-        />
+        {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
       </div>
       {notice}
     </>
   );
 };
 
-const SignIn = ({ onSignIn }: { onSignIn: (() => void) | undefined }) => {
+/** The login page: one card in the middle, genki's mascot, a heading, and the one way in. */
+const SignIn = ({
+  host,
+  onSignIn,
+  failed,
+}: {
+  host: HostView;
+  onSignIn: (() => void) | undefined;
+  failed: boolean;
+}) => {
   const t = useT();
-  return onSignIn ? (
+  const { locale } = useLocale();
+  return (
     <div className="ah-signin">
-      <Button onClick={onSignIn}>{t('host.signIn')}</Button>
+      <Card className="ah-signin-card" data-color="neutral">
+        <img className="ah-signin-mascot" src="/genki-mascot.png" alt="" width={96} height={88} />
+        <Heading level={1} data-size="md">
+          {t('host.signInTitle')}
+        </Heading>
+        {onSignIn ? (
+          <>
+            <Paragraph>{t('host.signInLead', { name: textIn(host.name, locale) })}</Paragraph>
+            {failed ? <Alert data-color="danger">{t('host.signInFailed')}</Alert> : null}
+            <Button className="ah-signin-button" data-color="accent" onClick={onSignIn}>
+              {t('host.signIn')}
+            </Button>
+          </>
+        ) : (
+          <Alert data-color="info">
+            <Heading level={2} data-size="xs">
+              {t('host.signInUnavailable')}
+            </Heading>
+          </Alert>
+        )}
+      </Card>
     </div>
-  ) : (
-    <Alert data-color="info" className="ah-signin">
-      <Heading level={2} data-size="xs">
-        {t('host.signInUnavailable')}
-      </Heading>
-      <Paragraph>{t('host.signInUnavailableDetail')}</Paragraph>
-    </Alert>
   );
 };
 
@@ -284,6 +306,30 @@ const useLogin = (view: HostView | undefined, signIn: AppProps['signIn']) =>
 
 const goTo = (url: string) => window.location.assign(url);
 
+const chosenKey = 'assistant.colorSchemeChosen';
+
+const chosenScheme = () => {
+  try {
+    const stored = localStorage.getItem('assistant.colorScheme');
+    let chosen = localStorage.getItem(chosenKey);
+    if (chosen === null) {
+      chosen = stored === 'light' || stored === 'dark' ? 'yes' : 'no';
+      localStorage.setItem(chosenKey, chosen);
+    }
+    return chosen === 'yes' ? stored : null;
+  } catch {
+    return null;
+  }
+};
+
+const markChosen = () => {
+  try {
+    localStorage.setItem(chosenKey, 'yes');
+  } catch {
+    return;
+  }
+};
+
 export const App = ({
   hostname,
   path,
@@ -293,11 +339,20 @@ export const App = ({
   navigate = goTo,
 }: AppProps) => {
   const t = useT();
+  const { locale } = useLocale();
   const bff = useMemo(() => givenBff ?? bffSignIn(fetcher), [givenBff, fetcher]);
-  const host = useLoaded<HostView>(() => loadHost(fetcher, hostname), [hostname]);
+  const host = useLoaded<HostView>(async () => {
+    const answer = await loadHost(fetcher, hostname);
+    if (!answer || !('redirectTo' in answer)) return answer;
+    const away = redirectAddress(answer, path);
+    if (away) navigate(away);
+    return undefined;
+  }, [hostname]);
   const hostFound = host.kind === 'ok';
   const icon = host.kind === 'ok' ? host.value.icon : undefined;
   useEffect(() => showIcon(icon), [icon]);
+  const theme = host.kind === 'ok' ? host.value.theme : undefined;
+  useEffect(() => showTheme(theme, document, chosenScheme()), [theme]);
   const hostSession = useLoaded<HostSession>(
     async () =>
       hostFound ? bff.session().catch((): HostSession => ({ kind: 'unavailable' })) : undefined,
@@ -314,7 +369,7 @@ export const App = ({
       hostSession.kind === 'ok' && hostSession.value.kind === 'signed-in'
         ? {
             name: hostSession.value.who.name ?? '',
-            organisation: hostSession.value.who.organisation ?? undefined,
+            organisation: organisationOf(hostSession.value.who),
             headers: bff.headers(),
           }
         : undefined,
@@ -390,7 +445,7 @@ export const App = ({
   const bffState = hostSession.kind === 'ok' ? hostSession.value.kind : 'off';
   const startSignIn = viaBff
     ? bffState === 'signed-out'
-      ? () => navigate(bff.signInUrl(at))
+      ? () => navigate(bff.signInUrl(at, locale))
       : undefined
     : login &&
       (() => {
@@ -405,26 +460,25 @@ export const App = ({
     setSession(undefined);
     void login?.signOut();
   };
-  const header = <Header host={view} session={session} onSignOut={signOut} />;
-  if (onPage) return <PageView fetcher={fetcher} host={view} id={pageId} />;
-  if (session)
-    return (
-      <AssistantPane
-        fetcher={fetcher}
-        host={view}
-        session={session}
-        header={header}
-        signOut={signOutLink}
-        files={viaBff}
-      />
-    );
-  return (
-    <>
-      {header}
-      <main className="ah-main" id="main">
-        {signInFailed ? <Alert data-color="danger">{t('host.signInFailed')}</Alert> : null}
-        <SignIn onSignIn={startSignIn} />
+  const locked = lockedLanguage(view, locale);
+  const shown = onPage ? (
+    <PageView fetcher={fetcher} host={view} id={pageId} />
+  ) : session ? (
+    <AssistantPane
+      fetcher={fetcher}
+      host={view}
+      session={session}
+      signOut={signOutLink}
+      onSignOut={signOut}
+      files={viaBff}
+    />
+  ) : (
+    <div className="ah-signin-page">
+      <ServiceName host={view} />
+      <main className="ah-main ah-signin-main" id="main">
+        <SignIn host={view} onSignIn={startSignIn} failed={signInFailed} />
       </main>
-    </>
+    </div>
   );
+  return locked ? <LocaleProvider preference={locked}>{shown}</LocaleProvider> : shown;
 };

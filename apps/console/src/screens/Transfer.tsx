@@ -16,10 +16,9 @@ import {
   TableHeaderCell,
   TableRow,
   Tag,
-  Textarea,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ApiClient } from '../api';
 import { useAsync } from '../hooks';
 import { useT, type PlainKey } from '../i18n';
@@ -27,6 +26,7 @@ import { ErrorState, Loading } from '../states';
 import type { ImportPlanItem, SettingsGrid } from '../types';
 import { TableRegion } from '../ui';
 import { reasonProblem } from '../reason';
+import { ReasonField } from '../components/ReasonField';
 
 type Mode = 'export' | 'import' | 'clone';
 type Policy = 'skip' | 'overwrite';
@@ -123,24 +123,12 @@ export const Transfer = ({
   const [failed, setFailed] = useState<string | undefined>();
   const [bundle, setBundle] = useState<Bundle | undefined>();
   const [plan, setPlan] = useState<ImportPlanItem[]>([]);
-  const [session, setSession] = useState<string | undefined>();
   const [policy, setPolicy] = useState<Policy>('skip');
   const [perRow, setPerRow] = useState<Record<string, Policy>>({});
   const [done, setDone] = useState<string | undefined>();
 
-  const heldSession = useRef<string | undefined>(undefined);
-  heldSession.current = session;
-  useEffect(
-    () => () => {
-      if (heldSession.current)
-        void api
-          .endSupportSession(heldSession.current, tRef.current('support.endedEarlyReason'))
-          .catch(() => undefined);
-    },
-    [api],
-  );
-
-  if (tenants.status === 'loading') return <Loading label={t('transfer.loadingTenants')} />;
+  if (tenants.status === 'loading')
+    return <Loading label={t('transfer.loadingTenants')} shape="form" onRetry={retry} />;
   if (tenants.status === 'error') return <ErrorState error={tenants.error} onRetry={retry} />;
   const list = tenants.data.filter((x) => x.status !== 'onboarding' || mode !== 'export');
   const target = tenant || list[0]?.orgNumber || '';
@@ -151,16 +139,7 @@ export const Transfer = ({
       ? [t('transfer.stepChoose'), t('transfer.stepReview')]
       : [t('transfer.stepChoose'), t('transfer.stepDryRun'), t('transfer.stepDone')];
 
-  const endSession = (id: string | undefined) => {
-    if (id)
-      void api
-        .endSupportSession(id, tRef.current('support.endedEarlyReason'))
-        .catch(() => undefined);
-  };
-
   const reset = (next: Mode = mode) => {
-    endSession(session);
-    setSession(undefined);
     setMode(next);
     setStep(1);
     setErrors({});
@@ -208,47 +187,20 @@ export const Transfer = ({
     setFailed(undefined);
     try {
       if (mode === 'export') {
-        const opened = await api.openSupportSession(
-          target,
-          t('transfer.exportReason', { reason: reason.trim() }),
-          15,
-        );
-        try {
-          setBundle(pick((await api.exportTenant(target, opened.id)) as Bundle, include, target));
-        } finally {
-          endSession(opened.id);
-        }
+        setBundle(pick((await api.exportTenant(target)) as Bundle, include, target));
         setStep(2);
         return;
       }
       let incoming = file?.bundle;
       if (mode === 'clone') {
-        const read = await api.openSupportSession(
-          source,
-          t('transfer.cloneReadReason', { name: nameOf(target), reason: reason.trim() }),
-          15,
-        );
-        try {
-          incoming = (await api.exportTenant(source, read.id)) as Bundle;
-        } finally {
-          endSession(read.id);
-        }
+        incoming = (await api.exportTenant(source)) as Bundle;
       }
-      const write = await api.openSupportSession(
-        target,
-        t(mode === 'clone' ? 'transfer.cloneReason' : 'transfer.importReason', {
-          reason: reason.trim(),
-        }),
-        15,
-      );
       const picked = pick(incoming ?? {}, include, target);
       const result = await api.importTenant(target, picked, {
         dryRun: true,
         reason: reason.trim(),
-        session: write.id,
       });
       setBundle(picked);
-      setSession(write.id);
       setPlan(result.plan);
       setStep(2);
     } catch {
@@ -259,7 +211,7 @@ export const Transfer = ({
   };
 
   const apply = async () => {
-    if (!bundle || !session) return;
+    if (!bundle) return;
     setBusy(true);
     setFailed(undefined);
     try {
@@ -267,10 +219,7 @@ export const Transfer = ({
       await api.importTenant(target, without(bundle, skipped), {
         dryRun: false,
         reason: reason.trim(),
-        session,
       });
-      endSession(session);
-      setSession(undefined);
       setDone(
         mode === 'clone'
           ? tRef.current('transfer.cloned', { name: nameOf(target) })
@@ -436,20 +385,12 @@ export const Transfer = ({
             />
           </Fieldset>
           {errors.items ? <ValidationMessage>{errors.items}</ValidationMessage> : null}
-          <div className="field">
-            <Label htmlFor="x-grunn">{t('common.reason')}</Label>
-            <Paragraph data-size="sm" className="meta">
-              {t('transfer.reasonHelp')}
-            </Paragraph>
-            <Textarea
-              id="x-grunn"
-              rows={2}
-              value={reason}
-              aria-invalid={errors.reason ? true : undefined}
-              onChange={(e) => setReason(e.target.value)}
-            />
-            {errors.reason ? <ValidationMessage>{errors.reason}</ValidationMessage> : null}
-          </div>
+          <ReasonField
+            description={t('transfer.reasonHelp')}
+            value={reason}
+            error={errors.reason}
+            onChange={setReason}
+          />
         </div>
       ) : null}
 
@@ -608,14 +549,7 @@ export const Transfer = ({
 
       <div className="actions-row">
         {step === 2 ? (
-          <Button
-            variant="secondary"
-            onClick={() => {
-              endSession(session);
-              setSession(undefined);
-              setStep(1);
-            }}
-          >
+          <Button variant="secondary" onClick={() => setStep(1)}>
             {t('transfer.previous')}
           </Button>
         ) : null}

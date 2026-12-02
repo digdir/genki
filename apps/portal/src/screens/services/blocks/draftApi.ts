@@ -118,7 +118,12 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
 // The excerpt each [N] cites, as the run gives it; none when the run cites documents.
 const markersOf = (result: PlaygroundResult) =>
   result.markers?.length
-    ? result.markers.map((m) => ({ marker: m.marker, chunkId: m.chunk_id, documentId: m.document }))
+    ? result.markers.map((m) => ({
+        marker: m.marker,
+        chunkId: m.chunk_id,
+        documentId: m.document,
+        ...(m.quote ? { quote: m.quote } : {}),
+      }))
     : undefined;
 
 const answerTextOf = (result: PlaygroundResult) =>
@@ -337,7 +342,7 @@ export const createDraftApi = ({
 
     // One call per field, narrowed by the other fields only: counts «given the others».
     loadFacets: async (selection, dataset, fields) => {
-      const found = await datasetOf(dataset);
+      const found = await datasetOf(dataset.key);
       return Promise.all(
         fields.map(async (field) => {
           const others = Object.fromEntries(
@@ -345,8 +350,8 @@ export const createDraftApi = ({
           );
           const filter = filterSet(others, fields);
           const query = new URLSearchParams({
-            tenant: found?.tenant || tenant,
-            'dataset-config-key': dataset,
+            tenant: found?.tenant || dataset.tenant || tenant,
+            'dataset-config-key': dataset.key,
             fields: field.id,
             ...(filter ? { filter: JSON.stringify(filter) } : {}),
           });
@@ -407,6 +412,8 @@ export const createDraftApi = ({
         narrowed && setup.service
           ? {
               ...setup,
+              // The narrowed draft's datasets, so the playground does not widen it again.
+              datasets: datasetsOfDefinition(narrowed),
               service: { ...setup.service, ...(variant ? { variant } : {}), definition: narrowed },
             }
           : setup;

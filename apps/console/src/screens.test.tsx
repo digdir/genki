@@ -42,13 +42,12 @@ const recording = (fetch = mockFetch()) => {
   return { calls, fetch: wrapped };
 };
 
-const startSupport = async (tenant = '999888777') => {
-  window.location.hash = `#/support-access?tenant=${tenant}`;
-  fireEvent.change(await screen.findByRole('textbox', { name: /Begrunnelse/ }), {
+const giveContentReason = async () => {
+  const dialog = await screen.findByRole('dialog', { name: /^Se innhold fra / });
+  fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
     target: { value: 'Kunden melder feil svar, sak DIG-4412' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Start støttetilgang' }));
-  await screen.findByRole('heading', { name: /^Portalen til / });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Se innholdet' }));
 };
 
 beforeEach(() => {
@@ -64,100 +63,96 @@ describe('oppstart', () => {
   });
 });
 
-describe('byggeklosser', () => {
-  it('groups the registry by type with contract test, usage and availability as text', async () => {
+describe('katalog', () => {
+  it('lists design elements, tools and work instructions with the drawn columns', async () => {
     await open('#/building-blocks');
 
-    const models = await screen.findByRole('region', { name: 'Modeller' });
-    const borealis = within(models).getByRole('button', { name: /Borealis-27B/ });
-    expect(borealis.textContent).toMatch(/Bestått/);
-    expect(borealis.textContent).toMatch(/Alle virksomheter/);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Katalog' })).toBeTruthy();
+    const table = await screen.findByRole('region', { name: 'Katalog' });
     expect(
-      screen.getByRole('button', { name: /Klarspråk \(fellestjeneste\)/ }).textContent,
-    ).toMatch(/Ikke bestått/);
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Ikke bestått' }));
-    expect(screen.queryByRole('button', { name: /Borealis-27B/ })).toBeNull();
-  });
-
-  it('closes an open preview when the availability choice changes, and keeps it open until then', async () => {
-    await open('#/building-blocks?block=borealis');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Gjør 2.2 tilgjengelig' }));
-    expect(await screen.findByText(/Ingen tjeneste bytter versjon av seg selv/)).toBeTruthy();
-    // Nothing else closes it: the preview stays while the person reads it.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByText(/Ingen tjeneste bytter versjon av seg selv/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'Ingen (bare Digdir kan teste den)' }));
-
-    expect(screen.queryByText(/Ingen tjeneste bytter versjon av seg selv/)).toBeNull();
-  });
-
-  it('makes a new version available with a preview that says no service switches', async () => {
-    const { calls, fetch } = recording();
-    await open('#/building-blocks?block=borealis', fetch);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Gjør 2.2 tilgjengelig' }));
-    expect(screen.getByText(/Ingen tjeneste bytter versjon av seg selv/)).toBeTruthy();
-    expect(screen.getByText('Svarer i snitt 6 % lengre')).toBeTruthy();
-    const confirm = screen
-      .getAllByRole('button', { name: 'Gjør 2.2 tilgjengelig' })
-      .at(-1) as HTMLElement;
-    fireEvent.click(confirm);
-    expect(await screen.findByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
-
-    fireEvent.change(screen.getByRole('textbox', { name: 'Begrunnelse' }), {
-      target: { value: 'Bedre på nynorsk' },
-    });
-    fireEvent.click(confirm);
-    expect(
-      await screen.findByText(/Borealis-27B \(AIVAR, Norge\) 2.2 er tilgjengelig/),
-    ).toBeTruthy();
-    expect(calls.find((c) => c.method === 'POST')?.path).toBe(
-      '/api/operator/building-blocks/borealis/versions/2.2/release',
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Navn', 'Type', 'Fra', 'Utgave', 'Brukes av', 'Status', 'Handling']);
+    const figure = (await within(table).findByText('Figur')).closest('tr') as HTMLElement;
+    expect(within(figure).getByText('Designelement')).toBeTruthy();
+    expect(within(figure).getByText('Til gjennomgang')).toBeTruthy();
+    expect(within(figure).getByRole('link', { name: 'Gjennomgå Figur' }).getAttribute('href')).toBe(
+      '#/block-reviews',
     );
+    const skill = within(table).getByText('Klarspråk').closest('tr') as HTMLElement;
+    expect(within(skill).getByText('Arbeidsinstruks')).toBeTruthy();
+    expect(within(skill).getByRole('link', { name: 'Gjennomgå Klarspråk' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: /Fjern|Gjør til felles/ })).toBeNull();
   });
 
-  it('blocks a version that failed its contract tests with aria-disabled', async () => {
-    const { calls, fetch } = recording();
-    await open('#/building-blocks?block=mcp', fetch);
+  it('filters the list by type and shows the pressed filter', async () => {
+    await open('#/building-blocks');
+    const table = await screen.findByRole('region', { name: 'Katalog' });
+    await within(table).findByText('Figur');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Gjør 2.0 tilgjengelig' }));
-    expect(screen.getByText(/har ikke bestått kontrakttestene/)).toBeTruthy();
-    const confirm = screen
-      .getAllByRole('button', { name: 'Gjør 2.0 tilgjengelig' })
-      .at(-1) as HTMLElement;
-    expect(confirm.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Begrunnelse' }), {
-      target: { value: 'Ny spesifikasjon' },
-    });
-    fireEvent.click(confirm);
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    const tools = screen.getByRole('button', { name: 'Verktøy' });
+    fireEvent.click(tools);
+    expect(tools.getAttribute('aria-pressed')).toBe('true');
+    expect(within(table).queryByText('Figur')).toBeNull();
+    const types = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.querySelectorAll('td')[1]?.textContent);
+    expect(types.length).toBeGreaterThan(0);
+    expect(new Set(types)).toEqual(new Set(['Verktøy']));
   });
 
-  it('falls back to the live registry shape when types are missing', async () => {
+  it('shows a tool open to selected organisations as such, not as open to everyone', async () => {
     const base = mockFetch();
-    const live: typeof fetch = async (input, init) => {
+    const selected: typeof fetch = async (input, init) => {
       const response = await base(input, init);
       if (!String(input).endsWith('/operator/building-blocks')) return response;
-      const { strategies, blocks, tools } = (await response.json()) as Record<string, unknown>;
-      return new Response(JSON.stringify({ strategies, blocks, tools }), { status: 200 });
+      const body = (await response.json()) as {
+        registry: { id: string; availability?: string }[];
+      };
+      for (const b of body.registry) if (b.id === 'lovdata') b.availability = 'selected';
+      return Response.json(body);
     };
-    await open('#/building-blocks', live);
+    await open('#/building-blocks', selected);
 
-    const strategies = await screen.findByRole('region', { name: 'Arbeidsmåter' });
-    expect(within(strategies).getByRole('button', { name: /single-call/ }).textContent).toMatch(
-      /Ikke målt/,
-    );
+    const table = await screen.findByRole('region', { name: 'Katalog' });
+    const lovdata = within(table)
+      .getByRole('link', { name: 'Lovdata' })
+      .closest('tr') as HTMLElement;
+    expect(within(lovdata).getByText('Utvalgte virksomheter')).toBeTruthy();
+    expect(within(lovdata).queryByText('For alle')).toBeNull();
+  });
+
+  it('still lists the catalogue when one source of reviews fails', async () => {
+    const base = mockFetch();
+    const failing: typeof fetch = async (input, init) =>
+      String(input).includes('/operator/block-share-requests')
+        ? new Response('{}', { status: 500 })
+        : base(input, init);
+    await open('#/building-blocks', failing);
+
+    const table = await screen.findByRole('region', { name: 'Katalog' });
+    expect(within(table).getByRole('link', { name: 'Lovdata' })).toBeTruthy();
+    expect(within(table).queryByText('Figur')).toBeNull();
+    expect(within(table).getByText('Klarspråk', { selector: 'td' })).toBeTruthy();
+  });
+
+  it('offers no availability, release or disable action, since the API has none', async () => {
+    await open('#/building-blocks?block=borealis');
+
+    expect(await screen.findByRole('heading', { level: 1, name: /Borealis-27B/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /tilgjengelig|Deaktiver|Forhåndsvis/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Utvalgte virksomheter' })).toBeNull();
   });
 });
 
 describe('byggeklosser fra manifestene', () => {
   const plugin = (passed: boolean) => ({
-    kind: 'model',
+    kind: 'tool-source',
     id: 'model.openai-chat',
     version: '1',
-    contract: 'model@1',
+    contract: 'tool-source@1',
     title: 'OpenAI-kompatibel chat',
     description: '',
     publisher: 'digdir',
@@ -185,7 +180,7 @@ describe('byggeklosser fra manifestene', () => {
     history: [],
   });
 
-  it('shows real manifests and contract results, and reruns the suite', async () => {
+  it('shows real manifests and contract results, reruns the suite and keeps the chosen filter', async () => {
     const base = mockFetch();
     let passed = false;
     const posted: string[] = [];
@@ -207,15 +202,16 @@ describe('byggeklosser fra manifestene', () => {
     const auth = mockEntra({ name: 'Lise Dahl', roles: [operatorRole] });
     await auth.login();
     window.location.hash = '#/building-blocks';
-    render(<App auth={auth} fetch={live} live />);
+    render(<App auth={auth} fetch={live} />);
 
-    const models = await screen.findByRole('region', { name: 'Modellprotokoller' });
-    fireEvent.click(within(models).getByRole('button', { name: /OpenAI-kompatibel chat/ }));
+    const table = await screen.findByRole('region', { name: 'Katalog' });
+    fireEvent.click(screen.getByRole('button', { name: 'Verktøy' }));
+    fireEvent.click(within(table).getByRole('link', { name: 'OpenAI-kompatibel chat' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Kontrakttester' }));
     expect(screen.getByText('content: expected "Hei"')).toBeTruthy();
     expect(screen.getByText('Ikke relevant')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Manifest' }));
-    expect(screen.getByText(/contract: model@1/)).toBeTruthy();
+    expect(screen.getByText(/contract: tool-source@1/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Kontrakttester' }));
     fireEvent.click(screen.getByRole('button', { name: 'Kjør på nytt' }));
@@ -223,97 +219,89 @@ describe('byggeklosser fra manifestene', () => {
       await screen.findByText(/Kontrakttestene for OpenAI-kompatibel chat 1 er bestått/),
     ).toBeTruthy();
     expect(posted).toEqual(['/api/operator/building-blocks/model.openai-chat/contract-tests']);
+    expect(screen.getByRole('heading', { level: 1, name: /OpenAI-kompatibel chat/ })).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Katalog' }));
+    expect(
+      (await screen.findByRole('button', { name: 'Verktøy' })).getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 });
 
 describe('innstillinger', () => {
-  it('shows the layered grid with the effective value marked and its source', async () => {
-    await open('#/settings');
-
-    const grid = await screen.findByRole('region', { name: 'Innstillinger per lag' });
-    const row = within(grid)
-      .getByRole('button', { name: 'Antall treff som leses' })
-      .closest('tr') as HTMLElement;
-    expect(within(row).getByText('Satt på tjenesten')).toBeTruthy();
-    expect(within(row).getByText('(gjelder)')).toBeTruthy();
-    const pinned = within(grid)
-      .getByRole('button', { name: 'Oppbevaring av logg' })
-      .closest('tr') as HTMLElement;
-    expect(within(pinned).getByText('Festet til v11')).toBeTruthy();
-    const risk = within(grid)
-      .getByRole('button', { name: 'Fjern personopplysninger før modellkall' })
-      .closest('tr') as HTMLElement;
-    expect(
-      within(risk).getAllByText(/Per risikonivå: av \/ på \/ på \(gulv: på for høy\)/).length,
-    ).toBeGreaterThan(0);
-    expect(within(risk).getByText('På (begrenset risiko)')).toBeTruthy();
-    expect(within(grid).getAllByText('Foreslått som standard').length).toBeGreaterThan(0);
-  });
-
-  it('switches to all agencies and filters to overridden settings', async () => {
-    await open('#/settings');
-    await screen.findByRole('region', { name: 'Innstillinger per lag' });
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Alle virksomheter' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Bare de som er overstyrt' }));
-    const grid = screen.getByRole('region', { name: 'Innstillinger per lag' });
-    expect(within(grid).getByRole('columnheader', { name: 'Kontrollrådet' })).toBeTruthy();
-    expect(within(grid).queryByRole('button', { name: 'Kildehenvisning' })).toBeNull();
-  });
-
-  it('previews a platform default with who changes, keeps or breaks, and needs a reason to save', async () => {
+  it('builds the settings from the platform routes and never asks for a grid', async () => {
     const { calls, fetch } = recording();
     await open('#/settings', fetch);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Maks tokens per kjøring' }));
-    const panel = screen.getByRole('dialog', { name: 'Maks tokens per kjøring' });
+    await screen.findByRole('region', { name: 'Standardverdier' });
+    expect(calls.some((c) => c.path.endsWith('/operator/settings/overrides'))).toBe(true);
+    expect(calls.some((c) => c.path.includes('/settings/grid'))).toBe(false);
+  });
+
+  it('shows each setting by name with its default and how many organisations have their own', async () => {
+    await open('#/settings');
+
+    const table = await screen.findByRole('region', { name: 'Standardverdier' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Innstilling', 'Standard', 'Egen verdi hos', 'Handling']);
+    const tokens = within(table).getByText('Tokens per måned').closest('tr') as HTMLElement;
+    expect(within(tokens).getByText('20 mill.')).toBeTruthy();
+    expect(within(tokens).getByText('3 virksomheter')).toBeTruthy();
+    const calls = within(table)
+      .getByText('Kall per minutt for virksomheten')
+      .closest('tr') as HTMLElement;
+    expect(within(calls).getByText('1 virksomhet')).toBeTruthy();
+    const assistant = within(table)
+      .getByText('Tokens per dag for assistenten')
+      .closest('tr') as HTMLElement;
+    expect(within(assistant).getByText('200 000')).toBeTruthy();
+    expect(within(assistant).getByText('Ingen')).toBeTruthy();
+  });
+
+  it('checks a new default, shows who keeps their own value, and needs a reason to save', async () => {
+    const { calls, fetch } = recording();
+    await open('#/settings', fetch);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Endre kall per minutt for virksomheten' }),
+    );
+    const panel = screen.getByRole('dialog', { name: 'Kall per minutt for virksomheten' });
     expect(panel.getAttribute('aria-modal')).toBe('false');
     fireEvent.change(within(panel).getByRole('textbox', { name: /Verdi/ }), {
-      target: { value: '16000' },
+      target: { value: '90' },
     });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Forhåndsvis endring' }));
-    expect(await within(panel).findByText('Ville brutt')).toBeTruthy();
-    const save = within(panel).getByRole('button', { name: 'Lagre' });
-    expect(save.getAttribute('aria-disabled')).toBe('true');
-
-    fireEvent.change(within(panel).getByRole('textbox', { name: /Verdi/ }), {
-      target: { value: '64000' },
-    });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Forhåndsvis endring' }));
-    await waitFor(() => expect(within(panel).queryByText('Ville brutt')).toBeNull());
+    fireEvent.click(within(panel).getByRole('button', { name: 'Sjekk endringen' }));
+    expect(await within(panel).findByText('Endringen gjelder med en gang.')).toBeTruthy();
     expect(within(panel).getByText('Beholder egen verdi')).toBeTruthy();
     fireEvent.click(within(panel).getByRole('button', { name: 'Lagre' }));
     expect(await within(panel).findByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'PUT' && !c.path.includes('dryRun'))).toEqual([]);
 
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Begrunnelse' }), {
-      target: { value: 'Lange høringer' },
+      target: { value: 'Flere kall i pilotene' },
     });
     fireEvent.click(within(panel).getByRole('button', { name: 'Lagre' }));
-    expect(
-      await screen.findByText(/Maks tokens per kjøring er lagret \(64 000 tokens\)/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Kall per minutt for virksomheten er lagret/)).toBeTruthy();
     expect(calls.find((c) => c.method === 'PUT' && !c.path.includes('dryRun'))).toMatchObject({
-      body: { value: 64000 },
-      reason: 'Lange høringer',
+      body: { value: 90 },
+      reason: 'Flere kall i pilotene',
     });
+    expect(screen.getByRole('dialog', { name: 'Kall per minutt for virksomheten' })).toBeTruthy();
   });
 
   it('closes the side panel with Escape', async () => {
     await open('#/settings');
-    fireEvent.click(await screen.findByRole('button', { name: 'Svarspråk' }));
-    expect(screen.getByRole('dialog', { name: 'Svarspråk' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre målform i svar' }));
+    expect(screen.getByRole('dialog', { name: 'Målform i svar' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Svarspråk' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Målform i svar' })).toBeNull();
   });
 
-  it('formats and validates risk-level defaults with a floor', () => {
-    const s = {
-      key: 'guard.x',
-      type: 'risk',
-      floor: { high: true },
-      floorText: 'på for høy',
-      rule: 'Kan ikke slås av for høy risiko.',
-    } as unknown as GridSetting;
+  it('formats risk-level defaults per level', () => {
+    const s = { key: 'guard.x', type: 'risk' } as unknown as GridSetting;
     expect(
       formatValue(
         s,
@@ -321,7 +309,7 @@ describe('innstillinger', () => {
         translator('nb'),
         createFormat('nb'),
       ),
-    ).toBe('Per risikonivå: av / på / på (gulv: på for høy)');
+    ).toBe('Per risikonivå: av / på / på');
     expect(
       parseDraft(
         s,
@@ -330,16 +318,14 @@ describe('innstillinger', () => {
         translator('nb'),
         createFormat('nb'),
       ),
-    ).toEqual({
-      error: 'Kan ikke slås av for høy risiko.',
-    });
+    ).toEqual({ value: { minimal: true, limited: true, high: false } });
   });
 
   it('runs an import dry run through a support session and applies only chosen conflicts', async () => {
     const { calls, fetch } = recording();
     await open('#/settings', fetch);
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Eksporter, importer og klon' }));
+    fireEvent.click(await screen.findByText('Eksporter, importer og klon'));
     fireEvent.click(await screen.findByRole('radio', { name: 'Klon fra en annen virksomhet' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Til' }), {
       target: { value: '910111222' },
@@ -355,10 +341,9 @@ describe('innstillinger', () => {
     expect(screen.getByText('2 konflikter')).toBeTruthy();
     const table = screen.getByRole('region', { name: 'Endringer i prøvekjøringen' });
     fireEvent.click(
-      within(within(table).getByRole('radiogroup', { name: /Antall treff som leses/ })).getByRole(
-        'radio',
-        { name: 'Overskriv' },
-      ),
+      within(within(table).getByRole('radiogroup', { name: /search\.top_k/ })).getByRole('radio', {
+        name: 'Overskriv',
+      }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Bruk endringene' }));
 
@@ -372,13 +357,20 @@ describe('innstillinger', () => {
 });
 
 describe('kvalitet', () => {
-  it('shows regressions, a chart with a legend and a table', async () => {
+  it('shows the services that dropped, largest drop first, and the automatic evaluation', async () => {
     await open('#/quality');
 
-    expect(await screen.findByText(/tilbakeganger etter/)).toBeTruthy();
-    expect(screen.getByRole('img', { name: /Poeng på testsett per uke/ })).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Kvalitet per tjeneste' });
-    expect(within(table).getByText('Tilbakegang -8')).toBeTruthy();
+    const table = await screen.findByRole('region', { name: 'Kvalitet per tjeneste' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual([
+      'Klarspråk',
+      'Spør regelverket',
+      'Rapportassistenten',
+      'Innbyggerspørsmål',
+      'Oppsummering',
+    ]);
+    expect(within(rows[0] as HTMLElement).getByText('ned 8')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Automatisk vurdering' })).toBeTruthy();
   });
 });
 
@@ -402,7 +394,16 @@ describe('kvalitetsmatrise og dommere', () => {
     fireEvent.click(
       within(matrix).getByRole('button', { name: 'Gjør tilgjengelig: Borealis-27B 2.2' }),
     );
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: Borealis-27B 2.2' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
+    expect(await within(box).findByText(/minst 10 tegn/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Testsettene er grønne' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
     expect(await screen.findByText(/Ingen tjenester bytter av seg selv/)).toBeTruthy();
+    expect(calls.find((c) => c.method === 'POST')?.reason).toBe('Testsettene er grønne');
   });
 
   it('shows the estimated cost and starts the quality matrix only after it is confirmed', async () => {
@@ -476,7 +477,14 @@ describe('kvalitetsmatrise og dommere', () => {
     fireEvent.click(
       within(matrix).getByRole('button', { name: 'Gjør tilgjengelig: Borealis-27B 2.2' }),
     );
-    expect(await screen.findByText('Kvalitetsmatrisen er ikke kjørt for modellen')).toBeTruthy();
+    const box = await screen.findByRole('dialog', { name: 'Gjør tilgjengelig: Borealis-27B 2.2' });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Testsettene er grønne' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: 'Gjør tilgjengelig' }));
+    expect(
+      await within(box).findByText('Kvalitetsmatrisen er ikke kjørt for modellen'),
+    ).toBeTruthy();
   });
 
   it('shows kappa per language and job type, and moves judges with the threshold', async () => {
@@ -501,7 +509,7 @@ describe('kvalitetsmatrise og dommere', () => {
     await open('#/quality-matrix?tab=rate', fetch);
 
     expect(await screen.findByRole('heading', { name: /frivillige organisasjoner/ })).toBeTruthy();
-    expect(screen.queryByText(/Dommeren svarte/)).toBeNull();
+    expect(screen.queryByText(/Den automatiske vurderingen svarte/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Lagre vurderingen' }));
     expect(screen.getAllByText('Velg et svar.')).toHaveLength(2);
 
@@ -510,7 +518,7 @@ describe('kvalitetsmatrise og dommere', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lagre vurderingen' }));
     expect(
       await screen.findByText(
-        /Dommeren svarte: riktig «Delvis», dekket av kilder «Nei». Dere er uenige/,
+        /Den automatiske vurderingen svarte: riktig «Delvis», dekket av kilder «Nei». Dere er uenige/,
       ),
     ).toBeTruthy();
     expect(calls.find((c) => c.path === '/api/operator/quality/labels')?.body).toMatchObject({
@@ -531,7 +539,7 @@ describe('etiketter fra Langfuse', () => {
     const batch = await screen.findByRole('region', { name: /kudos_quotes_covered/ });
     expect(
       within(batch).getByText(
-        '3 etiketter venter: 1 lik dommeren, 1 ulik, 1 uten dommerscore · 2 merkere',
+        '3 etiketter venter: 1 lik vurderingen, 1 ulik, 1 uten score · 2 merkere',
       ),
     ).toBeTruthy();
     expect(within(batch).getAllByText(/^pseudonym:/).length).toBe(3);
@@ -540,7 +548,7 @@ describe('etiketter fra Langfuse', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Godta etikettene' }));
     expect(
       await within(dialog).findByText(
-        /Skriv en begrunnelse på minst \d+ tegn\. Den vises i Revisjon\./,
+        /Skriv en begrunnelse på minst \d+ tegn\. Den vises i loggen\./,
       ),
     ).toBeTruthy();
     expect(calls.some((c) => c.path.endsWith('/sink-labels/accept'))).toBe(false);
@@ -550,7 +558,7 @@ describe('etiketter fra Langfuse', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Godta etikettene' }));
 
-    expect(await screen.findByText('3 etiketter teller nå i dommerens samsvar.')).toBeTruthy();
+    expect(await screen.findByText('3 etiketter teller nå i samsvaret.')).toBeTruthy();
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: /kudos_quotes_covered/ })).toBeNull(),
     );
@@ -587,54 +595,22 @@ describe('etiketter fra Langfuse', () => {
 });
 
 describe('sporing og evaluering', () => {
-  it('states the fixed privacy rule and warns when the tool is hosted outside EU/EØS', async () => {
+  it('shows the platform tracing and the fixed rule, with no actions the API does not have', async () => {
     await open('#/tracing');
 
+    expect(await screen.findByRole('heading', { name: 'Plattformens sporing' })).toBeTruthy();
+    expect(screen.getByText(/navn på ansatte sendes aldri til eksterne verktøy/)).toBeTruthy();
+    expect(screen.getByText('https://langfuse.digdir.example.no/api/public/otel')).toBeTruthy();
     expect(
-      await screen.findByText(/navn på ansatte sendes aldri til eksterne verktøy/),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Langfuse/ }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-    fireEvent.click(screen.getByRole('radio', { name: 'Utenfor EU/EØS' }));
-    expect(screen.getByText(/Spor sendes da ut av EU\/EØS/)).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Virksomheter med egen kobling' })).toBeTruthy();
-  });
-
-  it('validates a new connection with an error summary and never shows the secret', async () => {
-    const { calls, fetch } = recording();
-    await open('#/tracing', fetch);
-
-    fireEvent.click(await screen.findByRole('button', { name: /Arize Phoenix/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Koble til' }));
-    expect(await screen.findByText('Rett opp i dette før du lagrer:')).toBeTruthy();
-
-    fireEvent.change(screen.getByRole('textbox', { name: 'Adresse til Phoenix' }), {
-      target: { value: 'https://phoenix.digdir.example.no' },
-    });
-    fireEvent.change(screen.getByLabelText(/API-nøkkel/), {
-      target: { value: 'hemmelig-nokkel-123456' },
-    });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Kontrollrådet' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Koble til' }));
-
-    expect(await screen.findByText(/Arize Phoenix er koblet til/)).toBeTruthy();
-    expect((screen.getByLabelText(/API-nøkkel/) as HTMLInputElement).value).toBe('');
-    expect(calls.find((c) => c.method === 'PUT')?.path).toBe('/api/operator/tracing/phoenix');
+      screen.queryByRole('button', { name: /^(Lagre|Koble til|Koble fra|Send testspor)$/ }),
+    ).toBeNull();
   });
 });
 
 describe('drift', () => {
-  it('shows incidents, component health, queues, failing triggers and running tasks', async () => {
+  it('cancels a running task only with a reason of at least 10 characters', async () => {
     await open('#/operations');
 
-    expect(
-      await screen.findByRole('heading', { name: 'AIVAR (norske modeller) svarer tregt' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Redusert ytelse hos AIVAR' })).toBeTruthy();
-    const endpoints = screen.getByRole('region', { name: 'Database og modellendepunkter' });
-    expect(within(endpoints).getByText('Tregt')).toBeTruthy();
-    expect(screen.getByText('Tilgangsnøkkelen er utløpt')).toBeTruthy();
     const running = await screen.findByRole('region', { name: 'Pågående kjøringer' });
     fireEvent.click(within(running).getByRole('button', { name: 'Avbryt kjøringen t-101' }));
     expect(await screen.findByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
@@ -656,9 +632,42 @@ describe('drift', () => {
 
     const panel = await screen.findByRole('region', { name: 'Definisjoner i karantene' });
     const row = (await within(panel).findByText('vedtaksutkast')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Tjeneste · versjon 4')).toBeTruthy();
+    expect(within(row).getByText('Tjeneste · utgave 4')).toBeTruthy();
     expect(within(row).getByText('spec.strategy.ref: ukjent strategi «agent-loop@3»')).toBeTruthy();
     await waitFor(() => expect(within(row).getByText('Testetaten')).toBeTruthy());
+  });
+
+  it('lists knowledge data without a catalog entry, and says genki never deletes it', async () => {
+    await open('#/operations');
+
+    const panel = await screen.findByRole('region', {
+      name: 'Kunnskapsdata uten katalogoppføring',
+    });
+    expect(within(panel).getByText(/genki sletter dem aldri/)).toBeTruthy();
+    const row = (await within(panel).findByText('999888777/gamle-vedtak')).closest(
+      'tr',
+    ) as HTMLElement;
+    expect(within(row).getByText('g-20261020-a1b2c3')).toBeTruthy();
+    expect(within(row).getByText('1 240')).toBeTruthy();
+    expect(within(row).getByText('18 600')).toBeTruthy();
+  });
+
+  it('says so when the knowledge server holds no data without a catalog entry', async () => {
+    const base = mockFetch();
+    const none: typeof fetch = async (input, init) =>
+      String(input).endsWith('/operator/knowledge/orphans')
+        ? new Response(JSON.stringify({ data: [] }), {
+            headers: { 'content-type': 'application/json' },
+          })
+        : base(input, init);
+    await open('#/operations', none);
+
+    const panel = await screen.findByRole('region', {
+      name: 'Kunnskapsdata uten katalogoppføring',
+    });
+    expect(
+      await within(panel).findByText('Kunnskapsserveren har ingen data uten katalogoppføring.'),
+    ).toBeTruthy();
   });
 
   it('falls back to API health when the platform does not report components', async () => {
@@ -674,21 +683,8 @@ describe('drift', () => {
 });
 
 describe('diagnostikk', () => {
-  it('asks for a support session before reading tenant data', async () => {
-    await open('#/diagnostics?tenant=999888777');
-
-    fireEvent.change(await screen.findByRole('textbox', { name: 'ID for kjøringen' }), {
-      target: { value: 'opg_7f2kq9d1' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Slå opp' }));
-    expect(await screen.findByText(/krever derfor en støttetilgang/)).toBeTruthy();
-  });
-
   it('shows a run with the service name, a pseudonym and resolved settings in the layered layout', async () => {
-    await open('#/tenants');
-    await screen.findByRole('table');
-    await startSupport();
-    window.location.hash = '#/diagnostics?tenant=999888777';
+    await open('#/diagnostics?tenant=999888777');
 
     const field = (await screen.findByRole('textbox', {
       name: 'ID for kjøringen',
@@ -696,6 +692,7 @@ describe('diagnostikk', () => {
     expect(field.value).toBe('');
     fireEvent.change(field, { target: { value: 'opg_7f2kq9d1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Slå opp' }));
+    await giveContentReason();
     expect(await screen.findByRole('heading', { name: 'opg_7f2kq9d1' })).toBeTruthy();
     expect(screen.getByText(/Ansatt i Testetaten \(A-4K7Q\)/, { selector: 'span' })).toBeTruthy();
     expect(screen.getByText(/Rapportassistenten v7/, { selector: 'span' })).toBeTruthy();
@@ -712,14 +709,16 @@ describe('diagnostikk', () => {
       .getByRole('rowheader', { name: 'Logg oppbevares' })
       .closest('tr') as HTMLElement;
     expect(within(pinned).getByText('Festet til v11')).toBeTruthy();
-    expect(screen.getAllByText('Satt på datasettet').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Satt på dokumentsamlingen').length).toBeGreaterThan(0);
   });
 
   it("shows the provider's status and error body on a failed run", async () => {
     const base = mockFetch();
     const failed: typeof fetch = async (input, init) => {
       if (!String(input).endsWith('/tasks/opg_7f2kq9d1/timeline')) return base(input, init);
-      const run = (await (await base(input, init)).json()) as TaskTimeline;
+      const answered = await base(input, init);
+      if (!answered.ok) return answered;
+      const run = (await answered.json()) as TaskTimeline;
       return Response.json({
         ...run,
         status: 'failed',
@@ -738,28 +737,24 @@ describe('diagnostikk', () => {
         ],
       });
     };
-    await open('#/tenants', failed);
-    await screen.findByRole('table');
-    await startSupport();
-    window.location.hash = '#/diagnostics?tenant=999888777';
+    await open('#/diagnostics?tenant=999888777', failed);
 
     fireEvent.change(await screen.findByRole('textbox', { name: 'ID for kjøringen' }), {
       target: { value: 'opg_7f2kq9d1' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Slå opp' }));
+    await giveContentReason();
     expect(await screen.findByText('Leverandøren svarte 503: upstream reset')).toBeTruthy();
   });
 
   it('says when a run is not found', async () => {
-    await open('#/tenants');
-    await screen.findByRole('table');
-    await startSupport();
-    window.location.hash = '#/diagnostics?tenant=999888777';
+    await open('#/diagnostics?tenant=999888777');
 
     fireEvent.change(await screen.findByRole('textbox', { name: 'ID for kjøringen' }), {
       target: { value: 'opg_x' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Slå opp' }));
+    await giveContentReason();
     expect(
       await screen.findByText(
         'Fant ingen kjøring med ID «opg_x». Kjøringer slettes etter oppbevaringstiden.',
@@ -769,22 +764,57 @@ describe('diagnostikk', () => {
 });
 
 describe('fellestjenester', () => {
-  it('shares a service with all agencies after a reason', async () => {
+  it('shows who owns each service and who it is shared with, with the drawn columns', async () => {
     await open('#/shared-services');
 
-    const table = await screen.findByRole('region', { name: 'Tjenester og deling' });
-    fireEvent.click(
-      within(table).getByRole('button', { name: 'Del Kunnskapsassistenten med alle virksomheter' }),
-    );
-    expect(await screen.findByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Begrunnelse', { exact: false }), {
+    const table = await screen.findByRole('region', { name: 'Delte tjenester' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Tjeneste', 'Eier', 'Utgave', 'Delt med', 'Endre']);
+    const ka = within(table).getByText('Kunnskapsassistenten').closest('tr') as HTMLElement;
+    expect(within(ka).getByText('Bare eieren')).toBeTruthy();
+  });
+
+  it('refuses to save the sharing that already applies, and says when a service goes back to its owner', async () => {
+    await open('#/shared-services');
+
+    const table = await screen.findByRole('region', { name: 'Delte tjenester' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Endre Klarspråk' }));
+    const box = await screen.findByRole('dialog', { name: /Klarspråk/ });
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
+      target: { value: 'Bare eieren skal bruke den' },
+    });
+    fireEvent.click(within(box).getByRole('button', { name: 'Lagre' }));
+    expect(await within(box).findByText(/en annen deling enn den som gjelder/)).toBeTruthy();
+
+    fireEvent.click(within(box).getByRole('radio', { name: 'Bare eieren' }));
+    fireEvent.click(within(box).getByRole('button', { name: 'Lagre' }));
+    expect(await screen.findByText('Klarspråk er nå bare tilgjengelig for eieren.')).toBeTruthy();
+  });
+
+  it('shares a service with all organisations only after a reason', async () => {
+    const { calls, fetch } = recording();
+    await open('#/shared-services', fetch);
+
+    const table = await screen.findByRole('region', { name: 'Delte tjenester' });
+    fireEvent.click(within(table).getByRole('button', { name: 'Endre Kunnskapsassistenten' }));
+    const box = await screen.findByRole('dialog', { name: /Kunnskapsassistenten/ });
+    fireEvent.click(within(box).getByRole('radio', { name: 'Alle virksomheter' }));
+    fireEvent.click(within(box).getByRole('button', { name: 'Lagre' }));
+    expect(await within(box).findByText(/minst 10 tegn/)).toBeTruthy();
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+
+    fireEvent.change(within(box).getByRole('textbox', { name: 'Begrunnelse' }), {
       target: { value: 'Felles for alle virksomheter' },
     });
-    fireEvent.click(
-      within(table).getByRole('button', { name: 'Del Kunnskapsassistenten med alle virksomheter' }),
-    );
+    fireEvent.click(within(box).getByRole('button', { name: 'Lagre' }));
     expect(
       await screen.findByText('Kunnskapsassistenten er nå delt med alle virksomheter.'),
     ).toBeTruthy();
+    const ka = within(table).getByText('Kunnskapsassistenten').closest('tr') as HTMLElement;
+    expect(within(ka).getByText('Alle')).toBeTruthy();
+    expect(calls.find((c) => c.method !== 'GET')?.reason).toBe('Felles for alle virksomheter');
   });
 });

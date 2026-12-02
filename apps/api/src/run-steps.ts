@@ -323,6 +323,7 @@ const nextMoves: Record<string, ApiKey> = {
 const citationActions: Record<string, ApiKey> = {
   keep: 'steps.citationsKeep',
   'carry-through': 'steps.citationsCarry',
+  decline: 'steps.citationsDecline',
 };
 
 const hitsOf = (value: unknown): HitView[] =>
@@ -1304,12 +1305,17 @@ export class RunMapper {
   }
 
   private discarded(e: Event, ts: number, data: Data) {
-    if (data.reason === 'renumbered') {
+    // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
+    if (data.reason === 'renumbered' || data.reason === 'uncited-blocks') {
       this.out.push({ kind: 'retract', reason: 'discarded' });
       return;
     }
-    const uncited = data.reason === 'uncited';
-    const text = uncited ? t('steps.discardedUncited') : t('steps.discardedGate');
+    const text =
+      data.reason === 'uncited'
+        ? t('steps.discardedUncited')
+        : data.reason === 'beyond-decline'
+          ? t('steps.discardedBeyondDecline')
+          : t('steps.discardedGate');
     this.warn(text);
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({

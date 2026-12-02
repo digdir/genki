@@ -1,0 +1,29 @@
+# 0076 Dependencies earn their place
+
+Status: proposed, 2026-11-30 (partly built)
+
+## Context
+
+Every third-party package is code we debug, patch and upgrade without steering where it goes, and every one is supply-chain surface. On 30 November main had 52 external direct dependencies, about 24 of them at run time, and 376 packages in the run-time tree. Updates sat for weeks. Altinn Studio wrote the same principle into its architecture on 24 November 2026 ("Minimal dependencies").
+
+## Decision
+
+A dependency, whether a library, a service or a tool, has to earn its place.
+
+- **The platform first.** Node 24's standard library and the browser come before a package: `fetch`, `Intl`, `crypto.subtle` and `node:util`, and CSS transitions with `@starting-style` instead of an animation library.
+- **Small libraries we use a sliver of are written by us,** as a small function with tests against the behaviour we need.
+- **Libraries stay where writing our own is the risk:** parsing untrusted input (PDF, Word, YAML, HTML, Parquet), crypto and tokens, protocols, and the frameworks the platform is built on (React, Hono, Zod, pg, pg-boss, Designsystemet's components).
+- **Vendor SDKs stay fenced** in `packages/providers-*`, and only composition roots import those providers. The `vendor-sdks-only-in-providers` and `vendor-providers-only-in-composition` rules in `.dependency-cruiser.cjs` hold it.
+- **A run-time dependency is not a dev tool.** A formatter, a CLI or a build tool is a dev dependency of the root or the app that runs it, never a `dependencies` entry of a package other code imports.
+- **A pull request that adds a dependency says why** under "What and why": what it does for us, what the platform alternative was, and how much of it we use. Renovate's updates are exempt.
+
+## Why
+
+The fewer packages we carry, the fewer updates wait, the fewer advisories reach us and the less a compromised maintainer can do. Most of what we pulled in for convenience is a few lines on Node 24 or in a modern browser. Writing our own parser or crypto is where our own code is the larger risk, so those stay libraries. We turned down a fixed allow list: it would need its own process, and a reason in the pull request, read by the review, does the same with less ceremony.
+
+## Consequences
+
+- AGENTS.md tells coding agents the rule before they add a package, and [development.md](../development.md#dependencies) points here.
+- Built with this record: `prettier` left `@genai/block-export`, which now writes indented code itself (`needs no third-party package at run time` in `packages/block-export/src/react-export.test.ts`); `motion` left `@genai/docs-site` for CSS transitions and `useExitThenEnter`; `globals` left the ESLint config for a four-name map. `framer-motion`, `motion`, `motion-dom`, `motion-utils` and `globals` are gone from the lock file.
+- Built alongside it: our own model HTTP client replaced the OpenAI and Anthropic SDKs (#1177).
+- Not built yet, tracked in issue #1174: a light colour and theme export from Designsystemet in place of `@digdir/designsystemet` in the API (117 of the 376 run-time packages, and every current `npm audit` finding), a look at `dependency-cruiser` and `hyparquet-compressors`, and a dependency review check in CI. Until Designsystemet's change lands, `prettier` stays in the run-time tree through `@digdir/designsystemet` and `style-dictionary`.

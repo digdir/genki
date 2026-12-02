@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { brotliCompressSync, gzipSync, zstdCompressSync } from 'node:zlib';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   parquetColumns,
@@ -8,7 +10,7 @@ import {
   runIngest,
   type IndexSink,
 } from '@genai/ingest';
-import { parquetReader, ParquetReadError } from './reader.js';
+import { parquetCompressors, parquetReader, ParquetReadError } from './reader.js';
 
 const fixture = new Uint8Array(
   readFileSync(join(import.meta.dirname, 'fixtures', 'definitions.parquet')),
@@ -130,4 +132,168 @@ describe('Parquet decompression limits', () => {
       collect(parquetReader({ maxRowGroupBytes: 1024 }).rows(bytes, ['id', 'body'], 10)),
     ).rejects.toBeInstanceOf(ParquetReadError);
   });
+});
+
+const codecFixture = (codec: string) =>
+  new Uint8Array(readFileSync(join(import.meta.dirname, 'fixtures', `codec-${codec}.parquet`)));
+
+const varint = (n: number) => {
+  const out: number[] = [];
+  for (; n > 127; n = Math.floor(n / 128)) out.push((n % 128) | 128);
+  return [...out, n];
+};
+
+const snappyLiterals = (data: Uint8Array) => {
+  const out = varint(data.length);
+  for (let i = 0; i < data.length; i += 60) {
+    const chunk = data.subarray(i, i + 60);
+    out.push((chunk.length - 1) << 2, ...chunk);
+  }
+  return new Uint8Array(out);
+};
+
+const snappyElements = {
+  copy1: { max: 11, emit: (n: number) => [((n - 4) << 2) | 1, 1] },
+  copy2: { max: 64, emit: (n: number) => [((n - 1) << 2) | 2, 1, 0] },
+  copy4: { max: 64, emit: (n: number) => [((n - 1) << 2) | 3, 1, 0, 0, 0] },
+  longLiteral: {
+    max: 1000,
+    emit: (n: number) => [61 << 2, (n - 1) & 255, (n - 1) >> 8, ...new Array<number>(n).fill(0)],
+  },
+};
+
+const snappyZeros = (
+  declared: number,
+  length: number,
+  kind: keyof typeof snappyElements = 'copy2',
+) => {
+  const { max, emit } = snappyElements[kind];
+  const out = [...varint(declared), 0, 0];
+  for (let written = 1; written < length;) {
+    const n = Math.min(max, length - written);
+    out.push(...(n < 4 ? [(n - 1) << 2, ...new Array<number>(n).fill(0)] : emit(n)));
+    written += n;
+  }
+  return new Uint8Array(out);
+};
+
+const expectOverDeclared = (decompress: () => unknown, declared: number) => {
+  expect(decompress).toThrow(ParquetReadError);
+  expect(decompress).toThrow(`decompresses to more than the ${declared} bytes it declares`);
+};
+
+const zlibCodecs = {
+  GZIP: gzipSync,
+  BROTLI: brotliCompressSync,
+  ZSTD: zstdCompressSync,
+} as const;
+
+describe('Parquet compression codecs', () => {
+  it.each(['snappy', 'gzip', 'brotli', 'zstd'])('reads a %s-compressed file', async (codec) => {
+    const rows = await collect(
+      parquetReader().rows(codecFixture(codec), ['id', 'region', 'safety_topics'], 100),
+    );
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toEqual({
+      id: 'CA-01',
+      region: 'North America',
+      safety_topics: expect.arrayContaining(['human oversight']),
+    });
+  });
+
+  it('refuses an LZ4-compressed file with a clear error', async () => {
+    await expect(collect(parquetReader().rows(codecFixture('lz4'), ['id'], 100))).rejects.toThrow(
+      /compressed with LZ4(_RAW)? are not supported/,
+    );
+  });
+
+  it.each(['LZO', 'LZ4', 'LZ4_RAW'] as const)('refuses %s pages with a clear error', (codec) => {
+    expect(() => parquetCompressors[codec]()).toThrow(
+      `Parquet pages compressed with ${codec} are not supported`,
+    );
+  });
+
+  it.each(['snappy', 'gzip', 'brotli', 'zstd'])(
+    'applies the page limit to a %s-compressed file',
+    async (codec) => {
+      await expect(
+        collect(parquetReader({ maxPageBytes: 16 }).rows(codecFixture(codec), ['region'], 100)),
+      ).rejects.toThrow(/page declares .* over the .* limit/);
+    },
+  );
+
+  it('decompresses whatever zlib compresses, for every zlib codec', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...(Object.keys(zlibCodecs) as (keyof typeof zlibCodecs)[])),
+        fc.uint8Array({ maxLength: 4096 }),
+        (codec, data) => {
+          const compressed = zlibCodecs[codec](data);
+          expect(new Uint8Array(parquetCompressors[codec](compressed, data.length))).toEqual(data);
+        },
+      ),
+    );
+  });
+
+  it('decompresses Snappy literals back to the input', () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ minLength: 1, maxLength: 4096 }), (data) => {
+        expect(parquetCompressors.SNAPPY(snappyLiterals(data), data.length)).toEqual(data);
+      }),
+    );
+  });
+
+  it.each(Object.keys(snappyElements) as (keyof typeof snappyElements)[])(
+    'decompresses Snappy %s elements back to the input, and refuses one byte more',
+    (kind) => {
+      fc.assert(
+        fc.property(fc.integer({ min: 1, max: 4096 }), (length) => {
+          expect(parquetCompressors.SNAPPY(snappyZeros(length, length, kind), length)).toEqual(
+            new Uint8Array(length),
+          );
+          expectOverDeclared(
+            () => parquetCompressors.SNAPPY(snappyZeros(length, length + 1, kind), length),
+            length,
+          );
+        }),
+      );
+    },
+  );
+
+  it.each(Object.keys(zlibCodecs) as (keyof typeof zlibCodecs)[])(
+    'refuses a %s page that decompresses one byte past its declared length',
+    (codec) => {
+      const bomb = zlibCodecs[codec](new Uint8Array(1025));
+      expectOverDeclared(() => parquetCompressors[codec](bomb, 1024), 1024);
+    },
+  );
+
+  it.each(Object.keys(zlibCodecs) as (keyof typeof zlibCodecs)[])(
+    'refuses a %s page that declares 0 bytes and holds one',
+    (codec) => {
+      const bomb = zlibCodecs[codec](new Uint8Array(1));
+      expectOverDeclared(() => parquetCompressors[codec](bomb, 0), 0);
+    },
+  );
+
+  it('refuses a SNAPPY page whose stream length is over its declared length', () => {
+    expectOverDeclared(() => parquetCompressors.SNAPPY(snappyZeros(1025, 1025), 1024), 1024);
+  });
+
+  it('refuses a SNAPPY page that writes past its declared length before decoding it', () => {
+    expectOverDeclared(() => parquetCompressors.SNAPPY(snappyZeros(1024, 1025), 1024), 1024);
+    expectOverDeclared(
+      () => parquetCompressors.SNAPPY(snappyZeros(1024, 64 * 1024 * 1024), 1024),
+      1024,
+    );
+  });
+
+  it.each(['GZIP', 'BROTLI', 'ZSTD', 'SNAPPY'] as const)(
+    'refuses a corrupt %s page as ParquetReadError',
+    (codec) => {
+      const corrupt = () => parquetCompressors[codec](new Uint8Array([1, 2, 3]), 16);
+      expect(corrupt).toThrow(ParquetReadError);
+      expect(corrupt).toThrow(`A ${codec} Parquet page is corrupt`);
+    },
+  );
 });

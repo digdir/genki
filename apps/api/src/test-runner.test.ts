@@ -5,7 +5,7 @@ import {
   apiKeyDigest,
   createAuthenticator,
   LEGACY_KEY_ISSUER,
-  lockdownUserScope,
+  memberEntraScope,
   testRunnerScope,
   trustedEntraScope,
 } from '@genai/identity';
@@ -70,7 +70,7 @@ const people: Record<string, Principal> = {
     issuer: 'test',
     subject: 'una',
     tenant: digdir,
-    scopes: [lockdownUserScope],
+    scopes: [memberEntraScope],
   },
   ola: {
     kind: 'operator',
@@ -221,6 +221,7 @@ const boot = async ({
       tenantGate: platform.tenantGate,
       registered: platform.registered,
       caller: platform.caller,
+      tenantQuota: platform.quota,
       tasks: kernelTaskReader(platform.kernel, {
         kind: 'operator',
         issuer: 'platform',
@@ -770,7 +771,7 @@ describe('a test-runner key in its own tenant', () => {
   });
 
   it.each([
-    ['support sessions', 'POST', '/support-sessions', { tenant: digdir, reason }],
+    ['content reasons', 'POST', `/operator/tenants/${digdir}/content-reason`, { reason }],
     ['key creation', 'POST', `/tenants/${digdir}/api-keys`, { name: 'Ny' }],
     ['secret values', 'PUT', `/tenants/${digdir}/secrets/token`, { value: 'hemmelig' }],
     ['Maskinporten clients', 'POST', `/tenants/${digdir}/maskinporten-clients`, {}],
@@ -800,17 +801,35 @@ describe('a test-runner key on operator routes', () => {
     expect((await send('/operator/tenants', key)).status).toBe(200);
   });
 
+  it("leaves each organisation's token counts out of GET /operator/tenants, as usage is not for the key", async () => {
+    const { send, testRunnerKey } = await boot();
+    const key = await testRunnerKey();
+
+    const asKey = (await (await send('/operator/tenants', key)).json()) as {
+      data: Record<string, unknown>[];
+    };
+    const asOperator = (await (await send('/operator/tenants', 'ola')).json()) as {
+      data: Record<string, unknown>[];
+    };
+
+    expect(asOperator.data[0]).toHaveProperty('monthlyTokens');
+    expect(asKey.data.some((t) => 'usedTokens' in t || 'monthlyTokens' in t)).toBe(false);
+  });
+
   it.each([
     ['audit', '/operator/audit'],
     ['onboarding requests', '/operator/onboarding/requests'],
     ['tenant definitions', `/operator/tenants/${digdir}/definitions`],
     ['usage', '/operator/usage'],
-    ['support sessions', '/operator/support-sessions'],
     ['running tasks', '/operator/running-tasks'],
     ['label queue', '/operator/quality/label-queue'],
     ['secret names', '/operator/knowledge/secrets'],
     ['an encoded slash', '/operator/plugins/..%2Faudit'],
     ['a trailing segment', `/operator/tenants/${digdir}`],
+    ['the inbox', '/operator/inbox'],
+    ['failed runs', '/operator/failed-runs'],
+    ['tenant flags', `/operator/tenants/${digdir}/flags`],
+    ['tenant hostnames', `/operator/tenants/${digdir}/hostnames`],
   ])('is refused reading %s', async (_name, path) => {
     const { send, testRunnerKey } = await boot();
     const key = await testRunnerKey();
@@ -930,7 +949,7 @@ describe('the principal a test-runner key acts as', () => {
     '/operator/onboarding/requests',
     `/operator/tenants/${digdir}/definitions`,
     '/operator/usage',
-    '/operator/support-sessions',
+    `/operator/tenants/${digdir}/content-reason`,
     '/operator/tasks',
     '/operator/tenants/',
     '/operator/tenants/x',

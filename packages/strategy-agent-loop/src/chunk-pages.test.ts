@@ -92,10 +92,10 @@ describe('the page the agent sees for each chunk', () => {
 
     const excerpts = await generated('excerpt');
     expect(excerpts).toMatch(
-      /<untrusted_data kind="source" id="d1" title="Rapport 1" page="67">\nInnhold i chunk 1\./,
+      /<untrusted_data kind="source" id="d1" title="Rapport 1" page="67">\n⟨1⟩ Innhold i chunk 1\./,
     );
     expect(excerpts).toMatch(
-      /<untrusted_data kind="source" id="d1" title="Rapport 4" page="68">\nNeste side\./,
+      /<untrusted_data kind="source" id="d1" title="Rapport 4" page="68">\n⟨1⟩ Neste side\./,
     );
     expect(excerpts).toMatch(
       /<untrusted_data kind="source" id="d2" title="Rapport 2" pages="95-98">\n/,
@@ -149,7 +149,9 @@ describe('the page the agent sees for each chunk', () => {
 
     const rule =
       'Write a page as plain text, such as "s. 67", never as a number in square brackets: [N] is only for citing a source.';
-    expect(await prompt('excerpt')).toContain(rule);
     expect(await prompt('document')).toContain(rule);
+    // An excerpt answer puts the page after its [N], since only cited excerpts are published (#1051).
+    expect(await prompt('excerpt')).toContain('Never put a page inside the square brackets.');
+    expect(await prompt('excerpt')).toContain('as in "[12] (s. 25)"');
   });
 });

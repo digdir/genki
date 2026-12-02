@@ -4,19 +4,10 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { ansattportenLogin, codeChallenge, mockEntra, operatorRole } from './auth';
+import { mockEntra, operatorRole } from './auth';
 import { mockFetch } from './mock';
 
 document.getAnimations ??= () => [];
-
-const issuer = 'http://localhost:8080/mock/ansattporten';
-const resource = 'urn:altinn:resource:digdir-genai-platform';
-
-const encode = (value: unknown) =>
-  btoa(JSON.stringify(value)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-let sentNonce: string | undefined;
-const idToken = (name: string, nonce = sentNonce) =>
-  `${encode({ alg: 'none' })}.${encode({ name, nonce })}.sig`;
 
 const notFound = () => new Response('404 Not Found', { status: 404 });
 const json = (body: unknown, status = 200) =>
@@ -31,8 +22,6 @@ const liveApi = (operator = true, extra?: Extra) => {
     calls.push({ path, ...(init ? { init } : {}) });
     const extraReply = extra?.(path, init);
     if (extraReply) return extraReply;
-    if (path === '/api/mock/ansattporten/token')
-      return json({ access_token: 'access', id_token: idToken('Ola Drift'), token_type: 'Bearer' });
     if (path === '/api/operator/tenants' && init?.method === 'POST')
       return json({ orgNumber: '974760673', name: 'Brønnøysundregistrene' });
     if (path === '/api/operator/tenants/991825827/definitions')
@@ -97,252 +86,13 @@ const liveApi = (operator = true, extra?: Extra) => {
   return { calls, fetch };
 };
 
-const memoryStorage = (): Storage => {
-  const data = new Map<string, string>();
-  return {
-    get length() {
-      return data.size;
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (key) => void data.delete(key),
-    setItem: (key, value) => void data.set(key, value),
-  };
-};
-
-const client = (fetch: typeof globalThis.fetch, storage = memoryStorage()) => {
-  const visited: string[] = [];
-  const auth = ansattportenLogin({
-    issuer,
-    clientId: 'local-console',
-    redirectUri: 'http://localhost:5174/callback',
-    postLogoutRedirectUri: 'http://localhost:5174/',
-    tokenEndpoint: '/api/mock/ansattporten/token',
-    apiBaseUrl: '/api',
-    audience: 'digdir:genai',
-    resource,
-    fetch,
-    storage,
-    navigate: (url) => visited.push(url),
-  });
-  return { auth, visited, storage };
-};
-
-const startLogin = async (c: ReturnType<typeof client>) => {
-  const before = c.visited.length;
-  void c.auth.login();
-  await waitFor(() => expect(c.visited.length).toBeGreaterThan(before));
-  const url = new URL(c.visited.at(-1) ?? '');
-  sentNonce = url.searchParams.get('nonce') ?? undefined;
-  return url;
-};
-
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
   window.location.hash = '';
 });
 afterEach(cleanup);
 
-describe('operator login with Ansattporten', () => {
-  it('starts the code flow with PKCE, the platform audience and the Altinn resource', async () => {
-    const c = client(liveApi().fetch);
-    const url = await startLogin(c);
-
-    expect(url.origin + url.pathname).toBe(`${issuer}/authorize`);
-    const q = url.searchParams;
-    expect(q.get('client_id')).toBe('local-console');
-    expect(q.get('redirect_uri')).toBe('http://localhost:5174/callback');
-    expect(q.get('response_type')).toBe('code');
-    expect(q.get('code_challenge_method')).toBe('S256');
-    expect(q.get('resource')).toBe('digdir:genai');
-    expect(JSON.parse(q.get('authorization_details') ?? '')).toEqual([
-      { type: 'ansattporten:altinn:resource', resource },
-    ]);
-    const pending = JSON.parse(c.storage.getItem('console.login') ?? '{}') as {
-      verifier: string;
-      state: string;
-    };
-    expect(q.get('state')).toBe(pending.state);
-    expect(q.get('code_challenge')).toBe(await codeChallenge(pending.verifier));
-  });
-
-  it('exchanges the code with the verifier and opens the console for an operator', async () => {
-    const api = liveApi();
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-    window.history.replaceState(null, '', `/callback?code=abc&state=${state}&iss=${issuer}`);
-
-    render(<App auth={c.auth} fetch={api.fetch} />);
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Virksomheter' })).toBeTruthy();
-    expect(screen.getByText('Ola Drift')).toBeTruthy();
-    expect(window.location.pathname).toBe('/');
-    const token = api.calls.find((call) => call.path === '/api/mock/ansattporten/token');
-    const body = new URLSearchParams(String(token?.init?.body));
-    expect(body.get('grant_type')).toBe('authorization_code');
-    expect(body.get('code_verifier')).toBeTruthy();
-    expect(body.get('client_id')).toBe('local-console');
-  });
-
-  it('refuses a person the API does not treat as an operator', async () => {
-    const api = liveApi(false);
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-    window.history.replaceState(null, '', `/callback?code=abc&state=${state}`);
-
-    render(<App auth={c.auth} fetch={api.fetch} />);
-
-    expect(
-      await screen.findByRole('heading', { name: 'Du har ikke tilgang til driftskonsollet' }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Du er logget inn som Ola Drift/)).toBeTruthy();
-    expect(screen.queryByRole('navigation')).toBeNull();
-  });
-
-  it('tells a user-group Entra login that the console is for operators', async () => {
-    const entraAccess = `${encode({ alg: 'none' })}.${encode({ acr: 'entraid', email: 'kari@digdir.example' })}.sig`;
-    const api = liveApi(false, (path) =>
-      path === '/api/mock/ansattporten/token'
-        ? json({
-            access_token: entraAccess,
-            id_token: idToken('Kari Bruker'),
-            token_type: 'Bearer',
-          })
-        : undefined,
-    );
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-    window.history.replaceState(null, '', `/callback?code=abc&state=${state}`);
-
-    render(<App auth={c.auth} fetch={api.fetch} />);
-
-    expect(
-      await screen.findByRole('heading', { name: 'Du har ikke tilgang til driftskonsollet' }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Driftskonsollet er bare for Digdirs driftsteam/)).toBeTruthy();
-    expect(screen.queryByRole('navigation')).toBeNull();
-  });
-
-  it('makes the console treat a trusted Entra login as operator and names it by email', async () => {
-    const entraAccess = `${encode({ alg: 'none' })}.${encode({ acr: 'entraid', email: 'lise@digdir.example' })}.sig`;
-    const api = liveApi(true, (path) =>
-      path === '/api/mock/ansattporten/token'
-        ? json({
-            access_token: entraAccess,
-            id_token: `${encode({ alg: 'none' })}.${encode({ acr: 'entraid', nonce: sentNonce })}.sig`,
-            token_type: 'Bearer',
-          })
-        : undefined,
-    );
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-
-    const session = await c.auth.completeLogin?.(
-      new URL(`http://localhost:5174/callback?code=a&state=${state}`),
-    );
-
-    expect(session).toMatchObject({ name: 'lise@digdir.example', roles: [operatorRole] });
-    const asked = api.calls.find((call) => call.path === '/api/operator/tenants');
-    expect(new Headers(asked?.init?.headers).get('authorization')).toBe(`Bearer ${entraAccess}`);
-  });
-
-  it('rejects a callback whose state does not match', async () => {
-    const api = liveApi();
-    const c = client(api.fetch);
-    await startLogin(c);
-    window.history.replaceState(null, '', '/callback?code=abc&state=wrong');
-
-    render(<App auth={c.auth} fetch={api.fetch} />);
-
-    expect((await screen.findByRole('alert')).textContent).toMatch(/kunne ikke fullføres/);
-    expect(api.calls.some((call) => call.path === '/api/mock/ansattporten/token')).toBe(false);
-  });
-
-  it('refuses a login whose ID token nonce does not match the one it sent', async () => {
-    const api = liveApi(true, (path) =>
-      path === '/api/mock/ansattporten/token'
-        ? json({
-            access_token: 'access',
-            id_token: idToken('Ola Drift', 'other'),
-            token_type: 'Bearer',
-          })
-        : undefined,
-    );
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-
-    await expect(
-      c.auth.completeLogin?.(new URL(`http://localhost:5174/callback?code=a&state=${state}`)),
-    ).rejects.toThrow(/could not be completed|kunne ikke fullføres/);
-    expect(c.auth.current()).toBeUndefined();
-  });
-
-  it('refuses a login whose ID token carries no nonce', async () => {
-    const api = liveApi(true, (path) =>
-      path === '/api/mock/ansattporten/token'
-        ? json({
-            access_token: 'access',
-            id_token: `${encode({ alg: 'none' })}.${encode({ name: 'Ola Drift' })}.sig`,
-            token_type: 'Bearer',
-          })
-        : undefined,
-    );
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-
-    await expect(
-      c.auth.completeLogin?.(new URL(`http://localhost:5174/callback?code=a&state=${state}`)),
-    ).rejects.toThrow(/could not be completed|kunne ikke fullføres/);
-    expect(c.auth.current()).toBeUndefined();
-  });
-
-  it('takes the authorize and end-session endpoints from the identity provider metadata', async () => {
-    const api = liveApi();
-    const withMetadata: typeof fetch = async (input, init) =>
-      String(input) === `${issuer}/.well-known/openid-configuration`
-        ? Response.json({
-            issuer,
-            authorization_endpoint: 'https://login.example/authorize',
-            end_session_endpoint: 'https://login.example/logout',
-          })
-        : api.fetch(input, init);
-    const c = client(withMetadata);
-    const url = await startLogin(c);
-    expect(url.origin + url.pathname).toBe('https://login.example/authorize');
-
-    await c.auth.logout();
-    expect(c.visited.at(-1)).toMatch('https://login.example/logout?client_id=local-console');
-  });
-
-  it('treats a 404 from the operator routes as no operator role', async () => {
-    const api = liveApi();
-    const notOperator: typeof fetch = async (input, init) =>
-      String(input).endsWith('/operator/tenants')
-        ? new Response('Not found', { status: 404 })
-        : api.fetch(input, init);
-    const c = client(notOperator);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-    await c.auth.completeLogin?.(new URL(`http://localhost:5174/callback?code=a&state=${state}`));
-    expect(c.auth.current()?.roles).toEqual([]);
-  });
-
-  it('clears the session on logout and sends the browser to the end-session endpoint', async () => {
-    const api = liveApi();
-    const c = client(api.fetch);
-    const state = (await startLogin(c)).searchParams.get('state') ?? '';
-    await c.auth.completeLogin?.(new URL(`http://localhost:5174/callback?code=a&state=${state}`));
-    expect(c.auth.current()?.roles).toEqual([operatorRole]);
-
-    render(<App auth={c.auth} fetch={api.fetch} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Logg ut' }));
-
-    expect(await screen.findByRole('button', { name: 'Logg inn med Digdir-konto' })).toBeTruthy();
-    expect(c.auth.current()).toBeUndefined();
-    expect(c.storage.getItem('console.session')).toBeNull();
-    expect(c.visited.at(-1)).toMatch(`${issuer}/logout?client_id=local-console`);
-  });
-
+describe('mock mode', () => {
   it('keeps the fake login in mock mode', async () => {
     render(
       <App auth={mockEntra({ name: 'Lise Dahl', roles: [operatorRole] })} fetch={mockFetch()} />,
@@ -357,7 +107,7 @@ const openLive = async (path: string, extra?: Extra) => {
   await auth.login();
   window.location.hash = path;
   const api = liveApi(true, extra);
-  render(<App auth={auth} fetch={api.fetch} live />);
+  render(<App auth={auth} fetch={api.fetch} />);
   return api;
 };
 
@@ -388,32 +138,31 @@ describe('live mode without invented data', () => {
     const row = (await screen.findByText('Digitaliseringsdirektoratet')).closest(
       'tr',
     ) as HTMLElement;
-    expect(within(row).getByText(/3,41 kr/)).toBeTruthy();
-    expect(within(row).getByText(/1,8 mill\./)).toBeTruthy();
-    expect(within(row).queryByText('Ikke tilgjengelig')).toBeNull();
+    expect(within(row).getByText('3,41 kr')).toBeTruthy();
   });
 
-  it('says Ikke tilgjengelig for usage the API does not report, and names the month', async () => {
+  it('says Ikke tilgjengelig for cost the API does not report, and names the month', async () => {
     await openLive('#/tenants');
 
     const row = (await screen.findByText('Digitaliseringsdirektoratet')).closest(
       'tr',
     ) as HTMLElement;
-    expect(within(row).getAllByText('Ikke tilgjengelig')).toHaveLength(2);
-    expect(within(row).queryByText(/0 % av kvoten|0 kr/)).toBeNull();
+    expect(within(row).getAllByText('Ikke tilgjengelig').length).toBeGreaterThan(0);
+    expect(within(row).queryByText(/^0 kr$/)).toBeNull();
     const month = new Intl.DateTimeFormat('nb-NO', {
-      month: 'long',
+      day: 'numeric',
+      month: 'short',
       timeZone: 'Europe/Oslo',
-    }).format(new Date());
-    const tokens = screen.getByText(`Tokens i ${month}`, { selector: ':not(th)' });
-    expect(tokens.parentElement?.textContent).toContain('Ikke tilgjengelig');
-    expect(screen.queryByText(/0,0 mill\./)).toBeNull();
+    })
+      .formatToParts(new Date())
+      .find((part) => part.type === 'month')?.value;
+    expect(screen.getByRole('columnheader', { name: `Kostnad i ${month}` })).toBeTruthy();
   });
 
   it('registers a tenant through the platform without onboarding requests', async () => {
     const api = await openLive('#/onboarding');
 
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Organisasjonsnummer' }), {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Org.nr.' }), {
       target: { value: '974760673' },
     });
     fireEvent.change(screen.getByRole('textbox', { name: 'Navn på virksomheten' }), {
@@ -444,11 +193,11 @@ describe('live mode without invented data', () => {
 
     expect(await screen.findByText('Klarspråk')).toBeTruthy();
     expect(await screen.findByText('Kortere svar')).toBeTruthy();
-    expect((await screen.findByLabelText('Versjon 2 som YAML')).textContent).toContain(
+    expect((await screen.findByLabelText('Utgave 2 som YAML')).textContent).toContain(
       'instructions: Svar kort.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Vis YAML, versjon 1' }));
-    expect((await screen.findByLabelText('Versjon 1 som YAML')).textContent).toContain(
+    fireEvent.click(screen.getByRole('button', { name: 'Vis YAML, utgave 1' }));
+    expect((await screen.findByLabelText('Utgave 1 som YAML')).textContent).toContain(
       'Svar langt.',
     );
   });
@@ -499,14 +248,14 @@ describe('live mode without invented data', () => {
     expect(within(block).getByText('Designelement')).toBeTruthy();
     expect(within(skill).getByText('Arbeidsinstruks')).toBeTruthy();
 
-    fireEvent.click(within(block).getByRole('button', { name: /Versjoner/ }));
+    fireEvent.click(within(block).getByRole('button', { name: /Utgaver/ }));
     await waitFor(() => expect(window.location.hash).toContain('kind=block'));
     await waitFor(() =>
       expect(
         api.calls.some((c) => c.path === '/api/operator/tenants/991825827/definitions/blocks/chat'),
       ).toBe(true),
     );
-    fireEvent.click(within(skill).getByRole('button', { name: /Versjoner/ }));
+    fireEvent.click(within(skill).getByRole('button', { name: /Utgaver/ }));
     await waitFor(() =>
       expect(
         api.calls.some(
@@ -548,7 +297,7 @@ describe('live mode without invented data', () => {
     expect(api.calls.some((c) => c.path === '/api/operator/operations')).toBe(true);
   });
 
-  it('shows the operations overview from the API, with a dash where it reports no number', async () => {
+  it('warns about a slow part of the platform from the operations overview', async () => {
     await openLive('#/operations', (path) =>
       path === '/api/operator/operations'
         ? json({
@@ -557,35 +306,16 @@ describe('live mode without invented data', () => {
               { name: 'API', status: 'normal' },
               { name: 'Innlesing', status: 'degraded', errorRate: '50 %' },
             ],
-            queueStats: [{ label: 'Innlesinger som kjører', value: '1' }],
-            queue: [
-              {
-                type: 'Innlesing',
-                what: 'Nettsider · nettsider · Digitaliseringsdirektoratet',
-                status: 'running',
-                age: '3 min',
-                at: '2026-10-08T10:00:00Z',
-              },
-            ],
-            triggers: [
-              {
-                tenant: 'Digitaliseringsdirektoratet',
-                what: 'Planlagt innlesing: Nettsider · nettsider',
-                error: 'sitemap svarte 503',
-                failedAt: '2026-10-08T03:00:00Z',
-              },
-            ],
+            queueStats: [],
+            queue: [],
+            triggers: [],
           })
         : undefined,
     );
 
-    const rates = await screen.findByRole('region', { name: 'Feilrate siste time' });
-    expect(within(rates).getByText('50 %')).toBeTruthy();
-    expect(within(rates).getByText('Høyt')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Innlesing svarer tregt' })).toBeTruthy();
-    expect(screen.getByText('Nettsider · nettsider · Digitaliseringsdirektoratet')).toBeTruthy();
-    expect(screen.getByText('sitemap svarte 503')).toBeTruthy();
-    expect(screen.getByText(/Siste vellykkede: aldri/)).toBeTruthy();
+    const alert = await screen.findByRole('region', { name: 'Innlesing svarer tregt' });
+    expect(alert.textContent).toMatch(/50 %/);
+    expect(screen.getByText('Ingen kjøringer siste time')).toBeTruthy();
     expect(screen.queryByText(/API-et svarer/)).toBeNull();
   });
 
@@ -599,7 +329,12 @@ describe('live mode without invented data', () => {
       requestedAt: '2026-10-07T08:00:00Z',
       status: 'approved',
       terms: { accepted: true, version: 'utkast', at: '2026-10-07T08:00:00Z' },
-      decision: { by: 'operator:entra:ola', at: '2026-10-08T09:00:00Z', reason: 'ok' },
+      decision: {
+        by: 'operator:entra:ola',
+        byName: 'Ola Drift',
+        at: '2026-10-08T09:00:00Z',
+        reason: 'ok',
+      },
     };
     const waiting = {
       id: 'req-2',
@@ -617,33 +352,9 @@ describe('live mode without invented data', () => {
 
     const card = await screen.findByRole('article', { name: 'Brønnøysundregistrene' });
     expect(within(card).getByText(/kontaktperson Ida Moe/)).toBeTruthy();
-    expect(within(card).getAllByRole('listitem')[0]?.textContent).toMatch(/ola, Digdir/);
+    expect(within(card).getAllByRole('listitem')[0]?.textContent).toMatch(/Ola Drift, Digdir/);
     expect(screen.queryByRole('article', { name: 'Digdir' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Registrer virksomhet' })).toBeTruthy();
-  });
-
-  it('names the operator of a support session instead of showing the id', async () => {
-    await openLive('#/support-access', (path) =>
-      path === '/api/operator/support-sessions'
-        ? json({
-            data: [
-              {
-                id: 's1',
-                operator: 'operator:entra:9f2c',
-                operatorName: 'Ola Drift',
-                tenant: '991825827',
-                reason: 'Feilsøking av sak DIG-1',
-                openedAt: '2026-10-08T09:00:00Z',
-                expiresAt: '2026-10-08T09:30:00Z',
-                status: 'expired',
-              },
-            ],
-          })
-        : undefined,
-    );
-
-    expect(await screen.findByText('Ola Drift', { selector: 'strong' })).toBeTruthy();
-    expect(screen.queryByText('9f2c')).toBeNull();
   });
 
   it('turns a missing endpoint into a not-available notice rather than an error', async () => {
@@ -655,15 +366,17 @@ describe('live mode without invented data', () => {
 });
 
 describe('sidebar', () => {
-  it('marks Kvalitet i alle tjenester as the current page on every tab of the matrix', async () => {
+  it('marks Kvalitet and its Matrise page as current on every tab of the matrix', async () => {
     await openLive('#/quality-matrix?tab=judges');
     const menu = screen.getByRole('navigation', { name: 'Konsollmeny' });
+    const pages = screen.getByRole('navigation', { name: 'Sider i Kvalitet' });
 
-    expect(
-      within(menu)
-        .getByRole('link', { name: 'Kvalitet i alle tjenester' })
-        .getAttribute('aria-current'),
-    ).toBe('page');
+    expect(within(menu).getByRole('link', { name: 'Kvalitet' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    expect(within(pages).getByRole('link', { name: 'Matrise' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
     expect(within(menu).queryByRole('link', { name: 'Dommere' })).toBeNull();
   });
 

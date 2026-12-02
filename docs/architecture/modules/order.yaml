@@ -1,7 +1,6 @@
 - ka
 - mcp-clients
 - client
-- workspace
 - assistant-host
 - portal
 - console
@@ -23,6 +22,10 @@
 - parity
 - kernel
 - definitions
+- block-import
+- block-ops
+- block-live
+- block-export
 - strategy-single-call
 - strategy-rag
 - strategy-agent-loop
@@ -49,8 +52,6 @@
 - port-usage
 - providers-openai
 - providers-anthropic
-- providers-typesense
-- providers-typesense-writer
 - providers-documents
 - providers-mcp-client
 - providers-a2a-client

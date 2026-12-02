@@ -9,6 +9,7 @@ const workflow = parse(text) as {
   concurrency?: unknown;
   permissions: Record<string, string>;
   jobs: {
+    gate: { if: string };
     resolve: {
       permissions: Record<string, string>;
       steps: { name?: string; uses?: string; run?: string; with?: Record<string, string> }[];
@@ -55,11 +56,10 @@ describe('the model review workflow', () => {
   });
 
   it('skips drafts, forks and dependency bumps', () => {
-    expect(review.if).toContain('!github.event.pull_request.draft');
-    expect(review.if).toContain(
-      'github.event.pull_request.head.repo.full_name == github.repository',
-    );
-    expect(review.if).toContain("github.event.pull_request.user.login != 'renovate[bot]'");
+    const gate = workflow.jobs.gate.if;
+    expect(gate).toContain('!github.event.pull_request.draft');
+    expect(gate).toContain('github.event.pull_request.head.repo.full_name == github.repository');
+    expect(gate).toContain("github.event.pull_request.user.login != 'renovate[bot]'");
   });
 
   it('can read code and write on pull requests, with no right to push or change the repository', () => {
@@ -111,6 +111,9 @@ describe('the model review workflow', () => {
       group: 'review-${{ github.event.pull_request.number }}',
       'cancel-in-progress': true,
     });
+    expect(workflow.jobs.gate.if).toContain(
+      "(github.event.action != 'labeled' || github.event.label.name == 'review again')",
+    );
   });
 });
 
@@ -118,8 +121,8 @@ describe('after a push', () => {
   const followUp = workflow.jobs['follow-up'];
   const model = followUp.steps.find((s) => s.uses?.startsWith('anthropics/claude-code-action@'));
 
-  it('does not review the pull request again on a push', () => {
-    expect(review.if).toContain("github.event.action != 'synchronize'");
+  it('leaves a push to the gate, which reviews only a pull request with no review yet', () => {
+    expect(review.if).toBe("needs.gate.outputs.run == 'true'");
     expect(followUp.if).toContain("github.event.action == 'synchronize'");
   });
 

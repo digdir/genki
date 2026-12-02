@@ -10,7 +10,10 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.setting.pin': 'changes.settingPin',
   'platform.tenant.import': 'changes.tenantImport',
   'platform.tenant.create': 'changes.tenantCreate',
+  'platform.tenant.move': 'changes.tenantMove',
   'platform.support.open': 'changes.supportOpen',
+  'platform.content.read': 'changes.contentRead',
+  'platform.content.reason': 'changes.contentReason',
   'platform.apikeys.create': 'changes.apikeyCreate',
   'platform.apikeys.revoke': 'changes.apikeyRevoke',
   'platform.hook.save': 'changes.hookSave',
@@ -26,7 +29,24 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.block.decide': 'changes.blockDecide',
   'platform.block.request': 'changes.blockRequest',
   'platform.block.settings': 'changes.blockSettings',
+  'platform.block.archive': 'changes.blockArchive',
+  'platform.block.draft.start': 'changes.blockDraftStart',
+  'platform.block.draft.edit': 'changes.blockDraftEdit',
+  'platform.block.draft.discard': 'changes.blockDraftDiscard',
+  'platform.block.propose': 'changes.blockPropose',
+  'platform.block.proposal-close': 'changes.blockProposalClose',
+  'platform.theme.organisation.set': 'changes.themeSet',
+  'platform.theme.organisation.remove': 'changes.themeRemove',
+  'platform.theme.organisation.promote': 'changes.themePromote',
+  'platform.theme.organisation.rollback': 'changes.themeRollback',
+  'platform.block-share.request': 'changes.blockShareRequest',
+  'platform.block-case.save': 'changes.blockCaseSave',
+  'platform.block-case.remove': 'changes.blockCaseRemove',
+  'platform.block-share.approve': 'changes.blockShareApprove',
+  'platform.block-share.decline': 'changes.blockShareDecline',
   'platform.catalog.delete': 'changes.catalogDelete',
+  'platform.design-connector.connect': 'changes.designConnectorConnect',
+  'platform.design-connector.disconnect': 'changes.designConnectorDisconnect',
   'platform.catalog.publish': 'changes.catalogPublish',
   'platform.provider-object.incident': 'changes.providerObjectIncident',
   'platform.batch-run.start': 'changes.batchRunStart',
@@ -39,6 +59,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.operations.kind.delete': 'changes.operationKindDelete',
   'platform.demo.save': 'changes.demoSave',
   'platform.demo.recording.start': 'changes.demoRecordingStart',
+  'platform.demo.draft': 'changes.demoDraft',
   'platform.demo.recording.finish': 'changes.demoRecordingFinish',
   'platform.operations.processor-record': 'changes.processorRecord',
   'platform.operations.descriptor-upload': 'changes.descriptorUpload',
@@ -49,6 +70,13 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.task.review.edit': 'changes.taskReviewEdit',
   'platform.clients.remove': 'changes.clientsRemove',
   'platform.client.hosted': 'changes.clientHosted',
+  'platform.client.hostnames.add': 'changes.clientHostnameAdd',
+  'platform.client.hostnames.remove': 'changes.clientHostnameRemove',
+  'platform.client.hostnames.bind': 'changes.clientHostnameBind',
+  'platform.client.hostnames.verify': 'changes.clientHostnameVerify',
+  'platform.client.hostnames.expire': 'changes.clientHostnameExpire',
+  'platform.client.hostnames.lapse': 'changes.clientHostnameLapse',
+  'platform.service.address': 'changes.serviceAddress',
   'platform.clients.save': 'changes.clientsSave',
   'platform.dataset.enrichment.apply': 'changes.datasetEnrichmentApply',
   'platform.dataset.enrichment.revert': 'changes.datasetEnrichmentRevert',
@@ -152,9 +180,13 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.tools.register': 'changes.toolsRegister',
   'platform.tools.sync': 'changes.toolsSync',
   'platform.trigger.pause': 'changes.triggerPause',
+  'platform.production-login.reset': 'changes.productionLoginReset',
   'platform.incident.resolve': 'changes.incidentResolve',
   'platform.incident.save': 'changes.incidentSave',
+  'platform.flag.person': 'changes.flagChangedAny',
+  'platform.flag.tenant': 'changes.flagChangedAny',
   'platform.quota.decide': 'changes.quotaDecide',
+  'platform.quota.postpone': 'changes.quotaPostpone',
   'platform.quota.request': 'changes.quotaRequest',
   'platform.run.cancel': 'changes.taskCancel',
   'platform.service.copy': 'logChanges.serviceCopy',
@@ -163,7 +195,7 @@ const actionKeys: Record<string, PlainKey> = {
 
 export const auditActionsWithLabels = Object.keys(actionKeys);
 
-const hiddenTargetKinds = new Set(['audit', 'support']);
+const hiddenTargetKinds = new Set(['audit', 'support', 'content', 'content-reason']);
 
 const keyIssuer = ':urn:genai:legacy-api-key:';
 
@@ -178,18 +210,25 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.jobs.', 'datasets'],
   ['platform.knowledge.', 'datasets'],
   ['platform.support.', 'access'],
+  ['platform.content.', 'access'],
   ['platform.keypolicy.', 'access'],
   ['platform.maskinporten-client.', 'access'],
   ['platform.clients.', 'access'],
+  ['platform.apikeys.', 'access'],
+  ['platform.service.access', 'access'],
   ['platform.setting.', 'settings'],
   ['platform.quota.', 'settings'],
   ['platform.incident.', 'settings'],
+  ['platform.flag.', 'settings'],
   ['platform.default.', 'settings'],
   ['platform.tracing.', 'settings'],
   ['platform.secrets.', 'settings'],
   ['platform.private-networks.', 'settings'],
   ['platform.tenant.', 'settings'],
 ];
+
+export const isChangeArea = (value: string | null): value is ChangeArea =>
+  (changeAreas as readonly (string | null)[]).includes(value);
 
 export const areaOf = (action: string): ChangeArea =>
   areaPrefixes.find(([prefix]) => action.startsWith(prefix))?.[1] ?? 'services';
@@ -266,6 +305,7 @@ const targetOf = (
       service,
     };
   }
+  if (entry.targetName) return { text: entry.targetName };
   const id = typed[2].replace(/^\d{9}\//, '');
   const versioned = /^(.+)@(\d+)$/.exec(id);
   return {
@@ -276,13 +316,54 @@ const targetOf = (
   };
 };
 
+const flagNameKeys: Record<string, PlainKey> = { blockStudio: 'profile.flagBlockStudio' };
+
+const flagTarget = /^flag:([^:]+)(?::person:.+)?$/;
+
+const flagSentence = (entry: AuditRow, t: T, tenantName: string) => {
+  const key = flagTarget.exec(entry.target)?.[1];
+  if (!key) return undefined;
+  const nameKey = flagNameKeys[key];
+  const name = nameKey ? t(nameKey) : key;
+  const person = entry.action === 'platform.flag.person';
+  const on = entry.flag?.on;
+  const who = entry.flag?.person?.name ?? '';
+  const forWhom = !person
+    ? tenantName
+      ? t('changes.flagForTenant', { organisation: tenantName })
+      : t('changes.flagForTenantUnnamed')
+    : entry.flag?.person?.self
+      ? t('changes.flagForSelf')
+      : who
+        ? t('changes.flagForPerson', { who })
+        : '';
+  if (on === null)
+    return person
+      ? entry.flag?.person?.self
+        ? t('changes.flagUnsetSelf', { name })
+        : who
+          ? t('changes.flagUnsetPerson', { who, name })
+          : t('changes.flagUnsetSomeone', { name })
+      : t('changes.flagUnsetTenant', { name });
+  const verb = on === undefined ? 'changes.flagChanged' : on ? 'changes.flagOn' : 'changes.flagOff';
+  return [t(verb, { name }), forWhom].filter(Boolean).join(' ');
+};
+
 export const changeParts = (
   entry: AuditRow,
   t: T = nbT,
   serviceName: (id: string) => string | undefined = () => undefined,
   catalogName: CatalogName = () => undefined,
   datasetRoute: DatasetRoute = () => undefined,
+  tenantName = '',
 ) => {
+  const flag = flagSentence(entry, t, tenantName);
+  if (flag)
+    return {
+      label: flag,
+      target: undefined,
+      suffix: entry.outcome === 'rejected' ? t('changes.rejectedSuffix') : '',
+    };
   const key = actionKeys[entry.action];
   const target = targetOf(entry, t, serviceName, catalogName, datasetRoute);
   const version = /^Service:[^@]+@(\d+)$/.exec(entry.target)?.[1];
@@ -304,12 +385,19 @@ export const changeParts = (
   };
 };
 
-export const changeText = (entry: AuditRow, t: T = nbT) => {
-  const { label, target, suffix } = changeParts(entry, t);
+export const changeText = (entry: AuditRow, t: T = nbT, tenantName = '') => {
+  const { label, target, suffix } = changeParts(
+    entry,
+    t,
+    () => undefined,
+    () => undefined,
+    () => undefined,
+    tenantName,
+  );
   return `${target ? `${label} ${target.text}` : label}${suffix}`;
 };
 
-export const actorOf = (
+export const personOf = (
   entry: AuditRow,
   t: T,
   keyName: (id: string) => string | undefined = () => undefined,
@@ -323,6 +411,15 @@ export const actorOf = (
   if (/^(platform|worker):/.test(entry.actor)) return t('common.actorPlatform');
   if (entry.actor.startsWith('employee:')) return entry.actorName ?? t('common.actorEmployee');
   return t('logRuns.actorSystem');
+};
+
+export const actorOf = (
+  entry: AuditRow,
+  t: T,
+  keyName: (id: string) => string | undefined = () => undefined,
+) => {
+  const who = personOf(entry, t, keyName);
+  return entry.via === 'design-connector' ? t('common.actorViaClaude', { who }) : who;
 };
 
 const sameMinutes = 10 * 60_000;

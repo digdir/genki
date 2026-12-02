@@ -1,0 +1,55 @@
+apiVersion: genai/v1
+kind: Skill
+metadata:
+  tenant: '991825827'
+  id: demo-film-examples
+  name: Eksempler på demofilmer
+spec:
+  description: To ferdige demofilmer som steg i demoskjemaet, fra en kort bestilling til scener du kan ta opp.
+  instructions: |
+    # Eksempler på demofilmer
+
+    Eksemplene viser hvordan en bestilling fra en operatør blir til steg i demoskjemaet. Bruk dem slik:
+
+    - Les bestillingen (`input`) og se hvordan stegene (`expectedOutput`) følger reglene i «Filmhåndverk for demofilmer» og «Replikker for tale»: krok, svar, kapitler, spørsmålskort, ringer, tavle og avslutning.
+    - Kopier formen, ikke innholdet. Tjenestene, tallene og navnene i eksemplene er oppdiktet eksempeldata. Skriv om det operatøren ber om, med skjermene fra listen for appen.
+    - Lengden følger ordtallet: eksempel 1 er omtrent 2 minutter (rundt 200 ord), eksempel 2 omtrent 50 sekunder (rundt 80 ord).
+    - Hvert `page` er en skjerm fra listen, og står bare på steg som bytter skjerm. Hver `focus` peker på noe replikken nevner, med navnet slik det står i appen. Hver `cue` er et ord i replikken i samme steg.
+    - Filmnivået står ikke i eksemplene. Begge filmene skal ha `exampleData: true` og `music: pulse`; eksempel 1 starter i `portal` på `/#/services`, eksempel 2 i `console` på `/#/quality`.
+  examples:
+    - input: |
+        Lag en film på rundt to minutter om genki for virksomheter som vurderer å lage en KI-tjeneste. Begynn med problemet: alle bygger det samme. Vis portalen med én eksempeltjeneste, valg av modell, katalogen, prøveområdet, loggen og hvor folk møter tjenesten. Avslutt med hvor langt plattformen har kommet og hvor de kommer i gang.
+      expectedOutput: |
+        [
+          {"say": "Hver virksomhet som lager en KI-tjeneste, bygger det samme. Innlogging, logging, avtaler og drift.", "scene": {"template": "title", "title": "Hver KI-tjeneste trenger det samme", "centre": "KI-tjeneste", "items": [{"text": "Innlogging", "cue": "innlogging"}, {"text": "Logging", "cue": "logging"}, {"text": "Avtaler", "cue": "avtaler"}, {"text": "Drift", "cue": "drift"}]}, "hold": 0.3},
+          {"say": "Det er dyrt, det tar tid, og det er vanskelig å gjøre trygt.", "scene": {"template": "title", "title": "Bygget på nytt, hver gang", "subtitle": "Dyrt, tidkrevende og vanskelig å gjøre trygt."}, "hold": 0.4},
+          {"say": "Genki er Digdirs felles plattform. Her lager og drifter offentlige virksomheter egne KI-tjenester, på samme grunnmur.", "scene": {"template": "title", "logo": true, "subtitle": "Digdirs felles plattform for KI-tjenester i offentlig sektor", "base": "Felles i Genki: innlogging, logging, avtaler og drift"}, "hold": 0.6},
+          {"say": "I portalen ser virksomheten alle sine KI-tjenester på ett sted.", "chapter": "Plattformen i sin helhet", "page": "/#/services", "scene": {"template": "screen", "title": "Tjenestene på ett sted"}},
+          {"say": "Vi følger Rapportassistenten, en eksempeltjeneste som svarer saksbehandlere om evalueringer.", "focus": ["role", "link", "Rapportassistenten"], "hold": 1},
+          {"say": "Men hvilken KI-modell skal tjenesten bruke?", "page": "/#/building-blocks/models", "scene": {"template": "screen", "title": "Modeller: velg etter hvor data behandles", "question": "Hvilken KI-modell skal tjenesten bruke?"}, "hold": 0.4},
+          {"say": "Genki er ikke låst til én modell. Dere velger etter hvor dataene behandles.", "focus": ["text", "Hvor data behandles"], "hold": 1},
+          {"say": "Katalogen har resten av delene, som søkemotorer, verktøy og automatiske vurderinger.", "page": "/#/building-blocks", "scene": {"template": "screen", "title": "Katalogen: delene tjenestene bygges av"}, "focus": ["role", "heading", "Typer"]},
+          {"say": "Mangler dere noe, kobler dere til et eget verktøy. Genki styrer fortsatt tilgang, logg og kostnad.", "hold": 1},
+          {"say": "Men svarer tjenesten riktig?", "page": "/#/playground", "scene": {"template": "screen", "title": "Prøveområdet: svar med kilder", "question": "Svarer tjenesten riktig?"}, "hold": 0.4},
+          {"say": "I Prøveområdet stiller dere et spørsmål, og får svaret med kilder.", "hold": 1},
+          {"say": "Loggen viser hver kjøring, med status, tid og kostnad.", "page": "/#/log", "scene": {"template": "screen", "title": "Logg og statistikk"}, "focus": ["role", "link", "Logg"]},
+          {"say": "Statistikken viser forbruk og kostnad per tjeneste.", "page": "/#/statistics", "focus": ["role", "link", "Statistikk"], "hold": 1},
+          {"say": "Og hvor møter folk tjenesten?", "page": "/#/developer/frontends", "scene": {"template": "screen", "title": "Én tjeneste, mange innganger", "question": "Hvor møter folk tjenesten?"}, "hold": 0.4},
+          {"say": "I en egen app på egen adresse, der ansatte logger inn med Ansattporten.", "hold": 1},
+          {"say": "Grunnmuren er bygget og testet. Beskrivelser med API, egne verktøy, og tilgang, logg og kostnad.", "chapter": "Hvor langt vi har kommet", "scene": {"template": "board", "title": "Hvor langt vi har kommet", "columns": [{"title": "Bygget og testet", "mark": "done", "items": [{"text": "Tjenester som beskrivelser, med API", "cue": "beskrivelser"}, {"text": "Egne verktøy og motorer", "cue": "egne"}, {"text": "Tilgang, logg og kostnad", "cue": "tilgang"}]}, {"title": "I test nå", "mark": "now", "items": ["Plattformen, med portal og API", "Innlogging med Ansattporten"]}, {"title": "På vei", "mark": "next", "items": ["Klar for produksjon", "Egne apper med eget utseende", "Flere kilder"]}]}},
+          {"say": "Plattformen er i test nå, med innlogging gjennom Ansattporten."},
+          {"say": "På vei er det som trengs for produksjon, egne apper med eget utseende, og flere kilder.", "hold": 1},
+          {"say": "Skal dere lage en KI-tjeneste? Kom i gang på genki.digdir.cloud.", "scene": {"template": "close", "question": "Skal dere lage en KI-tjeneste?", "action": "Kom i gang på", "address": "genki.digdir.cloud"}, "hold": 1.5}
+        ]
+    - input: |
+        Lag en kort film, under ett minutt, for operatører om hvordan de følger kvaliteten på tjenestene i konsollet. Vis hvilke tjenester som har falt, og hvordan en ny modell testes før den slippes til virksomhetene.
+      expectedOutput: |
+        [
+          {"say": "Når en tjeneste svarer dårligere enn før, merker brukerne det ofte først.", "scene": {"template": "title", "title": "Dårligere svar merkes sent", "subtitle": "Brukerne ser det før dere gjør"}, "hold": 0.4},
+          {"say": "I konsollet ser dere kvaliteten på alle tjenestene, fra de automatiske vurderingene.", "chapter": "Kvalitet på tvers av tjenester", "page": "/#/quality", "scene": {"template": "screen", "title": "Kvalitet: alle tjenester på ett sted"}, "focus": ["role", "heading", "Kvalitet"]},
+          {"say": "Tjenester som har falt de siste to ukene, står øverst.", "focus": ["role", "heading", "Tjenester som har falt"], "hold": 1},
+          {"say": "Men kan en ny modell tas i bruk?", "page": "/#/quality-matrix", "scene": {"template": "screen", "title": "Kvalitetsmatrisen: test før modellen slippes", "question": "Kan en ny modell tas i bruk?"}, "hold": 0.4},
+          {"say": "Kvalitetsmatrisen kjører testsettene til tjenestene mot den nye modellen, og viser prisen før dere starter.", "focus": ["role", "heading", "Kjør kvalitetsmatrisen"]},
+          {"say": "Faller et testsett mer enn plattformregelen tillater, kan modellen ikke slippes.", "hold": 1},
+          {"say": "Vil dere vite hvordan tjenestene svarer i dag? Se under Kvalitet i konsollet.", "scene": {"template": "close", "question": "Hvordan svarer tjenestene i dag?", "action": "Se under Kvalitet i", "address": "konsollet"}, "hold": 1.5}
+        ]

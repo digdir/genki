@@ -29,6 +29,7 @@ import { clock, placeName } from './dev-format';
 import { servicePath } from './sections';
 import { ClientForm, draftOf, slugFrom, specOf, type ClientDraft } from './ClientForm';
 import { problemText, ServiceKeys } from './ServiceKeys';
+import { ServiceAddress } from './ServiceAddress';
 import {
   browserSnippet,
   channelKeys,
@@ -365,6 +366,8 @@ export const ServiceChannels = ({
   onFrontends,
   frontend,
   listHref = `#${servicePath(service, 'channels')}`,
+  hasApp = false,
+  titled = true,
   now = () => new Date(),
 }: {
   api: ApiClient;
@@ -376,6 +379,9 @@ export const ServiceChannels = ({
   onFrontends?: (names: string[]) => void;
   frontend?: string | undefined;
   listHref?: string;
+  hasApp?: boolean;
+  /** Its own heading; off where the page already names the part, as Avansert does. */
+  titled?: boolean;
   now?: () => Date;
 }) => {
   const t = useT();
@@ -640,9 +646,11 @@ export const ServiceChannels = ({
     <div className="fe-channels stack">
       <div className="dv-head">
         <div className="stack-xs">
-          <Heading level={2} data-size="md">
-            {t('service.sectionChannels')}
-          </Heading>
+          {titled ? (
+            <Heading level={2} data-size="md">
+              {t('service.sectionChannels')}
+            </Heading>
+          ) : null}
           <Paragraph className="meta dv-lead">{t('serviceDev.keysLead', { name })}</Paragraph>
         </div>
         {canManage ? (
@@ -652,6 +660,13 @@ export const ServiceChannels = ({
         ) : null}
       </div>
       {flashAlert}
+      <ServiceAddress
+        api={api}
+        tenant={tenant}
+        service={service}
+        hasApp={hasApp}
+        canManage={canManage}
+      />
       <ServiceKeys
         api={api}
         tenant={tenant}

@@ -1,11 +1,17 @@
+import { withFlagDetails } from './flag-audit.js';
+import { organisationNames } from './organisation-names.js';
 import { isHiddenAuditTarget } from './internal-services.js';
 import { refusedAsArchived, serviceArchived, serviceArchivedType } from './archived-services.js';
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { auditFilterQuery, auditMatches } from './audit-filter.js';
+import { inboxTypes, waitingByTenant, type InboxItem } from './operator-inbox.js';
 import type { Context } from 'hono';
 import { toJSONSchema } from 'zod';
 import type { Principal, Task } from '@genai/contracts';
+import { testRunnerScope } from '@genai/identity';
 import {
   apiIdPattern,
+  capabilities,
   operationKindPattern,
   parameterRuleProblems,
   parameterRules,
@@ -21,6 +27,7 @@ import { refusedRight, type Access } from './access.js';
 import { requireRight, rights, rightsOf, seesUsage } from './rights.js';
 import {
   actorOf,
+  auditVias,
   operatorOnlyRefused,
   operatorOnlySettingType,
   settingsConflictMessage,
@@ -45,10 +52,14 @@ import {
   RunErasure,
 } from './http.js';
 import { originOf, serviceOrigin, type DraftOrigin } from './draft-runner.js';
+import { osloDay } from './content-reason.js';
 import { t } from './i18n/index.js';
 import { readOnlyInLockdown } from './lockdown.js';
 import { onlyTypes, toTimeline, type TaskReader } from './timeline.js';
-import type { ActorNames } from './actor-names.js';
+import { withContentReason } from './openapi/content-reason.js';
+import { isPersonActor, type ActorNames } from './actor-names.js';
+import type { AuditTargetNames } from './audit-target-names.js';
+import { shownReason } from './system-reasons.js';
 import type { ServiceDrafts } from './service-drafts.js';
 
 const draftOriginNames: Record<DraftOrigin, () => string> = {
@@ -72,12 +83,18 @@ export interface PlatformApiOptions {
   >;
   organisationName?: (orgNumber: string) => string | undefined;
   registeredName?: (orgNumber: string) => Promise<string | undefined>;
-  tenantQuota?: (tenant: string) => Promise<{ usedPercent: number }>;
+  tenantQuota?: (
+    tenant: string,
+  ) => Promise<{ usedPercent: number; usedTokens?: number; monthlyTokens?: number }>;
+  inbox?: (viewer: Principal) => Promise<InboxItem[]>;
   lifecycle?: (tenant: string, service: string) => Promise<{ state: string }>;
   names?: ActorNames;
+  targetNames?: AuditTargetNames;
   drafts?: Pick<ServiceDrafts, 'followPublish'>;
   now?: () => Date;
   lockdown?: boolean;
+  rightsFromEntraGroups?: boolean;
+  accessContact?: string;
 }
 
 const tenantParam = z
@@ -103,7 +120,7 @@ const optionalSchema = (schema: unknown) => {
 
 const operatorOnlyForbidden = {
   content: problemContent,
-  description: `Not allowed for this tenant, or ${operatorOnlySettingType}: a limit only an operator in a support session changes for a tenant`,
+  description: `Not allowed for this tenant, or ${operatorOnlySettingType}: a limit only an operator changes for a tenant`,
 };
 
 const conflict = {
@@ -126,7 +143,7 @@ const SettingInfo = z
     default: z.unknown(),
     settableAt: z.array(z.string()),
     operatorOnly: z.boolean().optional().openapi({
-      description: 'At the tenant layer only an operator in a support session sets it',
+      description: 'At the tenant layer only an operator sets it',
     }),
     schema: z.record(z.string(), z.unknown()).optional(),
   })
@@ -198,17 +215,14 @@ const Preview = z
 
 const Applied = z.object({ task: z.string(), value: z.unknown() }).openapi('AppliedChange');
 
-const Session = z
+const GivenContentReason = z
   .object({
-    id: z.string(),
-    operator: z.string(),
-    operatorName: z.string().optional(),
     tenant: z.string(),
     reason: z.string(),
-    openedAt: z.string(),
+    day: z.string().describe('The Oslo date the reason applies to'),
     expiresAt: z.string(),
   })
-  .openapi('SupportSession');
+  .openapi('ContentReason');
 
 const AuditEntry = z
   .object({
@@ -218,10 +232,35 @@ const AuditEntry = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(auditVias)
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),
+    targetName: z
+      .string()
+      .optional()
+      .describe('The human name of the target, such as the title of a demo, when it has one'),
     reason: z.string(),
+    systemReason: z
+      .literal(true)
+      .optional()
+      .describe(
+        "The reason matches one the platform or the portal writes itself, shown in the caller's language",
+      ),
+    flag: z
+      .object({
+        key: z.string(),
+        on: z.boolean().nullable().optional().describe('Null when the personal choice was removed'),
+        person: z
+          .object({ self: z.boolean(), name: z.string().optional() })
+          .optional()
+          .describe('Set when the change concerned one person'),
+      })
+      .optional()
+      .describe('What a feature flag change did, for platform.flag.* entries'),
   })
   .openapi('AuditEntry');
 
@@ -358,6 +397,24 @@ const OperatorTenant = z
     status: z.enum(['active', 'onboarding', 'paused']),
     services: z.number().int(),
     quotaUsedPercent: z.number(),
+    usedTokens: z
+      .number()
+      .int()
+      .optional()
+      .describe('Tokens used this calendar month, as quota enforcement counts them'),
+    monthlyTokens: z
+      .number()
+      .int()
+      .optional()
+      .describe('The monthly token quota, from usage.monthlyTokens'),
+    waiting: z
+      .object({
+        count: z.number().int(),
+        blocks: z.boolean().describe('Whether any of it stops the tenant from going on'),
+        types: z.array(z.enum(inboxTypes)),
+      })
+      .optional()
+      .describe('What waits on an operator for this tenant, as GET /operator/inbox lists it'),
   })
   .openapi('OperatorTenant');
 
@@ -384,7 +441,15 @@ const routes = {
           }),
           lockdownReadOnly: z.literal(true).optional().openapi({
             description:
-              'Present only in a locked environment when the login may only read: not a trusted Entra login and not in LOCKDOWN_USER_GROUPS',
+              'Present only in a locked environment when the login may only read: not a trusted Entra login and not in MEMBER_ENTRA_GROUPS',
+          }),
+          rightsFrom: z.literal('entra-groups').optional().openapi({
+            description:
+              'Present when Entra ID groups give the rights instead of Altinn, so apps name the right place to change them',
+          }),
+          accessContact: z.string().optional().openapi({
+            description:
+              'Who adds people to the Entra ID groups, from ACCESS_CONTACT; present only with rightsFrom',
           }),
         }),
         'Organisations',
@@ -392,32 +457,34 @@ const routes = {
       401: problems[401],
     },
   }),
-  timeline: createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/tasks/{task}/timeline',
-    summary:
-      'A task as a timeline: status, numbers and steps, with the error details only for those who manage services',
-    request: {
-      params: z.object({
-        tenant: tenantParam,
-        task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
-      }),
-      query: z.object({
-        types: z
-          .string()
-          .optional()
-          .describe(
-            'Comma-separated step types to keep, for example read,model; other steps are left out',
-          ),
-      }),
-    },
-    responses: {
-      200: json(Timeline, 'Timeline'),
-      401: problems[401],
-      403: problems[403],
-      404: problems[404],
-    },
-  }),
+  timeline: withContentReason(
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/tasks/{task}/timeline',
+      summary:
+        'A task as a timeline: status, numbers and steps, with the error details only for those who manage services',
+      request: {
+        params: z.object({
+          tenant: tenantParam,
+          task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
+        }),
+        query: z.object({
+          types: z
+            .string()
+            .optional()
+            .describe(
+              'Comma-separated step types to keep, for example read,model; other steps are left out',
+            ),
+        }),
+      },
+      responses: {
+        200: json(Timeline, 'Timeline'),
+        401: problems[401],
+        403: problems[403],
+        404: problems[404],
+      },
+    }),
+  ),
   settingOverrides: createRoute({
     method: 'get',
     path: '/operator/settings/overrides',
@@ -610,18 +677,20 @@ const routes = {
       404: problems[404],
     },
   }),
-  exportTenant: createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/export',
-    summary: "Export a tenant's definitions, prompt files and settings; secrets stay references",
-    request: { params: z.object({ tenant: tenantParam }) },
-    responses: {
-      200: json(z.record(z.string(), z.unknown()), 'Bundle'),
-      401: problems[401],
-      403: problems[403],
-      404: problems[404],
-    },
-  }),
+  exportTenant: withContentReason(
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/export',
+      summary: "Export a tenant's definitions, prompt files and settings; secrets stay references",
+      request: { params: z.object({ tenant: tenantParam }) },
+      responses: {
+        200: json(z.record(z.string(), z.unknown()), 'Bundle'),
+        401: problems[401],
+        403: problems[403],
+        404: problems[404],
+      },
+    }),
+  ),
   importTenant: createRoute({
     method: 'post',
     path: '/tenants/{tenant}/import',
@@ -656,27 +725,26 @@ const routes = {
       404: problems[404],
     },
   }),
-  openSession: createRoute({
+  contentReason: createRoute({
     method: 'post',
-    path: '/support-sessions',
+    path: '/operator/tenants/{tenant}/content-reason',
     summary:
-      "Open a time-limited support session in a tenant (operators); it is logged in the tenant's audit",
+      "Give the reason an operator reads a tenant's content today (operators); it holds for that operator and tenant until the Oslo day ends, and the tenant's audit shows it with every content read",
     request: {
+      params: z.object({ tenant: z.string().regex(/^\d{9}$/) }),
       body: {
         required: true,
         content: {
           'application/json': {
             schema: z.object({
-              tenant: z.string().regex(/^\d{9}$/),
               reason: z.string().refine(isReasonLongEnough, reasonTooShort),
-              minutes: z.number().int().positive().default(60),
             }),
           },
         },
       },
     },
     responses: {
-      201: json(Session, 'Opened'),
+      201: json(GivenContentReason, 'Given'),
       400: problems[400],
       401: problems[401],
       403: problems[403],
@@ -688,10 +756,11 @@ const routes = {
     path: '/tenants/{tenant}/audit',
     summary: 'Administrative changes in a tenant, each backed by a platform task',
     description:
-      'Oldest first. With limit or offset the page is newest first: offset skips that many of the newest entries.',
+      'Oldest first. With limit or offset the page is newest first: offset skips that many of the newest entries. from, to, actor, action and by narrow the entries before paging, and total counts what they keep.',
     request: {
       params: z.object({ tenant: tenantParam }),
       query: z.object({
+        ...auditFilterQuery,
         limit: z.coerce
           .number()
           .int()
@@ -711,7 +780,10 @@ const routes = {
       200: json(
         z.object({
           data: z.array(AuditEntry),
-          total: z.number().int().openapi({ description: 'Entries the caller may see in all' }),
+          total: z
+            .number()
+            .int()
+            .openapi({ description: 'Entries the caller may see that match the filters' }),
         }),
         'Audit log',
       ),
@@ -721,29 +793,31 @@ const routes = {
       404: problems[404],
     },
   }),
-  auditTask: createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/audit/{task}',
-    summary: 'One administrative task with its audit events',
-    request: {
-      params: z.object({
-        tenant: tenantParam,
-        task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
-      }),
-    },
-    responses: {
-      200: json(
-        z.object({
-          task: z.record(z.string(), z.unknown()),
-          events: z.array(z.record(z.string(), z.unknown())),
+  auditTask: withContentReason(
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/audit/{task}',
+      summary: 'One administrative task with its audit events',
+      request: {
+        params: z.object({
+          tenant: tenantParam,
+          task: z.string().openapi({ param: { name: 'task', in: 'path' } }),
         }),
-        'Task',
-      ),
-      401: problems[401],
-      403: problems[403],
-      404: problems[404],
-    },
-  }),
+      },
+      responses: {
+        200: json(
+          z.object({
+            task: z.record(z.string(), z.unknown()),
+            events: z.array(z.record(z.string(), z.unknown())),
+          }),
+          'Task',
+        ),
+        401: problems[401],
+        403: problems[403],
+        404: problems[404],
+      },
+    }),
+  ),
 };
 
 const OperatorModel = z
@@ -794,7 +868,7 @@ const OperatorModel = z
 const ModelClassificationBody = z
   .strictObject({
     residency: z.enum(['norway', 'eu', 'global']).optional(),
-    capabilities: z.array(z.enum(['stream', 'tools', 'json-schema', 'reasoning'])).optional(),
+    capabilities: z.array(z.enum(capabilities)).optional(),
     apis: z
       .record(z.string().regex(operationKindPattern), z.string().regex(apiIdPattern))
       .optional()
@@ -1022,25 +1096,20 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
         ...(principal.tenant ? [principal.tenant] : []),
       ]),
     ];
-    const directory = orgs.length > 0 ? ((await options.tenantDirectory?.()) ?? []) : [];
+    const names = await organisationNames(orgs, principal.orgNames, options);
     return c.json(
       {
-        organisations: await Promise.all(
-          orgs.map(async (orgNumber) => ({
-            orgNumber,
-            name:
-              [
-                directory.find((d) => d.orgNumber === orgNumber)?.name,
-                principal.orgNames?.[orgNumber],
-                options.organisationName?.(orgNumber),
-              ].find((name) => name && name !== orgNumber) ??
-              (await options.registeredName?.(orgNumber).catch(() => undefined)) ??
-              orgNumber,
-            rights: [...rightsOf(principal, orgNumber)],
-          })),
-        ),
+        organisations: orgs.map((orgNumber, i) => ({
+          orgNumber,
+          name: names[i] ?? orgNumber,
+          rights: [...rightsOf(principal, orgNumber)],
+        })),
         ...(principal.email ? { email: principal.email } : {}),
         ...(options.lockdown && readOnlyInLockdown(principal) ? { lockdownReadOnly: true } : {}),
+        ...(options.rightsFromEntraGroups ? { rightsFrom: 'entra-groups' as const } : {}),
+        ...(options.rightsFromEntraGroups && options.accessContact
+          ? { accessContact: options.accessContact }
+          : {}),
       },
       200,
     );
@@ -1057,30 +1126,35 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
     }
     const directory = (await options.tenantDirectory?.()) ?? [];
     const orgs = [...new Set([...directory.map((d) => d.orgNumber), ...counts.keys()])].sort();
-    const used = await Promise.all(
-      orgs.map(async (org) => (await options.tenantQuota?.(org))?.usedPercent ?? 0),
-    );
-    const looked = await Promise.all(
-      orgs.map(async (org) => {
-        const entry = directory.find((d) => d.orgNumber === org)?.name;
-        if (entry && entry !== org) return entry;
-        return (
-          options.organisationName?.(org) ??
-          (await options.registeredName?.(org).catch(() => undefined))
-        );
-      }),
-    );
+    const showsTokens = !principal.scopes?.includes(testRunnerScope);
+    const [quotas, inbox] = await Promise.all([
+      Promise.all(orgs.map((org) => options.tenantQuota?.(org))),
+      (showsTokens ? options.inbox?.(principal) : undefined) ?? Promise.resolve([]),
+    ]);
+    const waiting = waitingByTenant(inbox, orgs);
+    const looked = await organisationNames(orgs, undefined, {
+      ...options,
+      tenantDirectory: async () => directory,
+    });
     return c.json(
       {
         data: orgs.map((orgNumber, i) => {
           const entry = directory.find((d) => d.orgNumber === orgNumber);
           const count = counts.get(orgNumber) ?? 0;
+          const quota = quotas[i];
           return {
             orgNumber,
             name: looked[i] ?? orgNumber,
             status: entry?.status ?? (count > 0 ? ('active' as const) : ('onboarding' as const)),
             services: count,
-            quotaUsedPercent: used[i] ?? 0,
+            quotaUsedPercent: quota?.usedPercent ?? 0,
+            ...(showsTokens && quota?.usedTokens !== undefined
+              ? { usedTokens: quota.usedTokens }
+              : {}),
+            ...(showsTokens && quota?.monthlyTokens !== undefined
+              ? { monthlyTokens: quota.monthlyTokens }
+              : {}),
+            ...(waiting.has(orgNumber) ? { waiting: waiting.get(orgNumber) } : {}),
           };
         }),
       },
@@ -1349,29 +1423,32 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
     return c.json({ dryRun: false, task: result.task, plan: result.value }, 200);
   });
 
-  app.openapi(routes.openSession, async (c) => {
+  app.openapi(routes.contentReason, async (c) => {
     const principal = await auth.authenticate(c.req.raw);
     if (!principal) return problem(c, 401, 'Not authenticated');
     if (principal.kind !== 'operator')
-      return problem(c, 403, 'Only operators open support sessions');
-    const { tenant, reason, minutes } = c.req.valid('json');
-    const result = await admin.openSupportSession(
-      principal,
-      tenant,
-      reason,
-      minutes,
-      actorNameOf(c),
-    );
+      return problem(c, 403, t('problems.onlyOperatorsContentReason'));
+    const { tenant } = c.req.valid('param');
+    const { reason } = c.req.valid('json');
+    const result = await admin.giveContentReason(principal, tenant, reason.trim(), actorNameOf(c));
     c.header('genai-task', result.task);
-    if (!result.ok) return problem(c, 422, 'Invalid support session', { errors: result.errors });
-    return c.json(result.value, 201);
+    if (!result.ok) return problem(c, 422, 'Invalid request', { errors: result.errors });
+    return c.json(
+      {
+        tenant,
+        reason: result.value.reason,
+        day: osloDay(new Date(result.value.openedAt)),
+        expiresAt: result.value.expiresAt,
+      },
+      201,
+    );
   });
 
   app.openapi(routes.audit, async (c) => {
     const principal = await auth.authenticate(c.req.raw);
     if (!principal) return problem(c, 401, 'Not authenticated');
     const { tenant } = c.req.valid('param');
-    const { limit, offset } = c.req.valid('query');
+    const { limit, offset, ...filter } = c.req.valid('query');
     const acting = access(principal, tenant, c.req.raw);
     if (!acting) return problem(c, 404, 'Not found');
     const lacking = refusedRight(c, acting, tenant, 'manage-services');
@@ -1382,19 +1459,32 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
     const hidden = await Promise.all(
       visible.map((e) => isHiddenAuditTarget(store, tenant, e.target)),
     );
-    const shown = visible.filter((_, i) => !hidden[i]);
+    const shown = visible.filter((_, i) => !hidden[i]).filter(auditMatches(filter));
     const paged = limit !== undefined || offset !== undefined;
     const entries = paged
       ? shown.reverse().slice(offset ?? 0, (offset ?? 0) + (limit ?? shown.length))
       : shown;
+    const named = (actor: string) =>
+      actor.startsWith('employee:') || (principal.kind === 'operator' && isPersonActor(actor));
     const names = await options.names?.namesOf(
-      entries.filter((e) => e.actor.startsWith('employee:')).map((e) => e.actor),
+      entries.filter((e) => named(e.actor)).map((e) => e.actor),
+    );
+    const detailed = await withFlagDetails(entries, { events: admin.events, names: options.names });
+    const targetNames = await options.targetNames?.(
+      tenant,
+      entries.map((e) => e.target),
     );
     return c.json(
       {
-        data: entries.map((e) => {
-          const actorName = e.actor.startsWith('employee:') ? names?.get(e.actor) : undefined;
-          return actorName ? { ...e, actorName } : e;
+        data: detailed.map((e) => {
+          const actorName = named(e.actor) ? names?.get(e.actor) : undefined;
+          const targetName = targetNames?.get(e.target);
+          const shown = {
+            ...e,
+            ...shownReason(e.reason),
+            ...(targetName ? { targetName } : {}),
+          };
+          return actorName ? { ...shown, actorName } : shown;
         }),
         total: shown.length,
       },

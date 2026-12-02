@@ -5,8 +5,8 @@ export const diagnostics = defineNamespace({
   intro:
     'Slå opp én kjøring eller én tjeneste for å finne ut hvorfor den oppførte seg som den gjorde.',
   stepTrigger: 'Start',
-  stepAudit: 'Revisjon',
-  stepGuard: 'Vern',
+  stepAudit: 'Logg',
+  stepGuard: 'Sikkerhetsregler',
   stepPlan: 'Plan',
   stepSearch: 'Søk',
   stepRead: 'Lest',
@@ -25,7 +25,7 @@ export const diagnostics = defineNamespace({
   inherited: 'Arvet fra plattformstandard',
   overriddenByTenant: 'Overstyrt av virksomheten',
   setOnService: 'Satt på tjenesten',
-  setOnDataset: 'Satt på datasettet',
+  setOnDataset: 'Satt på dokumentsamlingen',
   pinnedOld: 'Festet til en eldre versjon',
   on: 'På',
   off: 'Av',
@@ -62,7 +62,4 @@ export const diagnostics = defineNamespace({
   serviceName: 'Navn på tjenesten',
   runPlaceholder: 'opg_…',
   servicePlaceholder: 'For eksempel rapportassistenten__default',
-  needsSession:
-    'Diagnostikk leser data fra {tenant}, og krever derfor en støttetilgang med begrunnelse. Økten vises i loggen til {tenant}.',
-  startSession: 'Start støttetilgang',
 });

@@ -44,8 +44,10 @@ const navLink = () =>
 const done = () => screen.getAllByRole('region', { name: 'Behandlet' })[0] as HTMLElement;
 
 const openRow = async (title: string) => {
-  const table = await screen.findByRole('region', { name: /^Venter/ });
-  fireEvent.click(within(table).getByRole('button', { name: title }));
+  const table = (
+    await screen.findAllByRole('region', { name: /^Venter \(\d+\)$/ })
+  )[0] as HTMLElement;
+  fireEvent.click(await within(table).findByRole('button', { name: title }));
   return screen.getByRole('dialog', { name: title });
 };
 
@@ -67,12 +69,12 @@ describe('til behandling', () => {
   it('shows how many requests wait for a decision in the menu', async () => {
     await open('#/tenants');
 
-    await waitFor(() => expect(navLink().textContent).toMatch(/\d+ venter på beslutning/));
+    await waitFor(() => expect(navLink().textContent).toMatch(/\d+ venter/));
   });
 
   it('shows why a building block needs approval, approves it and moves it to Behandlet', async () => {
     const { calls, fetch } = recording();
-    await open('#/queue', fetch);
+    await open('#/queue?tab=blocks', fetch);
 
     const panel = await openRow('Claude Sonnet 5.5');
     expect(within(panel).getByText('Testetaten')).toBeTruthy();
@@ -100,10 +102,10 @@ describe('til behandling', () => {
       body: { approve: true, reason: 'Modellen er godkjent for EU-data' },
       reason: 'Modellen er godkjent for EU-data',
     });
-    const row = within(done()).getByText('Claude Sonnet 5.5').closest('tr') as HTMLElement;
+    const row = (await within(done()).findByText('Claude Sonnet 5.5')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Godkjent')).toBeTruthy();
     expect(within(row).getByText('Lise Dahl, Digdir')).toBeTruthy();
-    expect(screen.getByText('Ingenting venter')).toBeTruthy();
+    expect(await screen.findByText('Ingenting venter')).toBeTruthy();
   });
 
   it('shows what changed in a skill since the shared version, and rejects the share', async () => {
@@ -111,7 +113,7 @@ describe('til behandling', () => {
     await open('#/queue?tab=skills', fetch);
 
     const panel = await openRow('Klarspråk');
-    expect(within(panel).getByText('Endret siden versjon 2, som er delt i dag')).toBeTruthy();
+    expect(within(panel).getByText('Endret siden utgave 2, som er delt i dag')).toBeTruthy();
     expect(within(panel).getByText('Bruk De-form til mottakeren.')).toBeTruthy();
     expect(within(panel).getByText('19 av 20 bestått (krav: 90 prosent)')).toBeTruthy();
     await decide(panel, 'Avvis', 'Ferdigheten mangler testsett for nynorsk');
@@ -121,7 +123,7 @@ describe('til behandling', () => {
       approve: false,
       reason: 'Ferdigheten mangler testsett for nynorsk',
     });
-    expect(within(done()).getByText('Avvist')).toBeTruthy();
+    expect(await within(done()).findByText('Avvist')).toBeTruthy();
   });
 
   it('puts a platform change under review, then takes it into the plan with a case number', async () => {
@@ -138,7 +140,9 @@ describe('til behandling', () => {
     });
 
     const again = screen.getByRole('dialog', { name: 'Koble til journalsystemet' });
-    expect(within(again).queryByRole('button', { name: 'Sett under vurdering' })).toBeNull();
+    await waitFor(() =>
+      expect(within(again).queryByRole('button', { name: 'Sett under vurdering' })).toBeNull(),
+    );
     fireEvent.click(within(again).getByRole('button', { name: 'Ta med i planen' }));
     const dialog = await screen.findByRole('dialog', { name: 'Ta med i planen' });
     fireEvent.change(within(dialog).getByLabelText('Saksnummer (valgfritt)'), {
@@ -154,7 +158,7 @@ describe('til behandling', () => {
       path: '/operator/proposals/p-41/decision',
       body: { approve: true, reason: 'Følges opp i plattformteamet', caseId: 'DIG-4471' },
     });
-    expect(within(done()).getByText('Tatt med i planen')).toBeTruthy();
+    expect(await within(done()).findByText('Tatt med i planen')).toBeTruthy();
   });
 
   it('shows the person who asked the build assistant for a platform change', async () => {
@@ -189,11 +193,11 @@ describe('til behandling', () => {
         : /approval-requests|operator\/proposals|onboarding\/requests/.test(String(input))
           ? new Response(JSON.stringify({ data: [] }), { status: 200 })
           : base(input, init);
-    await open('#/queue', fetch);
+    await open('#/queue?tab=blocks', fetch);
 
     expect(await screen.findByText('Ingenting venter')).toBeTruthy();
     expect(screen.getByText('Ingen beslutninger de siste 90 dagene.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /Deling av ferdigheter/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Deling av arbeidsinstrukser/ }));
     expect(await screen.findByText('Fikk ikke hentet delingsforespørslene')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Prøv igjen' })).toBeTruthy();
   });
@@ -236,7 +240,7 @@ describe('til behandling', () => {
         );
       return base(input, init);
     };
-    await open('#/queue', fetch);
+    await open('#/queue?tab=blocks', fetch);
 
     const panel = await openRow('Claude Sonnet 5.5');
     await decide(panel, 'Godkjenn', 'Modellen er godkjent for EU-data');
@@ -257,9 +261,18 @@ describe('til behandling', () => {
         expired: true,
       }),
     );
-    await open('#/queue');
+    const opened = new Promise<HTMLElement>((resolve) => {
+      const observer = new MutationObserver(() => {
+        const dialog = screen.queryByRole('dialog', { name: 'Godkjenn Eksempel kommune' });
+        if (!dialog) return;
+        observer.disconnect();
+        resolve(dialog);
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    await open('#/queue?tab=blocks');
 
-    const dialog = await screen.findByRole('dialog', { name: 'Godkjenn Eksempel kommune' });
+    const dialog = await opened;
     expect(within(dialog).getByText('Økten din var utløpt')).toBeTruthy();
     expect((within(dialog).getByLabelText('Begrunnelse') as HTMLTextAreaElement).value).toBe(
       'Org.nr. er sjekket på brreg.no',

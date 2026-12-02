@@ -21,6 +21,18 @@ interface Workflow {
   jobs: Record<string, { uses?: string; outputs?: Record<string, string>; steps?: Step[] }>;
 }
 const workflow = (name: string) => parse(read(`.github/workflows/${name}`)) as Workflow;
+const pinsOf = (path: string): string[] => {
+  const entries = read(path)
+    .split('\n')
+    .filter((l) => l && !l.startsWith('#'))
+    .join('\n')
+    .split(/(?<!\\)\n/);
+  const malformed = entries.filter(
+    (e) => !/^[\w.-]+==[\w.+-]+(?: \\\n {4}--hash=sha256:[0-9a-f]{64})+$/.test(e),
+  );
+  if (malformed.length > 0) throw new Error(`${path}: not pinned with hashes: ${malformed[0]}`);
+  return entries.map((e) => e.split(' ')[0] ?? '');
+};
 
 describe('the Docling server image', () => {
   it("runs the Docling, Tesseract, Python and torch versions of the parser benchmark's winner", () => {
@@ -37,32 +49,42 @@ describe('the Docling server image', () => {
       torch: string;
       machine: { python: string };
     };
-    expect(dockerfile).toMatch(/^FROM python:[\d.]+-slim-trixie@sha256:[0-9a-f]{64}$/m);
+    expect(dockerfile).toMatch(
+      /^FROM --platform=linux\/amd64 python:[\d.]+-slim-trixie@sha256:[0-9a-f]{64}$/m,
+    );
     const python = winner.machine.python.split('.').slice(0, 2).join('.');
-    expect(dockerfile).toContain(`FROM python:${python}-slim-trixie@`);
+    expect(dockerfile).toContain(`python:${python}-slim-trixie@`);
     expect(dockerfile).toContain(`grep -qx '${winner.tesseract}'`);
-    expect(dockerfile).toContain(`torch==${winner.torch.split('+')[0]}+cpu `);
-    const locked = read('docker/docling/requirements.txt');
+    expect(pinsOf('docker/docling/requirements-torch.txt')).toContain(
+      `torch==${winner.torch.split('+')[0]}+cpu`,
+    );
+    const locked = pinsOf('docker/docling/requirements.txt');
     for (const pin of [
       `docling==${winner.version}`,
       `docling-slim==${winner.version}`,
       `docling-core==${winner.docling_core}`,
       `docling-ibm-models==${winner.docling_ibm_models}`,
     ])
-      expect(locked.split('\n'), pin).toContain(pin);
+      expect(locked, pin).toContain(pin);
   });
 
-  it('installs every Python package at the version in its lock file', () => {
+  it('installs every Python package at the version and hash in its lock files', () => {
     const dockerfile = read('docker/docling/Dockerfile');
     expect(dockerfile).toMatch(
-      /^RUN pip install --no-deps -r \/tmp\/requirements\.txt && pip check/m,
+      /^RUN pip install --require-hashes --no-deps --index-url https:\/\/download\.pytorch\.org\/whl\/cpu -r \/tmp\/requirements-torch\.txt$/m,
     );
-    expect(read('docker/docling/requirements.txt')).toMatch(/^setuptools==[\d.]+$/m);
-    const lines = read('docker/docling/requirements.txt')
-      .split('\n')
-      .filter((l) => l && !l.startsWith('#'));
-    expect(lines.length).toBeGreaterThan(100);
-    expect(lines.filter((l) => !/^[\w.-]+==[\w.+-]+$/.test(l))).toEqual([]);
+    expect(dockerfile).toMatch(
+      /^RUN pip install --require-hashes --no-deps -r \/tmp\/requirements\.txt && pip check/m,
+    );
+    expect(dockerfile.match(/pip install/g)).toHaveLength(2);
+    expect(pinsOf('docker/docling/requirements.txt').length).toBeGreaterThan(100);
+    expect(pinsOf('docker/docling/requirements.txt').some((p) => /^setuptools==/.test(p))).toBe(
+      true,
+    );
+    expect(pinsOf('docker/docling/requirements-torch.txt')).toEqual([
+      'torch==2.15.0+cpu',
+      'torchvision==0.29.2+cpu',
+    ]);
   });
 
   it('lets requests use only Tesseract, with Norwegian when they name no OCR', () => {
@@ -211,6 +233,18 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
       expect(read(`infra/env/${file}.bicepparam`), file).not.toContain('docling-api-key');
   });
 
+  it('the template keeps 2 Docling replicas from ingestion for uploads', () => {
+    const { env: worker } = workerDocling();
+    // One conversion a replica: ingestion takes all but 2, which files sent with a question use (ADR 0077).
+    expect(worker).toContain(
+      `{"name":"KNOWLEDGE_CONVERT_CONCURRENCY","value":"[string(sub(parameters('doclingMaxReplicas'), variables('uploadDoclingReplicas')))]"}`,
+    );
+    expect(worker).toContain(
+      `{"name":"UPLOAD_CONVERT_CONCURRENCY","value":"[string(variables('uploadDoclingReplicas'))]"}`,
+    );
+    expect(template().variables.uploadDoclingReplicas).toBe(2);
+  });
+
   it('reaches the Docling server only by internal TCP ingress, scaling from zero on open connections', () => {
     const { ingress } = docling().properties.configuration as { ingress: Record<string, unknown> };
     expect(ingress).toMatchObject({
@@ -232,12 +266,13 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     const { env: worker, url } = workerDocling();
     // The internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001 (issue 867).
     expect(worker).toContain(`{"name":"DOCLING_URL","value":"[variables('doclingUrl')]"}`);
-    expect(url).toBe("[format('http://{0}:5001', format('{0}-docling', parameters('name')))]");
+    expect(url).toBe("[format('http://{0}-docling:5001', parameters('name'))]");
     expect(read('infra/modules/containerapps.bicep')).toContain(`name: '\${name}-docling'`);
     // No switch: the same template gives both environments the server.
     for (const file of ['test', 'prod'])
       expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(/docling/i);
-    expect(docling().condition).toBeUndefined();
+    // Only the deploy's candidate step leaves it out, so it keeps the image and settings it runs (issue 947).
+    expect(docling().condition).toBe("[not(parameters('candidate'))]");
   });
 
   it("turns off the Docling server's docs, version, capabilities and metrics routes and logs at WARNING", () => {
@@ -283,13 +318,11 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(terminationGracePeriodSeconds).toBe(600);
   });
 
-  it('the template gives the Docling server a 6-hour wait and the worker 24 conversions at once', () => {
+  it('the template gives the Docling server a 6-hour wait and 24 replicas, one conversion each', () => {
     // The worker's client waits a minute longer and asks Docling to stop after 5 h 50 min (issue 477).
     expect(env()).toContain('{"name":"DOCLING_SERVE_MAX_SYNC_WAIT","value":"21600"}');
-    // One conversion a replica, so as many at once as the server has replicas.
-    expect(workerDocling().env).toContain(
-      `{"name":"KNOWLEDGE_CONVERT_CONCURRENCY","value":"[string(parameters('doclingMaxReplicas'))]"}`,
-    );
+    // One conversion a replica: ingestion and uploads together as many at once as the server has replicas.
+    expect(workerDocling().env).toContain("parameters('doclingMaxReplicas')");
     expect(read('infra/modules/containerapps.bicep')).toMatch(/param doclingMaxReplicas int = 24/);
   });
 });

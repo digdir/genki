@@ -12,7 +12,7 @@ import {
 import { applySpec, asServiceDefinition, forTenant } from '../data/service-definition';
 import { channelKeys, channelOn, jobOf } from '../data/service-form';
 import { usePortalFormat } from '../format';
-import { navigate, useAsync } from '../hooks';
+import { navigate, redirectFrom, useAsync } from '../hooks';
 import { useT, type PlainKey } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { rightLabel, useRights } from '../Shell';
@@ -34,7 +34,7 @@ const tweaks: Record<string, string> = {
   'uttrekk-samtale': '/services/soknadsuttrekk/setup',
   'uttrekk-inn-og-ut': '/services/soknadsuttrekk/setup?pane=tjeneste',
   'uttrekk-prove': '/services/soknadsuttrekk/test',
-  'uttrekk-yaml': '/services/soknadsuttrekk/versions?view=yaml',
+  'uttrekk-yaml': '/services/soknadsuttrekk/advanced/yaml',
   'uttrekk-publiser': '/services/soknadsuttrekk?publiser=1',
   samtaletjeneste: '/services/rapportassistenten/test',
 };
@@ -163,8 +163,8 @@ const useLocation = (id: string, route: ScreenProps['route'], isNew: boolean) =>
   );
   const { redirect } = location;
   useEffect(() => {
-    if (redirect) window.location.replace(`#${redirect}`);
-  }, [redirect]);
+    if (redirect) redirectFrom(route, `#${redirect}`);
+  }, [redirect, route]);
   return location;
 };
 
@@ -230,7 +230,7 @@ const BuilderScreen = (
   );
   const settledRedirect = state.status === 'ready' ? settled.redirect : undefined;
   useEffect(() => {
-    if (settledRedirect) window.location.replace(`#${settledRedirect}`);
+    if (settledRedirect) redirectFrom(route, `#${settledRedirect}`);
   }, [settledRedirect, route]);
   if (state.status === 'loading' || otherEdition)
     return (
@@ -383,6 +383,7 @@ const StartDraft = ({ api, tenant }: Pick<ScreenProps, 'api' | 'tenant'>) => {
   const reason = t('services.draftSavedReason');
   // One draft per visit and tenant: React may run the effect twice in development.
   const started = useRef<{ tenant: string; id: Promise<string> }>(undefined);
+  const opened = useRef(tenant);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -391,12 +392,13 @@ const StartDraft = ({ api, tenant }: Pick<ScreenProps, 'api' | 'tenant'>) => {
     };
   }, []);
   const [state, retry] = useAsync(() => {
+    // Switching organisation leaves this screen; save nothing for the one switched to.
+    if (tenant !== opened.current) return new Promise<string>(() => undefined);
     if (started.current?.tenant !== tenant)
       started.current = {
         tenant,
         id: (async () => {
           const template = await api.definitionTemplate(tenant, 'Service');
-          // Switching organisation leaves this screen; save nothing for the one switched to.
           if (!mounted.current) throw new Error('left Ny tjeneste');
           const id = newDraftId();
           const { definition } = newServiceInit('answers', '', '', true, template);
@@ -451,7 +453,10 @@ const ServiceScreens = (props: ScreenProps) => {
       </div>
     );
   if (building) {
-    if (props.live) return <StartDraft api={props.api} tenant={props.tenant} />;
+    if (props.live)
+      return (
+        <StartDraft key={route.query.get('org') ?? ''} api={props.api} tenant={props.tenant} />
+      );
     return (
       <Builder
         key="new"

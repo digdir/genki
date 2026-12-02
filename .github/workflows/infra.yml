@@ -41,11 +41,11 @@ jobs:
       MASKINPORTEN_ISSUER: ${{ vars.MASKINPORTEN_ISSUER }}
       MASKINPORTEN_TOKEN_URL: ${{ vars.MASKINPORTEN_TOKEN_URL }}
       OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
-      PORTAL_CLIENT_ID: ${{ vars.PORTAL_CLIENT_ID }}
-      WORKSPACE_CLIENT_ID: ${{ vars.WORKSPACE_CLIENT_ID }}
-      CONSOLE_CLIENT_ID: ${{ vars.CONSOLE_CLIENT_ID }}
-      CONSOLE_TOKEN_ENDPOINT: ${{ vars.CONSOLE_TOKEN_ENDPOINT }}
       CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
+      HOSTNAMES_STAGE: ${{ vars.HOSTNAMES_STAGE }}
+      BLOCK_ORIGIN_HOSTNAME: ${{ vars.BLOCK_ORIGIN_HOSTNAME }}
+      BLOCK_ORIGIN_STAGE: ${{ vars.BLOCK_ORIGIN_STAGE }}
+      BLOCK_ORIGIN_DNS_ZONE: ${{ vars.BLOCK_ORIGIN_DNS_ZONE }}
       FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
       FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
       LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
@@ -53,15 +53,24 @@ jobs:
       TRACES_ENDPOINT: ${{ vars.TRACES_ENDPOINT }}
       TRACES_RESIDENCY: ${{ vars.TRACES_RESIDENCY }}
       PLATFORM_TENANT: ${{ vars.PLATFORM_TENANT }}
-      ALTINN_RESOURCE: ${{ vars.ALTINN_RESOURCE }}
-      LOCKDOWN_ENTRA_GROUPS: ${{ vars.LOCKDOWN_ENTRA_GROUPS }}
-      LOCKDOWN_USER_GROUPS: ${{ vars.LOCKDOWN_USER_GROUPS }}
-      LOCKDOWN_SERVICE_GROUPS: ${{ vars.LOCKDOWN_SERVICE_GROUPS }}
-      LOCKDOWN_SERVICE_CLIENT_IDS: ${{ vars.LOCKDOWN_SERVICE_CLIENT_IDS }}
-      LOCKDOWN_ENTRA_EMAIL_DOMAIN: ${{ vars.LOCKDOWN_ENTRA_EMAIL_DOMAIN }}
+      OPERATOR_ENTRA_GROUPS: ${{ vars.OPERATOR_ENTRA_GROUPS }}
+      MEMBER_ENTRA_GROUPS: ${{ vars.MEMBER_ENTRA_GROUPS }}
+      SERVICE_ENTRA_GROUPS: ${{ vars.SERVICE_ENTRA_GROUPS }}
+      SERVICE_ENTRA_CLIENT_IDS: ${{ vars.SERVICE_ENTRA_CLIENT_IDS }}
+      ENTRA_EMAIL_DOMAIN: ${{ vars.ENTRA_EMAIL_DOMAIN }}
       OPERATOR_CLIENT_IDS: ${{ vars.OPERATOR_CLIENT_IDS }}
       KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
       ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
+      DEMO_RECORDER_KEY_SHA256: ${{ vars.DEMO_RECORDER_KEY_SHA256 }}
+      DEMO_RECORDER_MODE: ${{ vars.DEMO_RECORDER_MODE }}
+      DEMO_RECORDER_JOB_ENABLED: ${{ vars.DEMO_RECORDER_JOB_ENABLED }}
+      DEMO_RECORDER_AUDIENCE: ${{ vars.DEMO_RECORDER_AUDIENCE }}
+      DEMO_SPEECH_ENDPOINT: ${{ vars.DEMO_SPEECH_ENDPOINT }}
+      DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_AUDIO_ENDPOINT }}
+      DEMO_ELEVENLABS_KEY_SECRET_NAME: ${{ vars.DEMO_ELEVENLABS_KEY_SECRET_NAME }}
+      DEMO_SIGN_IN_KEY_SECRET_NAME: ${{ vars.DEMO_SIGN_IN_KEY_SECRET_NAME }}
+      HOSTNAME_BINDER_AUDIENCE: ${{ vars.HOSTNAME_BINDER_AUDIENCE }}
+      HOSTNAME_BINDER_ENABLED: ${{ vars.HOSTNAME_BINDER_ENABLED }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -90,6 +99,7 @@ jobs:
             echo "worker=$(image_of worker)"
             echo "apps=$(image_of portal)"
             echo "docling=$(image_of docling)"
+            echo "recorder=$(az containerapp job list -g "$rg" --query "[?ends_with(name, '-demo-recorder')].properties.template.containers[0].image | [0]" -o tsv | grep . || echo "$placeholder")"
           } >> "$GITHUB_OUTPUT"
           api=$(az containerapp list -g "$rg" --query "[?ends_with(name, '-api')].name | [0]" -o tsv)
           if [ -n "$api" ]; then
@@ -119,7 +129,7 @@ jobs:
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --name "infra-${{ github.run_id }}-${{ github.run_attempt }}" \
             --parameters infra/env/${{ inputs.environment }}.bicepparam \
-            --parameters apiImage="${{ steps.current.outputs.api }}" workerImage="${{ steps.current.outputs.worker }}" appsImage="${{ steps.current.outputs.apps }}" doclingImage="${{ steps.current.outputs.docling }}" appVersion="${{ steps.current.outputs.version }}" workerVersion="${{ steps.current.outputs.worker_version }}" apiRevisionSuffix="${{ steps.current.outputs.suffix }}" apiLiveRevision="${{ steps.current.outputs.live }}" apiPreviousRevision="${{ steps.current.outputs.previous }}" infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}"
+            --parameters apiImage="${{ steps.current.outputs.api }}" workerImage="${{ steps.current.outputs.worker }}" appsImage="${{ steps.current.outputs.apps }}" doclingImage="${{ steps.current.outputs.docling }}" recorderImage="${{ steps.current.outputs.recorder }}" appVersion="${{ steps.current.outputs.version }}" workerVersion="${{ steps.current.outputs.worker_version }}" apiRevisionSuffix="${{ steps.current.outputs.suffix }}" apiLiveRevision="${{ steps.current.outputs.live }}" apiPreviousRevision="${{ steps.current.outputs.previous }}" infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}"
       - name: start the worker's newest revision
         if: ${{ always() && !inputs.what-if }}
         env:

@@ -77,6 +77,9 @@ const people = {
   user: person('Ingrid Bruker', digdir, ['use-services']),
   data: person('Dag Data', digdir, ['manage-datasets']),
   ola: person('Ola Annen', other),
+  none: person('Nils Ingen', digdir, []),
+  usage: person('Una Forbruk', digdir, ['view-usage']),
+  otherNone: person('Olga Ingen', other, []),
   operator: { kind: 'operator', issuer: 'test', subject: 'drift', tenant: digdir } as Principal,
 };
 
@@ -200,6 +203,18 @@ describe('the people of an organisation and their rights', () => {
     expect(await readJson<{ code: string }>(res)).toMatchObject({ code: 'altinn_not_configured' });
   });
 
+  it('answers an empty list from Entra groups, not an Altinn error, when Entra groups give the rights', async () => {
+    const source = peopleSourceFrom(
+      { MEMBER_ENTRA_GROUPS: '11111111-2222-3333-4444-555555555555' },
+      testData,
+      resource,
+    );
+    const { send } = await boot(source);
+    const res = await send(`/tenants/${digdir}/access/people`, 'kari');
+    expect(res.status).toBe(200);
+    expect(await readJson(res)).toMatchObject({ people: [], source: 'entra-groups' });
+  });
+
   it('serves the last list it read, marked stale, when Altinn stops answering', async () => {
     let down = false;
     const inner = peopleFromTestData(testData, { resource, key });
@@ -244,6 +259,55 @@ describe('the people of an organisation and their rights', () => {
     await send(`/tenants/${digdir}/access/services`, 'kari');
     const audit = await readJson<{ total: number }>(await send(`/tenants/${digdir}/audit`, 'kari'));
     expect(audit.total).toBe(0);
+  });
+});
+
+describe("who may read colleagues' rights", () => {
+  const lists = ['people', 'services'] as const;
+  const read = async (
+    send: Awaited<ReturnType<typeof boot>>['send'],
+    as: string,
+    tenant = digdir,
+  ) => Promise.all(lists.map((list) => send(`/tenants/${tenant}/access/${list}`, as)));
+
+  it('refuses a member who holds no platform right to see who has access', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'none')) {
+      expect(res.status).toBe(403);
+      expect(await readJson<{ code: string }>(res)).toMatchObject({ code: 'no_platform_right' });
+    }
+  });
+
+  it('lets a member with any single right, even only Se forbruk og kostnad, see who has access', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'usage')) expect(res.status).toBe(200);
+  });
+
+  it('answers a member of another organisation as not found, with or without rights there', async () => {
+    const { send } = await boot();
+    for (const as of ['ola', 'otherNone'])
+      for (const res of await read(send, as)) expect(res.status).toBe(404);
+  });
+
+  it('refuses a rightless member in their own organisation without leaking it to another', async () => {
+    const { send } = await boot();
+    for (const res of await read(send, 'otherNone', other)) expect(res.status).toBe(403);
+    for (const res of await read(send, 'otherNone', digdir)) expect(res.status).toBe(404);
+  });
+
+  it('refuses a rightless member before telling them that Entra groups give the rights', async () => {
+    const source = peopleSourceFrom(
+      { MEMBER_ENTRA_GROUPS: '11111111-2222-3333-4444-555555555555' },
+      testData,
+      resource,
+    );
+    const { send } = await boot(source);
+    expect((await send(`/tenants/${digdir}/access/people`, 'none')).status).toBe(403);
+  });
+
+  it('refuses a rightless member before telling them whether Altinn is connected', async () => {
+    const { send } = await boot({ kind: 'not-configured', key });
+    expect((await send(`/tenants/${digdir}/access/people`, 'none')).status).toBe(403);
   });
 });
 
@@ -389,6 +453,18 @@ describe('where the people come from', () => {
   it('uses the local test data only in dev mode', () => {
     expect(peopleSourceFrom({ GENAI_DEV_MODE: 'true' }, testData, resource).kind).toBe('test-data');
     expect(peopleSourceFrom({}, testData, resource).kind).toBe('not-configured');
+  });
+
+  it('reads rights from Entra groups only when the Altinn PDP is not set', () => {
+    const groups = { OPERATOR_ENTRA_GROUPS: '11111111-2222-3333-4444-555555555555' };
+    expect(peopleSourceFrom(groups, testData, resource).kind).toBe('entra-groups');
+    expect(
+      peopleSourceFrom(
+        { ...groups, ALTINN_PDP_URL: 'https://platform.tt02.altinn.no' },
+        testData,
+        resource,
+      ).kind,
+    ).toBe('not-configured');
   });
 
   it('refuses to start against Altinn without the settings it needs', () => {

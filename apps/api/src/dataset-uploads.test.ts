@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
-import { onePage, type DocumentConverter } from '@genai/ingest';
+import { onePage, uploadDocumentId, uploadPrefix, type DocumentConverter } from '@genai/ingest';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import { IndexWriterRouter } from '@genai/port-knowledge';
@@ -13,6 +13,12 @@ import { createPlatform } from './composition.js';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { createDatasetUploadsModule, uploadName } from './dataset-uploads.js';
 import { indexIngestionBackend } from './index-ingestion.js';
+import {
+  InMemoryExecutionStore,
+  type Execution,
+  type JobRunStore,
+  type JobRuns,
+} from './ingestion.js';
 
 const digdir = '991825827';
 const other = '999888777';
@@ -33,7 +39,7 @@ const converter: DocumentConverter = {
   convert: async (file) => onePage(`# ${file.name}\n\nTekst fra PDF-en ${file.name}.`),
 };
 
-const boot = async () => {
+const boot = async (options: { jobRuns?: JobRuns; executions?: InMemoryExecutionStore } = {}) => {
   const engine = memoryEngine();
   const writers = new IndexWriterRouter({
     catalog: {
@@ -56,9 +62,11 @@ const boot = async () => {
     definitions: (plugins) => new InMemoryDefinitionStore(plugins),
     policy: { decide: async () => ({ allow: true }) },
     blobStore: blobs,
+    ...(options.executions ? { ingestionExecutions: options.executions } : {}),
     configurables: {
       store: configEntries,
       scheduleIntervalMs: 0,
+      ...(options.jobRuns ? { jobRuns: options.jobRuns } : {}),
       ingestion: indexIngestionBackend({
         writers,
         residencyOf: () => 'norway',
@@ -103,7 +111,7 @@ const boot = async () => {
   await call(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'kari', {
     method: 'PUT',
     body: {
-      engine: 'typesense',
+      engine: 'http-search',
       baseURL: 'https://sok.testetaten.example.no',
       auth: { kind: 'bearer', secret: `secret://tenant/${digdir}/search-token` },
     },
@@ -113,7 +121,7 @@ const boot = async () => {
       id: 'opplastet',
       name: 'Opplastede filer',
       residency: 'norway',
-      index: { endpoint: 'sok', collections: { docs: 'filer_docs', chunks: 'filer_chunks' } },
+      index: { endpoint: 'sok' },
     },
   });
   expect(created.status).toBe(201);
@@ -266,6 +274,25 @@ describe('uploading files to a dataset', () => {
     expect((await blobs.list(digdir)).map((b) => b.path)).toEqual([
       'datasets/opplastet/uploads/liten.txt',
     ]);
+  });
+
+  it('stores a Parquet file for a parquet pipeline, with the Parquet media type', async () => {
+    const { app, upload, blobs } = await boot();
+
+    const sent = await upload('kari', [new File(['PAR1'], 'innspill.parquet')]);
+
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).toEqual({
+      uploaded: [{ name: 'innspill.parquet', size: 4, type: 'application/vnd.apache.parquet' }],
+      skipped: [],
+    });
+    expect((await blobs.list(digdir)).map((b) => b.path)).toEqual([
+      'datasets/opplastet/uploads/innspill.parquet',
+    ]);
+    const got = await app.request(`${base}/uploads/innspill.parquet`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    expect(got.headers.get('content-type')).toBe('application/vnd.apache.parquet');
   });
 
   it('refuses a request with more files than the limit and stores none of them', async () => {
@@ -437,5 +464,154 @@ describe('downloading an original file', () => {
         'urn:genai:problem:original-not-kept',
       );
     }
+  });
+});
+
+/**
+ * Runs on the knowledge database, as the API records them: a full run ends at once as succeeded,
+ * and a push run is recorded running with its documents, or refused when its queue is missing.
+ */
+const knowledgeRuns = (options: { queue?: 'missing' } = {}) => {
+  const executions = new InMemoryExecutionStore();
+  const pushes: { run: string; records: string[] }[] = [];
+  const runs: JobRunStore = {
+    start: async (input) => {
+      const value: Execution = {
+        ...input,
+        status: 'succeeded',
+        runsAsJobs: true,
+        endedAt: input.startedAt,
+        report: { stored: 1, skipped: 0, failed: [] },
+      };
+      await executions.save(value);
+      return { ok: true, value };
+    },
+    cancel: async () => undefined,
+    redrive: async () => ({ ok: false, message: 'not here' }),
+    readmit: async () => ({ ok: false, message: 'not here' }),
+    push: async ({ records, ...input }) => {
+      if (options.queue === 'missing')
+        return { ok: false, missing: true, message: 'the push queue does not exist yet' };
+      pushes.push({ run: input.id, records });
+      const value: Execution = { ...input, status: 'running', runsAsJobs: true, push: true };
+      await executions.save(value);
+      return { ok: true, value };
+    },
+  };
+  return { jobRuns: { runsAsJobs: () => true, runs }, executions, pushes };
+};
+
+describe('uploads into a dataset on the knowledge database', () => {
+  const uploadPipeline = {
+    id: 'filer',
+    name: 'Opplastede filer',
+    source: { kind: 'upload' },
+    chunking: { minimumLength: 1 },
+  };
+  const record = (name: string) =>
+    uploadDocumentId(digdir, `${uploadPrefix(`${digdir}/opplastet`, digdir)}${name}`);
+
+  it('an upload or a file delete is one push run of its documents, and the upload answers with it', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    expect((await call(`${base}/pipelines`, 'kari', { body: uploadPipeline })).status).toBe(201);
+    expect((await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} })).status).toBe(202);
+
+    const sent = await upload('kari', [
+      new File(['# A\n\nInnhold.'], 'a.md'),
+      new File(['# B\n\nInnhold.'], 'b.md'),
+    ]);
+    expect(sent.status).toBe(201);
+    const answer = await json<{ run?: string }>(sent);
+    expect(knowledge.pushes).toEqual([
+      { run: answer.run, records: [record('a.md'), record('b.md')] },
+    ]);
+
+    expect((await call(`${base}/uploads/a.md`, 'kari', { method: 'DELETE' })).status).toBe(204);
+    expect(knowledge.pushes[1]).toEqual({ run: expect.any(String), records: [record('a.md')] });
+  });
+
+  it('a Parquet file uploaded or deleted is left out of the push, since the upload pipeline leaves it out', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} });
+
+    const both = await upload('kari', [
+      new File(['# A\n\nInnhold.'], 'a.md'),
+      new File(['PAR1'], 'innspill.parquet'),
+    ]);
+    expect(both.status).toBe(201);
+    expect(knowledge.pushes).toEqual([{ run: expect.any(String), records: [record('a.md')] }]);
+
+    const alone = await upload('kari', [new File(['PAR1'], 'tabell.parquet')]);
+    expect(alone.status).toBe(201);
+    expect(await json(alone)).not.toHaveProperty('run');
+    const removed = await call(`${base}/uploads/innspill.parquet`, 'kari', { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect(knowledge.pushes).toHaveLength(1);
+  });
+
+  it('an upload into a dataset whose pipeline is not an upload pipeline only stores the file', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', {
+      body: {
+        id: 'kudos',
+        name: 'Kudos',
+        source: { kind: 'kudos', types: ['Årsrapport'] },
+        chunking: { minimumLength: 1 },
+      },
+    });
+    expect((await call(`${base}/pipelines/kudos/execute`, 'kari', { body: {} })).status).toBe(202);
+    const sent = await upload('kari', [new File(['# A\n\nInnhold.'], 'a.md')]);
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).not.toHaveProperty('run');
+    expect(knowledge.pushes).toEqual([]);
+    const listed = await json<{ data: { name: string }[] }>(await call(`${base}/uploads`, 'kari'));
+    expect(listed.data.map((f) => f.name)).toEqual(['a.md']);
+  });
+
+  it('an upload before the first full run of its upload pipeline only stores the file, for that run to read', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    const sent = await upload('kari', [new File(['# A\n\nInnhold.'], 'a.md')]);
+    expect(await json(sent)).not.toHaveProperty('run');
+    expect(knowledge.pushes).toEqual([]);
+  });
+
+  it('an upload stores its file when the push queue does not exist yet', async () => {
+    const knowledge = knowledgeRuns({ queue: 'missing' });
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} });
+    const sent = await upload('kari', [new File(['# A\n\nInnhold.'], 'a.md')]);
+    expect(sent.status).toBe(201);
+    expect(await json(sent)).toEqual({
+      uploaded: [{ name: 'a.md', size: 13, type: 'text/markdown' }],
+      skipped: [],
+    });
+    const listed = await json<{ data: { name: string }[] }>(await call(`${base}/uploads`, 'kari'));
+    expect(listed.data.map((f) => f.name)).toEqual(['a.md']);
+  });
+
+  it('an upload or a file delete refused as a run start changes no file', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload, blobs, platform } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} });
+    await upload('kari', [new File(['# A\n\nInnhold.'], 'a.md')]);
+    const before = await blobs.list(digdir, '');
+
+    platform.ingestion.holdWith(async () => 'opplastet-switch');
+    const refused = await upload('kari', [new File(['# B\n\nInnhold.'], 'b.md')]);
+    expect(refused.status).toBe(409);
+    expect(await json(refused)).toMatchObject({
+      detail: expect.stringMatching(/switched to another search engine/),
+    });
+    expect((await call(`${base}/uploads/a.md`, 'kari', { method: 'DELETE' })).status).toBe(409);
+    expect(await blobs.list(digdir, '')).toEqual(before);
+    expect(knowledge.pushes).toHaveLength(1);
   });
 });

@@ -4,6 +4,7 @@ import {
   indexRecord,
   ingestListing,
   metadataHash,
+  pushRecord,
   planRun,
   type DocumentRecords,
   type ListedDocument,
@@ -309,7 +310,89 @@ describe('ingestListing', () => {
   });
 });
 
+describe('pushRecord', () => {
+  it('a push writes its document whatever a full run wrote after the push read the records', async () => {
+    const apply = vi.fn<DocumentRecords['apply']>(async () => undefined);
+    const records = {
+      owned: async () => [owned('a', { change: 5 })],
+      apply,
+    } as unknown as DocumentRecords;
+    const documents = async function* () {
+      yield listed('a', 'sha-newer');
+    };
+    for (const listing of [
+      { deletes: 'explicit' as const, complete: () => true, documents },
+      { deletes: 'explicit' as const, complete: () => true, documents: async function* () {} },
+    ])
+      await pushRecord({
+        records,
+        listing,
+        dataset: 'digdir/docs',
+        pipeline: 'docs',
+        generation: 'g-1',
+        record: 'a',
+        send: async () => undefined,
+      });
+    // A write with `read` gives way to a record changed since; a push's listing is the newest.
+    const writes = apply.mock.calls.flatMap((call) => call[0].plan.writes);
+    expect(writes.map((w) => w.kind)).toEqual(['changed', 'delete']);
+    expect(writes.filter((w) => 'read' in w)).toEqual([]);
+  });
+});
+
 describe('the index job', () => {
+  it('a document with zero chunks is skipped as no_chunks, not stored', async () => {
+    const results: unknown[] = [];
+    const stored = vi.fn();
+    const record = {
+      number: '8',
+      dataset: 'digdir/docs',
+      id: 'a',
+      record: { path: '/docs/a.md' },
+      state: null,
+      change: 1,
+      gone: 0,
+    };
+    const records = {
+      find: async () => record,
+      replace: async (_r: unknown, _g: string, result: unknown) => {
+        results.push(result);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+      heldVectors: async () => new Map(),
+    } as unknown as DocumentRecords;
+    const outcome = await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'a',
+          docNum: 'a',
+          texts: ['# A\n\nKort.'],
+          stored: () => ({ id: 'a', title: 'A' }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/docs',
+      run: 'run-1',
+      record: '8',
+      generation: 'g-1',
+      // Every chunk is shorter than the minimum, so the chunking keeps none.
+      chunking: {
+        strategy: { kind: 'header-based' },
+        minimumLength: 1000,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+      },
+      onStored: stored,
+    });
+    expect(outcome).toBe('skipped');
+    expect(results).toEqual([{ skip: 'no_chunks' }]);
+    expect(stored).not.toHaveBeenCalled();
+  });
+
   it("a document's listed url is written when its stored fields have none", async () => {
     const written: { url?: string }[] = [];
     const record = {

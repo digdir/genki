@@ -1,6 +1,6 @@
 # Platform HTTP API
 
-Everything the portal, the console and the workspace do goes through this API. Your own systems can do the same.
+Everything the portal, the console and the hosted assistant do goes through this API. Your own systems can do the same.
 
 ## Where the reference is
 
@@ -36,9 +36,9 @@ Tenant routes check two things, in order ([ADR 0027](../adr/0027-platform-rights
 1. May the caller act for this tenant at all? If not: `404`.
 2. Does the caller have the right for this action? If not: `403` with `errors: [{ "path": "right", "message": "<right>" }]`.
 
-Every tenant route follows this order, so a tenant the caller cannot reach never answers `403`. An operator without a support session cannot reach a tenant either, unless Altinn gives the operator rights in that organisation: then the operator acts there as an ordinary employee, with those rights only. A resource that does not exist (a client, a key, a pipeline, a run) answers `404`, not `400` or `403`.
+Every tenant route follows this order, so a tenant the caller cannot reach never answers `403`. An operator reaches every tenant as an operator, unless Altinn gives the operator rights in that organisation: then the operator acts there as an ordinary employee, with those rights only. A resource that does not exist (a client, a key, a pipeline, a run) answers `404`, not `400` or `403`.
 
-The five rights are `use-services`, `manage-services`, `manage-datasets`, `register-building-blocks` and `view-usage`. The summary or description of each operation names the right it needs. Operators have every right, but reach a tenant's data only inside a support session: send `support-session: <id>` (see [Operations](operations.md)). In an organisation where Altinn gives them rights, operators act as employees with exactly those rights. Rights count for the Altinn resource in `ALTINN_RESOURCE` (default `urn:altinn:resource:digdir-genai-platform`).
+The five rights are `use-services`, `manage-services`, `manage-datasets`, `register-building-blocks` and `view-usage`. The summary or description of each operation names the right it needs. Operators have every right in every tenant and change its configuration directly. A tenant's content (runs, documents, evaluations, people, and routes that make content leave, such as new keys or hooks) answers an operator `403` `urn:genai:problem:content-reason-required` with the tenant in `tenant` until the operator has given that day's reason with `POST /operator/tenants/{tenant}/content-reason` (see [Operations](operations.md) and [ADR 0072](../adr/0072-operators-own-the-platform.md)). In an organisation where Altinn gives them rights, operators act as employees with exactly those rights. Rights count for the Altinn resource in `ALTINN_RESOURCE` (default `urn:altinn:resource:digdir-genai-platform`).
 
 ## Changes: reason and audit
 
@@ -46,15 +46,15 @@ Every change is a platform task, and the audit log is the event log ([ADR 0010](
 
 - Every audited change requires `change-reason: <why>`, at least 10 characters. URL-encode it when it has characters outside ASCII (`æøå`). One check in front of all routes enforces it (`apps/api/src/change-reason.ts`), so no route stores a default text any more.
 - A missing or short reason answers `400` problem+json with `errors: [{ "path": "change-reason", ... }]`, before the route changes anything. A request without a valid credential still gets `401` first.
-- The header is not needed on writes that change nothing an administrator owns: runs and calls (`/v1`, `/api/mcp`, `/api/tools/call`, A2A, playground, assistant turns, test and eval runs), checks and previews, a person's own preferences and conversations, feedback, and an access application (`POST /onboarding/requests`, whose `purpose` is its reason). The list is `reasonFreeWrites` in `change-reason.ts`, and `/openapi.json` marks the header as required on every other write.
-- `POST /support-sessions` also accepts the reason as `reason` in the body, because the console sends it there and the session stores it. No other route reads a reason from the body.
+- The header is not needed on writes that change nothing an administrator owns: runs and calls (`/v1`, `/api/mcp`, `/api/tools/call`, A2A, playground, assistant turns, test and eval runs), checks and previews, a person's own preferences and conversations, feedback, an access application (`POST /onboarding/requests`, whose `purpose` is its reason), ending one's own Claude connections (`DELETE /tenants/{tenant}/design-connector/grants`, audited with the reason given or a fixed text), and saying where one is in a block's working draft (`PUT /tenants/{tenant}/blocks/{publisher}/{id}/draft/presence`). The list is `reasonFreeWrites` in `change-reason.ts`, and `/openapi.json` marks the header as required on every other write.
+- `POST /operator/tenants/{tenant}/content-reason` and `POST /tenants/{tenant}/clients/{client}/hostnames` also accept the reason as `reason` in the body. No other route reads a reason from the body.
 - Read the log with `GET /tenants/{tenant}/audit` and one entry with `GET /tenants/{tenant}/audit/{task}`. Each entry has actor, action, target, outcome and reason. Operators see all tenants with `GET /operator/audit`.
 
 ## Errors
 
-- Every error outside `/v1`, A2A and MCP answers `application/problem+json`: `{ "type", "title", "status", "detail"?, "errors"?: [{ "path", "message" }] }`. Some add a `code` or another member, such as `requirements`. A response that a route did not shape as a problem is turned into one in front of the client (`apps/api/src/problem-responses.ts`), keeping its members.
+- Every error outside `/v1`, A2A, MCP and the design connector's OAuth endpoints answers `application/problem+json`: `{ "type", "title", "status", "detail"?, "errors"?: [{ "path", "message" }] }`. Some add a `code` or another member, such as `requirements`. A response that a route did not shape as a problem is turned into one in front of the client (`apps/api/src/problem-responses.ts`), keeping its members.
 - `title`, `detail` and `errors[].message` come from the API's bokmål and English catalogues and follow `Accept-Language`.
-- `/v1/*` answers OpenAI's shape: `{ "error": { "message", "type", "code", "param" } }`, so OpenAI clients work unchanged. A2A and `/api/mcp` answer JSON-RPC errors.
+- `/v1/*` answers OpenAI's shape: `{ "error": { "message", "type", "code", "param" } }`, so OpenAI clients work unchanged. A2A, `/api/mcp` and the design connector's `/mcp/design` answer JSON-RPC errors; its OAuth endpoints under `/oauth/design` answer RFC 6749 errors (`{ "error", "error_description" }`).
 - `/api/*` (conversations, feedback, datasets, facets, tools) answers problem+json with a `code`. The body also keeps headless-rag's `error` member with the message text, for older clients ([ADR 0017](../adr/0017-parity-scope-and-intentional-divergences.md)).
 
 ## Lists
@@ -74,6 +74,143 @@ The public `/v1` routes are what other systems build on, so CI refuses a breakin
 To announce one, add a line to a new dated entry below that names the operation in backticks as the method and path, such as `` `POST /v1/chat/completions` ``. Only lines added in the same change count. Changes outside `/v1` are listed here too, but CI does not check them, nor path parameter schemas or `additionalProperties`.
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
+
+### 2026-12-01: how many people ran a service
+
+- `GET /tenants/{tenant}/usage` adds `people` to each service in `byService`: how many different people ran it in the period, or `null` when fewer than 5. API keys and other systems are not counted.
+
+### 2026-12-01: PDF and Word sent with a question, one intake
+
+- `POST /v1/chat/completions` reads a PDF or Word (.docx) file sent in `genai_documents` or as a `file` content part when the service takes that type, waits at most 2 minutes for it, and gives it to the model one page at a time ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md), [frontend contract](../frontend-contract.md)). New errors: `422 document_encrypted`, `422 document_no_text`, `422 document_too_long` and `504 document_conversion_timeout`. New response fields: `skipped_documents`, and on a stream with such a file a first chunk with `genai_reading` and the run's task as `genai_task` in a chunk, not the `genai-task` header; a quota refusal on that stream carries `retry_after` in its error chunk.
+- `POST /v1/chat/completions` now takes less: at most 5 files a question in all, documents, audio, images and file parts together; every file's type checked from its content (text must be UTF-8, images and audio must start as their type does); and text over 100,000 characters across a question's files refused with `document_too_long`, where it was cut at 24,000 before. A step-flow file of PDF or Word is checked the same way and goes to its step unread.
+- `POST /v1/chat/completions` takes a request body of up to 32 MiB (16 before), and a document up to 10 MiB (2 before).
+- `GET /v1/models` shows `_documents.max_bytes` as 10 MiB and lists PDF and Word in `_documents.accepts` for a service that takes them, only where a worker can read them.
+
+### 2026-11-30: the demo director in a conversation, scene edits and line previews
+
+- New: `POST /operator/demos/{id}/director` and `GET /operator/demos/{id}/director` (demo editors; an optional change reason, never the message, goes to the audit): a message to the demo director, which edits the scenes with its tools through the model gate and saves what it changed, and the conversation. The answer has `threadId`, `reply`, `changes` (each with an `id` to undo), `skipped`, `proposals` (runs to approve; the director starts none), `runId`, `usage`, `costUsd` (null without a USD/NOK rate), `costNok`, `demoVersion` and `refused` when the API's check refused the edited demo and saved nothing. `502` `urn:genai:problem:demo-director-failed` when the model did not answer, `429` `urn:genai:problem:demo-writer-budget` once the shared `writerDailyTokens` are used, `503` `urn:genai:problem:demo-director-unavailable` without the service or a model with tools.
+- New: `PATCH /operator/demos/{id}/scenes/{sceneId}` (change reason, `if-match` the scene's `version`): sets scene fields, `null` removes one; `409` `urn:genai:problem:scene-changed` with the new version in `etag`, `428` without `if-match`.
+- New: `POST /operator/demos/{id}/changes/{changeId}/undo` (change reason) takes a change id or a director reply's `runId`; `409` `urn:genai:problem:change-superseded`. `GET /operator/demos/{id}/director` marks a reply whose changes are all undone with `undone`.
+- New: `POST /operator/demos/{id}/scenes/{sceneId}/preview-line` (optional `say` and change reason, `costCapUsd` for a model voice; answers `202` while queued and `200` with the audio link when ready), `GET /operator/demo-line-previews/{previewId}` and its `audio`, and for the recorder `GET /recorder/line-previews`, `PUT /recorder/line-previews/{previewId}` and `POST /recorder/line-previews/{previewId}/fail`; `503` `urn:genai:problem:recorder-not-set-up` without a recorder job, `409` `urn:genai:problem:line-preview-not-queued`.
+- New: `POST /recorder/recordings/{id}/director` (the recorder only): one call of the film director through the model gate within the recording's cost cap, its answer shrunk to what is left; `409` `urn:genai:problem:cost-cap-reached` under 4,000 answer tokens, `urn:genai:problem:no-cost-cap` and `urn:genai:problem:recording-finished`, `403` `urn:genai:problem:requester-not-admitted` in lockdown when the person who approved the cap could not use models, `503` `urn:genai:problem:director-not-set-up`, `502` `urn:genai:problem:director-failed`, `413` `urn:genai:problem:file-too-large` and `401` `urn:genai:problem:recorder-key`.
+- A recording queued with `costCapUsd` adds `requesterAdmitted`, whether the requester could use models in lockdown.
+- `GET /operator/demos/{id}` gives every step an `id` and its tag as `version`, adds `sceneTags`, and no longer gives `fromClaude`: genki has no Claude Code path for demos, and every demo route answers `403` to a request a Claude connector makes. A step takes an optional `id`, unique in the demo; `PUT /operator/demos/{id}` drops a step's `version`.
+
+### 2026-11-29: look editions of built-in blocks
+
+- `GET /v1/models/{id}/interface` adds `looks`, null without one: `blocks`, the look variables and the `nb` and `en` words of every built-in edition the layout pins, keyed by the built-in block it draws, and `css`, the path of their stylesheet ([ADR 0067](../adr/0067-interface-blocks-are-block-definitions.md)).
+- `GET /tenants/{tenant}/blocks` adds `builtIn` to the summary of a built-in edition, the block it draws, so a look edition with its own id matches its block.
+- `GET /tenants/{tenant}/blocks/{publisher}/{id}` adds `lookManifest` for a built-in block: the variables its CSS reads with their token type and default, and the text keys an edition may set.
+- New: `GET /v1/looks/{sha256}.css`, public and immutable, the stylesheet of a service's look editions named by the SHA-256 of its bytes; 404 for any other name.
+- A `Block` takes `spec.look` on a `built-in` block: declared `--genai-<block>-*` variables set to Designsystemet tokens, refused with 422 otherwise, and `spec.texts` on a built-in block holds only the block's own keys. An organisation now publishes its own built-in block, private or for the organisation; one shared with everyone answers 403 `urn:genai:problem:share-operator-only` with the path `spec.sharing`, and one in the platform's organisation with `spec.tier`, as before.
+
+### 2026-11-30: names and system reasons in the audit log
+
+- No route gives an operator's name to anyone but an operator: `publishedByName`, `updatedByName`, `byName`, `actorName`, `operatorName` and the other `*Name` fields beside an operator's id are left out for everyone else (ADR 0010). `GET /tenants/{tenant}/audit` gives `actorName` for an operator's entries when an operator reads it. A name is never an email.
+- `GET /tenants/{tenant}/audit`, `GET /operator/audit` and `latestAudit` in `GET /operator/tenants/{tenant}` give a reason that matches one the platform or the portal writes itself in the reader's language, with the new `systemReason: true`.
+- Audit entries carry the new optional `via` (`design-connector` when the person acted through Claude in Utforming), and `GET /tenants/{tenant}/audit` the new optional `targetName`, such as a demo's title for `demo-recording:{id}`.
+- An `actor-name` header that is an email is ignored.
+
+### 2026-11-29: real answers and saved cases for design elements
+
+- New, behind `blockStudio`: `GET /tenants/{tenant}/services/{service}/real-answers` (a service's recent runs as scrubbed block stage data, `manage-services`, a content route) and `GET`, `PUT` and `DELETE /tenants/{tenant}/blocks/{tenant}/{id}/cases[/{case}]` (saved cases on the organisation's own element, `manage-services`, writes with a change reason and audited; `409` `urn:genai:problem:block-case-conflict`, `422` `urn:genai:problem:block-case-personal-data` and `urn:genai:problem:block-case-limit`). See [services.md](services.md) and [ADR 0011](../adr/0011-retention-erasure-and-archiving.md).
+
+### 2026-11-29: Claude edits design elements by patch
+
+- `POST /definitions` takes an optional `expectedLatest` in a JSON body and answers `409 urn:genai:problem:definition-stale` when that version is no longer the newest.
+- `GET /tenants/{tenant}/design-connector` adds `lastUsedAt` when the caller's connection in that organisation has called genki, so Utforming can show that it works.
+- A definition's versions carry `author: claude` when they were saved through the design connector; versions saved otherwise have no `author`.
+- `POST /mcp/design` adds the tools `get_design_context`, `validate_design_element`, `preview_design_element` and `edit_design_element`, and the resources under `genki://design/` ([ADR 0073](../adr/0073-design-connector-for-claude.md)). `import_design` saves nothing when the import would lose part of the design. `preview_design_element` adds pictures when `GENAI_BLOCK_PREVIEW_URL` and `GENAI_BLOCK_PREVIEW_TOKEN` point at the block preview renderer, and an MCP Apps view (`ui://genki-design/preview`).
+- `POST /mcp/design` also adds `get_design_request`, `edit_design_look`, `get_design_draft` and `propose_design_change` (posts to `POST .../draft/proposals`, ADR 0075); `list_design_elements` lists the organisation's own, shared and built-in elements, 50 a page; `get_design_context` gives the open request, the organisation's elements with editions and use, ten a page (`genki://design/organisation{?page}`), and the theme layers; `import_design` takes up to ten `designs` and keeps `<svg data-genki-icon>` icons from the allow-list. `preview_design_element` sends `structuredContent.body` without CSS; the view carries the CSS.
+- New: `PUT`, `GET` and `DELETE /tenants/{tenant}/design-connector/request`, the prompt bar's hand-off to the person's own Claude (`PUT` and `DELETE` without a change reason), and `GET /tenants/{tenant}/design-connector/changes/{element}`, each change between two editions by JSON Pointer for «Nytt fra Claude».
+- A `409 urn:genai:problem:definition-stale` has its detail in the caller's language.
+
+### 2026-11-29: storyboard approval and checking a demo
+
+- New: `POST /operator/demos/{id}/storyboard` (demo editors, change reason, `if-match`) approves the stored version's storyboard. `GET /operator/demos` and `GET /operator/demos/{id}` give each demo `storyboard` with `approved`, `approvedVersion`, `approvedBy`, `approvedAt` and `ownDraft`.
+- `POST /operator/demos/{id}/recordings` answers `409` `urn:genai:problem:storyboard-not-approved` for a full recording (no `upTo` or `editOf`, and no `retakeOf` unless `retakeSteps` lists every step) while the storyboard is not approved. A silent recording of every step (`upTo` equal to the number of steps) started by a person approves the storyboard of that version once it is handed to the recorder; one queued through the demo connector, when that reaches these routes, does not, and the connector cannot call the approve route. A voiced recording of a demo with a claim without a source answers `409` `urn:genai:problem:claim-without-source`.
+- New: `POST /operator/demos/validate` (demo editors, no change reason) checks a demo as JSON or YAML without saving it and answers `valid`, `spec`, `errors` and `warnings`.
+- A demo takes optional `claims` (`text` and `source`), `style` (`digdir` or `walkthrough`) and `density` (`default` or `large`), and a step `still: true`, `effect` (`click`, `pop` or `none`) and, on a step that starts a chapter, `music` (`pulse`, `lift` or `silent`) and `cardEffect` (`whoosh` or `none`). A step's `scene` may also be a `diagram`, a title with `reveal` or a screen with `series`. The recorder may upload `contact.jpg`. `POST /operator/demo-drafts` takes an optional `minutes` (1 to 5). The writer's draft may carry `intro`, `outro`, `music`, and per step `scene` and `focus`.
+
+### 2026-11-29: the assistant assembly for a frontend that runs elsewhere
+
+- `GET /v1/models/{id}/interface` adds `assembly`: `{ version, script, styles }`, this deploy's assistant assembly. `script` and each entry of `styles` are `/v1/assembly/<sha256 of the bytes>.js` or `.css`. The field is left out where the API runs without a built assembly (`node scripts/assembly-build.ts`).
+- New, public: `GET /v1/assembly/{sha256}.{js|css}` with `text/javascript` or `text/css`, `Cache-Control: public, max-age=31536000, immutable` and never compressed; `404` `urn:genai:problem:assembly-not-found` for any other name. Every assembly a deploy built stays servable (see [frontend.md](frontend.md#genkis-assistant-in-a-frontend-of-your-own)).
+
+### 2026-11-29: theme layers
+
+- `GET /v1/hosts/{hostname}` answers `theme: { css, colorScheme, shell }` when the organisation or the service has a theme, and `null` as before when neither has one. `css` is the effective theme's stylesheet under the API, `/v1/themes/{hash}.css`, which the host loads after Designsystemet's default, and `shell` the assistant shell's sizes the layers set (`primaryWidth`, `secondaryWidth`, `mainMinWidth`, `mainMaxWidth`, in CSS pixels) ([ADR 0063](../adr/0063-a-service-theme-from-designsystemet.md)).
+- `GET /v1/models/{id}/interface` answers `theme` as the host does: the effective theme of the version the caller's environment runs (the organisation's Testutgave for `GenAI-Environment: test`, its version I bruk otherwise), `{ css, colorScheme, shell }` or `null` for Digdir's default, instead of the service's own layer.
+- New: `GET /v1/themes/{hash}.css` (public, `text/css`, cached a year; the hash is the SHA-256 of the theme and the library version).
+- New, while `blockStudio` is on for the caller: `GET /tenants/{tenant}/themes` (Digdir's default, the organisation's theme and each service's own, each with `theme`, `own` and `css`, for a theme picker), `GET /tenants/{tenant}/themes/organisation` (with its contrast `pairs`, `versions` each marked `inUse`, `inUseVersion` and `pending`), `POST /tenants/{tenant}/themes/organisation/promote` («Ta i bruk»: the newest Testutgave version is put I bruk, which hosts in prod read; `409` on a stale `ifVersion`, audited as `platform.theme.organisation.promote`), `POST /tenants/{tenant}/themes/organisation/rollback` («Gå tilbake»: `{ version }` puts any Testutgave version I bruk and leaves the Testutgave as it is; `404` for a version the theme never had, audited as `platform.theme.organisation.rollback`), `PUT` and `DELETE /tenants/{tenant}/themes/organisation` (to the Testutgave; audited as `platform.theme.organisation.set` and `platform.theme.organisation.remove`; `422` `urn:genai:problem:theme-contrast` or `urn:genai:problem:theme-invalid`, `409` on a stale `ifVersion`, `400` on one that is not a whole number) and `POST /tenants/{tenant}/themes/check` (no change reason; checks a layer without saving it). The writes need manage-services and a `change-reason`. `PUT` and the check take `config`, a pasted theme-builder config, instead of `theme`; the check answers the `layer` it read. A service's entry in the list says `draft` when its layer comes from its draft.
+- A service definition takes `spec.interface.theme`. `POST /definitions/validate` and every publish refuse it with `theme-contrast:` errors on `spec.interface.theme.colors.*` when a required pair is below its minimum, and with an error on `spec.interface.theme.shell.mainMaxWidth` when the reading width is narrower than the main column's floor.
+
+### 2026-11-28: retakes of single steps, voice samples and drafts of demos
+
+- `POST /operator/demos/{id}/recordings` takes `retakeOf` and `retakeSteps` together: a recording of only those steps on top of a recorded film, kept in a new edition. The recording and `GET /recorder/recordings?status=queued` carry both fields; `GET /recorder/recordings/{id}/files/{name}` also answers while an open retake points at the film. `GET /operator/demos/{id}` adds `changedSteps` to each finished full recording.
+- New: `POST /operator/demo-drafts` (demo editors, no change reason) drafts a demo from `description`, or changes the stored demo named in `demo`, with the demo writer model through the model gate, and saves nothing. It answers `drafter: model` with the tokens, the cost and what is left of the daily `writerDailyTokens`, `429` `urn:genai:problem:demo-writer-budget` once that is used, and `502` `urn:genai:problem:demo-draft-invalid` when the model's answer is not a valid demo. Each model draft is audited as `platform.demo.draft`. Without a demo writer model it drafts the steps by rules (`drafter: rules`), one per sentence, keeping the rest of a stored demo.
+- New: `GET /operator/demo-voices`, `GET` and `POST /operator/demo-voices/{voice}/sample` (a priced voice needs `costCapUsd`; `409` `urn:genai:problem:voice-sample-exists`), and for the recorder `GET /recorder/voice-samples?status=queued|missing`, `PUT /recorder/voice-samples/{voice}` (`409` `urn:genai:problem:voice-sample-not-requested`) and `POST /recorder/voice-samples/{voice}/fail` ([ADR 0059](../adr/0059-demos-are-records-in-the-api.md)). With the recorder job, asking for a sample starts the job, answers `409` `urn:genai:problem:recording-open` while a recording is open and `503` when the job does not start.
+
+### 2026-11-28: the recorder signs in with its workload identity
+
+- `POST /recorder/demos/{id}/recordings`, `PUT /recorder/recordings/{id}/files/{name}`, `POST /recorder/recordings/{id}/finish` and the recorder's reads take, besides `x-recorder-key`, an Entra token in `authorization` whose `oid` is the recorder job's identity (`GENAI_DEMO_RECORDER_PRINCIPAL_ID`). Any other bearer gets `401` `urn:genai:problem:recorder-key`, also in lockdown, where it got `403` before. These writes take no change reason.
+
+### 2026-11-27: a new service never takes another service's id
+
+- `POST /definitions` takes an optional `newService: true` in its JSON body. The API then publishes only a version 1, and answers `409` `urn:genai:problem:service-id-taken` with the taken `id` when another service, archived ones too, already has the definition's id. A publish without it stays the next version of that id. A caller who cannot see an internal service with the id gets the `422` on `metadata.id` it got before, not the `409`.
+- The admin MCP's `publish_definition` takes the same optional `newService` argument.
+
+### 2026-11-26: the operator's inbox and organisation overview
+
+- New, operators only: `GET /operator/inbox` (quota requests, access requests, block share and building block approval requests, work instruction shares, suggestions for Digdir, open incidents, and flag overrides that expire within seven days, each with `type`, `tenant`, `what`, `from`, `waitingSince`, `blocks` and the `action` route), `GET /operator/tenants/{tenant}` (an organisation at a glance with `needsAction`), `GET /operator/tenants/{tenant}/flags`, `GET /operator/tenants/{tenant}/hostnames` and `GET /operator/failed-runs` (see [operations.md](operations.md)).
+- `GET /operator/tenants` adds `waiting` (`count`, `blocks`, `types`) to a tenant something waits for.
+- `GET /tenants/{tenant}/audit` and `GET /operator/audit` take `from`, `to`, `actor`, `action` and `by`; `GET /operator/audit` also takes `tenant`, `limit` and `offset`, and answers `total`.
+- `PUT /operator/flags/{key}` takes an optional `expiresAt`; the choice stops applying then. `GET /operator/flags` adds `expiresAt` and `expired` to a row that has one. An operator's change on `PUT /operator/flags/{key}` now carries `onBehalfOf`, so the tenant's own `GET /tenants/{tenant}/audit` shows it to its members.
+- `POST /operator/quota-requests/{tenant}/{id}/decision` takes `monthlyTokens` with `approved`, and the new decision `postponed` with `until` and an optional `note`, audited as `platform.quota.postpone` in the platform's log. A postponed request answers operators with `postponed`; the tenant's own list leaves out that field. An approval's `decision` carries the `monthlyTokens` it set.
+
+### 2026-11-26: where rights come from, and the language of the no-access page
+
+- `GET /me` has `rightsFrom: entra-groups` when Entra ID groups give the rights instead of Altinn.
+- `GET /auth/login` takes an optional `lang` (`nb` or `en`) for the page that says a login has no access.
+
+### 2026-11-26: no Altinn resource without Altinn
+
+- `GET /v1/hosts/{hostname}` answers `login.altinnResource: null`, and `GET /tenants/{tenant}/clients` leaves `oidc.altinnResource` out, when rights come only from Entra groups (no `ALTINN_PDP_URL`), so a login asks for no `authorization_details`.
+
+### 2026-11-26: the design connector for Claude
+
+- New, when `GENAI_PUBLIC_API_URL` is set and only on that host: `POST /mcp/design` (MCP with `list_design_elements`, `get_design_element` and `import_design`, as the person who approved the connection, in that organisation), `POST /oauth/design/register`, `GET /oauth/design/authorize`, `GET /oauth/design/finish/{request}` (issues the code only in the browser that started the connection), `POST /oauth/design/token`, `POST /oauth/design/revoke`, and the metadata at `/.well-known/oauth-protected-resource/mcp/design` and `/.well-known/oauth-authorization-server/oauth/design` ([ADR 0073](../adr/0073-design-connector-for-claude.md)).
+- New, while `blockStudio` is on for the caller: `GET /tenants/{tenant}/design-connector` (the address), `GET` and `POST /tenants/{tenant}/design-connector/requests/{request}` (approve or deny a connection started in the last five minutes; manage-services, `change-reason`, audited as `platform.design-connector.connect`; on allow it answers the finish address), `GET /tenants/{tenant}/design-connector/grant-check` (the connector's own check on every refresh) and `DELETE /tenants/{tenant}/design-connector/grants` (ends the caller's connections; audited as `platform.design-connector.disconnect`).
+- `GET /tenants/{tenant}/blocks` and a block's detail add `latest.fromClaude` when the newest edition came through the connector.
+
+### 2026-11-25: archiving a block
+
+- New, while `blockStudio` is on for the caller and once the platform has a block draft store (genki#1127), live co-editing of a block's working draft (ADR 0075): `GET /tenants/{tenant}/blocks/{publisher}/{id}/draft/live` (server-sent events: the draft's revisions in order, who is there and what they selected, and open proposals; content-gated for operators), `PUT .../draft/presence` (reason-free), `POST .../draft/proposals` (`change-reason`, audited as `platform.block.propose`, content-gated for operators; from the design connector it is marked as from Claude) and `DELETE .../draft/proposals/{proposal}` (`change-reason`, audited as `platform.block.proposal-close`). All need manage-services and answer `404` for a block without a draft or published by another organisation. Proposals expire after 24 hours.
+- New `DELETE /tenants/{tenant}/blocks/{id}` (manage-services, `change-reason`, audited as `platform.block.archive`, only while `blockStudio` is on for the caller) archives one of the organisation's own blocks: the block list stops listing it, its detail and the pin route answer `404`, and no review to share it is sent or approved; its editions stay, and saving a new edition lists it again. genki's built-in blocks and other organisations' blocks answer `404`. It answers `409` with `urn:genai:problem:block-in-use` while the draft, the latest version or an environment-pinned version of any service, including a service that only has a draft, that is not archived pins it, in any organisation, so a block shared with everyone is never taken from a service that uses it. `usedBy` names the caller's own services it may see; `otherServices` counts the rest, in other organisations or internal. A new `ref` to it is refused with `422` on `PUT .../draft` and on every publish (`POST /definitions`, a draft's publish, an import); a ref the service's latest version or draft already had may stay.
+
+### 2026-11-25: operators act without support sessions
+
+- Removed: `POST /support-sessions`, `GET /operator/support-sessions`, `POST /operator/support-sessions/{id}/end` and `POST /operator/support-sessions/{id}/extend`, and the `support-session` header on tenant routes. Operators call the tenant routes directly, with `change-reason` on writes.
+- New: `POST /operator/tenants/{tenant}/content-reason` with `{ "reason" }` answers `201` `{ tenant, reason, day, expiresAt }`. Until an operator has called it for a tenant on the current Oslo day, that tenant's content routes answer the operator `403` `urn:genai:problem:content-reason-required`. Each content read adds `platform.content.read` to the tenant's audit ([ADR 0072](../adr/0072-operators-own-the-platform.md)).
+- The audit actions `platform.support.open`, `platform.support.end` and `platform.support.extend` are no longer written; `platform.content.reason` and `platform.content.read` are new.
+- For an operator without the day's reason: `GET /tenants/{tenant}/export`, a skill's `definitions/skills/{id}` and its versions (also under `/operator/tenants/{tenant}/definitions`), copying, changing, fixing or importing a skill, `POST /tenants/{tenant}/definitions/input-fields`, and the batch and project run estimates answer `403` `content-reason-required`; another organisation's run read through `/v1`, MCP or A2A, or given feedback with `POST /tasks/{task}/feedback` or `/api/feedback`, answers not found; `GET /operator/quality/label-queue` leaves out `reason` for that organisation's items.
+
+### 2026-11-25: usage counts what the quota counts
+
+- `GET /tenants/{tenant}/usage` and `GET /tenants/{tenant}/overview` count runs of internal services in their totals for every viewer, as the monthly quota does. Where the viewer does not see internal services, `GET /tenants/{tenant}/usage` sums them under the new `internal` (and `internal` on each day) without naming them; the overview's `usageThisMonth` has them in its totals only. The quota counts neither ingestion nor the AI gateway.
+
+### 2026-11-25: a hostname may redirect, and claims open hostnames
+
+- `GET /v1/hosts/{hostname}` answers only `{ hostname, redirectTo }` for a hostname claimed as a redirect (ADR 0062), so every other field of the answer is no longer always present. The host sends the browser to the same path on `redirectTo`. A hostname an `active` claim holds is answered like one in `GENAI_HOSTED_HOSTNAMES`.
+- New: `GET` and `POST /tenants/{tenant}/clients/{client}/hostnames`, `DELETE /tenants/{tenant}/clients/{client}/hostnames/{hostname}`, `GET /tenants/{tenant}/services/{service}/hostnames` and `POST /tenants/{tenant}/services/{service}/address`, and the binder's `GET /internal/hostnames/work` and `POST /internal/hostnames/{id}/result` (see [frontend.md](frontend.md#addresses-for-a-hosted-service)).
+
+### 2026-11-25: feature flags
+
+- New routes for feature flags ([ADR 0071](../adr/0071-feature-flags.md)): `GET /me/flags`, `GET /tenants/{tenant}/me/flags`, `PUT /tenants/{tenant}/me/flags/{key}`, `PUT /tenants/{tenant}/flags/{key}`, `GET /operator/flags` and `PUT /operator/flags/{key}` (see [access.md](access.md#feature-flags)). Nothing existing changes.
+
+### 2026-11-25: a source names its document type
+
+- A source on `/v1/chat/completions` (and on a stored conversation's messages) adds `document_type`, such as «Årsrapport», when the document's `document_type` field names one. Kudos documents get it from the type Kudos gives, at ingest and through the `kudos-document-types` fill (`POST /operator/datasets/{dataset}/fields`). A step flow's answer sources (`documentType`) and `sources` on `/api/tools/call/{tool}` add it too. The field is optional, so the shape is otherwise unchanged. Messages stored before this have none.
 
 ### 2026-11-24: the playground gives the excerpt each footnote cites
 
@@ -226,7 +363,7 @@ jq -n --arg data "$(base64 < brev.txt | tr -d '\n')" '{
 
 ### 2026-11-12: only operators change the limits Digdir sets
 
-- `PUT` and `DELETE /tenants/{tenant}/settings/{key}`, `PUT /tenants/{tenant}/pins/{key}` and `POST /tenants/{tenant}/import` answer 403 `urn:genai:problem:operator-only-setting` when someone other than an operator in a support session sets, removes or pins `usage.monthlyTokens`, `usage.tenantCallsPerMinute`, `assistant.dailyTokens` or `batch.approvalLimitNok` for a tenant. A dry run of `PUT /tenants/{tenant}/settings/{key}` or of the import answers the same 403. Importing a bundle that keeps a limit at its current value is fine.
+- `PUT` and `DELETE /tenants/{tenant}/settings/{key}`, `PUT /tenants/{tenant}/pins/{key}` and `POST /tenants/{tenant}/import` answer 403 `urn:genai:problem:operator-only-setting` when someone other than an operator sets, removes or pins `usage.monthlyTokens`, `usage.tenantCallsPerMinute`, `assistant.dailyTokens` or `batch.approvalLimitNok` for a tenant. A dry run of `PUT /tenants/{tenant}/settings/{key}` or of the import answers the same 403. Importing a bundle that keeps a limit at its current value is fine.
 - `GET /settings` marks these settings with `operatorOnly: true`. Reading the effective value is unchanged.
 
 ### 2026-11-11: no ingest date as a publish date
@@ -248,7 +385,7 @@ jq -n --arg data "$(base64 < brev.txt | tr -d '\n')" '{
 
 ### 2026-11-10: provider errors are kept for the audit, and a non-streamed descriptor step answers with its text
 
-- When a provider answers a model's descriptor call (chat, decide or an operation step, not embeddings) with an error, the run's audit `kernel.error` event carries `provider: { status, body }`: the HTTP status and the first 500 characters of the error body, JSON or plain text, with the connection's key, its named keys, bound secrets and the headers a module signed replaced by `[redacted]`. For a built-in provider (OpenAI, Anthropic) `body` is the SDK's error message. The run timeline shows it to those who manage the service. The caller's `kernel.error` and answer are unchanged.
+- When a provider answers a model's descriptor call (chat, decide or an operation step, not embeddings) with an error, the run's audit `kernel.error` event carries `provider: { status, body }`: the HTTP status and the first 500 characters of the error body, JSON or plain text, with the connection's key, its named keys, bound secrets and the headers a module signed replaced by `[redacted]`. For a built-in provider (OpenAI, Anthropic) `body` is the error message the provider client makes: the status and the provider's message, or the whole error body for Anthropic. The run timeline shows it to those who manage the service. The caller's `kernel.error` and answer are unchanged.
 - A `call-operation@1` step without `stream` outputs `{ result, text }` when `result` is text or has a text field `text`, so a flow that ends on it answers with that text instead of the JSON of `result`.
 
 ### 2026-11-06: a streamed descriptor step answers with its text
@@ -307,7 +444,7 @@ jq -n --arg data "$(base64 < brev.txt | tr -d '\n')" '{
 
 ### 2026-11-04: trusted Entra logins create organisation-wide keys
 
-- `POST /tenants/{tenant}/api-keys` answers `201` for an operator who is also one of the organisation's own people, such as a trusted Entra login in the platform organisation ([ADR 0033](../adr/0033-locked-test-environment.md)), as `POST /tenants/{tenant}/services/{service}/api-keys` already did. It used to answer `403`. An operator in a support session still gets `403`, and other operators `404`.
+- `POST /tenants/{tenant}/api-keys` answers `201` for an operator who is also one of the organisation's own people, such as a trusted Entra login in the platform organisation ([ADR 0033](../adr/0033-locked-test-environment.md)), as `POST /tenants/{tenant}/services/{service}/api-keys` already did. It used to answer `403`. An operator acting as an operator in the tenant still gets `403`.
 
 ### 2026-11-04: operators upload operation descriptors
 
@@ -400,13 +537,13 @@ Changes a client may notice. The rules behind them are in the sections above; te
 Change reason
 
 - Every audited write requires `change-reason` (at least 10 characters). These accepted none before and stored a fixed text: service drafts, batch-run start, cancel and retry, risk confirmations, skill create, save, copy, import, attachments and fixes, dataset uploads, enrichment apply and revert, connector sync and credentials, block register, adopt, approval request, withdraw and settings, engine-switch start, retry and cancel, test case candidates, plug-in contract-test reruns. Operator plug-in writes now need 10 characters, not just any text.
-- Proposal decisions, operator proposal decision and status, engine-switch activate and rollback, and operator block, skill-share and onboarding decisions read the reason from the header only. A `reason` in the body is ignored, except on `POST /support-sessions`.
+- Proposal decisions, operator proposal decision and status, engine-switch activate and rollback, and operator block, skill-share and onboarding decisions read the reason from the header only. A `reason` in the body is ignored, except on `POST /operator/tenants/{tenant}/content-reason`.
 - Review edits and approve (`/tenants/{tenant}/tasks/{task}/review/*`), `POST /operator/quality/matrix/runs`, `POST /tenants/{tenant}/clients/{id}/webhook/test` and batch-run start, cancel and retry are audited admin tasks: they need `change-reason` and answer with a `genai-task` header. Without a reason, the webhook test sends nothing.
 - `/openapi.json` marks `change-reason` as a required header on every audited write.
 
 Status codes
 
-- A tenant the caller cannot reach answers `404`, never `403`, on every tenant route. This changed for proposals, skills, skill tools, building blocks, step-flow blocks, risk confirmations, the definition template, assistant turns, connectors, private networks, tool connections, tenant secrets, definitions, timeline, settings, pins, export, import and audit. An operator without a support session gets `404` too. Building-block rights are checked on the acting principal.
+- A tenant the caller cannot reach answers `404`, never `403`, on every tenant route. This changed for proposals, skills, skill tools, building blocks, step-flow blocks, risk confirmations, the definition template, assistant turns, connectors, private networks, tool connections, tenant secrets, definitions, timeline, settings, pins, export, import and audit. At the time an operator without a support session got `404` too; since 2026-11-25 operators reach every tenant (ADR 0072). Building-block rights are checked on the acting principal.
 - `404` instead of `400` or `403`: `DELETE /tenants/{tenant}/clients/{id}` for an unknown client; revoke or rotate of an unknown key, and rotate of a revoked key; execute and delete of an unknown pipeline.
 - A concurrent review edit answers `409`, not `500`. A refused risk confirmation answers `400` or `403` problem+json, not `500`. `POST /tenants/{tenant}/eval-runs` with missing fields answers `400`, not `500`. `POST /mock/dev-login` for an unknown person answers `404`, not `500`.
 - Creating a pipeline answers `201`, like creating a dataset.

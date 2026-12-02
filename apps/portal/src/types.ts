@@ -40,7 +40,7 @@ export interface Problem {
   status: number;
   detail?: string;
   error?: string;
-  errors?: { path: string; message: string }[];
+  errors?: { path: string; message: string; id?: string }[];
 }
 
 export interface Organisation {
@@ -60,7 +60,7 @@ export interface Session {
   name: string;
   email?: string;
   organisations: Organisation[];
-  token: string;
+  token?: string;
 }
 
 export type TaskStatus = 'running' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
@@ -424,6 +424,8 @@ export interface ClientSpec {
     postLogoutRedirectUris?: string[];
   };
   webhook?: { url: string; events: WebhookEvent[]; secret: string };
+  hosted?: boolean;
+  hostnames?: { hostname: string; environment?: string }[];
 }
 
 export interface WebhookDelivery {
@@ -452,6 +454,37 @@ export interface ClientsView {
   clients: ClientView[];
   endpoints: Partial<Record<ClientChannel, string[]>>;
   oidc: { issuer?: string; audience?: string; altinnResource?: string };
+}
+
+export type HostnameState =
+  'pending-dns' | 'binding' | 'active' | 'failed' | 'lapsed' | 'removing' | 'removed';
+
+export interface DnsRecordView {
+  type: 'TXT' | 'CNAME' | 'A';
+  name: string;
+  value: string;
+}
+
+export interface HostnameView {
+  id: string | null;
+  hostname: string;
+  client: string;
+  environment: string | null;
+  redirectTo: string | null;
+  apex: boolean;
+  assigned: boolean;
+  managed: boolean;
+  state: HostnameState;
+  failure: string | null;
+  records: DnsRecordView[];
+  checkedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface ServiceHostnamesView {
+  client: string | null;
+  hostnames: HostnameView[];
+  assigns: boolean;
 }
 
 export interface ServiceKeyView extends ApiKeyView {
@@ -489,12 +522,14 @@ export interface UsageReport {
     byModel?: Record<string, UsageTotals>;
     testing?: UsageTotals;
     ingestion?: UsageTotals;
+    internal?: UsageTotals;
   }[];
   byService: {
     service: string;
     title?: string;
     usage: UsageTotals;
     latency?: { p50Ms: number; p95Ms: number; runs: number } | null;
+    people?: number | null;
   }[];
   byModel: { model: string; source?: UsageSourceId; usage: UsageTotals }[];
   bySubject?: {
@@ -510,6 +545,7 @@ export interface UsageReport {
   environment?: string;
   quota?: UsageQuota;
   ingestion?: { usage: UsageTotals };
+  internal?: { usage: UsageTotals };
 }
 
 export interface UsageQuota {

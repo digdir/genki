@@ -69,6 +69,39 @@ describe('agent-loop strategy', () => {
     expect(out.sources[0]).toMatchObject({ chunkId: 'attached:abc:0', title: 'brev.txt' });
   });
 
+  it('a PDF sent with a question is cited with its page', async () => {
+    const page = (n: number, text: string) => ({
+      mime: 'text/markdown',
+      body: { kind: 'text' as const, text },
+      meta: { attached: true, name: 'rapport.pdf', sha256: 'pdf1', page: n },
+    });
+    const out = await run({
+      parts: [page(2, 'Innledning.'), page(3, 'Fristen er 1. mars.')],
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('generate_response', { query: 'frist' })])],
+          synth: [
+            (request) =>
+              String(request.messages.at(-1)?.content).includes(
+                '--- page=3 ---\nFristen er 1. mars.',
+              )
+                ? 'Fristen er 1. mars [1].'
+                : 'Fant ikke dokumentet.',
+          ],
+        },
+      },
+    });
+
+    expect(out.text).toBe('Fristen er 1. mars [1].');
+    expect(out.sources.find((s) => s.page === 3)).toMatchObject({
+      chunkId: 'attached:pdf1:3:0',
+      document: 'attached:pdf1',
+      title: 'rapport.pdf',
+      page: 3,
+      position: 1,
+    });
+  });
+
   it('finalizes by synthesis as soon as read signals cover every claim, numbering markers by the cited sources', async () => {
     const out = await run({
       scripts: {
@@ -86,7 +119,8 @@ describe('agent-loop strategy', () => {
     });
 
     expect(out.task.status).toBe('completed');
-    expect(out.loops).toHaveLength(2);
+    // The read check runs alongside the turn after the read, and its verdict ends that turn.
+    expect(out.loops).toHaveLength(3);
     expect(out.text).toBe('Digdir skal digitalisere [2] og samordne [2][1].');
     expect(out.meta).toEqual({
       citations: [
@@ -296,14 +330,17 @@ describe('agent-loop strategy', () => {
           loop: [
             () => result('', [call('search', { queries: ['x'] })]),
             () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result('', [call('search', { queries: ['y'] })]),
             () => result('Ferdig.'),
           ],
           read: [() => readSignal('gap-remaining')],
+          sufficiency: [() => decision('insufficient', 're-search')],
         },
       },
     });
 
-    expect(toolMessages(out.loops[2])[1]).toContain(
+    // The read check runs alongside the turn after the read, so its hint comes with that turn.
+    expect(toolMessages(out.loops[3])[2]).toContain(
       '[SYSTEM: The chunks you just read came from doc_num="d1" (title="Rapport 1", total_chunks=4). You have read chunk_index(es) [1] from this doc but chunk_index(es) [0 2 3] are still unread in the SAME doc. The answer is often in an adjacent chunk — before issuing any new search, call read_chunks with these exact args: {"doc_num": "d1", "chunk_range": {"from": 0, "to": 3}}.]',
     );
   });
@@ -1026,6 +1063,31 @@ describe('agent-loop sources, as headless-rag publishes them', () => {
     ]);
   });
 
+  it("a source record keeps its chunk's document type", async () => {
+    const store = new Map([
+      ['c1', chunk(1, { documentType: 'Årsrapport' })],
+      ['c2', chunk(2)],
+    ]);
+    const out = await run({
+      retrieval: retrieval({}, store).impl,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['tildelingsbrev'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1', 'c2'] })]),
+          ],
+          synth: [() => 'Digdir skal digitalisere offentlig sektor.'],
+        },
+      },
+    });
+
+    expect(out.sources.map((s) => [s.chunkId, s.documentType])).toEqual([
+      ['c1', 'Årsrapport'],
+      ['c2', undefined],
+    ]);
+    expect(out.sources[1]).not.toHaveProperty('documentType');
+  });
+
   it("a source record keeps its chunk's publisher", async () => {
     const store = new Map([
       ['c1', chunk(1, { publisher: 'Justis- og beredskapsdepartementet' })],
@@ -1329,6 +1391,8 @@ describe("what KA reads from the agent's wire output", () => {
       'agent/turn-completed',
       'agent/iteration-started',
       'agent/turn-completed',
+      'agent/iteration-started',
+      'agent/turn-completed',
       'agent/finalized',
     ]);
     expect(events[0]).toEqual({
@@ -1340,7 +1404,7 @@ describe("what KA reads from the agent's wire output", () => {
       iteration: 0,
       'tool-calls': [{ tool: 'search', args: { queries: ['tildelingsbrev 2025'] }, 'ok?': true }],
     });
-    expect(events[4]).toEqual({ event: 'agent/finalized', iteration: 1, 'response-length': 9 });
+    expect(events[6]).toEqual({ event: 'agent/finalized', iteration: 2, 'response-length': 9 });
   });
 
   it("streams the agent's own answer as it is written, once, before the result", async () => {

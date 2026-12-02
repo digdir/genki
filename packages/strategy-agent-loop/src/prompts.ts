@@ -1,4 +1,5 @@
 import type { ToolSpec } from '@genai/port-model';
+import { maxAround, partReadKinds } from './workspace.js';
 
 export const promptSectionIds = ['role', 'reasoning', 'workflow', 'gate'] as const;
 export type PromptSectionId = (typeof promptSectionIds)[number];
@@ -62,11 +63,14 @@ export const defaultSystemPrompt = composeSystemPrompt(searchPromptSections);
 
 export const toolsOnlySystemPrompt = composeSystemPrompt(toolsOnlyPromptSections);
 
+const documentPageCite = 'cite that page as plain text, such as "s. 67", never in square brackets.';
+const excerptPageCite =
+  'write that page right after the [N] of the excerpt it comes from, as in "[12] (s. 67)", never alone and never inside the square brackets.';
+
 export const agentTools: ToolSpec[] = [
   {
     name: 'search',
-    description:
-      'Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk\'s page in its PDF: cite that page as plain text, such as "s. 67", never in square brackets. publisher="…" names the organisation that published the document: documents with the same title are told apart by it.',
+    description: `Search the document collection using multiple queries. Returns hits grouped by document, with metadata only (doc_num, title, publication date, publisher, and per hit chunk_id, chunk_index, page, content_length, headers, scores), NO content. The result says how many hits and documents the search found, which documents it shows and how to see the rest. Use read_chunks to fetch content of promising results. page=N (pages=N-M when a chunk spans several) is the chunk's page in its PDF: ${documentPageCite} publisher="…" names the organisation that published the document: documents with the same title are told apart by it.`,
     parameters: {
       type: 'object',
       properties: {
@@ -116,8 +120,7 @@ export const agentTools: ToolSpec[] = [
   },
   {
     name: 'read_chunks',
-    description:
-      'Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk\'s header carries its PDF page as page=N, or pages=N-M when it spans several: cite that page as plain text, such as "s. 67", never in square brackets. publisher="…" names the organisation that published the document: say whose document you quote when documents share a title.',
+    description: `Read full content of specific chunks. Use after search to read promising results. Supports reading by chunk IDs or by document + chunk index range. Each chunk's header carries its PDF page as page=N, or pages=N-M when it spans several: ${documentPageCite} publisher="…" names the organisation that published the document: say whose document you quote when documents share a title.`,
     parameters: {
       type: 'object',
       properties: {
@@ -194,12 +197,73 @@ export const agentTools: ToolSpec[] = [
   },
 ];
 
+/** `read_chunks`'s `around`, offered only where the dataset's engine reads parts (ADR 0055). */
+const aroundParameter = {
+  type: 'object',
+  properties: {
+    chunk_id: { type: 'string', description: 'The chunk_id of the hit to read around' },
+    read: {
+      type: 'string',
+      enum: [...partReadKinds],
+      description:
+        'units (default): the pages holding the hit and n pages on each side. neighbours: the hit and the n paragraphs, headings or tables before and after it. section: the section the hit is in, from its heading to the next.',
+    },
+    n: {
+      type: 'integer',
+      minimum: 0,
+      maximum: maxAround,
+      description: 'Pages or parts on each side, 0 to 5. Defaults to 1.',
+    },
+  },
+  required: ['chunk_id'],
+  description:
+    'Read the document around a hit, following its pages and headings rather than its chunks: use it to see what comes just before or after a hit. Each page starts with a line page=N, N being its PDF page and the page to cite; label="…" beside it is the page number printed on the page, when it has one. Use it instead of chunk_ids and doc_num; max_content_length then limits the whole read.',
+};
+
+const withAround = (tool: ToolSpec): ToolSpec =>
+  tool.name === 'read_chunks'
+    ? {
+        ...tool,
+        parameters: {
+          ...tool.parameters,
+          properties: {
+            ...(tool.parameters.properties as Record<string, unknown>),
+            around: aroundParameter,
+          },
+        },
+      }
+    : tool;
+
+/**
+ * The tools as a service is shown them: the page rule differs for a service that cites excerpts,
+ * and `read_chunks` reads around a hit only where the dataset can (`around`).
+ */
+export const agentToolsFor = (
+  citeBy: 'document' | 'excerpt' = 'document',
+  options: { around?: boolean } = {},
+): ToolSpec[] =>
+  agentTools
+    .map((t) =>
+      citeBy === 'excerpt' && t.description?.includes(documentPageCite)
+        ? { ...t, description: t.description.replace(documentPageCite, excerptPageCite) }
+        : t,
+    )
+    .map((t) => (options.around ? withAround(t) : t));
+
+/** Shown with excerpts whose sentences carry ids (#971). */
+export const sentenceRule =
+  "Each sentence, heading, list item and table row in an excerpt starts with an id such as ⟨4⟩. Cite the sentences a claim rests on as [N:4], [N:4-6] for sentences that follow each other, or [N:4, 9] for sentences apart, where N is the excerpt's number. Never copy the ⟨4⟩ ids into the answer.";
+
 const pageRule =
   'Write a page as plain text, such as "s. 67", never as a number in square brackets: [N] is only for citing a source.';
 
+/** With excerpt citations a page is part of a citation: only cited excerpts are published (#1051). */
+const excerptPageRule =
+  'A page goes right after the [N] of the excerpt it comes from, as in "[12] (s. 25)", and never stands alone: a page with no [N] before it leads the reader to no excerpt. Never put a page inside the square brackets.';
+
 export const citationInstruction = `When making claims based on the provided sources, cite them using [N] notation where N is the source number. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${pageRule}`;
 
-export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${pageRule}`;
+export const excerptCitationInstruction = `Each excerpt in the context has its own number. When making claims based on the provided sources, cite the excerpt the claim rests on using [N] notation, where N is that excerpt's number. ${sentenceRule} Cite the excerpt, not the document as a whole: when two sentences rest on different excerpts, each cites its own, even when the excerpts come from the same document. Every factual claim should have at least one citation. Place citations immediately after the relevant statement. ${excerptPageRule}`;
 
 export const ambiguityInstruction =
   'If the sources contain multiple plausible values, labels, or interpretations, do not hide the ambiguity. Compare the user’s wording to the source labels, preserve the source terminology, and explicitly mention ambiguity when the question is underspecified. Do not silently collapse distinct source labels into one concept. Do not merge or arithmetic-combine values from different labels, sentences, or chunks unless the source explicitly states that they belong together. If one label is clearly the closest semantic match, use it and state that label in the answer. If different chunks describe different scopes or definitions, explain that difference instead of producing a single blended number.';
@@ -259,8 +323,8 @@ export const remainingBudgetNote = (parts: readonly (readonly [string, number, n
 export const readBeforeAnswerNudge =
   'You answered from the search results without reading any document. Search results are only titles and snippets, not evidence. Read the hits you mean to use with read_chunks, then answer from what you read.';
 
-export const citeDraftPrompt = (context: string, draft: string) =>
-  `Add source references to the draft answer below. Put [N] right after each statement a numbered source supports, where N is that source's number. Keep the draft as it is: the same content, order, wording, list items and language. Do not shorten it, leave items out or add facts. Leave a statement without a reference when no source supports it. Do not mention the sources, the context or this task. Reply with the answer only.\n\nSources:\n${context}\n\nDraft answer:\n${draft}`;
+export const citeDraftPrompt = (context: string, draft: string, sentences = false) =>
+  `Add source references to the draft answer below. Put [N] right after each statement a numbered source supports, where N is that source's number.${sentences ? ` ${sentenceRule}` : ''} Keep the draft as it is: the same content, order, wording, list items and language. Do not shorten it, leave items out or add facts. Leave a statement without a reference when no source supports it. Do not mention the sources, the context or this task. Reply with the answer only.\n\nSources:\n${context}\n\nDraft answer:\n${draft}`;
 
 export type AnswerLanguage = 'nb' | 'nn' | 'en';
 
@@ -345,3 +409,6 @@ export const activeFiltersInstruction = (filters: ActiveFilter[]) =>
     .join(
       '; ',
     )}. Every search is already limited to them. Do not search outside them or try to widen or remove them with filter_by. If nothing within them answers the question, say so and finish. Cite sources as [N], never by chunk_id.`;
+
+export const citeGapsPrompt = (context: string, answer: string, uncited: string) =>
+  `The answer below cites numbered excerpts with [N]. The paragraphs, list items and table rows listed under "Uncited" have no citation yet. In those, put [N] right after each factual statement a numbered excerpt supports, where N is that excerpt's number. Add only [N] markers: no pages, words or other text. Leave headings, transitions and the answer's own caveats without a citation, and leave a statement uncited when no excerpt supports it. Do not change a word, and keep every citation already in the answer where it is. Do not mention the excerpts or this task. Reply with the whole answer only.\n\nExcerpts:\n${context}\n\nAnswer:\n${answer}\n\nUncited:\n${uncited}`;

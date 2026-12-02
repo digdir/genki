@@ -1,4 +1,5 @@
 import {
+  capabilitiesOf,
   knowledgeProfiles,
   matchAllQuery,
   type DocumentSummary,
@@ -6,6 +7,7 @@ import {
   type FilterValue,
   type Hit,
   type KnowledgePort,
+  type PartRead,
 } from '@genai/port-knowledge';
 import type { ModelPort } from '@genai/port-model';
 import type { RerankPort } from '@genai/port-rerank';
@@ -55,6 +57,8 @@ export interface RetrievedSummary {
   publishedAt?: string;
   /** The organisation that published the document, several joined with a comma. */
   publisher?: string;
+  /** The document's type, «Årsrapport», as its fields name it. */
+  documentType?: string;
   /** Hits on the same page of other records of this report, left out for this one (issue 677). */
   copies?: { chunkId: string; document?: string }[];
 }
@@ -154,6 +158,12 @@ const publisherOf = (fields: Record<string, unknown>) => {
   return names.length ? names.join(', ') : undefined;
 };
 
+/** The document's type, «Årsrapport», from `document_type`; a loader's `type` is not one. */
+const documentTypeOf = (fields: Record<string, unknown>) => {
+  const value = joined(fields, 'document_type');
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+};
+
 const versionOf = (fields: Record<string, unknown>) => {
   const value = joined(fields, 'document_version') ?? joined(fields, 'version');
   return typeof value === 'string' && value.trim()
@@ -206,6 +216,7 @@ const describe = (
     ...optional('version', versionOf(base.fields)),
     ...optional('publishedAt', publishedAtOf(base.fields)),
     ...optional('publisher', publisherOf(base.fields)),
+    ...optional('documentType', documentTypeOf(base.fields)),
   };
 };
 
@@ -381,6 +392,24 @@ const searchRerankByDefault = (raw: unknown, rerank: RerankPort | undefined): un
   return { ...config, rerank: { ...settings, enabled: true } };
 };
 
+/** A read around a hit (ADR 0055), only where the dataset's engine declares it and can. */
+const partsReader = (knowledge: KnowledgePort) => {
+  const parts = knowledge.parts?.bind(knowledge);
+  if (!parts || !capabilitiesOf(knowledge.info()).includes('parts')) return {};
+  return {
+    readParts: async (
+      chunkId: string,
+      read: PartRead,
+      n: number,
+      budget: number,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
+      return parts(chunkId, read, n, budget);
+    },
+  };
+};
+
 export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
   const backend = createRetrievalBackend({
     ...options,
@@ -416,6 +445,7 @@ export const createAgentRetrieval = (options: RetrievalFactoryOptions) => {
     },
     read: backend.read,
     readRange: backend.readRange,
+    ...partsReader(options.knowledge),
     plan: backend.plan,
     rerank: backend.rerank,
     reranks: options.rerank !== undefined,

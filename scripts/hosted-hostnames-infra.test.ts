@@ -20,6 +20,7 @@ interface Entry {
   tenant?: unknown;
   stage?: unknown;
   apex?: unknown;
+  previousZone?: unknown;
 }
 interface Resource {
   type: string;
@@ -62,11 +63,16 @@ const problems = (entries: Entry[], zone = 'genki-test.digdir.cloud'): string[] 
     if (!stages.includes(String(e.stage))) found.push(`${i}: stage ${String(e.stage)}`);
     if (e.apex !== undefined && (typeof e.apex !== 'boolean' || e.subdomain !== undefined))
       found.push(`${i}: apex`);
+    if (
+      e.previousZone !== undefined &&
+      (typeof e.previousZone !== 'boolean' || e.subdomain === undefined)
+    )
+      found.push(`${i}: previousZone`);
     if (entries.findIndex((o) => nameOf(o, zone) === host) !== i) found.push(`${i}: twice`);
     return found;
   });
 
-const paramValues = (file: string) => {
+const paramValues = (file: string, env: Record<string, string> = {}) => {
   const out = execFileSync(
     'az',
     ['bicep', 'build-params', '--file', join(root, `infra/env/${file}.bicepparam`), '--stdout'],
@@ -77,6 +83,9 @@ const paramValues = (file: string) => {
         ...process.env,
         PG_ADMIN_GROUP_OBJECT_ID: '00000000-0000-0000-0000-000000000000',
         PG_ADMIN_GROUP_NAME: 'x',
+        ANSATTPORTEN_ISSUER: '',
+        ALTINN_PDP_URL: '',
+        ...env,
       },
     },
   );
@@ -102,6 +111,22 @@ describe('a hosted hostname entry', () => {
     ).toEqual(['1: twice']);
   });
 
+  it('takes previousZone only as a boolean on a subdomain', () => {
+    const added = { subdomain: 'ki-strategi', tenant: '991825827', stage: 'none' };
+    expect(problems([{ ...added, previousZone: false }])).toEqual([]);
+    expect(problems([{ ...added, previousZone: 'no' }])).toEqual(['0: previousZone']);
+    expect(
+      problems([
+        {
+          hostname: 'qa.kunnskap.digdir.cloud',
+          tenant: '991825827',
+          stage: 'none',
+          previousZone: false,
+        },
+      ]),
+    ).toEqual(['0: previousZone']);
+  });
+
   it('takes a subdomain only as one lowercase DNS label, which becomes <label>.apps.<genki zone>', () => {
     const entry = (subdomain: unknown) => ({ subdomain, tenant: '991825827', stage: 'none' });
     expect(problems([entry('kunnskap'), entry('klar-sprak2')])).toEqual([]);
@@ -120,7 +145,13 @@ describe('a hosted hostname entry', () => {
 });
 
 describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', () => {
-  let built: { resources: Resource[]; variables?: Record<string, string> } | undefined;
+  let built:
+    | {
+        resources: Resource[];
+        variables?: Record<string, string>;
+        parameters?: Record<string, { defaultValue?: unknown }>;
+      }
+    | undefined;
   beforeAll(() => {
     built = JSON.parse(
       execFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep'), '--stdout'], {
@@ -139,13 +170,27 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
   it.each(['test', 'prod'])(
     'every hosted hostname in %s is one the API opens to its tenant',
     (file) => {
-      const values = paramValues(file);
+      const values = paramValues(file, { PLATFORM_TENANT: '312521172' });
       const entries = values.hostedHostnames?.value;
       expect(Array.isArray(entries)).toBe(true);
       expect(problems(entries as Entry[], String(values.dnsZoneName?.value))).toEqual([]);
     },
     120_000,
   );
+
+  it('gives kunnskap in test the platform tenant, Digdir when PLATFORM_TENANT is empty, so a tenant move changes only PLATFORM_TENANT', () => {
+    for (const [set, tenant] of [
+      ['312521172', '312521172'],
+      ['991825827', '991825827'],
+      ['', '991825827'],
+    ]) {
+      const values = paramValues('test', { PLATFORM_TENANT: set });
+      expect(values.platformTenant?.value).toBe(tenant);
+      expect(values.hostedHostnames?.value).toContainEqual(
+        expect.objectContaining({ subdomain: 'kunnskap', tenant }),
+      );
+    }
+  }, 360_000);
 
   it('turns a subdomain into <subdomain>.apps.<genki zone>, and keeps a full hostname as it is', () => {
     expect(built?.variables?.hostedNames).toBe(
@@ -162,15 +207,21 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     expect(String(params.hostedTarget)).toContain("'assistant-host'");
     expect(String(params.hostedTarget)).toContain('.outputs.fqdn.value');
     expect(String(params.hostedVerificationId)).toContain('.outputs.verificationId.value');
-    const records = (dns.properties.template?.resources ?? []).filter((r) =>
-      r.name.includes("parameters('hostedLabels')"),
-    );
-    expect(records.map((r) => r.type)).toEqual([
-      'Microsoft.Network/dnsZones/CNAME',
-      'Microsoft.Network/dnsZones/TXT',
-    ]);
-    expect(records[1]?.name).toContain(
-      "format('asuid.{0}', parameters('hostedLabels')[copyIndex()])",
+    const records = (labels: string) =>
+      (dns.properties.template?.resources ?? []).filter((r) =>
+        r.name.includes(`variables('${labels}')`),
+      );
+    for (const labels of ['parentLabels', 'childLabels']) {
+      expect(records(labels).map((r) => r.type)).toEqual([
+        'Microsoft.Network/dnsZones/CNAME',
+        'Microsoft.Network/dnsZones/TXT',
+      ]);
+      expect(records(labels)[1]?.name).toContain(
+        `format('asuid.{0}', variables('${labels}')[copyIndex()])`,
+      );
+    }
+    expect(dns.properties.template?.variables?.parentLabels).toBe(
+      "[if(parameters('appsZone'), createArray(), parameters('hostedLabels'))]",
     );
   });
 
@@ -191,21 +242,36 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
       string
     >;
     expect(env.GENAI_HOSTED_HOSTNAMES).toBe(
-      "[join(map(variables('servedNames'), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').tenant))), ',')]",
+      "[join(map(variables('allServedNames'), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').tenant))), ',')]",
     );
   });
 
   it('binds hosted hostnames to the assistant host only, and keeps the four app hostnames on their apps', () => {
     expect(module('assistant-host').properties.parameters?.hostedHostnames?.value).toBe(
-      "[concat(variables('servedNames'), variables('loginNames'))]",
+      "[concat(variables('servedNames'), variables('loginNames'), variables('previousHosted'))]",
     );
     const apps = module('containerapps').properties.parameters ?? {};
     expect(apps).not.toHaveProperty('hostedHostnames');
     expect(apps.hostnames?.value).toBe("[parameters('hostnames')]");
     expect(apps.customDomainsStage?.value).toBe("[parameters('customDomainsStage')]");
     const app = host().find((r) => r.type === 'Microsoft.App/containerApps');
-    expect(JSON.stringify(app?.properties)).toContain('"customDomains":"[map(variables(\'bound\')');
+    expect(JSON.stringify(app?.properties)).toContain(
+      '"customDomains":"[concat(map(variables(\'bound\')',
+    );
     expect(app?.dependsOn).toEqual(['certificates']);
+  });
+
+  it('keeps the binder’s domains with their binding unless the template binds the name, at any stage', () => {
+    const app = host().find((r) => r.type === 'Microsoft.App/containerApps');
+    const domains = JSON.stringify(app?.properties);
+    expect(domains).toContain(
+      "filter(parameters('keptDomains'), lambda('d', not(contains(variables('templateNames'), toLower(lambdaVariables('d').name)))))",
+    );
+    expect(domains).toContain("coalesce(tryGet(lambdaVariables('d'), 'bindingType'), 'Disabled')");
+    expect(domains).toContain("tryGet(lambdaVariables('d'), 'certificateId')");
+    expect(module('assistant-host').properties.template?.variables?.templateNames).toBe(
+      "[map(parameters('hostedHostnames'), lambda('h', toLower(lambdaVariables('h').hostname)))]",
+    );
   });
 
   it('serves the platform login host on the assistant host at its own stage, and opens it to no tenant', () => {
@@ -217,7 +283,7 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     const apps = module('containerapps').properties.parameters ?? {};
     expect(apps.platformLoginSecret?.value).toBe("[variables('platformLoginOn')]");
     const env = apps.identityEnv?.value as Record<string, string>;
-    expect(env.PLATFORM_LOGIN_HOSTNAME).toBe("[variables('platformLoginHostname')]");
+    expect(env.PLATFORM_LOGIN_HOSTNAME).toBe("[variables('liveLoginHostname')]");
     expect(String(module('dns').properties.parameters?.hostedLabels)).toContain(
       "createArray('login.apps')",
     );
@@ -227,8 +293,35 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     const values = paramValues('test');
     expect(values.platformLoginClientId?.value).toBe('dde98722-c952-4172-a5d6-10bdf721680f');
     expect(['none', 'hostnames', 'certificates']).toContain(values.platformLoginStage?.value);
-    expect(values.platformLoginClientId?.value).not.toBe(values.portalClientId?.value);
   }, 120_000);
+
+  it('signs the portal and console in through the platform login, with no Ansattporten client of their own', () => {
+    expect(built?.parameters).not.toHaveProperty('portalClientId');
+    expect(built?.parameters).not.toHaveProperty('consoleClientId');
+    const apps = module('containerapps').properties;
+    const env = apps.parameters?.identityEnv?.value as Record<string, string>;
+    expect(env.PLATFORM_APP_ORIGINS).toBe(
+      "[if(variables('platformLoginOn'), join(variables('appOrigins'), ','), '')]",
+    );
+    expect(env).not.toHaveProperty('EMPLOYEE_CLIENT_IDS');
+    expect(apps.parameters?.platformAppsBff?.value).toBe("[variables('platformLoginOn')]");
+    const webApps = apps.template?.variables?.webApps as unknown as { app: string }[];
+    expect(webApps.map((w) => w.app)).toEqual(['portal', 'console']);
+    const web = JSON.stringify(webApps);
+    expect(web).not.toMatch(/OIDC_CLIENT_ID|ANSATTPORTEN_ISSUER|OIDC_ISSUER/);
+    expect(apps.template?.variables?.webProxyKeyEnv).toBe(
+      "[if(parameters('platformAppsBff'), variables('proxyKeyEnv'), createArray())]",
+    );
+  });
+
+  it('reads the platform login client’s secret from the Key Vault secret a parameter names', () => {
+    expect(built?.parameters?.platformLoginSecretName?.defaultValue).toBe(
+      'platform-login-client-secret',
+    );
+    expect(
+      module('containerapps').properties.template?.variables?.platformLoginSecretRef,
+    ).toContain("parameters('platformLoginSecretName')");
+  });
 
   it('makes a certificate only at the certificates stage, in the host’s environment, over HTTP for an apex', () => {
     const variables = module('assistant-host').properties.template?.variables ?? {};

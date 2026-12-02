@@ -174,6 +174,7 @@ describe('postgres conversations', () => {
         version: '3',
         published_at: '2025-01-15',
         publisher: 'Justis- og beredskapsdepartementet',
+        document_type: 'Årsrapport',
       },
     ];
     await conversations.append(kari, created.id, { role: 'assistant', text: '[1]', sources });
@@ -186,7 +187,12 @@ describe('postgres conversations', () => {
     const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
     const markers = [
       { marker: '1', chunk_id: 'c1', document: 'd1' },
-      { marker: '2', chunk_id: 'c2', document: 'd1' },
+      {
+        marker: '2',
+        chunk_id: 'c2',
+        document: 'd1',
+        quote: { type: 'TextQuoteSelector' as const, exact: 'Andre', prefix: '', suffix: '' },
+      },
     ];
     const sources = [
       {
@@ -734,6 +740,58 @@ describe('postgres definition store', () => {
     expect((await store.capabilities()).some((c) => c.service.id === 'klarsprak')).toBe(true);
   });
 
+  it('refuses a publish when a newer edition is published between the check and the publish', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = {
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant: ORG_A, id: 'utgave-sjekk' },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    };
+    await store.publish(block, 'platform:seed', 'første utgave');
+    await store.publish(block, 'platform:seed', 'andre utgave');
+
+    const stale = await store.publish(
+      block,
+      'platform:seed',
+      'delt med alle',
+      {},
+      {
+        expectedLatest: 1,
+      },
+    );
+    const current = await store.publish(
+      block,
+      'platform:seed',
+      'delt med alle',
+      {},
+      {
+        expectedLatest: 2,
+      },
+    );
+
+    expect(stale).toMatchObject({ ok: false, stale: true });
+    expect(current.ok).toBe(true);
+    expect((await store.versions('Block', ORG_A, 'utgave-sjekk')).length).toBe(3);
+  });
+
+  it('keeps who made an edition, a person or Claude, with the edition', async () => {
+    const store = new PostgresDefinitionStore(runtime, plugins);
+    const block = {
+      apiVersion: 'genai/v1',
+      kind: 'Block',
+      metadata: { tenant: ORG_A, id: 'laget-av' },
+      spec: { tier: 'built-in', builtIn: 'chat', title: { nb: 'Chat' }, zones: ['main'] },
+    };
+    await store.publish(block, 'employee:test:kari', 'av en person');
+    await store.publish(block, 'employee:test:kari', 'med Claude', {}, { author: 'claude' });
+
+    const versions = await store.versions('Block', ORG_A, 'laget-av');
+
+    expect(versions.map((v) => v.author)).toEqual([undefined, 'claude']);
+    expect((await store.get('Block', ORG_A, 'laget-av'))?.author).toBe('claude');
+  });
+
   it('lists the blocks of every tenant once each, and nothing of another kind', async () => {
     const store = new PostgresDefinitionStore(runtime, plugins);
     const block = (tenant: string, id: string) => ({
@@ -952,10 +1010,10 @@ describe('admin stores under row-level security', () => {
     expect(await secrets.list(ORG_B)).toEqual(['annen']);
   });
 
-  it('loads support sessions at startup and reads audit for every tenant through definer functions', async () => {
+  it('loads content reasons at startup and reads audit for every tenant through definer functions', async () => {
     const records = await PostgresAdminRecords.open(runtime);
-    await records.saveSession({
-      id: 'rls-session',
+    await records.saveContentReason({
+      id: 'rls-reason',
       operator: 'operator:x',
       tenant: ORG_B,
       reason: 'feilsøking',
@@ -965,17 +1023,17 @@ describe('admin stores under row-level security', () => {
     await records.appendAudit({
       task: 'rls-task',
       tenant: ORG_A,
-      action: 'platform.support.open',
+      action: 'platform.content.reason',
       actor: 'operator:x',
       at: '2026-10-07T08:00:00.000Z',
       outcome: 'applied',
-      target: 'support',
+      target: `content-reason:${ORG_A}`,
       reason: 'feilsøking',
     });
 
     const reopened = await PostgresAdminRecords.open(runtime);
 
-    expect(reopened.sessions().map((s) => s.id)).toContain('rls-session');
+    expect(reopened.contentReasons().map((r) => r.id)).toContain('rls-reason');
     expect((await reopened.audit(ORG_A)).map((a) => a.task)).toContain('rls-task');
     expect((await reopened.audit(ORG_B)).map((a) => a.task)).not.toContain('rls-task');
     expect((await reopened.audit()).map((a) => a.task)).toContain('rls-task');

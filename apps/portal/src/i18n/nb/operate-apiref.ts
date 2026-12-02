@@ -14,7 +14,7 @@ export const apirefArea = {
     tabActions: 'Vis API-kall i portalen',
     unknownEndpoint:
       'Endepunktet «{endpoint}» finnes ikke i API-et ennå. Disse delene har ikke endepunkter ennå: {areas}.',
-    missingRights: 'Mine rettigheter fra Altinn',
+    missingRights: 'Mine rettigheter i plattformen',
     missingAccess: 'Sette tilgang til en tjeneste',
     missingStatus: 'Hente status for én kjøring uten tidslinje',
     navLabel: 'Endepunkter',
@@ -59,9 +59,9 @@ export const apirefArea = {
     copy: 'Kopier {what}',
     tryHeading: 'Prøv',
     tryAs:
-      'Du kaller som <strong>{name}</strong> for {tenant}, med rettighetene dine fra Altinn: {held}. Kallet sendes til API-et med din innlogging.',
+      'Du kaller som <strong>{name}</strong> for {tenant}, med rettighetene dine i plattformen: {held}. Kallet sendes til API-et med din innlogging.',
     tryAnonymous:
-      'Du kaller for {tenant}, med rettighetene dine fra Altinn: {held}. Kallet sendes til API-et med din innlogging.',
+      'Du kaller for {tenant}, med rettighetene dine i plattformen: {held}. Kallet sendes til API-et med din innlogging.',
     heldNone: 'ingen',
     tryReadOnly:
       'Her kan du bare prøve lesekall (GET), så ingenting endres ved et uhell. Bruk curl-eksempelet over for å sende dette kallet.',
@@ -310,9 +310,9 @@ export const apirefArea = {
     'ti-access.summary': 'Hent tilgang og API-nøkler',
     'ti-access.desc':
       'Hvilke Altinn-ressurser tjenestene krever, og virksomhetens API-nøkler. Selve nøkkelen vises aldri.',
-    'ti-support.summary': 'Åpne en støtteøkt',
-    'ti-support.desc':
-      'Gir Digdir tidsbegrenset tilgang til virksomheten for å hjelpe. Økten står i virksomhetens endringslogg.',
+    'ti-content-reason.summary': 'Oppgi grunnen til å lese innhold',
+    'ti-content-reason.desc':
+      'Driftere hos Digdir jobber direkte i alle virksomheter. Før de leser innholdet, som oppgaver, dokumenter og testsett, oppgir de en grunn som gjelder ut dagen. Grunnen og hver lesing står i virksomhetens endringslogg.',
     'fo-get.summary': 'Hent forbruk',
     'fo-get.desc':
       'Tokens og kostnad per dag, tjeneste, modell og prosjekt. Prosjektene er en del av tallene per tjeneste.',
@@ -599,9 +599,9 @@ export const apirefArea = {
       'Pris og tid for å kopiere eller lese inn på nytt. Kopiering krever samme vektormodell.',
     'sm-estimate.p.to': 'Søkemotoren du vil bytte til',
     'sm-estimate.p.method': 'copy eller reingest',
-    'sm-estimate.e0.title': '409 Krever egen skrivenøkkel',
+    'sm-estimate.e0.title': '409 Plattformen kan ikke skrive dit',
     'sm-estimate.e0.text':
-      'Et bytte til et Typesense-endepunkt krever en egen skrivenøkkel, som plattformen ikke har.',
+      'Et bytte til en søkemotor plattformen ikke kan skrive til, blir avvist.',
     'sm-start.summary': 'Start et bytte av søkemotor',
     'sm-start.desc':
       'Fyller den nye søkemotoren ved siden av den gamle og sammenligner dem på testsettet. Tjenestene bruker den gamle til du tar den nye i bruk. GET på samme sti lister byttene.',

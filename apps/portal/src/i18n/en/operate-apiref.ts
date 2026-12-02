@@ -15,7 +15,7 @@ export const apirefArea = {
     tabActions: 'Show API call in the portal',
     unknownEndpoint:
       'The endpoint "{endpoint}" does not exist in the API yet. These parts have no endpoints yet: {areas}.',
-    missingRights: 'My rights from Altinn',
+    missingRights: 'My rights on the platform',
     missingAccess: 'Setting access to a service',
     missingStatus: 'Getting the status of one run without a timeline',
     navLabel: 'Endpoints',
@@ -60,9 +60,9 @@ export const apirefArea = {
     copy: 'Copy {what}',
     tryHeading: 'Try',
     tryAs:
-      'You call as <strong>{name}</strong> for {tenant}, with your rights from Altinn: {held}. The call goes to the API with your sign-in.',
+      'You call as <strong>{name}</strong> for {tenant}, with your rights on the platform: {held}. The call goes to the API with your sign-in.',
     tryAnonymous:
-      'You call for {tenant}, with your rights from Altinn: {held}. The call goes to the API with your sign-in.',
+      'You call for {tenant}, with your rights on the platform: {held}. The call goes to the API with your sign-in.',
     heldNone: 'none',
     tryReadOnly:
       'Here you can only try read calls (GET), so nothing changes by accident. Use the curl example above to send this call.',
@@ -315,9 +315,9 @@ export const apirefArea = {
     'ti-access.summary': 'Get access and API keys',
     'ti-access.desc':
       'Which Altinn resources the services require, and the API keys of the organisation. The key itself is never shown.',
-    'ti-support.summary': 'Open a support session',
-    'ti-support.desc':
-      'Gives Digdir time-limited access to the organisation in order to help. The session appears in the change log of the organisation.',
+    'ti-content-reason.summary': 'Give the reason for reading content',
+    'ti-content-reason.desc':
+      'Digdir operators work in every organisation directly. Before they read its content, such as tasks, documents and test sets, they give a reason that holds until the end of the day. The reason and every read appear in the change log of the organisation.',
     'fo-get.summary': 'Get usage',
     'fo-get.desc':
       'Tokens and cost per day, service, model and project. The projects are part of the figures per service.',
@@ -611,9 +611,8 @@ export const apirefArea = {
       'Price and time to copy or ingest again. Copying requires the same vector model.',
     'sm-estimate.p.to': 'The search engine you want to switch to',
     'sm-estimate.p.method': 'copy or reingest',
-    'sm-estimate.e0.title': '409 Requires its own write key',
-    'sm-estimate.e0.text':
-      'A switch to a Typesense endpoint needs a write key of its own, which the platform does not hold.',
+    'sm-estimate.e0.title': '409 The platform cannot write to it',
+    'sm-estimate.e0.text': 'A switch to a search engine the platform cannot write to is refused.',
     'sm-start.summary': 'Start a switch of search engine',
     'sm-start.desc':
       'Fills the new search engine alongside the old one and compares them on the test set. The services use the old one until you start using the new one. GET on the same path lists the switches.',

@@ -1,5 +1,6 @@
 import { checkInputFields, isBuiltInBlockId, reservedInputFieldIds } from '@genai/contracts';
 import { checkBlockCode } from './block-code.js';
+import { checkBuiltInLook } from './block-look.js';
 import { checkBlockTemplate } from './block-template.js';
 import { parse as parseYaml } from 'yaml';
 import { flowSettingRefs } from './flow-settings.js';
@@ -690,10 +691,10 @@ const checkSkill = (definition: SkillDefinition, plugins: PluginSchemas): Valida
 
 const checkBlock = (definition: BlockDefinition): ValidationError[] => {
   const { spec } = definition;
-  if (spec.tier === 'declarative') return checkBlockTemplate(spec);
-  if (spec.tier === 'code') return checkBlockCode(spec);
+  if (spec.tier === 'declarative') return [...checkBuiltInLook(spec), ...checkBlockTemplate(spec)];
+  if (spec.tier === 'code') return [...checkBuiltInLook(spec), ...checkBlockCode(spec)];
   return isBuiltInBlockId(spec.builtIn)
-    ? []
+    ? checkBuiltInLook(spec)
     : [{ path: 'spec.builtIn', message: `unknown built-in block ${spec.builtIn}` }];
 };
 

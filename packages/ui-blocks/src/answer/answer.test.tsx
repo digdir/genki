@@ -10,7 +10,7 @@ import { Sources } from '../sources/Sources.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
 import { Answer, type AnswerProps, type AnswerTarget } from './Answer.js';
 import { answerCitations, type AnswerMarker } from './citations.js';
-import { answerCopy, finishedText } from './copy.js';
+import { answerCopy, finishedText, markdownText } from './copy.js';
 import { en, nb } from './i18n.js';
 
 document.getAnimations ??= () => [];
@@ -151,6 +151,30 @@ describe('the footnotes in the answer', () => {
       documentId: 'kudos::2021',
       index: 1,
     });
+  });
+
+  it('hands on the words a footnote rests on with the excerpt it opens', () => {
+    const quote = {
+      type: 'TextQuoteSelector' as const,
+      exact: 'Nkoms totale utgiftsbevilgning for 2021',
+      prefix: '',
+      suffix: ' var',
+    };
+    const onOpenCitation = vi.fn();
+    draw({
+      onOpenCitation,
+      markers: markers.map((m) => (m.marker === '3' ? { ...m, quote } : m)),
+    });
+    fireEvent.click(footnotes()[2] as HTMLElement);
+    fireEvent.click(footnotes()[1] as HTMLElement);
+
+    expect(onOpenCitation).toHaveBeenNthCalledWith(1, 2, {
+      chunkId: 'kudos::2021-1',
+      documentId: 'kudos::2021',
+      index: 1,
+      quote,
+    });
+    expect(onOpenCitation.mock.calls[1]?.[1]).not.toHaveProperty('quote');
   });
 
   it('draws no footnote, and guesses no excerpt, when the footnotes name only documents', () => {
@@ -754,6 +778,124 @@ describe('the answer as copied', () => {
     );
   });
 
+  it('copies only the words, without footnotes or «Kilder», when the app gives no sources', () => {
+    const copied = answerCopy(text);
+    expect(copied.sources).toBe(0);
+    expect(copied.text).toBe(
+      [
+        'Rapportering',
+        '',
+        'Nkom rapporterer kvartalsvis.',
+        '',
+        'Internkontrollen følger DFØ, og bevilgningen var 594,2 mill. kroner. Rapporteringen er fast.',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps the answer’s markdown with `format: markdown`, its footnotes as drawn and «Kilder» as a list', () => {
+    const copied = answerCopy(text, {
+      sources: [paged, tildeling, memo],
+      markers,
+      format: 'markdown',
+    });
+    expect(copied.sources).toBe(3);
+    expect(copied.text).toBe(
+      [
+        '### Rapportering',
+        '',
+        'Nkom rapporterer kvartalsvis. [1]',
+        '',
+        'Internkontrollen følger DFØ [2], og bevilgningen var 594,2 mill. kroner [3]. Rapporteringen er fast [1].',
+        '',
+        '**Kilder**',
+        '',
+        '- [1] Tildelingsbrev Nkom 2022.',
+        '- [2] Årsrapport Nasjonal kommunikasjonsmyndighet 2021 (2022). https://kudos.dfo.no/dokument/2021',
+        '- [3] Årsrapport Nasjonal kommunikasjonsmyndighet 2021, s. 12 (2022). https://kudos.dfo.no/dokument/2021',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves a markdown link whose words are a number as written', () => {
+    const copied = answerCopy('Se [3](https://example.org).', { format: 'markdown' });
+    expect(copied.text).toBe('Se [3](https://example.org).');
+  });
+
+  it('leaves inline code and code blocks as written in markdown', () => {
+    const written = 'Skriv `[1]` slik.\n\n```\n[2]\n```';
+    expect(answerCopy(written, { format: 'markdown' }).text).toBe(written);
+  });
+
+  it('reads footnotes after a lone backtick in markdown, as the screen does', () => {
+    const copied = answerCopy('Bruk ` alene [1].', {
+      sources: [paged, tildeling, memo],
+      markers,
+      format: 'markdown',
+    });
+    expect(copied.text.split('\n')[0]).toBe('Bruk ` alene [1].');
+    expect(copied.text).toContain('- [1] Tildelingsbrev Nkom 2022.');
+  });
+
+  it('leaves an escaped bracket in markdown as written, as the screen draws it as text', () => {
+    const copied = answerCopy('Escaped \\[1] og fast [1].', {
+      sources: [paged, tildeling, memo],
+      markers,
+      format: 'markdown',
+    });
+    expect(copied.text.split('\n')[0]).toBe('Escaped \\[1] og fast [1].');
+  });
+
+  it('leaves a link’s address and an autolink as written in markdown, though they hold `[n]`', () => {
+    expect(
+      markdownText('Se [Lovdata](https://x.no/?a[1]=b) og <https://x.no/[1]> [1].', () => null),
+    ).toBe('Se [Lovdata](https://x.no/?a[1]=b) og <https://x.no/[1]>.');
+  });
+
+  it('leaves a link whose words are `[1, 2]` as written in markdown, as the screen draws a link', () => {
+    expect(markdownText('Lenke [1, 2](https://x.no) og [2].', (n) => n + 1)).toBe(
+      'Lenke [1, 2](https://x.no) og [3].',
+    );
+  });
+
+  it('reads code spans and escaped backticks in markdown as the screen does', () => {
+    expect(markdownText('Kode ``[1]`` og \\` [1] `x` [2].', () => null)).toBe(
+      'Kode ``[1]`` og \\` `x`.',
+    );
+  });
+
+  it('renumbers footnotes inside bold and in a group, as the screen draws them', () => {
+    expect(markdownText('**Viktig [1]** og [1, 2].', (n) => (n === 1 ? null : 5))).toBe(
+      '**Viktig** og [5].',
+    );
+  });
+
+  it('copies the answer alone with `list` off, dropping its footnotes but not a number in brackets that leads nowhere', () => {
+    const copied = answerCopy('Se punkt [7]. Nkom rapporterer kvartalsvis [1].', {
+      sources: [paged, tildeling, memo],
+      markers,
+      list: false,
+    });
+    expect(copied).toEqual({ text: 'Se punkt [7]. Nkom rapporterer kvartalsvis.', sources: 0 });
+  });
+
+  it('renumbers the footnotes in markdown in linear time on a long adversarial string', () => {
+    const time = (n: number) => {
+      const long = [
+        '[1'.repeat(n),
+        ' '.repeat(n),
+        '[9]('.repeat(n),
+        `[${'1, '.repeat(n)}x`,
+        '`[1]'.repeat(n),
+        'x [1]\n\n\n'.repeat(n / 10),
+      ].join('');
+      const started = performance.now();
+      markdownText(long, () => 1);
+      return performance.now() - started;
+    };
+    time(1_000);
+    expect(time(100_000)).toBeLessThan(1000);
+  });
+
   it('keeps each footnote’s own number with `numberEachFootnote`, and lists all of an excerpt’s', () => {
     const copied = answerCopy(text, {
       sources: [paged, tildeling, memo],
@@ -1013,17 +1155,29 @@ describe('the Kildeliste under a `plain` answer (dev-kildeliste)', () => {
     drawList();
     expect(rows()).toEqual([
       'Fotnoter 1, 4Tildelingsbrev Nkom 2022.',
-      'Fotnoter 2, 3Årsrapport, 2022, Årsrapport Nasjonal kommunikasjonsmyndighet 2021. Nasjonal kommunikasjonsmyndighet. Side 12–13. https://kudos.dfo.no/dokument/2021',
+      'Fotnoter 2, 3Nasjonal kommunikasjonsmyndighet. (2022). Årsrapport Nasjonal kommunikasjonsmyndighet 2021. s. 12–13. https://kudos.dfo.no/dokument/2021',
     ]);
+  });
+
+  it('draws «Kildeliste» as a small Details with a list icon, and the list at its own size, as dev-kildeliste', () => {
+    drawList({ onCopyReferences: vi.fn() });
+    const details = screen.getByText('Kildeliste').closest('details') as HTMLElement;
+    expect(details.getAttribute('data-size')).toBe('sm');
+    expect(details.querySelector('summary svg')).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Kildeliste' });
+    expect(list.parentElement?.closest('[data-size]')?.getAttribute('data-size')).toBe('md');
+    expect(
+      screen.getByRole('button', { name: 'Kopier kildeliste' }).getAttribute('data-color'),
+    ).toBe('accent');
   });
 
   it('gives the numbers the excerpts have when each footnote is not numbered on its own', () => {
     drawList({ numberEachFootnote: false });
-    expect(rows()[1]).toMatch(/^Fotnoter 2, 3Årsrapport/);
+    expect(rows()[1]).toMatch(/^Fotnoter 2, 3Nasjonal/);
     expect(rows()[0]).toMatch(/^Fotnote 1Tildelingsbrev/);
   });
 
-  it('makes a web address a link that opens in a new tab, and nothing else a link', () => {
+  it('makes a web address an accent link that opens in a new tab, and nothing else a link', () => {
     drawList();
     const list = screen.getByRole('list', { name: 'Kildeliste' });
     const links = within(list).getAllByRole('link');
@@ -1032,6 +1186,7 @@ describe('the Kildeliste under a `plain` answer (dev-kildeliste)', () => {
     ]);
     expect(links[0]?.getAttribute('target')).toBe('_blank');
     expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(links[0]?.getAttribute('data-color')).toBe('accent');
   });
 
   it('copies the list as Markdown, and says «Kopiert» for 2.5 seconds', async () => {
@@ -1046,7 +1201,7 @@ describe('the Kildeliste under a `plain` answer (dev-kildeliste)', () => {
       expect(onCopyReferences).toHaveBeenCalledWith(
         [
           '- [1, 4] *Tildelingsbrev Nkom 2022*.',
-          '- [2, 3] Årsrapport, 2022, *Årsrapport Nasjonal kommunikasjonsmyndighet 2021*. Nasjonal kommunikasjonsmyndighet. Side 12–13. <https://kudos.dfo.no/dokument/2021>',
+          '- [2, 3] Nasjonal kommunikasjonsmyndighet. (2022). *Årsrapport Nasjonal kommunikasjonsmyndighet 2021*. s. 12–13. <https://kudos.dfo.no/dokument/2021>',
         ].join('\n'),
       );
       expect(button.textContent).toBe('Kopiert');

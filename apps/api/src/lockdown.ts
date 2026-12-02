@@ -2,8 +2,8 @@ import {
   configuredCredentialScope,
   employeeClientIds,
   isLockdown,
-  lockdownServiceScope,
-  lockdownUserScope,
+  serviceEntraScope,
+  memberEntraScope,
   mayInvokeServices,
   mayUseModels,
   operatorClientIds,
@@ -15,7 +15,13 @@ import type { Principal } from '@genai/contracts';
 import { admittedCredentialScope, apiKeyDigest } from '@genai/identity';
 import type { MiddlewareHandler } from 'hono';
 import { decodeJwt } from 'jose';
-import { reasonFreeWrites, routeOf, writeMethods } from './change-reason.js';
+import {
+  reasonFreeWrites,
+  routeOf,
+  selfAuthenticatedWrites,
+  writeMethods,
+} from './change-reason.js';
+import { platformAppActing } from './bff/acting.js';
 import { t } from './i18n/index.js';
 
 export const lockedEnvironmentType = 'urn:genai:problem:locked-environment';
@@ -26,8 +32,8 @@ export {
   configuredCredentialScope,
   employeeClientIds,
   isLockdown,
-  lockdownServiceScope,
-  lockdownUserScope,
+  serviceEntraScope,
+  memberEntraScope,
   mayInvokeServices,
   mayUseModels,
   operatorClientIds,
@@ -174,7 +180,7 @@ export const refuseLockedRoutes =
   (caller: (request: Request) => Promise<Principal | undefined>): MiddlewareHandler =>
   async (c, next) => {
     const route = routeOf(c);
-    if (!route || !locks(route)) return next();
+    if (!route || selfAuthenticatedWrites.has(route) || !locks(route)) return next();
     const principal = await caller(c.req.raw);
     if (!principal) {
       if (!presentsCredential(c.req.raw)) return next();
@@ -207,7 +213,7 @@ const clientOf = (claims: Record<string, unknown>) =>
       ? claims.azp
       : undefined;
 
-/** `platformClients` are the portal's, workspace's and console's; any other client is a service's frontend. */
+/** `platformClients` are the portal's and console's; any other client is a service's frontend. */
 export const refuseUntrustedEntra =
   (
     refusedCode: (request: Request) => Promise<string | undefined>,
@@ -215,10 +221,11 @@ export const refuseUntrustedEntra =
   ): MiddlewareHandler =>
   async (c, next) => {
     const claims = bearerClaims(c.req.raw);
-    if (claims?.acr !== 'entraid') return next();
+    if (typeof claims?.acr !== 'string') return next();
     if ((await refusedCode(c.req.raw)) !== 'entra_not_trusted') return next();
     const client = clientOf(claims);
-    const forService = client !== undefined && !platformClients.has(client);
+    const forService =
+      client !== undefined && !platformClients.has(client) && platformAppActing() === undefined;
     return c.json(
       {
         type: entraNotTrustedType,

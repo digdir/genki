@@ -2,8 +2,7 @@ import type { DefinitionKind } from './definition-kinds';
 export interface OperatorSession {
   name: string;
   roles: string[];
-  token: string;
-  idToken?: string;
+  token?: string;
 }
 
 export type TenantStatus = 'active' | 'onboarding' | 'paused';
@@ -21,6 +20,7 @@ export interface Tenant {
   tokensMillions?: number;
   quotaMillions?: number;
   costNok?: number | null;
+  waiting?: { count: number; blocks: boolean; types: string[] };
 }
 
 export interface Problem {
@@ -36,7 +36,7 @@ export interface Problem {
 
 export type Residency = 'norway' | 'eu' | 'global';
 
-export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning';
+export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning' | 'vision';
 export type BuiltInOperation = 'chat' | 'decide';
 export type ModelOperation = string;
 
@@ -210,30 +210,23 @@ export interface RefreshResult {
   };
 }
 
-export interface SupportSession {
-  id: string;
-  operator: string;
-  operatorName?: string;
-  tenant: string;
-  reason: string;
-  openedAt: string;
-  expiresAt: string;
-}
-
 export interface AuditEntry {
   task: string;
   tenant: string;
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
   reason: string;
+  systemReason?: true;
   actorName?: string;
   actorOrg?: string;
   tenantName?: string;
   actionLabel?: string;
+  flag?: { key: string; on?: boolean | null; person?: { self: boolean; name?: string } };
 }
 
 export interface SettingInfo {
@@ -409,7 +402,6 @@ export interface BuildingBlocks {
   tools: BuildingBlock[];
   types?: BlockType[];
   registry?: RegistryBlock[];
-  agencies?: string[];
   plugins?: PluginSummary[];
 }
 
@@ -495,9 +487,7 @@ export interface MatrixEstimate {
 }
 
 export interface QualityHistory {
-  weeks: string[];
-  series: { name: string; kind: string; scores: number[] }[];
-  events: { week: number; text: string }[];
+  series: { name: string; tenant?: string; now: number; before: number }[];
 }
 
 export interface QualityOverview {
@@ -555,66 +545,13 @@ export interface LabelItem {
   judgeCriteria?: { correct: Verdict; grounded: Exclude<Verdict, 'Delvis'> };
 }
 
-export interface TraceField {
-  key: string;
-  label: string;
-  type: 'url' | 'text' | 'secret';
-  placeholder: string;
-  help: string;
-}
-
-export interface TraceTool {
-  id: string;
-  name: string;
-  description: string;
-  fields: TraceField[];
-}
-
-export type Hosting = 'norway' | 'eu' | 'outside';
-
-export interface TraceConnection {
-  status: 'ok' | 'failing';
-  hosting: Hosting;
-  values: Record<string, string>;
-  secretsStored: boolean;
-  scope: string[];
-  content: 'meta' | 'full';
-  mask: boolean;
-  sampleRate: number;
-  syncScores: boolean;
-  annotations: boolean;
-  lastDelivery?: string;
-  sent24h?: number;
-  queued?: number;
-  error?: { what: string; why: string; code: string };
-}
-
 export interface TracingStatus {
   enabled: boolean;
-  source: 'environment' | 'registry';
+  source: 'environment';
   endpoint?: string;
   content?: boolean;
   sampleRate?: number;
   stats?: { exported: number; dropped: number; failed: number; sampledOut: number };
-  tools?: TraceTool[];
-  connections?: Record<string, TraceConnection>;
-  tenantConnections?: {
-    tenant: string;
-    tool: string;
-    content: string;
-    status: 'ok' | 'failing';
-    lastDelivery: string;
-  }[];
-}
-
-export type TraceSettings = Omit<
-  TraceConnection,
-  'status' | 'lastDelivery' | 'sent24h' | 'queued' | 'error' | 'secretsStored'
-> & { secrets: Record<string, string> };
-
-export interface SupportSessionRow extends SupportSession {
-  endedAt?: string;
-  status: 'active' | 'expired' | 'ended';
 }
 
 export interface RunningTask {
@@ -749,11 +686,6 @@ export interface GridSetting {
   version: number;
   tenants: Record<string, unknown>;
   services: Record<string, unknown>;
-  pins?: Record<string, { version: number; value: unknown }>;
-  needs?: Record<string, number>;
-  rule?: string;
-  floor?: Partial<Record<RiskLevel, unknown>>;
-  floorText?: string;
 }
 
 export interface SettingsGrid {
@@ -1137,6 +1069,16 @@ export interface QuarantinedDefinition {
   at: string;
 }
 
+/** Data on the knowledge server for a dataset the catalog has never known (issue 250). */
+export interface KnowledgeOrphan {
+  dataset: string;
+  generations: string[];
+  documents: number;
+  chunks: number;
+  lastChange?: string;
+  checkedAt: string;
+}
+
 export type ApiBindings = Record<ModelOperation, string>;
 
 export interface ModelApi {
@@ -1195,4 +1137,48 @@ export interface AnswerSource {
 export interface ServiceAnswer {
   text: string;
   sources: AnswerSource[];
+}
+
+export interface OperatorFlag {
+  key: string;
+  description: string;
+  owner: string;
+  removeBy: string;
+  selfService: boolean;
+  rows: {
+    tenant: string;
+    tenantName?: string;
+    person?: { issuer: string; subject: string };
+    personName?: string;
+    on: boolean;
+    by: string;
+    byName?: string;
+    at: string;
+    reason: string;
+    expiresAt?: string;
+    expired?: boolean;
+  }[];
+}
+
+export interface FlagChange {
+  tenant: string;
+  person?: { issuer: string; subject: string };
+  on: boolean | null;
+  expiresAt?: string;
+}
+
+export type QuotaRequestState = 'pending' | 'approved' | 'rejected';
+
+export interface QuotaRequestRow {
+  id: string;
+  tenant: string;
+  tenantName: string;
+  monthlyTokens: number;
+  reason: string;
+  requestedBy: string;
+  requestedByName?: string;
+  requestedAt: string;
+  state: QuotaRequestState;
+  decision?: { by: string; byName?: string; at: string; reason: string };
+  quota?: { usedTokens: number; monthlyTokens: number };
 }

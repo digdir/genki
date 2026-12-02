@@ -8,12 +8,13 @@ export {
   type AnswerData,
   type AskParams,
   type AssistantApi,
+  type DatasetRef,
   type GenkiApi,
   type GenkiApiOptions,
   type ThreadRow,
   type Turn,
 } from './api.js';
-export { Assistant, AssistantView, type AssistantProps } from './Assistant.js';
+export { Assistant, AssistantView, type AssistantProps, type ShellSizes } from './Assistant.js';
 export {
   profileOf,
   type AssistantExperiment,

@@ -20,6 +20,7 @@ import {
 import {
   createPostgresStores,
   ingestSender,
+  pushSender,
   ingestStillEndingMessage,
   LocalKeyWrapper,
   PostgresJobRunRecords,
@@ -225,6 +226,7 @@ describe('the worker and the knowledge queues', () => {
       'knowledge.fields',
       'knowledge.ingest',
       'knowledge.push',
+      'knowledge.push-2',
     ]);
     expect(await names(knowledgeDb())).toEqual([
       'knowledge.build',
@@ -234,6 +236,7 @@ describe('the worker and the knowledge queues', () => {
       'knowledge.export',
       'knowledge.fill',
       'knowledge.index',
+      'knowledge.rederive',
       'knowledge.replace',
       'knowledge.seed',
     ]);
@@ -359,6 +362,43 @@ describe('the worker and the knowledge queues', () => {
     expect(await run(second.id)).toMatchObject({ status: 'running' });
     expect(await platformStates(second.id)).toEqual(['created']);
   }, 90_000);
+
+  it("a push run's end starts no queued run, and a queued run starts beside a running push run", async () => {
+    const at = pipeline();
+    const pushRuns = new PostgresJobRuns(api.runtimePool, {
+      ...ingestSender(apiQueue),
+      ...pushSender(apiQueue),
+    });
+    const push = async (record: string) => {
+      const now = new Date().toISOString();
+      const started = await pushRuns.push({
+        id: crypto.randomUUID(),
+        ...at,
+        pipelineVersion: 1,
+        backend: 'index-writer',
+        startedBy: 'employee:test:kari',
+        startedAt: now,
+        admittedAt: now,
+        records: [record],
+      });
+      if (!started.ok) throw new Error(started.message);
+      return started.value;
+    };
+    const queued = await insertRun(at, { status: 'queued', admittedAt: new Date().toISOString() });
+    const first = await push('r-1');
+    const ended = await records.end(first, { status: 'succeeded' }, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+    expect(ended.ended?.id).toBe(first.id);
+    expect(ended.started).toBeUndefined();
+    expect(await run(queued)).toMatchObject({ status: 'queued' });
+
+    await push('r-2');
+    const started = await records.startQueued(at, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+    expect(started?.id).toBe(queued);
+  });
 
   it('the reconciler starts a queued run whose pipeline has no open run, and leaves a run waiting for approval alone', async () => {
     const queued = await insertRun(pipeline(), {

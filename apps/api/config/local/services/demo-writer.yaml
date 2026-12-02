@@ -1,0 +1,14 @@
+apiVersion: genai/v1
+kind: Service
+metadata: { tenant: '991825827', id: demo-writer, name: Demoregissør }
+spec:
+  purpose: Skriver et utkast til stegene i en demofilm ut fra en beskrivelse. Ingenting blir lagret før en operatør godtar utkastet.
+  audience: [employees]
+  riskClass: minimal
+  input: { accepts: [application/json] }
+  output: { kind: answer }
+  strategy:
+    id: demo-writer
+    version: 1
+    config: { instructions: prompts/demo-writer.nb.md }
+  model: { primary: foundry-openai/gpt-5.6-terra, residency: global }

@@ -28,9 +28,9 @@ export const dataHandling = {
   stored3: 'The content is deleted when the content key is deleted.',
   access1: 'Administrators at the organisation see feedback in aggregate and without names.',
   access2:
-    'Operators at Digdir see content only through a support session. The support session is time-limited, has a reason and is shown in the organisation’s log.',
+    'Operators at Digdir see content only after giving a reason. The reason holds for the rest of the day, and every time they see content it is shown in the organisation’s log with the reason.',
   access3:
-    'In a support session Digdir can change the setup on behalf of the organisation. Each change is shown in the log as "Change from Digdir", with the name of the person who made it. Digdir never creates API keys for the organisation.',
+    'Digdir can change the setup and limits on behalf of the organisation. Each change is shown in the log as "Change from Digdir", with the name of the person who made it. Digdir never creates API keys for the organisation.',
   logged1: 'Every run is recorded in the organisation’s run log.',
   logged2: 'The platform’s operational logs do not contain questions or answers.',
   marking1: 'Answers from the platform are labelled "Answer made with AI" on screen.',
@@ -49,7 +49,7 @@ export const dataHandling = {
 export const start = {
   login: 'Sign in',
   loginFailed: 'Sign-in failed. Try again.',
-  sharedSub: 'Digdir runs and tests these. All agencies can use them as soon as they have access.',
+  sharedSub: 'Plain language and Nynorsk have been tried in test. The others are planned.',
   shared1Title: 'Plain language',
   shared1Body: 'Rewrites text so it is easier to understand, without changing the content.',
   shared1Example: 'Used, for example, on decision letters before they are sent.',
@@ -118,13 +118,13 @@ export const start = {
   step2Title: 'Digdir approves',
   step2Body:
     'Digdir processes the request and registers the agency. You see the status in the portal, and sign in again when the request is approved.',
-  step3Title: 'Grant the right in Altinn',
+  step3Title: 'Grant the right',
   step3Body:
-    'The person who manages access in Altinn at your agency gives one person the right “Manage services”. That person signs in to the portal.',
+    'The person who manages access at your agency gives one person the right “Manage services”. That person signs in to the portal.',
   step4Title: 'Build the first service',
   step4Body:
-    'Try a shared service, or describe the job and let the assistant help you. Give colleagues access in Altinn when the service is ready.',
-  operatedBy: 'Operated by the Norwegian Digitalisation Agency',
+    'Try a shared service, or describe the job and let the assistant help you. Give colleagues access when the service is ready.',
+  operatedBy: 'Explored by the Norwegian Digitalisation Agency together with KS and KS Digital',
   footer: 'Footer',
   privacy: 'Privacy statement',
   accessibility: 'Accessibility statement',

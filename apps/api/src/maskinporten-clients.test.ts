@@ -3,7 +3,14 @@ import type { Principal } from '@genai/contracts';
 import { createSigningKey, createTokenVerifier, toOrgNo, type SigningKey } from '@genai/identity';
 import { createLocalJWKSet, SignJWT } from 'jose';
 import type { MaskinportenClientView } from './maskinporten-clients.js';
-import { bootPlatform, digdir, other, readJson as json, testService } from './testkit.js';
+import {
+  bootPlatform,
+  type BootOptions,
+  digdir,
+  other,
+  readJson as json,
+  testService,
+} from './testkit.js';
 
 const MP = 'https://maskinporten.test/';
 let key: SigningKey;
@@ -35,11 +42,39 @@ const people: Record<string, Principal> = {
     authorizedFor: [{ org: other }],
   },
   drift: { kind: 'operator', issuer: 'test', subject: 'drift' },
+  driftsmedlem: {
+    kind: 'operator',
+    issuer: 'test',
+    subject: 'driftsmedlem',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir }],
+  },
 };
 
-const tokenFor = async (clientId: string, org = digdir) => {
+const supplierOrg = '912345678';
+const systemUserId = 'b7d1c2e4-0000-4000-8000-000000000001';
+
+const vendorClaims = () => ({ consumer: toOrgNo(digdir), supplier: toOrgNo(supplierOrg) });
+
+const systemUserClaims = () => ({
+  consumer: toOrgNo(supplierOrg),
+  authorization_details: [
+    {
+      type: 'urn:altinn:systemuser',
+      systemuser_org: toOrgNo(digdir),
+      systemuser_id: [systemUserId],
+      system_id: 'leverandor_fagsystem',
+    },
+  ],
+});
+
+const tokenFor = async (
+  clientId: string,
+  org = digdir,
+  claims: Record<string, unknown> = { consumer: toOrgNo(org) },
+) => {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ client_id: clientId, consumer: toOrgNo(org), scope: 'digdir:genai.invoke' })
+  return new SignJWT({ client_id: clientId, scope: 'digdir:genai.invoke', ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: key.kid })
     .setIssuer(MP)
     .setAudience('digdir:genai')
@@ -48,8 +83,9 @@ const tokenFor = async (clientId: string, org = digdir) => {
     .sign(key.privateKey);
 };
 
-const boot = async () => {
+const boot = async (options: Pick<BootOptions, 'policy' | 'knowledge'> = {}) => {
   const booted = await bootPlatform({
+    ...options,
     people,
     services: ['veileder', 'klarsprak'],
     maskinportenIssuers: [MP],
@@ -92,7 +128,68 @@ const boot = async () => {
 const modelIds = async (response: Response) =>
   (await json<{ data: { id: string }[] }>(response)).data.map((m) => m.id).sort();
 
+const kudos = {
+  endpoints: { search: { engine: 'http-search', baseURL: 'https://search.example.no' } },
+  datasets: [{ id: `${digdir}/kudos`, endpoint: 'search', residency: 'norway' }],
+};
+
+const datasetRoutes = [
+  '/api/datasets',
+  '/api/datasets/kudos',
+  '/api/datasets/kudos/documents/d1/file',
+  `/api/facets?tenant=${digdir}&dataset-config-key=kudos&fields=orgs_short`,
+];
+
 describe('Maskinporten clients per tenant', () => {
+  it('refuses the datasets routes to an unregistered vendor client', async () => {
+    const { send } = await boot({ knowledge: kudos });
+    const token = await tokenFor('leverandor-1', digdir, vendorClaims());
+
+    for (const path of datasetRoutes) {
+      const response = await send(path, token);
+      expect(response.status, path).toBe(403);
+      expect(await response.json()).toMatchObject({
+        type: 'urn:genai:problem:client-not-registered',
+      });
+    }
+  });
+
+  it('refuses the datasets routes to an unregistered system user', async () => {
+    const { send } = await boot({ knowledge: kudos });
+    const token = await tokenFor('leverandor-1', digdir, systemUserClaims());
+
+    for (const path of datasetRoutes) {
+      const response = await send(path, token);
+      expect(response.status, path).toBe(403);
+      expect(await response.json()).toMatchObject({
+        type: 'urn:genai:problem:client-not-registered',
+      });
+    }
+  });
+
+  it('gives a registered vendor client only what its registration grants', async () => {
+    const { register, send } = await boot({
+      knowledge: kudos,
+      policy: () => ({ decide: async () => ({ allow: true }) }),
+    });
+    expect(JSON.stringify(await (await send('/api/datasets', 'kari')).json())).toContain('kudos');
+    await register({ clientId: 'leverandor-1', name: 'Leverandør', services: ['veileder'] });
+
+    for (const claims of [vendorClaims(), systemUserClaims()]) {
+      const token = await tokenFor('leverandor-1', digdir, claims);
+      const datasets = await send('/api/datasets', token);
+      const chat = await send('/v1/chat/completions', token, {
+        body: { model: 'klarsprak__default', messages: [{ role: 'user', content: 'hei' }] },
+      });
+
+      expect(await modelIds(await send('/v1/models', token))).toEqual(['veileder__default']);
+      expect(datasets.status).toBe(200);
+      expect(JSON.stringify(await datasets.json())).not.toContain('kudos');
+      expect((await send('/api/datasets/kudos', token)).status).toBe(404);
+      expect(chat.status).toBe(403);
+    }
+  });
+
   it('registers a client for chosen services, lists it and audits the change', async () => {
     const { register, send, admin } = await boot();
 
@@ -256,29 +353,35 @@ describe('Maskinporten clients per tenant', () => {
     );
   });
 
-  it('lets an operator in a support session remove a client but never register one', async () => {
-    const { register, send, admin } = await boot();
+  it('lets an operator remove a client but never register one, even with a content reason', async () => {
+    const { register, send } = await boot();
     await register({ clientId: 'sak-123', name: 'Saksbehandling', services: ['veileder'] });
-    const session = await admin.openSupportSession(
-      people.drift as Principal,
-      digdir,
-      'Hjelper virksomheten',
-      30,
-    );
-    const support = { 'support-session': session.ok ? session.value.id : '' };
+    const reasoned = await send(`/operator/tenants/${digdir}/content-reason`, 'drift', {
+      body: { reason: 'Hjelper virksomheten' },
+    });
 
     const created = await register(
       { clientId: 'drift-1', name: 'Drift', services: ['*'] },
       'drift',
-      support,
     );
     const removed = await send(`/tenants/${digdir}/maskinporten-clients/sak-123`, 'drift', {
       method: 'DELETE',
       reason: 'Klienten er kompromittert',
-      headers: support,
     });
 
+    expect(reasoned.status).toBe(201);
     expect(created.status).toBe(403);
     expect(removed.status).toBe(204);
+  });
+
+  it('lets an operator who is a member of the organisation register a client there', async () => {
+    const { register } = await boot();
+
+    const created = await register(
+      { clientId: 'drift-2', name: 'Drift', services: ['veileder'] },
+      'driftsmedlem',
+    );
+
+    expect(created.status).toBe(201);
   });
 });

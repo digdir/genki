@@ -42,7 +42,7 @@ The demo itself is a YAML file that can be read and changed through the API, so 
 
 ### Console, Plattform → Demoer
 
-1. **Demobibliotek.** Cards with title, length, the Genki version recorded, the date, and a still. Filter by area (Portal, Arbeidsflate, Konsoll) and audience (kommune, statlig virksomhet, intern). Each card: «Spill av», «Last ned» (mp4 with subtitles), «Kopier lenke». States: Klar, Utdatert, Feilet.
+1. **Demobibliotek.** Cards with title, length, the Genki version recorded, the date, and a still. Filter by area (Portal, Konsoll) and audience (kommune, statlig virksomhet, intern). Each card: «Spill av», «Last ned» (mp4 with subtitles), «Kopier lenke». States: Klar, Utdatert, Feilet.
 2. **Demo, detail.** The video with the subtitles beside it as a clickable step list, the recording history, who published it and when, and «Ta opp på nytt».
 3. **Ny demo.** The chat with `demo-writer` on the left and the proposed steps on the right, each with its narration, its clicks and «Prøv dette steget». «Vis YAML» toggles the raw file.
 4. **Opptak pågår.** Progress per step, the current screenshot, and a cancel button. Long work runs as a job, never in the request.
@@ -55,7 +55,7 @@ States to show: an empty library, a demo being recorded, a demo marked «Utdater
 
 - **Where it runs.** First as a GitHub workflow in this repository, run by hand from main against genki-test, with the demos in `demos/`. Later as a durable job (ADR 0041) behind the console screens. Worker jobs are Kent's area; agree the job with him before building it.
 - **Who it logs in as.** A demo organisation of its own in genki-test with made-up services and data, never a real organisation's. Under the genki-test lockdown (ADR 0033) a TestID login can only read, so a demo that shows a change needs a recording identity with write rights in that one organisation.
-- **The voice.** Azure AI Speech, `nb-NO-PernilleNeural` today, called with an Entra token and no stored key. In the platform it is called as a provider API through a descriptor (ADR 0049), like any other. A local engine (VoiceStudio) is being compared by ear before anything is chosen.
+- **The voice.** From a provider: Azure AI Speech (`nb-NO-PernilleNeural` by default) or the model voice `cedar` on Azure OpenAI, called with an Entra token and no stored key. In the platform it is called as a provider API through a descriptor (ADR 0049), like any other. A local engine (VoiceStudio) is being compared by ear before anything is chosen.
 - **What is stored.** The YAML, each recording's mp4 and srt, the Genki version and the commit. No personal data: the demo organisation has none, and the recording identity is a test user.
 
 ## Phase 1 as built
@@ -71,8 +71,33 @@ States to show: an empty library, a demo being recorded, a demo marked «Utdater
 ## Phase 2 as built
 
 - The `record` job hands each recording to the library when `DEMO_RECORDER_KEY` (a secret in `genki-test`) and `SMOKE_API_URL` are set: it starts a recording, uploads a screenshot after each step (`step-<n>.png`, which the console shows as progress), the video, its subtitles, a still (`poster.jpg`) and a sample of the voice (`sample.mp3`), and finishes it as recorded or failed with the step, the command as JSON and the error. The API needs `DEMO_RECORDER_KEY_SHA256`.
-- The console has every screen above: the library with a recording in progress, the detail with the recording history and «Ta opp på nytt», the editor («Ny demo» and «Rediger») with «Prøv dette steget» and «Vis YAML», «Opptak pågår» with progress per step, the latest screenshot and cancel, «Feilet opptak» with the step, what the recorder looked for and what it found, and «Innstillinger for demoer».
-- «Ta opp på nytt» and «Prøv dette steget» need the recorder job. Until it runs, the API answers `503 recorder-not-set-up`, and the console shows the workflow instead of the buttons. The chat with `demo-writer` comes with phase 3.
+- The console has every screen above: the library of films with a recording in progress, the studio, «Stemme og lyd», the editor («Rediger», and «Avansert» from a new film) with «Prøv dette steget» and «Vis YAML», «Feilet opptak» with the step, what the recorder looked for and what it found, and «Innstillinger for demoer».
+- The studio is chat first: «Regissør» on the left, the only AI, running as a service on genki with its cost and a link to its run under each answer, and on the right a small preview with a scrub bar per scene and the scenes as cards (picture, number, title, length, line, status). One path in the header (Idé, Scener, Opptak, Film) with one main action per stage: «Ta opp filmen · ca. X USD» approves the scenes and the cost in one press, and at Film «Del» and «Ta om N scener» once lines changed. Pressing a card scopes the chat to that scene. A line is edited in place on its card and saved for that scene alone; «Lytt» asks the recorder to read it, priced for a model voice; a changed card shows «Endret», «Angre» and «Ta om», priced when the voice is. A run the director proposes shows as a priced button in its answer and starts only when pressed. Progress shows on each card and in the header, not on a screen of its own. Voice, style and music sit in one popover, the rest under «Avansert». «Del» copies the console link or downloads the film and its subtitles; there is no public link (ADR 0059). The director, scene, undo and line-preview endpoints are the ones in `docs/api/README.md`.
+- «Ta opp på nytt» and «Prøv dette steget» need a recorder. In genki-test the `demo-recorder` workflow is it: every five minutes it asks the API for queued recordings with the recorder key, voices their lines in `smoke-review` and records them one at a time in `genki-test`, so a recording starts within about five minutes once the recorder is free, and the console says so in «Venter på opptakeren». It needs `DEMO_RECORDER_KEY` (secret in `genki-test`) and `DEMO_RECORDER_KEY_SHA256` (variable in `test`), which are not set yet. Where no recorder is wired, the API answers `503 recorder-not-set-up`, and the console shows the workflow instead of the buttons.
+- The voice is picked from a list of voices by provider (`demoVoices` and `demoVoiceProviders` in `@genai/contracts`): Azure Speech's bokmål, British and American voices, the model voice `cedar` and the ElevenLabs voice `elevenlabs-film`, which need an approved cost, and «Uten stemme». The demo language follows the voice. A demo file may still name any other voice, and the console then shows its id.
+
+## Films like the walkthrough
+
+The four-minute Genki walkthrough is the demo `genki-walkthrough`, so a product film is kept up to date like any other demo. What the recorder does for it:
+
+- Voices from ElevenLabs, with respellings per provider kept apart from the captions, each line read up to four times, heard back and scored, and the score of each line kept on the recording.
+- A generated music bed, ducked under the voice, mixed to about -15 LUFS for the voice and -37 LUFS for the music, with the measured loudness on the recording.
+- Screens from a genki on example data, with retired and internal words hidden and an «Eksempeldata» tag.
+
+Recorded locally with a placeholder voice, the demo has the film's 33 lines in the same order, and the mix measures -15 LUFS voice and -37 LUFS music, as the film does. It also has:
+
+- The film's look: drawn title, board, code and closing scenes, full-screen chapter cards, and the app in a light browser frame on the light brand background with the scene title, the section label and the mascot, in the light colour scheme. Each line can name its screen (`page`) and region (`focus`), so the clicks on the way are cut, as the film cuts them. The colours are Digdir's theme tokens and the logo is Genki's own; the film's partner mark and its burgundy are not used.
+
+In 18 frames compared with the film, one per scene, each pair has the same template, layout and screen.
+
+Not yet like the walkthrough:
+
+- Pace. The demo lasts 213 s against the film's 235 s, and its close starts 17 s before the film's; the film holds longer between lines.
+- Shots inside the frame. The film pushes in on the Formål field in Oppsett and rings the Verktøy card in Katalogen; the demo shows those screens whole, and it pushes in closer on the overview than the film does.
+- Prøveområdet shows the chat preview, where the film shows the form with its answer and sources.
+- The second hook draws a title and subtitle, without the film's five organisations building the same thing.
+- The mascot does not move its mouth with the voice, and the code excerpt is shorter than the film's.
+- The language check by Whisper and brand kits.
 
 ## Add a demo
 

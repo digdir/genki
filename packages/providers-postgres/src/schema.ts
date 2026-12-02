@@ -53,11 +53,15 @@ const tenantTables = [
   'sink_label_keys',
   'ingestion_executions',
   'knowledge_job_requests',
+  'dataset_drops',
   'trigger_runs',
   'api_key_policies',
   'provider_objects',
   'bff_sessions',
   'request_leases',
+  'hostname_claims',
+  'block_drafts',
+  'block_draft_entries',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -105,6 +109,14 @@ const definerFunctions = [
   'platform_usage_unassigned(timestamptz, timestamptz)',
   'pending_trace_deletes(integer)',
   'due_provider_objects(timestamptz, integer)',
+  'hostname_claims_in(text[], integer)',
+  'find_hostname_claim(text)',
+  'hostname_claim_holder(text)',
+  'end_bff_sessions_by_logout_keys(text[])',
+  'unadmitted_api_keys()',
+  'replace_knowledge_orphans(jsonb)',
+  'platform_knowledge_orphans()',
+  'platform_dataset_drops()',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -351,6 +363,7 @@ const migrations: string[] = [
      reason text not null,
      primary key (kind, tenant, id, version)
    )`,
+  `alter table definition_versions add column if not exists author text`,
   `create table if not exists identities (
      issuer text not null,
      subject text not null,
@@ -443,6 +456,7 @@ const migrations: string[] = [
      reason text not null
    )`,
   `create index if not exists admin_audit_tenant on admin_audit (tenant, seq)`,
+  `alter table admin_audit add column if not exists via text`,
   ...tenantIsolation('admin_audit'),
   `create or replace trigger admin_audit_append_only before update or delete on admin_audit
      for each row execute function refuse_change()`,
@@ -498,6 +512,16 @@ const migrations: string[] = [
      primary key (tenant, id_hash)
    )`,
   `create index if not exists bff_sessions_expiry on bff_sessions (expires_at)`,
+  `alter table bff_sessions add column if not exists logout_keys text[] not null default '{}'`,
+  `create index if not exists bff_sessions_logout_keys on bff_sessions using gin (logout_keys)`,
+  `create or replace function end_bff_sessions_by_logout_keys(p_keys text[]) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare ended integer; begin
+       perform require_platform_access();
+       delete from bff_sessions where logout_keys && p_keys;
+       get diagnostics ended = row_count;
+       return ended;
+     end $$`,
   ...tenantIsolation('bff_sessions'),
   `create table if not exists request_leases (
      tenant text not null,
@@ -724,6 +748,17 @@ const migrations: string[] = [
   `alter table legacy_api_keys add column if not exists created_by text`,
   `alter table legacy_api_keys add column if not exists test_runner boolean not null default false`,
   `alter table legacy_api_keys add column if not exists environments text[] not null default '{}'`,
+  `create or replace function unadmitted_api_keys()
+     returns table (tenant text, id text, digest text)
+     language plpgsql security definer set search_path = public
+     as $$
+     declare previous text := current_setting('app.platform_access', true);
+     begin
+       perform set_config('app.platform_access', 'unadmitted-api-keys', true);
+       return query select k.tenant::text, k.id, k.digest::text from legacy_api_keys k
+         where k.revoked_at is null and not k.admitted_in_lockdown order by k.tenant, k.id;
+       perform set_config('app.platform_access', coalesce(previous, ''), true);
+     end $$`,
   `create table if not exists clients (
      tenant text not null,
      id text not null,
@@ -841,6 +876,60 @@ const migrations: string[] = [
        perform require_platform_access();
        return query select * from provider_objects
          where state = 'open' and delete_by <= before order by delete_by limit max_rows;
+     end $$`,
+  `create table if not exists hostname_claims (
+     id text primary key,
+     tenant text not null,
+     client text not null,
+     service text not null,
+     hostname text not null,
+     environment text,
+     redirect_to text,
+     apex boolean not null,
+     assigned boolean not null,
+     zone text,
+     record_name text,
+     token text not null,
+     state text not null check (state in ('pending-dns', 'binding', 'active', 'failed', 'lapsed', 'removing', 'removed')),
+     step text not null check (step in ('add', 'certificate', 'enable', 'unbind', 'done')),
+     failure text,
+     message text,
+     certificate_id text,
+     dns_check jsonb,
+     missing_since timestamptz,
+     state_since timestamptz not null,
+     created_at timestamptz not null,
+     created_by text not null,
+     updated_at timestamptz not null,
+     version integer not null
+   )`,
+  `create unique index if not exists hostname_claims_held on hostname_claims (hostname)
+     where state in ('binding', 'active', 'removing')`,
+  `create index if not exists hostname_claims_tenant on hostname_claims (tenant, created_at)`,
+  `create index if not exists hostname_claims_state on hostname_claims (state, updated_at)`,
+  ...tenantIsolation('hostname_claims'),
+  `create or replace function hostname_claims_in(p_states text[], max_rows integer)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims
+         where state = any(p_states) order by updated_at, id limit max_rows;
+     end $$`,
+  `create or replace function find_hostname_claim(p_id text)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims where id = p_id;
+     end $$`,
+  `create or replace function hostname_claim_holder(p_hostname text)
+     returns setof hostname_claims
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from hostname_claims
+         where hostname = p_hostname and state in ('binding', 'active', 'removing');
      end $$`,
   `create table if not exists config_entries (
      kind text not null,
@@ -966,17 +1055,22 @@ const migrations: string[] = [
   // A replacement run converts its sender's text-layer files again with Docling (ADR 0042,
   // "Conversion"). It is not its pipeline's open run, and a pipeline has one at a time.
   `alter table ingestion_executions add column if not exists replaces text`,
+  // A push run writes the documents of one upload request beside its pipeline's open run (issue
+  // 250); like a replacement run, it is not that open run.
+  `alter table ingestion_executions add column if not exists push boolean`,
+  // The documents a push run sent jobs for, so a later push of one of them names the run it joins.
+  `alter table ingestion_executions add column if not exists push_records text[] collate "C"`,
   // Under its old name, so a release before this one, whose migration creates the name if it does
-  // not exist, still starts beside a running replacement run.
+  // not exist, still starts beside a running replacement run or push run.
   `do $$ begin
      if exists (select from pg_indexes where indexname = 'ingestion_executions_one_open'
-                  and indexdef not like '%replaces%') then
+                  and (indexdef not like '%replaces%' or indexdef not like '%push%')) then
        drop index ingestion_executions_one_open;
      end if;
    end $$`,
   `create unique index if not exists ingestion_executions_one_open
      on ingestion_executions (dataset, pipeline)
-     where status = 'running' and runs_as_jobs and replaces is null`,
+     where status = 'running' and runs_as_jobs and replaces is null and push is null`,
   `create unique index if not exists ingestion_executions_one_replacement
      on ingestion_executions (dataset, pipeline) where status = 'running' and replaces is not null`,
   `create or replace function refuse_worker_admission() returns trigger
@@ -1023,7 +1117,7 @@ const migrations: string[] = [
          select p_id, s.scope, s.dataset, s.pipeline, s.pipeline_version, s.backend, 'running',
                 'replacement', p_at, true, s.admitted_at, s.generation, s.engine_switch, s.id
            from ingestion_executions s
-          where s.id = p_sender and s.runs_as_jobs and s.replaces is null
+          where s.id = p_sender and s.runs_as_jobs and s.replaces is null and s.push is null
             and s.status in ('succeeded', 'failed') and s.admitted_at is not null
          on conflict do nothing
          returning *;
@@ -1044,6 +1138,55 @@ const migrations: string[] = [
   `create index if not exists knowledge_job_requests_pending
      on knowledge_job_requests (requested_at) where applied_at is null`,
   ...tenantIsolation('knowledge_job_requests', 'scope'),
+  // A finished drop of a deleted dataset on the knowledge database, which frees its id (issue 250).
+  `create table if not exists dataset_drops (
+     scope text not null,
+     dataset text not null,
+     version integer not null,
+     dropped_at text collate "C" not null,
+     primary key (scope, dataset, version)
+   )`,
+  ...tenantIsolation('dataset_drops', 'scope'),
+  // The API's drop sweep reads every organisation's finished drops; a direct read under platform
+  // access sees none as genai_runtime, so through this function.
+  `create or replace function platform_dataset_drops() returns setof dataset_drops
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from dataset_drops order by scope, dataset, version;
+     end $$`,
+  // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+  // knowledge.check replaces as a whole (issue 250). Platform access only, like usage_unassigned.
+  `create table if not exists knowledge_orphans (
+     dataset text primary key,
+     generations text[] not null,
+     documents integer not null,
+     chunks bigint not null,
+     last_change text collate "C",
+     checked_at text collate "C" not null
+   )`,
+  `alter table knowledge_orphans enable row level security`,
+  `alter table knowledge_orphans force row level security`,
+  `drop policy if exists platform_access on knowledge_orphans`,
+  `create policy platform_access on knowledge_orphans to current_user
+     using (${platformAccess}) with check (${platformAccess})`,
+  // The roles reach it only through these, under an explicit platform access purpose.
+  `create or replace function replace_knowledge_orphans(p_rows jsonb) returns void
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       delete from knowledge_orphans where true;
+       insert into knowledge_orphans (dataset, generations, documents, chunks, last_change, checked_at)
+         select r.dataset, r.generations, r.documents, r.chunks, r.last_change, r.checked_at
+           from jsonb_to_recordset(p_rows) as r(dataset text, generations text[], documents integer,
+                                                chunks bigint, last_change text, checked_at text);
+     end $$`,
+  `create or replace function platform_knowledge_orphans() returns setof knowledge_orphans
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from knowledge_orphans order by dataset;
+     end $$`,
   `create or replace function job_ingestion_executions() returns setof ingestion_executions
      language plpgsql stable security definer set search_path = public
      as $$ begin
@@ -1118,7 +1261,7 @@ const migrations: string[] = [
        perform require_platform_access();
        if exists (select from ingestion_executions where dataset = p_dataset
                     and pipeline = p_pipeline and status = 'running' and runs_as_jobs
-                    and replaces is null) then
+                    and replaces is null and push is null) then
          return;
        end if;
        update ingestion_executions set status = 'failed', ended_at = p_now, error = p_expired
@@ -1168,6 +1311,28 @@ const migrations: string[] = [
      name text primary key,
      claimed_at timestamptz not null
    )`,
+  `create table if not exists block_drafts (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     base_version integer not null,
+     source text not null,
+     definition jsonb not null,
+     updated_by text not null,
+     updated_at text not null,
+     primary key (tenant, block)
+   )`,
+  ...tenantIsolation('block_drafts'),
+  `create table if not exists block_draft_entries (
+     tenant text not null,
+     block text not null,
+     draft text not null,
+     revision integer not null,
+     entry jsonb not null,
+     primary key (tenant, block, draft, revision)
+   )`,
+  ...tenantIsolation('block_draft_entries'),
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

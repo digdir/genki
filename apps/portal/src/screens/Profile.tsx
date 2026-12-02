@@ -8,6 +8,7 @@ import { useT, type PlainKey } from '../i18n';
 import { rightLabel, useRights, useUserName } from '../Shell';
 import { saveTheme, storedTheme, type Theme } from '../theme';
 import type { PortalRight } from '../types';
+import { NewFeatures } from './NewFeatures';
 import './profile.css';
 
 const rightLines: Record<PortalRight, PlainKey> = {
@@ -39,13 +40,14 @@ export const Profile = ({
   tenant,
   tenantName,
 }: {
-  api: Pick<ApiClient, 'me'>;
+  api: Pick<ApiClient, 'me' | 'flags'>;
   tenant: string;
   tenantName: string;
 }) => {
   const t = useT();
   const [me] = useAsync((signal) => api.me(signal), [api]);
   const email = me.status === 'ready' ? me.data.email : undefined;
+  const fromGroups = me.status === 'ready' && me.data.rightsFrom === 'entra-groups';
   const name = useUserName();
   const { rights } = useRights();
   const themeName = useId();
@@ -82,7 +84,13 @@ export const Profile = ({
         <Heading level={2} data-size="xs" id="rights-h">
           {t('shell.yourRights')}
         </Heading>
-        <p className="meta">{t('profile.rightsLead', { name: tenantName })}</p>
+        {me.status === 'loading' ? null : (
+          <p className="meta">
+            {t(fromGroups ? 'profile.rightsLeadGroups' : 'profile.rightsLead', {
+              name: tenantName,
+            })}
+          </p>
+        )}
         {rights.length > 0 ? (
           <ul className="profile-rights">
             {rights.map((r) => (
@@ -99,6 +107,7 @@ export const Profile = ({
           </p>
         )}
       </section>
+      <NewFeatures api={api} tenant={tenant} tenantName={tenantName} />
       <section aria-labelledby="language-h" className="stack-sm">
         <Heading level={2} data-size="xs" id="language-h">
           {t('profile.language')}

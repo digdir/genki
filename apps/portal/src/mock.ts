@@ -13,6 +13,7 @@ import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
 import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
+import { flagsMock } from './mock/flags';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
 import { qualityMock } from './mock/quality';
@@ -23,6 +24,8 @@ import { exampleAudit, platformStatusMock } from './mock/platform-status';
 import { devtoolsMock } from './mock/devtools';
 import { settingsMock } from './mock/settings';
 import { blocksMock } from './mock/blocks';
+import { designMock } from './mock/design';
+import { themesMock } from './mock/themes';
 import { serviceTabsMock } from './mock/service-tabs';
 import { exampleSecretNames } from './data/building-blocks';
 import { inputFieldsOf } from './data/playground';
@@ -560,11 +563,14 @@ const featureMocks = {
   triggers: triggersMock,
   environments: environmentsMock,
   preferences: preferencesMock,
+  flags: flagsMock,
   platformStatus: platformStatusMock,
   access: accessMock,
   devtools: devtoolsMock,
   settings: settingsMock,
   blocks: blocksMock,
+  design: designMock,
+  themes: themesMock,
   serviceTabs: serviceTabsMock,
 };
 
@@ -906,7 +912,10 @@ export const mockFetch = (
   let access = structuredClone(extras.access ?? exampleAccess);
   const clientRoutes = clientMock();
   const batchRuns = featureMocks.batchRuns(extras.features?.batchRuns);
+  let self: typeof fetch = () => Promise.resolve(notFound());
   const features: MockHandler[] = [
+    featureMocks.design({ fetch: (input, init) => self(input, init), ...extras.features?.design }),
+    featureMocks.themes(),
     featureMocks.blocks(extras.features?.blocks),
     featureMocks.buildingBlocks(extras.features?.buildingBlocks),
     featureMocks.skills(extras.features?.skills),
@@ -920,6 +929,7 @@ export const mockFetch = (
     featureMocks.hooks(extras.features?.hooks),
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
+    featureMocks.flags(extras.features?.flags),
     featureMocks.platformStatus(
       extras.features?.platformStatus ??
         (import.meta.env.MODE === 'test'
@@ -985,7 +995,7 @@ export const mockFetch = (
       traces: { enabled: true, content: false },
     },
   );
-  return async (input, init) => {
+  self = async (input, init) => {
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       'http://mock',
@@ -1542,4 +1552,5 @@ export const mockFetch = (
     }
     return notFound();
   };
+  return self;
 };

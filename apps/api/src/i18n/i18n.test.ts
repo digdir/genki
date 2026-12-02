@@ -3,6 +3,13 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { problem } from '../http.js';
 import { setup } from '../testkit.js';
+import {
+  densityProblem,
+  filmStyleProblem,
+  pageProblem,
+  sceneProblem,
+  stepSoundProblem,
+} from '@genai/contracts';
 import { en, localeMiddleware, nb, requestLocale, t, translateMessage } from './index.js';
 
 const app = new Hono();
@@ -74,6 +81,54 @@ describe('API languages', () => {
     expect(translateMessage('task emitted more than 10000 events', 'nb')).toBe(
       'Kjøringen ble stoppet fordi den laget mer enn 10000 hendelser.',
     );
+  });
+
+  it("shows a knowledge run's nothing-searchable error in bokmål on bokmål screens", () => {
+    // The worker's nothingSearchableMessage, word for word: the lookup matches the English text.
+    expect(
+      translateMessage(
+        'the run wrote nothing searchable: every document it indexed was skipped or failed',
+        'nb',
+      ),
+    ).toBe(
+      'innlesingen skrev ingenting som er søkbart: alle dokumentene den leste ble hoppet over eller feilet',
+    );
+  });
+
+  it('shows every refusal of a demo scene or page in bokmål on bokmål screens', () => {
+    for (const scene of [
+      {},
+      { template: 'title', base: 'x', nope: 1 },
+      { template: 'board', title: 'T', columns: [] },
+      { template: 'board', title: 'T', columns: [{ title: 'K' }] },
+      { template: 'code', title: 'K', definition: 'x', lines: 2 },
+      { template: 'close' },
+    ]) {
+      const english = sceneProblem(scene) ?? '';
+      expect(translateMessage(english, 'nb')).not.toBe(english);
+    }
+    expect(translateMessage(pageProblem('//x') ?? '', 'nb')).toMatch(/^page er en sti/);
+  });
+
+  it('shows every refusal of a recorder scene, style, density or sound in bokmål on bokmål screens', () => {
+    const recorded = (scene: unknown) => sceneProblem(scene, 'recorder');
+    for (const english of [
+      recorded({ template: 'title', logo: true, reveal: 'yes' }),
+      recorded({ template: 'title', title: 'T', reveal: true }),
+      recorded({ template: 'screen', title: 'T', series: { n: 3, of: 2 } }),
+      recorded({ template: 'diagram', parts: ['a'] }),
+      recorded({ template: 'diagram', centre: 'KI', parts: [] }),
+      recorded({ template: 'diagram', centre: 'KI', parts: ['a'], groups: [] }),
+      filmStyleProblem('pink'),
+      densityProblem('huge'),
+      stepSoundProblem({ music: 'pulse' }),
+      stepSoundProblem({ music: 'loud' }),
+      stepSoundProblem({ effect: 'boom' }),
+      stepSoundProblem({ cardEffect: 'bang' }),
+    ]) {
+      expect(english).toBeDefined();
+      expect(translateMessage(english ?? '', 'nb')).not.toBe(english);
+    }
   });
 
   it('names a variant a variant, never a mode, in bokmål validation messages', () => {

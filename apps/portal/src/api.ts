@@ -3,7 +3,10 @@ import type { StepBlockSchema } from './data/step-blocks';
 import type { StepOperation } from './data/step-operations';
 import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
+import { blockDraftsApi } from './api/block-drafts';
 import { blocksApi } from './api/blocks';
+import { designApi } from './api/design';
+import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
 import { environmentsApi } from './api/environments';
 import { keyPoliciesApi } from './api/key-policies';
@@ -14,6 +17,7 @@ import { hooksApi } from './api/hooks';
 import { tracingApi } from './api/tracing';
 import { triggersApi } from './api/triggers';
 import { preferencesApi } from './api/preferences';
+import { flagsApi } from './api/flags';
 import { onboardingApi } from './api/onboarding';
 import { ApiError } from './api/error';
 import { playgroundApi, type PlaygroundInputField } from './api/playground';
@@ -51,6 +55,8 @@ import type {
   ClientSpec,
   ClientView,
   ClientsView,
+  HostnameView,
+  ServiceHostnamesView,
   ServiceKeyView,
   IntegrationsView,
   Overview,
@@ -69,10 +75,13 @@ export interface AuditRow {
   actor: string;
   actorName?: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
+  targetName?: string;
   reason: string;
+  flag?: { key: string; on?: boolean | null; person?: { self: boolean; name?: string } };
 }
 
 export interface ConfigEntry {
@@ -202,11 +211,15 @@ const featureClients = (ctx: ApiContext) => ({
   tracing: tracingApi(ctx),
   triggers: triggersApi(ctx),
   preferences: preferencesApi(ctx),
+  flags: flagsApi(ctx),
   recipes: recipesApi(ctx),
   platformStatus: platformStatusApi(ctx),
   quotaRequests: quotaRequestsApi(ctx),
   accessPeople: accessApi(ctx),
   blocks: blocksApi(ctx),
+  blockDrafts: blockDraftsApi(ctx),
+  design: designApi(ctx),
+  themes: themesApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),
 });
@@ -241,6 +254,7 @@ export const createApiClient = ({
       headers: {
         ...(init.headers as Record<string, string> | undefined),
         'genki-surface': 'portal',
+        'genai-csrf': '1',
       },
     });
   const language = (): Record<string, string> => (locale ? { 'accept-language': locale() } : {});
@@ -361,7 +375,8 @@ export const createApiClient = ({
       }>('/health', signal),
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
-    me: (signal?: AbortSignal) => get<{ email?: string }>('/me', signal),
+    me: (signal?: AbortSignal) =>
+      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
     ...featureClients({
       get,
       request,
@@ -595,11 +610,17 @@ export const createApiClient = ({
       files: Record<string, string>,
       reason: string,
       draftRevision?: number,
+      newService = false,
     ) =>
       request<PublishResult>(
         'POST',
         '/definitions',
-        { definition, files, ...(draftRevision === undefined ? {} : { draftRevision }) },
+        {
+          definition,
+          files,
+          ...(draftRevision === undefined ? {} : { draftRevision }),
+          ...(newService ? { newService } : {}),
+        },
         { 'change-reason': reason },
       ),
     listTestSets: async (tenant: string, service: string, signal?: AbortSignal) =>
@@ -715,6 +736,37 @@ export const createApiClient = ({
         'PUT',
         `${tenantPath(tenant)}/clients/${encodeURIComponent(id)}`,
         client,
+        { 'change-reason': reason },
+      ),
+    serviceHostnames: (tenant: string, service: string, signal?: AbortSignal) =>
+      get<ServiceHostnamesView>(
+        `${tenantPath(tenant)}/services/${encodeURIComponent(service)}/hostnames`,
+        signal,
+      ),
+    assignAddress: (tenant: string, service: string, reason: string) =>
+      request<HostnameView>(
+        'POST',
+        `${tenantPath(tenant)}/services/${encodeURIComponent(service)}/address`,
+        {},
+        { 'change-reason': reason },
+      ),
+    addHostname: (
+      tenant: string,
+      client: string,
+      body: { hostname: string; environment?: string; redirectTo?: string; apex?: boolean },
+      reason: string,
+    ) =>
+      request<HostnameView>(
+        'POST',
+        `${tenantPath(tenant)}/clients/${encodeURIComponent(client)}/hostnames`,
+        body,
+        { 'change-reason': reason },
+      ),
+    removeHostname: (tenant: string, client: string, hostname: string, reason: string) =>
+      request<HostnameView>(
+        'DELETE',
+        `${tenantPath(tenant)}/clients/${encodeURIComponent(client)}/hostnames/${encodeURIComponent(hostname)}`,
+        {},
         { 'change-reason': reason },
       ),
     removeClient: (tenant: string, id: string, reason: string) =>

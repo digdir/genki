@@ -2,6 +2,7 @@ import {
   copyOwner,
   GenerationBusy,
   KnowledgeError,
+  storableFetchUrl,
   tombstoneHash,
   type DocumentRecords,
   type FieldRefresh,
@@ -110,6 +111,11 @@ const lockGeneration = async (client: PoolClient, generation: string, dataset: s
   return { recipe: found.recipe, via };
 };
 
+/**
+ * Rewrites a document's files. A file listed again with the same name and sha256 keeps the URL the
+ * document's own fetch got it from; a renamed, changed or new file has none until it is fetched
+ * (issue 631).
+ */
 const writeFiles = async (
   client: PoolClient,
   dataset: string,
@@ -117,14 +123,55 @@ const writeFiles = async (
   files: ListedFile[],
   change: number,
 ) => {
-  await client.query(`delete from src_files where dataset = $1 and document = $2`, [dataset, id]);
-  await client.query(
-    `insert into src_files (dataset, document, file, sha256, converts, change)
-     select $1, $2, x.name, x.sha256, coalesce(x.converts, false), $3
-       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text, converts boolean)
-     on conflict do nothing`,
-    [dataset, id, change, JSON.stringify(files)],
+  const { rows: kept } = await client.query<{
+    file: string;
+    sha256: string;
+    fetch_from: unknown;
+  }>(
+    `delete from src_files where dataset = $1 and document = $2
+     returning file, sha256, fetch_from`,
+    [dataset, id],
   );
+  const fetchFrom = new Map(
+    kept.flatMap((r) =>
+      r.sha256 !== null && r.fetch_from && Object.keys(r.fetch_from).length > 0
+        ? [[`${r.file}\u0000${r.sha256}`, r.fetch_from] as const]
+        : [],
+    ),
+  );
+  const rows = files.map((f) => ({
+    ...f,
+    fetch_from: (f.sha256 && fetchFrom.get(`${f.name}\u0000${f.sha256}`)) ?? {},
+  }));
+  await client.query(
+    `insert into src_files (dataset, document, file, sha256, converts, fetch_from, change)
+     select $1, $2, x.name, x.sha256, coalesce(x.converts, false), x.fetch_from, $3
+       from jsonb_to_recordset($4::jsonb) as x(name text, sha256 text, converts boolean, fetch_from jsonb)
+     on conflict do nothing`,
+    [dataset, id, change, JSON.stringify(rows)],
+  );
+};
+
+/**
+ * Whether the record has changed since the run read it (`read`, 0 when its pipeline owned none), so
+ * the run's write would undo a push that came after its read (issue 250). Locks the record's row.
+ */
+const changedSinceRead = async (
+  client: PoolClient,
+  input: { dataset: string; pipeline: string },
+  id: string,
+  read: number | undefined,
+) => {
+  if (read === undefined) return false;
+  const { rows } = await client.query<{ change: string; ours: boolean }>(
+    `select change::text, $3 = any(owners) as ours from src_documents
+      where dataset = $1 and id = $2 for update`,
+    [input.dataset, id, input.pipeline],
+  );
+  const row = rows[0];
+  // A record the run did not read is new to it, unless its own pipeline has written it since.
+  if (read === 0) return row?.ours === true;
+  return !row || Number(row.change) !== read;
 };
 
 const writeRecord = async (
@@ -134,6 +181,8 @@ const writeRecord = async (
 ) => {
   const { dataset, pipeline } = input;
   if (write.kind === 'seen' || write.kind === 'missing') return;
+  const id = write.kind === 'delete' ? write.id : write.listed.id;
+  if (await changedSinceRead(client, input, id, write.read)) return;
   if (write.kind === 'delete') {
     await client.query(
       `update src_documents set state = 'deleted', reason = null, change = $3
@@ -171,6 +220,20 @@ const writeRecord = async (
 
 /** The document records on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
+  fetched: async (record, sha256, from) => {
+    const url = storableFetchUrl(from.url);
+    if (url === undefined) return;
+    const write = () =>
+      writer.query(
+        `update src_files set fetch_from = $4
+          where dataset = $1 and document = $2 and sha256 = $3`,
+        [record.dataset, record.id, sha256, JSON.stringify({ url, via: from.via })],
+      );
+    // An update that waited on an open rewrite of the document's files finds the rows it waited
+    // on deleted, and cannot see the ones the rewrite put back; once more, it sees them.
+    if ((await write()).rowCount === 0) await write();
+  },
+
   owned: async (dataset, pipeline, generation) => {
     const { rows } = await writer.query<{
       number: string;
@@ -216,6 +279,9 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
   apply: (input, send) =>
     transaction(writer, async (client) => {
       const { dataset, plan } = input;
+      // The change sequence first, then the records, as every writer takes them: a run and a push
+      // that change the same record then wait for each other instead of deadlocking (issue 250).
+      await client.query(`select 1 from src_changes where dataset = $1 for update`, [dataset]);
       for (const write of plan.writes) await writeRecord(client, input, write);
       const seen = plan.writes.flatMap((w) => (w.kind === 'seen' ? [w.id] : []));
       const missing = plan.writes.flatMap((w) => (w.kind === 'missing' ? [w.id] : []));

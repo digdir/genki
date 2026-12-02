@@ -11,6 +11,8 @@ import {
   type BlockUse,
   type BlockZone,
   type Principal,
+  isBuiltInBlockId,
+  isFromClaude,
 } from '@genai/contracts';
 import {
   parseBlockRef,
@@ -19,14 +21,18 @@ import {
   type ServiceDefinition,
   type ValidationError,
 } from '@genai/definitions';
+import { builtInLookOf } from '@genai/contracts/block-look-manifests';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorNames } from './actor-names.js';
 import { actorOf, AdminRefused, blockPublisherProblems, refusedBy } from './admin.js';
+import { isBlockArchived } from './block-archive.js';
 import { blockFrameUrl } from './block-origin.js';
+import { latestReview } from './block-reviews.js';
 import { VersionConflict } from './config-store.js';
 import { readDefinition } from './definitions.js';
 import { changeReasonOf, problem } from './http.js';
+import { definitionBodyLimit } from './block-bundles.js';
 import { t } from './i18n/index.js';
 import { blockRefProblems } from './interface-catalogue.js';
 import { blockSpecOf, mayUseEdition, refBlockPayload } from './interface-blocks.js';
@@ -107,7 +113,12 @@ const withPin = (
     layout.zones[zone] = layout.zones[zone].filter((p) => !isPinOf(p, pin.publisher, pin.id));
   const zone = pin.zone ?? first?.zone ?? pin.fallback;
   const settings = pin.entry.settings ?? first?.placed.settings;
-  const entry = { ...pin.entry, ...(settings === undefined ? {} : { settings }) };
+  const slots = first?.placed.slots;
+  const entry = {
+    ...pin.entry,
+    ...(settings === undefined ? {} : { settings }),
+    ...(slots === undefined ? {} : { slots }),
+  };
   const index = first && first.zone === zone ? first.index : layout.zones[zone].length;
   layout.zones[zone].splice(index, 0, entry);
   return { definition: next, at: `spec.interface.layout.zones.${zone}[${index}]` };
@@ -148,15 +159,26 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
     ];
   };
 
-  const visibleEditions = async (tenant: string, publisher: string, id: string) =>
-    (await store.versions('Block', publisher, id)).filter((v) =>
-      mayUseEdition(tenant, publisher, v),
-    );
+  const mayShow = (studio: boolean, version: PublishedVersion) =>
+    studio || blockSpecOf(version).tier !== 'code';
 
-  const visibleBlocks = async (tenant: string): Promise<Visible[]> => {
+  const visibleEditions = async (
+    tenant: string,
+    publisher: string,
+    id: string,
+    studio: boolean,
+  ) => {
+    const versions = await store.versions('Block', publisher, id);
+    const latest = versions.at(-1);
+    if (latest && (await isBlockArchived(deps.configEntries, publisher, id, latest.version)))
+      return [];
+    return versions.filter((v) => mayUseEdition(tenant, publisher, v) && mayShow(studio, v));
+  };
+
+  const visibleBlocks = async (tenant: string, studio: boolean): Promise<Visible[]> => {
     const found: Visible[] = [];
     for (const { tenant: publisher, id } of await blocksAcross(tenant)) {
-      const editions = await visibleEditions(tenant, publisher, id);
+      const editions = await visibleEditions(tenant, publisher, id, studio);
       if (editions.length > 0) found.push({ publisher, id, editions });
     }
     return found;
@@ -191,7 +213,11 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       };
       const keys = new Set([...pinned.draft.keys(), ...pinned.test.keys(), ...pinned.inUse.keys()]);
       for (const key of keys) {
-        const use: BlockUse = { service: entry.id, name };
+        const use: BlockUse = {
+          service: entry.id,
+          name,
+          hasTest: Object.hasOwn(environments, testEnvironment),
+        };
         const draftEdition = pinned.draft.get(key);
         const testEdition = pinned.test.get(key);
         const inUseEdition = pinned.inUse.get(key);
@@ -213,6 +239,7 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       ...(name ? { publishedByName: name } : {}),
       reason: version.reason,
       sharing: blockSpecOf(version).sharing,
+      ...(version.author ? { author: version.author } : {}),
     };
   };
 
@@ -235,12 +262,17 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
       publisherName: publisherNames.get(block.publisher) ?? block.publisher,
       id: block.id,
       tier: spec.tier,
+      ...(isBuiltInBlockId(spec.builtIn) ? { builtIn: spec.builtIn } : {}),
       origin,
       title: spec.title,
       ...(spec.summary ? { summary: spec.summary } : {}),
       zones: spec.zones,
       sharing: spec.sharing,
-      latest: { version: latest.version, publishedAt: latest.publishedAt },
+      latest: {
+        version: latest.version,
+        publishedAt: latest.publishedAt,
+        ...(latest.author === 'claude' || isFromClaude(latest.reason) ? { fromClaude: true } : {}),
+      },
       editions: block.editions.length,
       usedBy,
     };
@@ -261,13 +293,15 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
         return mounted.admin.tenantNames();
       };
       const notFound = (c: Context) => problem(c, 404, t('problems.blockNotFound'));
+      const studioFor = (guard: { principal: Principal; tenant: string }) =>
+        deps.flags.on({ principal: guard.principal, tenant: guard.tenant }, 'blockStudio');
 
       app.get('/tenants/:tenant/blocks', async (c) => {
         const guard = await member(c);
         if (guard.response) return guard.response;
         const origin = c.req.query('origin');
         const [blocks, uses, publishers] = await Promise.all([
-          visibleBlocks(guard.tenant),
+          visibleBlocks(guard.tenant, await studioFor(guard)),
           usesIn(guard.tenant),
           publisherNames(),
         ]);
@@ -294,7 +328,8 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
         if (guard.response) return guard.response;
         const publisher = c.req.param('publisher') ?? '';
         const id = c.req.param('id') ?? '';
-        const editions = await visibleEditions(guard.tenant, publisher, id);
+        const studio = await studioFor(guard);
+        const editions = await visibleEditions(guard.tenant, publisher, id, studio);
         const asked = c.req.query('version');
         const chosen =
           asked === undefined ? editions.at(-1) : editions.find((v) => String(v.version) === asked);
@@ -320,10 +355,17 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
           publisher,
           spec,
           spec.code
-            ? blockFrameUrl({ publisher, id, version: chosen.version, sha256: spec.code.sha256 })
+            ? blockFrameUrl(deps.blockOrigin)({
+                publisher,
+                id,
+                version: chosen.version,
+                sha256: spec.code.sha256,
+              })
             : undefined,
           summary.publisherName,
         );
+        const lookManifest =
+          spec.tier === 'built-in' ? builtInLookOf(spec.builtIn ?? '') : undefined;
         const detail: BlockDetail = {
           ...summary,
           editions: editions.map((v) => editionOf(v, byName)),
@@ -333,11 +375,16 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
             ...(render ? { render } : {}),
           },
           usedIn,
+          ...(lookManifest ? { lookManifest } : {}),
         };
-        return c.json(detail);
+        const review =
+          studio && publisher === guard.tenant
+            ? await latestReview(deps.configEntries, publisher, id)
+            : undefined;
+        return c.json(review ? { ...detail, review } : detail);
       });
 
-      app.post('/tenants/:tenant/blocks/preview', async (c) => {
+      app.post('/tenants/:tenant/blocks/preview', definitionBodyLimit, async (c) => {
         const guard = await member(c, 'manage-services');
         if (guard.response) return guard.response;
         const read = await readDefinition(c, deps.plugins);
@@ -361,8 +408,8 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
           return c.json({ valid: false, errors: validated.errors, reads: [], fixtures });
         const definition = validated.definition as BlockDefinition;
         const errors: ValidationError[] = [
-          ...blockPublisherProblems(definition, guard.principal),
-          ...mounted.admin.check(definition, read.files),
+          ...blockPublisherProblems(definition, guard.principal, deps.platformTenant),
+          ...(await mounted.admin.check(definition, read.files, guard.principal)),
         ];
         if (errors.length > 0) return c.json({ valid: false, errors, reads: [], fixtures });
         const render = refBlockPayload(
@@ -470,7 +517,13 @@ export const blockCatalogueModule: PlatformModuleFactory = (deps) => {
         if (invalid.length > 0)
           return problem(c, 400, t('problems.invalidRequest'), { errors: invalid });
         const edition = await store.get('Block', publisher, blockId, version as number);
-        if (!edition || !mayUseEdition(guard.tenant, publisher, edition)) return notFound(c);
+        if (
+          !edition ||
+          !mayUseEdition(guard.tenant, publisher, edition) ||
+          !mayShow(await studioFor(guard), edition) ||
+          (await visibleEditions(guard.tenant, publisher, blockId, true)).length === 0
+        )
+          return notFound(c);
         const spec = blockSpecOf(edition);
         const start = await startingDraft(guard.tenant, service);
         if (!start) return problem(c, 404, t('problems.notFound'));

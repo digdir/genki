@@ -105,10 +105,13 @@ export const clientRegistry = (
   },
 });
 
+export type ClaimedOrigin = (tenant: string, client: string, origin: string) => Promise<boolean>;
+
 export const admitConfined = async (
   clients: ClientStore,
   request: Request,
   principal: Principal,
+  claimedOrigin?: ClaimedOrigin,
 ): Promise<boolean> => {
   const confined = principal.confinedTo;
   if (!confined) return true;
@@ -121,7 +124,8 @@ export const admitConfined = async (
   if (!client || client.definition.spec.service !== confined.service) return false;
   if (!client.definition.spec.channels.includes(channel)) return false;
   const origin = request.headers.get('origin');
-  return !origin || client.definition.spec.allowedOrigins.includes(origin);
+  if (!origin || client.definition.spec.allowedOrigins.includes(origin)) return true;
+  return (await claimedOrigin?.(confined.tenant, confined.client, origin)) === true;
 };
 
 const grantNames = (grant: string, service: string) =>
@@ -373,7 +377,7 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
   const newId = deps.newId ?? (() => randomUUID());
   const reasonOf = (c: Context) => changeReasonOf(c)?.trim() ?? '';
 
-  const access = tenantAccess(deps.admin);
+  const access = tenantAccess;
   const guard = async (c: Context, right?: Right) => {
     const principal = await deps.authenticate(c.req.raw);
     if (!principal) return problem(c, 401, 'Unauthorized');

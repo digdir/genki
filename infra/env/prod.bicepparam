@@ -42,11 +42,20 @@ param keyVaultSecretNames = [
   'foundry-claude-key'
 ]
 
+var emailDomain = readEnvironmentVariable('ENTRA_EMAIL_DOMAIN', '')
+
 param appEnv = {
+  OPERATOR_ENTRA_GROUPS: readEnvironmentVariable('OPERATOR_ENTRA_GROUPS', '')
+  MEMBER_ENTRA_GROUPS: readEnvironmentVariable('MEMBER_ENTRA_GROUPS', '')
+  SERVICE_ENTRA_GROUPS: readEnvironmentVariable('SERVICE_ENTRA_GROUPS', '')
+  SERVICE_ENTRA_CLIENT_IDS: readEnvironmentVariable('SERVICE_ENTRA_CLIENT_IDS', '')
+  ENTRA_EMAIL_DOMAIN: empty(emailDomain) ? 'digdir.no' : emailDomain
   FOUNDRY_OPENAI_BASE_URL: readEnvironmentVariable('FOUNDRY_OPENAI_BASE_URL', '')
   FOUNDRY_CLAUDE_BASE_URL: readEnvironmentVariable('FOUNDRY_CLAUDE_BASE_URL', '')
   LANGFUSE_BASE_URL: readEnvironmentVariable('LANGFUSE_BASE_URL', '')
   LANGFUSE_INSTANCE_RECEIVES_CONTENT: readEnvironmentVariable('LANGFUSE_INSTANCE_RECEIVES_CONTENT', 'false')
+  // The sites whose cited PDFs the API serves in Dokumentvisning (ADR 0066, infra/README.md).
+  GENAI_DOCUMENT_FILE_ORIGINS: 'https://kudos.dfo.no'
 }
 
 param ansattportenIssuer = readEnvironmentVariable('ANSATTPORTEN_ISSUER', '')
@@ -57,15 +66,10 @@ param maskinportenIssuer = readEnvironmentVariable('MASKINPORTEN_ISSUER', '')
 param maskinportenTokenUrl = readEnvironmentVariable('MASKINPORTEN_TOKEN_URL', '')
 param operatorSubjects = readEnvironmentVariable('OPERATOR_SUBJECTS', '')
 param platformTenant = ''
-param portalClientId = readEnvironmentVariable('PORTAL_CLIENT_ID', '')
-param workspaceClientId = readEnvironmentVariable('WORKSPACE_CLIENT_ID', '')
-param consoleClientId = readEnvironmentVariable('CONSOLE_CLIENT_ID', '')
-param consoleTokenEndpoint = readEnvironmentVariable('CONSOLE_TOKEN_ENDPOINT', '')
 
 param hostnames = {
   api: 'api.genki.digdir.cloud'
   portal: 'portal.genki.digdir.cloud'
-  workspace: 'workspace.genki.digdir.cloud'
   console: 'console.genki.digdir.cloud'
 }
 param customDomainsStage = readEnvironmentVariable('CUSTOM_DOMAINS_STAGE', 'none')

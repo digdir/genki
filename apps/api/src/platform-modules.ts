@@ -1,5 +1,7 @@
+import type { BlockDraftStore } from '@genai/block-ops';
 import type {
   EnvironmentTier,
+  Flags,
   LiveDescriptorRegistry,
   OperationGovernanceStore,
   OperationTry,
@@ -16,15 +18,18 @@ import type { CandidateStore, EvalRunStore, FeedbackStore, TestSetStore } from '
 import type { Capability as KernelCapability, Kernel, TaskStore } from '@genai/kernel';
 import type { TriggerRunStore } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
+import type { RuntimeDocumentStore } from '@genai/adapter-openai';
 import type { IndexWriterRouter, KnowledgeRouter } from '@genai/port-knowledge';
 import type { ModelRouter, ProcessorRecordCheck, Residency } from '@genai/port-model';
 import type { ConnectionRegistry } from '@genai/providers-mcp-client';
 import type { Env, Hono, Schema } from 'hono';
 import type { Access } from './access.js';
 import type { Admin, AdminHandler } from './admin.js';
+import type { WorkloadTrust } from './binder-token.js';
 import type { CatalogRegistry } from './catalog-registry.js';
 import type { ChangeTopic } from './change-feed.js';
 import type { ConfigEntryStore } from './config-store.js';
+import type { DatasetDrops } from '@genai/composition';
 import type { ApiLog } from './failure-log.js';
 import type { OperationsOverview } from './operations.js';
 import type { DraftDecoration, DraftRunner, ModelPrice } from './draft-runner.js';
@@ -47,14 +52,23 @@ import type { TraceDeliveryStore } from '@genai/jobs';
 import type { TraceSinks, TracingOptions } from './trace-connections.js';
 import type { SinkLabels } from './sink-labels.js';
 import type { TrackedWork } from './tracked-work.js';
+import type { InboxItem } from './operator-inbox.js';
+import type { Assembly } from './assembly.js';
+import type { LiveDrafts } from './live-drafts/module.js';
 
 export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   platformTenant: string;
+  blockOrigin?: string;
+  assembly?: Assembly;
   catalog: CatalogRegistry;
   definitions: DefinitionStore;
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  /** Finished drops of deleted datasets on the knowledge database (issue 250). */
+  datasetDrops?: Pick<DatasetDrops, 'list'>;
+  blockDrafts: BlockDraftStore;
+  flags: Flags;
   models: ModelRouter;
   knowledge: KnowledgeRouter;
   writers: IndexWriterRouter;
@@ -70,6 +84,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   };
   connections: ConnectionRegistry;
   blobs: BlobStore;
+  /** The one intake for files a person sends: checks, and PDF and Word read by the worker (ADR 0077). */
+  uploads: RuntimeDocumentStore;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,
@@ -82,6 +98,9 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   /** The platform's own version, recorded as the commit of the eval runs it starts. */
   appVersion?: string;
   demoRecorderKeyDigest?: string;
+  demoRecorder?: 'scheduled';
+  demoRecorderTrust?: WorkloadTrust;
+  demoRecorderJob?: (recording: string) => Promise<void>;
   /** Resolves a tenant's secret references, only for the hosts each secret is set for. */
   tenantSecrets?: TenantSecrets;
   /** The egress rules every outbound call to a tenant's own endpoint follows (ADR 0015). */
@@ -106,11 +125,13 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   datasetSearchTask?: TrackedWork;
   publishCheck?(definition: unknown, publisher: string): Promise<ValidationError[]>;
   tasks: TaskIndex;
+  inbox?(viewer: Principal): Promise<InboxItem[]>;
   task(id: string): Promise<Task | undefined>;
   events(task: string): AsyncIterable<Event>;
   webhooks: ReturnType<typeof createWebhooks>;
   sync(): Promise<void>;
   onChange(topic: ChangeTopic, listener: () => void | Promise<void>): () => void;
+  liveDrafts?: LiveDrafts;
   ingestSources?: IngestSourceConfig;
   vault?: {
     set(tenant: string, name: string, value: string, hosts?: readonly string[]): Promise<string>;
@@ -161,6 +182,7 @@ export interface PlatformModule {
   checkPublish?(definition: unknown, publisher: string): Promise<ValidationError[]>;
   onFeedback?(feedback: FeedbackGiven): Promise<void>;
   qualityOverview?(): Promise<Record<string, unknown>>;
+  inbox?(viewer: Principal): Promise<InboxItem[]>;
 }
 
 export type PlatformModuleFactory = (deps: ModuleDeps) => PlatformModule;

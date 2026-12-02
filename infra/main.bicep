@@ -11,9 +11,12 @@ param apiImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param workerImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param appsImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param doclingImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
+param recorderImage string = 'mcr.microsoft.com/k8se/quickstart:latest'
 param appVersion string = 'bootstrap'
 @description('The worker\'s APP_VERSION; empty means appVersion.')
 param workerVersion string = ''
+@description('The deploy\'s candidate step (issue 947): writes the API and the infrastructure only. Every app and job that runs another image than apiImage keeps the image and the settings it runs with.')
+param candidate bool = false
 
 @description('API revisions (deploy.yml): the new one\'s suffix, the one users get, and the one before it. Empty live: one revision.')
 param apiRevisionSuffix string = ''
@@ -67,26 +70,32 @@ param operatorSubjects string = ''
 @description('Organisation number that plays Digdir: owns the seeded services, shared services and platform tasks. Empty means Digdir.')
 param platformTenant string = ''
 
-@description('Ansattporten client ids for the three apps, and the console login settings.')
-param portalClientId string = ''
-param workspaceClientId string = ''
-param consoleClientId string = ''
-param consoleIssuer string = ansattportenIssuer
-param consoleTokenEndpoint string = ''
-
-@description('Custom hostnames: api, portal, workspace, console, and assistant for the assistant host. Empty strings use the generated Container Apps hostnames.')
-param hostnames object = { api: '', portal: '', workspace: '', console: '', assistant: '' }
+@description('Custom hostnames: api, portal, console, and assistant for the assistant host. Empty strings use the generated Container Apps hostnames. Other keys are ignored.')
+param hostnames object = { api: '', portal: '', console: '', assistant: '' }
 
 @description('none: no custom domains. hostnames: add them without certificates (DNS must exist). certificates: managed certificates, run after hostnames.')
 @allowed(['none', 'hostnames', 'certificates'])
 param customDomainsStage string = 'none'
 
-@description('Managed certificates that already exist in the environment, by app (api, portal, workspace, console). The certificates stage binds these instead of creating its own.')
+@description('Managed certificates that already exist in the environment, by app (api, portal, console). The certificates stage binds these instead of creating its own.')
 param existingCertificates object = {}
 
 @description('Create an Azure DNS zone for the hostnames, with the CNAME and validation records. Delegate it from the parent zone.')
 param createDnsZone bool = false
 param dnsZoneName string = ''
+
+@description('The zone the names were under before dnsZoneName. Its names stay bound with their certificates, and each answers 301 to its new name once that has a certificate, the API excepted (infra/README.md, "Moving to a new zone").')
+param previousDnsZoneName string = ''
+
+@description('The block origin\'s hostname (ADR 0069), on a registrable domain of its own: never under digdir.cloud, genki\'s zones or a hosted hostname. Bound on the API app. Empty: code blocks stay off.')
+param blockOriginHostname string = ''
+
+@description('The block origin\'s stage, as customDomainsStage. Only at certificates do the API, the portal and the assistant host get GENAI_BLOCK_ORIGIN, so code blocks turn on once the name has its certificate.')
+@allowed(['none', 'hostnames', 'certificates'])
+param blockOriginStage string = 'none'
+
+@description('Creates an Azure DNS zone of this name with the block origin\'s CNAME and asuid TXT, to delegate from the registrar. Empty: write the records from the output blockOrigin.dnsRecords where the domain is hosted.')
+param blockOriginDnsZone string = ''
 
 @description('Key Vault secret names the api reads. Each becomes an env var and resolves as secret://env/<name>.')
 param keyVaultSecretNames array = []
@@ -182,15 +191,19 @@ param healthCheckFrequencySeconds int = 300
 
 param alertThresholds object = {
   errorRatePercent: 5
-  errorRateMinRequests: 20
+  errorRateMinRequests: 100
+  errorMinFailures: 10
   latencySeconds: 5
-  latencyMinRequests: 50
+  latencyMinRequests: 100
   modelFailures: 5
   queueWaitMinutes: 30
   workerFailures: 3
   altinnFailures: 3
   loginKeyFailures: 1
+  doclingKills: 3
 }
+
+param alertMailMaxSeverity int = 4
 
 @description('Deploys the generic assistant host (ADR 0061) in its own environment, with its own identity and Key Vault (ADR 0062).')
 param assistantHostEnabled bool = false
@@ -212,15 +225,48 @@ param assistantBffEnabled bool = false
 @allowed(['none', 'hostnames', 'certificates'])
 param assistantHostnameStage string = customDomainsStage
 
-@description('genki\'s own Ansattporten client that a hosted Client without oidc logs in through (ADR 0061). Empty turns the platform login off. Its secret is platform-login-client-secret in genki\'s Key Vault.')
+@description('genki\'s own Ansattporten client that the portal, console and a hosted Client without oidc log in through (ADR 0061). Empty turns the platform login off, and the portal and console cannot sign in.')
 param platformLoginClientId string = ''
+
+@description('The Key Vault secret in genki\'s vault that holds the platform login client\'s secret, so a change of client is a parameter change.')
+param platformLoginSecretName string = 'platform-login-client-secret'
 
 @description('The stage of login.apps.<dnsZoneName>, the platform login\'s host on the assistant host, as customDomainsStage.')
 @allowed(['none', 'hostnames', 'certificates'])
 param platformLoginStage string = 'none'
 
-@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex. See infra/README.md, "Hosted hostnames".')
+@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex?, previousZone? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex, previousZone false for a subdomain added after the move from previousDnsZoneName, which then has no name there to keep bound. See infra/README.md, "Hosted hostnames".')
 param hostedHostnames array = []
+
+@description('The hostname binder job, its identity and the apps.<dnsZoneName> zone it writes (ADR 0062, "Later: self-service claims"). Needs assistantHostEnabled and an existing host app; its role and policy are infra/hostname-binder-access.bicep, applied by an owner.')
+param hostnameBinderEnabled bool = false
+
+@description('The Entra audience the binder asks a token for and the API accepts from it, api://<client id> of genki\'s API app registration.')
+param hostnameBinderAudience string = ''
+
+@description('Passes the host app\'s current custom domains through each deploy, so the binder\'s stay bound. Follows hostnameBinderEnabled; keep it true after turning the binder off, or the next deploy unbinds them. Needs the host app to exist.')
+param keepBoundDomains bool = hostnameBinderEnabled
+
+@description('The most hostnames the assistant host app takes from self-service claims. 0 leaves the API\'s default.')
+param hostnameLimit int = 0
+
+@description('The demo recorder job in genki\'s environment, its identity, and the API\'s trust in that identity (ADR 0059). The job is deployed once demoRecorderAudience is set; the API starts it only with GENAI_DEMO_RECORDER=job and the start role from infra/demo-recorder-access.bicep, applied by an owner.')
+param demoRecorderEnabled bool = false
+
+@description('The Entra audience the recorder asks a token for and the API accepts from it, api://<client id> of genki\'s API app registration.')
+param demoRecorderAudience string = ''
+
+@description('The recorder\'s speechEndpoint and audioEndpoint, and the names of the Key Vault secrets it may read: elevenLabsKeySecret and signInKeySecret. Each must exist before the deploy that names it. Empty values leave each off.')
+param demoRecorderSettings object = {}
+
+@description('The block preview renderer (ADR 0073): an app with internal ingress only that draws a design element as a PNG with scripts off and no network. Needs blockPreviewImage and the Key Vault secret blockPreviewTokenSecretName before the deploy that turns it on; the API alone gets the same secret.')
+param blockPreviewEnabled bool = false
+
+@description('The block-preview target of the Dockerfile.')
+param blockPreviewImage string = ''
+
+@description('The Key Vault secret both the renderer and the API read the renderer token from, at least 32 characters.')
+param blockPreviewTokenSecretName string = 'genai-block-preview-token'
 
 param minReplicas int = 1
 param maxReplicas int = 3
@@ -253,8 +299,72 @@ var assistantNames = empty(hostnames.?assistant ?? '') || empty(platformTenant)
 var servedNames = concat(hostedNames, assistantNames)
 var platformLoginOn = assistantHostEnabled && assistantBffEnabled && !empty(platformLoginClientId) && !empty(dnsZoneName)
 var platformLoginHostname = platformLoginOn ? 'login.apps.${dnsZoneName}' : ''
+var zoneSuffix = '.${dnsZoneName}'
+var previousOn = !empty(previousDnsZoneName) && !empty(dnsZoneName) && previousDnsZoneName != dnsZoneName
+var previousHostnames = toObject(
+  filter(items(hostnames), h => previousOn && endsWith(toLower(h.value), zoneSuffix)),
+  h => h.key,
+  h => '${substring(toLower(h.value), 0, length(h.value) - length(zoneSuffix))}.${toLower(previousDnsZoneName)}'
+)
+var liveHostnames = toObject(
+  items(hostnames),
+  h => h.key,
+  h => contains(previousHostnames, h.key) && (h.key == 'assistant' ? assistantHostnameStage : customDomainsStage) != 'certificates'
+    ? previousHostnames[h.key]
+    : toLower(h.value)
+)
+var previousLogin = previousOn && platformLoginOn ? 'login.apps.${toLower(previousDnsZoneName)}' : ''
+var liveLoginHostname = !empty(previousLogin) && platformLoginStage != 'certificates' ? previousLogin : platformLoginHostname
+var appOrigins = filter(
+  map(['portal', 'console'], app => empty(liveHostnames[?app] ?? '') ? '' : '${app}=https://${liveHostnames[app]}'),
+  entry => !empty(entry)
+)
 var loginNames = platformLoginOn ? [{ hostname: platformLoginHostname, tenant: '', stage: platformLoginStage }] : []
+var previousServed = previousOn
+  ? concat(
+      // A subdomain added after the move never had a name in the old zone: no records, no certificate.
+      map(filter(assignedNames, h => h.?previousZone ?? true), h => {
+        hostname: toLower('${h.subdomain}.apps.${previousDnsZoneName}')
+        tenant: h.tenant
+        next: toLower('${h.subdomain}.apps.${dnsZoneName}')
+        nextStage: h.stage
+      }),
+      empty(assistantNames) || !contains(previousHostnames, 'assistant')
+        ? []
+        : [{ hostname: previousHostnames.assistant, tenant: platformTenant, next: toLower(hostnames.assistant), nextStage: assistantHostnameStage }]
+    )
+  : []
+var previousLoginNames = empty(previousLogin)
+  ? []
+  : [{ hostname: previousLogin, tenant: '', next: platformLoginHostname, nextStage: platformLoginStage }]
+var previousHosted = map(concat(previousServed, previousLoginNames), h => { hostname: h.hostname, tenant: h.tenant, stage: 'certificates' })
+var hostRedirects = join(
+  map(filter(concat(previousServed, previousLoginNames), h => h.nextStage == 'certificates'), h => '${h.hostname}=${h.next}'),
+  ','
+)
+var allServedNames = concat(servedNames, map(previousServed, h => { hostname: h.hostname, tenant: h.tenant }))
+var binderOn = assistantHostEnabled && hostnameBinderEnabled
+var keptOn = assistantHostEnabled && keepBoundDomains
+var binderJobOn = binderOn && !empty(hostnameBinderAudience)
+var blockPreviewOn = blockPreviewEnabled && !empty(blockPreviewImage)
+var recorderOn = demoRecorderEnabled
+var recorderJobOn = recorderOn && !empty(demoRecorderAudience)
+var recorderJobId = resourceId('Microsoft.App/jobs', '${baseName}-demo-recorder')
 var suffix = uniqueString(resourceGroup().id)
+var blockHost = toLower(blockOriginHostname)
+var blockTaken = filter(
+  concat(['digdir.cloud', 'azurecontainerapps.io'], empty(dnsZoneName) ? [] : [toLower(dnsZoneName)], empty(previousDnsZoneName) ? [] : [toLower(previousDnsZoneName)], map(allServedNames, h => h.hostname)),
+  domain => blockHost == domain || endsWith(blockHost, '.${domain}')
+)
+var blockZone = toLower(blockOriginDnsZone)
+var blockOriginName = empty(blockHost)
+  ? (blockOriginStage != 'none' ? fail('blockOriginStage needs blockOriginHostname') : '')
+  : !empty(blockTaken)
+      ? fail('blockOriginHostname must be on a site of its own, not under ${blockTaken[0]}')
+      : !empty(blockZone) && !endsWith(blockHost, '.${blockZone}')
+          ? fail('blockOriginHostname must be a name under blockOriginDnsZone, not its apex')
+          : blockHost
+var blockOrigin = !empty(blockOriginName) && blockOriginStage == 'certificates' ? 'https://${blockOriginName}' : ''
 var allTags = union(tags, { system: 'genki', environment: environmentName })
 var postgresServerName = '${baseName}-pg-${suffix}'
 var registryName = take('${namePrefix}${environmentName}${suffix}', 50)
@@ -283,6 +393,26 @@ resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   name: '${baseName}-api-id'
   location: location
   tags: allTags
+}
+
+resource binderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (binderOn) {
+  name: '${baseName}-binder-id'
+  location: location
+  tags: allTags
+}
+
+resource recorderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (recorderOn) {
+  name: '${baseName}-recorder-id'
+  location: location
+  tags: allTags
+}
+
+resource existingHost 'Microsoft.App/containerApps@2025-02-02-preview' existing = {
+  name: '${baseName}-assistant'
+}
+
+resource existingHostedEnv 'Microsoft.App/managedEnvironments@2025-02-02-preview' existing = {
+  name: '${baseName}-hosted-env'
 }
 
 resource backupIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (backupsEnabled) {
@@ -527,6 +657,8 @@ module apps 'modules/containerapps.bicep' = {
     keyVaultSecretNames: keyVaultSecretNames
     bffProxyKey: assistantHostEnabled && assistantBffEnabled
     platformLoginSecret: platformLoginOn
+    platformLoginSecretName: platformLoginSecretName
+    platformAppsBff: platformLoginOn
     apiImage: apiImage
     apiRevisionSuffix: apiRevisionSuffix
     apiLiveRevision: apiLiveRevision
@@ -536,7 +668,10 @@ module apps 'modules/containerapps.bicep' = {
     doclingImage: doclingImage
     appVersion: appVersion
     workerVersion: workerVersion
+    candidate: candidate
     platformTier: platformTier
+    blockPreviewTokenSecretName: blockPreviewOn ? blockPreviewTokenSecretName : ''
+    blockPreviewUrl: blockPreviewOn ? 'http://${baseName}-block-preview' : ''
     appEnv: union(appEnv, {
       GENAI_LOCKDOWN: lockdown ? 'true' : ''
       TRACES_ENVIRONMENT: tracesEnvironment
@@ -558,26 +693,38 @@ module apps 'modules/containerapps.bicep' = {
       ALTINN_PEOPLE_MASKINPORTEN_SCOPE: altinnPeopleMaskinportenScope
       OPERATOR_SUBJECTS: operatorSubjects
       PLATFORM_TENANT: platformTenant
-      EMPLOYEE_CLIENT_IDS: join(filter([portalClientId, workspaceClientId, consoleClientId], id => !empty(id)), ',')
-      GENAI_HOSTED_HOSTNAMES: join(map(servedNames, h => '${h.hostname}=${h.tenant}'), ',')
-      GENAI_ASSISTANT_HOSTNAME: assistantHostEnabled ? (hostnames.?assistant ?? '') : ''
+      GENAI_HOSTED_HOSTNAMES: join(map(allServedNames, h => '${h.hostname}=${h.tenant}'), ',')
+      GENAI_ASSISTANT_HOSTNAME: assistantHostEnabled ? (liveHostnames.?assistant ?? '') : ''
       PLATFORM_LOGIN_CLIENT_ID: platformLoginOn ? platformLoginClientId : ''
-      PLATFORM_LOGIN_HOSTNAME: platformLoginHostname
+      PLATFORM_LOGIN_HOSTNAME: liveLoginHostname
+      PLATFORM_APP_ORIGINS: platformLoginOn ? join(appOrigins, ',') : ''
+      GENAI_PUBLIC_API_URL: platformLoginOn && !empty(liveHostnames.?api ?? '') ? 'https://${liveHostnames.api}' : ''
+      GENAI_HOSTNAME_BINDER_PRINCIPAL_ID: binderOn ? binderIdentity!.properties.principalId : ''
+      GENAI_HOSTNAME_BINDER_AUDIENCE: binderOn ? hostnameBinderAudience : ''
+      GENAI_HOSTNAME_BINDER_TENANT_ID: binderOn ? tenant().tenantId : ''
+      GENAI_DNS_ZONE: binderOn && createDnsZone ? dnsZoneName : ''
+      GENAI_ASSISTANT_HOST_FQDN: binderOn ? existingHost.properties.configuration.ingress.fqdn : ''
+      GENAI_ASSISTANT_HOST_VERIFICATION_ID: binderOn
+        ? existingHostedEnv.properties.customDomainConfiguration.customDomainVerificationId
+        : ''
+      GENAI_ASSISTANT_HOST_STATIC_IP: binderOn ? existingHostedEnv.properties.staticIp : ''
+      GENAI_HOSTNAME_LIMIT: binderOn && hostnameLimit > 0 ? string(hostnameLimit) : ''
+      GENAI_DEMO_RECORDER_PRINCIPAL_ID: recorderJobOn ? recorderIdentity!.properties.principalId : ''
+      GENAI_DEMO_RECORDER_AUDIENCE: recorderJobOn ? demoRecorderAudience : ''
+      GENAI_DEMO_RECORDER_TENANT_ID: recorderJobOn ? tenant().tenantId : ''
+      GENAI_DEMO_RECORDER_JOB: recorderJobOn ? recorderJobId : ''
     }
     webSettings: {
-      ansattportenIssuer: ansattportenIssuer
       apiAudience: apiAudience
       altinnResource: altinnResource
-      portalClientId: portalClientId
-      workspaceClientId: workspaceClientId
-      consoleClientId: consoleClientId
-      consoleIssuer: consoleIssuer
-      consoleTokenEndpoint: consoleTokenEndpoint
     }
     storageAccountName: storageName
     storageShareName: infra ? storage!.outputs.shareName : 'data'
     hostnames: hostnames
+    previousHostnames: previousHostnames
     customDomainsStage: customDomainsStage
+    blockOriginHostname: blockOriginName
+    blockOriginStage: blockOriginStage
     existingCertificates: existingCertificates
     postgresHost: infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
     postgresDatabase: platformDatabase
@@ -637,7 +784,7 @@ module assistantHostInfra 'modules/assistant-host-infra.bicep' = if (assistantHo
   }
 }
 
-module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled) {
+module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled && !candidate) {
   name: 'assistant-host'
   dependsOn: [assistantHostInfra]
   params: {
@@ -649,7 +796,86 @@ module assistantHost 'modules/assistant-host.bicep' = if (assistantHostEnabled) 
     apiUpstream: 'https://${apps.outputs.fqdn}'
     ansattportenIssuer: ansattportenIssuer
     bffProxyKey: assistantBffEnabled
-    hostedHostnames: concat(servedNames, loginNames)
+    hostedHostnames: concat(servedNames, loginNames, previousHosted)
+    redirectHosts: hostRedirects
+    blockOrigin: blockOrigin
+    keptDomains: keptOn ? existingHost.properties.configuration.ingress.?customDomains ?? [] : []
+  }
+}
+
+module hostnameBinder 'modules/hostname-binder.bicep' = if (binderJobOn && !candidate) {
+  name: 'hostname-binder'
+  dependsOn: [assistantHost]
+  params: {
+    name: baseName
+    location: location
+    tags: allTags
+    registryName: registryName
+    workerImage: workerImage
+    identityId: binderOn ? binderIdentity!.id : ''
+    identityClientId: binderOn ? binderIdentity!.properties.clientId : ''
+    identityPrincipalId: binderOn ? binderIdentity!.properties.principalId : ''
+    apiUrl: 'https://${apps.outputs.fqdn}'
+    audience: hostnameBinderAudience
+    dnsZoneName: createDnsZone ? dnsZoneName : ''
+    reservedHostnames: map(concat(servedNames, loginNames, previousHosted), h => h.hostname)
+  }
+}
+
+// Written with the infrastructure, not with the binder's job, which the candidate leaves out (issue 947).
+module hostnameBinderAlerts 'modules/hostname-binder-alerts.bicep' = if (binderJobOn && alertsEnabled && infra) {
+  name: 'hostname-binder-alerts'
+  params: {
+    name: baseName
+    tags: allTags
+    identityClientId: binderOn ? binderIdentity!.properties.clientId : ''
+    identityPrincipalId: binderOn ? binderIdentity!.properties.principalId : ''
+    actionGroupId: alertsEnabled && infra ? alerts!.outputs.actionGroupId : ''
+    mailWrites: 2 <= alertMailMaxSeverity
+  }
+}
+
+var boundApps = filter(
+  ['api', 'portal', 'console'],
+  app => !empty(liveHostnames[?app] ?? '') && (customDomainsStage == 'certificates' || contains(previousHostnames, app))
+)
+var recorderUrls = toObject(
+  ['api', 'portal', 'console'],
+  app => app,
+  app => 'https://${contains(boundApps, app) ? liveHostnames[app] : apps.outputs.defaultFqdns[app]}'
+)
+
+module demoRecorder 'modules/demo-recorder.bicep' = if (recorderJobOn && !candidate) {
+  name: 'demo-recorder'
+  params: {
+    name: baseName
+    location: location
+    tags: allTags
+    registryName: registryName
+    vaultName: vaultName
+    recorderImage: recorderImage
+    identityId: recorderOn ? recorderIdentity!.id : ''
+    identityClientId: recorderOn ? recorderIdentity!.properties.clientId : ''
+    identityPrincipalId: recorderOn ? recorderIdentity!.properties.principalId : ''
+    apiUrl: recorderUrls.api
+    portalUrl: recorderUrls.portal
+    consoleUrl: recorderUrls.console
+    audience: demoRecorderAudience
+    settings: demoRecorderSettings
+  }
+}
+
+module blockPreview 'modules/block-preview.bicep' = if (blockPreviewOn && !candidate) {
+  name: 'block-preview'
+  dependsOn: [apps]
+  params: {
+    name: baseName
+    location: location
+    tags: allTags
+    registryName: registryName
+    vaultName: vaultName
+    image: blockPreviewImage
+    tokenSecretName: blockPreviewTokenSecretName
   }
 }
 
@@ -666,7 +892,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     workerAppName: apps.outputs.workerName
     doclingAppName: apps.outputs.doclingName
     doclingMemoryGiB: apps.outputs.doclingMemoryGiB
-    healthUrl: 'https://${customDomainsStage == 'certificates' && !empty(hostnames.api) ? hostnames.api : apps.outputs.fqdn}/health'
+    healthUrl: 'https://${!empty(liveHostnames.?api ?? '') && (customDomainsStage == 'certificates' || contains(previousHostnames, 'api')) ? liveHostnames.api : apps.outputs.fqdn}/health'
     emails: alertEmails
     healthCheckFrequencySeconds: healthCheckFrequencySeconds
     thresholds: alertThresholds
@@ -674,6 +900,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     postgresUserConnections: postgresConnections.maxConnections[postgresSkuName] - postgresConnections.reservedConnections
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
+    mailMaxSeverity: alertMailMaxSeverity
   }
 }
 
@@ -682,6 +909,7 @@ var budgetNotifications = [
   { threshold: 100, type: 'Actual' }
   { threshold: 100, type: 'Forecasted' }
 ]
+var infraBudgetNotifications = filter(budgetNotifications, n => n.type == 'Actual')
 module infraBudget 'modules/budget.bicep' = if (alertsEnabled && infra && infraBudgetAmount > 0) {
   name: 'budget-infra'
   params: {
@@ -689,7 +917,7 @@ module infraBudget 'modules/budget.bicep' = if (alertsEnabled && infra && infraB
     amount: infraBudgetAmount
     startDate: budgetStartDate
     actionGroupId: alertsEnabled && infra ? alerts!.outputs.actionGroupId : ''
-    notifications: budgetNotifications
+    notifications: infraBudgetNotifications
   }
 }
 
@@ -740,15 +968,19 @@ resource platformBackupLock 'Microsoft.Authorization/locks@2020-05-01' = if (loc
   dependsOn: [platformBackup]
 }
 
-var zoneSuffix = '.${dnsZoneName}'
-var zoneApps = filter(['api', 'portal', 'workspace', 'console'], app => !empty(hostnames[app]) && endsWith(hostnames[app], zoneSuffix))
+var zoneApps = filter(['api', 'portal', 'console'], app => !empty(hostnames[app]) && endsWith(hostnames[app], zoneSuffix))
 var assistantInZone = assistantHostEnabled && endsWith(hostnames.?assistant ?? '', zoneSuffix)
+// The candidate leaves the assistant host out, so its DNS records read the host as it runs.
+var hostFqdn = candidate ? existingHost.properties.configuration.ingress.fqdn : assistantHost!.outputs.fqdn
+var hostVerificationId = candidate
+  ? existingHostedEnv.properties.customDomainConfiguration.customDomainVerificationId
+  : assistantHost!.outputs.verificationId
 var assistantRecords = assistantInZone
   ? [
       {
         label: replace(hostnames.assistant, zoneSuffix, '')
-        target: assistantHost!.outputs.fqdn
-        verificationId: assistantHost!.outputs.verificationId
+        target: hostFqdn
+        verificationId: hostVerificationId
       }
     ]
   : []
@@ -767,8 +999,24 @@ module dns 'modules/dns.bicep' = if (createDnsZone && !empty(dnsZoneName) && inf
     hostedLabels: assistantHostEnabled
       ? concat(map(assignedNames, h => '${toLower(h.subdomain)}.apps'), platformLoginOn ? ['login.apps'] : [])
       : []
-    hostedTarget: assistantHostEnabled ? assistantHost!.outputs.fqdn : ''
-    hostedVerificationId: assistantHostEnabled ? assistantHost!.outputs.verificationId : ''
+    hostedTarget: assistantHostEnabled ? hostFqdn : ''
+    hostedVerificationId: assistantHostEnabled ? hostVerificationId : ''
+    appsZone: binderOn
+  }
+}
+
+module blockOriginDns 'modules/dns.bicep' = if (!empty(blockZone) && !empty(blockOriginName) && infra) {
+  name: 'block-origin-dns'
+  params: {
+    zoneName: blockZone
+    tags: allTags
+    verificationId: apps.outputs.verificationId
+    records: [
+      {
+        label: substring(blockOriginName, 0, length(blockOriginName) - length('.${blockZone}'))
+        target: apps.outputs.fqdn
+      }
+    ]
   }
 }
 
@@ -796,7 +1044,7 @@ output knowledgeWorkerIdentity object = knowledgeOn
   : {}
 output knowledgeSetupJobName string = apps.outputs.knowledgeSetupJobName
 output platformBackupJobName string = apps.outputs.platformBackupJobName
-output assistantHost object = assistantHostEnabled
+output assistantHost object = assistantHostEnabled && !candidate
   ? {
       appName: assistantHost!.outputs.appName
       fqdn: assistantHost!.outputs.fqdn
@@ -806,6 +1054,33 @@ output assistantHost object = assistantHostEnabled
       dnsRecords: assistantHost!.outputs.dnsRecords
     }
   : {}
+output hostnameBinder object = binderOn
+  ? {
+      jobName: binderJobOn && !candidate ? hostnameBinder!.outputs.jobName : ''
+      identityName: binderIdentity!.name
+      principalId: binderIdentity!.properties.principalId
+    }
+  : {}
+output demoRecorder object = recorderOn
+  ? {
+      jobName: recorderJobOn && !candidate ? demoRecorder!.outputs.jobName : ''
+      jobId: recorderJobOn ? recorderJobId : ''
+      identityName: recorderIdentity!.name
+      principalId: recorderIdentity!.properties.principalId
+    }
+  : {}
+output blockOrigin object = empty(blockOriginName)
+  ? {}
+  : {
+      origin: blockOrigin
+      hostname: blockOriginName
+      stage: blockOriginStage
+      nameServers: !empty(blockZone) && infra ? blockOriginDns!.outputs.nameServers : []
+      dnsRecords: [
+        { type: 'CNAME', name: blockOriginName, value: apps.outputs.fqdn }
+        { type: 'TXT', name: 'asuid.${blockOriginName}', value: apps.outputs.verificationId }
+      ]
+    }
 @description('Whether this deploy applied the infrastructure, and the fingerprint it applied: deploy.yml compares the last full deploy\'s fingerprint with its own.')
 output infrastructureDeployed bool = infra
 output infraFingerprint string = infraFingerprint

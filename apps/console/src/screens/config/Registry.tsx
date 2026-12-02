@@ -22,12 +22,14 @@ import { useFormat } from '@genai/i18n/react';
 import { useRef, useState, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { useT, type T } from '../../i18n';
+import { personOf } from '../queue/lanes';
 import { navigate, splitRoute, useAsync, useHashRoute } from '../../hooks';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import type { ConfigEntry, Tenant, ValidationProblem } from '../../types';
 import { Flash, formatWhen, TableRegion, useFlash } from '../../ui';
 import { formatOrgNumber } from '../Tenants';
 import { reasonProblem } from '../../reason';
+import { ReasonField } from '../../components/ReasonField';
 
 export interface RegistryPaths {
   list: string;
@@ -56,8 +58,7 @@ interface Props {
   filter?: (entry: ConfigEntry) => boolean;
 }
 
-const who = (actor?: string) =>
-  actor ? actor.replace(/^(operator|employee):(entra:|ansattporten:|[^:]+:)?/, '') : '–';
+const who = (actor: string | undefined, t: T) => (actor ? personOf(actor, t) : '–');
 
 export const localId = (entry: ConfigEntry) =>
   entry.scope && entry.scope !== 'platform' && entry.id.startsWith(`${entry.scope}/`)
@@ -154,32 +155,6 @@ export const ScopeBar = ({ scope }: { scope: ConfigScope }) => {
   );
 };
 
-export const refusedWithoutSupport = (
-  api: ApiClient,
-  tenant: TenantView | undefined,
-  error: unknown,
-) =>
-  tenant !== undefined &&
-  !api.supportHeld(tenant.id) &&
-  error instanceof ApiError &&
-  (error.status === 404 || error.status === 403);
-
-export const SupportNeeded = ({ tenant }: { tenant: TenantView }) => {
-  const t = useT();
-  return (
-    <EmptyState title={t('config.supportNeededTitle')}>
-      <Paragraph>{t('config.supportNeededText', { name: tenant.name })}</Paragraph>
-      <Button
-        variant="secondary"
-        data-size="sm"
-        onClick={() => navigate('/support-access', { tenant: tenant.id })}
-      >
-        {t('config.supportNeededAction')}
-      </Button>
-    </EmptyState>
-  );
-};
-
 const problemText = (error: unknown, t: T) => {
   const errors =
     error instanceof ApiError
@@ -194,7 +169,8 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
   const t = useT();
   const f = useFormat();
   const [state, retry] = useAsync((signal) => api.configHistory(path, signal), [api, path]);
-  if (state.status === 'loading') return <Loading label={t('config.loadingVersions')} />;
+  if (state.status === 'loading')
+    return <Loading label={t('config.loadingVersions')} shape="list" rows={3} onRetry={retry} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   if (state.data.length === 0) return <Paragraph data-size="sm">{t('config.noChanges')}</Paragraph>;
   return (
@@ -208,7 +184,7 @@ const History = ({ api, path }: { api: ApiClient; path: string }) => {
             </Tag>
           ) : null}{' '}
           <span className="meta">
-            {formatWhen(v.at, f, t)} · {who(v.by)}
+            {formatWhen(v.at, f, t)} · {who(v.by, t)}
             {v.reason ? ` · ${v.reason}` : ''}
           </span>
         </li>
@@ -356,11 +332,11 @@ const Editor = ({
         />
       ) : null}
       {readOnly ? null : (
-        <Textfield
-          label={t('common.reason')}
+        <ReasonField
+          single
           description={t('config.reasonHint')}
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={setReason}
           error={errors.reason}
         />
       )}
@@ -434,13 +410,14 @@ export const Registry = ({
   const [open, setOpen] = useState<string | 'new'>();
   const flash = useFlash();
   if (state.status === 'loading')
-    return <Loading label={t('config.loading', { label: label.toLowerCase() })} />;
-  if (state.status === 'error')
-    return refusedWithoutSupport(api, tenant, state.error) && tenant ? (
-      <SupportNeeded tenant={tenant} />
-    ) : (
-      <ErrorState error={state.error} onRetry={retry} />
+    return (
+      <Loading
+        label={t('config.loading', { label: label.toLowerCase() })}
+        shape="table"
+        onRetry={retry}
+      />
     );
+  if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const rows = state.data.data.filter(filter ?? (() => true));
   const selected = rows.find((r) => `${r.scope ?? ''}/${r.id}` === open);
   return (
@@ -518,7 +495,7 @@ export const Registry = ({
                   <TableCell>{r.version}</TableCell>
                   <TableCell className="sm">
                     {r.at
-                      ? `${formatWhen(r.at, f, t)} · ${who(r.by)}`
+                      ? `${formatWhen(r.at, f, t)} · ${who(r.by, t)}`
                       : t('config.fromConfigFileCell')}
                   </TableCell>
                   <TableCell>

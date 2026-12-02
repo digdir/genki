@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
-import { reasonFreeWrites } from './change-reason.js';
+import { reasonFreeWrites, selfAuthenticatedWrites } from './change-reason.js';
+import { platformModules } from './composition.js';
+import { idleConnectorModule } from './design-connector/design-connector.test-utils.js';
+import { maskinportenClientsModule } from './maskinporten-clients.js';
+import { onboardingModule } from './onboarding.js';
 import { bootPlatform, digdir, testService } from './testkit.js';
 
 const kari: Principal = {
@@ -16,6 +20,22 @@ const reason = 'Endring i testen';
 const notAdminChanges = reasonFreeWrites;
 
 const throughAdminTasks = [
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/publish',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft',
+  'POST /tenants/:tenant/design-connector/requests/:request',
+  'POST /tenants/:tenant/blocks/:id/share-requests',
+  'DELETE /tenants/:tenant/blocks/:id',
+  'PUT /tenants/:tenant/blocks/:publisher/:id/cases/:case',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/cases/:case',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/proposals',
+  'DELETE /tenants/:tenant/blocks/:publisher/:id/draft/proposals/:proposal',
+  'PUT /tenants/:tenant/themes/organisation',
+  'DELETE /tenants/:tenant/themes/organisation',
+  'POST /tenants/:tenant/themes/organisation/promote',
+  'POST /tenants/:tenant/themes/organisation/rollback',
+  'POST /operator/block-share-requests/:rid/approve',
+  'POST /operator/block-share-requests/:rid/decline',
   'DELETE /operator/catalog/:kind/:id',
   'DELETE /operator/datasets/:dataset/pipelines/:id',
   'POST /operator/datasets/:dataset/fields',
@@ -69,6 +89,8 @@ const throughAdminTasks = [
   'POST /operator/datasets/:id/engine-switches/:sid/retry',
   'POST /operator/datasets/:id/engine-switches/:sid/rollback',
   'POST /operator/incidents',
+  'PUT /operator/flags/:key',
+  'PUT /tenants/:tenant/flags/:key',
   'POST /operator/incidents/:id/resolve',
   'POST /operator/model-endpoints',
   'POST /operator/onboarding/requests/:id/decision',
@@ -90,9 +112,18 @@ const throughAdminTasks = [
   'POST /recorder/demos/:id/recordings',
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',
+  'POST /recorder/recordings/:id/director',
   'POST /operator/demos/:id/recordings',
+  'POST /operator/demos/:id/storyboard',
   'POST /operator/recordings/:id/cancel',
   'PUT /operator/demo-settings',
+  'POST /operator/demo-voices/:voice/sample',
+  'PUT /recorder/voice-samples/:voice',
+  'POST /recorder/voice-samples/:voice/fail',
+  'PATCH /operator/demos/:id/scenes/:sceneId',
+  'POST /operator/demos/:id/changes/:changeId/undo',
+  'PUT /recorder/line-previews/:previewId',
+  'POST /recorder/line-previews/:previewId/fail',
   'PUT /operator/model-endpoints/:id/processor-record',
   'DELETE /operator/model-endpoints/:id/processor-record',
   'PUT /operator/operation-descriptors/:id{.+}',
@@ -103,11 +134,9 @@ const throughAdminTasks = [
   'POST /operator/skills/shares/:id/decision',
   'PUT /operator/recipes/shares/:flow',
   'DELETE /operator/recipes/shares/:flow',
-  'POST /operator/support-sessions/:id/end',
-  'POST /operator/support-sessions/:id/extend',
   'POST /operator/tasks/:task/cancel',
   'POST /operator/tenants',
-  'POST /support-sessions',
+  'POST /operator/tenants/:tenant/content-reason',
   'POST /tenants/:tenant/api-key-policies',
   'POST /tenants/:tenant/api-keys',
   'POST /tenants/:tenant/api-keys/:id/revoke',
@@ -155,6 +184,8 @@ const throughAdminTasks = [
   'POST /tenants/:tenant/services/:id/environments',
   'POST /tenants/:tenant/services/:id/environments/:environment/promote',
   'POST /tenants/:tenant/services/:id/environments/:environment/rollback',
+  'PUT /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId',
+  'POST /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId/rollback',
   'PATCH /tenants/:tenant/services/:id/environments/:environment',
   'POST /tenants/:tenant/services/:id/improvements/:pid/decision',
   'POST /tenants/:tenant/services/:id/risk-confirmations',
@@ -200,6 +231,10 @@ const throughAdminTasks = [
   'PUT /tenants/:tenant/catalog/:kind/:id',
   'PUT /tenants/:tenant/clients/:id',
   'PUT /tenants/:tenant/clients/:id/hosted',
+  'POST /tenants/:tenant/clients/:client/hostnames',
+  'DELETE /tenants/:tenant/clients/:client/hostnames/:hostname',
+  'POST /tenants/:tenant/services/:service/address',
+  'POST /internal/hostnames/:id/result',
   'PUT /tenants/:tenant/connectors/:id/credentials',
   'PUT /tenants/:tenant/datasets/:dataset/pipelines/:id',
   'PUT /tenants/:tenant/datasets/:id',
@@ -224,7 +259,17 @@ const throughAdminTasks = [
   'PUT /tenants/:tenant/triggers/:id/pause',
 ];
 
-const boot = () => bootPlatform({ people: { kari }, services: ['hjelper'] });
+const boot = () =>
+  bootPlatform({
+    people: { kari },
+    services: ['hjelper'],
+    modules: [
+      ...platformModules,
+      onboardingModule,
+      maskinportenClientsModule,
+      idleConnectorModule(digdir),
+    ],
+  });
 
 describe('writes run as admin tasks', () => {
   it('creating, changing and deleting a project are audited admin tasks', async () => {
@@ -383,7 +428,7 @@ describe('the change-reason header', () => {
           )
           .map((r) => `${r.method} ${r.path}`),
       ),
-    ].filter((route) => !(route in reasonFreeWrites));
+    ].filter((route) => !(route in reasonFreeWrites) && !selfAuthenticatedWrites.has(route));
 
   const concrete = (template: string) =>
     template.replace(':tenant', digdir).replace(/:[A-Za-z]+(\{[^}]*\})?/g, 'x');
@@ -416,8 +461,8 @@ describe('the change-reason header', () => {
 
   it('accepts the reason in the body only on the routes that document it', async () => {
     const { send } = await boot();
-    const res = await send('/support-sessions', 'kari', {
-      body: { tenant: digdir, reason: 'for kort', minutes: 5 },
+    const res = await send(`/operator/tenants/${digdir}/content-reason`, 'kari', {
+      body: { reason: 'for kort' },
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ errors: [{ path: 'change-reason' }] });

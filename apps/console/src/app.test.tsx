@@ -47,7 +47,7 @@ describe('a locked environment', () => {
 
     expect(
       await screen.findByText(
-        'Låst testmiljø: du kan se deg rundt, men endringer, modeller og innlesing krever innlogging med Entra ID.',
+        'Låst testplattform: du kan se deg rundt, men endringer, modeller og innlesing krever innlogging med Entra ID.',
       ),
     ).toBeTruthy();
   });
@@ -62,14 +62,14 @@ describe('a locked environment', () => {
 
     await waitFor(() => expect(seen.some((url) => url.endsWith('/me'))).toBe(true));
     expect(await screen.findByRole('heading', { level: 1, name: 'Virksomheter' })).toBeTruthy();
-    expect(screen.queryByText(/Låst testmiljø/)).toBeNull();
+    expect(screen.queryByText(/Låst testplattform/)).toBeNull();
   });
 
   it('shows no banner when the environment is not locked', async () => {
     await signedIn('#/tenants', [operatorRole], health(false));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Virksomheter' })).toBeTruthy();
-    expect(screen.queryByText(/Låst testmiljø/)).toBeNull();
+    expect(screen.queryByText(/Låst testplattform/)).toBeNull();
   });
 });
 
@@ -93,15 +93,14 @@ describe('operator shell', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('links to the system atlas screen inside the console from the support menu', async () => {
+  it('links to the system atlas screen inside the console from the user menu', async () => {
     await signedIn('#/tenants');
 
-    const menu = screen.getByRole('navigation', { name: 'Konsollmeny' });
-    const atlas = within(menu).getByRole('link', { name: 'Systematlas' });
+    fireEvent.click(screen.getByRole('button', { name: 'Brukermeny for Lise Dahl' }));
+    const atlas = screen.getByRole('menuitem', { name: 'Systematlas' });
 
     expect(atlas.getAttribute('href')).toBe('#/atlas');
     expect(atlas.getAttribute('target')).toBeNull();
-    expect(within(menu).getByText('Atlaset finnes bare på engelsk.')).toBeTruthy();
   });
 
   it('shows the atlas on the whole view without the console shell on the atlas route', async () => {
@@ -115,34 +114,22 @@ describe('operator shell', () => {
     expect(screen.queryByText('Driftskonsoll')).toBeNull();
   });
 
-  it('shows the dark header, audit notice, grouped menu with badges and the current page', async () => {
+  it('shows the environment, the grouped menu with the current page and a skip link', async () => {
     await signedIn('#/shared-services');
 
-    expect(screen.getByText('Driftskonsoll')).toBeTruthy();
+    expect(screen.getAllByText('Driftskonsoll').length).toBeGreaterThan(0);
     expect(screen.getByText('Lokalt')).toBeTruthy();
-    expect(screen.getByRole('note').textContent).toMatch(/Alt du gjør her, logges i Revisjon/);
     const menu = screen.getByRole('navigation', { name: 'Konsollmeny' });
     expect(
       within(menu)
         .getAllByRole('list')
         .map((l) => l.getAttribute('aria-labelledby')),
-    ).toEqual(['gruppe-customers', 'gruppe-platform', 'gruppe-support']);
-    for (const label of [
-      'Tillegg',
-      'Søkemotorer',
-      'Innstillinger',
-      'Kvalitet',
-      'Kvalitet i alle tjenester',
-      'Sporing og evaluering',
-    ])
+    ).toEqual(['gruppe-work', 'gruppe-platform']);
+    for (const label of ['Katalog', 'Logg', 'Kvalitet', 'Innstillinger'])
       expect(within(menu).getByRole('link', { name: label })).toBeTruthy();
-    expect(within(menu).queryByRole('link', { name: 'Dommere' })).toBeNull();
     expect(
       within(menu).getByRole('link', { name: 'Delte tjenester' }).getAttribute('aria-current'),
     ).toBe('page');
-    expect(await within(menu).findByRole('link', { name: /3 feil/ })).toBeTruthy();
-    expect(await within(menu).findByRole('link', { name: /venter på beslutning/ })).toBeTruthy();
-    expect(within(menu).getByRole('link', { name: 'Oppstart' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Hopp til hovedinnhold' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Meny' }).getAttribute('aria-expanded')).toBe(
       'false',
@@ -177,7 +164,7 @@ describe('operator shell', () => {
   it('shows only a replacement notice on the old platform defaults page', async () => {
     await signedIn('#/platform-defaults');
 
-    expect(screen.getByRole('heading', { name: 'Denne siden er erstattet' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Denne siden er erstattet' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Åpne Innstillinger' }).getAttribute('href')).toBe(
       '#/settings',
     );
@@ -187,38 +174,31 @@ describe('operator shell', () => {
 describe('virksomheter', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('lists tenants with KPIs, status as text and a quota warning', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-07T12:00:00+02:00'));
+  it('shows the status as text and the organisation number in groups of three', async () => {
     await signedIn();
 
     const table = await screen.findByRole('table');
-    expect(screen.getByText('Tokens i oktober', { selector: 'dt' })).toBeTruthy();
     const row = within(table)
-      .getByRole('rowheader', { name: /Eksempeldirektoratet/ })
+      .getByRole('link', { name: 'Testetaten' })
       .closest('tr') as HTMLElement;
     expect(within(row).getByText('Aktiv')).toBeTruthy();
-    expect(within(row).getByText('Nær kvoten')).toBeTruthy();
-    expect(within(row).getByText('11 i bruk av 14')).toBeTruthy();
-    expect(within(table).getByText(/999 888 777/)).toBeTruthy();
+    expect(within(row).getByText('999 888 777')).toBeTruthy();
   });
 
-  it('filters by status and search, and blocks support access for tenants in onboarding', async () => {
+  it('filters by status and search, and offers to reset when nothing matches', async () => {
     await signedIn();
     await screen.findByRole('table');
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Oppstart' }));
-    const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('row')).toHaveLength(4);
-    const blocked = within(table).getByRole('button', {
-      name: 'Støttetilgang til Eksempel kommune',
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), {
+      target: { value: 'onboarding' },
     });
-    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(4);
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk etter navn eller org.nr.' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk' }), {
       target: { value: 'finnes ikke' },
     });
-    expect(screen.getByText(/Ingen virksomheter passer søket/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Nullstill søket' }));
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(12);
   });
 
   it('shows an error with retry when tenants cannot be loaded', async () => {
@@ -229,76 +209,13 @@ describe('virksomheter', () => {
   });
 });
 
-describe('støttetilgang', () => {
-  it('needs a reason of 10 characters, then shows a banner on every page saying changes are logged', async () => {
-    await signedIn('#/support-access?tenant=999888777');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Start støttetilgang' }));
-    expect(await screen.findByText('Før du kan starte, må du rette opp i dette:')).toBeTruthy();
-    expect(screen.getAllByText(/Nå er det 0/).length).toBeGreaterThan(0);
-
-    fireEvent.change(screen.getByRole('textbox', { name: /Begrunnelse/ }), {
-      target: { value: 'Kunden ser ikke kvoten riktig, sak DIG-4420' },
-    });
-    fireEvent.click(screen.getByRole('radio', { name: '15 minutter' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start støttetilgang' }));
-
-    expect(
-      await screen.findByRole('heading', { name: 'Portalen til Testetaten, støttetilgang' }),
-    ).toBeTruthy();
-    const banner = screen
-      .getAllByRole('status')
-      .find((s) => s.textContent?.includes('Støttetilgang til Testetaten')) as HTMLElement;
-    expect(banner.textContent).toMatch(/endringer logges som «Endring fra Digdir» · 15 min igjen/);
-
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Konsollmeny' })).getByRole('link', {
-        name: 'Revisjon',
-      }),
-    );
-    expect(await screen.findByRole('heading', { level: 1, name: 'Revisjon' })).toBeTruthy();
-    expect(screen.getByText(/Støttetilgang til Testetaten/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Avslutt økten' }));
-    await waitFor(() => expect(screen.queryByText(/Støttetilgang til Testetaten/)).toBeNull());
-  });
-});
-
 describe('revisjon', () => {
   afterEach(() => vi.useRealTimers());
-
-  it('lists every action across tenants and filters by Digdir, person and action', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-10-07T12:00:00+02:00'));
-    await signedIn('#/audit');
-
-    const log = await screen.findByRole('region', { name: 'Revisjonslogg' });
-    expect(screen.getByText('10 hendelser')).toBeTruthy();
-    expect(within(log).getAllByText('Digdir').length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Bare handlinger fra Digdir' }));
-    expect(screen.getByText('5 hendelser')).toBeTruthy();
-
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Person' }), {
-      target: { value: 'Jon' },
-    });
-    expect(screen.getByText('2 hendelser')).toBeTruthy();
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Handling' }), {
-      target: { value: 'Satte modell til utfasing' },
-    });
-    expect(within(log).getByText('Microsoft avslutter versjonen')).toBeTruthy();
-
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Person' }), {
-      target: { value: 'ingen slik' },
-    });
-    expect(screen.getByText(/Ingen hendelser passer filteret/)).toBeTruthy();
-  });
 
   it('shows readable actions, tenant names and "Person i" instead of raw ids', async () => {
     const base = mockFetch();
     const raw: typeof fetch = async (input, init) =>
-      String(input).endsWith('/operator/audit')
+      String(input).includes('/operator/audit?')
         ? Response.json({
             data: [
               {
@@ -326,20 +243,20 @@ describe('revisjon', () => {
         : base(input, init);
     await signedIn('#/audit', [operatorRole], raw);
 
-    const log = await screen.findByRole('region', { name: 'Revisjonslogg' });
+    const log = await screen.findByRole('region', { name: 'Logg' });
     const first = within(log).getByText('Ny innlesing').closest('tr') as HTMLElement;
     expect(within(first).getByText('Startet innlesing')).toBeTruthy();
-    expect(within(first).getByText('Person i Digdir')).toBeTruthy();
+    expect(await within(first).findByText('Person i Digdir')).toBeTruthy();
     expect(first.textContent).not.toMatch(/991825827|7f3c9a|platform\./);
     const second = within(log).getByText('Test').closest('tr') as HTMLElement;
-    expect(within(second).getByText('Annen handling')).toBeTruthy();
+    expect(within(second).getByText(/^Annen handling/)).toBeTruthy();
     expect(await within(second).findByText('Person i Testetaten')).toBeTruthy();
   });
 
   it('names platform actions, like loading the local configuration, as the platform', async () => {
     const base = mockFetch();
     const raw: typeof fetch = async (input, init) =>
-      String(input).endsWith('/operator/audit')
+      String(input).includes('/operator/audit?')
         ? Response.json({
             data: [
               {
@@ -357,16 +274,16 @@ describe('revisjon', () => {
         : base(input, init);
     await signedIn('#/audit', [operatorRole], raw);
 
-    const log = await screen.findByRole('region', { name: 'Revisjonslogg' });
+    const log = await screen.findByRole('region', { name: 'Logg' });
     const row = within(log).getByText('local configuration').closest('tr') as HTMLElement;
     expect(within(row).getByText('Plattformen')).toBeTruthy();
     expect(row.textContent).not.toMatch(/Person i/);
   });
 
-  it('shows the person and the service a publish concerns, with a link to the service', async () => {
+  it('shows the person and the service a publish concerns', async () => {
     const base = mockFetch();
     const raw: typeof fetch = async (input, init) =>
-      String(input).endsWith('/operator/audit')
+      String(input).includes('/operator/audit?')
         ? Response.json({
             data: [
               {
@@ -385,19 +302,17 @@ describe('revisjon', () => {
         : base(input, init);
     await signedIn('#/audit', [operatorRole], raw);
 
-    const log = await screen.findByRole('region', { name: 'Revisjonslogg' });
+    const log = await screen.findByRole('region', { name: 'Logg' });
     const row = within(log).getByText('Ny versjon av klarspråk').closest('tr') as HTMLElement;
-    expect(within(row).getByText('Kari Testansatt')).toBeTruthy();
-    expect(within(row).getByText('versjon 3')).toBeTruthy();
-    fireEvent.click(within(row).getByRole('button', { name: 'klarsprak' }));
-    expect(window.location.hash).toContain('/tenants/services');
-    expect(window.location.hash).toContain('id=klarsprak');
+    expect(within(row).getByText(/^Kari Testansatt/)).toBeTruthy();
+    expect(row.textContent).toMatch(/klarsprak/);
+    expect(row.textContent).toMatch(/versjon 3/);
   });
 
   it('explains how to see a log when the cross-tenant log is not available', async () => {
     const base = mockFetch();
     const missing: typeof fetch = async (input, init) =>
-      String(input).endsWith('/operator/audit')
+      String(input).includes('/operator/audit?')
         ? new Response('{}', { status: 404 })
         : base(input, init);
     await signedIn('#/audit', [operatorRole], missing);
@@ -419,7 +334,8 @@ describe('language choice for operators', () => {
       </LocaleProvider>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Språk / Language' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Brukermeny for Lise Dahl' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Språk / Language' }));
     const choice = await screen.findByRole('group', { name: 'Språk / Language', hidden: true });
     fireEvent.click(within(choice).getByRole('radio', { name: 'English', hidden: true }));
 

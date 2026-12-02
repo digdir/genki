@@ -45,8 +45,6 @@ interface Loaded {
   norwayOnly: boolean;
 }
 
-const noDirtyGuard = () => undefined;
-
 const nameFromSlug = (list: string[], id: string) => list.find((n) => slug(n) === id);
 
 const View = ({
@@ -172,7 +170,7 @@ const View = ({
           onOpen={setPanel}
         />
         <section aria-labelledby="settings-transfer-h" className="stack-sm">
-          <Heading level={2} data-size="xs" id="settings-transfer-h">
+          <Heading level={3} data-size="xs" id="settings-transfer-h">
             {t('settings.transferHeading')}
           </Heading>
           {transfer}
@@ -194,14 +192,7 @@ const View = ({
           </div>
         </div>
         {flashView}
-        <CommonSettings
-          api={api}
-          tenant={tenant}
-          live={live}
-          rows={rows}
-          onSaved={setRows}
-          onDirty={noDirtyGuard}
-        />
+        <CommonSettings api={api} tenant={tenant} live={live} rows={rows} onSaved={setRows} />
         {panelView}
       </div>
     );
@@ -311,7 +302,7 @@ const TenantSettingsLoading = ({
   );
 };
 
-/** `section: 'all'` is the table of every setting key, shown under Utviklerverktøy. */
+/** `section: 'all'` is the table of every setting key, shown under Integrasjoner. */
 export const Settings = ({
   section = 'common',
   ...props
@@ -394,7 +385,7 @@ export const Settings = ({
         )}
         {context.kind === 'tenant' ? (
           <>
-            <Heading level={2} data-size="xs">
+            <Heading level={section === 'all' ? 3 : 2} data-size="xs">
               {t('settings.loadFailedTitle')}
             </Heading>
             <p>

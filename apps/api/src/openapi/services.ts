@@ -6,9 +6,15 @@ import { serviceIntents, skillIntents, unavailableReasons } from '@genai/strateg
 import { turnBody } from '../assistant.js';
 import { InputField } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
+import { blockDraftRoutes } from './block-drafts.js';
+import { blockReviewRoutes } from './block-reviews.js';
 import { blockRoutes } from './blocks.js';
+import { realAnswerRoutes } from './real-answers.js';
+import { liveDraftRoutes } from './live-drafts.js';
+import { designConnectorRoutes } from './design-connector.js';
 import type { PlatformModuleFactory } from '../platform-modules.js';
 import { runSchema } from '../playground.js';
+import { withContentReasons } from './content-reason.js';
 
 const pathParam = (name: string, example?: string) =>
   z.string().openapi({ param: { name, in: 'path' }, ...(example ? { example } : {}) });
@@ -634,6 +640,54 @@ const ServiceEnvironments = z
   .openapi('ServiceEnvironments');
 
 const environment = pathParam('environment', 'test');
+
+const blockParams = z.object({
+  tenant,
+  id: service,
+  environment,
+  publisher: pathParam('publisher', '991825827'),
+  blockId: pathParam('blockId', 'sporsmal-kort'),
+});
+
+const EnvironmentBlockMoved = ServiceEnvironments.extend({
+  environment: z.string(),
+  version: z.number().int().describe('The version the environment runs now'),
+  previousVersion: z.number().int().describe('The version it ran before'),
+  block: z.object({
+    publisher: z.string(),
+    id: z.string(),
+    version: z.number().int().describe('The edition the environment uses now'),
+    previousVersion: z.number().int().describe('The edition it used before'),
+  }),
+  published: z
+    .array(z.number().int())
+    .describe(
+      'The versions published: the one for the environment, then, when the environment was pinned, a copy of the latest version so the latest and the environments that follow publishes keep what they had',
+    ),
+  warnings: z
+    .array(z.object({ path: z.string(), message: z.string() }))
+    .optional()
+    .describe(
+      'At latestVersion when the copy of the latest version could not be published, so the followers were pinned instead',
+    ),
+}).openapi('EnvironmentBlockMoved');
+
+const blockErrors = {
+  400: problem(
+    'Missing reason, or a version or environmentVersion that is not a positive whole number',
+  ),
+  ...tenantErrors,
+  404: problem(
+    'No such service or environment, or an edition of the design element this organisation may not use',
+  ),
+  409: problem(
+    'The version the environment runs does not use the design element, already uses that edition, or no longer is environmentVersion; or the service is archived or was published meanwhile',
+  ),
+  422: problem('The new version fails the checks of a publish'),
+};
+
+const blockProblemTypes =
+  'Types: urn:genai:problem:environment-moved, environment-published-meanwhile, environment-block-not-placed, environment-block-unchanged, environment-block-unknown, environment-block-no-earlier and environment-block-live-only';
 
 const RiskConfirmation = z
   .object({ riskClass: z.enum(['limited', 'high']), by: z.string(), at: z.string() })
@@ -1313,12 +1367,28 @@ const PlaygroundResult = z
         version: z.union([z.string(), z.number()]).optional(),
         publishedAt: z.string().optional(),
         publisher: z.string().optional(),
+        documentType: z.string().optional(),
         score: z.number().optional(),
       }),
     ),
     citations: z.array(z.object({ index: z.number().int(), chunkId: z.string() })).optional(),
     markers: z
-      .array(z.object({ marker: z.string(), chunk_id: z.string(), document: z.string() }))
+      .array(
+        z.object({
+          marker: z.string(),
+          chunk_id: z.string(),
+          document: z.string(),
+          quote: z
+            .object({
+              type: z.literal('TextQuoteSelector'),
+              exact: z.string(),
+              prefix: z.string(),
+              suffix: z.string(),
+            })
+            .optional()
+            .describe('The words the marker rests on in its excerpt, when the model cited them.'),
+        }),
+      )
       .optional()
       .describe(
         'The excerpt each `[N]` in the answer cites, in marker order, as `/v1` gives them. Left out when the answer cites documents, where `[N]` names the N-th document, or cites no excerpt among the sources.',
@@ -1401,7 +1471,7 @@ const DriftItem = z.object({
   differences: z.array(z.string()).optional(),
 });
 
-export const serviceRoutes: RouteConfig[] = [
+export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services',
@@ -1475,6 +1545,9 @@ export const serviceRoutes: RouteConfig[] = [
       400: problem('Missing definition or invalid baseVersion'),
       ...tenantErrors,
       409: problem('The draft was changed by someone else'),
+      422: problem(
+        'An internal service from someone who is not an operator, or a new ref to an archived block',
+      ),
     },
   }),
   createRoute({
@@ -1784,7 +1857,7 @@ export const serviceRoutes: RouteConfig[] = [
     method: 'delete',
     path: '/tenants/{tenant}/services/{id}',
     summary:
-      'Delete an archived service for good: its definition, every version, its draft, its environments and the step flows of the organisation that nothing else still stored runs. Runs, conversations and documents stay and follow normal retention (ADR 0011). The id can be used again. Needs manage-services; audited',
+      'Delete an archived service for good: its definition, every version, its draft, its environments, the step flows of the organisation that nothing else still stored runs, and the hosted Client genki made for its address, whose hostnames are released. Runs, conversations and documents stay and follow normal retention (ADR 0011). The id can be used again. Needs manage-services; audited',
     request: { params: z.object({ tenant, id: service }), headers: changeReason },
     responses: {
       200: audited(
@@ -1793,15 +1866,16 @@ export const serviceRoutes: RouteConfig[] = [
           deleted: z.literal(true),
           versions: z.number().int(),
           stepFlows: z.array(z.string()),
+          address: z.object({ client: z.string(), hostnames: z.array(z.string()) }).optional(),
         }),
         'Deleted',
       ),
-      400: problem('Missing reason'),
+      400: problem('Missing reason, or the address genki made could not be removed'),
       ...tenantErrors,
       404: problem('No such service'),
       409: {
         description:
-          'urn:genai:problem:service-not-archived: only an archived service can be deleted. urn:genai:problem:service-in-use: a frontend, a live API key or another service that is not archived still uses it; errors name them, with path frontends, apiKeys or services',
+          'urn:genai:problem:service-not-archived: only an archived service can be deleted. urn:genai:problem:service-in-use: a frontend someone made, a live API key or another service that is not archived still uses it; errors name them, with path frontends, apiKeys or services and the id of each one in this organisation',
         content: {
           'application/problem+json': {
             schema: z.object({
@@ -1811,7 +1885,9 @@ export const serviceRoutes: RouteConfig[] = [
               ]),
               title: z.string(),
               status: z.literal(409),
-              errors: z.array(z.object({ path: z.string(), message: z.string() })),
+              errors: z.array(
+                z.object({ path: z.string(), message: z.string(), id: z.string().optional() }),
+              ),
             }),
           },
         },
@@ -1898,6 +1974,15 @@ export const serviceRoutes: RouteConfig[] = [
                 ),
               previousVersion: z.number().int().nullable(),
               from: z.string().optional().describe('On a promotion: the environment it came from'),
+              block: z
+                .object({
+                  publisher: z.string(),
+                  id: z.string(),
+                  version: z.number().int(),
+                  previousVersion: z.number().int(),
+                })
+                .optional()
+                .describe('When one design element changed: its edition after and before'),
               at: z.string(),
               by: z.string(),
               byName: z.string().optional().describe('When genki knows the name'),
@@ -2017,6 +2102,54 @@ export const serviceRoutes: RouteConfig[] = [
       ...tenantErrors,
       404: problem('No such service or environment'),
       409: problem('prod is the only environment'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/services/{id}/environments/{environment}/blocks/{publisher}/{blockId}',
+    summary: `Put one edition of a design element into one environment: publishes a new version from the version the environment runs with only that pin moved, and points the environment at it. Environments that follow publishes keep what they run. Needs manage-services; audited. ${blockProblemTypes}`,
+    request: {
+      params: blockParams,
+      headers: changeReason,
+      body: body(
+        z.object({
+          version: z.number().int().positive().describe('The edition of the design element'),
+          environmentVersion: z
+            .number()
+            .int()
+            .positive()
+            .optional()
+            .describe('Refused unless the environment still runs this version'),
+        }),
+      ),
+    },
+    responses: { 200: audited(EnvironmentBlockMoved, 'Moved'), ...blockErrors },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/services/{id}/environments/{environment}/blocks/{publisher}/{blockId}/rollback',
+    summary:
+      'Put back the edition of a design element prod, the edition in use, used before its last change through the call above, or a named edition, the same way; the test edition stays where it is. Needs manage-services; audited',
+    request: {
+      params: blockParams,
+      headers: changeReason,
+      body: body(
+        z.object({
+          version: z.number().int().positive().optional().describe('The edition to put back'),
+          environmentVersion: z.number().int().positive().optional(),
+        }),
+        false,
+      ),
+    },
+    responses: {
+      200: audited(EnvironmentBlockMoved, 'Rolled back'),
+      ...blockErrors,
+      400: problem(
+        'Missing reason, an environment other than prod, or a version that is not a positive whole number',
+      ),
+      409: problem(
+        'Nothing to roll back to, the environment no longer uses the edition its last change put in, or as for the call above',
+      ),
     },
   }),
   createRoute({
@@ -2610,7 +2743,7 @@ export const serviceRoutes: RouteConfig[] = [
       201: audited(SkillDetail, 'Created'),
       ...signedIn,
       404: problem('The tenant is not reachable for the caller'),
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       409: problem('The id is taken'),
       422: problem('Invalid id'),
     },
@@ -2629,7 +2762,7 @@ export const serviceRoutes: RouteConfig[] = [
       400: problem('No file'),
       ...signedIn,
       404: problem('The tenant is not reachable for the caller'),
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       409: problem('The id is taken'),
       422: problem('Invalid package'),
     },
@@ -2659,7 +2792,7 @@ export const serviceRoutes: RouteConfig[] = [
       200: audited(SkillDetail, 'Saved'),
       400: problem('Missing definition'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such own skill, or the tenant is not reachable for the caller'),
       409: problem('The draft was changed by someone else'),
     },
@@ -2723,7 +2856,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       200: json(SkillTestRun, 'Run'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such own skill or draft, or the tenant is not reachable for the caller'),
       422: problem('The test set cannot run'),
     },
@@ -2739,7 +2872,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       200: audited(SkillDetail, 'Removed'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem(
         'No such skill, draft or test case, or the tenant is not reachable for the caller',
       ),
@@ -2755,7 +2888,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       201: audited(SkillFix, 'Proposed fix'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such skill or draft, or the tenant is not reachable for the caller'),
       409: problem('No failed cases, the optimiser is not published, or no model is available'),
       422: problem('The assistant did not answer or proposed no change'),
@@ -2772,7 +2905,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       200: audited(SkillDetail, 'Applied'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such skill, draft or fix, or the tenant is not reachable for the caller'),
       409: problem('The draft changed since the fix was proposed'),
     },
@@ -2814,7 +2947,7 @@ export const serviceRoutes: RouteConfig[] = [
       ),
       400: problem('Missing or short reason'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such skill or draft, or the tenant is not reachable for the caller'),
       409: problem('No changes to publish'),
       422: {
@@ -2849,7 +2982,7 @@ export const serviceRoutes: RouteConfig[] = [
       202: audited(SkillShare, 'Requested'),
       400: problem('Missing or short reason'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such own skill, or the tenant is not reachable for the caller'),
       409: problem('Already pending or shared'),
       422: problem('Not confirmed, or no published version'),
@@ -2866,7 +2999,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       200: audited(SkillShare, 'Withdrawn'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem(
         'No such skill or nothing shared, or the tenant is not reachable for the caller',
       ),
@@ -2896,7 +3029,7 @@ export const serviceRoutes: RouteConfig[] = [
     responses: {
       201: audited(SkillDetail, 'Copied'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such skill or version, or the tenant is not reachable for the caller'),
       409: problem('The id is taken'),
       422: problem('Invalid id'),
@@ -2943,7 +3076,7 @@ export const serviceRoutes: RouteConfig[] = [
       ),
       400: problem('No file'),
       ...signedIn,
-      403: problem('Missing right, or a read-only support session'),
+      403: problem('Missing right'),
       404: problem('No such own skill, or the tenant is not reachable for the caller'),
       422: problem('No name, too large, or refused by the store'),
     },
@@ -3234,14 +3367,23 @@ export const serviceRoutes: RouteConfig[] = [
       ...operatorErrors,
     },
   }),
-];
+]);
 
 type DocumentedApp = { openAPIRegistry?: { registerPath(route: RouteConfig): void } };
 
 export const documentServiceRoutes = (app: unknown) => {
   const registry = (app as DocumentedApp).openAPIRegistry;
   if (!registry) return;
-  for (const route of [...serviceRoutes, ...blockRoutes]) registry.registerPath(route);
+  for (const route of [
+    ...serviceRoutes,
+    ...blockRoutes,
+    ...blockDraftRoutes,
+    ...liveDraftRoutes,
+    ...blockReviewRoutes,
+    ...realAnswerRoutes,
+    ...designConnectorRoutes,
+  ])
+    registry.registerPath(route);
 };
 
 export const servicesOpenApiModule: PlatformModuleFactory = () => ({

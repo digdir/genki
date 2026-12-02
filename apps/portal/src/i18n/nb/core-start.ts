@@ -27,9 +27,9 @@ export const dataHandling = defineNamespace({
   stored3: 'Innholdet slettes når innholdsnøkkelen slettes.',
   access1: 'Administratorer i virksomheten ser tilbakemeldinger samlet og uten navn.',
   access2:
-    'Driftere hos Digdir ser innhold bare gjennom en støtteøkt. Støtteøkten er tidsbegrenset, har en begrunnelse og vises i loggen til virksomheten.',
+    'Driftere hos Digdir ser innhold bare når de har oppgitt en grunn. Grunnen gjelder ut dagen, og hver gang de ser innhold, vises det i loggen til virksomheten med grunnen.',
   access3:
-    'I en støtteøkt kan Digdir endre oppsettet på vegne av virksomheten. Hver endring vises i loggen som «Endring fra Digdir», med navnet til den som gjorde den. Digdir lager aldri API-nøkler for virksomheten.',
+    'Digdir kan endre oppsettet og grensene på vegne av virksomheten. Hver endring vises i loggen som «Endring fra Digdir», med navnet til den som gjorde den. Digdir lager aldri API-nøkler for virksomheten.',
   logged1: 'Hver kjøring registreres i kjøringsloggen til virksomheten.',
   logged2: 'Plattformens driftslogger inneholder ikke spørsmål eller svar.',
   marking1: 'Svar fra plattformen er merket «Svar laget med KI» på skjermen.',
@@ -48,8 +48,7 @@ export const dataHandling = defineNamespace({
 export const start = defineNamespace({
   login: 'Logg inn',
   loginFailed: 'Innloggingen mislyktes. Prøv igjen.',
-  sharedSub:
-    'Digdir drifter og tester disse. Alle virksomheter kan bruke dem så snart de har tilgang.',
+  sharedSub: 'Klarspråk og nynorsk er prøvd i test. De andre er planlagt.',
   shared1Title: 'Klarspråk',
   shared1Body: 'Skriver om tekst så den blir lettere å forstå, uten å endre innholdet.',
   shared1Example: 'Brukes for eksempel på vedtaksbrev før de sendes.',
@@ -116,13 +115,13 @@ export const start = defineNamespace({
   step2Title: 'Digdir godkjenner',
   step2Body:
     'Digdir behandler forespørselen og registrerer virksomheten. Du ser status i portalen, og logger inn på nytt når forespørselen er godkjent.',
-  step3Title: 'Gi rettighet i Altinn',
+  step3Title: 'Gi rettighet',
   step3Body:
-    'Den som styrer tilganger i Altinn hos dere, gir én person rettigheten «Administrere tjenester». Den personen logger inn i portalen.',
+    'Den som styrer tilganger hos dere, gir én person rettigheten «Administrere tjenester». Den personen logger inn i portalen.',
   step4Title: 'Lag den første tjenesten',
   step4Body:
-    'Prøv en delt tjeneste, eller beskriv jobben og la assistenten hjelpe dere. Gi kolleger tilgang i Altinn når tjenesten er klar.',
-  operatedBy: 'Driftes av Digitaliseringsdirektoratet',
+    'Prøv en delt tjeneste, eller beskriv jobben og la assistenten hjelpe dere. Gi kolleger tilgang når tjenesten er klar.',
+  operatedBy: 'Utforskes av Digitaliseringsdirektoratet sammen med KS og KS Digital',
   footer: 'Bunntekst',
   privacy: 'Personvernerklæring',
   accessibility: 'Tilgjengelighetserklæring',

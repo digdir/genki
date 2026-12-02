@@ -1,8 +1,15 @@
-import { ExternalLinkIcon } from '@navikt/aksel-icons';
-import { Avatar, Button, Field, Heading, Label, Textarea } from '@digdir/designsystemet-react';
+import {
+  Avatar,
+  Button,
+  Field,
+  Heading,
+  Label,
+  Link,
+  Textarea,
+} from '@digdir/designsystemet-react';
+import { altinnActionNames, altinnResourceTitle } from '@genai/contracts';
 import { useEffect, useId, useState } from 'react';
 import { BusyButton } from '../components/BusyButton';
-import { Icon } from '../components/Icon';
 import { accessManagers } from '../data/access';
 import { useT, type PlainKey } from '../i18n';
 import type { PortalRight } from '../types';
@@ -21,24 +28,44 @@ const askRights: readonly (readonly [PortalRight, PlainKey])[] = [
   ['use-services', 'noAccess.useDesc'],
   ['manage-services', 'noAccess.servicesDesc'],
   ['manage-datasets', 'noAccess.datasetsDesc'],
+  ['register-building-blocks', 'noAccess.blocksDesc'],
   ['view-usage', 'noAccess.usageDesc'],
 ];
+
+export interface EntraGroups {
+  contact?: string | undefined;
+}
 
 interface Actions {
   onRecheck?: (() => Promise<boolean>) | undefined;
   onSwitchOrg?: (() => void) | undefined;
 }
 
+const GroupsAsk = ({ groups }: { groups: EntraGroups }) => {
+  const t = useT();
+  return (
+    <p className="body-md">
+      {groups.contact
+        ? t('noAccess.whoGroups', { contact: groups.contact })
+        : t.rich('noAccess.whoGroupsDigdir', {
+            link: (c) => <Link href="#/contact">{c}</Link>,
+          })}
+    </p>
+  );
+};
+
 const NoAccessContent = ({
   name,
   organisation,
   live,
+  groups,
   onRecheck,
   onSwitchOrg,
 }: {
   name: string;
   organisation: string;
   live: boolean;
+  groups?: EntraGroups | undefined;
 } & Actions) => {
   const t = useT();
   const product = t('noAccess.product');
@@ -46,7 +73,13 @@ const NoAccessContent = ({
   const [copied, setCopied] = useState('');
   const [checking, setChecking] = useState(false);
   const [checkMsg, setCheckMsg] = useState('');
-  const request = t('noAccess.request', { product, organisation, name });
+  const request = t('noAccess.request', {
+    product,
+    organisation,
+    name,
+    right: altinnActionNames['use-services'],
+    resource: altinnResourceTitle,
+  });
   useEffect(() => {
     if (!checking || onRecheck) return;
     const timer = setTimeout(() => {
@@ -69,12 +102,14 @@ const NoAccessContent = ({
         <Heading level={2} data-size="xs" id="hvem-h">
           {t('noAccess.whoHeading')}
         </Heading>
-        {live ? (
+        {groups ? (
+          <GroupsAsk groups={groups} />
+        ) : live ? (
           <p className="body-md">{t('noAccess.whoLive', { organisation })}</p>
         ) : (
           <p className="meta-md">{t('noAccess.whoMock', { organisation })}</p>
         )}
-        {live ? null : (
+        {live || groups ? null : (
           <ul className="plain-list manager-list">
             {accessManagers.map((m) => (
               <li key={m.email}>
@@ -95,59 +130,56 @@ const NoAccessContent = ({
         )}
       </section>
 
-      <section aria-labelledby="be-h" className="stack-sm">
-        <Heading level={2} data-size="xs" id="be-h">
-          {t('noAccess.askHeading')}
-        </Heading>
-        <p className="body-md">{t('noAccess.askMost')}</p>
-        <dl className="rights-list">
-          {askRights.map(([right, description]) => (
-            <div key={right}>
-              <dt>{rightLabel(t, right)}</dt>
-              <dd>{t(description)}</dd>
+      {groups ? null : (
+        <>
+          <section aria-labelledby="be-h" className="stack-sm">
+            <Heading level={2} data-size="xs" id="be-h">
+              {t('noAccess.askHeading')}
+            </Heading>
+            <p className="body-md">{t('noAccess.askMost')}</p>
+            <dl className="rights-list">
+              {askRights.map(([right, description]) => (
+                <div key={right}>
+                  <dt>{rightLabel(t, right)}</dt>
+                  <dd>{t(description)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section aria-labelledby="melding-h" className="stack-sm">
+            <Heading level={2} data-size="xs" id="melding-h">
+              {t('noAccess.sendHeading')}
+            </Heading>
+            <Field>
+              <Label htmlFor={messageId}>{t('noAccess.suggested')}</Label>
+              <Textarea id={messageId} rows={5} readOnly value={request} />
+            </Field>
+            <div className="actions">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(request).catch(() => undefined);
+                  setCopied(t('noAccess.copied'));
+                }}
+              >
+                {t('noAccess.copyMessage')}
+              </Button>
+              <span role="status" className="body-md">
+                {copied}
+              </span>
             </div>
-          ))}
-        </dl>
-      </section>
+          </section>
+        </>
+      )}
 
-      <section aria-labelledby="melding-h" className="stack-sm">
-        <Heading level={2} data-size="xs" id="melding-h">
-          {t('noAccess.sendHeading')}
-        </Heading>
-        <Field>
-          <Label htmlFor={messageId}>{t('noAccess.suggested')}</Label>
-          <Textarea id={messageId} rows={5} readOnly value={request} />
-        </Field>
+      {onSwitchOrg ? (
         <div className="actions">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              void navigator.clipboard?.writeText(request).catch(() => undefined);
-              setCopied(t('noAccess.copied'));
-            }}
-          >
-            {t('noAccess.copyMessage')}
-          </Button>
-          <span role="status" className="body-md">
-            {copied}
-          </span>
-        </div>
-      </section>
-
-      <div className="actions">
-        <Button asChild>
-          <a href="https://www.altinn.no" target="_blank" rel="noopener">
-            {t('noAccess.requestInAltinn')}
-            <Icon icon={ExternalLinkIcon} size={18} />
-            <span className="visually-hidden">{t('noAccess.newTab')}</span>
-          </a>
-        </Button>
-        {onSwitchOrg ? (
           <Button variant="secondary" onClick={onSwitchOrg}>
             {t('noAccess.switchOrg')}
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <div className="recheck">
         <span className="recheck-title">{t('noAccess.justGot')}</span>
@@ -187,6 +219,7 @@ export const NoAccess = ({
   organisation,
   embedded = false,
   live = false,
+  groups,
   onLogout,
   onRecheck,
   onSwitchOrg,
@@ -195,11 +228,13 @@ export const NoAccess = ({
   organisation?: string;
   embedded?: boolean;
   live?: boolean;
+  groups?: EntraGroups | undefined;
   onLogout?: () => void;
 } & Actions) => {
   const t = useT();
   const org = organisation ?? (live ? t('noAccess.yourOrg') : 'Testetaten');
-  if (embedded) return <NoAccessContent name={name} organisation={org} live={live} />;
+  if (embedded)
+    return <NoAccessContent name={name} organisation={org} live={live} groups={groups} />;
   return (
     <div className="shell">
       <header className="header">
@@ -227,6 +262,7 @@ export const NoAccess = ({
           name={name}
           organisation={org}
           live={live}
+          groups={groups}
           onRecheck={onRecheck}
           onSwitchOrg={onSwitchOrg}
         />

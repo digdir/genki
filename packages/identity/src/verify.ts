@@ -12,8 +12,8 @@ import {
 import {
   fromOrgNo,
   INTERNAL_GRANT_PREFIX,
-  lockdownServiceScope,
-  lockdownUserScope,
+  serviceEntraScope,
+  memberEntraScope,
   trustedEntraScope,
   type AltinnResourceDetail,
   type OrgNo,
@@ -75,10 +75,14 @@ export type TrustedIssuer =
       minAssurance?: 'substantial' | 'high';
       acceptEntraId?: boolean;
       trustedEntra?: TrustedEntra;
+      /** Rights come only from `trustedEntra`: every other person login is refused. */
+      entraOnly?: boolean;
       trustedClients?: readonly string[];
       registeredClients?: ClientRegistry;
       platformLoginClients?: readonly string[];
       platformLoginKey?: Uint8Array;
+      /** True only while genki's BFF presents a platform app's session; never set from a request. */
+      platformAppSession?: () => boolean;
     }
   | {
       kind: 'maskinporten';
@@ -153,6 +157,14 @@ const claim = (...values: unknown[]) =>
 
 const named = (name: string | undefined) => (name ? { name } : {});
 
+const notEmail = (name: string | undefined) => (name && !name.includes('@') ? name : undefined);
+
+const personNameOf = (payload: JWTPayload) =>
+  notEmail(claim(payload.name)) ??
+  notEmail(
+    claim([claim(payload.given_name), claim(payload.family_name)].filter(Boolean).join(' ')),
+  );
+
 const emailOf = (value: unknown) => {
   const email = claim(value)?.toLowerCase();
   return email && /^[^\s@]+@[^\s@]+$/.test(email) ? { email } : {};
@@ -167,8 +179,8 @@ const orgNamesOf = (parties: { org: string; name: string | undefined }[]) => {
 
 const scopeOf = {
   operator: trustedEntraScope,
-  user: lockdownUserScope,
-  service: lockdownServiceScope,
+  user: memberEntraScope,
+  service: serviceEntraScope,
 } as const;
 
 const trustedEntraLogin = (
@@ -176,6 +188,7 @@ const trustedEntraLogin = (
   trusted: TrustedEntra,
   payload: JWTPayload,
   registered: RegisteredClient | undefined,
+  appSession = false,
 ): VerifiedIdentity => {
   const claimed = new Set(
     (Array.isArray(payload.groups) ? payload.groups : []).flatMap((g) =>
@@ -187,7 +200,8 @@ const trustedEntraLogin = (
   const userLogin = !operatorLogin && member(trusted.userGroups ?? []);
   const serviceLogin = !operatorLogin && member(trusted.serviceGroups ?? []);
   const clientId = typeof payload.client_id === 'string' ? payload.client_id : undefined;
-  const platformClient = clientId !== undefined && trusted.clientIds.includes(clientId);
+  const platformClient =
+    appSession || (clientId !== undefined && trusted.clientIds.includes(clientId));
   const serviceClient =
     registered !== undefined &&
     clientId !== undefined &&
@@ -212,7 +226,7 @@ const trustedEntraLogin = (
       kind: 'employee',
       issuer,
       subject: payload.sub as string,
-      ...named(claim(payload.name, payload.email)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       assurance: 'entraid',
       tenant: trusted.tenant,
@@ -237,20 +251,24 @@ const employee = (
   const assurance = assuranceOf(payload.acr);
   if (!assurance) throw new AuthenticationError('insufficient_assurance', 'unknown acr');
   const clientId = typeof payload.client_id === 'string' ? payload.client_id : undefined;
-  if (
-    !registered &&
-    clientId !== undefined &&
-    issuer.platformLoginClients?.includes(clientId) &&
-    !issuer.trustedClients?.includes(clientId)
-  )
+  const platformLogin = clientId !== undefined && issuer.platformLoginClients?.includes(clientId);
+  const appSession =
+    !registered && platformLogin === true && issuer.platformAppSession?.() === true;
+  if (!registered && platformLogin && !appSession && !issuer.trustedClients?.includes(clientId))
     throw new AuthenticationError(
       'invalid_token',
       'a platform login counts only on the hostname it was made for',
     );
   if (assurance === 'entraid' && issuer.trustedEntra)
-    return trustedEntraLogin(issuer.issuer, issuer.trustedEntra, payload, registered);
+    return trustedEntraLogin(issuer.issuer, issuer.trustedEntra, payload, registered, appSession);
+  if (issuer.entraOnly)
+    throw new AuthenticationError(
+      'entra_not_trusted',
+      'only an Entra ID login in a trusted group is admitted',
+    );
   if (
     !registered &&
+    !appSession &&
     issuer.trustedClients &&
     !(typeof payload.client_id === 'string' && issuer.trustedClients.includes(payload.client_id))
   )
@@ -292,7 +310,7 @@ const employee = (
       kind: 'employee',
       issuer: issuer.issuer,
       subject: payload.sub as string,
-      ...named(claim(payload.name)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       ...(typeof payload.client_id === 'string' ? { client: payload.client_id } : {}),
       assurance,
@@ -392,7 +410,7 @@ const operator = (
       kind: 'operator',
       issuer: issuer.issuer,
       subject: payload.oid,
-      ...named(claim(payload.name, payload.preferred_username, payload.email)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       assurance: 'entraid',
       roles,

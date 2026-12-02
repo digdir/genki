@@ -20,7 +20,6 @@ import { createApp } from './app.js';
 import { createPlatform, platformCaller } from './composition.js';
 import { InMemoryConfigEntryStore, platformScope } from './config-store.js';
 import { demoKind, latestRecordings, readDemo, recorderKeyDigest } from './demos.js';
-import { lockedEnvironmentType } from './lockdown.js';
 import { operatorDirectory, splitOperators } from './operators.js';
 import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
 import { digdir } from './testkit.js';
@@ -154,6 +153,18 @@ describe('the recorder routes in the locked test environment', () => {
     expect(await recordings()).toBe(1);
   });
 
+  it('list the queued recordings with the recorder key and no bearer token, and nothing without it', async () => {
+    const { app } = await boot();
+
+    const listed = await app.request('/recorder/recordings?status=queued', {
+      headers: { 'x-recorder-key': recorderKey },
+    });
+    const without = await app.request('/recorder/recordings?status=queued');
+
+    expect([listed.status, without.status]).toEqual([200, 401]);
+    expect(await listed.json()).toEqual({ data: [] });
+  });
+
   it('refuse a recorder call without the key or with a wrong key', async () => {
     const { start, recordings } = await boot();
 
@@ -191,8 +202,8 @@ describe('the recorder routes in the locked test environment', () => {
     const response = await start({ ...bearer, 'change-reason': 'tar opp demoen for hånd' });
 
     expect(library.status).toBe(200);
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ type: lockedEnvironmentType });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ type: 'urn:genai:problem:recorder-key' });
     expect(await recordings()).toBe(0);
   });
 });

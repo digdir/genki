@@ -18,6 +18,12 @@
   "include": ["src", "src/**/*.json"],
   "references": [
     {
+      "path": "../../packages/contracts"
+    },
+    {
+      "path": "../../packages/block-ops"
+    },
+    {
       "path": "../../packages/docs-site"
     },
     {

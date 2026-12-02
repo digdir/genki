@@ -8,6 +8,14 @@ import {
   type KnowledgePort,
   type SearchRequest,
 } from '@genai/port-knowledge';
+import {
+  memoryEngine,
+  openTarget,
+  partsCases,
+  partsDocuments,
+  partsFiles,
+  seedCorpus,
+} from '@genai/port-knowledge/testing';
 import { RerankRouter, type RerankAdapter, type RerankRequest } from '@genai/port-rerank';
 import { createAgentRetrieval, createRagRetrieval, listDocuments } from './factories.js';
 import { FacetCache } from './pipeline.js';
@@ -232,6 +240,33 @@ describe('agent retrieval factory', () => {
     expect(s.calls).toEqual(['fetch:c3,c1', 'range:d1:0-1']);
   });
 
+  it('reads the parts around a hit through the knowledge port', async () => {
+    const engine = memoryEngine();
+    const writer = engine.writer.connect({ options: {}, timeoutMs: 1000 }, { signal });
+    const [report, attachment] = partsFiles;
+    const ids: [string, string] = [
+      engine.conversions.store(report),
+      engine.conversions.store(attachment),
+    ];
+    const dataset = { id: 'digdir/havn', filters: {} };
+    await seedCorpus(writer, { ...dataset, options: {} }, partsDocuments(ids));
+    const agent = createAgentRetrieval({
+      knowledge: openTarget({ adapter: engine.adapter }, dataset),
+    });
+
+    const read = await agent.readParts?.('havn-rapport-5', 'units', 1, 20_000, signal);
+
+    expect(read?.parts.map((p) => p.seq)).toEqual([...partsCases.units.seqs]);
+    expect(read?.units.map((u) => u.label)).toEqual([...partsCases.units.labels]);
+  });
+
+  it('gives the agent no read around a hit where the dataset cannot read parts', async () => {
+    const engine = memoryEngine({ capabilities: ['search.text', 'fetch', 'range'] });
+    const limited = openTarget({ adapter: engine.adapter }, { id: 'digdir/havn', filters: {} });
+    expect(createAgentRetrieval({ knowledge: limited }).readParts).toBeUndefined();
+    expect(createAgentRetrieval({ knowledge: stub().knowledge }).readParts).toBeUndefined();
+  });
+
   it('carries the Kudos publish date and the document version into the chunks', async () => {
     const s = stub([], dated);
     const agent = createAgentRetrieval({ knowledge: s.knowledge });
@@ -243,6 +278,26 @@ describe('agent retrieval factory', () => {
       ['c2', undefined, undefined],
       ['c3', '2025-01-01T00:00:00.000Z', 'v2'],
     ]);
+  });
+
+  it("a retrieved chunk carries its document's type from document_type, never from a loader's type", async () => {
+    const s = stub([], {
+      c1: { document_type: 'Tildelingsbrev', type: 'Årsrapport' },
+      c2: { type: 'website' },
+      c3: { docs: { document_type: ' Årsrapport ' } },
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge });
+
+    const read = await agent.read(['c1', 'c2', 'c3'], signal);
+    const found = await agent.search(['årsverk'], {}, signal);
+
+    expect(read.map((c) => [c.chunkId, c.documentType])).toEqual([
+      ['c1', 'Tildelingsbrev'],
+      ['c2', undefined],
+      ['c3', 'Årsrapport'],
+    ]);
+    expect(read[1]).not.toHaveProperty('documentType');
+    expect(found.chunks.find((c) => c.chunkId === 'c1')?.documentType).toBe('Tildelingsbrev');
   });
 
   it("a retrieved chunk carries its document's publisher, several joined with a comma", async () => {

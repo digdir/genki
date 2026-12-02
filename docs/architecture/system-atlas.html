@@ -1484,81 +1484,6 @@
             schemas: [],
           },
           {
-            id: 'workspace',
-            plane: 'consumers',
-            name: 'Workspace',
-            note: 'Employee chat app',
-            icon: 'chat',
-            color: '#74a7ff',
-            status: 'React app',
-            packages: ['@genai/workspace'],
-            summary:
-              'The employee-facing chat over published services, with sources, approvals and feedback.',
-            description:
-              'A React app on Designsystemet where an employee signs in with Ansattporten, picks a service and chats with it through the OpenAI-compatible API. It shows provenance, handles human approval steps and sends feedback that becomes kernel feedback events.',
-            responsibilities: [
-              'Sign in with Ansattporten and pick the acting organisation',
-              'Chat over /v1 with streamed answers and sources',
-              'Send feedback and show approval requests',
-            ],
-            files: [
-              'apps/workspace/src/App.tsx',
-              'apps/workspace/src/api.ts',
-              'apps/workspace/src/oidc.ts',
-              'apps/workspace/src/Conversation.tsx',
-            ],
-            input: 'Employee messages',
-            output: 'Chat requests, feedback',
-            replaces: [
-              {
-                module: 'playground',
-                how: 'The chat half of the playground, for employees instead of developers',
-              },
-            ],
-            edges: [
-              {
-                to: 'i18n',
-                label: 'Language state and catalogues',
-                kind: 'call',
-                target: 'call',
-                witness: { file: 'apps/workspace/src/App.tsx', imports: '@genai/i18n' },
-              },
-              {
-                to: 'ui-blocks',
-                label: 'Draws the approach above an answer',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'apps/workspace/src/Conversation.tsx',
-                  imports: '@genai/ui-blocks',
-                },
-              },
-              {
-                to: 'adapter-openai',
-                label: 'Chat completions and model list',
-                kind: 'http',
-                target: 'http',
-                witness: { file: 'apps/workspace/src/api.ts', contains: '/v1/chat/completions' },
-              },
-              {
-                to: 'api',
-                label: 'Feedback on an answer',
-                kind: 'http',
-                target: 'http',
-                witness: { file: 'apps/workspace/src/api.ts', contains: '/api/feedback' },
-              },
-              {
-                to: 'ansattporten',
-                label: 'OIDC sign-in with authorized parties',
-                kind: 'http',
-                target: 'http',
-                witness: { file: 'apps/workspace/src/oidc.ts', contains: 'ansattporten' },
-              },
-            ],
-            keywords: 'workspace chat employee frontend react designsystemet feedback',
-            schemas: [],
-          },
-          {
             id: 'assistant-host',
             plane: 'consumers',
             name: 'Assistant host',
@@ -1576,12 +1501,14 @@
               "Draw the menu and the service's Markdown pages",
               "Draw the assistant from the layout in the reader's language",
               'Sign the person in through the BFF, or in the browser where the host serves none',
+              'Build the assistant assembly, mountAssistant in one ES module, for a frontend that runs elsewhere (ADR 0061)',
             ],
             files: [
               'apps/assistant/src/App.tsx',
               'apps/assistant/src/host.ts',
               'apps/assistant/src/login.ts',
               'apps/assistant/src/bff.ts',
+              'apps/assistant/src/assembly/mount.tsx',
             ],
             input: "The hostname and the person's questions",
             output: 'Host lookups, chat requests',
@@ -1658,9 +1585,10 @@
               'Issue and revoke tenant API keys',
             ],
             files: [
+              'apps/portal/src/block-draft.ts',
               'apps/portal/src/App.tsx',
               'apps/portal/src/api.ts',
-              'apps/portal/src/oidc.ts',
+              'apps/portal/src/bff-login.ts',
               'apps/portal/src/yaml.ts',
             ],
             input: 'Agency admin actions',
@@ -1670,6 +1598,13 @@
               { module: 'playground', how: 'Service testing before publish' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'The draft session behind the element studio',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/portal/src/block-draft.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'i18n',
                 label: 'Language state and choice',
@@ -1690,13 +1625,6 @@
                 kind: 'http',
                 target: 'http',
                 witness: { file: 'apps/portal/src/api.ts', contains: '/api/datasets' },
-              },
-              {
-                to: 'ansattporten',
-                label: 'OIDC sign-in',
-                kind: 'http',
-                target: 'http',
-                witness: { file: 'apps/portal/src/oidc.ts', contains: 'ansattporten' },
               },
               {
                 to: 'schema-forms',
@@ -1749,6 +1677,13 @@
                   imports: '@genai/docs-site',
                 },
               },
+              {
+                to: 'kernel',
+                label: 'Feature flag keys and states from the flag registry',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/portal/src/flags.tsx', imports: '@genai/contracts' },
+              },
             ],
             keywords: 'portal agency tenant builder publish api keys datasets',
             schemas: [],
@@ -1765,12 +1700,13 @@
             summary:
               'The operator console for Digdir: tenants, shared services, models and platform health.',
             description:
-              'Operators sign in with Entra ID and work across tenants only through time-limited support sessions (ADR 0010). They classify discovered models by residency, manage shared services (fellestjenester) and follow operations.',
+              "Operators sign in with Entra ID and change any tenant's configuration directly, giving a reason once a day before they see its content (ADR 0072). They classify discovered models by residency, manage shared services (fellestjenester) and follow operations.",
             responsibilities: [
               'Tenant and shared-service administration',
               'Model classification by residency and capability',
               'New kinds of model API from descriptors (upload, try with made-up data, record fixtures from tries, approve or withdraw), kind maturity and processor records (ADR 0047)',
-              'Operations and support sessions',
+              'Operations and organisation settings',
+              'Review code design elements before they are shared with everyone, approve or decline with a reason (ADR 0069)',
             ],
             files: [
               'apps/console/src/App.tsx',
@@ -1807,6 +1743,13 @@
                   file: 'apps/console/src/screens/Schemas.tsx',
                   imports: '@genai/schema-forms',
                 },
+              },
+              {
+                to: 'kernel',
+                label: 'Feature flag keys and states from the flag registry',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/console/src/flags.tsx', imports: '@genai/contracts' },
               },
             ],
             keywords: 'console operator digdir entra models tenants operations',
@@ -1944,17 +1887,21 @@
             status: 'App',
             packages: ['@genai/admin-mcp'],
             summary:
-              'A local MCP server that lets coding agents list, read, validate, publish and try services through the API, as the person who logged in.',
+              'A local MCP server that lets coding agents list, read, validate, publish and try services, and make design elements, through the API, as the person who logged in.',
             description:
-              "Runs on the developer's machine over stdio and calls the public API only (ADR 0046). The person logs in through the browser with Ansattporten, PKCE and a localhost callback, and the token stays in memory. Tools list services, read a definition as YAML, validate and publish it with a change reason, run the playground with a compared setup, search a dataset as a run does, and list and read runs with their timelines. Secrets, keys, rights and operator routes are left out.",
+              "Runs on the developer's machine over stdio and calls the public API only (ADR 0046). The person logs in through the browser with Ansattporten, PKCE and a localhost callback, and the token stays in memory. Tools list services, read a definition as YAML, validate and publish it with a change reason, run the playground with a compared setup, search a dataset as a run does, and list and read runs with their timelines. While blockStudio is on for the person, design element tools list, read, validate, preview and import Blocks and save an edition for the organisation; none shares, pins or publishes. Secrets, keys, rights and operator routes are left out.",
             responsibilities: [
               'MCP tools over the definition, playground, dataset search and task routes',
               'Browser login with PKCE and a localhost callback',
               'Validate before publish, and a required change reason',
+              'Design element tools behind blockStudio that never share with everyone, pin into a service or publish one',
             ],
             files: [
               'apps/admin-mcp/src/main.ts',
               'apps/admin-mcp/src/tools.ts',
+              'apps/admin-mcp/src/kit.ts',
+              'apps/admin-mcp/src/block-tools.ts',
+              'apps/admin-mcp/src/block-outline.ts',
               'apps/admin-mcp/src/login.ts',
               'apps/admin-mcp/src/protocol.ts',
             ],
@@ -2030,9 +1977,9 @@
             status: 'Library',
             packages: ['@genai/ui-blocks'],
             summary:
-              "Shared React components for assistants, such as Approach, Sources and Filter, used by the workspace and later the builder's preview.",
+              "Shared React components for assistants, such as Approach, Sources and Filter, used by ui-assembly in the hosted assistant and the builder's preview.",
             description:
-              "A shared React package (ADR 0053) with the components an assistant is made from, built on Designsystemet. Components get plain props and report what the person did through callbacks; they do not fetch. The workspace turns the stream into props, and the builder's preview will draw the draft with the same components. Each component has a page in docs/components.",
+              "A shared React package (ADR 0053) with the components an assistant is made from, built on Designsystemet. Components get plain props and report what the person did through callbacks; they do not fetch. ui-assembly turns the stream into props, for the hosted assistant and the builder's preview. Each component has a page in docs/components.",
             responsibilities: [
               'Draw the components assistants are made from with Designsystemet',
               'Texts in bokmål and English',
@@ -2097,8 +2044,9 @@
               "Resolve each layout entry, by id or by a Block definition's ref, to a built-in block through the registry, and draw a placeholder for a ref it has no component for",
               {
                 'Pick a `block':
-                  "ref` entry's edition and only the fields it reads from what the interface serves, draw a declarative edition with its template and send its events to the assistant, and draw a placeholder for a code edition until its sandbox is built",
+                  "ref` entry's edition and only the fields it reads from what the interface serves, and draw a declarative edition with its template and send its events to the assistant",
               },
+              'Draw a code block in a sandboxed frame from the block origin and take only typed, rate-limited messages from it (ADR 0069)',
               'Keep the state the blocks share and link their events',
               'Call genki for models, threads, facets and answers through one interface',
             ],
@@ -2109,6 +2057,8 @@
               'packages/ui-assembly/src/ref-block.tsx',
               'packages/ui-assembly/src/block-data.ts',
               'packages/ui-assembly/src/declarative-block.tsx',
+              'packages/ui-assembly/src/code-block.tsx',
+              'packages/ui-assembly/src/bridge.ts',
               'packages/ui-assembly/src/api.ts',
               'packages/ui-assembly/src/i18n.ts',
             ],
@@ -2394,7 +2344,7 @@
             summary:
               'The one place that wires plugins together: routers, strategies, adapters, identity and stores.',
             description:
-              'apps/api reads platform wiring once at boot and fails fast (ADR 0005). It builds the kernel through the shared composition runtime, adds the eval and builder strategies and the admin modules, mounts the protocol adapters and the portal and console routes, and chooses Postgres and the Altinn PDP or, only with GENAI_DEV_MODE=true, memory stores and the mock Altinn rights.',
+              'apps/api reads platform wiring once at boot and fails fast (ADR 0005). It builds the kernel through the shared composition runtime, adds the eval and builder strategies and the admin modules, mounts the protocol adapters and the portal and console routes, and chooses Postgres and the Altinn PDP, no PDP when Entra groups give the rights, or, only with GENAI_DEV_MODE=true, memory stores and the mock Altinn rights.',
             responsibilities: [
               'Compose ports, providers and strategies into a kernel',
               'Mount MCP, /v1, REST, conversation, portal and console routes',
@@ -2404,20 +2354,32 @@
                   'login as a confidential client, sessions in Postgres, and a session swapped for a bearer token (ADR 0061)',
               },
               "Run genki's platform login on login.apps.\u003czone> and hand its session to a hosted hostname with a one-time code (ADR 0061)",
+              'Serve the BFF on the portal and console hostnames, so they sign in with the platform login and hold only a session cookie (ADR 0061)',
               'Run a published service over a document set, with a cost estimate, a cost cap and a retry list',
               'Keep projects of document selections, and subscriptions that run a service on new documents under a monthly cost cap',
               "Let operators set the maturity of operation kinds and the processor records of model endpoints, and refuse a service's call-operation step at publish unless both allow it (ADR 0047)",
               'Let operators upload operation descriptors with their fixtures, checked by the loader rules and operation@1 before they are stored, record fixtures from their synthetic tries in test, and move or withdraw them, audited (ADR 0047)',
               'List the operations a step may call in a tenant, with their typed input and the models that offer each kind',
               'List the interface blocks an organisation may use across publishers, preview one, pin an edition in a service draft, and serve each pinned edition with the interface (ADR 0067)',
+              "Put one design element's edition into one service environment by publishing a version with only that pin moved, without dragging environments that follow publishes (ADR 0004)",
+              "Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)",
+              "Give the studio a service's recent answers as block stage data, scrubbed, and keep saved cases with an organisation's own design element (ADR 0011)",
+              {
+                'Serve the design connector for Claude':
+                  "an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)",
+              },
+              "Stream a block's working draft to everyone editing it, with presence and proposals from Claude, over server-sent events fanned out across replicas by Postgres NOTIFY (ADR 0075)",
+              "Build theme layers (Digdir default, organisation, service) to CSS in process from a template of what the pinned Designsystemet library builds, with its colour scale ported and checked byte for byte against it, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)",
             ],
             files: [
+              'apps/api/src/block-drafts.ts',
               'apps/api/src/main.ts',
               'apps/api/src/composition.ts',
               'apps/api/src/app.ts',
               'apps/api/src/routes/portal-routes.ts',
               'apps/api/src/routes/console-routes.ts',
               'apps/api/src/batch-runs.ts',
+              'apps/api/src/themes.ts',
               'apps/api/src/session-upgrade.ts',
               'apps/api/src/bff/bff.ts',
               'apps/api/src/bff/acting.ts',
@@ -2428,6 +2390,15 @@
               'apps/api/src/step-operations.ts',
               'apps/api/src/block-catalogue.ts',
               'apps/api/src/interface-blocks.ts',
+              'apps/api/src/block-frames.ts',
+              'apps/api/src/block-import-routes.ts',
+              'apps/api/src/block-reviews.ts',
+              'apps/api/src/real-answers.ts',
+              'apps/api/src/block-cases.ts',
+              'apps/api/src/design-connector/oauth.ts',
+              'apps/api/src/design-connector/preview-page.ts',
+              'apps/api/src/live-drafts/module.ts',
+              'apps/api/src/live-drafts/hub.ts',
             ],
             input: 'Environment and catalogs at boot; HTTP at runtime',
             output: 'A running platform on :8080',
@@ -2436,6 +2407,23 @@
               { module: 'setup', how: 'Bootstrap and wiring' },
             ],
             edges: [
+              {
+                to: 'ui-blocks',
+                label: "Draws a design element's preview page with the declarative renderer",
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'apps/api/src/design-connector/preview-page.ts',
+                  imports: '@genai/ui-blocks',
+                },
+              },
+              {
+                to: 'block-ops',
+                label: 'Working drafts of design elements, edited by op',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/block-drafts.ts', imports: '@genai/block-ops' },
+              },
               {
                 to: 'operations',
                 label: 'Try a descriptor in review (raw tier)',
@@ -2579,6 +2567,23 @@
                 kind: 'call',
                 target: 'call',
                 witness: { file: 'apps/api/src/composition.ts', imports: '@genai/conversations' },
+              },
+              {
+                to: 'block-import',
+                label: "Turns a design's HTML into a proposed Block",
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'apps/api/src/block-import-routes.ts',
+                  imports: '@genai/block-import',
+                },
+              },
+              {
+                to: 'block-live',
+                label: 'Streams draft revisions, presence and proposals',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/api/src/live-drafts/hub.ts', imports: '@genai/block-live' },
               },
               {
                 to: 'definitions',
@@ -2745,16 +2750,6 @@
                 witness: { file: 'apps/api/src/main.ts', imports: '@genai/providers-postgres' },
               },
               {
-                to: 'providers-typesense',
-                label: 'Composes Typesense reader',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'apps/api/src/composition.ts',
-                  imports: '@genai/providers-typesense',
-                },
-              },
-              {
                 to: 'strategy-builder',
                 label: 'Composes the builder assistant and serves its turns',
                 kind: 'call',
@@ -2830,15 +2825,17 @@
               'Read published services from the definition store and re-bind triggers when they change',
               'Fire schedules from one worker at a time through a Postgres advisory lock',
               'Install the knowledge job queues on both servers and reconcile knowledge runs every minute (ADR 0042)',
-              'Work knowledge.ingest on the platform server and knowledge.index on the knowledge server, behind admission on the run and the knowledge binding',
+              'Work knowledge.ingest and knowledge.push-2 on the platform server and knowledge.index on the knowledge server, behind admission on the run and the knowledge binding',
               "Work knowledge.convert, KNOWLEDGE_CONVERT_CONCURRENCY at once (2 by default), with Docling when DOCLING_URL is set and else the text layer - fetch the file through its record, write native output to the native output store, store its parts and pages or the converter's refusal, read a file Docling refuses with the text layer, and send the waiting records' index jobs (ADR 0042)",
+              "Work upload.convert, UPLOAD_CONVERT_CONCURRENCY at once (2 by default) - read a PDF sent with a question to text by page, with a Docling client of its own when DOCLING_URL is set and the text layer when Docling is missing, fails or would outlast the question's 2-minute wait, and a Word file with mammoth; read no upload older than the wait, refuse one that needs a password or has no text, and write the reading next to the upload in Blob, with no shared conversion cache (ADR 0077)",
               "Send a replacement run when a run ends with text-layer files, and work knowledge.replace - make the pipeline's records wait on Docling, with convert jobs for the night window (ADR 0042)",
               'Work knowledge.seed - store a conversion for each native output in Blob under one sha256 prefix that has none, with pages from its derivation or, for a parts batch, its parts, skipping files it cannot read (ADR 0042, ADR 0055)',
               'Count records waiting on a conversion as open work of their runs, and hand a shared conversion to a waiting run when its sender is cancelled',
               'Work KNOWLEDGE_INDEX_CONCURRENCY knowledge.index and knowledge.fill jobs at once (8 by default), with knowledge pools sized to hold them',
               'Wait out a throttled embedding model in knowledge.index and knowledge.fill, pausing every job on the model, for up to 20 minutes a try',
               'Work knowledge.build and knowledge.fill only inside knowledge.nightWindow, and knowledge.check every night at its start',
-              'Work knowledge.drop on the platform server for one generation an engine switch left, never the active one',
+              'In knowledge.check, list the datasets with data on the knowledge server that the catalog has never known, live or deleted, in knowledge_orphans on the platform server, replaced as a whole each night; never drop them (issue 250)',
+              'Work knowledge.drop on the platform server - one generation an engine switch left, never the active one, or a deleted dataset whose latest catalog version is its deletion - all its generations and records, shared conversions kept, then a dataset_drops row that frees its id (issue 250)',
               "Work knowledge.fields on the platform server - write new fields, and a url when the fill gives one, on a dataset's stored documents in every generation holding them, nothing embedded (ADR 0042)",
               "End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold",
               "Cancel a knowledge run whose document dead letters reach its pipeline's failure budget",
@@ -2855,7 +2852,9 @@
               'apps/worker/src/reconciler.ts',
               'apps/worker/src/knowledge-handlers.ts',
               'apps/worker/src/conversion-seed.ts',
+              'apps/worker/src/conversion-rederive.ts',
               'apps/worker/src/heavy-work.ts',
+              'apps/worker/src/knowledge-orphans.ts',
               'apps/worker/src/run-progress.ts',
             ],
             input: 'Files in blob folders, schedules',
@@ -3000,6 +2999,13 @@
                 kind: 'call',
                 target: 'call',
                 witness: { file: 'apps/worker/src/main.ts', imports: '@genai/providers-documents' },
+              },
+              {
+                to: 'providers-parquet',
+                label: 'Composes the Parquet reader of a parquet source on the knowledge database',
+                kind: 'call',
+                target: 'call',
+                witness: { file: 'apps/worker/src/main.ts', imports: '@genai/providers-parquet' },
               },
             ],
             keywords: 'worker triggers batch schedule folder jobs',
@@ -3261,26 +3267,6 @@
                 witness: {
                   file: 'packages/composition/src/runtime.ts',
                   imports: '@genai/providers-pgvector',
-                },
-              },
-              {
-                to: 'providers-typesense',
-                label: 'Composes the Typesense search adapter',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/composition/src/runtime.ts',
-                  imports: '@genai/providers-typesense',
-                },
-              },
-              {
-                to: 'providers-typesense-writer',
-                label: 'Composes the Typesense index writer',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/composition/src/runtime.ts',
-                  imports: '@genai/providers-typesense-writer',
                 },
               },
               {
@@ -4198,6 +4184,18 @@
                                               ],
                                             },
                                           },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
+                                            },
+                                          },
                                         },
                                         required: ['block'],
                                         additionalProperties: false,
@@ -4231,6 +4229,18 @@
                                               ],
                                             },
                                           },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
+                                            },
+                                          },
                                         },
                                         required: ['block'],
                                         additionalProperties: false,
@@ -4262,6 +4272,18 @@
                                                 { type: 'boolean' },
                                                 { type: 'string', maxLength: 1000 },
                                               ],
+                                            },
+                                          },
+                                          slots: {
+                                            type: 'object',
+                                            propertyNames: {
+                                              type: 'string',
+                                              pattern: '^[a-z][a-zA-Z0-9]{0,31}$',
+                                            },
+                                            additionalProperties: {
+                                              maxItems: 20,
+                                              type: 'array',
+                                              items: {},
                                             },
                                           },
                                         },
@@ -4536,6 +4558,40 @@
                                 },
                               },
                               required: ['version', 'zones'],
+                              additionalProperties: false,
+                            },
+                            theme: {
+                              type: 'object',
+                              properties: {
+                                colors: {
+                                  type: 'object',
+                                  properties: {
+                                    accent: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+                                    neutral: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+                                    brand1: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+                                    brand2: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+                                    brand3: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+                                  },
+                                  additionalProperties: false,
+                                },
+                                borderRadius: { type: 'integer', minimum: 0, maximum: 24 },
+                                typography: {
+                                  type: 'object',
+                                  properties: { fontFamily: { type: 'string', enum: ['Inter'] } },
+                                  additionalProperties: false,
+                                },
+                                colorScheme: { type: 'string', enum: ['light', 'dark', 'auto'] },
+                                shell: {
+                                  type: 'object',
+                                  properties: {
+                                    primaryWidth: { type: 'integer', minimum: 200, maximum: 480 },
+                                    secondaryWidth: { type: 'integer', minimum: 320, maximum: 720 },
+                                    mainMinWidth: { type: 'integer', minimum: 480, maximum: 960 },
+                                    mainMaxWidth: { type: 'integer', minimum: 600, maximum: 1440 },
+                                  },
+                                  additionalProperties: false,
+                                },
+                              },
                               additionalProperties: false,
                             },
                             icon: { type: 'string', maxLength: 24576 },
@@ -5024,6 +5080,7 @@
                               'open-page',
                               'notify',
                               'resize',
+                              'copy',
                             ],
                           },
                         },
@@ -5052,11 +5109,7 @@
                           type: 'object',
                           properties: {
                             sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
-                            bytes: {
-                              type: 'integer',
-                              exclusiveMinimum: 0,
-                              maximum: 9007199254740991,
-                            },
+                            bytes: { type: 'integer', exclusiveMinimum: 0, maximum: 262144 },
                             reads: {
                               default: [],
                               maxItems: 32,
@@ -5068,9 +5121,17 @@
                           required: ['sha256', 'bytes'],
                           additionalProperties: false,
                         },
+                        look: {
+                          type: 'object',
+                          propertyNames: {
+                            type: 'string',
+                            pattern: '^--genai-[a-z0-9]+(?:-[a-z0-9]+)*$',
+                          },
+                          additionalProperties: { type: 'string', maxLength: 64 },
+                        },
                       },
                       required: ['tier', 'title', 'zones'],
-                      additionalProperties: false,
+                      additionalProperties: {},
                     },
                   },
                   required: ['apiVersion', 'kind', 'metadata', 'spec'],
@@ -5078,6 +5139,165 @@
                 },
               },
             ],
+          },
+          {
+            id: 'block-import',
+            plane: 'runtime',
+            name: 'Block import',
+            note: 'Design HTML to a Block',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-import'],
+            summary:
+              "Turns a design's HTML into a proposed declarative Block, without fetching or saving anything, and says why when a design needs code.",
+            description:
+              'Parses the HTML with parse5, which runs no script and fetches nothing, and turns it into a declarative template with bokmål text keys and bindings to the field list (ADR 0067). A design that only code can draw, or that is over the template limits, is refused with the reason. The result is validated before it is handed back, and a report says what was converted or dropped.',
+            responsibilities: [
+              'Turn headings, text, lists, links, tables, details and Designsystemet classes into a template',
+              'Refuse, by a stable code, a design that needs code',
+              'Report what was converted, dropped or left as text, by a stable code',
+            ],
+            files: [
+              'packages/block-import/src/index.ts',
+              'packages/block-import/src/declarative.ts',
+              'packages/block-import/src/report.ts',
+              'packages/block-import/src/tree.ts',
+            ],
+            input: 'Design HTML, at most 512 KiB',
+            output: 'A proposed Block definition and a report',
+            replaces: [],
+            edges: [
+              {
+                to: 'definitions',
+                label: 'Validates the proposal as a Block',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/block-import/src/index.ts',
+                  imports: '@genai/definitions',
+                },
+              },
+              {
+                to: 'kernel',
+                label: 'The field list and the template language',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/block-import/src/declarative.ts',
+                  imports: '@genai/contracts',
+                },
+              },
+            ],
+            keywords: 'import design html claude artifact block template designelement utforming',
+            schemas: [],
+          },
+          {
+            id: 'block-ops',
+            plane: 'runtime',
+            name: 'Block ops',
+            note: 'One edit language for design elements',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-ops'],
+            summary:
+              'Edits a design element by stable node id, in its data and its YAML together, so the stage, the YAML pane and Claude share one draft.',
+            description:
+              "An edit is an op on a node id (set, setText, insert, move, remove, setField). Ops apply to the definition and to the YAML document at once, so only the touched lines change and comments stay. A YAML pane edit is diffed back to ops by node id. Every op has an inverse for undo, and two people's ops are rebased per node, with an edit to the same key reported as a conflict and never resolved silently. The server step, the draft session for the portal and the store contract live here too.",
+            responsibilities: [
+              'Apply ops to the definition and the YAML text together, keeping formatting and comments',
+              'Turn a YAML pane edit into ops by node id, and fill and re-mint node ids',
+              'Rebase ops per node and report conflicts, with inverse ops for undo',
+              'Answer a draft write on the server, and keep a framework-free draft session for clients',
+            ],
+            files: [
+              'packages/block-ops/src/index.ts',
+              'packages/block-ops/src/apply.ts',
+              'packages/block-ops/src/source.ts',
+              'packages/block-ops/src/diff.ts',
+              'packages/block-ops/src/rebase.ts',
+              'packages/block-ops/src/session.ts',
+              'packages/block-ops/src/server.ts',
+              'packages/block-ops/src/store.ts',
+            ],
+            input: 'A draft (definition and YAML) and ops, or edited YAML',
+            output: 'The next draft, the inverse ops and any conflicts',
+            replaces: [],
+            edges: [],
+            keywords:
+              'block draft yaml ops undo rebase conflict co-editing designelement utforming utkast',
+            schemas: [],
+          },
+          {
+            id: 'block-live',
+            plane: 'runtime',
+            name: 'Block live',
+            note: 'Co-editing protocol and client',
+            icon: 'network',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-live'],
+            summary:
+              "The wire protocol for co-editing a block's working draft, and the client that follows it and says where its person is.",
+            description:
+              "Shared by the API's live-drafts module and the frontends (ADR 0075). The client reads the server-sent event stream, hands each committed revision in order to the draft session, reconnects from the revision it has, sends where its person is, and takes or dismisses proposals. It knows nothing about the ops themselves.",
+            responsibilities: [
+              'Define the events of the live draft stream',
+              'Follow the stream in revision order and reconnect from the revision the session has',
+              'Send presence on a timer and on every new selection',
+              'Take a proposal into the draft session, or dismiss it',
+            ],
+            files: [
+              'packages/block-live/src/protocol.ts',
+              'packages/block-live/src/live-draft.ts',
+              'packages/block-live/src/use-live-draft.ts',
+            ],
+            input: 'The live draft stream',
+            output: 'Entries for the draft session, presence and proposals',
+            replaces: [],
+            edges: [],
+            keywords: 'live co-editing presence realtime sse draft block utforming claude proposal',
+            schemas: [],
+          },
+          {
+            id: 'block-export',
+            plane: 'runtime',
+            name: 'Block export',
+            note: 'Declarative block to React',
+            icon: 'config',
+            color: '#46d7c8',
+            status: 'Library',
+            packages: ['@genai/block-export'],
+            summary:
+              'Writes a declarative block as one React file a developer can copy into an app, drawn exactly like the stage.',
+            description:
+              "Read only, from the element's spec (ADR 0067). The file imports the same Designsystemet components and Aksel icons as the stage, holds the element's texts, and carries the stage's text, link and condition rules, so data stays text and links stay https or the host's own pages. Every text and path from the element is written as a literal whose strings and odd keys are JSON strings, without a formatter. Tests type-check the file under strict settings and render it against the stage for the bundled examples.",
+            responsibilities: [
+              'Write a declarative block as a React component with its texts, states and events',
+              "Keep the stage's rules for text, links, conditions and lists in the written file",
+            ],
+            files: [
+              'packages/block-export/src/react-export.ts',
+              'packages/block-export/src/runtime.ts',
+            ],
+            input: 'A declarative Block definition',
+            output: 'A formatted .tsx file',
+            replaces: [],
+            edges: [
+              {
+                to: 'kernel',
+                label: 'The template language',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/block-export/src/react-export.ts',
+                  imports: '@genai/contracts',
+                },
+              },
+            ],
+            keywords: 'export react code developer copy block template designelement utforming',
+            schemas: [],
           },
           {
             id: 'strategy-single-call',
@@ -6453,7 +6673,7 @@
               'Kudos, website and folder loaders',
               'Conversion and chunking: converters return pages, and chunks on the knowledge database name their file, pages and heading path, with ids from document, file, page and position (ADR 0042)',
               'Pages from a DoclingDocument (doclingPages, derivation docling-pages 1), with heading levels from section numbers',
-              "Parts from a DoclingDocument (doclingParts, derivation docling-parts 1) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)",
+              "Parts from a DoclingDocument (doclingParts, derivation docling-parts 1, or 2 with heading levels from the PDF's outline, section numbers and text sizes, headingLevels, or 3 with those levels and the running headers Docling put in the body made furniture) - every item with its regions and its span of the conversion's text, one row a page (ADR 0055); both derivations share one walk (docling-walk.ts)",
               "The Docling server's client (doclingConverter) - one task per file on the async route, polled on one connection, found again or submitted again when lost, its refusals by Docling's failure categories, and the DoclingDocument kept as native output (ADR 0042)",
               'Read stored conversions in index jobs instead of converting, and fetch one file of a record for a convert job (storedConverter, Listing.file)',
               'Phrase extraction with a model',
@@ -6482,6 +6702,7 @@
               'packages/ingest/src/stored-converter.ts',
               'packages/ingest/src/docling-pages.ts',
               'packages/ingest/src/docling-parts.ts',
+              'packages/ingest/src/heading-levels.ts',
               'packages/ingest/src/docling-output.ts',
               'packages/ingest/src/text-layer-parts.ts',
               'packages/ingest/src/parts-unit.ts',
@@ -7090,7 +7311,7 @@
             summary:
               'Hashes values exactly like the Clojure library, so ids and collection names match headless-rag.',
             description:
-              'Fixture-tested against the Clojure implementation. Used by ingest and the Typesense writer so re-ingested documents keep their ids.',
+              'Fixture-tested against the Clojure implementation. Used by ingest so re-ingested documents keep their ids.',
             responsibilities: [
               'Byte-exact value hashing',
               'Collection suffixes compatible with headless-rag',
@@ -7587,6 +7808,7 @@
               'Learning the capabilities of discovered models from the listing and from small synthetic calls',
               'Serving discovered models from the last good listing in a store every replica reads, keeping a model a listing leaves out for a grace period, and reporting per connection what it found',
               'Credential resolution',
+              "The provider HTTP client the built-in adapters share, with the retry rules, per-attempt timeout, cancellation, both vendors' error bodies and server-sent events",
             ],
             files: [
               'packages/port-model/src/port.ts',
@@ -7599,6 +7821,7 @@
               'packages/port-model/src/instructions.ts',
               'packages/port-model/src/capability-checks.ts',
               'packages/port-model/src/discovery.ts',
+              'packages/port-model/src/http.ts',
             ],
             input: 'Generic chat request',
             output: 'Completion, deltas, decision answers, usage',
@@ -7740,7 +7963,7 @@
                                   type: 'array',
                                   items: {
                                     type: 'string',
-                                    enum: ['stream', 'tools', 'json-schema', 'reasoning'],
+                                    enum: ['stream', 'tools', 'json-schema', 'reasoning', 'vision'],
                                   },
                                 },
                                 apis: {
@@ -7864,7 +8087,7 @@
                             type: 'array',
                             items: {
                               type: 'string',
-                              enum: ['stream', 'tools', 'json-schema', 'reasoning'],
+                              enum: ['stream', 'tools', 'json-schema', 'reasoning', 'vision'],
                             },
                           },
                           apis: {
@@ -9651,12 +9874,13 @@
             summary:
               'Search and fetch over datasets, with grants checked and a timeout on every call.',
             description:
-              'A router over a knowledge catalog maps datasets to endpoints and adapters, so Typesense can be replaced (ADR 0001). A dataset can set links: kudos-legacy, which gives hits and documents with an old numeric Kudos id their Kudos page by UUID as their url, from the map of earlier ids, or a Kudos title search where the map has none and the hit has a title (publicSourceUrl in @genai/contracts); other datasets keep their own url or none.',
+              'A router over a knowledge catalog maps datasets to endpoints and adapters, so a search engine can be replaced (ADR 0001). A dataset can set links: kudos-legacy, which gives hits and documents with an old numeric Kudos id their Kudos page by UUID as their url, from the map of earlier ids, or a Kudos title search where the map has none and the hit has a title (publicSourceUrl in @genai/contracts); other datasets keep their own url or none.',
             responsibilities: [
               'Dataset catalog',
               'Search and fetch with timeouts',
               'Optional document listing by filters or ids, for batch runs over a document set',
               'The conversion part and unit row types, and offsets counted in code points over NFC text (ADR 0055)',
+              'The read around a hit (parts), its bounds, and readPartsAround for an engine without SQL (ADR 0055)',
             ],
             files: [
               'packages/port-knowledge/src/port.ts',
@@ -9665,6 +9889,7 @@
               'packages/port-knowledge/src/records.ts',
               'packages/port-knowledge/src/conversions.ts',
               'packages/port-knowledge/src/parts.ts',
+              'packages/port-knowledge/src/parts-read.ts',
               'packages/port-knowledge/src/code-points.ts',
               'packages/port-knowledge/src/tombstone.ts',
             ],
@@ -10013,7 +10238,7 @@
               'Embedding models from the model catalogue, by API id',
               'Dimension checks and batching',
               "Calls through the kernel gate, which applies the endpoint's egress guard",
-              "A 429's requested wait on the error (retryAfterMs), and the SDK's retries per opened embedder",
+              "A 429's requested wait on the error (retryAfterMs), and the provider client's retries per opened embedder",
             ],
             files: [
               'packages/port-embedding/src/port.ts',
@@ -10239,7 +10464,7 @@
             summary:
               'OpenAI Chat Completions and stateless Responses, and discovery of Azure AI Foundry deployments.',
             description:
-              'Translates the model port to the OpenAI chat and Responses APIs with the vendor SDK, and lists Foundry deployments so models are discovered, not configured.',
+              'Translates the model port to the OpenAI chat and Responses APIs over the shared provider client, and lists Foundry deployments so models are discovered, not configured.',
             responsibilities: [
               "The openai family's built-in APIs openai/chat-completions@1, openai/responses@1, openai/decide@1 and openai/embeddings@1, with learned Responses recovery",
               'The decide operation against the Azure OpenAI Decisions API, with a closed response shape',
@@ -10347,121 +10572,11 @@
                 target: 'http',
                 witness: {
                   file: 'packages/providers-anthropic/src/index.ts',
-                  contains: 'new Anthropic(',
+                  contains: 'anthropicVersion',
                 },
               },
             ],
             keywords: 'anthropic claude provider messages',
-            schemas: [],
-          },
-          {
-            id: 'providers-typesense',
-            plane: 'providers',
-            name: 'Typesense reader',
-            note: 'Search-only client',
-            icon: 'search',
-            color: '#8fa8b3',
-            status: 'Provider',
-            packages: ['@genai/providers-typesense'],
-            summary: 'Knowledge adapter for Typesense that refuses anything but search.',
-            description:
-              'Searches and fetches documents with a timeout and asserts the client is search-only.',
-            responsibilities: ['Search and fetch', 'Search-only guard'],
-            files: [
-              'packages/providers-typesense/src/index.ts',
-              'packages/providers-typesense/src/client.ts',
-            ],
-            input: 'Port query',
-            output: 'Typesense search',
-            replaces: [{ module: 'typesense', how: 'Typesense search client' }],
-            edges: [
-              {
-                to: 'plugins',
-                label: 'Manifest and read-only contract fake',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense/src/plugin.ts',
-                  imports: '@genai/plugins',
-                },
-              },
-              {
-                to: 'kernel',
-                label: 'Kernel SPI: tasks, events, principals, capabilities',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense/src/client.ts',
-                  imports: '@genai/kernel',
-                },
-              },
-              {
-                to: 'port-knowledge',
-                label: 'Search and fetch through the knowledge port',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense/src/client.ts',
-                  imports: '@genai/port-knowledge',
-                },
-              },
-            ],
-            keywords: 'typesense search provider',
-            schemas: [],
-          },
-          {
-            id: 'providers-typesense-writer',
-            plane: 'providers',
-            name: 'Typesense writer',
-            note: 'Generations',
-            icon: 'database',
-            color: '#8fa8b3',
-            status: 'Provider',
-            packages: ['@genai/providers-typesense-writer'],
-            summary: 'Writes ingest output to Typesense in generations.',
-            description:
-              "Creates collections, upserts documents and swaps generations, with the Typesense endpoint's own key, which must be allowed to write.",
-            responsibilities: ['Collection generations', 'Upsert and delete'],
-            files: [
-              'packages/providers-typesense-writer/src/writer.ts',
-              'packages/providers-typesense-writer/src/adapter.ts',
-            ],
-            input: 'Documents + schemas',
-            output: 'Indexed collections',
-            replaces: [{ module: 'pipeline', how: 'Index materialisation' }],
-            edges: [
-              {
-                to: 'port-knowledge',
-                label: 'Index writer adapter',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense-writer/src/adapter.ts',
-                  imports: '@genai/port-knowledge',
-                },
-              },
-              {
-                to: 'providers-typesense',
-                label: 'Reuses the search adapter dataset options',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense-writer/src/adapter.ts',
-                  imports: '@genai/providers-typesense',
-                },
-              },
-              {
-                to: 'kernel',
-                label: 'Kernel SPI: tasks, events, principals, capabilities',
-                kind: 'call',
-                target: 'call',
-                witness: {
-                  file: 'packages/providers-typesense-writer/src/writer.ts',
-                  imports: '@genai/kernel',
-                },
-              },
-            ],
-            keywords: 'typesense writer index collections generation',
             schemas: [],
           },
           {
@@ -11057,8 +11172,10 @@
               'Tenancy, RLS and content keys, wrapped by versioned master keys (ADR 0070)',
               'Rate-limit windows shared by every API replica',
               'The last good model listing per connection and the claim on the next re-list',
+              'A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)',
             ],
             files: [
+              'packages/providers-postgres/src/block-drafts.ts',
               'packages/providers-postgres/src/event-log.ts',
               'packages/providers-postgres/src/schema.ts',
               'packages/providers-postgres/src/tenancy.ts',
@@ -11068,6 +11185,7 @@
               'packages/providers-postgres/src/provider-objects.ts',
               'packages/providers-postgres/src/job-runs.ts',
               'packages/providers-postgres/src/models.ts',
+              'packages/providers-postgres/src/broadcast.ts',
             ],
             input: 'Store calls',
             output: 'SQL',
@@ -11075,6 +11193,16 @@
               { module: 'data', how: 'Datahike over Postgres, now plain Postgres with RLS' },
             ],
             edges: [
+              {
+                to: 'block-ops',
+                label: 'Stores block drafts and their op log',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/providers-postgres/src/block-drafts.ts',
+                  imports: '@genai/block-ops',
+                },
+              },
               {
                 to: 'port-usage',
                 label: 'Stores usage buckets and currency rates',
@@ -11240,6 +11368,7 @@
               'packages/providers-pgvector/src/knowledge-records.ts',
               'packages/providers-pgvector/src/heavy-work.ts',
               'packages/providers-pgvector/src/knowledge-conversions.ts',
+              'packages/providers-pgvector/src/rederive.ts',
             ],
             input: 'Searches and index documents',
             output: 'SQL',
@@ -11280,11 +11409,11 @@
             packages: ['@genai/providers-parquet'],
             summary: 'Decodes Parquet files for pipelines with a parquet source.',
             description:
-              "Implements the Parquet reader of the parquet source (ADR 0039) with hyparquet and hyparquet-compressors, JavaScript with embedded WebAssembly for Snappy and no platform-specific native binaries. It lists a file's columns, so the source can name the mapped columns a file lacks, and reads only the mapped columns, in steps, up to the pipeline's row limit. Lists stay lists and nulls stay null. The ingestion fetches the bytes through its guarded fetch before the reader sees them.",
+              "Implements the Parquet reader of the parquet source (ADR 0039) with hyparquet, its Snappy decoder and node:zlib for gzip, Brotli and ZSTD, with no platform-specific native binaries. It lists a file's columns, so the source can name the mapped columns a file lacks, and reads only the mapped columns, in steps, up to the pipeline's row limit. Lists stay lists and nulls stay null. The ingestion fetches the bytes through its guarded fetch before the reader sees them.",
             responsibilities: [
               'Column listing',
               'Row reads of the mapped columns with a row limit',
-              'Snappy, gzip, ZSTD, Brotli and LZ4 pages',
+              'Snappy, gzip, ZSTD and Brotli pages, bounded by their declared length',
             ],
             files: ['packages/providers-parquet/src/reader.ts'],
             input: 'Parquet file bytes, columns, row limit',
@@ -11459,9 +11588,9 @@
             status: 'External',
             external: true,
             summary:
-              'National login for public-sector employees. The token lists the organisations the person may act for; the actions come from the Altinn PDP. Mocked locally. In a locked environment, Entra ID logins in configured Digdir groups get the whole platform (ADR 0033).',
+              'National login for public-sector employees. The token lists the organisations the person may act for; the actions come from the Altinn PDP. Mocked locally. Entra ID logins in configured Digdir groups get their rights in the platform organisation, with or without Altinn (ADR 0033).',
             description:
-              'National login for public-sector employees. The token lists the organisations the person may act for; the actions come from the Altinn PDP. Mocked locally. In a locked environment, Entra ID logins in configured Digdir groups get the whole platform (ADR 0033).',
+              'National login for public-sector employees. The token lists the organisations the person may act for; the actions come from the Altinn PDP. Mocked locally. Entra ID logins in configured Digdir groups get their rights in the platform organisation, with or without Altinn (ADR 0033).',
             responsibilities: [],
             files: [],
             input: '',
@@ -11697,8 +11826,8 @@
                 text: "The knowledge port routes the search to the dataset's endpoint, with a timeout.",
               },
               {
-                module: 'providers-typesense',
-                text: 'The search-only Typesense adapter runs multi_search.',
+                module: 'providers-pgvector',
+                text: 'The pgvector engine searches the knowledge server.',
               },
               {
                 module: 'port-model',
@@ -11752,9 +11881,13 @@
           },
           {
             id: 'employee-chat',
-            name: 'An employee chats in Workspace',
+            name: "An employee chats in a service's assistant",
             steps: [
-              { module: 'workspace', text: 'An employee signs in and picks a published service.' },
+              { module: 'assistant-host', text: "An employee signs in on the service's hostname." },
+              {
+                module: 'ui-assembly',
+                text: 'The assistant sends the question through the client.',
+              },
               {
                 module: 'adapter-openai',
                 text: '/v1/chat/completions resolves the model name to a capability.',
@@ -12062,7 +12195,7 @@
           `<p class="lead">Every edge whose kind today differs from its target. Each row is an integration that runs against a fake now and must be switched to the real national service.</p>` +
             `<div class="edge-list">${changingEdges.map((e) => edgeRow(e, `<span>${link(e.from)} → ${link(e.to)}</span>`)).join('')}</div>` +
             `<div class="detail-section"><h3>Not in this set</h3><ul class="bullets">
-          <li><b>${counts('http')}</b> HTTP edges already reach real systems: Azure AI Foundry, Typesense, Langfuse, tenant MCP servers and the frontends.</li>
+          <li><b>${counts('http')}</b> HTTP edges already reach real systems: Azure AI Foundry, Langfuse, tenant MCP servers and the frontends.</li>
           <li><b>${counts('sql')}</b> SQL edge to Postgres, used when DATABASE_URL is set; memory stores otherwise.</li>
           <li><b>${counts('call')}</b> in-process imports between workspace packages, each matched to a real import by the atlas test.</li>
         </ul></div>`,

@@ -9,6 +9,7 @@ import {
 } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
 import type { ModelClassification } from '@genai/port-model';
+import { memoryEngine } from '@genai/port-knowledge/testing';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { InMemoryConnections } from '@genai/providers-mcp-client';
 import {
@@ -17,7 +18,7 @@ import {
   settingsConflictMessage,
   type AdminRecordStore,
   type AuditEntry,
-  type SupportSession,
+  type ContentReason,
 } from './admin.js';
 import { createApp } from './app.js';
 import { followChanges, LocalChangeFeed } from './change-feed.js';
@@ -31,22 +32,22 @@ afterEach(async () => {
 });
 
 class CachedAdminRecords implements AdminRecordStore {
-  #sessions: SupportSession[];
+  #reasons: ContentReason[];
 
   constructor(private readonly shared: InMemoryAdminRecords) {
-    this.#sessions = shared.sessions();
+    this.#reasons = shared.contentReasons();
   }
 
   async reload() {
-    this.#sessions = this.shared.sessions();
+    this.#reasons = this.shared.contentReasons();
   }
 
-  sessions() {
-    return this.#sessions.map((s) => structuredClone(s));
+  contentReasons() {
+    return this.#reasons.map((r) => structuredClone(r));
   }
 
-  async saveSession(session: SupportSession) {
-    await this.shared.saveSession(session);
+  async saveContentReason(reason: ContentReason) {
+    await this.shared.saveContentReason(reason);
     await this.reload();
   }
 
@@ -80,24 +81,19 @@ const instance = async (shared: {
   const app = createApp('test', { platform: { store, plugins, settings, auth, admin, now } });
   followChanges(shared.feed, {
     settings,
-    supportSessions: records,
+    contentReasons: records,
     catalog: unused,
     definitions: unused,
     models: unused,
     toolConnections: unused,
   });
-  const send = (
-    path: string,
-    who: string,
-    init: { method?: string; body?: unknown; session?: string } = {},
-  ) =>
+  const send = (path: string, who: string, init: { method?: string; body?: unknown } = {}) =>
     app.request(path, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
       headers: {
         authorization: `Bearer ${who}`,
         'content-type': 'application/json',
         'change-reason': 'testendring',
-        ...(init.session ? { 'support-session': init.session } : {}),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
@@ -162,24 +158,15 @@ const boot = async (shared: {
       },
       knowledge: {
         endpoints: {
-          'ts-gammel': {
-            engine: 'typesense',
-            baseURL: 'http://127.0.0.1:9',
-            auth: { kind: 'api-key', secret: 'secret://env/ts-key' },
-            sharing: { tenants: '*' },
-          },
-          'ts-ny': {
-            engine: 'typesense',
-            baseURL: 'http://127.0.0.1:10',
-            auth: { kind: 'api-key', secret: 'secret://env/ts-key' },
-            sharing: { tenants: '*' },
-          },
+          'sok-gammel': { engine: 'memory', sharing: { tenants: '*' } },
+          'sok-ny': { engine: 'memory', sharing: { tenants: '*' } },
         },
         datasets: [],
       },
       rerank: { endpoints: {}, rerankers: [] },
     },
-    secrets: envSecrets({ FAKE_KEY: 'k', TS_KEY: 't' }),
+    secrets: envSecrets({ FAKE_KEY: 'k' }),
+    knowledgeEngines: [memoryEngine()],
     definitions: (p) => (shared.definitions.store ??= new InMemoryDefinitionStore(p)),
     policy: { decide: async () => ({ allow: true }) },
     configurables: { store: shared.entries },
@@ -197,7 +184,7 @@ const boot = async (shared: {
   const settings = new SettingsRegistry([]);
   followChanges(shared.feed, {
     settings,
-    supportSessions: unused,
+    contentReasons: unused,
     catalog: platform.catalog,
     definitions: platform,
     models: platform.models,
@@ -299,20 +286,19 @@ describe('several API instances sharing durable stores', () => {
     expect(b.settings.tenant(digdir).values).toEqual({ 'search.topK': 20 });
   });
 
-  it('an ended support session stops granting tenant access after a support-sessions change', async () => {
+  it("a content reason given on one instance opens the organisation's content on the other after a support-sessions change", async () => {
     const { a, b, feed } = await twoInstances();
-    const opened = await a.send('/support-sessions', 'operator', {
-      body: { tenant: other, reason: 'feilsøking av sak 4711', minutes: 30 },
+    const read = () => b.send(`/tenants/${other}/tasks/no-such-task/timeline`, 'operator');
+
+    const given = await a.send(`/operator/tenants/${other}/content-reason`, 'operator', {
+      body: { reason: 'feilsøking av sak 4711' },
     });
-    const session = (await opened.json()) as { id: string };
-    await feed.emit('support-sessions');
-    const read = () => b.send(`/tenants/${other}/settings`, 'operator', { session: session.id });
-    expect((await read()).status).toBe(200);
+    expect(given.status).toBe(201);
+    expect((await read()).status).toBe(403);
 
-    await a.admin.endSupport(session.id, new Date('2026-10-06T10:05:00Z'));
     await feed.emit('support-sessions');
 
-    expect((await read()).status).toBe(404);
+    expect((await read()).status).not.toBe(403);
   });
 
   it("a catalog entry published on one registry reaches the other registry's routers after a change", async () => {
@@ -419,8 +405,7 @@ describe('several API instances sharing durable stores', () => {
         name: 'Kudos-rapporter',
         residency: 'norway',
         index: {
-          endpoint: 'ts-gammel',
-          collections: { docs: 'kudos_docs', chunks: 'kudos_chunks' },
+          endpoint: 'sok-gammel',
         },
       },
     });
@@ -434,8 +419,8 @@ describe('several API instances sharing durable stores', () => {
       id: 'kudos:1',
       spec: {
         dataset: `${digdir}/kudos`,
-        from: 'ts-gammel',
-        to: 'ts-ny',
+        from: 'sok-gammel',
+        to: 'sok-ny',
         method: 'copy',
         state: 'ready',
         estimate: { costNok: { min: 1, max: 2 }, durationMinutes: { min: 1, max: 2 } },
@@ -459,14 +444,14 @@ describe('several API instances sharing durable stores', () => {
       body: { reason: 'Bedre treff i testsettet' },
     });
     expect(activated).toMatchObject({ status: 200, body: { state: 'active' } });
-    expect(b.catalog.get('dataset', `${digdir}/kudos`)?.spec.endpoint).toBe('ts-gammel');
+    expect(b.catalog.get('dataset', `${digdir}/kudos`)?.spec.endpoint).toBe('sok-gammel');
 
     await feed.emit('config-entries');
 
-    expect(b.catalog.get('dataset', `${digdir}/kudos`)?.spec.endpoint).toBe('ts-ny');
+    expect(b.catalog.get('dataset', `${digdir}/kudos`)?.spec.endpoint).toBe('sok-ny');
     expect((await callB(`/tenants/${digdir}/datasets/kudos/engine`)).body).toMatchObject({
-      endpoint: 'ts-ny',
-      previous: { endpoint: 'ts-gammel' },
+      endpoint: 'sok-ny',
+      previous: { endpoint: 'sok-gammel' },
     });
   });
 

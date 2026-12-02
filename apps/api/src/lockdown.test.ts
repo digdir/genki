@@ -13,8 +13,8 @@ import { InMemoryExecutionStore, InMemoryIngestionBackend, IngestionService } fr
 import {
   configuredCredentialScope,
   entraNotTrustedType,
-  lockdownServiceScope,
-  lockdownUserScope,
+  serviceEntraScope,
+  memberEntraScope,
   lockedEnvironmentType,
   mayUseModels,
   trustedEntraScope,
@@ -26,6 +26,7 @@ import {
   admitMaskinportenClients,
   maskinportenClientsModule,
 } from './maskinporten-clients.js';
+import { actAsPlatformApp } from './bff/acting.js';
 import type { ModuleDeps } from './platform-modules.js';
 import { InMemoryTenantApiKeys, portalAdminHandlers } from './routes/portal-routes.js';
 import { digdir, files, principals as testPrincipals, testService } from './testkit.js';
@@ -48,7 +49,7 @@ const principals: Record<string, Principal> = {
     assurance: 'entraid',
     tenant: digdir,
     authorizedFor: [{ org: digdir, actions: [...PLATFORM_RIGHTS] }],
-    scopes: [lockdownUserScope],
+    scopes: [memberEntraScope],
   },
   employee: {
     kind: 'employee',
@@ -58,7 +59,7 @@ const principals: Record<string, Principal> = {
     tenant: digdir,
     client: 'ka-web',
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
-    scopes: [lockdownServiceScope],
+    scopes: [serviceEntraScope],
     confinedTo: { tenant: digdir, service: 'klarsprak', client: 'ka-web' },
   },
   testIdThroughFrontend: {
@@ -77,7 +78,7 @@ const principals: Record<string, Principal> = {
     assurance: 'entraid',
     tenant: digdir,
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
-    scopes: [lockdownServiceScope],
+    scopes: [serviceEntraScope],
   },
 };
 const operators = operatorDirectory({});
@@ -250,7 +251,7 @@ const boot = async (lockdown: boolean) => {
     await send(`/tenants/${digdir}/catalog/knowledge-endpoint/sok`, 'entra', {
       method: 'PUT',
       body: {
-        engine: 'typesense',
+        engine: 'http-search',
         baseURL: 'https://sok.testetaten.example.no',
         auth: { kind: 'bearer', secret: `secret://tenant/${digdir}/search-token` },
       },
@@ -261,7 +262,7 @@ const boot = async (lockdown: boolean) => {
         id: 'sider',
         name: 'Nettsider',
         residency: 'norway',
-        index: { endpoint: 'sok', collections: { docs: 'sider_docs', chunks: 'sider_chunks' } },
+        index: { endpoint: 'sok' },
       },
       reason,
     });
@@ -761,7 +762,7 @@ describe('lockdown', () => {
     const endpointTest = (as: string) =>
       send('/operator/knowledge/endpoints/test', as, {
         body: {
-          engine: 'typesense',
+          engine: 'http-search',
           baseURL: 'http://127.0.0.1:9',
           auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
         },
@@ -780,7 +781,7 @@ describe('lockdown', () => {
 
     const res = await send('/operator/knowledge/endpoints/test', 'operator', {
       body: {
-        engine: 'typesense',
+        engine: 'http-search',
         baseURL: 'http://127.0.0.1:9',
         auth: { kind: 'api-key', secret: 'secret://env/fake-key' },
       },
@@ -855,7 +856,7 @@ describe('lockdown', () => {
     expect(res.status).toBe(403);
     expect(await json(res)).toMatchObject({
       type: entraNotTrustedType,
-      title: expect.stringContaining('Entra ID'),
+      title: 'Innloggingen din gir ikke tilgang til genki',
     });
   });
 
@@ -1018,11 +1019,11 @@ describe('lockdown', () => {
     expect(await json(refused)).toEqual({
       type: lockedEnvironmentType,
       status: 403,
-      title: 'Denne assistenten er bare åpen for ansatte i Digdir i testmiljøet',
+      title: 'Denne assistenten er bare åpen for ansatte i Digdir',
       detail: expect.stringContaining('Logg inn med Digdir-kontoen din (Entra ID)'),
     });
     expect(await json(inEnglish)).toMatchObject({
-      title: 'This assistant is only open to Digdir employees in the test environment',
+      title: 'This assistant is only open to Digdir employees',
       detail: expect.stringContaining('Log in with your Digdir account (Entra ID)'),
     });
     expect(model.seen.length).toBe(seen);
@@ -1043,11 +1044,39 @@ describe('lockdown', () => {
     expect(throughService.status).toBe(403);
     expect(await json(throughService)).toMatchObject({
       type: entraNotTrustedType,
-      title: 'Denne assistenten er bare åpen for ansatte i Digdir i testmiljøet',
+      title: 'Denne assistenten er bare åpen for ansatte i Digdir',
     });
     expect(await json(throughPortal)).toMatchObject({
       type: entraNotTrustedType,
-      title: expect.stringContaining('Entra ID-innloggingen din'),
+      title: 'Innloggingen din gir ikke tilgang til genki',
+    });
+  });
+
+  it('gives a TestID login refused because only Entra groups give rights the same clear problem', async () => {
+    const { app } = await boot(true);
+    const token = new UnsecuredJWT({ acr: 'idporten-loa-substantial', sub: 'kari' }).encode();
+
+    const res = await app.request(`/tenants/${digdir}/definitions`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(403);
+    expect(await json(res)).toMatchObject({ type: entraNotTrustedType });
+  });
+
+  it('gives an Entra login refused in a portal or console session the platform words', async () => {
+    const { app } = await boot(true);
+    const token = new UnsecuredJWT({
+      acr: 'entraid',
+      sub: 'outsider',
+      client_id: 'genki-platform-login',
+    }).encode();
+    const res = await actAsPlatformApp('console', () =>
+      app.request(`/v1/models`, { headers: { authorization: `Bearer ${token}` } }),
+    );
+    expect(await json(res)).toMatchObject({
+      type: entraNotTrustedType,
+      title: 'Innloggingen din gir ikke tilgang til genki',
     });
   });
 

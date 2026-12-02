@@ -14,6 +14,7 @@ import {
 import {
   AnswerActions,
   Approach,
+  BuiltInLookScope,
   Composer,
   ComposerDisclaimer,
   Conversation,
@@ -28,13 +29,8 @@ import {
   FilterBasis,
   FilterRead,
   NotFoundState,
-  Settings,
-  SettingsAboutYou,
-  SettingsBeta,
-  SettingsGeneral,
   SettingsLinks,
   SettingsMenu,
-  SettingsPrivacy,
   Shell,
   ShellProfile,
   ShellTools,
@@ -65,8 +61,13 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import type { BuiltInLooks } from '@genai/contracts/block-looks';
+import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
+  lazy,
+  startTransition,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -90,6 +91,13 @@ import {
   type RefBlocks,
 } from './registry.js';
 import { useAssistant, type AssistantOptions, type AssistantState } from './useAssistant.js';
+
+const settingsPages = () => import('./settings-pages.js');
+const Settings = lazy(async () => ({ default: (await settingsPages()).Settings }));
+const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).SettingsAboutYou }));
+const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
+const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
+const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -118,9 +126,19 @@ const oneColumnTicks = {
   inlineSize: '100%',
 } as CSSProperties;
 
-// The next look's threads: 220 wide, at most 400 (kunnskapsassistenten#263, #264).
-const threadsWidth = { width: 220, minWidth: 220, maxWidth: 400 };
+// The next look's threads and its settings menu: 252 wide, the board's 220 and a size-8 more so
+// a title and a page's line fit; the threads at most 400 (kunnskapsassistenten#263, #264).
+const nextSideWidth = 252;
+const nextToolsWidth = 482;
+const toolsFloor = 336;
 const filterWidth = 280;
+
+export interface ShellSizes {
+  primaryWidth?: number | undefined;
+  secondaryWidth?: number | undefined;
+  mainMinWidth?: number | undefined;
+  mainMaxWidth?: number | undefined;
+}
 
 // The next look's footnote marks at 16 px (dev-kilder-hoyre), and the question a lighter grey.
 const nextFootnotes = {
@@ -143,27 +161,35 @@ export interface AssistantProps extends AssistantOptions {
   frameWidth?: number | undefined;
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
   refBlocks?: RefBlocks | undefined;
+  shellSizes?: ShellSizes | undefined;
 }
 
 /** The assistant a layout describes, live against the service through `api`. */
-export const Assistant = ({ mainId, frameWidth, refBlocks, ...options }: AssistantProps) => (
-  <AssistantView
+export const Assistant = ({
+  mainId,
+  frameWidth,
+  refBlocks,
+  shellSizes,
+  ...options
+}: AssistantProps) => (
+  <AssistantBody
     assistant={useAssistant(options)}
     mainId={mainId}
     frameWidth={frameWidth}
     refBlocks={refBlocks}
+    host={options.tenant}
+    shellSizes={shellSizes}
   />
 );
 
+// No time at the end of the row: the answer's time said little and crowded the actions.
 const AnswerRow = ({
   a,
   turn,
-  end,
   search,
 }: {
   a: AssistantState;
   turn: ConversationAnswer;
-  end: ReactNode;
   search: ReactNode;
 }) => {
   const t = useT();
@@ -183,14 +209,24 @@ const AnswerRow = ({
     <AnswerActions
       {...(copying
         ? {
-            // What the screen says: the footnotes numbered as drawn, and a line per reference.
+            // The words as drawn, without footnotes or the reference list.
             onCopyAnswer: () => {
+              const { text } = answerCopy(turn.text, {
+                sources: turn.sources,
+                markers: turn.markers,
+                list: false,
+              });
+              void copy(text, { kind: 'answer' });
+            },
+            // The answer's markdown, its footnotes numbered as drawn, and a line per reference.
+            onCopyWithSources: () => {
               const { text, sources } = answerCopy(turn.text, {
                 sources: turn.sources,
                 markers: turn.markers,
                 locale: t.locale,
                 documentFootnotes: a.look === 'next',
                 numberEachFootnote: a.look === 'next',
+                format: 'markdown',
               });
               void copy(text, { kind: 'answer', sources });
             },
@@ -201,8 +237,6 @@ const AnswerRow = ({
                     void copy(new URL(a.hrefOf(a.currentId), location.href).href, {
                       kind: 'link',
                     }),
-                  // The next look keeps the answer's time but no note that the link works only here.
-                  linkOnlyHere: a.look !== 'next',
                 }
               : {}),
           }
@@ -227,7 +261,6 @@ const AnswerRow = ({
       }}
       feedbackStatus={status}
       actions={search}
-      end={end}
     />
   );
 };
@@ -325,17 +358,32 @@ const approachOf = (
   );
 };
 
-export const AssistantView = ({
-  assistant: a,
-  mainId = 'main-content',
-  frameWidth,
-  refBlocks = {},
-}: {
+interface AssistantViewProps {
   assistant: AssistantState;
   mainId?: string | undefined;
   frameWidth?: number | undefined;
   refBlocks?: RefBlocks | undefined;
-}) => {
+  host?: string | undefined;
+  shellSizes?: ShellSizes | undefined;
+}
+
+export const AssistantView = ({
+  looks,
+  ...props
+}: AssistantViewProps & { looks?: BuiltInLooks | undefined }) => (
+  <BuiltInLookScope looks={looks}>
+    <AssistantBody {...props} />
+  </BuiltInLookScope>
+);
+
+const AssistantBody = ({
+  assistant: a,
+  mainId = 'main-content',
+  frameWidth,
+  refBlocks = {},
+  host,
+  shellSizes = {},
+}: AssistantViewProps) => {
   const t = useT();
   const approachHeadingId = useId();
   const chatZone = a.where('chat');
@@ -394,7 +442,19 @@ export const AssistantView = ({
         data={blockData(zone, turn, blockContext)}
         state={blockState(turn)}
         settings={placed.settings as Record<string, boolean | string> | undefined}
+        slots={placed.slots as TemplateSlotFills | undefined}
         level={level}
+        locale={blockContext.locale}
+        host={host}
+        handlers={{
+          onAsk: a.setDraft,
+          onOpenDocument: (index) => {
+            const target = turn ?? latestTurn;
+            if (!target) return;
+            if (sourcesOn) a.showSources(target.id, { index });
+            else if (documentOn) a.openDocument(target.id, { index }, 'answer');
+          },
+        }}
       />
     </BlockHostContext.Provider>
   );
@@ -402,6 +462,10 @@ export const AssistantView = ({
   // The dev boards' look, the layout's `next`: cards, every panel titled, the thread's title as
   // the `h1`, and the reader at the primary panel's foot with the profile menu.
   const next = a.look === 'next';
+  // The reader's profile menu: always in the next look. In the classic one too when the host has
+  // entries of its own for it, or signs out and there is no thread list to name the reader under.
+  const readerMenu =
+    next || !!a.profile?.menu?.extra?.length || (!threadsOn && !!a.profile?.signOut);
   // The document stands where the conversation was, with Dokumentvisning beside Chat in «Innhold».
   const chatHidden = a.documentOverChat && !!a.openDoc;
 
@@ -442,6 +506,19 @@ export const AssistantView = ({
   // The next look draws the filter as its own panel beside the threads, in their card
   // (dev-filter-panel; «9 · Filtrering» A), not as a second view of the same panel.
   const filterPanel = next && threadsOn && filterZone === 'primary' && !filtersBeside;
+  const sideWidth = shellSizes.primaryWidth ?? nextSideWidth;
+  const threadsWidth = {
+    width: sideWidth,
+    minWidth: sideWidth,
+    maxWidth: Math.max(400, sideWidth),
+  };
+  const sizedSide = next || shellSizes.primaryWidth !== undefined;
+  const toolsWidth = shellSizes.secondaryWidth ?? (next ? nextToolsWidth : undefined);
+  const mainSize = {
+    ...(filterPanel ? { minWidth: 600 } : {}),
+    ...(shellSizes.mainMinWidth === undefined ? {} : { minWidth: shellSizes.mainMinWidth }),
+    ...(shellSizes.mainMaxWidth === undefined ? {} : { maxWidth: shellSizes.mainMaxWidth }),
+  };
   const twoViews = threadsOn && filterZone === 'primary' && !filtersBeside && !filterPanel;
 
   const [atEnd, setAtEnd] = useState(true);
@@ -521,6 +598,7 @@ export const AssistantView = ({
       middle = (
         <Conversation
           turns={a.conversation}
+          time={false}
           loading={a.view === 'loading'}
           onFetchAgain={a.fetchAgain}
           assistantName={name}
@@ -575,7 +653,7 @@ export const AssistantView = ({
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
-              <AnswerRow a={a} turn={turn} end={parts.end} search={parts.search} />
+              <AnswerRow a={a} turn={turn} search={parts.search} />
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
                   {refs.main.map((ref, i) =>
@@ -822,7 +900,7 @@ export const AssistantView = ({
       // Under the panel's title «Tråder» in the next look, which has the reader in the panel's foot.
       {...(next ? { headingLevel: 3 as const } : {})}
       foot={
-        a.profile?.signedInAs && !next ? (
+        a.profile?.signedInAs && !readerMenu ? (
           <SignedIn
             name={a.profile.signedInAs}
             {...(a.profile.signOut
@@ -845,10 +923,10 @@ export const AssistantView = ({
     />
   );
 
-  // ── The reader in the next look: the profile button at the primary panel's foot, which opens
-  // the profile menu, «Innstillinger» first. Only with a name to show; without one, the links. ──
+  // ── The reader with its profile menu (`readerMenu`): the profile button at the primary panel's
+  // foot, which opens the menu, «Innstillinger» first. Only with a name to show. ──
   const profile: ShellProfileProps | undefined =
-    next && a.profile?.signedInAs
+    readerMenu && a.profile?.signedInAs
       ? {
           name: a.profile.signedInAs,
           organisation: a.profile.organisation,
@@ -903,17 +981,27 @@ export const AssistantView = ({
         onNavigate={() => a.showSettings()}
       />
     ) : undefined;
+  // Pinned at the panel's foot, under the threads however few, as the next look's profile is.
+  const footPart: Partial<ShellPanel> = foot ? { foot, footPinned: true } : {};
 
-  // The next look's sizes, the dev-navbar board's at 1720: threads 220, tools 380.
-  const nextPrimary: Partial<ShellPanel> = next ? { size: threadsWidth, ...profileFoot } : {};
-  const threadsTitle = next ? { title: t('builder.threads') } : {};
+  // The next look's sizes: threads 252 (dev-navbar's 220 + 32), tools 482 (dev-kilder-hoyre at 1440).
+  const nextPrimary: Partial<ShellPanel> = sizedSide
+    ? { size: threadsWidth, ...profileFoot }
+    : profileFoot;
+  const threadsTitle = next ? { title: t('threads.heading') } : {};
 
-  const threadsAndFilter = phrase(t, [t('builder.threads'), t('builder.filter')]);
+  const threadsAndFilter = phrase(t, [t('threads.heading'), t('builder.filter')]);
   let primary: ShellPanel | undefined;
   if (twoViews) {
     primary =
       primaryView === 'threads'
-        ? { label: threadsAndFilter, ...threadsTitle, children: threadList, foot, ...nextPrimary }
+        ? {
+            label: threadsAndFilter,
+            ...threadsTitle,
+            children: threadList,
+            ...footPart,
+            ...nextPrimary,
+          }
         : {
             label: threadsAndFilter,
             head: (
@@ -927,20 +1015,20 @@ export const AssistantView = ({
                 }}
               >
                 <ArrowLeftIcon aria-hidden />
-                {t('builder.threads')}
+                {t('threads.heading')}
               </Button>
             ),
             pinnedRef: setFilterPin,
             children: filter(filterPin, 2),
-            foot,
+            ...footPart,
             ...nextPrimary,
           };
   } else if (threadsOn) {
     primary = {
-      label: filterPanel ? threadsAndFilter : t('builder.threads'),
+      label: filterPanel ? threadsAndFilter : t('threads.heading'),
       ...threadsTitle,
       children: threadList,
-      foot,
+      ...footPart,
       ...nextPrimary,
       ...(next ? { rail: newThreadRail } : {}),
       // The filter's own panel in the threads' card (dev-filter-panel); resizing changes the threads only.
@@ -967,13 +1055,13 @@ export const AssistantView = ({
       label: t('builder.filter'),
       pinnedRef: setFilterPin,
       children: filter(filterPin, 2),
-      foot,
+      ...footPart,
       ...nextPrimary,
     };
   } else if (foot) {
-    primary = { label: t('builder.settings'), foot, footPinned: true };
+    primary = { label: t('shell.profileSettings'), foot, footPinned: true };
   } else if (profile) {
-    primary = { label: t('builder.settings'), ...nextPrimary };
+    primary = { label: t('shell.profileSettings'), ...nextPrimary };
   }
   if (unavailable.primary.length > 0 || refs.primary.length > 0) {
     const placeholders = [
@@ -1012,8 +1100,8 @@ export const AssistantView = ({
   };
   if (nextSettings)
     primary = {
-      label: t('builder.settings'),
-      title: t('builder.settings'),
+      label: t('shell.profileSettings'),
+      title: t('shell.profileSettings'),
       children: (
         <SettingsMenu
           pages={settingsPageIds.map((id) => ({
@@ -1024,7 +1112,8 @@ export const AssistantView = ({
           value={settingsView}
           onChange={(id) => {
             if (!isSettingsPageId(id)) return;
-            setSettingsView(id);
+            // A page not drawn yet keeps the current one until its code has loaded.
+            startTransition(() => setSettingsView(id));
             // On a phone the menu fills the shell: it closes on the reader's choice.
             a.showSettings();
           }}
@@ -1032,10 +1121,10 @@ export const AssistantView = ({
           onBack={a.backToThreads}
         />
       ),
-      foot,
+      ...footPart,
       ...nextPrimary,
-      // The menu alone is 220 wide; the threads' card keeps its dragged width for the way back.
-      size: { width: 220, minWidth: 220, maxWidth: 220 },
+      // The menu alone is as wide as the threads start; their card keeps its dragged width for the way back.
+      size: { width: sideWidth, minWidth: sideWidth, maxWidth: sideWidth },
     };
 
   // ── The secondary panel's tools, in the catalogue's order ──
@@ -1065,7 +1154,11 @@ export const AssistantView = ({
             disclaimer: false,
             foldUncited: true,
             footnote: a.shownFootnote,
-            onFootnoteChange: a.setShownFootnote,
+            // A card opened in Kilder makes it the chosen tool, so its footnote is filled.
+            onFootnoteChange: (footnote: number | undefined) => {
+              a.setShownFootnote(footnote);
+              if (footnote !== undefined) a.setTool('sources');
+            },
             ...(documentOn
               ? {
                   onOpenDocument: ({ source, excerpt }: Required<SourceSelection>) => {
@@ -1254,10 +1347,11 @@ export const AssistantView = ({
           // start when Chat stands here, or there would be nothing to ask in.
           ...(chatZone === 'secondary' ? { defaultCollapsed: false } : {}),
           // The next look titles the panel by how many tools it has: the tool's name for one
-          // (dev-verktoy-1), else «Verktøy» with the switcher under it; 380 wide.
-          ...(next
-            ? { title: singleTool ? singleTool.label : t('shell.tools'), size: { width: 380 } }
-            : {}),
+          // (dev-verktoy-1), else «Verktøy» with the switcher under it; 482 wide, as dev-kilder-hoyre.
+          ...(next ? { title: singleTool ? singleTool.label : t('shell.tools') } : {}),
+          ...(toolsWidth === undefined
+            ? {}
+            : { size: { width: toolsWidth, minWidth: Math.min(toolsWidth, toolsFloor) } }),
         }
       : undefined;
 
@@ -1416,7 +1510,7 @@ export const AssistantView = ({
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both
       // panels stay open there.
-      {...(filterPanel ? { mainSize: { minWidth: 600 } } : {})}
+      {...(Object.keys(mainSize).length > 0 ? { mainSize } : {})}
       mainId={mainId}
       frameWidth={frameWidth}
       initialLayout={a.shellLayout}
@@ -1435,7 +1529,7 @@ export const AssistantView = ({
         ) : null
       }
     >
-      {main}
+      {settingsPage ? <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense> : main}
     </Shell>
   );
 };

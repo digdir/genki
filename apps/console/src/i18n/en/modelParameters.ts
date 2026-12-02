@@ -3,7 +3,6 @@ import type { modelParameters as source } from '../nb/modelParameters';
 
 export const modelParameters = {
   open: 'Parameters',
-  openFor: 'Parameters for {model}',
   title: 'Parameters for {model}',
   text: 'Some models reject parameters that services send. Here you decide what the platform sends to this model, regardless of what the services have set.',
   save: 'Save parameters',
@@ -24,5 +23,5 @@ export const modelParameters = {
   rejectedText:
     'The model answered that it does not accept {name}. The platform retried without it, so services keep working. Last seen {when}. Choose "The model does not support it" under Parameters to make it a fixed rule.',
   rejectedHint: 'Has rejected {name}',
-  saved: 'The parameters for {model} are saved. The change is logged in Audit.',
+  saved: 'The parameters for {model} are saved. The change is logged.',
 } satisfies Translation<typeof source>;

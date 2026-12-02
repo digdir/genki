@@ -6,7 +6,7 @@ import {
   SunIcon,
 } from '@navikt/aksel-icons';
 import { useEffect, useState } from 'react';
-import { links } from '@genai/docs-content';
+import { elementDocs, links } from '@genai/docs-content';
 import {
   DocsPage,
   DocsSiteRoot,
@@ -114,6 +114,18 @@ export function App() {
                     </Dropdown.Button>
                   </Dropdown.Item>
                 </Dropdown.List>
+                <Dropdown.Heading>Designelementer</Dropdown.Heading>
+                <Dropdown.List>
+                  {elementDocs.map((element) => (
+                    <Dropdown.Item key={element.id}>
+                      <Dropdown.Button asChild>
+                        <a href={`${import.meta.env.BASE_URL}elements/${element.id}.html`}>
+                          {element.name.nb}
+                        </a>
+                      </Dropdown.Button>
+                    </Dropdown.Item>
+                  ))}
+                </Dropdown.List>
                 <Dropdown.Heading>Genki på GitHub</Dropdown.Heading>
                 <Dropdown.List>
                   <Dropdown.Item>
@@ -154,8 +166,8 @@ export function App() {
         <footer className="app-footer">
           <div className="app-footer-inner">
             <Paragraph data-size="sm" style={{ margin: 0 }}>
-              Genki er en åpen fellesløsning fra Digdir (MIT-lisens), under utvikling. Innholdet her
-              er hentet fra <a href={links.repo}>repoet</a> og dets ADR-er per oktober 2026.
+              Genki er en utforskning (MIT-lisens), ikke en tjeneste i drift. Innholdet her er
+              hentet fra <a href={links.repo}>repoet</a> og dets ADR-er.
             </Paragraph>
             <Paragraph data-size="sm" style={{ margin: 0 }}>
               Bygd med <a href={links.designsystemet}>Designsystemet</a>.

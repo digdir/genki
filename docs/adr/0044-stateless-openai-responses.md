@@ -24,5 +24,5 @@ Some discovered Foundry reasoning deployments, such as `gpt-5.6-sol`, reject fun
 - Chat Completions models keep their wire behaviour. The configured token parameter is sent first; a deployment that refuses it by name is switched to the other one once, learned like the API switch.
 - An explicit `options.api` is deterministic. A learned switch costs one failed upstream request per deployment on first use after each start.
 - Temperature refusals are learned separately for each API and deployment. Successful calls keep the existing parameter reporting and are metered once.
-- Only the provider package depends on the vendor SDK. The port gains the optional transport description, and strategies keep their history and continuation handling.
+- Only the provider package speaks the vendor API, through the shared provider client in `packages/port-model/src/http.ts`. The port gains the optional transport description, and strategies keep their history and continuation handling.
 - Fake HTTP tests and the model port contract suite cover both APIs. See [providers.md](../providers.md) for the full mapping and configuration.

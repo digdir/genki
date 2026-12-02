@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockAnsattporten } from '../auth';
@@ -369,7 +369,7 @@ describe('live mode shows only platform data', () => {
   });
 
   it('exports from the platform and offers no example targets in settings', async () => {
-    await renderLive('#/settings/all');
+    await renderLive('#/developer/settings');
 
     expect(await screen.findByText('0 definisjoner, 0 innstillinger')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Tjeneste' })).toBeNull();
@@ -396,12 +396,11 @@ describe('live mode shows only platform data', () => {
     expect(screen.getByRole('region', { name: 'Formål og målgruppe' })).toBeTruthy();
   });
 
-  it('sends a published service away from an Avansert address, which only services not published yet have', async () => {
+  it('opens Avansert of a published service at its address', async () => {
     await renderLive('#/services/kunnskapsassistenten/advanced/yaml', kaPlatform);
 
-    await waitFor(() => expect(window.location.hash).toBe('#/services/kunnskapsassistenten'));
-    expect(await screen.findByRole('heading', { level: 2, name: 'I bruk' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Oppsettet som YAML' })).toBeNull();
+    expect(await screen.findByRole('textbox', { name: 'Oppsettet som YAML' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/services/kunnskapsassistenten/advanced/yaml');
   });
 
   it('lists Kunnskapsassistenten from the platform definitions', async () => {
@@ -416,8 +415,10 @@ describe('live mode shows only platform data', () => {
     await renderLive('#/services/kunnskapsassistenten/channels', kaPlatform);
 
     expect((await screen.findAllByText('/api/mcp')).length).toBeGreaterThan(0);
-    go('#/services/kunnskapsassistenten/setup/channels');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Kanaler' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/services/kunnskapsassistenten/advanced/channels');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'API-nøkler og kanaler' }),
+    ).toBeTruthy();
     expect(screen.getByLabelText('Offentlig navn')).toBeTruthy();
     go('#/services/kunnskapsassistenten');
     expect(await screen.findByRole('heading', { level: 2, name: 'I bruk' })).toBeTruthy();
@@ -503,7 +504,7 @@ describe('live service page', () => {
       'https://motor.example.no/turn',
     ],
   ])('maps strategy %#: %s', async (strategy, name, field, value) => {
-    await renderLive('#/services/kunnskapsassistenten/setup/how', serviceWith(strategy));
+    await renderLive('#/services/kunnskapsassistenten/advanced/how', serviceWith(strategy));
 
     fireEvent.click(
       await screen.findByRole('button', { name: /^Bytt (arbeidsmåte|arbeidsflyt)$/ }),
@@ -513,11 +514,6 @@ describe('live service page', () => {
     expect(
       ((await screen.findByLabelText(new RegExp(`^${field}`))) as HTMLInputElement).value,
     ).toBe(value);
-    expect(
-      within(screen.getByRole('navigation', { name: 'Deler av oppsettet' })).getByRole('button', {
-        name: new RegExp(`^Arbeidsmåte.*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
-      }),
-    ).toBeTruthy();
   });
 
   it('says in the service builder that the chosen model ignores temperature', async () => {
@@ -559,4 +555,58 @@ describe('live service page', () => {
       expect(screen.queryByRole('link', { name: 'Slik fungerer tjenesten' })).toBeNull();
     },
   );
+});
+
+describe('a member without rights in live mode', () => {
+  const rightless = {
+    name: 'Erik Strand',
+    organisations: [{ orgNumber: '999888777', name: 'Testetaten', actions: [] }],
+  };
+  const withMe =
+    (me: Record<string, unknown>): typeof fetch =>
+    async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.replace(/^(\/api)+/, '').split('?')[0] === '/me'
+        ? new Response(JSON.stringify(me), { headers: { 'content-type': 'application/json' } })
+        : emptyPlatform(input, init);
+    };
+  const renderRightless = async (path: string, fetch: typeof globalThis.fetch = emptyPlatform) => {
+    const auth = mockAnsattporten(rightless);
+    await auth.login();
+    window.location.hash = path;
+    return render(<App auth={auth} fetch={fetch} live />);
+  };
+
+  it('sends a member without rights from Profil to what to ask for and how, not to giving a colleague access', async () => {
+    await renderRightless('#/profile');
+    const ask = await screen.findByRole('link', { name: 'Slik ber du om tilgang' });
+    expect(ask.getAttribute('href')).toBe('#/access');
+    window.location.hash = '#/access';
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Du har ikke tilgang ennå' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Legge til i katalogen')).toBeTruthy();
+    expect(screen.getByText(/bruke virksomhetens hemmeligheter/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Gi en kollega tilgang' })).toBeNull();
+  });
+
+  it('names who adds people to the Entra ID group when the platform knows it', async () => {
+    await renderRightless(
+      '#/access',
+      withMe({ rightsFrom: 'entra-groups', accessContact: 'Plattformteamet i Digdir' }),
+    );
+    expect(
+      await screen.findByText(
+        'Du får tilgang når du legges til i en gruppe i Entra ID. Be Plattformteamet i Digdir om å legge deg til.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Altinn/)).toBeNull();
+  });
+
+  it('points to Kontakt Digdir when no one is named for the Entra ID group', async () => {
+    await renderRightless('#/access', withMe({ rightsFrom: 'entra-groups' }));
+    const contact = await screen.findByRole('link', { name: 'Kontakt Digdir' });
+    expect(contact.getAttribute('href')).toBe('#/contact');
+    expect(screen.queryByText(/Altinn/)).toBeNull();
+  });
 });

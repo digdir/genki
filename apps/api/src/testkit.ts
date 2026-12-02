@@ -3,6 +3,7 @@ import { refusingArchivedPublishes } from './archived-services.js';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Principal } from '@genai/contracts';
+import type { FlagKey } from '@genai/contracts/flags';
 import {
   InMemoryDefinitionStore,
   platformSettings,
@@ -14,6 +15,7 @@ import {
 import { createAdmin, type ModelAdmin } from './admin.js';
 import { createApp, type PlatformOptions } from './app.js';
 import { environmentsOf } from './service-environments.js';
+import type { Assembly } from './assembly.js';
 import type { Authenticator } from './http.js';
 import {
   altinnPolicy,
@@ -21,9 +23,12 @@ import {
   createMockAltinnPdp,
   InMemoryIdentities,
   LEGACY_KEY_ISSUER,
+  memberEntraScope,
+  PLATFORM_RIGHTS,
+  trustedEntraScope,
   type createTokenVerifier,
 } from '@genai/identity';
-import type { EnvironmentTier } from '@genai/composition';
+import type { EnvironmentTier, KnowledgeOrphans } from '@genai/composition';
 import type { BlobStore } from '@genai/port-blob';
 import type { DiscoveredModelStore, ProcessorRecordCheck } from '@genai/port-model';
 import type { FederatedTokens } from '@genai/kernel';
@@ -36,7 +41,13 @@ import {
   type MediaOutputConfig,
   type PolicyDecisionPoint,
 } from '@genai/kernel';
-import { callerFrom, createPlatform, platformModules, serviceRequirement } from './composition.js';
+import {
+  callerFrom,
+  createPlatform,
+  platformModules,
+  serviceRequirement,
+  type PlatformInput,
+} from './composition.js';
 import { actorNames } from './actor-names.js';
 import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.js';
 import {
@@ -44,7 +55,6 @@ import {
   maskinportenClientRegistry,
   maskinportenClientsModule,
 } from './maskinporten-clients.js';
-import { onboardingModule } from './onboarding.js';
 import { kernelTaskReader } from './timeline.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 
@@ -103,6 +113,22 @@ export const principals: Record<string, Principal> = {
     tenant: other,
     scopes: ['legacy:admin'],
   },
+  'group-operator': {
+    kind: 'operator',
+    issuer: 'test',
+    subject: 'gruppe-drift',
+    tenant: digdir,
+    scopes: [trustedEntraScope],
+    authorizedFor: [{ org: digdir, actions: [...PLATFORM_RIGHTS] }],
+  },
+  'group-member': {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'gruppe-medlem',
+    tenant: digdir,
+    scopes: [memberEntraScope],
+    authorizedFor: [{ org: digdir, actions: [...PLATFORM_RIGHTS] }],
+  },
   'operator-employed-at-other': {
     kind: 'operator',
     issuer: 'test',
@@ -156,18 +182,17 @@ export interface SendInit {
   body?: unknown;
   yaml?: string;
   reason?: string;
-  session?: string;
   actFor?: string;
   name?: string;
 }
 
 export const setup = (
   options: {
-    minutes?: number;
     tenantQuota?: PlatformOptions['tenantQuota'];
     lifecycle?: PlatformOptions['lifecycle'];
     organisationName?: PlatformOptions['organisationName'];
     registeredName?: PlatformOptions['registeredName'];
+    targetNames?: PlatformOptions['targetNames'];
     settings?: SettingDefinition[];
   } = {},
 ) => {
@@ -186,7 +211,6 @@ export const setup = (
     names,
     ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
     newId: () => `id-${++ids}`,
-    ...(options.minutes ? { maxSupportMinutes: options.minutes } : {}),
   });
   const app = createApp('test', {
     platform: {
@@ -202,6 +226,7 @@ export const setup = (
       ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
       ...(options.organisationName ? { organisationName: options.organisationName } : {}),
       ...(options.registeredName ? { registeredName: options.registeredName } : {}),
+      ...(options.targetNames ? { targetNames: options.targetNames } : {}),
     },
   });
   const send = (path: string, who: string | undefined, init: SendInit = {}) =>
@@ -212,18 +237,13 @@ export const setup = (
         ...(init.yaml ? { 'content-type': 'application/yaml' } : {}),
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(init.reason ? { 'change-reason': init.reason } : {}),
-        ...(init.session ? { 'support-session': init.session } : {}),
         ...(init.name ? { 'actor-name': encodeURIComponent(init.name) } : {}),
       },
       ...(init.yaml ? { body: init.yaml } : {}),
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     });
-  const publish = (who: string, definition: unknown, reason = 'første versjon', session?: string) =>
-    send('/definitions', who, {
-      body: { definition, files },
-      reason,
-      ...(session ? { session } : {}),
-    });
+  const publish = (who: string, definition: unknown, reason = 'første versjon') =>
+    send('/definitions', who, { body: { definition, files }, reason });
   const advance = (minutes: number) => {
     clock = new Date(clock.getTime() + minutes * 60_000);
   };
@@ -276,12 +296,28 @@ export interface BootOptions {
   blobStore?: BlobStore;
   fakeKey?: string;
   demoRecorderKeyDigest?: string;
+  demoRecorder?: 'scheduled';
+  demoRecorderTrust?: Parameters<typeof createPlatform>[0]['demoRecorderTrust'];
+  demoRecorderJob?: (recording: string) => Promise<void>;
   configEntries?: InMemoryConfigEntryStore;
+  blockOrigin?: string;
+  assembly?: Assembly;
+  liveDrafts?: PlatformInput['liveDrafts'];
+  envFlags?: FlagKey[];
+  now?: () => number;
   federatedTokens?: FederatedTokens;
   onWarning?: (message: string) => void;
   discoveredModels?: DiscoveredModelStore;
   policy?: (inner: PolicyDecisionPoint, configEntries: ConfigEntryStore) => PolicyDecisionPoint;
+  appLockdown?: boolean;
+  hostnames?: Parameters<typeof createPlatform>[0]['hostnames'];
+  binder?: Parameters<typeof createPlatform>[0]['binder'];
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
 }
+
+const noLiveDrafts: NonNullable<PlatformInput['liveDrafts']> = {
+  log: { get: async () => undefined, since: async () => [] },
+};
 
 export const bootPlatform = async (options: BootOptions = {}) => {
   const people = options.people ?? {};
@@ -314,12 +350,23 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.processorRecords ? { processorRecords: options.processorRecords } : {}),
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
+    ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
+    ...(options.assembly ? { assembly: options.assembly } : {}),
+    liveDrafts: options.liveDrafts ?? noLiveDrafts,
+    ...(options.envFlags ? { envFlags: options.envFlags } : {}),
+    ...(options.now ? { now: options.now } : {}),
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
     ...(options.discoveredModels ? { discoveredModels: options.discoveredModels } : {}),
+    ...(options.hostnames ? { hostnames: options.hostnames } : {}),
+    ...(options.binder ? { binder: options.binder } : {}),
+    ...(options.knowledgeOrphans ? { knowledgeOrphans: options.knowledgeOrphans } : {}),
     ...(options.demoRecorderKeyDigest
       ? { demoRecorderKeyDigest: options.demoRecorderKeyDigest }
       : {}),
-    modules: options.modules ?? [...platformModules, onboardingModule, maskinportenClientsModule],
+    ...(options.demoRecorder ? { demoRecorder: options.demoRecorder } : {}),
+    ...(options.demoRecorderTrust ? { demoRecorderTrust: options.demoRecorderTrust } : {}),
+    ...(options.demoRecorderJob ? { demoRecorderJob: options.demoRecorderJob } : {}),
+    modules: options.modules ?? [...platformModules, maskinportenClientsModule],
     policy: (options.policy ?? ((inner) => inner))(
       altinnPolicy({
         altinn: createMockAltinnPdp({}).authorization,
@@ -351,6 +398,8 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     models: modelAdmin,
     tenants: () => platform.directory.list(),
     lifecycle: platform.lifecycle,
+    flags: platform.flags,
+    ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
   });
   const app = createApp('test', {
     modelDiscovery: platform.modelDiscovery.state,
@@ -364,7 +413,12 @@ export const bootPlatform = async (options: BootOptions = {}) => {
       tenantGate: platform.tenantGate,
       registered: platform.registered,
       caller: platform.caller,
+      ...(options.appLockdown ? { lockdown: true } : {}),
       unmaskedInput: platform.unmaskedInput,
+      themeProblems: platform.themeProblems,
+      tenantQuota: platform.quota,
+      inbox: platform.inbox,
+      tenantDirectory: () => platform.directory.list(),
       environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
       tasks: kernelTaskReader(platform.kernel, {
         kind: 'operator',

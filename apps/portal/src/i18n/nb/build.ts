@@ -6,6 +6,8 @@ import { stepflowsUi } from './build-stepflowsUi';
 import { batchUi } from './build-batchUi';
 import { playgroundUi } from './build-playgroundUi';
 import { blocksUi } from './build-blocksUi';
+import { designUi } from './build-designUi';
+import { themeUi } from './build-themeUi';
 
 export const build = {
   ...servicesUi,
@@ -16,4 +18,6 @@ export const build = {
   ...playgroundUi,
   ...assistantUi,
   ...blocksUi,
+  ...designUi,
+  ...themeUi,
 } as const;

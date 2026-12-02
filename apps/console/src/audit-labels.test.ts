@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { translator } from './i18n';
-import { labelOf } from './screens/Audit';
+import { labelOf, targetTextOf } from './screens/Audit';
 import type { AuditEntry } from './types';
+
+const apiSources = import.meta.glob<string>(
+  ['../../api/src/**/*.ts', '!../../api/src/**/*.test.ts'],
+  { query: '?raw', import: 'default', eager: true },
+);
+
+const apiActions = [
+  ...new Set(
+    Object.values(apiSources).flatMap((source) =>
+      [...source.matchAll(/'(platform\.[a-z0-9.-]+)'/g)].map((m) => m[1] ?? ''),
+    ),
+  ),
+].sort();
 
 const entry = (action: string, target = ''): AuditEntry => ({
   task: 't1',
@@ -36,7 +49,21 @@ const operationActions = [
 
 describe('audit labels', () => {
   it.each(['nb', 'en'] as const)(
-    'Revisjon names every ADR 0047 and ADR 0048 action in plain words in %s',
+    'every audit action the API can write has its own label in %s',
+    (locale) => {
+      const t = translator(locale);
+      expect(apiActions.length).toBeGreaterThan(50);
+      const unlabelled = apiActions.filter(
+        (action) => labelOf(entry(action), t) === t('audit.otherAction'),
+      );
+      expect(unlabelled).toEqual([]);
+      for (const action of apiActions)
+        expect(labelOf(entry(action), t), action).not.toMatch(/platform\.|audit\./);
+    },
+  );
+
+  it.each(['nb', 'en'] as const)(
+    'Logg names every ADR 0047 and ADR 0048 action in plain words in %s',
     (locale) => {
       const t = translator(locale);
       const labels = operationActions.map(([action, target]) => labelOf(entry(action, target), t));
@@ -46,8 +73,14 @@ describe('audit labels', () => {
     },
   );
 
+  it('Logg names moving an organisation’s data in plain words in bokmål and English', () => {
+    const moved = entry('platform.tenant.move', 'tenant:991825827');
+    expect(labelOf(moved, translator('nb'))).toBe('Flyttet virksomhetens data hit');
+    expect(labelOf(moved, translator('en'))).toBe("Moved the organisation's data here");
+  });
+
   it.each(['nb', 'en'] as const)(
-    'Revisjon names adding, removing, promoting and rolling back a service environment in %s',
+    'Logg names adding, removing, promoting and rolling back a service environment in %s',
     (locale) => {
       const t = translator(locale);
       const labels = ['add', 'remove', 'promote', 'rollback'].map((step) =>
@@ -85,7 +118,7 @@ describe('audit labels', () => {
   });
 
   it.each(['nb', 'en'] as const)(
-    'Revisjon names revoking an approved tool, apart from approving one, in %s',
+    'Logg names revoking an approved tool, apart from approving one, in %s',
     (locale) => {
       const t = translator(locale);
       const revoke = labelOf(entry('platform.tools.revoke', 'tool-connection:arkiv'), t);
@@ -93,4 +126,52 @@ describe('audit labels', () => {
       expect(revoke).not.toBe(labelOf(entry('platform.tools.approve'), t));
     },
   );
+});
+
+describe('feature flag audit rows', () => {
+  const nb = translator('nb');
+  const en = translator('en');
+  const flagEntry = (action: string, flag?: AuditEntry['flag'], target = 'flag:blockStudio') => ({
+    ...entry(action, target),
+    ...(flag ? { flag } : {}),
+  });
+
+  it.each([
+    [true, 'Slo på funksjon', 'Switched a feature on'],
+    [false, 'Slo av funksjon', 'Switched a feature off'],
+    [null, 'Fjernet valg for funksjon', 'Removed a feature choice'],
+    [undefined, 'Endret funksjon', 'Changed a feature'],
+  ] as const)('says what a flag change did when on is %s', (on, nbText, enText) => {
+    const e = flagEntry(
+      'platform.flag.tenant',
+      on === undefined ? undefined : { key: 'blockStudio', on },
+    );
+    expect(labelOf(e, nb)).toBe(nbText);
+    expect(labelOf(e, en)).toBe(enText);
+  });
+
+  it('shows the feature key and the person, never the raw entry id', () => {
+    const target = 'flag:blockStudio:person:https://test.ansattporten.no:kari@digdir.no';
+    const own = flagEntry(
+      'platform.flag.person',
+      { key: 'blockStudio', on: true, person: { self: true } },
+      target,
+    );
+    const other = flagEntry(
+      'platform.flag.person',
+      { key: 'blockStudio', on: true, person: { self: false, name: 'Ingrid Berg' } },
+      target,
+    );
+    const unnamed = flagEntry(
+      'platform.flag.person',
+      { key: 'blockStudio', on: true, person: { self: false } },
+      target,
+    );
+    const old = flagEntry('platform.flag.person', undefined, target);
+
+    expect(targetTextOf(own, nb)).toBe('blockStudio for seg selv');
+    expect(targetTextOf(other, nb)).toBe('blockStudio for Ingrid Berg');
+    expect(targetTextOf(unnamed, nb)).toBe('blockStudio');
+    expect(targetTextOf(old, nb)).toBe('blockStudio');
+  });
 });

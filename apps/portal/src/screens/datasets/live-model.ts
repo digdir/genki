@@ -23,6 +23,7 @@ const uploadPattern = /\.(pdf|docx|txt|md|html?)$/i;
 
 export const skipReasonText: Record<string, PlainKey> = {
   no_text: 'datasets.skipNoText',
+  no_chunks: 'datasets.skipNoChunks',
   unsupported_type: 'datasets.skipUnsupported',
   conversion_failed: 'datasets.skipConversion',
   outside_access: 'datasets.skipOutsideAccess',

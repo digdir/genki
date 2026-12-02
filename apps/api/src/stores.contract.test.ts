@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { InMemoryBlockDrafts, type BlockDraftStore } from '@genai/block-ops';
 import { InMemorySettingsStore, type SettingsStore } from '@genai/definitions';
 import {
   InMemoryCandidateStore,
@@ -46,6 +47,7 @@ interface Stores {
   clients: ClientStore;
   configEntries: ConfigEntryStore;
   traceDeliveries: TraceDeliveryStore;
+  blockDrafts: BlockDraftStore;
 }
 
 interface Backend {
@@ -90,6 +92,7 @@ const memory = (): Backend => {
     clients: new InMemoryClients(),
     configEntries: new InMemoryConfigEntryStore(),
     traceDeliveries: new InMemoryTraceDeliveries(),
+    blockDrafts: new InMemoryBlockDrafts(),
   };
   return { name: 'memory', stores: () => stores, reopen: async () => stores };
 };
@@ -122,6 +125,7 @@ const openPostgres = async (): Promise<Stores> => {
     clients: db.clients,
     configEntries: db.configEntries,
     traceDeliveries: db.traceDeliveries,
+    blockDrafts: db.blockDrafts,
   };
 };
 
@@ -249,9 +253,9 @@ describe.each([['memory'], ['postgres']])('%s admin stores', (name) => {
     await expect(settings.appendDefault({ ...version, value: 'lang' })).rejects.toThrow();
   });
 
-  it('keeps support sessions and audit entries per tenant across a reopen', async () => {
+  it('keeps content reasons and audit entries per tenant across a reopen', async () => {
     const { admin } = backend().stores();
-    const session = {
+    const given = {
       id: `s-${name}`,
       operator: 'operator:platform:ola',
       tenant: ORG_A,
@@ -259,14 +263,14 @@ describe.each([['memory'], ['postgres']])('%s admin stores', (name) => {
       openedAt: '2026-10-07T08:00:00.000Z',
       expiresAt: '2026-10-07T09:00:00.000Z',
     };
-    await admin.saveSession(session);
-    await admin.saveSession({ ...session, endedAt: '2026-10-07T08:30:00.000Z' });
+    await admin.saveContentReason(given);
+    await admin.saveContentReason({ ...given, endedAt: '2026-10-07T08:30:00.000Z' });
     await admin.appendAudit(audit(ORG_A, 'task-a'));
     await admin.appendAudit({ ...audit(ORG_B, 'task-b'), onBehalfOf: ORG_B });
 
     const reopened = (await backend().reopen()).admin;
 
-    expect(reopened.sessions()).toEqual([{ ...session, endedAt: '2026-10-07T08:30:00.000Z' }]);
+    expect(reopened.contentReasons()).toEqual([{ ...given, endedAt: '2026-10-07T08:30:00.000Z' }]);
     expect(await reopened.audit(ORG_A)).toEqual([audit(ORG_A, 'task-a')]);
     expect(await reopened.audit(ORG_B)).toEqual([{ ...audit(ORG_B, 'task-b'), onBehalfOf: ORG_B }]);
   });
@@ -673,6 +677,44 @@ describe.each([['memory'], ['postgres']])('%s stores added alongside', (name) =>
     expect(await reopened.remove(ORG_A, 'nettside')).toBe(true);
     expect(await reopened.remove(ORG_A, 'nettside')).toBe(false);
     expect(await reopened.get(ORG_A, 'nettside')).toBeUndefined();
+  });
+
+  it('advances a block draft only from the revision it holds, and keeps its log per draft and tenant', async () => {
+    const { blockDrafts } = backend().stores();
+    const draft = {
+      tenant: ORG_A,
+      block: `kildeliste-${name}`,
+      draft: 'utkast-1',
+      revision: 0,
+      baseVersion: 2,
+      source: 'kind: Block # kommentar\n',
+      definition: { kind: 'Block' },
+      updatedBy: 'person:kari',
+      updatedAt: '2026-11-29T08:00:00.000Z',
+    };
+    const entry = {
+      revision: 1,
+      ops: [{ op: 'setText' as const, lang: 'nb', key: 'title', value: 'Kilder' }],
+      sourceReplaced: false,
+      by: 'person:kari',
+      at: draft.updatedAt,
+    };
+    expect(await blockDrafts.create(draft)).toBe(true);
+    expect(await blockDrafts.create(draft)).toBe(false);
+    expect(await blockDrafts.advance({ ...draft, revision: 1 }, entry, 0)).toBe(true);
+    expect(await blockDrafts.advance({ ...draft, revision: 1 }, entry, 0)).toBe(false);
+
+    const reopened = (await backend().reopen()).blockDrafts;
+
+    expect(await reopened.get(ORG_A, draft.block)).toEqual({ ...draft, revision: 1 });
+    expect(await reopened.since(ORG_A, draft.block, 'utkast-1', 0)).toEqual([entry]);
+    expect(await reopened.since(ORG_A, draft.block, 'utkast-2', 0)).toEqual([]);
+    expect(await reopened.get(ORG_B, draft.block)).toBeUndefined();
+    expect(await reopened.list(ORG_B)).toEqual([]);
+    expect(await reopened.remove(ORG_B, draft.block, 'utkast-1')).toBe(false);
+    expect(await reopened.remove(ORG_A, draft.block, 'utkast-1', 0)).toBe(false);
+    expect(await reopened.remove(ORG_A, draft.block, 'utkast-1', 1)).toBe(true);
+    expect(await reopened.since(ORG_A, draft.block, 'utkast-1', 0)).toEqual([]);
   });
 
   it('appends config entries immutably and returns the latest per id', async () => {

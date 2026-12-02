@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/docs/public/elements/elements.css
 coverage/
 *.tsbuildinfo
 .env
@@ -14,6 +15,7 @@ apps/parity/reports/**/*-runs.jsonl
 __pycache__/
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 CLAUDE.local.md
 .scratch/
 .scratchpad

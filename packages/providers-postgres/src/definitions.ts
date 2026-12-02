@@ -17,7 +17,9 @@ import {
   type PluginSchemas,
   type PromptFiles,
   type PublishedVersion,
+  type PublishOptions,
   type PublishResult,
+  stalePublish,
   type ServiceDefinition,
   type SkillDefinition,
   type StepFlowDefinition,
@@ -38,6 +40,7 @@ interface VersionRow {
   published_by: string;
   published_at: Date;
   reason: string;
+  author: string | null;
 }
 
 const toVersion = (row: VersionRow): PublishedVersion => ({
@@ -47,6 +50,7 @@ const toVersion = (row: VersionRow): PublishedVersion => ({
   publishedAt: row.published_at.toISOString(),
   reason: row.reason,
   files: row.files,
+  ...(row.author === 'claude' ? { author: 'claude' as const } : {}),
 });
 
 const subflows = (steps: FlowStep[]): string[] =>
@@ -103,6 +107,7 @@ export class PostgresDefinitionStore implements DefinitionStore {
     actor: string,
     reason: string,
     files: PromptFiles = {},
+    options: PublishOptions = {},
   ): Promise<PublishResult> {
     if (reason.trim().length === 0)
       return { ok: false, errors: [{ path: '', message: 'a reason is required' }] };
@@ -143,11 +148,16 @@ export class PostgresDefinitionStore implements DefinitionStore {
         'select max(version) as version from definition_versions where kind = $1 and tenant = $2 and id = $3',
         [definition.kind, tenant, id],
       );
-      const version = (last.rows[0]?.version ?? 0) + 1;
+      const latest = last.rows[0]?.version ?? 0;
+      if (options.expectedLatest !== undefined && options.expectedLatest !== latest) {
+        await client.query('rollback');
+        return stalePublish(options.expectedLatest, latest);
+      }
+      const version = latest + 1;
       const stored = { ...definition, metadata: { ...definition.metadata, version } } as Definition;
       const inserted = await client.query<VersionRow>(
-        `insert into definition_versions (kind, tenant, id, version, definition, files, published_by, published_at, reason)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+        `insert into definition_versions (kind, tenant, id, version, definition, files, published_by, published_at, reason, author)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
         [
           definition.kind,
           tenant,
@@ -158,6 +168,7 @@ export class PostgresDefinitionStore implements DefinitionStore {
           actor,
           this.now(),
           reason,
+          options.author ?? null,
         ],
       );
       await client.query('commit');
@@ -202,7 +213,7 @@ export class PostgresDefinitionStore implements DefinitionStore {
     return found.rows.map((r) => ({ kind: r.kind, id: r.id }));
   }
 
-  async listAcross(kind: 'Block') {
+  async listAcross(kind: 'Block' | 'Service') {
     const found = await this.pool.query<{ tenant: string; id: string }>(
       'select distinct tenant, id from definition_versions where kind = $1 order by tenant, id',
       [kind],

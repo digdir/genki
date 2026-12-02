@@ -105,7 +105,7 @@ import { useModelText } from '../../components/model-text';
 import { modelLabel } from '../../models';
 import type { Residency } from '../../types';
 import { useT, type PlainKey, type T } from '../../i18n';
-import { useUserName } from '../../Shell';
+import { useRights, useUserName } from '../../Shell';
 import { ErrorState } from '../../states';
 import { InputFieldsEditor, type InputOptionLookup } from './InputFormEditor';
 import { TableColumnsEditor, type TableSpec } from './TableOutputEditor';
@@ -113,6 +113,7 @@ import { VariantsEditor } from './VariantsEditor';
 import type { ApiClient } from '../../api';
 import { A2aChannel } from '../integrations/A2aChannel';
 import { VariantsList } from '../service/VariantsList';
+import { ServiceWebPageSection } from '../service/ServiceAddress';
 import { StrategyRow } from '../service/StrategyPanel';
 import type { SetupArea } from './setup-diff';
 import {
@@ -390,6 +391,11 @@ const BuiltInInstructions = ({
 
 const inputChoiceIds = Object.keys(inputChoices) as InputChoice[];
 const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+/** PDF and Word, which the platform's worker reads to text before the question runs (ADR 0077). */
+const documentTypes = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
 
 export const datasetName = (ref: string, names?: Map<string, string>) =>
   names?.get(ref) ?? exampleDatasets[ref]?.name ?? ref;
@@ -694,11 +700,10 @@ interface Props {
   api?: ApiClient | undefined;
   operationModels?: OperationModelChoice[] | undefined;
   area?: SetupArea | undefined;
-  /** The new Oppsett: Suggestion for the datasets. */
-  fresh?: boolean;
   ask?: ((question: string) => void) | undefined;
   modelNote?: ReactNode;
   inUse?: ServiceDefinition | undefined;
+  productionHasApp?: boolean;
   fileInput?: AsyncState<FileInput | undefined>;
   assistantOff?: boolean;
 }
@@ -737,15 +742,16 @@ export const SetupTab = ({
   api,
   operationModels = [],
   area,
-  fresh = false,
   ask,
   modelNote,
   inUse,
+  productionHasApp = false,
   fileInput = { status: 'loading' },
   assistantOff = false,
 }: Props) => {
   const t = useT();
   const userName = useUserName();
+  const canManage = useRights().has('manage-services');
   const modelList = modelCatalog ?? models;
   const [liveModels, retryModels] = useAsync(
     (signal) =>
@@ -1276,7 +1282,6 @@ export const SetupTab = ({
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
               />
-              <span className="meta">{t('setup.characters', { count: instructions.length })}</span>
             </>
           )}
         </Field>,
@@ -1910,55 +1915,39 @@ export const SetupTab = ({
   );
 
   const keptKey = `${tenant ?? d.metadata.tenant ?? ''}/${serviceId}`;
-  const publishedDatasets = inUse ? datasetsOf(inUse.spec).map((x) => x.dataset) : [];
   const sourcesArea = live ? (
     <SourcesArea
       chosen={datasets.map((x) => x.dataset)}
       options={live.datasets}
-      addedInDraft={(ref) => !!inUse && !publishedDatasets.includes(ref)}
-      withSources={s.output.kind !== 'answer' || s.output.withSources === true}
       readOnly={readOnly}
-      onAdd={(ref) =>
-        patch((cur) => withDatasets(cur.spec, [...datasetsOf(cur.spec), { dataset: ref }]))
-      }
-      onRemove={(i) =>
+      ask={ask}
+      nameOf={(ref) => datasetName(ref, datasetNames)}
+      onSet={(ids: string[]) =>
         patch((cur) =>
           withDatasets(
             cur.spec,
-            datasetsOf(cur.spec).filter((_x, j) => j !== i),
+            ids.map(
+              (ref) => datasetsOf(cur.spec).find((x) => x.dataset === ref) ?? { dataset: ref },
+            ),
           ),
         )
       }
-      onClear={() => patch((cur) => withDatasets(cur.spec, []))}
-      ask={ask}
-      nameOf={(ref) => datasetName(ref, datasetNames)}
-      {...(fresh
-        ? {
-            onSet: (ids: string[]) =>
-              patch((cur) =>
-                withDatasets(
-                  cur.spec,
-                  ids.map(
-                    (ref) =>
-                      datasetsOf(cur.spec).find((x) => x.dataset === ref) ?? { dataset: ref },
-                  ),
-                ),
-              ),
-          }
-        : {})}
     />
   ) : null;
   const publishedFieldIds = new Set((inUse?.spec.input.fields ?? []).map((x) => x.id));
   const inputFields = s.input.fields ?? [];
   const [fieldsOn, setFieldsOn] = useState(false);
   const filesOn = s.knowledge?.runtimeDocuments === true;
-  const withFiles = (spec: ServiceSpec, on: boolean) =>
+  const fileTypes = documentTypes.some((m) => s.input.accepts.includes(m)) ? 'documents' : 'text';
+  // Files turned on take text, PDF and Word; turned off, none of them.
+  const withFiles = (spec: ServiceSpec, on: boolean, types: 'documents' | 'text' = 'documents') =>
     ({
       input: {
         ...spec.input,
         accepts: [
-          ...spec.input.accepts.filter((m) => !textTypes.includes(m)),
+          ...spec.input.accepts.filter((m) => !textTypes.includes(m) && !documentTypes.includes(m)),
           ...(on ? textTypes : []),
+          ...(on && types === 'documents' ? documentTypes : []),
         ],
       },
       knowledge: { ...spec.knowledge, runtimeDocuments: on },
@@ -2014,6 +2003,8 @@ export const SetupTab = ({
           });
       }}
       onFiles={(on) => patch((cur) => withFiles(cur.spec, on))}
+      fileTypes={fileTypes}
+      onFileTypes={(types) => patch((cur) => withFiles(cur.spec, true, types))}
       ask={ask}
     />
   );
@@ -2077,7 +2068,6 @@ export const SetupTab = ({
               onChange={(e) => setInstructions(e.target.value)}
             />
             <div className="area-instr-foot">
-              <span className="meta">{t('setup.characters', { count: instructions.length })}</span>
               {ask ? (
                 <div className="area-instr-improve">
                   <AskChip
@@ -2216,6 +2206,16 @@ export const SetupTab = ({
         case 'channels':
           return (
             <>
+              {api && tenant ? (
+                <ServiceWebPageSection
+                  api={api}
+                  tenant={tenant}
+                  service={serviceId}
+                  published={inUse !== undefined}
+                  hasApp={productionHasApp}
+                  canManage={canManage && !readOnly}
+                />
+              ) : null}
               <VariantsList
                 service={serviceId}
                 publicName={variantsOf(s)[0]?.publicName ?? ''}

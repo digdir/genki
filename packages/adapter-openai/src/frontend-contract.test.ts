@@ -575,6 +575,38 @@ describe('/v1 frontend contract: sources', () => {
       expect(turn?.sources?.map((s) => s.markers)).toEqual([['1', '2'], ['3']]);
       expect(turn?.sources?.[0]?.excerpts.map((e) => e.markers)).toEqual([['1'], ['2']]);
     });
+    describe('when the model cited sentences of an excerpt', () => {
+      const quote = {
+        type: 'TextQuoteSelector',
+        exact: 'Tredje',
+        prefix: '',
+        suffix: '',
+      };
+      const located = {
+        ...byExcerpt,
+        meta: {
+          ...byExcerpt.meta,
+          citations: byExcerpt.meta.citations.map((c) => (c.index === 2 ? { ...c, quote } : c)),
+        },
+      };
+      const withQuote = markers.map((m) => (m.marker === '2' ? { ...m, quote } : m));
+
+      it('carries the cited words on their marker as a TextQuoteSelector, and only there', async () => {
+        reply = located;
+        const body = (await (await setup().ask({})).json()) as { markers?: unknown };
+
+        expect(body.markers).toEqual(withQuote);
+      });
+
+      it('sends the quote when the answer is streamed and keeps it on the stored turn', async () => {
+        reply = located;
+        const { ask, stored } = setup();
+        const text = await (await ask({ genai_conversation: true, stream: true })).text();
+
+        expect(text).toContain(`"markers":${JSON.stringify(withQuote)}`);
+        expect(stored.get('conv-1')?.[1]?.markers).toEqual(withQuote);
+      });
+    });
   });
 
   describe('when the chunks carry section headings', () => {
@@ -763,6 +795,27 @@ describe('/v1 frontend contract: steps', () => {
 
     expect(stepFrames(stepped)).toHaveLength(1);
     expect(stepped).not.toContain('"genai_step":{}');
+  });
+});
+
+describe("/v1 frontend contract: a source's document type", () => {
+  afterEach(() => {
+    pool = chunks;
+  });
+
+  it("an answer's source and a reopened conversation's source name the document's type", async () => {
+    pool = chunks.map((c) => (c.document === 'd1' ? { ...c, documentType: 'Årsrapport' } : c));
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: { document_type?: string }[];
+    };
+
+    expect(body.sources.map((s) => s.document_type)).toEqual(['Årsrapport', undefined]);
+    expect(stored.get('conv-1')?.[1]?.sources?.map((s) => s.document_type)).toEqual([
+      'Årsrapport',
+      undefined,
+    ]);
   });
 });
 

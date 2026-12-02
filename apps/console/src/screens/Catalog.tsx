@@ -10,11 +10,9 @@ import { EngineSwitchSection } from './config/EngineSwitch';
 import { Pipelines } from './config/Pipelines';
 import {
   localId,
-  refusedWithoutSupport,
   Registry,
   ScopeBar,
   scopeEyebrow,
-  SupportNeeded,
   useConfigScope,
   type TenantView,
 } from './config/Registry';
@@ -39,7 +37,7 @@ export const catalogTabs = [
     kind: 'knowledge-endpoint',
     label: 'catalog.tabKnowledgeEndpoint',
     template: {
-      engine: 'typesense',
+      engine: 'http-search',
       baseURL: 'https://',
       auth: { kind: 'api-key', secret: 'env:' },
     },
@@ -121,13 +119,9 @@ const TenantRegistry = ({
     async (signal) => (await api.configList(`${base}/catalog`, signal)).tenantKinds ?? [],
     [api, base],
   );
-  if (kinds.status === 'loading') return <Loading label={t('catalog.loadingKinds')} />;
-  if (kinds.status === 'error')
-    return refusedWithoutSupport(api, tenant, kinds.error) ? (
-      <SupportNeeded tenant={tenant} />
-    ) : (
-      <ErrorState error={kinds.error} onRetry={retry} />
-    );
+  if (kinds.status === 'loading')
+    return <Loading label={t('catalog.loadingKinds')} shape="list" onRetry={retry} />;
+  if (kinds.status === 'error') return <ErrorState error={kinds.error} onRetry={retry} />;
   if (!kinds.data.includes(tab.kind))
     return (
       <Paragraph data-size="sm">

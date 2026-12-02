@@ -25,6 +25,8 @@ const key = process.env.ASSISTANT_TLS_KEY;
 export default defineConfig({
   plugins: [react()],
   resolve: { conditions: ['source', ...defaultClientConditions] },
+  // The lazy chunks import only the entry, so there is nothing to preload.
+  build: { modulePreload: false },
   server: {
     port: 5179,
     ...(cert && key ? { https: { cert: readFileSync(cert), key: readFileSync(key) } } : {}),

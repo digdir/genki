@@ -17,6 +17,7 @@ import {
   type ConfigEntry,
   type ConfigEntryStore,
 } from './config-store.js';
+import type { DatasetDrops } from './dataset-drops.js';
 import { onKnowledgeServer } from './knowledge-context.js';
 import { checkedPrice } from './prices.js';
 
@@ -130,6 +131,8 @@ export interface CatalogRegistryOptions {
   references?: () => Promise<CatalogReferences>;
   localEngines?: () => ReadonlySet<string>;
   derive?: (entries: ConfigEntry<unknown>[]) => ConfigEntry<unknown>[];
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  drops?: Pick<DatasetDrops, 'dropped'>;
   logger?: (msg: string, fields: Record<string, unknown>) => void;
   /** The operation kinds a model binds, which a price in the shape before ADR 0048 is set for. */
   priceKinds?: (model: string) => string[];
@@ -143,6 +146,7 @@ export type CatalogResult =
 
 const shortId = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const fullId = /^[a-z0-9][a-z0-9._/-]{0,199}$/;
+const tenantIdPrefix = /^\d{9}\//;
 const fieldName = /^[A-Za-z0-9_.]+$/;
 const tenantSecret = /^secret:\/\/tenant(?:\/|-)(\d{9})\/([a-z0-9][a-z0-9._-]*)$/;
 
@@ -151,8 +155,9 @@ export const catalogSecretRef = (tenant: string, name: string) =>
 
 const sharing = z.strictObject({
   tenants: z.union([z.literal('*'), z.array(z.string().regex(/^\d{9}$/)).min(1)]),
-  collectionPrefixes: z.array(z.string().min(1)).optional(),
 });
+// Stored entries may still carry fields this schema dropped.
+const storedSharing = sharing.strip();
 
 type Sharing = z.infer<typeof sharing>;
 
@@ -439,7 +444,7 @@ export class CatalogRegistry {
   sharingOf(kind: CatalogKind, id: string): Sharing | undefined {
     const slot = this.#slots.get(keyOf(kind, id));
     if (!slot || slot.scope !== platformScope) return undefined;
-    const parsed = sharing.safeParse(slot.spec.sharing);
+    const parsed = storedSharing.safeParse(slot.spec.sharing);
     return parsed.success ? parsed.data : undefined;
   }
 
@@ -653,17 +658,6 @@ export class CatalogRegistry {
           path: 'spec.endpoint',
           message: `endpoint ${ref} is not shared with ${scope}`,
         });
-      else if (kind === 'dataset' && rule?.collectionPrefixes) {
-        const collections = Object.values(record(record(out.options).collections)).map(String);
-        const outside = collections.filter(
-          (c) => !rule.collectionPrefixes?.some((p) => c.startsWith(p)),
-        );
-        if (outside.length > 0)
-          errors.push({
-            path: 'spec.options.collections',
-            message: `collections outside the shared prefixes: ${outside.join(', ')}`,
-          });
-      }
     }
     return { spec: out, errors };
   }
@@ -686,6 +680,18 @@ export class CatalogRegistry {
           ? fullId.test(id)
           : shortId.test(id.slice(input.scope.length + 1));
       if (!idOk) return { ok: false, errors: [{ path: 'id', message: 'not a valid id' }] };
+      // An organisation's dataset ids begin with its number, and a drop removes every dataset with
+      // its id from the knowledge database: a platform dataset with such an id would be dropped too.
+      if (input.kind === 'dataset' && input.scope === platformScope && tenantIdPrefix.test(id))
+        return {
+          ok: false,
+          errors: [
+            {
+              path: 'id',
+              message: 'a platform dataset id cannot begin with an organisation number',
+            },
+          ],
+        };
       const existing = this.#slots.get(keyOf(input.kind, id));
       if (existing && existing.scope !== input.scope)
         return { ok: false, errors: [{ path: 'id', message: `${id} belongs to another scope` }] };
@@ -702,7 +708,7 @@ export class CatalogRegistry {
           errors: [
             {
               path: 'id',
-              message: `${id} was deleted and keeps its records on the knowledge database until they are dropped (issue 250)`,
+              message: `${id} was deleted, and its records on the knowledge database are not dropped yet; the id can be used again once they are`,
             },
           ],
         };
@@ -745,7 +751,16 @@ export class CatalogRegistry {
 
   async #heldAfterDeletion(scope: string, id: string) {
     const last = (await this.#options.store.history('dataset', scope, id)).at(-1);
-    return last?.deleted === true && this.#onKnowledgeServer(record(last.spec).endpoint);
+    if (last?.deleted !== true || !this.#onKnowledgeServer(record(last.spec).endpoint))
+      return false;
+    return !(await this.#options.drops?.dropped(scope, id, last.version));
+  }
+
+  /** Datasets whose latest catalog version deletes them on the knowledge database, with that version. */
+  async deletedOnKnowledgeServer() {
+    return (await this.#options.store.latest({ kind: 'dataset' }))
+      .filter((e) => e.deleted && this.#onKnowledgeServer(record(e.spec).endpoint))
+      .map((e) => ({ scope: e.scope, id: e.id, version: e.version }));
   }
 
   /** A new generation id, `g-<yyyymmdd>-<6 hex>`, that no dataset's entry names. */

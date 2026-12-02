@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { FetchedFrom } from '@genai/port-knowledge';
 import { processKudosLimiter, type KudosRateLimiter } from './kudos-rate.js';
 
 export interface KudosProfile {
@@ -296,6 +297,7 @@ const kudosStoredFields = [
   'file_sha256',
   'publish_date',
   'type',
+  'document_type',
   'language',
   'concerned_years',
   'report',
@@ -402,6 +404,12 @@ export const kudosReportFields = (
   };
 };
 
+/** The type KUDOS gives a record, «Årsrapport», as `document_type`, which a source names. */
+const kudosDocumentType = (record: Record<string, unknown>) => {
+  const type = typeof record.type === 'string' ? record.type.trim() : '';
+  return type ? { document_type: type } : {};
+};
+
 const reportFieldNames = ['report'] as const;
 
 type StoredKudos = { id: string; record: Record<string, unknown>; fields: Record<string, unknown> };
@@ -459,6 +467,12 @@ export const kudosReportKeyFields = (doc: StoredKudos): Record<string, unknown> 
   return refilled(doc.fields, reportFieldNames, kudosReportFields(doc.record));
 };
 
+/** `kudos-document-types`: `document_type` as an ingest writes it now, from the stored record. */
+export const kudosDocumentTypeFields = (doc: StoredKudos): Record<string, unknown> => {
+  if (!kudosRoles.some((role) => Array.isArray(doc.record[role]))) return doc.fields;
+  return refilled(doc.fields, ['document_type'], kudosDocumentType(doc.record));
+};
+
 export const prepareKudosDoc = (
   doc: ReturnType<typeof fillInKudosFields> & Record<string, unknown>,
   totalChunks: number,
@@ -474,6 +488,7 @@ export const prepareKudosDoc = (
     ...doc,
     ...kudosOrgFields(doc),
     ...kudosReportFields(doc),
+    ...kudosDocumentType(doc),
     files,
     file_sha256: [...new Set(files.flatMap((f) => (f.sha256 ? [f.sha256] : [])))],
     total_chunks: totalChunks,
@@ -511,27 +526,45 @@ export const citationPdfUrl = (html: string) => {
   return undefined;
 };
 
+/** Bytes that are not the file KUDOS lists: another size or sha256, or no sha256 to check them by. */
+export class KudosFileMismatch extends Error {
+  override readonly name = 'KudosFileMismatch';
+}
+
 export const verifyKudosFile = (file: KudosFile, bytes: Uint8Array, source: string) => {
   if (!file.sha256)
-    throw new Error(
+    throw new KudosFileMismatch(
       `Refusing unverified bytes from ${file.url} (${source}): the file entry has no sha256`,
     );
   if (file.size !== undefined && file.size !== null && Number(file.size) !== bytes.length)
-    throw new Error(
+    throw new KudosFileMismatch(
       `The file from ${file.url} (${source}) is ${bytes.length} bytes, but Kudos lists ${file.size}`,
     );
   const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== file.sha256)
-    throw new Error(`The file from ${file.url} (${source}) does not match the sha256 Kudos lists`);
+    throw new KudosFileMismatch(
+      `The file from ${file.url} (${source}) does not match the sha256 Kudos lists`,
+    );
   return bytes;
 };
 
 const deterministicStatuses = new Set([404, 410]);
 
+/**
+ * A Kudos file's verified bytes, with the URL they came from and how: the listed URL itself
+ * (`direct`), or the PDF a landing page names in `citation_pdf_url` (issue 631). A caller that
+ * wants only the bytes reads `.bytes`.
+ */
+export interface FetchedKudosFile {
+  bytes: Uint8Array;
+  url: string;
+  via: FetchedFrom['via'];
+}
+
 export const fetchKudosFile = async (
   file: KudosFile,
   getBytes: (url: string) => Promise<Uint8Array>,
-): Promise<Uint8Array> => {
+): Promise<FetchedKudosFile> => {
   const get = async (url: string) => {
     try {
       return await getBytes(url);
@@ -548,7 +581,7 @@ export const fetchKudosFile = async (
   if (!file.url) throw new FileUnreachable('Kudos lists the file with no url');
   const url = file.url;
   const body = await get(url);
-  if (isPdf(body)) return verifyKudosFile(file, body, 'direct');
+  if (isPdf(body)) return { bytes: verifyKudosFile(file, body, 'direct'), url, via: 'direct' };
   const html = new TextDecoder().decode(body);
   const hop = citationPdfUrl(html);
   if (!hop) {
@@ -560,7 +593,12 @@ export const fetchKudosFile = async (
       `The indexed url ${file.url} served a landing page with no citation_pdf_url`,
     );
   }
-  const hopped = await get(new URL(hop, url).toString());
+  const pdfUrl = new URL(hop, url).toString();
+  const hopped = await get(pdfUrl);
   if (!isPdf(hopped)) throw new Error(`citation_pdf_url ${hop} did not yield a PDF`);
-  return verifyKudosFile(file, hopped, 'citation_pdf_url');
+  return {
+    bytes: verifyKudosFile(file, hopped, 'citation_pdf_url'),
+    url: pdfUrl,
+    via: 'citation_pdf_url',
+  };
 };

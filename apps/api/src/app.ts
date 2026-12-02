@@ -11,8 +11,14 @@ import { tenantAccess, type Access } from './access.js';
 import { refuseWritesToArchived } from './archived-services.js';
 import { publicSkipped, skippedEntries, type SkippedSource } from './catalog-health.js';
 import { requireChangeReason } from './change-reason.js';
-import { rememberActorNames, type ActorNames } from './actor-names.js';
-import { createAdmin, type Admin, type ModelAdmin } from './admin.js';
+import { requireContentReason } from './content-reason.js';
+import {
+  rememberActorNames,
+  showOperatorNamesToOperators,
+  type ActorNames,
+} from './actor-names.js';
+import type { AuditTargetNames } from './audit-target-names.js';
+import { createAdmin, type Admin, type AdminOptions, type ModelAdmin } from './admin.js';
 import { acceptDecodedIds } from './decoded-ids.js';
 import { registerDefinitionRoutes, type DefinitionsApiOptions } from './definitions.js';
 import {
@@ -144,16 +150,23 @@ export type PlatformOptions = Authentication & {
   organisationName?: PlatformApiOptions['organisationName'];
   registeredName?: PlatformApiOptions['registeredName'];
   tenantQuota?: PlatformApiOptions['tenantQuota'];
+  inbox?: PlatformApiOptions['inbox'];
   tenantGate?: MiddlewareHandler;
   registered?: (tenant: string) => Promise<boolean>;
   lifecycle?: PlatformApiOptions['lifecycle'];
+  blockOrigin?: string | undefined;
+  flags?: AdminOptions['flags'];
   models?: ModelAdmin;
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: DefinitionsApiOptions['environments'];
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
+  themeProblems?: DefinitionsApiOptions['themeProblems'];
   names?: ActorNames;
+  targetNames?: AuditTargetNames;
   now?: () => Date;
   lockdown?: boolean;
+  rightsFromEntraGroups?: boolean;
+  accessContact?: string;
   loginRefusal?: (request: Request) => Promise<string | undefined>;
   platformClientIds?: readonly string[];
 };
@@ -264,6 +277,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       ? { caller: given.caller, auth: withoutApiKeys(given.caller) }
       : { caller: (r: Request) => given.auth.authenticate(r), auth: given.auth };
 
+  if (authentication) app.use('*', showOperatorNamesToOperators(authentication.auth));
   if (options.platform?.names && authentication)
     app.use('*', rememberActorNames(authentication.auth, options.platform.names));
 
@@ -294,8 +308,11 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         ...(options.platform.now ? { now: options.platform.now } : {}),
         ...(options.platform.names ? { names: options.platform.names } : {}),
         ...(options.platform.lifecycle ? { lifecycle: options.platform.lifecycle } : {}),
+        ...(options.platform.blockOrigin ? { blockOrigin: options.platform.blockOrigin } : {}),
+        ...(options.platform.flags ? { flags: options.platform.flags } : {}),
       });
-    const access = options.platform.access ?? tenantAccess(admin);
+    const access = options.platform.access ?? tenantAccess;
+    app.use('*', requireContentReason(caller, admin));
     if (options.platform.lifecycle)
       app.use(
         '/tenants/:tenant/*',
@@ -318,6 +335,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       ...(options.platform.drafts ? { drafts: options.platform.drafts } : {}),
       ...(options.platform.environments ? { environments: options.platform.environments } : {}),
       ...(options.platform.unmaskedInput ? { unmaskedInput: options.platform.unmaskedInput } : {}),
+      ...(options.platform.themeProblems ? { themeProblems: options.platform.themeProblems } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
       ...(options.platform.registered ? { registered: options.platform.registered } : {}),
     });
@@ -333,6 +351,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         ? { tenantDirectory: options.platform.tenantDirectory }
         : {}),
       ...(options.platform.tenantQuota ? { tenantQuota: options.platform.tenantQuota } : {}),
+      ...(options.platform.inbox ? { inbox: options.platform.inbox } : {}),
       ...(options.platform.organisationName
         ? { organisationName: options.platform.organisationName }
         : {}),
@@ -341,9 +360,12 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         : {}),
       ...(options.platform.lifecycle ? { lifecycle: options.platform.lifecycle } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
+      ...(options.platform.targetNames ? { targetNames: options.platform.targetNames } : {}),
       ...(options.platform.drafts ? { drafts: options.platform.drafts } : {}),
       ...(options.platform.now ? { now: options.platform.now } : {}),
       lockdown,
+      ...(options.platform.rightsFromEntraGroups ? { rightsFromEntraGroups: true } : {}),
+      ...(options.platform.accessContact ? { accessContact: options.platform.accessContact } : {}),
     });
   }
 

@@ -33,8 +33,9 @@ import {
   NotAsked,
   type AskParams,
   type AssistantApi,
+  type DatasetRef,
 } from './api.js';
-import { Assistant } from './Assistant.js';
+import { Assistant, type ShellSizes } from './Assistant.js';
 import type { AssistantProfile, FieldSpec } from './profile.js';
 import { browserStorage, type AssistantStorage } from './storage.js';
 import { useAssistant, type AssistantFeedback } from './useAssistant.js';
@@ -163,7 +164,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const draw = (layout: AssistantLayout, api: AssistantApi, threadInUrl = false) =>
+const draw = (
+  layout: AssistantLayout,
+  api: AssistantApi,
+  threadInUrl = false,
+  shellSizes?: ShellSizes,
+) =>
   render(
     <Assistant
       api={api}
@@ -172,6 +178,7 @@ const draw = (layout: AssistantLayout, api: AssistantApi, threadInUrl = false) =
       tenant="digdir"
       profile={{ assistantName: 'KA', suggestions: ['Hva er fast?'] }}
       threadInUrl={threadInUrl}
+      shellSizes={shellSizes}
     />,
   );
 
@@ -756,6 +763,197 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
       />,
     );
 
+  // On a hostname the host's tenant is the organisation number, and Kudos is digdir's.
+  const drawHosted = (storage: AssistantStorage, api: AssistantApi) =>
+    render(
+      <Assistant
+        api={api}
+        layout={kaLayout}
+        service="ka"
+        tenant="991825827"
+        profile={profile}
+        storage={storage}
+        threadInUrl
+      />,
+    );
+
+  it('asks a shared collection’s facets under the tenant that owns it, not the host’s', async () => {
+    const { api } = fakeApi();
+    drawHosted(memory().storage, api);
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'kudos', tenant: 'digdir' },
+        expect.anything(),
+      ),
+    );
+    const tenants = vi.mocked(api.loadFacets).mock.calls.map(([, dataset]) => dataset.tenant);
+    expect(tenants.filter((t) => t !== 'digdir')).toEqual([]);
+  });
+
+  it('asks a chosen collection’s facets only once genki has said who owns it', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api } = fakeApi();
+    let list: (found: { key: string; label: string; tenant: string }[]) => void = () => {};
+    api.loadCorpora = vi.fn(() => new Promise((resolve) => (list = resolve)));
+    drawHosted(storage, api);
+    await waitFor(() => expect(api.loadFields).toHaveBeenCalledWith('genki-docs'));
+    await screen.findByRole('textbox', { name: questionField });
+    expect(api.loadFacets).not.toHaveBeenCalled();
+    list([{ key: 'genki-docs', label: 'GenKI-dokumentasjon', tenant: 'genki' }]);
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'genki-docs', tenant: 'genki' },
+        expect.anything(),
+      ),
+    );
+    expect(vi.mocked(api.loadFacets).mock.calls).toHaveLength(1);
+  });
+
+  it('a question to a chosen shared collection carries that collection’s owner', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api, asked } = fakeApi();
+    api.loadCorpora = vi.fn(async () => [
+      { key: 'kudos', label: 'Kudos', tenant: 'digdir' },
+      { key: 'genki-docs', label: 'GenKI-dokumentasjon', tenant: 'genki' },
+    ]);
+    drawHosted(storage, api);
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'genki-docs', tenant: 'genki' },
+        expect.anything(),
+      ),
+    );
+    await ask();
+    expect(asked[0]?.dataset).toEqual({ key: 'genki-docs', tenant: 'genki' });
+  });
+
+  it('a question to a chosen collection with no owner named goes under the host’s tenant, not the service’s own collection’s owner', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api, asked } = fakeApi();
+    drawHosted(storage, api);
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'genki-docs', tenant: '991825827' },
+        expect.anything(),
+      ),
+    );
+    await ask();
+    expect(asked[0]?.dataset).toEqual({ key: 'genki-docs', tenant: '991825827' });
+  });
+
+  it('takes a chosen collection’s owner from /v1/models when /api/datasets fails', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api } = fakeApi();
+    const row = rows[0] as ModelRow;
+    api.loadModels = vi.fn(async () => [
+      {
+        ...row,
+        _datasets: [
+          ...(row._datasets ?? []),
+          { tenant: 'genki', 'dataset-config-key': 'genki-docs', filters: [] },
+        ],
+      },
+    ]);
+    api.loadCorpora = vi.fn(async () => {
+      throw new Error('genki answered 500');
+    });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    drawHosted(storage, api);
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'genki-docs', tenant: 'genki' },
+        expect.anything(),
+      ),
+    );
+    const tenants = vi.mocked(api.loadFacets).mock.calls.map(([, dataset]) => dataset.tenant);
+    expect(tenants.filter((t) => t !== 'genki')).toEqual([]);
+  });
+
+  // The list of collections fails once, and answers with genki-docs's owner the next time.
+  const listFailsOnce = (api: AssistantApi) => {
+    api.loadCorpora = vi
+      .fn<AssistantApi['loadCorpora']>()
+      .mockRejectedValueOnce(new Error('genki answered 500'))
+      .mockResolvedValue([{ key: 'genki-docs', label: 'GenKI-dokumentasjon', tenant: 'genki' }]);
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+  };
+
+  it('never asks a chosen collection’s facets under the host’s tenant when /api/datasets fails', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api } = fakeApi();
+    listFailsOnce(api);
+    drawHosted(storage, api);
+    expect(await screen.findByText('Klarte ikke å hente filtrene.')).toBeTruthy();
+    expect(api.loadFacets).not.toHaveBeenCalled();
+  });
+
+  it('reloads the collections on the filter’s Try again and asks the facets under their owner', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api } = fakeApi();
+    listFailsOnce(api);
+    drawHosted(storage, api);
+    await screen.findByText('Klarte ikke å hente filtrene.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Prøv igjen' }));
+    });
+    await waitFor(() =>
+      expect(api.loadFacets).toHaveBeenCalledWith(
+        expect.anything(),
+        { key: 'genki-docs', tenant: 'genki' },
+        expect.anything(),
+      ),
+    );
+    expect(api.loadCorpora).toHaveBeenCalledTimes(2);
+    const tenants = vi.mocked(api.loadFacets).mock.calls.map(([, dataset]) => dataset.tenant);
+    expect(tenants).not.toContain('991825827');
+  });
+
+  it('holds a question to a chosen collection until genki has said who owns it', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api, asked } = fakeApi();
+    let list: (found: { key: string; label: string; tenant: string }[]) => void = () => {};
+    api.loadCorpora = vi.fn(() => new Promise((resolve) => (list = resolve)));
+    drawHosted(storage, api);
+    await send();
+    expect(asked).toEqual([]);
+    await act(async () =>
+      list([{ key: 'genki-docs', label: 'GenKI-dokumentasjon', tenant: 'genki' }]),
+    );
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]?.dataset).toEqual({ key: 'genki-docs', tenant: 'genki' });
+  });
+
+  it('never sends a question to a chosen collection under the host’s tenant when /api/datasets fails, and asks the list again', async () => {
+    const { kept, storage } = memory();
+    kept.set('corpus', 'genki-docs');
+    const { api, asked } = fakeApi();
+    api.loadCorpora = vi.fn(async () => {
+      throw new Error('genki answered 500');
+    });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    onTestFinished(() => quiet.mockRestore());
+    drawHosted(storage, api);
+    await screen.findByText('Klarte ikke å hente filtrene.');
+    await send();
+    await waitFor(() => expect(api.loadCorpora).toHaveBeenCalledTimes(2));
+    await screen.findByText('Klarte ikke å hente filtrene.');
+    expect(asked).toEqual([]);
+  });
+
   it('keeps Kilder’s own heading when it is the secondary panel’s only tool', async () => {
     drawKa(memory().storage);
     await screen.findByRole('textbox', { name: questionField });
@@ -834,7 +1032,7 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
     storage.write('flags', ['filters-right-panel']);
     drawKa(storage);
     await screen.findByRole('textbox', { name: questionField });
-    expect(screen.getByRole('navigation', { name: 'Tidligere samtaler' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Tråder' })).toBeTruthy();
     expect(
       screen.getByRole('complementary', { name: 'Filter og kilder', hidden: true }),
     ).toBeTruthy();
@@ -853,12 +1051,12 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
     await waitFor(() =>
       expect(api.loadFacets).toHaveBeenCalledWith(
         { type: ['Årsrapport'] },
-        'kudos',
+        { key: 'kudos', tenant: 'digdir' },
         expect.anything(),
         expect.anything(),
       ),
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Tidligere samtaler/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Tråder/ }));
     const signOut = await screen.findByRole('link', { name: 'Logg ut' });
     expect(signOut.getAttribute('href')).toBe('/auth/logout');
     signOut.addEventListener('click', (event) => event.preventDefault());
@@ -879,7 +1077,7 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
         threadInUrl
       />,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Tidligere samtaler/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Tråder/ }));
     expect(await screen.findByText('Testidentitet: test')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Logg ut' })).toBeNull();
   });
@@ -899,6 +1097,17 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
       />,
     );
 
+  it('pins «Innstillinger» at the panel’s foot under the threads, however few they are', async () => {
+    history.replaceState(null, '', '/?model=ka__default');
+    drawWithPaths();
+    const settings = await screen.findByRole('link', { name: 'Innstillinger' });
+    // A pinned foot stands in the panel's box, outside the content that scrolls.
+    expect(settings.closest('.uib-shell-foot')?.parentElement?.classList).toContain(
+      'uib-shell-box',
+    );
+    history.replaceState(null, '', '/');
+  });
+
   it('gives «Innstillinger» its own path with `paths`, and a thread the home path with only `?t=`', async () => {
     history.replaceState(null, '', '/?model=ka__default');
     drawWithPaths();
@@ -907,7 +1116,7 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
     fireEvent.click(settings);
     expect(`${location.pathname}${location.search}${location.hash}`).toBe('/innstillinger');
     expect(await screen.findByRole('heading', { level: 1, name: 'Innstillinger' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Tidligere samtaler/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tråder/ }));
     const thread = await screen.findByRole('link', { name: /En gammel tråd/ });
     expect(thread.getAttribute('href')).toBe('/?t=t-old');
     fireEvent.click(thread);
@@ -930,7 +1139,7 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
     expect(`${location.pathname}${location.search}${location.hash}`).toBe(
       '/prov?layout=abc#innstillinger',
     );
-    fireEvent.click(screen.getByRole('button', { name: /Tidligere samtaler/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tråder/ }));
     const thread = await screen.findByRole('link', { name: /En gammel tråd/ });
     expect(thread.getAttribute('href')).toBe('/prov?layout=abc&t=t-old');
   });
@@ -955,7 +1164,7 @@ describe('the assistant with kunnskapsassistenten’s choices', () => {
     await waitFor(() =>
       expect(api.loadFacets).toHaveBeenCalledWith(
         { type: ['Årsrapport'] },
-        'kudos',
+        { key: 'kudos', tenant: 'digdir' },
         expect.anything(),
         expect.anything(),
       ),
@@ -1033,12 +1242,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
   const entries = () =>
     [...(menu()?.querySelectorAll('li .uib-shell-profile-label') ?? [])].map((e) => e.textContent);
 
-  it('draws the cards frame, with no top bar, and lands on «Tidligere samtaler», titled so, not on the filter', async () => {
+  it('draws the cards frame, with no top bar, and lands on «Tråder», titled so, not on the filter', async () => {
     drawNext();
     await opened();
     expect(document.querySelector('.uib-shell')?.getAttribute('data-frame')).toBe('cards');
-    const nav = screen.getByRole('navigation', { name: 'Tidligere samtaler og filter' });
-    expect(within(nav).getByRole('heading', { level: 2, name: 'Tidligere samtaler' })).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
+    expect(within(nav).getByRole('heading', { level: 2, name: 'Tråder' })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'Ny tråd' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Kunnskapsassistenten' })).toBeNull();
   });
@@ -1117,8 +1326,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
   it('folds the threads’ panel to its button and «Ny tråd», with no avatar (dev-navbar)', async () => {
     drawNext();
     await opened();
-    fireEvent.click(screen.getByRole('button', { name: 'Skjul tidligere samtaler og filter' }));
-    const nav = screen.getByRole('navigation', { name: 'Tidligere samtaler og filter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
+    const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
     const rail = nav.querySelector<HTMLElement>('.uib-shell-rail');
     if (!rail) throw new Error('The folded panel has no rail');
     expect(within(rail).getByRole('link', { name: 'Ny tråd' }).getAttribute('href')).toBe('/');
@@ -1128,14 +1337,14 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       within(nav)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Vis tidligere samtaler og filter']);
+    ).toEqual(['Vis tråder og filter']);
   });
 
   it('starts a new thread from «Ny tråd» on the folded threads’ panel', async () => {
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
     await screen.findByRole('heading', { level: 1, name: 'En gammel tråd' });
-    fireEvent.click(screen.getByRole('button', { name: 'Skjul tidligere samtaler og filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
     const rail = document.querySelector<HTMLElement>('.uib-shell-rail');
     fireEvent.click(within(rail as HTMLElement).getByRole('link', { name: 'Ny tråd' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Ny tråd' })).toBeTruthy();
@@ -1146,7 +1355,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     drawNext();
     fireEvent.click(await screen.findByRole('link', { name: 'En gammel tråd' }));
     await screen.findByRole('heading', { level: 1, name: 'En gammel tråd' });
-    fireEvent.click(screen.getByRole('button', { name: 'Skjul tidligere samtaler og filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
     const rail = document.querySelector<HTMLElement>('.uib-shell-rail');
     const link = within(rail as HTMLElement).getByRole('link', { name: 'Ny tråd' });
     // Records whether the page took each click; `stay` then keeps jsdom from following the link.
@@ -1250,7 +1459,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
   it('puts the reader at the panel’s foot, pinned, in place of «Innlogget som» and the links', async () => {
     drawNext();
     await opened();
-    const nav = screen.getByRole('navigation', { name: 'Tidligere samtaler og filter' });
+    const nav = screen.getByRole('navigation', { name: 'Tråder og filter' });
     const button = within(nav).getByRole('button', { name: 'Kari Marie Nordmann' });
     expect(button.closest('.uib-shell-foot')?.parentElement?.classList).toContain('uib-shell-box');
     expect(document.querySelector('.uib-threads-signed-in')).toBeNull();
@@ -1332,7 +1541,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(location.hash).toBe('#innstillinger');
     // On «Generelt», the settings menu titled «Innstillinger» beside it (dev-innstillinger-0).
     expect(await screen.findByRole('heading', { level: 1, name: 'Generelt' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Mine innstillinger' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Innstillinger' })).toBeTruthy();
   });
 
   // dev-innstillinger-1 to -4: the primary panel is the settings menu, each page in the main card.
@@ -1368,7 +1577,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       );
       return onColorSchemeChange;
     };
-    const settingsNav = () => screen.getByRole('navigation', { name: 'Mine innstillinger' });
+    const settingsNav = () => screen.getByRole('navigation', { name: 'Innstillinger' });
     const go = (name: RegExp) =>
       fireEvent.click(within(settingsNav()).getByRole('button', { name }));
     beforeEach(() => kept.clear());
@@ -1377,9 +1586,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       drawSettings();
       expect(await screen.findByRole('heading', { level: 1, name: 'Generelt' })).toBeTruthy();
       const nav = settingsNav();
-      expect(
-        within(nav).getByRole('heading', { level: 2, name: 'Mine innstillinger' }),
-      ).toBeTruthy();
+      expect(within(nav).getByRole('heading', { level: 2, name: 'Innstillinger' })).toBeTruthy();
       expect(within(nav).getByRole('link', { name: 'Tilbake til trådene' })).toBeTruthy();
       const pages = within(within(nav).getByRole('list', { name: 'Sidene i innstillingene' }));
       expect(pages.getAllByRole('button').map((page) => page.getAttribute('aria-current'))).toEqual(
@@ -1391,7 +1598,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(within(nav).getByRole('button', { name: 'Kari Marie Nordmann' })).toBeTruthy();
     });
 
-    it('draws the settings menu at the board’s 220 when opened from a thread, not as wide as the threads and their filter, and keeps no width for it', async () => {
+    it('draws the settings menu 252 wide, as the threads start, when opened from a thread, not as wide as the threads and their filter, and keeps no width for it', async () => {
       render(
         <Assistant
           api={fakeApi().api}
@@ -1409,14 +1616,14 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         document
           .querySelector<HTMLElement>('.uib-shell')
           ?.style.getPropertyValue('--uib-shell-primary-width');
-      // The threads with the filter's panel in their card, 220 + 280 (kunnskapsassistenten#263).
-      expect(width()).toBe('500px');
+      // The threads with the filter's panel in their card, 252 + 280 (kunnskapsassistenten#263).
+      expect(width()).toBe('532px');
       fireEvent.click(
         within(menu() as HTMLElement).getByRole('link', { name: 'Innstillinger', hidden: true }),
       );
       expect(await screen.findByRole('heading', { level: 1, name: 'Generelt' })).toBeTruthy();
-      // dev-innstillinger-1: the menu alone, 220 at 1720, with no filter column beside it.
-      expect(width()).toBe('220px');
+      // dev-innstillinger-1: the menu alone, the board's 220 + 32, with no filter column beside it.
+      expect(width()).toBe('252px');
       expect(screen.queryByRole('region', { name: 'Filter for tråden' })).toBeNull();
       // The reader dragged nothing, so the host keeps no width for the next visit.
       expect((kept.get('layout') as { widths?: object } | undefined)?.widths ?? {}).toEqual({});
@@ -1471,7 +1678,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Om deg/);
-      expect(screen.getByRole('heading', { level: 1, name: 'Om deg' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Om deg' })).toBeTruthy();
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Navn' }).value).toBe(
         'Kari Marie Nordmann',
       );
@@ -1479,7 +1686,9 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
         true,
       );
       go(/^Personvern og data/);
-      expect(screen.getByRole('heading', { level: 1, name: 'Personvern og data' })).toBeTruthy();
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Personvern og data' }),
+      ).toBeTruthy();
       expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
     });
 
@@ -1488,6 +1697,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner ?\(2 slått på\)$/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(document.querySelector('.uib-settings-count')?.textContent).toContain(
         '2 av 2 slått på',
       );
@@ -1524,12 +1734,14 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       expect(pageEnd()).toBe(settingsNote);
       go(/^Om deg/);
+      await screen.findByRole('heading', { level: 1, name: 'Om deg' });
       expect(pageEnd()).toBe(settingsNote);
       go(/^Beta-funksjoner/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(pageEnd()).toBe(settingsNote);
       // genki keeps no privacy choice yet, so the page says so and the note has nothing to speak of.
       go(/^Personvern og data/);
-      expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
+      expect(await screen.findByText('Ingen valg her ennå.')).toBeTruthy();
       expect(screen.queryByText(settingsNote)).toBeNull();
     });
 
@@ -1639,7 +1851,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     history.replaceState(null, '', '/');
     drawNext(followUps);
     await ask();
-    await screen.findByRole('button', { name: 'Kopier svaret' });
+    await screen.findByRole('button', { name: 'Kopier' });
     expect(screen.queryByRole('button', { name: 'Kan du utdype?' })).toBeNull();
     expect(document.querySelector('.uib-composer-follow-ups')).toBeNull();
   });
@@ -1653,7 +1865,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     await opened();
     expect(document.querySelector('.uib-shell')?.getAttribute('data-frame')).toBe('cards');
     await ask();
-    await screen.findByRole('button', { name: 'Kopier svaret' });
+    await screen.findByRole('button', { name: 'Kopier' });
     expect(screen.queryByRole('button', { name: 'Kan du utdype?' })).toBeNull();
     unmount();
     history.replaceState(null, '', '/');
@@ -1662,7 +1874,15 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(document.querySelector('.uib-shell')?.getAttribute('data-frame')).not.toBe('cards');
   });
 
-  it('copies the thread’s link with no note that it works only here, and keeps the answer’s time', async () => {
+  it('draws no time under an answer, where only the actions stand', async () => {
+    drawNext();
+    await ask();
+    await screen.findByRole('button', { name: 'Kopier' });
+    expect(document.querySelector('.uib-answer-row-slot time')).toBeNull();
+    expect(document.querySelector('.uib-answer-actions time')).toBeNull();
+  });
+
+  it('copies the thread’s link with no note that it works only here, in the next look', async () => {
     const clipboard: string[] = [];
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -1670,10 +1890,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     });
     history.replaceState(null, '', '/?t=t-old');
     drawNext();
-    const copyLink = await screen.findByRole('button', { name: 'Kopier lenke til tråden' });
+    const copyLink = await screen.findByRole('button', { name: 'Lenke til tråden', hidden: true });
     expect(copyLink.hasAttribute('aria-describedby')).toBe(false);
-    expect(document.querySelector('.uib-answer-actions [hidden]')).toBeNull();
-    expect(document.querySelector('.uib-answer-actions time')).toBeTruthy();
     await act(async () => {
       fireEvent.click(copyLink);
     });
@@ -1684,12 +1902,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(document.body.textContent).not.toContain('Virker bare for deg');
   });
 
-  it('leaves «Kunnskapsassistenten»’s note on the thread’s link as it was', async () => {
+  it('puts no note on the thread’s link in «Kunnskapsassistenten» either', async () => {
     history.replaceState(null, '', '/?t=t-old');
     drawNext(reader, fromTemplate('knowledge-assistant').layout);
-    const copyLink = await screen.findByRole('button', { name: 'Kopier lenke til tråden' });
-    const note = document.getElementById(copyLink.getAttribute('aria-describedby') ?? '');
-    expect(note?.textContent).toBe('Virker bare for deg, i denne nettleseren.');
+    const copyLink = await screen.findByRole('button', { name: 'Lenke til tråden', hidden: true });
+    expect(copyLink.hasAttribute('aria-describedby')).toBe(false);
+    expect(document.body.textContent).not.toContain('Virker bare for deg');
   });
 
   it('leaves «Kunnskapsassistenten» as it was: flush, the hidden name as the h1, the filter first, the links in the foot', async () => {
@@ -1697,8 +1915,8 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     await opened();
     expect(document.querySelector('.uib-shell')?.hasAttribute('data-frame')).toBe(false);
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['KA']);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Tidligere samtaler' })).toBeNull();
-    expect(screen.getByRole('button', { name: /Tidligere samtaler/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Tråder' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Tråder/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Innstillinger' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Kari Marie Nordmann' })).toBeNull();
     expect(document.querySelector('.uia-chat')?.getAttribute('style')).toBeNull();
@@ -1707,7 +1925,7 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
   it('leaves «Kunnskapsassistenten»’s folded panels and answer as they were: no rails, a card with no label', async () => {
     drawNext(reader, fromTemplate('knowledge-assistant').layout);
     await ask();
-    fireEvent.click(screen.getByRole('button', { name: 'Skjul tidligere samtaler og filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skjul tråder og filter' }));
     expect(document.querySelector('.uib-shell-rail, .uib-shell-rail-foot')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ny tråd' })).toBeNull();
     expect(document.querySelector('.uib-answer')?.hasAttribute('data-plain')).toBe(false);
@@ -1797,7 +2015,7 @@ describe('the filter in the next look (dev-filter-panel)', () => {
 
   it('draws the filter as its own panel in the threads’ card, for the next question', async () => {
     drawNext(counted().api);
-    const nav = await screen.findByRole('navigation', { name: 'Tidligere samtaler og filter' });
+    const nav = await screen.findByRole('navigation', { name: 'Tråder og filter' });
     expect(nav.contains(filterPanel())).toBe(true);
     expect(within(filterPanel()).getByRole('heading', { level: 2, name: 'Filter' })).toBeTruthy();
     expect(within(filterPanel()).getByText('Gjelder neste spørsmål')).toBeTruthy();
@@ -2061,7 +2279,7 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     ).toBeTruthy();
   });
 
-  // kunnskapsassistenten#263 and #264: the filter 280 wide by standard, the threads 220 to 400.
+  // kunnskapsassistenten#263 and #264: the filter 280 wide by standard, the threads 252 to 400.
   describe('the threads’ and the filter’s widths', () => {
     const drawWidths = (flags: string[] = [], layout = nextLayout) => {
       const kept = new Map<string, unknown>([['flags', flags]]);
@@ -2087,9 +2305,9 @@ describe('the filter in the next look (dev-filter-panel)', () => {
     };
     const card = () =>
       screen
-        .getByRole('navigation', { name: 'Tidligere samtaler og filter' })
+        .getByRole('navigation', { name: 'Tråder og filter' })
         .querySelector<HTMLElement>('.uib-shell-box');
-    const edge = (name = 'Endre bredde på tidligere samtaler og filter') =>
+    const edge = (name = 'Endre bredde på tråder og filter') =>
       screen.getByRole('separator', { name });
     const columns = () =>
       filterPanel()
@@ -2097,24 +2315,24 @@ describe('the filter in the next look (dev-filter-panel)', () => {
         ?.style.getPropertyValue('--genai-filter-checkboxes-columns');
     const shown = () => within(filterPanel()).findByRole('checkbox', { name: /^Årsrapport/ });
 
-    it('draws the filter 280 wide with its ticks in one column, and the threads 220 beside it', async () => {
+    it('draws the filter 280 wide with its ticks in one column, and the threads 252 beside it', async () => {
       drawWidths();
       await shown();
       expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
       expect(columns()).toBe('1');
-      expect(edge().getAttribute('aria-valuenow')).toBe('500');
+      expect(edge().getAttribute('aria-valuenow')).toBe('532');
     });
 
-    it('lets the reader widen the threads from 220 to 400, the filter staying 280', async () => {
+    it('lets the reader widen the threads from 252 to 400, the filter staying 280', async () => {
       drawWidths();
       await shown();
-      expect(edge().getAttribute('aria-valuemin')).toBe('500');
+      expect(edge().getAttribute('aria-valuemin')).toBe('532');
       fireEvent.keyDown(edge(), { key: 'End' });
       expect(edge().getAttribute('aria-valuenow')).toBe('680');
       fireEvent.keyDown(edge(), { key: 'ArrowRight', shiftKey: true });
       expect(edge().getAttribute('aria-valuenow')).toBe('680');
       fireEvent.keyDown(edge(), { key: 'Home' });
-      expect(edge().getAttribute('aria-valuenow')).toBe('500');
+      expect(edge().getAttribute('aria-valuenow')).toBe('532');
       expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
     });
 
@@ -2122,20 +2340,20 @@ describe('the filter in the next look (dev-filter-panel)', () => {
       drawWidths(['compact-filter']);
       await shown();
       expect(card()?.style.getPropertyValue('--uib-shell-lead-width')).toBe('calc(100% - 280px)');
-      expect(edge().getAttribute('aria-valuenow')).toBe('500');
+      expect(edge().getAttribute('aria-valuenow')).toBe('532');
     });
 
-    it('keeps the threads alone between 220 and 400 where there is no filter beside them', async () => {
+    it('keeps the threads alone between 252 and 400 where there is no filter beside them', async () => {
       const zones = nextLayout.zones;
       drawWidths([], {
         ...nextLayout,
         zones: { ...zones, primary: zones.primary.filter(({ block }) => block !== 'filter') },
       });
       const threads = await screen.findByRole('separator', {
-        name: /^Endre bredde på tidligere samtaler/,
+        name: /^Endre bredde på tråder/,
       });
-      expect(threads.getAttribute('aria-valuenow')).toBe('220');
-      expect(threads.getAttribute('aria-valuemin')).toBe('220');
+      expect(threads.getAttribute('aria-valuenow')).toBe('252');
+      expect(threads.getAttribute('aria-valuemin')).toBe('252');
       fireEvent.keyDown(threads, { key: 'End' });
       expect(threads.getAttribute('aria-valuenow')).toBe('400');
     });
@@ -2868,6 +3086,114 @@ describe('the whole document in Dokumentvisning, from the host', () => {
         ),
       );
       expect(documentFile.mock.calls.map(([, , at]) => at?.file)).toEqual([main, attachment]);
+    });
+  });
+
+  // The hosted assistant: the file is asked for at genki's own route, through createGenkiApi.
+  describe('through genki’s file route', () => {
+    const route = '/genki/api/datasets/kudos/documents/42/file';
+    const main = 'https://kudos.dfo.no/dokument/42/filer/hoved.pdf';
+    const attachment = 'https://kudos.dfo.no/dokument/42/filer/vedlegg.pdf';
+    afterEach(() => vi.unstubAllGlobals());
+    // genki's route, answering each question for a file as `answer` says.
+    const genki = (answer: (file: string | null) => object) =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          const address = new URL(url, 'http://localhost');
+          if (address.pathname !== route) return new Response('{}', { status: 404 });
+          return new Response(JSON.stringify(answer(address.searchParams.get('file'))), {
+            headers: { 'content-type': 'application/json' },
+          });
+        }),
+      );
+    const viaGenki = () =>
+      createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', profile: { corpora: { kudos: {} } } })
+        .documentFile;
+    // One stored answer citing the document `cited`, at the excerpts its footnotes name.
+    const citing = (cited: typeof source & { url?: string }) => {
+      const { api } = fakeApi();
+      api.loadThread = vi.fn(async () => ({
+        title: 'En gammel tråd',
+        turns: [
+          {
+            id: 'm1',
+            question: 'Hva er fast?',
+            askedAt: 1,
+            answer: {
+              text: cited.excerpts.map((_, i) => `Utdrag [${i + 1}].`).join(' '),
+              status: 'complete' as const,
+              sources: [cited],
+              markers: cited.excerpts.map((e, i) => ({
+                marker: String(i + 1),
+                chunkId: e.chunkId,
+                documentId: '42',
+              })),
+              created: 2,
+            },
+          },
+        ],
+      }));
+      return api;
+    };
+    const kudosDocument = {
+      ...source,
+      url: 'https://kudos.dfo.no/dokument/42',
+      excerpts: [
+        { chunkId: 'c1', text: 'Fast.', page: 12, url: `${main}#page=12` },
+        { chunkId: 'c4', text: 'Vedlegget.', page: 3, url: `${attachment}#page=3` },
+      ],
+    };
+
+    it("opens a PDF on a listed site at the excerpt's page in its own file, not the document's first PDF", async () => {
+      genki((file) => ({ kind: 'served', mediaType: 'application/pdf', source: file ?? main }));
+      await open(viaGenki(), withView(), citing(kudosDocument));
+      fireEvent.click(footnotes()[1] as HTMLElement);
+      await waitFor(() =>
+        expect(frame()?.getAttribute('src')).toBe(
+          `${route}?file=${encodeURIComponent(attachment)}#page=3`,
+        ),
+      );
+    });
+
+    it('shows the excerpts and a «Les dokumentet» link and frames nothing for a PDF on a site not on the list', async () => {
+      const elsewhere = 'https://annen.example/dokument/42.pdf';
+      genki(() => ({ kind: 'source', url: elsewhere, mediaType: 'application/pdf' }));
+      await open(viaGenki(), withView(), citing({ ...source, url: elsewhere }));
+      expect(await screen.findByText('Hele dokumentet kan ikke vises her.')).toBeTruthy();
+      expect(excerptsShown()).toBe(1);
+      expect(screen.getByRole('link', { name: /^Les dokumentet/ }).getAttribute('href')).toBe(
+        elsewhere,
+      );
+      expect(frame()).toBeNull();
+    });
+
+    it('still shows an uploaded PDF', async () => {
+      genki(() => ({ kind: 'original', mediaType: 'application/pdf', name: 'notat.pdf' }));
+      await open(viaGenki());
+      await waitFor(() => expect(frame()?.getAttribute('src')).toBe(route));
+      expect(excerptsShown()).toBe(0);
+    });
+
+    it('shows a document that is not a PDF as its excerpts in order', async () => {
+      genki(() => ({
+        kind: 'original',
+        mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        name: 'notat.docx',
+      }));
+      const word = {
+        ...source,
+        excerpts: [
+          { chunkId: 'c1', text: 'Det tredje avsnittet.', position: 3 },
+          { chunkId: 'c2', text: 'Det første avsnittet.', position: 1 },
+        ],
+      };
+      await open(viaGenki(), withView(), citing(word));
+      expect(await screen.findByText('Hele dokumentet kan ikke vises her.')).toBeTruthy();
+      expect(
+        [...document.querySelectorAll('.uib-document-view-quote')].map((q) => q.textContent),
+      ).toEqual(['Det første avsnittet.', 'Det tredje avsnittet.']);
+      expect(frame()).toBeNull();
     });
   });
 });
@@ -3979,9 +4305,13 @@ describe('footnotes per document in the next look, until genki cites excerpts', 
     draw(fromTemplate('knowledge-assistant-next').layout, fakeApi().api, true);
     await ask();
     await act(async () => {
-      fireEvent.click(await screen.findByRole('button', { name: 'Kopier svaret' }));
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Svaret med kildeliste', hidden: true }),
+      );
     });
-    expect(clipboard).toEqual(['Rapporteringen er fast [1].\n\nKilder\n[1] Tildelingsbrev 2022.']);
+    expect(clipboard).toEqual([
+      'Rapporteringen er fast [1].\n\n**Kilder**\n\n- [1] Tildelingsbrev 2022.',
+    ]);
   });
 
   it('puts the Kildeliste under the answer, which copies itself as Markdown', async () => {
@@ -4032,33 +4362,49 @@ describe('copying from an answer', () => {
     });
   });
 
-  it('copies what the screen says: the footnotes numbered as drawn, and a line per numbered excerpt', async () => {
+  it('copies «Svaret med kildeliste» as markdown: the footnotes numbered as drawn, and a line per numbered excerpt', async () => {
     await openStored(state('sources-only').layout);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Kopier svaret' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Svaret med kildeliste', hidden: true }));
     });
     const markers = [{ marker: '1', chunkId: 'c1', documentId: '42' }];
-    expect(clipboard).toEqual([answerCopy(answer, { sources: [source], markers }).text]);
-    expect(clipboard[0]).toBe('Rapporteringen er fast [1].\n\nKilder\n[1] Tildelingsbrev 2022.');
+    expect(clipboard).toEqual([
+      answerCopy(answer, { sources: [source], markers, format: 'markdown' }).text,
+    ]);
+    expect(clipboard[0]).toBe(
+      'Rapporteringen er fast [1].\n\n**Kilder**\n\n- [1] Tildelingsbrev 2022.',
+    );
   });
 
   it('copies an answer whose footnotes name only documents without them, with a line per document', async () => {
     draw(state('sources-only').layout, fakeApi().api);
     await ask();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Kopier svaret' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Svaret med kildeliste', hidden: true }));
     });
-    expect(clipboard).toEqual(['Rapporteringen er fast.\n\nKilder\nTildelingsbrev 2022.']);
+    expect(clipboard).toEqual(['Rapporteringen er fast.\n\n**Kilder**\n\n- Tildelingsbrev 2022.']);
   });
 
-  it('offers «Kopier lenke til tråden» only where the thread is in the address, and copies a link that opens it', async () => {
+  it('copies «Kun svaret» as the words alone, without footnotes or «Kilder»', async () => {
+    await openStored(state('sources-only').layout);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Kun svaret', hidden: true }));
+    });
+    expect(clipboard).toEqual(['Rapporteringen er fast.']);
+    expect(document.querySelector('.uib-answer-actions-receipt')?.textContent).toBe(
+      'Svaret er kopiert.',
+    );
+  });
+
+  it('offers «Lenke til tråden» only where the thread is in the address, and copies a link that opens it', async () => {
     const { unmount } = draw(state('knowledge-assistant').layout, fakeApi().api);
     await ask();
-    expect(screen.queryByRole('button', { name: 'Kopier lenke til tråden' })).toBeNull();
+    await screen.findByRole('button', { name: 'Kun svaret', hidden: true });
+    expect(screen.queryByRole('button', { name: 'Lenke til tråden', hidden: true })).toBeNull();
     unmount();
     history.replaceState(null, '', '/?t=t-old');
     draw(state('knowledge-assistant').layout, fakeApi().api, true);
-    const copyLink = await screen.findByRole('button', { name: 'Kopier lenke til tråden' });
+    const copyLink = await screen.findByRole('button', { name: 'Lenke til tråden', hidden: true });
     await act(async () => {
       fireEvent.click(copyLink);
     });
@@ -4076,6 +4422,7 @@ describe('Kilder in the next look', () => {
   const drawStored = (
     template: 'knowledge-assistant' | 'knowledge-assistant-next',
     citesExcerpts = true,
+    shellSizes?: ShellSizes,
   ) => {
     const { api } = fakeApi();
     api.loadThread = vi.fn(async () => ({
@@ -4098,7 +4445,7 @@ describe('Kilder in the next look', () => {
       ],
     }));
     history.replaceState(null, '', '/?t=t-old');
-    draw(fromTemplate(template).layout, api, true);
+    draw(fromTemplate(template).layout, api, true, shellSizes);
   };
   const showKilder = async () => {
     await waitFor(() => expect(document.querySelectorAll('.uib-answer-mark')).toHaveLength(1));
@@ -4107,6 +4454,65 @@ describe('Kilder in the next look', () => {
     chooseTool('Kilder');
   };
   const fold = () => document.querySelector<HTMLDetailsElement>('details.uib-sources-others');
+
+  it('marks the words a footnote rests on in a streamed answer too', async () => {
+    const quote = {
+      type: 'TextQuoteSelector' as const,
+      exact: 'Rapporteringen skjer hvert år.',
+      prefix: '',
+      suffix: '',
+    };
+    draw(
+      fromTemplate('knowledge-assistant-next').layout,
+      fakeApi([{ marker: '1', chunkId: 'c1', documentId: '42', quote }]).api,
+    );
+    await send();
+    await showKilder();
+    fireEvent.click(document.querySelector('.uib-answer-mark') as HTMLElement);
+
+    await waitFor(() =>
+      expect(document.querySelector('mark.uib-sources-cited')?.textContent).toBe(
+        'Rapporteringen skjer hvert år.',
+      ),
+    );
+  });
+
+  it('marks the words a followed footnote rests on in its excerpt, in kunnskapsassistenten’s next look', async () => {
+    const quote = {
+      type: 'TextQuoteSelector' as const,
+      exact: 'Rapporteringen skjer hvert år.',
+      prefix: '',
+      suffix: '',
+    };
+    const { api } = fakeApi();
+    api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      turns: [
+        {
+          id: 'm1',
+          question: 'Hva er fast?',
+          askedAt: 1,
+          answer: {
+            text: answer,
+            status: 'complete' as const,
+            sources: [read, source],
+            markers: [{ marker: '1', chunkId: 'c1', documentId: '42', quote }],
+            created: 2,
+          },
+        },
+      ],
+    }));
+    history.replaceState(null, '', '/?t=t-old');
+    draw(fromTemplate('knowledge-assistant-next').layout, api, true);
+    await showKilder();
+    fireEvent.click(document.querySelector('.uib-answer-mark') as HTMLElement);
+
+    await waitFor(() =>
+      expect(document.querySelector('mark.uib-sources-cited')?.textContent).toBe(
+        'Rapporteringen skjer hvert år.',
+      ),
+    );
+  });
 
   it('shows each cited excerpt as a card, and a footnote shows it whole, marked in the answer', async () => {
     drawStored('knowledge-assistant-next');
@@ -4134,6 +4540,41 @@ describe('Kilder in the next look', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alle utdrag' }));
     await waitFor(() => expect(mark.getAttribute('aria-current')).toBeNull());
     expect(screen.getByRole('list', { name: 'Utdrag i svaret' })).toBeTruthy();
+  });
+
+  it('draws the threads beside their filter, the tools and the main column at the theme’s shell sizes', async () => {
+    drawStored('knowledge-assistant-next', true, {
+      primaryWidth: 300,
+      secondaryWidth: 320,
+      mainMaxWidth: 960,
+    });
+    await showKilder();
+    const shell = document.querySelector<HTMLElement>('.uib-shell');
+    expect(shell?.style.getPropertyValue('--uib-shell-primary-width')).toBe(`${300 + 280}px`);
+    expect(shell?.style.getPropertyValue('--uib-shell-main-max-width')).toBe('960px');
+    const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
+    expect(edge.getAttribute('aria-valuenow')).toBe('320');
+  });
+
+  it('opens the tool panel 482 px wide in the next look, as dev-kilder-hoyre draws it', async () => {
+    drawStored('knowledge-assistant-next');
+    await showKilder();
+    const edge = screen.getByRole('separator', { name: 'Endre bredde på verktøypanelet' });
+    expect(edge.getAttribute('aria-valuenow')).toBe('482');
+  });
+
+  it('fills the footnote of an excerpt opened from its card in Kilder, as one followed from the answer', async () => {
+    drawStored('knowledge-assistant-next');
+    await showKilder();
+    const cards = await screen.findByRole('list', { name: 'Utdrag i svaret' });
+    const mark = screen.getByRole('link', { name: 'Fotnote 1: Tildelingsbrev 2022' });
+    expect(mark.getAttribute('aria-current')).toBeNull();
+
+    fireEvent.click(
+      within(cards).getByRole('button', { name: 'Fotnote 1: Utdrag, Tildelingsbrev 2022' }),
+    );
+    await screen.findByText('1 av 1');
+    await waitFor(() => expect(mark.getAttribute('aria-current')).toBe('true'));
   });
 
   it('folds the sources the answer read but did not cite under «Andre kilder som ble lest (N)» when it cites documents', async () => {
@@ -4170,12 +4611,13 @@ describe('feedback on an answer', () => {
         onFeedback={onFeedback}
       />,
     );
+  // The thumbs stand in the actions' row; the form and the status come under it, in the block.
   const rate = async () => {
-    const group = await screen.findByRole('group', { name: 'Tilbakemelding på svaret' });
+    const thumbs = await screen.findByRole('group', { name: 'Var svaret nyttig?' });
     await act(async () => {
-      fireEvent.click(within(group).getByRole('button', { name: 'Ja' }));
+      fireEvent.click(within(thumbs).getByRole('button', { name: 'Nyttig' }));
     });
-    return group;
+    return thumbs.closest('.uib-answer-actions') as HTMLElement;
   };
   const withRun = (taskId?: string): AssistantApi => {
     const { api } = fakeApi();
@@ -4439,12 +4881,12 @@ describe('the page around the blocks', () => {
       { id: 'year', label: 'År' },
     ]);
     // Both chosen types are every type in Kudos, and two of three in the other collection.
-    api.loadFacets = vi.fn(async (_selection: unknown, dataset: string) => [
+    api.loadFacets = vi.fn(async (_selection: unknown, dataset: DatasetRef) => [
       {
         id: 'type',
         label: 'Dokumenttyper',
         options: [
-          ...(dataset === 'kudos' ? [] : [{ value: 'Evaluering', count: 1 }]),
+          ...(dataset.key === 'kudos' ? [] : [{ value: 'Evaluering', count: 1 }]),
           { value: 'Årsrapport', count: 3 },
           { value: 'Tildelingsbrev', count: 2 },
         ],
@@ -4475,7 +4917,7 @@ describe('the page around the blocks', () => {
     await waitFor(() =>
       expect(api.loadFacets).toHaveBeenCalledWith(
         { type: [] },
-        'kudos',
+        { key: 'kudos', tenant: 'digdir' },
         expect.anything(),
         expect.anything(),
       ),
@@ -4484,7 +4926,7 @@ describe('the page around the blocks', () => {
     await waitFor(() =>
       expect(api.loadFacets).toHaveBeenCalledWith(
         { type: ['Årsrapport', 'Tildelingsbrev'] },
-        'genki-docs',
+        expect.objectContaining({ key: 'genki-docs' }),
         expect.anything(),
         expect.anything(),
       ),
@@ -4681,7 +5123,7 @@ describe('the assistant in English', () => {
     await waitFor(() =>
       expect(document.querySelector('.uib-answer')?.textContent).toContain('Reporting is fixed'),
     );
-    expect(screen.getByRole('navigation', { name: 'Previous chats and filter' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Threads and filter' })).toBeTruthy();
     expect(document.title).toBe('An old thread – KA');
     expect(words().filter((text) => norwegian.test(text))).toEqual([]);
   });

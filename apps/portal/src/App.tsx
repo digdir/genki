@@ -16,6 +16,7 @@ import { EmptyState, Loading, NavigationProgress } from './states';
 import { pendingInputHash, restoreUnsavedInput, saveUnsavedInput } from './unsaved-input';
 import type { Organisation, Session } from './types';
 import { forgetNotYetSaved } from './screens/services/not-yet-saved';
+import { FlagsProvider } from './flags';
 
 const Shell = lazy(() => import('./Shell').then((m) => ({ default: m.Shell })));
 const NoAccess = lazy(() => import('./screens/NoAccess').then((m) => ({ default: m.NoAccess })));
@@ -89,11 +90,10 @@ const Portal = ({
   const organisation = session
     ? (session.organisations.find((o) => o.orgNumber === orgParam) ?? picked)
     : undefined;
-  const [busy, setBusy] = useState(() => auth.callbackPending?.() ?? false);
+  const [busy, setBusy] = useState(() => !session && auth.restore !== undefined);
   const [failed, setFailed] = useState(false);
   const [unregistered, setUnregistered] = useState<Set<string>>(() => new Set());
   const [expired, setExpired] = useState(false);
-  const [followUp, setFollowUp] = useState<Record<string, number>>({});
   const [serverRights, setServerRights] = useState<Record<string, string[]>>({});
   const active = useLocale().locale;
   const locale = useRef<Locale>(active);
@@ -138,23 +138,15 @@ const Portal = ({
       void auth.logout().then(() => setSession(undefined));
     },
   );
-  const token = session?.token;
   useEffect(() => {
-    if (!token) return;
+    if (!session) return;
     const store = inputStore();
     const hash = pendingInputHash(store);
     if (hash === undefined) return;
     if (hash && hash !== window.location.hash) navigate(hash.replace(/^#/, ''));
     return restoreUnsavedInput(store);
-  }, [token]);
+  }, [session]);
   const tenantKey = organisation?.orgNumber;
-  const reportFollowUp = useCallback(
-    (count: number) => {
-      if (tenantKey)
-        setFollowUp((all) => (all[tenantKey] === count ? all : { ...all, [tenantKey]: count }));
-    },
-    [tenantKey],
-  );
 
   const login = async () => {
     if (busy) return;
@@ -172,13 +164,15 @@ const Portal = ({
   };
 
   useEffect(() => {
-    if (!auth.callbackPending?.()) return;
+    if (!auth.restore || auth.current()) return;
     let active = true;
-    auth.login().then(
+    auth.restore().then(
       (s) => {
         if (!active) return;
-        setSession(s);
-        setOrganisation(chosen(s, parseRoute(window.location.hash).query.get('org')));
+        if (s) {
+          setSession(s);
+          setOrganisation(chosen(s, parseRoute(window.location.hash).query.get('org')));
+        }
         setBusy(false);
       },
       () => {
@@ -209,7 +203,7 @@ const Portal = ({
 
   useEffect(() => {
     setServerRights({});
-  }, [token]);
+  }, [session]);
 
   useEffect(() => {
     if (!live || !tenantKey) return;
@@ -219,7 +213,7 @@ const Portal = ({
       () => undefined,
     );
     return () => controller.abort();
-  }, [api, live, tenantKey, token]);
+  }, [api, live, tenantKey, session]);
 
   const routePath = route.path;
   const [rightsKey, setRightsKey] = useState('');
@@ -229,13 +223,13 @@ const Portal = ({
   );
   useEffect(() => {
     const rights = new Set(rightsKey.split(' '));
-    if (tenantKey && token) prefetchPath(routePath, api, tenantKey, live, rights);
-  }, [routePath, api, tenantKey, token, live, rightsKey]);
+    if (tenantKey && session) prefetchPath(routePath, api, tenantKey, live, rights);
+  }, [routePath, api, tenantKey, session, live, rightsKey]);
   useEffect(() => {
-    if (!tenantKey || !token) return;
+    if (!tenantKey || !session) return;
     const rights = new Set(rightsKey.split(' '));
     return prefetchOnIntent(document, (path) => prefetchPath(path, api, tenantKey, live, rights));
-  }, [api, tenantKey, token, live, rightsKey]);
+  }, [api, tenantKey, session, live, rightsKey]);
 
   save.current = (next) => {
     locale.current = next ?? negotiate(languages) ?? 'nb';
@@ -290,11 +284,10 @@ const Portal = ({
         />
       );
 
-    const failing = followUp[organisation.orgNumber] ?? 0;
     const reported = serverRights[organisation.orgNumber];
     const effective =
       route.segments.length === 0 ? { ...route, path: '/overview', segments: ['overview'] } : route;
-    return (
+    const shell = (
       <Shell
         session={session}
         organisation={reported ? { ...organisation, actions: reported } : organisation}
@@ -313,17 +306,6 @@ const Portal = ({
           .map((o) => o.name)}
         api={api}
         onRights={reportRights}
-        onFollowUp={reportFollowUp}
-        badges={
-          failing > 0
-            ? {
-                '/datasets': {
-                  count: failing,
-                  label: t('shell.badgeIngest', { count: failing }),
-                },
-              }
-            : {}
-        }
       >
         {warnAt !== undefined ? (
           <Alert data-color="warning" data-size="sm" className="session-warning">
@@ -356,10 +338,14 @@ const Portal = ({
             tenantName={organisationName(organisation, t)}
             route={effective}
             live={live}
-            onFollowUp={reportFollowUp}
           />
         </Suspense>
       </Shell>
+    );
+    return (
+      <FlagsProvider api={api} tenant={organisation.orgNumber}>
+        {shell}
+      </FlagsProvider>
     );
   }
 };

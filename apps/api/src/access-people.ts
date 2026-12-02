@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { rightsFromEntraGroups } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import {
   altinnDirectory,
@@ -17,11 +18,12 @@ import type { Context } from 'hono';
 import type { JWK } from 'jose';
 import { enterTenant } from './access.js';
 import { actorOf, type AdminHandler, type AdminOutcome } from './admin.js';
+import { mockRightsWanted } from './altinn-pdp.js';
 import { isDevMode } from './boot-guard.js';
 import { appendVersion, serialized, type ConfigEntryStore } from './config-store.js';
 import { changeReasonOf } from './http.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
-import { rightRefused, type Right } from './rights.js';
+import { rightRefused, rightsOf, type Right } from './rights.js';
 
 export const serviceAccessKind = 'service-access';
 export const serviceAccessAction = 'platform.service.access';
@@ -75,7 +77,7 @@ export const selectedPeople =
 
 export type PeopleSource =
   | { kind: 'test-data' | 'altinn'; directory: AltinnDirectory; key: PersonKey }
-  | { kind: 'not-configured'; key: PersonKey };
+  | { kind: 'not-configured' | 'entra-groups'; key: PersonKey };
 
 const privateKeyOf = (raw: string): JWK => {
   const key = JSON.parse(raw) as JWK;
@@ -107,6 +109,8 @@ export const peopleSourceFrom = (
 ): PeopleSource => {
   const secret = env.ACCESS_PERSON_KEY_SECRET;
   if (!env.ALTINN_PEOPLE_URL) {
+    if (!env.ALTINN_PDP_URL && rightsFromEntraGroups(env) && !mockRightsWanted(env))
+      return { kind: 'entra-groups', key: personKeys(secret ?? randomBytes(32).toString('hex')) };
     if (!isDevMode(env))
       return { kind: 'not-configured', key: personKeys(secret ?? randomBytes(32).toString('hex')) };
     const key = personKeys(secret ?? 'local-dev-person-key');
@@ -268,17 +272,41 @@ export const createAccessPeopleModule =
       id: 'access-people',
       handlers,
       mount: (app, mounted) => {
-        const entered = async (c: Context, right?: Right) => {
+        const entered = async (c: Context, right?: Right | 'any') => {
           const principal = await mounted.authenticate(c.req.raw);
           if (!principal) return { response: problem(c, 401, 'Unauthorized') };
           const tenant = c.req.param('tenant') ?? '';
-          const result = enterTenant(c, mounted.access, principal, tenant, right);
-          return 'response' in result ? result : { principal: result.principal, tenant };
+          const result = enterTenant(
+            c,
+            mounted.access,
+            principal,
+            tenant,
+            right === 'any' ? undefined : right,
+          );
+          if ('response' in result) return result;
+          if (right === 'any' && rightsOf(result.principal, tenant).size === 0)
+            return {
+              response: problem(
+                c,
+                403,
+                'Du trenger en rettighet i organisasjonen for å se hvem som har tilgang',
+                [],
+                'no_platform_right',
+              ),
+            };
+          return { principal: result.principal, tenant };
         };
 
         app.get('/tenants/:tenant/access/people', async (c) => {
-          const guard = await entered(c);
+          const guard = await entered(c, 'any');
           if ('response' in guard) return guard.response;
+          if (source.kind === 'entra-groups')
+            return c.json({
+              people: [],
+              at: new Date(now()).toISOString(),
+              stale: false,
+              source: source.kind,
+            });
           if (!directory)
             return problem(c, 503, 'Altinn is not connected', [], 'altinn_not_configured');
           const view = await peopleOf(guard.tenant);
@@ -287,7 +315,7 @@ export const createAccessPeopleModule =
         });
 
         app.get('/tenants/:tenant/access/services', async (c) => {
-          const guard = await entered(c);
+          const guard = await entered(c, 'any');
           if ('response' in guard) return guard.response;
           const limited = (await entries.latest({ kind: serviceAccessKind, scope: guard.tenant }))
             .filter((e) => !e.deleted)

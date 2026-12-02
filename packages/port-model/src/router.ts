@@ -251,6 +251,9 @@ const needed = (request: ChatRequest): Capability[] => [
   ...(request.tools?.length ? (['tools'] as const) : []),
   ...(request.jsonSchema ? (['json-schema'] as const) : []),
   ...(request.reasoning ? (['reasoning'] as const) : []),
+  ...(request.messages.some((m) => m.role === 'user' && m.images?.length)
+    ? (['vision'] as const)
+    : []),
 ];
 
 const glob = (pattern: string) =>

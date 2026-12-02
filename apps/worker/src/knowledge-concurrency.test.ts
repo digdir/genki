@@ -1,3 +1,4 @@
+import { SettingError } from '@genai/composition';
 import { describe, expect, it } from 'vitest';
 import {
   convertConcurrencyOf,
@@ -37,6 +38,26 @@ describe('how many documents the worker writes at once', () => {
       expect(() => convertConcurrencyOf({ KNOWLEDGE_CONVERT_CONCURRENCY: value })).toThrow(
         /KNOWLEDGE_CONVERT_CONCURRENCY/,
       );
+  });
+
+  it('refuses a concurrency outside 1 to 32 with a setting error naming the setting and its range', () => {
+    const refusal = (read: () => number) => {
+      try {
+        read();
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    };
+    for (const [setting, read] of [
+      ['KNOWLEDGE_CONVERT_CONCURRENCY', convertConcurrencyOf],
+      ['KNOWLEDGE_INDEX_CONCURRENCY', indexConcurrencyOf],
+    ] as const)
+      for (const value of ['0', '33', '99', '2.5', 'many', '']) {
+        const error = refusal(() => read({ [setting]: value }));
+        expect(error, `${setting}=${value}`).toBeInstanceOf(SettingError);
+        expect(error).toMatchObject({ setting, allowed: 'a whole number from 1 to 32' });
+      }
   });
 
   it("the worker's knowledge pools have a connection for every index and fill job at once, and room for its queues", () => {

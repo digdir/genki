@@ -287,6 +287,16 @@
     outline: none;
   }
 
+  .diagram .node,
+  .diagram .hosts {
+    transition: opacity 0.2s;
+  }
+
+  .diagram .node.dim,
+  .diagram .hosts.dim {
+    opacity: 0.7;
+  }
+
   /* On narrow screens the drawing is replaced by a list of the same layers. */
   .diagram-list {
     display: none;
@@ -862,8 +872,36 @@
   }
 
   .progress > div {
+    width: 0;
     height: 100%;
     background: var(--ds-color-accent-base-default);
+  }
+
+  .progress > div.playing {
+    animation: docs-progress linear forwards;
+  }
+
+  .flow-swap {
+    --swap-shift: 10px;
+    transition:
+      opacity 0.25s,
+      translate 0.25s;
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 var(--swap-shift);
+    }
+  }
+
+  .flow-swap.leaving {
+    opacity: 0;
+    translate: 0 calc(-1 * var(--swap-shift));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .flow-swap {
+      --swap-shift: 0px;
+    }
   }
 
   .table-scroll {
@@ -1998,5 +2036,11 @@
   .figure.is-full .mb {
     width: min(100%, 1900px);
     align-self: start;
+  }
+}
+
+@keyframes docs-progress {
+  to {
+    width: 100%;
   }
 }

@@ -1,11 +1,16 @@
 import {
   databaseRequirement,
   employeeClientIds,
-  lockdownEntraProblems,
+  platformAppsSignIn,
+  flagEnvProblems,
+  flagEnvRequirement,
+  entraGroupProblems,
+  rightsFromEntraGroups,
   platformTenantProblems,
   traceContentRequirement,
   unmetOutsideDevMode,
 } from '@genai/composition';
+import { altinnEnvironmentProblems } from './altinn-environment.js';
 import { operatorSubjectProblems } from './operators.js';
 
 export {
@@ -23,8 +28,10 @@ export const hasIdentityProvider = (env: Env) =>
 
 export const bootProblems = (env: Env): string[] => [
   ...platformTenantProblems(env),
-  ...lockdownEntraProblems(env),
+  ...entraGroupProblems(env),
   ...operatorSubjectProblems(env),
+  ...flagEnvProblems(env),
+  ...altinnEnvironmentProblems(env),
   ...unmetOutsideDevMode(env, [
     {
       met: hasIdentityProvider(env),
@@ -32,17 +39,18 @@ export const bootProblems = (env: Env): string[] => [
         'set ANSATTPORTEN_ISSUER, or MASKINPORTEN_ISSUER and MASKINPORTEN_JWKS_URI; the mock login runs only with GENAI_DEV_MODE=true',
     },
     {
-      met: !env.ANSATTPORTEN_ISSUER || employeeClientIds(env).length > 0,
+      met: !env.ANSATTPORTEN_ISSUER || employeeClientIds(env).length > 0 || platformAppsSignIn(env),
       problem:
-        'set EMPLOYEE_CLIENT_IDS, the Ansattporten clients whose logins the API accepts besides registered ones',
+        'set PLATFORM_LOGIN_CLIENT_ID and PLATFORM_APP_ORIGINS so the portal and console sign in through the platform login, or EMPLOYEE_CLIENT_IDS',
     },
     databaseRequirement(env),
     {
-      met: Boolean(env.ALTINN_PDP_URL),
+      met: Boolean(env.ALTINN_PDP_URL) || rightsFromEntraGroups(env),
       problem:
-        'set ALTINN_PDP_URL and its Altinn PDP settings; the mock Altinn rights run only with GENAI_DEV_MODE=true',
+        'set MEMBER_ENTRA_GROUPS or OPERATOR_ENTRA_GROUPS, or ALTINN_PDP_URL and its Altinn PDP settings; the mock Altinn rights run only with GENAI_DEV_MODE=true',
     },
     traceContentRequirement(env),
+    flagEnvRequirement(env),
     {
       met: env.GENAI_MOCK_RIGHTS !== 'true',
       problem: 'GENAI_MOCK_RIGHTS=true runs only with GENAI_DEV_MODE=true; remove it',

@@ -580,8 +580,18 @@
                 selection closely?
               </li>
               <li>
-                The workspace's field has a visible label, a line about personal data and a
+                genki's former chat field had a visible label, a line about personal data and a
                 validation message. Should the question field take them?
+              </li>
+              <li>
+                The platform now reads a PDF or Word file attached to a question (<a
+                  href="../adr/0077-one-upload-intake-two-destinations.md"
+                  >ADR 0077</a
+                >, #796): a stream says <code>genai_reading</code> while the file is read, and the
+                answer lists pages it could not read in <code>skipped_documents</code>. In the
+                portal, Oppsett › Inndata offers text alone or text with PDF and Word, the latter by
+                default. How do the attachment chips show the reading and that warning? The block
+                has no state for either yet.
               </li>
             </ul>
           </div>

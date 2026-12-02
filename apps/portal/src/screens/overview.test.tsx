@@ -191,6 +191,48 @@ describe('Oversikt', () => {
     expect(await screen.findByRole('button', { name: 'Be om mer kvote' })).toBeTruthy();
   });
 
+  it('shows the same used tokens in the card as in the quota warning, the count that blocks services', async () => {
+    const counted: UsageReport = {
+      ...report({ rapportassistenten: 8_000_000 }),
+      quota: {
+        usedTokens: 9_000_000,
+        monthlyTokens: 10_000_000,
+        usedPercent: 90,
+        alertPercent: 80,
+        alert: true,
+      },
+    };
+    await renderAt(
+      '#/overview',
+      replacing(/\/settings\/effective$/, quotaSetting(10_000_000), withUsage(counted)),
+    );
+
+    const usage = await screen.findByRole('region', { name: /Bruk i/ });
+    expect(await within(usage).findByText('9 mill.')).toBeTruthy();
+    expect(screen.getByText(/9 av 10 mill. tokens er brukt i/)).toBeTruthy();
+  });
+
+  it('shows ingestion beside the quota, not as part of it', async () => {
+    const withIngestion: UsageReport = {
+      ...report({ rapportassistenten: 6_000_000 }, 2_000_000),
+      ingestion: { usage: totals(2_000_000, 0, null) },
+    };
+    withIngestion.daily = withIngestion.daily.map((d) => ({
+      ...d,
+      ingestion: totals(2_000_000, 0, null),
+    }));
+    await renderAt(
+      '#/overview',
+      replacing(/\/settings\/effective$/, quotaSetting(10_000_000), withUsage(withIngestion)),
+    );
+
+    const usage = await screen.findByRole('region', { name: /Bruk i/ });
+    expect(await within(usage).findByText('6 mill.', { selector: '.usage-used' })).toBeTruthy();
+    expect(within(usage).getByText('Innlesing i dokumentsamlinger').closest('dl')?.className).toBe(
+      'usage-facts',
+    );
+  });
+
   it('says the quota is used up when usage is past it, never that it is nearly used', async () => {
     await renderAt(
       '#/overview',
@@ -438,16 +480,15 @@ describe('Oversikt', () => {
     expectAccessible();
   });
 
-  it('marks the Dokumentsamlinger menu item with the number of document collections to follow up', async () => {
+  it('does not mark the Dokumentsamlinger menu item with a follow-up count', async () => {
     await renderAt('#/overview', withUsage(normalUsage));
 
     const menu = await screen.findByRole('navigation', { name: 'Hovedmeny' });
-    expect(
-      await within(menu).findByLabelText('2 dokumentsamlinger trenger oppfølging'),
-    ).toBeTruthy();
+    await screen.findByRole('region', { name: 'Trenger deg nå' });
+    expect(within(menu).queryByLabelText(/trenger oppfølging/)).toBeNull();
   });
 
-  it('lists a dataset without a source as needing you, as the Dokumentsamlinger filter counts it', async () => {
+  it('lists a dataset without a source as needing you', async () => {
     const withoutSource = {
       features: {
         datasets: {
@@ -485,11 +526,9 @@ describe('Oversikt', () => {
         .getByRole('link', { name: 'Se dokumentsamlingen: Arkivet' })
         .getAttribute('href'),
     ).toBe('#/datasets/999888777%2Farkiv');
-    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
-    expect(await within(menu).findByLabelText('1 dokumentsamling trenger oppfølging')).toBeTruthy();
   });
 
-  it('lists a Digdir dataset that needs follow-up, since the Dokumentsamlinger badge counts it', async () => {
+  it('lists a Digdir dataset that needs follow-up', async () => {
     const sharedDegraded = {
       features: {
         datasets: {
@@ -526,9 +565,7 @@ describe('Oversikt', () => {
     } as Parameters<typeof mockFetch>[4];
     await renderAt('#/overview', withUsage(normalUsage, sharedDegraded));
 
-    const menu = await screen.findByRole('navigation', { name: 'Hovedmeny' });
-    expect(await within(menu).findByLabelText('1 dokumentsamling trenger oppfølging')).toBeTruthy();
-    const attention = screen.getByRole('region', { name: 'Trenger deg nå' });
+    const attention = await screen.findByRole('region', { name: 'Trenger deg nå' });
     expect(
       within(attention).getByRole('link', { name: 'Se dokumentsamlingen: Kudos' }),
     ).toBeTruthy();

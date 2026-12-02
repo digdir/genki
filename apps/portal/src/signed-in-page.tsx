@@ -6,6 +6,7 @@ import './i18n/page-texts';
 import type { ScreenProps } from './screen';
 import { priceSegment } from './screens/about/public-pages';
 import { apiReferenceHashFor, developerHashFor } from './screens/developer-routes';
+import { useFlag, useFlags } from './flags';
 import { Overview } from './screens/Overview';
 import { navigation } from './Shell';
 import { Loading, PageLoading } from './states';
@@ -52,6 +53,9 @@ const BuildingBlocks = lazy(
   withTexts('buildingBlocks', () =>
     import('./screens/BuildingBlocks').then((m) => ({ default: m.BuildingBlocks })),
   ),
+);
+const Design = lazy(
+  withTexts('design', () => import('./screens/design/Design').then((m) => ({ default: m.Design }))),
 );
 const DataHandling = lazy(
   withTexts('dataHandling', () =>
@@ -148,24 +152,22 @@ export const ScreenLoading = ({ route }: Pick<ScreenProps, 'route'>) => {
   );
 };
 
-export const Page = (props: ScreenProps & { onFollowUp: (count: number) => void }) => (
+export const Page = (props: ScreenProps) => (
   <Suspense fallback={<ScreenLoading route={props.route} />}>
     <Screen {...props} />
   </Suspense>
 );
 
-const Screen = ({
-  onFollowUp,
-  ...props
-}: ScreenProps & { onFollowUp: (count: number) => void }) => {
+const Screen = (props: ScreenProps) => {
   const t = useT();
   const [area = 'overview', id, sub] = props.route.segments;
-  if (area === 'overview') return <Overview {...props} onFollowUp={onFollowUp} />;
+  if (area === 'overview') return <Overview {...props} />;
   if (area === 'services') return <Services {...props} />;
   if (area === 'step-flows')
     return (
       <MovedTo hash={window.location.hash.replace(/^#\/step-flows/, '#/developer/step-flows')} />
     );
+  if (area === 'design') return <DesignArea {...props} />;
   if (area === 'shared-services') return <SharedServices {...props} />;
   if (area === 'datasets' && id && id !== 'new' && sub === 'settings')
     return <Settings {...props} context={{ kind: 'dataset', id }} />;
@@ -200,12 +202,15 @@ const Screen = ({
     return <MovedTo hash="#/log/changes" />;
   if (area === 'log') return <Log {...props} />;
   if (area === 'status') return <MovedTo hash="#/developer/status" />;
-  if (area === 'settings' && (id === 'all' || props.route.query.get('tab') === 'transfer'))
+  if (area === 'settings' && id === 'all')
+    return (
+      <MovedTo hash={window.location.hash.replace(/^#\/settings\/all/, '#/developer/settings')} />
+    );
+  if (area === 'settings' && props.route.query.get('tab') === 'transfer')
     return <MovedTo hash="#/developer/settings" />;
   if (area === 'settings') return <Settings {...props} context={{ kind: 'tenant' }} />;
   if (area === 'data-handling') return <DataHandling api={props.api} />;
   if (area === 'about' && id === priceSegment) return <PricePage />;
-  const item = guessArea(area);
   if (Object.hasOwn(footerPages, area))
     return (
       <>
@@ -215,6 +220,19 @@ const Screen = ({
         <Contact />
       </>
     );
+  return <NotFound area={area} />;
+};
+
+const DesignArea = (props: ScreenProps) => {
+  const { ready } = useFlags();
+  const on = useFlag('blockStudio');
+  if (!ready) return <ScreenLoading route={props.route} />;
+  return on ? <Design {...props} /> : <NotFound area="design" />;
+};
+
+const NotFound = ({ area }: { area: string }) => {
+  const t = useT();
+  const item = guessArea(area);
   return (
     <>
       <Heading level={1} data-size="lg">

@@ -1,3 +1,4 @@
+import { archivedRefProblems } from './block-archive.js';
 import { randomBytes } from 'node:crypto';
 import { draftServiceOf, originOf, trialOrigins } from './draft-runner.js';
 import { isInternalService } from '@genai/definitions';
@@ -20,6 +21,7 @@ import { actorOf, AdminRefused, refusedBy, routeOnly } from './admin.js';
 import type { LeaseOptions } from './background-lease.js';
 import { VersionConflict, type ConfigEntry } from './config-store.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { storedSystemReason } from './system-reasons.js';
 import { runFinishedType } from './tenant-run-cancel.js';
 import { improvements, improvementView } from './improvements.js';
 import { t } from './i18n/index.js';
@@ -255,7 +257,7 @@ export const createQualityModule =
             deps.readOnly?.(guard.principal)
           )
             return { ...(await draftView(guard.tenant, service, draft)), behind, conflicts: [] };
-          const reason = reasonOf(c) || 'Utkast oppdatert med publiserte endringer';
+          const reason = reasonOf(c) || storedSystemReason('draftRebased');
           const rebased = await inTask(
             c,
             guard,
@@ -434,6 +436,11 @@ export const createQualityModule =
               : {},
             ...(typeof baseVersion === 'number' ? { baseVersion } : {}),
           };
+          const archived = await archivedRefProblems(deps, draft.definition, [
+            (await deps.definitions.get('Service', guard.tenant, service))?.definition,
+            (await evals.draftOf(guard.tenant, service))?.spec.definition,
+          ]);
+          if (archived.length > 0) return problem(c, 422, 'Ugyldig forespørsel', archived);
           const reason = reasonOf(c);
           try {
             const saved = await inTask(

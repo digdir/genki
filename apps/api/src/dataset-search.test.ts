@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
-import { configuredCredentialScope, lockdownUserScope } from '@genai/composition';
+import { configuredCredentialScope, memberEntraScope } from '@genai/composition';
 import { LEGACY_KEY_ISSUER } from '@genai/identity';
 import { envSecrets, KernelError } from '@genai/kernel';
 import {
@@ -66,7 +66,7 @@ const people: Record<string, Principal> = {
     issuer: 'test',
     subject: 'admitted',
     tenant: digdir,
-    scopes: [lockdownUserScope],
+    scopes: [memberEntraScope],
   },
 };
 
@@ -550,7 +550,7 @@ describe('the dataset search on the platform', () => {
   const closedPort = {
     endpoints: {
       search: {
-        engine: 'typesense',
+        engine: 'http-search',
         baseURL: 'http://127.0.0.1:9',
         auth: { kind: 'api-key', secret: 'secret://env/search-key' },
       },
@@ -560,10 +560,7 @@ describe('the dataset search on the platform', () => {
         id: 'digdir/kudos',
         endpoint: 'search',
         residency: 'norway',
-        options: {
-          collections: { docs: 'docs', chunks: 'chunks' },
-          profiles: { content: { collection: 'chunks', queryBy: ['text'], textField: 'text' } },
-        },
+        options: {},
       },
     ],
   };
@@ -992,6 +989,22 @@ describe("listing a dataset's documents", () => {
         status: 'pending',
       },
     ]);
+  });
+
+  it('never lists an uploaded Parquet file as pending: it is a table, not a document', async () => {
+    const blobs = new InMemoryBlobStore();
+    const prefix = uploadPrefix(`${digdir}/filer`, digdir);
+    await blobs.put(
+      { tenant: digdir, path: `${prefix}innspill.parquet` },
+      new Uint8Array(4),
+      'application/vnd.apache.parquet',
+    );
+    const { app } = await boot({ blobs });
+
+    const answer = await page(app, documentsPath('filer', digdir, '?status=pending'));
+
+    expect(answer.documents).toEqual([]);
+    expect(answer.statusCounts).toMatchObject({ pending: 0 });
   });
 
   it('counts each status over the whole dataset, whatever page or status is listed', async () => {

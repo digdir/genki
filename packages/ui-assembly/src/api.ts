@@ -12,6 +12,7 @@ import type {
   FilterSelection,
   ModelRow,
   SourceDocument,
+  TextQuote,
   ThreadItem,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
@@ -60,6 +61,12 @@ export interface Turn {
 /** A thread in the list, with the service it was made for. */
 export type ThreadRow = ThreadItem & { service?: string | undefined };
 
+/** A collection and the tenant that owns it; without one, the host's. */
+export interface DatasetRef {
+  key: string;
+  tenant?: string | undefined;
+}
+
 export interface AskParams {
   question: string;
   /** The model id: the service and its variant, `kunnskapsassistenten__default`. */
@@ -82,13 +89,13 @@ export interface AssistantApi {
   loadFields(dataset: string): Promise<readonly FieldSpec[]>;
   loadFacets(
     selection: FilterSelection,
-    dataset: string,
+    dataset: DatasetRef,
     fields: readonly FieldSpec[],
     /** The values each field has, for a field with more chosen than genki takes. */
     lists?: readonly FilterField[],
   ): Promise<FilterField[]>;
   /** The line under a document's title in «Dokumenter», where the profile says how to find it. */
-  loadAbout(dataset: string, documentId: string): Promise<readonly string[] | undefined>;
+  loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
 }
@@ -212,6 +219,7 @@ interface WireSource {
   publishedAt?: string;
   published_at?: string;
   publisher?: string;
+  document_type?: string;
 }
 
 interface ApiChunk {
@@ -252,6 +260,7 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
   const documentId = raw.documentId ?? raw.document_id;
   const publishedAt = raw.publishedAt ?? raw.published_at;
   const publisher = typeof raw.publisher === 'string' ? raw.publisher.trim() : undefined;
+  const documentType = typeof raw.document_type === 'string' ? raw.document_type.trim() : undefined;
   const url = raw.url ?? (documentId ? documentLink(corpus, documentId) : undefined);
   const minted = (excerpt: number) => `minted:${documentId ?? `source-${at}`}:${excerpt}`;
   return {
@@ -262,6 +271,7 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(raw.version ? { version: raw.version } : {}),
     ...(publishedAt ? { publishedAt } : {}),
     ...(publisher ? { publisher } : {}),
+    ...(documentType ? { documentType } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
       const heading: unknown = e.heading;
@@ -309,15 +319,29 @@ const fromChunks = (chunks: readonly ApiChunk[], corpus?: CorpusProfile): Source
   return [...documents.values()];
 };
 
+// A W3C TextQuoteSelector as a stored marker carries it, or none.
+const textQuote = (raw: unknown): TextQuote | undefined => {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { type, exact, prefix, suffix } = raw as Record<string, unknown>;
+  return type === 'TextQuoteSelector' &&
+    typeof exact === 'string' &&
+    exact !== '' &&
+    typeof prefix === 'string' &&
+    typeof suffix === 'string'
+    ? { type, exact, prefix, suffix }
+    : undefined;
+};
+
 // The turn's own list; a marker that does not name its excerpt and document is left out.
 const storedMarkers = (raw: unknown): AnswerMarker[] | undefined => {
   const found = (Array.isArray(raw) ? (raw as unknown[]) : []).flatMap((m) => {
     if (typeof m !== 'object' || m === null) return [];
-    const { marker, chunk_id: chunkId, document: documentId } = m as Record<string, unknown>;
+    const { marker, chunk_id: chunkId, document: documentId, quote } = m as Record<string, unknown>;
+    const cited = textQuote(quote);
     return typeof marker === 'string' &&
       typeof chunkId === 'string' &&
       typeof documentId === 'string'
-      ? [{ marker, chunkId, documentId }]
+      ? [{ marker, chunkId, documentId, ...(cited ? { quote: cited } : {}) }]
       : [];
   });
   return found.length > 0 ? found : undefined;
@@ -398,6 +422,8 @@ export interface GenkiApiOptions {
   language?: string | undefined;
   /** The host's credentials, such as the person's Bearer token, asked for before every request. */
   headers?: (() => Record<string, string> | Promise<Record<string, string>>) | undefined;
+  /** Sends every request, the stream's too; the global `fetch` without it. */
+  fetch?: typeof fetch | undefined;
 }
 
 export interface GenkiApi extends AssistantApi {
@@ -436,13 +462,15 @@ export const createGenkiApi = ({
   profile,
   language = 'nb',
   headers,
+  fetch: given,
 }: GenkiApiOptions): GenkiApi => {
+  const request: typeof fetch = (input, init) => (given ?? fetch)(input, init);
   // Every request, the stream's too: the host's headers, with the request's own over them.
   const send: typeof fetch = async (input, init) => {
-    if (!headers) return fetch(input, init);
+    if (!headers) return request(input, init);
     const merged = new Headers(await headers());
     new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
-    return fetch(input, { ...init, headers: merged });
+    return request(input, { ...init, headers: merged });
   };
   const client = createClient({ baseUrl, fetch: send });
   const corpusProfile = (key: string | undefined) => (key ? profile?.corpora?.[key] : undefined);
@@ -461,10 +489,11 @@ export const createGenkiApi = ({
     return (await response.json()) as T;
   };
 
-  const getFacets = <T>(dataset: string, fields: string, filter?: FilterSet | object) => {
+  // A shared collection's facets are asked under its owner's tenant, as a question is.
+  const getFacets = <T>(dataset: DatasetRef, fields: string, filter?: FilterSet | object) => {
     const query = new URLSearchParams({
-      tenant,
-      'dataset-config-key': dataset,
+      tenant: dataset.tenant || tenant,
+      'dataset-config-key': dataset.key,
       fields,
       ...(filter ? { filter: JSON.stringify(filter) } : {}),
     });
@@ -515,8 +544,7 @@ export const createGenkiApi = ({
         return { url: address, mediaType: 'application/pdf', source: answer.source };
       if (answer.kind === 'original' && pdfType(answer.mediaType))
         return { url: base, mediaType: 'application/pdf' };
-      if (answer.kind === 'source' && pdfType(answer.mediaType))
-        return { url: answer.url, mediaType: 'application/pdf', source: answer.url };
+      // A source's own address is never framed (ADR 0066): many sites forbid it.
       return undefined;
     },
     sendFeedback: async ({ runId, rating, reasons, comment }) => {
@@ -587,12 +615,17 @@ export const createGenkiApi = ({
 
     loadCorpora: async () => {
       const body = await getJson<{
-        datasets: { id: string; name: string; description: string | null }[];
+        datasets: { id: string; tenant?: string; name: string; description: string | null }[];
       }>('/api/datasets');
       return body.datasets.map((d) => {
         const own = corpusProfile(d.id);
         const description = own?.description ?? d.description;
-        return { key: d.id, label: own?.label ?? d.name, ...(description ? { description } : {}) };
+        return {
+          key: d.id,
+          label: own?.label ?? d.name,
+          ...(d.tenant ? { tenant: d.tenant } : {}),
+          ...(description ? { description } : {}),
+        };
       });
     },
 
@@ -646,10 +679,10 @@ export const createGenkiApi = ({
       ),
 
     loadAbout: (dataset, documentId) => {
-      const about = corpusProfile(dataset)?.about;
+      const about = corpusProfile(dataset.key)?.about;
       const number = Number(documentId);
       if (!about || !Number.isInteger(number)) return Promise.resolve(undefined);
-      const key = `${dataset}:${documentId}`;
+      const key = `${dataset.tenant || tenant}/${dataset.key}:${documentId}`;
       const cached = aboutCache.get(key);
       if (cached) return cached;
       const filter = {
