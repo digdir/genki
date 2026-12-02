@@ -113,7 +113,9 @@
                 <code>fields</code>: the dataset's filter fields (<code>/api/datasets/{id}</code>,
                 <code>filters[]</code>) with their facet values (<code>/api/facets</code>), in the
                 order to draw them. Undefined while they load; an empty list says filtering is not
-                available.
+                available. The owner declares them in the portal under the collection's
+                Innstillinger, «Filtre», from the fields in its first documents. A collection
+                searched at the organisation's own endpoint has no such section.
               </li>
               <li>
                 <code>selection</code> and <code>onChange</code>: what is chosen, per field id. Ask

@@ -3,8 +3,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
-import { mockFetch } from '../../mock';
-import { kari } from '../../test-utils';
+import { exampleServices, mockFetch } from '../../mock';
+import { kari, withInterface } from '../../test-utils';
 import type { ClientSpec, ClientView, HostnameView } from '../../types';
 import { serviceAddress } from '../service/service-address';
 
@@ -29,8 +29,11 @@ const client = (id: string, spec: Partial<ClientSpec>): ClientView => ({
   deliveries: [],
 });
 
-const withClients = (clients: ClientView[], claimed: HostnameView[] = []) => {
-  const base = mockFetch();
+const withClients = (
+  clients: ClientView[],
+  claimed: HostnameView[] = [],
+  base: typeof globalThis.fetch = mockFetch(),
+) => {
   const answered = { clients: false };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -291,10 +294,51 @@ describe('the no-address note in the service header', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten';
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
-    render(<App auth={auth} fetch={fetch} live />);
+    render(
+      <App
+        auth={auth}
+        fetch={withInterface(/\/definitions\/services\/rapportassistenten/, fetch)}
+        live
+      />,
+    );
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
   };
+
+  it('says a design in the draft gets its address when it is published', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten';
+    const published = exampleServices.find((s) => s.id === 'rapportassistenten')?.latest
+      .definition as { spec: Record<string, unknown> };
+    const draft = { ...published, spec: { ...published.spec, interface: { layout: {} } } };
+    const { fetch, answered } = withClients(
+      [client('api', { kind: 'server' })],
+      [],
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: { drafts: { rapportassistenten: { definition: draft } } } },
+      }),
+    );
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
+    await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
+    expect(
+      await screen.findByText('Får adresse når du publiserer', {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
+  }, 30000);
+
+  it('shows no address note on a published service without an interface', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten';
+    const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
+    await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
+  }, 30000);
 
   it('says Ingen adresse ennå in the header of a published service without an address', async () => {
     await openWithout();

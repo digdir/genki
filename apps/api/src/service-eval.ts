@@ -9,6 +9,7 @@ import {
   bootstrapMean,
   caseTypeOf,
   caseView,
+  claimSupportJudgeId,
   criteriaJudgeId,
   defaultObserve,
   evalRun,
@@ -29,6 +30,8 @@ import {
   type TestCase,
   type TestSet,
   type SinkAgreement,
+  type OptInEvaluator,
+  trajectoryId,
 } from '@genai/eval';
 import {
   backgroundLeases,
@@ -705,6 +708,11 @@ export const serviceEval = (
     return summarize(results.filter((r): r is CaseResult => r !== undefined));
   };
 
+  const optInEvaluatorIds: Record<OptInEvaluator, string> = {
+    'claim-support': claimSupportJudgeId,
+    trajectory: trajectoryId,
+  };
+
   /** The deterministic evaluators that compute a publishing gate's metric from the answers alone. */
   const gateEvaluators: Record<string, string> = {
     'klarsprak-overall': 'klarsprak-checklist',
@@ -717,11 +725,13 @@ export const serviceEval = (
     return Array.isArray(gates) ? gates.filter((g): g is string => typeof g === 'string') : [];
   };
 
-  const evaluatorsFor = (cases: TestCase[], gates: string[] = []) => [
+  const evaluatorsFor = (cases: TestCase[], gates: string[] = [], set?: TestSet) => [
     'contract',
     ...(cases.some((c) => c.expected.sources.length > 0) ? ['retrieval'] : []),
+    ...(cases.some((c) => c.grounding === 'sources-and-answer') ? ['claim-coverage'] : []),
     ...(cases.some((c) => caseTypeOf(c) === 'criteria') ? [criteriaJudgeId] : []),
     ...new Set(gates.flatMap((g) => (gateEvaluators[g] ? [gateEvaluators[g]] : []))),
+    ...new Set((set?.spec.evaluators ?? []).map((e) => optInEvaluatorIds[e.id])),
   ];
 
   const save = (stored: StoredRun) => deps.evalStores.runs.save(stored);
@@ -1079,7 +1089,10 @@ export const serviceEval = (
             id: first.id,
             capability: prepared.capability,
             testSet: go.set,
-            evaluators: [...evaluatorsFor(cases, gatesOf(go.spec)), ...sinkJudges.map((j) => j.id)],
+            evaluators: [
+              ...evaluatorsFor(cases, gatesOf(go.spec), go.set),
+              ...sinkJudges.map((j) => j.id),
+            ],
             provenance: { commit: first.provenance.commit, data: first.provenance.data },
             splits: first.splits,
             ...(sink ? { sink: sink.id } : {}),

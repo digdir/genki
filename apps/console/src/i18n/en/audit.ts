@@ -167,6 +167,8 @@ export const audit = {
   actionQuotaPostpone: 'Postponed a quota request',
   actionQuotaRequest: 'Asked for a larger quota',
   actionRunCancel: 'Cancelled a run',
+  actionRunApprove: 'Approved a run',
+  actionRunReject: 'Rejected a run',
   actionSecretsDelete: 'Removed secret',
   actionSecretsHosts: 'Changed the hosts of a secret',
   actionServiceAccess: 'Changed who may use the service',

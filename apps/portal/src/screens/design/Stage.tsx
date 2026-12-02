@@ -1,4 +1,4 @@
-import { Button, ToggleGroup } from '@digdir/designsystemet-react';
+import { Button, Tag, ToggleGroup } from '@digdir/designsystemet-react';
 import { blockFixtures } from '@genai/contracts/block-fixtures';
 import type { BlockState, RefBlockPayload } from '@genai/contracts/blocks';
 import { useLocale } from '@genai/i18n/react';
@@ -27,6 +27,9 @@ import {
   lookStyle,
   lookValue,
   partTexts,
+  familiesOf,
+  partOfClass,
+  partSelector,
   partVariables,
   strongerText,
   textOf,
@@ -72,13 +75,15 @@ export const pickAt = (
   ctx: Pick<StudioContext, 'kind' | 'builtIn' | 'manifest' | 'definition'>,
 ): Selection | null => {
   if (ctx.kind === 'look' && ctx.manifest) {
-    const pattern = new RegExp(`^uib-${ctx.builtIn}-(.+)$`);
     for (let el: Element | null = target; el; el = el.parentElement) {
-      const part = [...el.classList].map((c) => pattern.exec(c)?.[1]).find(Boolean);
-      if (!part) continue;
-      const vars = partVariables(ctx.manifest, ctx.builtIn, part);
-      const texts = partTexts(ctx.manifest, el.textContent ?? '');
-      if (vars.length || texts.length) return { kind: 'part', part, vars, texts };
+      for (const name of el.classList) {
+        const part = partOfClass(name, ctx.builtIn);
+        if (!part) continue;
+        const vars = partVariables(ctx.manifest, ctx.builtIn, part);
+        const own = vars.length > 0 || name.startsWith(`uib-${ctx.builtIn}-`);
+        const texts = own ? partTexts(ctx.manifest, el.textContent ?? '') : [];
+        if (vars.length || texts.length) return { kind: 'part', part, vars, texts };
+      }
     }
     return null;
   }
@@ -99,8 +104,88 @@ export const pickAt = (
 
 const locate = (frame: HTMLElement, sel: Selection, builtIn: string) =>
   sel.kind === 'part'
-    ? frame.querySelector(`.uib-${builtIn}-${sel.part}`)
+    ? frame.querySelector(partSelector(builtIn, sel.part))
     : frame.querySelector(`[data-node="${CSS.escape(sel.id)}"]`);
+
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+const sameBox = (a: Box | null, b: Box | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The outermost parts of the sample that belong to the element being edited. */
+export const focusRoots = (
+  app: Element,
+  ctx: Pick<StudioContext, 'kind' | 'builtIn' | 'manifest'>,
+): Element[] => {
+  if (ctx.kind !== 'look') return [...app.querySelectorAll('.studio-zone')];
+  const families = ctx.manifest ? familiesOf(ctx.manifest, ctx.builtIn) : new Set([ctx.builtIn]);
+  const ours = (el: Element) =>
+    [...el.classList].some((c) =>
+      [...families].some((f) => c === `uib-${f}` || c.startsWith(`uib-${f}-`)),
+    );
+  const found = [...app.querySelectorAll('[class*="uib-"]')].filter(ours);
+  return found.filter((el) => !found.some((other) => other !== el && other.contains(el)));
+};
+
+const focusBox = (app: HTMLElement, roots: Element[]): Box | null => {
+  const at = app.getBoundingClientRect();
+  const scale = app.offsetWidth ? at.width / app.offsetWidth : 1;
+  const rects = roots.map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+  if (!rects.length || !scale) return null;
+  const top = Math.min(...rects.map((r) => r.top));
+  const left = Math.min(...rects.map((r) => r.left));
+  return {
+    top: (top - at.top) / scale,
+    left: (left - at.left) / scale,
+    width: (Math.max(...rects.map((r) => r.right)) - left) / scale,
+    height: (Math.max(...rects.map((r) => r.bottom)) - top) / scale,
+  };
+};
+
+const ElementFocus = () => {
+  const ctx = useStudio();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const { kind, builtIn, manifest } = ctx;
+  useEffect(() => {
+    const app = ref.current?.parentElement;
+    if (!app) return undefined;
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const next = focusBox(app, focusRoots(app, { kind, builtIn, manifest }));
+        setBox((before) => (sameBox(before, next) ? before : next));
+      });
+    };
+    measure();
+    const resized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    resized?.observe(app);
+    const changed = new MutationObserver(measure);
+    changed.observe(app, { subtree: true, childList: true, attributes: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
+      changed.disconnect();
+    };
+  }, [kind, builtIn, manifest]);
+  return (
+    <span
+      ref={ref}
+      className="studio-focus"
+      aria-hidden="true"
+      hidden={!box}
+      data-inside={box && box.top < 24 ? 'true' : undefined}
+      style={box ? { top: box.top, left: box.left, width: box.width, height: box.height } : {}}
+    >
+      <span className="studio-focus-name">{ctx.name}</span>
+    </span>
+  );
+};
 
 export const measureProblems = (
   frame: HTMLElement,
@@ -109,28 +194,35 @@ export const measureProblems = (
 ): Problem[] => {
   if (ctx.kind !== 'look' || !ctx.manifest) return [];
   const manifest: LookManifest = ctx.manifest;
-  const pattern = new RegExp(`^uib-${ctx.builtIn}-(.+)$`);
   const found = new Map<string, Problem>();
-  for (const el of frame.querySelectorAll(`[class*="uib-${ctx.builtIn}-"]`)) {
+  const partIn = (el: Element) =>
+    [...el.classList]
+      .map((c) => partOfClass(c, ctx.builtIn))
+      .find(
+        (p) =>
+          p !== undefined &&
+          (el.classList.contains(`uib-${ctx.builtIn}-${p}`) ||
+            partVariables(manifest, ctx.builtIn, p).length > 0),
+      );
+  for (const el of frame.querySelectorAll('[class*="uib-"]')) {
+    const part = partIn(el);
+    if (!part) continue;
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
     if (!own) continue;
     const color = parseColor(getComputedStyle(el).color);
     if (!color) continue;
     const ratio = contrast(color, backgroundOf(el));
     if (ratio >= 4.5) continue;
-    const part = [...el.classList].map((c) => pattern.exec(c)?.[1]).find(Boolean);
-    const variable = part
-      ? partVariables(manifest, ctx.builtIn, part).find(
-          (v) => manifest.variables[v]?.type === 'textColor',
-        )
-      : undefined;
+    const variable = partVariables(manifest, ctx.builtIn, part).find(
+      (v) => manifest.variables[v]?.type === 'textColor',
+    );
     const from = variable ? lookValue(ctx.definition, manifest, variable) : undefined;
-    const id = variable ?? part ?? 'text';
+    const id = variable ?? part;
     if (!found.has(id))
       found.set(id, {
         id,
         state,
-        where: (part ?? '').replace(/-/g, ' '),
+        where: part.replace(/-/g, ' '),
         ratio,
         variable,
         from,
@@ -139,6 +231,22 @@ export const measureProblems = (
       });
   }
   return [...found.values()];
+};
+
+const tabbable =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/** The element Tab reaches next beyond the sample, in the direction focus came from. */
+export const stepPast = (sample: Element, from: Element) => {
+  const forward = Boolean(from.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const outside = [...document.querySelectorAll<HTMLElement>(tabbable)].filter(
+    (el) => !sample.contains(el) && el.tabIndex >= 0 && el.getClientRects().length > 0,
+  );
+  const side = outside.filter(
+    (el) =>
+      Boolean(sample.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) === forward,
+  );
+  return forward ? side[0] : side.at(-1);
 };
 
 const Frame = ({
@@ -198,11 +306,17 @@ const Frame = ({
           data-size="sm"
           style={look as CSSProperties}
           onFocusCapture={(e) => {
-            if (e.target instanceof HTMLElement && e.target !== e.currentTarget) e.target.blur();
+            if (!(e.target instanceof HTMLElement) || e.target === e.currentTarget) return;
+            e.target.blur();
+            for (const tip of document.querySelectorAll<HTMLElement>('.ds-tooltip[popover]'))
+              tip.hidePopover?.();
+            if (e.relatedTarget instanceof HTMLElement)
+              stepPast(e.currentTarget, e.relatedTarget)?.focus();
           }}
           {...(onClick ? { onClickCapture: onClick } : {})}
           {...(onDoubleClick ? { onDoubleClickCapture: onDoubleClick } : {})}
         >
+          {live ? <ElementFocus /> : null}
           <div className="studio-appbar" aria-hidden="true">
             <span className="studio-logo" />
             <b>{appName}</b>
@@ -246,20 +360,11 @@ const Frame = ({
   );
 };
 
-interface Box {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
 const dataLabel = (ctx: StudioContext, real: boolean, t: T) => {
   const picked = ctx.cases.find((c) => c.case === ctx.dataCase);
   if (picked) return picked.name;
   return real ? t('studio.dataReal', { name: appNameOf(ctx) }) : t('studio.dataExample');
 };
-
-const sameBox = (a: Box | null, b: Box | null) => JSON.stringify(a) === JSON.stringify(b);
 
 export const Stage = ({
   prompt,
@@ -970,8 +1075,10 @@ const AskBar = ({
         ) : null}
         {claude?.phase === 'waiting' ? (
           <div className="studio-askrow" role="status">
-            <span className="studio-spin" aria-hidden="true" />
-            <span className="studio-grow">{t('studio.waitingFor', { text: claude.text })}</span>
+            <Tag data-size="sm" data-color="warning">
+              {t('studio.stateWaiting')}
+            </Tag>
+            <span className="studio-grow">«{claude.text}»</span>
           </div>
         ) : null}
         <div className="studio-askrow">

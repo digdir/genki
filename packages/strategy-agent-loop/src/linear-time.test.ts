@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseCitationMarkers } from '@genai/port-model';
+import { normaliseCitationMarkers, sentenceUnits } from '@genai/port-model';
 import {
   dropUnknownMarkers,
   resolveSentenceMarkers,
   sentenceIdFilter,
   stripSourceLists,
 } from './citations.js';
-import { sentenceUnits } from './sentences.js';
 import { declineOnly, keepsTheDraft, soundsLikeRefusal } from './citation-backfill.js';
 import { stripCodeFences } from './structured.js';
 import { questionLanguage } from './prompts.js';

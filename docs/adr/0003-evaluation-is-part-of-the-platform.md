@@ -1,6 +1,6 @@
 # 0003 Evaluation is part of the platform
 
-Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19; claim support and gates that only report, 2026-12-01). Proposed 2026-10-06
 
 ## Decision
 
@@ -38,6 +38,14 @@ These rules replace or extend the decision above once they are built. The ones m
 - **Judge identity** (built for `judge:criteria`). A judge's identity includes its version and its model, and every result records it. Labels and calibration are kept per evaluator. A run judged by an older version of a platform judge than the current one is stale: a test-set run and a comparison name those judges in `staleJudges`, and the portal's run history marks the run. Runs whose judges differ in version are still not compared.
 - **Labels outlive judge versions.** Calibration labels are human verdicts on cases. When a judge's identity changes, the platform has the new identity score the labelled cases again, while their text is kept, and computes its kappa from those pairs. A new identity takes over only the labels of the same judge: for a Langfuse judge, the same tenant, connection and name, so its labels never come from another tenant. A Langfuse judge cannot be asked to score a case again, so its agreement uses the verdicts the earlier identities gave, and says how many of its labels they scored (ADR 0040).
 - **Re-running the baseline.** When a judge changes, the last published version's eval run is run again with the new judge before a no-regression comparison.
+
+## Claim support and gates that only report (built, 2026-12-01)
+
+- **A test set turns evaluators on.** `spec.evaluators` lists evaluators beyond the default ones, `claim-support` and `trajectory` today, each with an optional judge model. A service's eval run runs them; a test set without the list runs as before (tested by `runs neither claim support nor the trajectory checks on a test set that turns none on`).
+- **Claim support.** `judge:claim-support` splits the answer into sentences, list items and table rows with the markers each carries, and asks one judge call per answer whether each is a claim and whether the excerpts its markers cite support it: supported, partly or not supported, and per marker whether that excerpt supports it. A claim without a marker that leads to an excerpt is uncited. It scores `judge.claim-support`, `judge.citation-precision` and `judge.claim-coverage`. The judge model is the one the test set names, else the tenant's judge model setting, from another family than the answer's models, metered for the tenant on its own meter.
+- **Calibration.** `packages/eval/judges/claim-support-calibration.yaml` holds hand-labelled claims and excerpts, and `calibrateClaimJudge` pairs a judge's verdicts with them for `judgeAgreement`. The labels are an agent's, not yet a person's, and there are fewer than 30, so the judge stays advisory under the calibration rule above.
+- **Trajectory.** `trajectory` scores whether the run searched before the answer started and the share of cited chunks the run read, from the run's own events.
+- **Gates.** `kind: no-decrease` fails a candidate whose paired mean is below the baseline by more than `maxRegression`, even inside the confidence interval. `mode: report` keeps every result of a gate, with its reason, and never blocks. The built-in `claim-support-no-decrease` and `citation-precision-no-decrease` are both, so a service can list them before it has a run.
 
 ## Why
 

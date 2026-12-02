@@ -169,4 +169,63 @@ describe('the generic rerank adapter', () => {
     expect(result.ranking).toEqual([{ index: 0, score: 0.5, rank: 1 }]);
     expect(keyIds).toEqual(['AKID-7']);
   });
+  it("a rerank call through compatible/rerank@1 reads every candidate's score from a Cohere answer", async () => {
+    const key = ['cohere', 'test', 'key'].join('-');
+    const server = await fakeHttp(() => ({
+      status: 200,
+      json: {
+        id: 'b2c3',
+        results: [
+          { index: 1, relevance_score: 0.91 },
+          { index: 2, relevance_score: 0.42 },
+          { index: 0, relevance_score: 0.07 },
+        ],
+        meta: { api_version: { version: '2' }, billed_units: { search_units: 1 } },
+      },
+    }));
+    servers.push(server);
+    const router = new RerankRouter({
+      catalog: { endpoints: {}, rerankers: [] },
+      models: {
+        endpoints: {
+          foundry: {
+            baseURL: server.url,
+            auth: { kind: 'api-key', secret: 'secret://env/cohere_key', header: 'api-key' },
+            families: { openai: '/providers/cohere/v2' },
+          },
+        },
+        models: [
+          {
+            id: 'foundry-cohere/rerank-v4.0-fast',
+            endpoint: 'foundry',
+            deployment: 'Cohere-rerank-v4.0-fast',
+            residency: 'eu',
+            apis: { rerank: 'compatible/rerank@1' },
+          },
+        ],
+      },
+      adapters: [],
+      descriptors: loadDescriptors(),
+      secrets: envSecrets({ COHERE_KEY: key }),
+    });
+
+    const result = await router
+      .open({ kind: 'reranker', id: 'foundry-cohere/rerank-v4.0-fast' }, ctx)
+      .rerank({ query: 'ventetid', documents: ['a', 'b', 'c'] });
+
+    expect(server.seen.map((s) => [s.path, s.headers['api-key'], s.body])).toEqual([
+      [
+        '/providers/cohere/v2/rerank',
+        key,
+        { model: 'Cohere-rerank-v4.0-fast', query: 'ventetid', documents: ['a', 'b', 'c'] },
+      ],
+    ]);
+    expect(result).toEqual({
+      ranking: [
+        { index: 1, score: 0.91, rank: 1 },
+        { index: 2, score: 0.42, rank: 2 },
+        { index: 0, score: 0.07, rank: 3 },
+      ],
+    });
+  });
 });

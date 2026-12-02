@@ -50,6 +50,7 @@ param appEnv = {
   SERVICE_ENTRA_GROUPS: readEnvironmentVariable('SERVICE_ENTRA_GROUPS', '')
   SERVICE_ENTRA_CLIENT_IDS: readEnvironmentVariable('SERVICE_ENTRA_CLIENT_IDS', '')
   ENTRA_EMAIL_DOMAIN: empty(emailDomain) ? 'digdir.no' : emailDomain
+  ACCESS_CONTACT: readEnvironmentVariable('ACCESS_CONTACT', '')
   FOUNDRY_OPENAI_BASE_URL: readEnvironmentVariable('FOUNDRY_OPENAI_BASE_URL', '')
   FOUNDRY_CLAUDE_BASE_URL: readEnvironmentVariable('FOUNDRY_CLAUDE_BASE_URL', '')
   LANGFUSE_BASE_URL: readEnvironmentVariable('LANGFUSE_BASE_URL', '')
@@ -75,6 +76,7 @@ param hostnames = {
 param customDomainsStage = readEnvironmentVariable('CUSTOM_DOMAINS_STAGE', 'none')
 param createDnsZone = true
 param dnsZoneName = 'genki.digdir.cloud'
+// Being phased out: once the binder is on here, a new app gets its address by a claim at publish (ADR 0062).
 param hostedHostnames = []
 
 param alertsEnabled = true

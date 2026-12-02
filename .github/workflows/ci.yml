@@ -19,11 +19,15 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       static: ${{ steps.scope.outputs.static }}
       tests: ${{ steps.scope.outputs.tests }}
       size: ${{ steps.scope.outputs.size }}
       image: ${{ steps.scope.outputs.image }}
+      tested_in_queue: ${{ steps.queue.outputs.tested_in_queue }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +37,22 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || '' }}
         run: node scripts/ci-scope.ts ${BASE:+"$BASE"}
+      # The queue fast-forwards main to the commit it tested, so its passed check covers this push.
+      - id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tested=false
+          for run in $(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=merge_group&per_page=20" \
+            --jq '.workflow_runs[] | select(.head_sha == env.SHA and .event == "merge_group" and .path == ".github/workflows/ci.yml" and (.head_branch | startswith("gh-readonly-queue/main/"))) | .id'); do
+            if [ "$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq 'any(.jobs[]; .name == "check" and .conclusion == "success")')" = true ]; then
+              tested=true
+            fi
+          done
+          echo "tested_in_queue=$tested" >> "$GITHUB_OUTPUT"
 
   static:
     needs: scope
@@ -102,11 +122,11 @@ jobs:
 
   test:
     needs: scope
-    if: needs.scope.outputs.tests != 'none'
+    if: needs.scope.outputs.tests != 'none' && needs.scope.outputs.tested_in_queue != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
@@ -117,14 +137,14 @@ jobs:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci --no-audit --no-fund
-      - run: npx vitest run --shard=${{ matrix.shard }}/6 --passWithNoTests
+      - run: npx vitest run --shard=${{ matrix.shard }}/6 --passWithNoTests ${{ github.event_name == 'merge_group' && '--bail=1' || '' }}
         env:
           TESTCONTAINERS_RYUK_DISABLED: 'false'
           DEBUG_PRINT_LIMIT: '200000'
 
   size:
     needs: scope
-    if: needs.scope.outputs.size == 'true'
+    if: needs.scope.outputs.size == 'true' && needs.scope.outputs.tested_in_queue != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -140,6 +160,8 @@ jobs:
   # genki's middleware in front of docling-serve (docker/docling/genki_busy.py, issue 922), with the versions the image
   # pins; the image build runs the same tests, but only on main.
   docling:
+    needs: scope
+    if: needs.scope.outputs.tested_in_queue != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -187,15 +209,16 @@ jobs:
           TYPECHECK: ${{ needs.typecheck.result }}
           TYPECHECK_IN_SCOPE: ${{ needs.scope.outputs.static }}
           TEST: ${{ needs.test.result }}
-          TESTS_IN_SCOPE: ${{ needs.scope.outputs.tests != 'none' }}
+          TESTS_IN_SCOPE: ${{ needs.scope.outputs.tests != 'none' && needs.scope.outputs.tested_in_queue != 'true' }}
           SIZE: ${{ needs.size.result }}
-          SIZE_IN_SCOPE: ${{ needs.scope.outputs.size }}
+          SIZE_IN_SCOPE: ${{ needs.scope.outputs.size == 'true' && needs.scope.outputs.tested_in_queue != 'true' }}
           DOCLING: ${{ needs.docling.result }}
+          DOCLING_IN_SCOPE: ${{ needs.scope.outputs.tested_in_queue != 'true' }}
           REVIEWED: ${{ needs.reviewed.result }}
           REVIEWED_IN_SCOPE: ${{ github.event_name == 'pull_request' }}
         run: |
           passed() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$2" = false ]; }; }
-          test "$SCOPE" = success && test "$STATIC" = success && passed "$TYPECHECK" "$TYPECHECK_IN_SCOPE" && passed "$TEST" "$TESTS_IN_SCOPE" && passed "$SIZE" "$SIZE_IN_SCOPE" && test "$DOCLING" = success && passed "$REVIEWED" "$REVIEWED_IN_SCOPE"
+          test "$SCOPE" = success && test "$STATIC" = success && passed "$TYPECHECK" "$TYPECHECK_IN_SCOPE" && passed "$TEST" "$TESTS_IN_SCOPE" && passed "$SIZE" "$SIZE_IN_SCOPE" && passed "$DOCLING" "$DOCLING_IN_SCOPE" && passed "$REVIEWED" "$REVIEWED_IN_SCOPE"
 
   secrets:
     runs-on: ubuntu-latest

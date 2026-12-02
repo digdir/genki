@@ -332,6 +332,34 @@ describe('the recorder routes', () => {
       ['platform.demo.recording.finish', 'platform:recorder', `demo-recording:${recording.id}`],
     ]);
   });
+
+  it("gives the recorder's audit entries a system reason that says whether the recording failed", async () => {
+    const { admin, record, start } = await booted();
+    const failed = await start();
+    await record(`/recorder/recordings/${failed.id}/finish`, {
+      json: { status: 'failed', failure: { step: 1, message: 'tidsavbrudd' } },
+    });
+    const recorded = await start();
+    await record(`/recorder/recordings/${recorded.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await record(`/recorder/recordings/${recorded.id}/finish`, {
+      json: { status: 'recorded', seconds: 3 },
+    });
+
+    const reasons = (await admin.audit(digdir))
+      .filter((a) => a.actor === 'platform:recorder' && a.action.endsWith('.finish'))
+      .map((a) => [a.target, a.reason]);
+
+    expect(reasons).toEqual([
+      [`demo-recording:${failed.id}`, 'Opptaket feilet'],
+      [`demo-recording:${recorded.id}`, 'Opptaket er ferdig'],
+    ]);
+    expect(
+      (await admin.audit(digdir)).find((a) => a.action === 'platform.demo.recording.start')?.reason,
+    ).toBe('Gjort av demoopptakeren');
+  });
 });
 
 describe('saving a demo', () => {

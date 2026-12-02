@@ -48,8 +48,8 @@ export const setup = defineNamespace({
   startChatOwn: 'Plattformens chat',
   startFrontends: 'egne løsninger: {names}',
   registeredFrontends:
-    'Registrerte egne løsninger: {names}. De styres under «Egne løsninger» over.',
-  noFrontends: 'Ingen egne løsninger er registrert. Registrer dem under «Egne løsninger» over.',
+    'Registrerte egne løsninger: {names}. De styres under «Egne løsninger» nedenfor.',
+  noFrontends: 'Ingen egne løsninger er registrert. Registrer dem under «Egne løsninger» nedenfor.',
   startApi: 'API',
   startMcp: 'MCP',
   startOpenai: 'OpenAI-kompatibelt API',
@@ -387,18 +387,10 @@ export const setupList = defineNamespace({
   webPages: 'Nettsider',
   webPagesHelp:
     'Sider tjenesten skal bruke som kilde, for eksempel regelverk eller veiledning på nett.',
-  webPagesAdd: 'Legg til nettside',
-  webPagesChosen: 'Valgte nettsider',
-  webPagesInvalid:
-    'Skriv en nettadresse som begynner med https://, for eksempel https://www.nav.no/arbeid.',
-  webPagesRemove: 'Fjern nettsiden {url}',
   ownDocuments: 'Egne dokumenter',
   ownDocumentsHelp:
     'Dokumenter tjenesten skal bruke som kunnskap, for eksempel retningslinjer eller rutiner. PDF, Word eller tekst.',
-  ownDocumentsPick: 'Velg filer',
-  ownDocumentsDrop: 'Slipp filer her',
-  ownDocumentsChosen: 'Valgte dokumenter',
-  ownDocumentsRemove: 'Fjern dokumentet {name}',
+  createDataset: 'Lag en dokumentsamling',
   resultWish: 'Hva ønsker dere å få ut av tjenesten?',
   resultWishHelp:
     'Beskriv med egne ord hva brukeren skal sitte igjen med, for eksempel et utkast som kan sendes, eller et kort svar med henvisning til regelverket.',

@@ -34,7 +34,10 @@ spec:
   knowledge:
     datasets:
       - dataset: digdir/kudos
-    retrieval: { maxPerDocument: 10 }
+    # The reranker reads each page chunk whole, with its title. In test the definition names
+    # foundry-cohere/rerank-v4.0-fast (EU data zone) in `reranker`; the local Foundry resource has
+    # no Cohere deployment, so here the service names none and searches keep the hybrid order.
+    retrieval: { maxPerDocument: 10, rerank: { maxChunkLength: 4500, windowing: false } }
   model: { primary: foundry-openai/gpt-5.6-terra, residency: global }
   # The state's organisation from Enhetsregisteret, to find the agencies under a ministry (ADR 0058).
   tools: [state-organisation@1]

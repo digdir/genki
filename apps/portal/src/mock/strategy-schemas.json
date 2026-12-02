@@ -615,6 +615,20 @@
           "x-widget": "select",
           "x-right": "manage-services"
         },
+        "strictAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Strenge kildekrav til svaret",
+            "en": "Strict source rules for the answer"
+          },
+          "x-help": {
+            "nb": "Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
+            "en": "An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "search": {
           "type": "object",
           "properties": {
@@ -715,6 +729,66 @@
           "x-advanced": true,
           "x-operator": true,
           "x-widget": "multiselect"
+        },
+        "verification": {
+          "type": "string",
+          "enum": ["cascade", "final"],
+          "x-label": {
+            "nb": "Kontroll av svaret",
+            "en": "Check of the answer"
+          },
+          "x-help": {
+            "nb": "Underveis vurderer grunnlaget i hver runde. Til slutt sjekker hver påstand mot det som ble lest én gang etter at agenten er ferdig, og tar ut påstander uten støtte.",
+            "en": "Along the way judges the basis in every round. At the end checks each claim against what was read, once, after the agent is done, and removes claims without support."
+          },
+          "x-enumLabels": {
+            "cascade": {
+              "nb": "Underveis",
+              "en": "Along the way"
+            },
+            "final": {
+              "nb": "Til slutt",
+              "en": "At the end"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
+        },
+        "abstain": {
+          "type": "object",
+          "properties": {
+            "partial": {
+              "type": "string",
+              "enum": ["gaps", "not-covered"],
+              "x-label": {
+                "nb": "Et delvis svar",
+                "en": "A partial answer"
+              },
+              "x-help": {
+                "nb": "Gjelder bare kontroll til slutt. Et svar uten noen påstand med støtte blir alltid at kildene ikke dekker spørsmålet.",
+                "en": "Applies only to the check at the end. An answer with no supported claim always becomes that the sources do not cover the question."
+              },
+              "x-enumLabels": {
+                "gaps": {
+                  "nb": "Vises med det som mangler",
+                  "en": "Is shown with what is missing"
+                },
+                "not-covered": {
+                  "nb": "Blir at kildene ikke dekker spørsmålet",
+                  "en": "Becomes that the sources do not cover the question"
+                }
+              },
+              "x-widget": "select"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Når kildene ikke dekker alt",
+            "en": "When the sources do not cover everything"
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
         }
       },
       "additionalProperties": false,
@@ -867,6 +941,31 @@
             "en": "Most documents in the answer"
           },
           "x-widget": "number",
+          "x-right": "manage-services"
+        },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"],
+          "x-label": {
+            "nb": "Hva en fotnote peker på",
+            "en": "What a footnote points to"
+          },
+          "x-help": {
+            "nb": "Et utdrag gir én fotnote per avsnitt svaret bygger på.",
+            "en": "An excerpt gives one footnote per passage the answer rests on."
+          },
+          "x-enumLabels": {
+            "document": {
+              "nb": "Et dokument",
+              "en": "A document"
+            },
+            "excerpt": {
+              "nb": "Et utdrag",
+              "en": "An excerpt"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
           "x-right": "manage-services"
         },
         "budget": {

@@ -144,11 +144,32 @@ export const textOf = (definition: Doc, lang: 'nb' | 'en', key: string) => {
 export const defaultTextOf = defaultText;
 
 export const partVariables = (manifest: LookManifest, block: string, part: string) => {
-  const prefix = `--genai-${block}-${part}-`;
-  return Object.keys(manifest.variables).filter(
-    (n) => n.startsWith(prefix) && manifest.variables[n]?.type !== 'fixed',
-  );
+  const named = (prefix: string) =>
+    Object.keys(manifest.variables).filter(
+      (n) => n.startsWith(prefix) && manifest.variables[n]?.type !== 'fixed',
+    );
+  const own = named(`--genai-${block}-${part}-`);
+  return own.length ? own : named(`--genai-${part}-`);
 };
+
+/** The part a `uib-` class names; a built-in may draw parts of other blocks, as chat draws `answer`. */
+export const partOfClass = (className: string, block: string) => {
+  const name = /^uib-(.+)$/.exec(className)?.[1];
+  if (!name || name === block) return undefined;
+  return name.startsWith(`${block}-`) ? name.slice(block.length + 1) : name;
+};
+
+export const partSelector = (block: string, part: string) =>
+  `.uib-${CSS.escape(`${block}-${part}`)}, .uib-${CSS.escape(part)}`;
+
+/** The class families a built-in's look reaches: its own and those of the blocks it draws. */
+export const familiesOf = (manifest: LookManifest, block: string) =>
+  new Set([
+    block,
+    ...Object.keys(manifest.variables).map((n) =>
+      n.startsWith(`--genai-${block}-`) ? block : (/^--genai-([a-z0-9]+)-/.exec(n)?.[1] ?? block),
+    ),
+  ]);
 
 export const partTexts = (manifest: LookManifest, content: string) =>
   Object.keys(manifest.texts).filter((key) => {

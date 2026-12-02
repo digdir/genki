@@ -22,8 +22,22 @@ export interface PublishedDefinition extends VersionSummary {
   files?: Record<string, string>;
 }
 
+export interface AddressOutcome {
+  outcome: 'assigned' | 'skipped' | 'failed';
+  hostname?: string;
+  state?: HostnameState;
+  reason?:
+    | 'no_zone'
+    | 'not_published'
+    | 'no_interface'
+    | 'had_address'
+    | 'has_hostname'
+    | 'operators_only';
+}
+
 export interface PublishResult extends PublishedDefinition {
   environments?: { name: string; version: number | null; followsPublishes: boolean }[];
+  address?: AddressOutcome;
 }
 
 export interface DefinitionWithHistory {
@@ -332,6 +346,8 @@ export interface TaskRow {
   failure?: { code: string; reason: string; step?: string };
   channel?: RunChannel | null;
   frontend?: string;
+  cancellable?: boolean;
+  interrupt?: { id: string; reason: string; expiresAt?: string };
 }
 
 export interface ServiceLifecycleView {
@@ -531,6 +547,7 @@ export interface UsageReport {
     title?: string;
     usage: UsageTotals;
     latency?: { p50Ms: number; p95Ms: number; runs: number } | null;
+    people?: number | null;
   }[];
   byModel: { model: string; source?: UsageSourceId; usage: UsageTotals }[];
   bySubject?: {
