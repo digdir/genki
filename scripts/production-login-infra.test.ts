@@ -54,20 +54,37 @@ const login = (values: Record<string, unknown> | undefined) => ({
   resource: values?.altinnResource,
 });
 
-describe.skipIf(!hasAz && !process.env.CI)('genki-test on production Ansattporten', () => {
-  it('keeps the test client, its secret, Altinn, its test resource and lockdown while the issuer is test Ansattporten', () => {
-    const { values } = testParams({
+describe.skipIf(!hasAz && !process.env.CI)('genki on production Ansattporten', () => {
+  it('refuses test Ansattporten as the issuer', () => {
+    const { values, error } = testParams({
       ANSATTPORTEN_ISSUER: TEST_ISSUER,
+      HOSTNAMES_STAGE: 'certificates',
+    });
+
+    expect(values).toBeUndefined();
+    expect(error).toContain('ANSATTPORTEN_ISSUER must be https://ansattporten.no');
+  }, 120_000);
+
+  it('refuses tt02 as ALTINN_PDP_URL while no issuer is set', () => {
+    const { values, error } = testParams({
+      ANSATTPORTEN_ISSUER: '',
       ALTINN_PDP_URL: 'https://platform.tt02.altinn.no',
     });
 
+    expect(values).toBeUndefined();
+    expect(error).toContain('set ALTINN_PDP_URL to https://platform.altinn.no');
+  }, 120_000);
+
+  it('stays locked on the production client and resource while no issuer is set', () => {
+    const { values } = testParams({ ANSATTPORTEN_ISSUER: '' });
+
     expect(login(values)).toEqual({
-      issuer: TEST_ISSUER,
-      clientId: 'dde98722-c952-4172-a5d6-10bdf721680f',
-      secretName: 'platform-login-client-secret',
+      issuer: '',
+      clientId: 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5',
+      secretName: 'platform-login-client-secret-prod',
       lockdown: true,
-      altinn: 'https://platform.tt02.altinn.no',
-      resource: 'urn:altinn:resource:digdir-genai-platform-test',
+      altinn: '',
+      resource: 'urn:altinn:resource:digdir-genai-platform',
     });
   }, 120_000);
 
@@ -126,7 +143,7 @@ describe.skipIf(!hasAz && !process.env.CI)('genki-test on production Ansattporte
     });
   }, 120_000);
 
-  it('refuses an issuer that is neither test nor production Ansattporten, a trailing slash included', () => {
+  it('refuses any issuer but production Ansattporten, a trailing slash included', () => {
     const { values, error } = testParams({
       ANSATTPORTEN_ISSUER: `${PRODUCTION_ISSUER}/`,
       HOSTNAMES_STAGE: 'certificates',

@@ -84,25 +84,23 @@ param appEnv = {
   DEMO_RECORDER_KEY_SHA256: readEnvironmentVariable('DEMO_RECORDER_KEY_SHA256', '')
 }
 
-// What issue 464 turns when genki-test becomes production; the resource names stay genai-test-*.
+// genki's one environment; the resource names stay genai-test-*.
 param platformTier = 'test'
 param lockdown = !productionLogin
 param tracesEnvironment = 'test'
 param testRunnerKeys = true
 
-// Production Ansattporten turns on its own client and turns lockdown off (docs/runbook.md, "Production Ansattporten").
+// Production Ansattporten turns lockdown off (docs/runbook.md, "Production Ansattporten").
 var issuer = readEnvironmentVariable('ANSATTPORTEN_ISSUER', '')
 var productionLogin = issuer == 'https://ansattporten.no'
 var altinnPdp = readEnvironmentVariable('ALTINN_PDP_URL', '')
-param ansattportenIssuer = !empty(issuer) && !contains(['https://test.ansattporten.no', 'https://ansattporten.no'], issuer)
-  ? fail('ANSATTPORTEN_ISSUER must be https://test.ansattporten.no or https://ansattporten.no')
+param ansattportenIssuer = !empty(issuer) && !productionLogin
+  ? fail('ANSATTPORTEN_ISSUER must be https://ansattporten.no')
   : productionLogin && hostnamesStage != 'certificates'
       ? fail('production Ansattporten knows only login.apps.genki.digdir.cloud; set HOSTNAMES_STAGE=certificates first')
       : issuer
-param altinnResource = productionLogin
-  ? 'urn:altinn:resource:digdir-genai-platform'
-  : 'urn:altinn:resource:digdir-genai-platform-test'
-param altinnPdpUrl = productionLogin && !empty(altinnPdp) && altinnPdp != 'https://platform.altinn.no'
+param altinnResource = 'urn:altinn:resource:digdir-genai-platform'
+param altinnPdpUrl = !empty(altinnPdp) && altinnPdp != 'https://platform.altinn.no'
   ? fail('production Ansattporten lists organisations from production Altinn; set ALTINN_PDP_URL to https://platform.altinn.no or delete it')
   : altinnPdp
 param altinnPdpMaskinportenClientId = readEnvironmentVariable('ALTINN_PDP_MASKINPORTEN_CLIENT_ID', '')
@@ -144,8 +142,8 @@ param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
 param blockOriginStage = empty(blockStage) ? 'none' : blockStage
 param blockOriginDnsZone = readEnvironmentVariable('BLOCK_ORIGIN_DNS_ZONE', '')
 // genki's platform login client for hosted Clients without oidc (infra/README.md, "Platform login").
-param platformLoginClientId = productionLogin ? 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5' : 'dde98722-c952-4172-a5d6-10bdf721680f'
-param platformLoginSecretName = productionLogin ? 'platform-login-client-secret-prod' : 'platform-login-client-secret'
+param platformLoginClientId = 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5'
+param platformLoginSecretName = 'platform-login-client-secret-prod'
 param platformLoginStage = hostnamesStage
 param hostnameBinderEnabled = readEnvironmentVariable('HOSTNAME_BINDER_ENABLED', 'true') != 'false'
 param hostnameBinderAudience = readEnvironmentVariable('HOSTNAME_BINDER_AUDIENCE', '')

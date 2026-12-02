@@ -1,6 +1,6 @@
 targetScope = 'resourceGroup'
 
-@allowed(['test', 'prod'])
+@allowed(['test'])
 param environmentName string
 param namePrefix string = 'genai'
 param location string = resourceGroup().location

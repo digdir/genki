@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -69,7 +69,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the assistant host in the template',
       "[and(parameters('assistantHostEnabled'), variables('infra'))]",
     );
     expect(read('infra/env/test.bicepparam')).toMatch(/^param assistantHostEnabled = true$/m);
-    expect(read('infra/env/prod.bicepparam')).not.toMatch(/assistantHostEnabled/);
+    expect(readdirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'))).toEqual([
+      'test.bicepparam',
+    ]);
   });
 
   it('runs in an environment of its own, with one replica at least', () => {

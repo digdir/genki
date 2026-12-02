@@ -19,11 +19,10 @@ if [ "${FORCE_INFRASTRUCTURE:-false}" != true ] && [ "${RUN_ATTEMPT:-1}" = 1 ]; 
     .path == ".github/workflows/deploy.yml" and .conclusion == "success" and
     .head_sha == $sha and .updated_at > $created' <<< "$latest" >/dev/null; then
     previous=$(jq -r .id <<< "$latest")
-    target="deploy-${ENVIRONMENT}"
     if gh api "repos/$REPO/actions/runs/$previous/jobs?per_page=100" |
-      jq -e --arg target "$target" 'any(.jobs[]; .name == $target and .conclusion == "success")' >/dev/null; then
+      jq -e 'any(.jobs[]; .name == "deploy-test" and .conclusion == "success")' >/dev/null; then
       proceed=false
-      echo "Request overlaps successful deploy $previous of $SHA to $ENVIRONMENT; skipping the duplicate." >&2
+      echo "Request overlaps successful deploy $previous of $SHA; skipping the duplicate." >&2
     fi
   fi
 fi

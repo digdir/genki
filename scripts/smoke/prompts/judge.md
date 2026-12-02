@@ -1,6 +1,6 @@
 # Review a smoke run
 
-genki is Digdir's platform for AI services. A deploy to genki-test was just smoke tested. The fixed checks assert structure only. Your job is to find what they miss, with evidence.
+genki is Digdir's platform for AI services. A deploy of genki was just smoke tested. The fixed checks assert structure only. Your job is to find what they miss, with evidence.
 
 ## What you have
 

@@ -97,7 +97,7 @@ export const blocks: Block[] = [
     color: 'warning',
     status: 'bygd',
     description: [
-      'Rettigheter kan hentes fra Altinn Autorisasjon for hver organisasjon, basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. I testmiljøet er Altinn slått av for nå, og rettighetene kommer fra Entra-grupper. Målet er at KI-tjenester registreres som ressurser i Ressursregisteret, så virksomheten styrer tilgang med de samme verktøyene som for andre offentlige tjenester.',
+      'Rettigheter kan hentes fra Altinn Autorisasjon for hver organisasjon, basert på roller fra Enhetsregisteret og delegeringer virksomheten selv har gjort. I genki er Altinn slått av for nå, og rettighetene kommer fra Entra-grupper. Målet er at KI-tjenester registreres som ressurser i Ressursregisteret, så virksomheten styrer tilgang med de samme verktøyene som for andre offentlige tjenester.',
       'Inne i plattformen er rettighetene eksplisitte: å administrere tjenester, datasett, tilgang og forbruk er hver sin rett, og de kan delegeres. Tilgang til data styres per datasett, ikke per dokument, og tenant-isolasjon i databasen sikrer at ingen spørring krysser organisasjonsgrenser.',
       'Hver tilgangsbeslutning logges, så det alltid går an å svare på hvem som brukte hva, når og på vegne av hvem.',
     ],
@@ -335,7 +335,7 @@ export const blocks: Block[] = [
     color: 'neutral',
     status: 'delvis',
     description: [
-      'Applikasjonsplattformen er Digdirs felles plattform for drift av fellesløsninger og tjenester, kalt DIS. Den er tenkt som et mulig sted å kjøre plattformen, side om side med andre fellesløsninger. I dag kjører testmiljøet i et eget oppsett i Azure.',
+      'Applikasjonsplattformen er Digdirs felles plattform for drift av fellesløsninger og tjenester, kalt DIS. Den er tenkt som et mulig sted å kjøre plattformen, side om side med andre fellesløsninger. I dag kjører genki i et eget oppsett i Azure.',
       'For Genki betyr det at API og worker kjører som containere, Postgres er primærlager med row-level security per organisasjon, varige jobber kjører fra en kø, og alle admin-operasjoner har begrunnelse og revisjon. Infrastrukturen er beskrevet som kode og rulles ut gjennom pipeline.',
       'Dette er ikke det samme som infrastruktur for KI. Språkmodellene kjører hos Sigma2, Telenor AI Factory, i sky eller i egen drift, og nås gjennom KI-porten. Applikasjonsplattformen drifter applikasjonen, ikke modellene.',
     ],
@@ -345,7 +345,7 @@ export const blocks: Block[] = [
       'Varige jobber og kø',
       'Revisjonslogg for alle admin-operasjoner',
       'Oppbevaring, sletting og arkivering',
-      'Låst testmiljø der bare konfigurerte klienter kan bruke modeller',
+      'Et miljø kan låses så bare konfigurerte klienter kan bruke modeller',
       'Felles drift med andre fellesløsninger på DIS',
     ],
     packages: ['apps/api', 'apps/worker', 'providers-postgres', 'infra/', 'jobs'],
@@ -1008,7 +1008,7 @@ const kunnskapsassistentSetup: FlowStep[] = [
   {
     id: 'tilgang',
     title: 'Bestem hvem som får bruke den',
-    text: 'Tjenesteeier bestemmer hvem som får bruke tjenesten. I testmiljøet styres det av Entra-grupper.',
+    text: 'Tjenesteeier bestemmer hvem som får bruke tjenesten. I genki styres det av Entra-grupper.',
     block: 'tilgangsstyring',
     node: 'tilgang',
   },

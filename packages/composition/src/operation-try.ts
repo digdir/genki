@@ -16,7 +16,7 @@ import { withModelAdmission } from './lockdown.js';
 
 export { environmentTiers, type EnvironmentTier } from '@genai/kernel';
 
-/** The tier is test only where the deployment says `GENAI_ENV=test`, as genki-test does; anything else is production. */
+/** The tier is test only where the deployment says `GENAI_ENV=test`, as genki's deploy sets it; anything else is production. */
 export const environmentTierOf = (env: Record<string, string | undefined>): EnvironmentTier =>
   env.GENAI_ENV === 'test' ? 'test' : 'production';
 

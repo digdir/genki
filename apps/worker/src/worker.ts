@@ -27,7 +27,7 @@ export const ownTenantOnly = (systemScope = 'genai:worker'): PolicyDecisionPoint
       : { allow: false, reason: 'the worker only runs as an agency system user' },
 });
 
-/** Locked in lockdown, and on genki-test with production Ansattporten until the API's switch is done. */
+/** Locked in lockdown, and on the test tier with production Ansattporten until the API's switch is done. */
 export const triggerLock =
   (
     env: Record<string, string | undefined>,

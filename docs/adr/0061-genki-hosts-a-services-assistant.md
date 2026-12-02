@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-11-19 (platform login for hosted Clients, 2026-11-19; the portal, workspace and console on the platform login, and back-channel logout, 2026-11-25; the workspace retired, its app, hostnames and origin removed, 2026-11-26; the assistant assembly for frontends that run elsewhere, 2026-11-29)
 
-Left: a logo and images other than the tab icon in a hosted assistant; a host's own `x-` blocks (ADR 0065) in the generic host, which draws only built-in and declarative blocks; and production Ansattporten, which #464 decides. Each needs its own change. genki-test switches to production Ansattporten with its own platform login client by one variable (`docs/runbook.md`, "Production Ansattporten").
+Left: a logo and images other than the tab icon in a hosted assistant; a host's own `x-` blocks (ADR 0065) in the generic host, which draws only built-in and declarative blocks; each needs its own change. genki signs in through production Ansattporten with its own platform login client since 2026-11-26 (`docs/runbook.md`, "Production Ansattporten").
 
 ## Context
 

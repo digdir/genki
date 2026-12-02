@@ -465,15 +465,15 @@ curl -sN https://platform.example.no/v1/chat/completions \
        "genai_conversation":true,"stream":true,"genai_stream":"live"}'
 ```
 
-## Connect Kunnskapsassistenten to genki-test
+## Connect Kunnskapsassistenten to genki
 
-genki-test is locked (ADR 0033), so a server key reaches a model there only when a trusted Entra login created it.
+genki signs in through production Ansattporten with an Entra ID login, and rights come from Entra groups (ADR 0033).
 
-1. Log in to the portal at `https://portal.genki.digdir.cloud` with Entra ID, not TestID.
+1. Log in to the portal at `https://portal.genki.digdir.cloud` with Entra ID.
 2. Open the service `kunnskapsassistenten`, go to "API-nøkler for tjenesten" and create a key. Copy it now; it is shown once.
 3. Give the key to KA test's backend as a secret, with the base URL `https://api.genki.digdir.cloud`, and call `POST /v1/chat/completions` with `"model": "kunnskapsassistenten"`.
 
-A key created before this rule, or rotated by someone without an Entra login, is refused with `urn:genai:problem:locked-environment`; create a new one.
+A key made in the TestID era without an Entra login was revoked when genki moved to production Ansattporten; create a new one.
 
 ## Contract tests (repository only)
 
