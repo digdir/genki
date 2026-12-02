@@ -2,7 +2,9 @@ import { textPart, type Input, type Ref } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import {
   baseInstructions,
+  claimCoverage,
   defaultMaxOutputTokens,
+  dropFootnoteMarks,
   instructionsConfig,
   languageInstructionsConfig,
   maxInstructionChars,
@@ -35,6 +37,7 @@ import {
   honestMisses,
   isFallbackText,
   modelRefusals,
+  truncatedNotes,
   questionLanguage,
   remainingBudgetNote,
   noToolCallNudge,
@@ -80,6 +83,7 @@ import {
 } from './verifier.js';
 import { verifierText } from './verifier-text.js';
 import { citeGaps } from './citation-gaps.js';
+import { endsAsCut } from './truncation.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
 import { sourcesPart, type SourceRecord } from './sources.js';
 import type { Evaluator } from './structured.js';
@@ -213,6 +217,7 @@ export const agentLoopConfig = z.strictObject({
   instructionsInAnswer: z.boolean().optional(),
   citeBy: z.enum(['document', 'excerpt']).optional(),
   sources: z.enum(['cited', 'read']).optional(),
+  strictAnswers: z.boolean().optional(),
   search: z
     .strictObject({
       titleOverlapWeight: z.number().min(0).max(20).optional(),
@@ -462,8 +467,8 @@ export const answersFromSnippets = (workspace: Workspace, text: string) => {
   );
 };
 
-export const citedOnly = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
-  if (workspace.citations.length === 0) return chunks;
+export const citedOnly = (chunks: Chunk[], workspace: Workspace, strict = false): Chunk[] => {
+  if (workspace.citations.length === 0) return strict ? [] : chunks;
   const cited = new Set(
     workspace.citations.map((c) => documentKey(workspace.chunks.get(c.chunkId) ?? c)),
   );
@@ -471,8 +476,8 @@ export const citedOnly = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
 };
 
 // Each footnote points to one passage, so only the cited passages are sources, in footnote order.
-export const citedExcerpts = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
-  if (workspace.citations.length === 0) return chunks;
+export const citedExcerpts = (chunks: Chunk[], workspace: Workspace, strict = false): Chunk[] => {
+  if (workspace.citations.length === 0) return strict ? [] : chunks;
   const byId = new Map(chunks.map((c) => [c.chunkId, c]));
   const ids = [...workspace.citations]
     .sort((a, b) => a.index - b.index)
@@ -567,6 +572,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const config = agentLoopRuntimeConfig.parse(raw);
     const settings = config.strategy;
     const citeBy = settings.citeBy ?? 'document';
+    const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
     const { query, history } = readInput(input);
     const workspace = new Workspace({
@@ -706,7 +712,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
-      synthesize: async (system, user) => {
+      synthesize: async (system, user, writesAnswer = false) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
         const written = await synthesisSession.chat(
@@ -725,6 +731,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           },
         );
         shown.end();
+        if (writesAnswer && written.finishReason === 'length')
+          workspace.cutAnswers.push(written.content);
         const refused = refusalOf(written);
         refusal ??= refused;
         return refused ? undefined : written.content;
@@ -835,6 +843,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         temperature,
         maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
       });
+      if (turn.finishReason === 'length' && turn.toolCalls.length === 0)
+        workspace.cutAnswers.push(turn.content);
       const assistant: ChatMessage = {
         role: 'assistant',
         content: turn.content,
@@ -1195,6 +1205,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             { query },
           ),
         );
+        if (strict) yield { type: 'kernel.notice', data: { stage: 'answer-written', iteration } };
         if (refusal) {
           yield refusedNotice(refusal, iteration);
           break;
@@ -1257,10 +1268,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
                   { role: 'system', content: exhaustionNudge },
                 ],
                 temperature,
+                ...(strict
+                  ? { maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens }
+                  : {}),
               },
               push,
             ),
           );
+          if (strict)
+            yield {
+              type: 'kernel.notice',
+              data: { stage: 'answer-written', iteration: lastIteration },
+            };
+          if (fallback.finishReason === 'length') workspace.cutAnswers.push(fallback.content);
           refusal = refusalOf(fallback);
           if (refusal) {
             yield refusedNotice(refusal, iteration);
@@ -1276,6 +1296,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     if (!clarification && answer !== undefined)
       answer = normaliseCitationMarkers(answer, (n) => workspace.citationIndex.has(n));
+
+    let deadMarkers = 0;
+    if (strict && !clarification && answer !== undefined) {
+      const footnotes = dropFootnoteMarks(answer);
+      if (footnotes.dropped) {
+        if (workspace.quotedText === answer) workspace.quotedText = footnotes.text;
+        if (workspace.lastGeneratedResponse === answer)
+          workspace.lastGeneratedResponse = footnotes.text;
+        deadMarkers = footnotes.dropped;
+        answer = footnotes.text;
+        yield {
+          type: 'kernel.notice',
+          data: { stage: 'answer-discarded', reason: 'dead-markers', count: deadMarkers },
+        };
+        yield { type: 'kernel.part.delta', data: { text: answer } };
+      }
+    }
 
     if (
       !clarification &&
@@ -1377,7 +1414,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         }
       }
       workspace.citations = citationsFor(answer, workspace);
-      if (citeBy === 'excerpt' && workspace.citations.length)
+      if (
+        citeBy === 'excerpt' &&
+        (workspace.citations.length || (strict && !soundsLikeRefusal(answer)))
+      ) {
+        const coverage = strict
+          ? claimCoverage(answer, (n) => workspace.citationIndex.has(n))
+          : undefined;
         yield {
           type: 'kernel.notice',
           data: {
@@ -1387,9 +1430,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             missed: workspace.sentenceIds.missed,
             cited: workspace.citations.length,
             uncited,
+            ...(coverage
+              ? {
+                  claims: coverage.claims,
+                  uncitedClaims: coverage.claims - coverage.cited,
+                  ...(deadMarkers ? { deadMarkers } : {}),
+                }
+              : {}),
           },
         };
+      }
     }
+
+    const wasCut =
+      strict &&
+      !clarification &&
+      answer !== undefined &&
+      workspace.cutAnswers.some((c) => endsAsCut(answer as string, c));
 
     let verifiedOutcome: VerifierOutcome | undefined;
     if (
@@ -1498,6 +1555,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       answer = settings.noAnswerText;
     }
 
+    const cut =
+      wasCut &&
+      verifiedOutcome !== 'not-covered' &&
+      !(settings.noAnswerText !== undefined && answer === settings.noAnswerText);
+    if (cut) {
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'answer-truncated',
+          maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+        },
+      };
+      const note = `\n\n${truncatedNotes[language]}`;
+      yield { type: 'kernel.part.delta', data: { text: note } };
+      answer = `${answer ?? ''}${note}`;
+    }
+
     const outputChunks = () =>
       sourcesFirst(
         workspace.sourceOrder.map((c) => workspace.chunks.get(c.chunkId) ?? c),
@@ -1526,8 +1600,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       settings.sources === 'read'
         ? outputChunks()
         : citeBy === 'excerpt'
-          ? citedExcerpts(outputChunks(), workspace)
-          : citedOnly(outputChunks(), workspace);
+          ? citedExcerpts(outputChunks(), workspace, strict)
+          : citedOnly(outputChunks(), workspace, strict);
     if (!clarification && citeBy !== 'excerpt' && answer && workspace.citations.length) {
       const numbered = numberByPublished(answer, workspace.citations, publishedChunks, (id) =>
         workspace.chunks.get(id),
@@ -1571,6 +1645,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
                 }),
             ...(citeBy === 'excerpt' ? { citeBy } : {}),
             ...(foundNothing ? { noAnswer: true } : {}),
+            ...(cut ? { truncated: true } : {}),
           },
         },
         sourcesPart(

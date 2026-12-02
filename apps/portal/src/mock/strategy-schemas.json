@@ -615,6 +615,20 @@
           "x-widget": "select",
           "x-right": "manage-services"
         },
+        "strictAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Strenge kildekrav til svaret",
+            "en": "Strict source rules for the answer"
+          },
+          "x-help": {
+            "nb": "Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
+            "en": "An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "search": {
           "type": "object",
           "properties": {

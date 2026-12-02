@@ -52,6 +52,10 @@ const nb = {
     help: 'Uten fotnoter i svaret følger alt som ble lest.',
     values: { cited: 'Bare de svaret viser til', read: 'Alt som ble lest' },
   },
+  strictAnswers: {
+    label: 'Strenge kildekrav til svaret',
+    help: 'Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
+  },
   search: { label: 'Søk' },
   'search.titleOverlapWeight': { label: 'Vekt på treff i tittelen' },
   'search.strategyQuota': { label: 'Treff sikret per søkemåte' },
@@ -136,6 +140,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     help: 'An answer without footnotes returns everything read.',
     values: { cited: 'Only those the answer cites', read: 'Everything read' },
   },
+  strictAnswers: {
+    label: 'Strict source rules for the answer',
+    help: 'An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.',
+  },
   search: { label: 'Search' },
   'search.titleOverlapWeight': { label: 'Weight of matches in the title' },
   'search.strategyQuota': { label: 'Results kept per search method' },
@@ -183,6 +191,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     sources: { 'x-advanced': true },
     verification: { 'x-advanced': true },
     abstain: { 'x-advanced': true },
+    strictAnswers: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },
 };
