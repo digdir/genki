@@ -97,8 +97,9 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
     [shot],
   );
   useNewArrival(api, tenant, waiting, arrive);
-  const prompt = newElementPrompt(t, zone, what, { shot: Boolean(shot), html });
-  const given = Boolean(shot || what.trim() || html.trim());
+  const usedHtml = withHtml ? html : '';
+  const prompt = newElementPrompt(t, zone, what, { shot: Boolean(shot), html: usedHtml });
+  const given = Boolean(shot || what.trim() || usedHtml.trim());
   const pick = (file: File | undefined) => {
     if (file && /^image\/(png|jpeg)$/.test(file.type))
       setShot({ name: file.name, url: URL.createObjectURL(file) });
@@ -196,11 +197,11 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
               <Details.Content>
                 {withHtml ? (
                   <Textfield
-                  label={t('studio.newHtml')}
-                  data-size="sm"
-                  multiline
-                  rows={3}
-                  value={html}
+                    label={t('studio.newHtml')}
+                    data-size="sm"
+                    multiline
+                    rows={3}
+                    value={html}
                     onChange={(e) => setHtml(e.target.value)}
                   />
                 ) : null}

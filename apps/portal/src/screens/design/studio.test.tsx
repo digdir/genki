@@ -616,7 +616,11 @@ describe('a new design element', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
     expect(within(sheet).getByText('Beskriv det eller legg ved et skjermbilde.')).toBeTruthy();
     fireEvent.click(within(sheet).getByText('Har du HTML eller en lenke?'));
-    expect(await within(sheet).findByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' })).toBeTruthy();
+    expect(
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
+    ).toBeTruthy();
   });
 
   it('makes an element from pasted HTML alone', async () => {
@@ -635,6 +639,32 @@ describe('a new design element', () => {
     expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).toContain(
       '<div class="border">Hei</div>',
     );
+  });
+
+  it('closing the HTML field leaves its text out of what goes to Claude', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    const toggle = within(sheet).getByText('Har du HTML eller en lenke?');
+    fireEvent.click(toggle);
+    fireEvent.change(
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
+      { target: { value: '<div class="hidden">Skjult</div>' } },
+    );
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(
+        within(sheet).queryByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' }),
+      ).toBeNull(),
+    );
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Hva skal det gjøre?' }), {
+      target: { value: 'en boks med tre lenker' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
+    const link = await within(sheet).findByRole('link', { name: /Åpne Claude/ });
+    expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).not.toContain('Skjult');
   });
 
   it('opens the element that arrives while it waits, not one that was there before', async () => {
@@ -669,9 +699,7 @@ const withStatus = (authorized: boolean) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (new URL(url, 'http://mock').pathname.endsWith('/design-connector/status'))
       return Response.json(
-        authorized
-          ? { authorized, authorizedUntil: '2099-01-01T00:00:00.000Z' }
-          : { authorized },
+        authorized ? { authorized, authorizedUntil: '2099-01-01T00:00:00.000Z' } : { authorized },
       );
     return base(input, init);
   };
