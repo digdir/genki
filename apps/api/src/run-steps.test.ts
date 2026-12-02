@@ -268,6 +268,82 @@ describe('the run mapper', () => {
     expect(JSON.stringify(hidden)).not.toContain('ECONNREFUSED');
   });
 
+  it('an agent search step shows it was reranked and how long the rerank took', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(2_000, {
+        kind: 'retrieval',
+        queries: ['ventetid'],
+        hits: [{ id: 'c1', document: 'd1' }],
+        reranked: { ms: 1_400 },
+      }),
+    ]);
+
+    const search = run.steps.find((s) => s.type === 'search');
+    expect(search?.summary).toBe('«ventetid» · 1 treff · rangert på nytt på 1,4 s');
+    expect(search?.warning).toBeUndefined();
+    expect(run.stats().warnings).toEqual([]);
+  });
+
+  it('a reranker that fails leaves the hybrid order and the search step warns', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(11_000, {
+        kind: 'retrieval',
+        queries: ['ventetid'],
+        hits: [{ id: 'c1', document: 'd1' }],
+        rerankFailed: true,
+      }),
+      notice(11_200, {
+        event: 'agent/turn-completed',
+        iteration: 0,
+        'tool-calls': [
+          { tool: 'search', args: { queries: ['ventetid'] }, 'ok?': true, 'duration-ms': 10_600 },
+        ],
+      }),
+    ]);
+
+    const search = run.steps.find((s) => s.type === 'search');
+    expect(search).toMatchObject({ warning: true, state: 'partial' });
+    expect(search?.blocks).toContainEqual({
+      kind: 'note',
+      text: 'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    });
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+  });
+
+  it('a service with no reranker shows no rerank on its search steps', () => {
+    seq = 0;
+    const search = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(700, { kind: 'retrieval', queries: ['ventetid'], hits: [{ id: 'c1' }] }),
+    ]).steps.find((s) => s.type === 'search');
+
+    expect(search?.summary).toBe('«ventetid» · 1 treff');
+    expect(JSON.stringify(search?.blocks)).not.toMatch(/rangert|rerang/i);
+  });
+
+  it('the rerank_results tool warns on the timeline when the reranker fails', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'rerank_results', iteration: 0 }),
+      notice(900, { stage: 'rerank-failed' }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+    expect(run.steps.some((s) => s.title === 'Rerangering feilet' && s.warning)).toBe(true);
+  });
+
   it('a search with no failed strategy is not marked as a warning', () => {
     seq = 0;
     const search = mapRun([
