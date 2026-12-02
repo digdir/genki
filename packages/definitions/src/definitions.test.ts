@@ -1086,6 +1086,28 @@ describe('compiling a service into capabilities', () => {
     ).not.toContain('foundry/gpt-4o');
   });
 
+  it('grants the verifier role its own model and passes the role to the strategy', () => {
+    const result = validateService(
+      withSpec({
+        model: {
+          primary: 'foundry/gpt-4o',
+          roles: { verifier: 'aivar/borealis' },
+          residency: 'norway',
+        },
+      }),
+      plugins,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+
+    const [compiled] = toCapabilities(result.definition, 1);
+    expect(
+      compiled?.capability.grants.filter((g) => g.port === 'model').map((g) => g.ref.id),
+    ).toContain('aivar/borealis');
+    expect(compiled?.capability.config).toMatchObject({
+      model: { roles: { verifier: 'aivar/borealis' } },
+    });
+  });
+
   it('shares a capability with every tenant when the service says so', () => {
     const result = validateService(example('klarsprak.yaml'), plugins);
     if (!result.ok) throw new Error('example does not validate');

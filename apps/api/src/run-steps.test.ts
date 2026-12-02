@@ -702,6 +702,67 @@ describe('the run mapper', () => {
     ]);
   });
 
+  it('shows the final verifier with its claims, what it removed and what is missing', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        verdict: 'partial',
+        called: true,
+        claims: 4,
+        removed: 1,
+        gaps: ['budsjettet for 2025'],
+      }),
+      notice(1, { stage: 'answer-discarded', reason: 'unsupported-claims' }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.title, s.summary, s.warning])).toEqual([
+      ['Kontrollerte svaret mot kildene', 'Delvis svar: noe mangler eller ble tatt ut', true],
+      ['Svarutkast forkastet', 'Påstander uten støtte i kildene ble tatt ut av svaret.', true],
+    ]);
+    expect(mapper.steps[0]?.blocks).toEqual([
+      {
+        kind: 'kv',
+        rows: [
+          ['Påstander', '4'],
+          ['Tatt ut', '1'],
+        ],
+      },
+      { kind: 'list', label: 'Dette mangler', items: ['budsjettet for 2025'] },
+    ]);
+  });
+
+  it('shows a verifier that could not check the answer as unchecked', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, {
+        stage: 'verifier',
+        outcome: 'partial',
+        called: true,
+        claims: 0,
+        removed: 0,
+        gaps: [],
+        degraded: true,
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.summary, s.warning])).toEqual([
+      ['Svaret kunne ikke kontrolleres', true],
+    ]);
+  });
+
+  it('shows a not covered verdict reached without a model call', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'verifier', outcome: 'not-covered', called: false, claims: 0, gaps: [] }),
+    ].flatMap((e) => mapper.push(e));
+
+    expect(mapper.steps.map((s) => [s.title, s.summary])).toEqual([
+      ['Kontrollerte svaret mot kildene', 'Kildene dekker ikke spørsmålet (uten modellkall)'],
+    ]);
+  });
+
   it('shows a clarification as the result', () => {
     seq = 0;
     const steps = mapRun([

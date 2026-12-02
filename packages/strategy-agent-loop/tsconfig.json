@@ -12,6 +12,9 @@
       "path": "../contracts"
     },
     {
+      "path": "../i18n"
+    },
+    {
       "path": "../kernel"
     },
     {

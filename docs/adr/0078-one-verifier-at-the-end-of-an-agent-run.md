@@ -1,0 +1,39 @@
+# 0078 One verifier at the end of an agent run, per claim, with an abstain policy
+
+Status: proposed, 2026-12-01 (built behind `verification: final`; the cascade stays the default)
+
+Left: the cascade itself is not removed or changed. No service uses `final` yet: it is chosen per service or variant after a golden-set run. The hosted assistant's `missing` step frame (component page «Fremgangsmåte») does not read the verifier's gaps yet.
+
+## Context
+
+The `agent-loop` strategy judges every round with a cascade: a read check, a shadow aggregate, a sufficiency gate, a grounding gate and response validation. On long research questions the read check says "still missing" nearly every round, so runs reach 11 to 17 rounds, and none of the judges checks the finished answer claim by claim: an answer can carry `[N]` markers that point to excerpts that do not state what the sentence says. A service whose promise is answers grounded in the documents it publishes needs every claim the reader sees to rest on an excerpt that was read.
+
+## Decision
+
+- **A service or variant chooses how its answer is checked,** with `spec.strategy.config.verification` in `agent-loop`: `cascade` (the default, unchanged) or `final`.
+- **With `final`, no judge runs during the loop.** The read check, the shadow aggregate, the sufficiency gate, the grounding gate and response validation do not run, and no gate hint reaches the model. The loop ends on its own: when the model answers without a tool call, when `generate_response` writes an answer, or when rounds or time run out, as before. The no-tool-call retry and its small-talk check, the read-before-answer nudge and the citation passes after the loop are unchanged.
+- **One verifier call at the end,** after the citation passes and before the sources are published. It goes through the model gate on `spec.model.roles.verifier` (a new optional role; without it the judge role, without that the primary model), with structured output (`jsonSchema`, name `answer_verdict`).
+  - The answer is split into numbered segments: sentences with the `[N]` markers that follow them (also after a space), a table row whole; headings, blank lines and code blocks are not claims unless they carry a marker (`packages/strategy-agent-loop/src/verifier.ts`).
+  - The verifier gets the question, the segments and only what the run read: the read excerpts and attachments, the text of sources an extra tool returned, and the results of `source_facts`, `service_facts` and extra tools that succeeded, each as untrusted data with its id and the markers that point to it, each source cut at 8,000 characters and all of them at 60,000. A source cut away is not there to back a claim.
+  - For each segment it returns whether it is a claim, whether a source states it, and the ids of those sources; and the gaps, the parts of the question the sources do not answer and the topics of unsupported claims.
+- **The platform, not the verifier, decides what is supported.** A claim stands only when the verifier names at least one source id the run actually read, and, when the segment has `[N]` markers, one of them points to such a source (the same excerpt with `citeBy: excerpt`, the same document with `citeBy: document`). A segment the verifier leaves out counts as an unsupported claim, and a segment with a marker is a claim whatever the verifier says. Unsupported claims are removed from the answer; markers are then renumbered and sources published from what is left.
+- **Three outcomes.**
+  - `answer`: every claim stands and there are no gaps. The answer is unchanged.
+  - `partial`: a claim was removed or there are gaps. The reader sees the answer that is left, then «Kildene dekker ikke alt du spør om. Dette mangler:» with the gaps as a list (at most five, 200 characters each, with any `[N]` taken out so a gap never cites), and how many claims were removed.
+  - `not-covered`: no claim stands. The answer becomes the service's `noAnswerText`, or «Kildene dekker ikke dette spørsmålet, så jeg kan ikke svare på det med kilder.», with no sources, no citations and `meta.noAnswer`. An answer that is already the service's no-answer text or the platform's fallback text is `not-covered` without a verifier call.
+  - A verifier that fails or returns no valid verdict is `partial` with «Svaret kunne ikke kontrolleres mot kildene. Les kildene selv før du bruker det.» and `degraded` in the event; a cancelled run still stops.
+- **The abstain policy is per service.** `spec.strategy.config.abstain.partial` says what a partial answer becomes: `gaps` (the default, shown with what is missing) or `not-covered`. `not-covered` cannot be turned off: an answer with no supported claim is never shown. The words are in bokmål and English through `@genai/i18n` (`verifier-text.ts`), chosen by the question's language; a nynorsk question gets bokmål.
+- **Run events.** The notice `{ stage: 'verifier', outcome, verdict, called, claims, removed, gaps, degraded? }`, where `verdict` is the outcome before the policy. A changed answer is sent again after `answer-discarded` with reason `unsupported-claims` or `not-covered`; gaps added to an unchanged answer are sent as a plain delta. The run timeline shows the step «Kontrollerte svaret mot kildene» with the outcome, the claims and removed counts and the gaps.
+
+## Why
+
+Per-round judges spend most of a long run deciding whether to keep reading, and still let an unsupported sentence through with a marker. One check of the finished answer, claim by claim, against what was read, is what the reader needs, and it costs one call. Letting the platform, not the model, decide that a marker points to the right source keeps a wrong citation from looking like support. Selective answering raises accuracy among the questions answered (Google's Sufficient Context work), and public-sector services prefer a partial answer with named gaps to a confident one.
+
+We turned down replacing the cascade outright: no golden-set run has compared them yet, so `final` sits beside it. We turned down letting the verifier choose the outcome: a model that misses a claim would then pass it; the outcome follows from the claims instead. We turned down a policy that can hide `not-covered`: it would put unsupported text in front of the reader.
+
+## Consequences
+
+- A service switches with one line of config per service or variant, and back the same way.
+- The verifier adds one model call per answer, on the role model the owner chooses; its cost goes into the cost model before a service turns it on.
+- The segmenter splits at full stops, so an abbreviation can split a sentence in two; each half is judged on its own, which can remove more than needed but never keeps an unsupported claim.
+- Not built: a golden-set comparison of `final` against the cascade, the `missing` step frame for the hosted assistant, and removing the cascade.

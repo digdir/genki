@@ -320,6 +320,12 @@ const nextMoves: Record<string, ApiKey> = {
   grounding: 'steps.nextGrounding',
 };
 
+const verifierOutcomes: Record<string, ApiKey> = {
+  answer: 'steps.verifierAnswer',
+  partial: 'steps.verifierPartial',
+  'not-covered': 'steps.verifierNotCovered',
+};
+
 const citationActions: Record<string, ApiKey> = {
   keep: 'steps.citationsKeep',
   'carry-through': 'steps.citationsCarry',
@@ -736,6 +742,7 @@ export class RunMapper {
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
     if (stage === 'citations') return this.citations(e, ts, prev, data);
+    if (stage === 'verifier') return this.verifier(e, ts, prev, data);
     if (stage === 'answer-discarded') return this.discarded(e, ts, data);
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
@@ -1304,6 +1311,47 @@ export class RunMapper {
     );
   }
 
+  private verifier(e: Event, ts: number, prev: number, data: Data) {
+    const outcome = lookup(verifierOutcomes, String(data.outcome ?? ''));
+    const gaps = (Array.isArray(data.gaps) ? data.gaps : []).filter(
+      (g): g is string => typeof g === 'string',
+    );
+    const claims = num(data.claims) ?? 0;
+    const removed = num(data.removed) ?? 0;
+    const summary =
+      data.degraded === true
+        ? t('steps.verifierUnchecked')
+        : data.called === false
+          ? t('steps.verifierNoCall', { outcome })
+          : outcome;
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'guard',
+        title: t('steps.verifierTitle'),
+        summary,
+        blocks: [
+          ...(claims
+            ? [
+                {
+                  kind: 'kv' as const,
+                  rows: [
+                    [t('steps.verifierClaims'), String(claims)],
+                    [t('steps.verifierRemoved'), String(removed)],
+                  ] as [string, string][],
+                },
+              ]
+            : []),
+          ...(gaps.length
+            ? [{ kind: 'list' as const, label: t('steps.verifierGaps'), items: gaps }]
+            : []),
+        ],
+        ...(data.outcome === 'answer' ? {} : { warning: true }),
+        ...this.rawOf(data),
+      }),
+      true,
+    );
+  }
+
   private discarded(e: Event, ts: number, data: Data) {
     // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
     if (data.reason === 'renumbered' || data.reason === 'uncited-blocks') {
@@ -1315,7 +1363,11 @@ export class RunMapper {
         ? t('steps.discardedUncited')
         : data.reason === 'beyond-decline'
           ? t('steps.discardedBeyondDecline')
-          : t('steps.discardedGate');
+          : data.reason === 'unsupported-claims'
+            ? t('steps.discardedUnsupported')
+            : data.reason === 'not-covered'
+              ? t('steps.discardedNotCovered')
+              : t('steps.discardedGate');
     this.warn(text);
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({

@@ -620,6 +620,13 @@
                 leftovers from the source format in the 37 answers. Two answers from 3 November had
                 markers with no source; the block draws those as text.
               </li>
+              <li>
+                A marker that leads to a source does not prove the source says it. An agent service
+                with <code>verification: final</code> (ADR 0078) checks each claim once at the end:
+                a sentence whose footnote leads to an excerpt that does not state it is taken out,
+                and the answer ends with what is missing. An answer with no supported claim says the
+                sources do not cover the question and has <code>noAnswer</code>, with no sources.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -634,6 +641,11 @@
                 kunnskapsassistenten's reference list starts each line with the publisher. The
                 contract's sources carry <code>publisher</code>. «Kopier kildeliste» puts it after
                 the title; «Svaret med kildeliste»'s «Kilder» still leaves it out.
+              </li>
+              <li>
+                The note on a partial answer, «Dette mangler:» with the gaps, is plain text at the
+                end of the answer today. Should it be its own part, so the block can draw it apart
+                from the answer?
               </li>
             </ul>
           </div>
