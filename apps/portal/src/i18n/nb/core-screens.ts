@@ -14,6 +14,7 @@ export const overview = defineNamespace({
   badgeReady: 'Klar',
   badgeUnknown: 'Ukjent',
   badgeErrorsToday: 'Feil i dag',
+  badgeApproval: 'Venter på svar',
   badgeNoSource: 'Ingen kilde',
   badgeFollowUp: 'Oppfølging',
   badgePartial: 'Delvis',
@@ -46,6 +47,13 @@ export const overview = defineNamespace({
   runsUnknown:
     'Vi fikk ikke sjekket kjøringene. Kjøringer som har feilet, vises ikke her før sjekken virker.',
   seeRuns: 'Se kjøringene',
+  approvalWaiting: ' venter på godkjenning.',
+  approvalsWaiting: {
+    one: '{count} kjøring venter på godkjenning.',
+    other: '{count} kjøringer venter på godkjenning.',
+  },
+  answer: 'Svar',
+  answerFor: 'Svar: {service}',
   seeRunsFor: 'Se kjøringene: {service}',
   partialText: {
     one: ': {skipped} av {total} dokumenter kunne ikke leses. Tjenestene bruker det ene andre.',
@@ -343,6 +351,8 @@ export const changes = defineNamespace({
   supportEnd: 'avsluttet støttetilgangen',
   supportExtend: 'forlenget støttetilgangen',
   taskCancel: 'avbrøt kjøringen',
+  runApprove: 'godkjente kjøringen',
+  runReject: 'avviste kjøringen',
   taskExport: 'eksporterte kjøringen',
   testsetSave: 'lagret testsettet',
   testcasePropose: 'foreslo et testtilfelle for',
@@ -375,7 +385,7 @@ export const noAccess = defineNamespace({
   product: 'Fellesløsning for generativ KI',
   yourOrg: 'virksomheten din',
   request:
-    'Hei!\n\nJeg trenger tilgang til {product} for {organisation}. Kan du gi meg rettigheten «Bruke tjenester»?\n\nHilsen {name}',
+    'Hei!\n\nJeg trenger tilgang til {product} for {organisation}. Kan du gi meg rettigheten «{right}» på ressursen «{resource}» i Altinn?\n\nHilsen {name}',
   mailSubject: 'Tilgang til {product}',
   checkAgain: 'Du har fortsatt ingen rettigheter. Prøv igjen om litt.',
   title: 'Du har ikke tilgang ennå',
@@ -384,12 +394,18 @@ export const noAccess = defineNamespace({
   whoHeading: 'Disse kan gi deg tilgang',
   whoLive: 'Spør den som styrer tilganger for {organisation}.',
   whoMock: 'De styrer tilganger for {organisation}.',
+  whoGroups:
+    'Du får tilgang når du legges til i en gruppe i Entra ID. Be {contact} om å legge deg til.',
+  whoGroupsDigdir:
+    'Du får tilgang når du legges til i en gruppe i Entra ID. Spør kontaktpersonen deres i Digdir via <link>Kontakt Digdir</link>.',
   askHeading: 'Hva du kan be om',
   askMost: 'De fleste trenger bare «Bruke tjenester».',
   useDesc: 'Kan bruke tjenestene virksomheten har tatt i bruk, i chat eller fra egne systemer.',
   servicesDesc: 'Kan lage, endre, teste og publisere tjenester, og styre tilgangen til dem.',
   datasetsDesc: 'Kan legge til dokumentsamlinger, endre kilder og styre hvem som kan søke i dem.',
   usageDesc: 'Kan se tokenforbruk, kostnad og kvote for virksomheten.',
+  blocksDesc:
+    'Kan legge til verktøy og koblinger i katalogen. De kan bruke virksomhetens hemmeligheter, så den gis bare til noen virksomheten stoler på med alle hemmelighetene.',
   sendHeading: 'Send en melding',
   suggested: 'Forslag til melding du kan sende',
   copyMessage: 'Kopier meldingen',

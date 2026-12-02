@@ -284,6 +284,7 @@ export const buildExampleUsage = (
         : { title: catalogue.services.find((s) => s.id === service)?.name ?? service }),
       usage,
       latency: latencyOf(usage.requests, index),
+      people: index === 0 ? null : 6 + index * 4,
     })),
     byModel: Object.entries(byModel).map(([model, usage]) => ({ model, usage })),
     byProject: (project ? exampleProjects.filter((p) => p.id === project) : exampleProjects).map(

@@ -986,6 +986,8 @@ textarea.design-code,
 }
 
 .studio-app {
+  position: relative;
+  isolation: isolate;
   max-width: 100%;
   overflow: hidden;
   border-radius: 8px;
@@ -1050,7 +1052,6 @@ textarea.design-code,
   gap: 14px;
   padding: 24px;
   font-size: 14px;
-  opacity: 0.5;
 }
 
 .studio-bubble {
@@ -1088,6 +1089,38 @@ textarea.design-code,
 .studio-mini .studio-app[data-width='mobile'] {
   width: 390px;
   zoom: 0.8;
+}
+
+.studio-focus {
+  position: absolute;
+  z-index: 100;
+  pointer-events: none;
+  outline: 2px dashed var(--studio-select);
+  outline-offset: 2px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 100vmax
+    color-mix(in srgb, var(--ds-color-neutral-background-default) 55%, transparent);
+}
+
+.studio-focus-name {
+  position: absolute;
+  bottom: 100%;
+  left: -4px;
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #1e2b3c;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.studio-focus[data-inside='true'] .studio-focus-name {
+  top: 4px;
+  bottom: auto;
+  left: 4px;
+  margin: 0;
 }
 
 .studio-outline {
@@ -1222,26 +1255,11 @@ textarea.design-code,
   background: var(--studio-claude-surface);
 }
 
-.studio-spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #d8ccf2;
-  border-top-color: var(--studio-claude);
-  border-radius: 50%;
-  animation: studio-spin 0.9s linear infinite;
-}
-
-@keyframes studio-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-spin {
-    animation: none;
-  }
+.studio-say {
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--ds-color-neutral-surface-tinted);
+  font-size: 13px;
 }
 
 .studio-pin {

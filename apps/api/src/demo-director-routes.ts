@@ -75,6 +75,7 @@ import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { documentDemoDirectorRoutes } from './openapi/demo-director.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { runPlatformService } from './platform-services.js';
+import { storedSystemReason } from './system-reasons.js';
 
 export const directorUnavailableType = 'urn:genai:problem:demo-director-unavailable';
 export const directorFailedType = 'urn:genai:problem:demo-director-failed';
@@ -840,7 +841,7 @@ export const createDemoDirectorModule =
               'platform.demo.recording.finish',
               {
                 tenant,
-                reason: 'recorded by the demo recorder',
+                reason: storedSystemReason('demoRecorder'),
                 target: `demo-line-preview:${id}`,
               },
               () =>

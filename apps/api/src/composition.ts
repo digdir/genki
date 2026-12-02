@@ -346,6 +346,7 @@ import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
 import { resultReviewsModule } from './result-reviews.js';
+import { createTenantRunApprovalModule } from './tenant-run-approval.js';
 import { tenantRunCancelModule } from './tenant-run-cancel.js';
 import { userPreferencesModule } from './user-preferences.js';
 import { featureFlagsModule, onForTenant } from './feature-flags.js';
@@ -494,6 +495,7 @@ export const platformModules: PlatformModuleFactory[] = [
   projectsModule,
   resultReviewsModule,
   tenantRunCancelModule,
+  createTenantRunApprovalModule,
   quotaRequestsModule,
   operatorInboxModule,
   platformStatusModule,

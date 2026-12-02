@@ -339,6 +339,23 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
   const found = options.documentsFound ?? exampleFound;
   const listings = options.listing ?? exampleListing;
 
+  const push = (fullId: string) => {
+    const pushing = options.pushes?.includes(fullId)
+      ? (pipelines.get(fullId) ?? []).find((p) => p.spec.source.kind === 'upload')
+      : undefined;
+    if (!pushing) return undefined;
+    const key = `${fullId}/${pushing.id}`;
+    const pushed: ExecutionView = {
+      id: `push-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      push: true,
+    };
+    executions.set(key, [pushed, ...(executions.get(key) ?? [])]);
+    polls.set(pushed.id, until);
+    return pushed.id;
+  };
+
   const find = (tenant: string, id: string) =>
     datasets.find((d) => d.fullId === id || d.fullId === `${tenant}/${id}`);
   const visible = (tenant: string) =>
@@ -676,7 +693,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     }
 
     const one =
-      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/cancel)?)?)?$/.exec(
+      /^\/tenants\/([^/]+)\/datasets\/([^/]+)(?:\/(pipelines|uploads)(?:\/([^/]+))?(?:\/(execute|executions)(?:\/([^/]+)\/(cancel|redrive))?)?)?$/.exec(
         path,
       );
     if (!one) return undefined;
@@ -685,7 +702,9 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
     const area = one[3];
     const item = one[4] ? decodeURIComponent(one[4]) : undefined;
     const action = one[5];
-    const cancelling = one[6] ? decodeURIComponent(one[6]) : undefined;
+    const runAction = one[7];
+    const cancelling = one[6] && runAction === 'cancel' ? decodeURIComponent(one[6]) : undefined;
+    const redriving = one[6] && runAction === 'redrive' ? decodeURIComponent(one[6]) : undefined;
     if (!dataset || !visible(tenant).includes(dataset)) return notFound();
     if (foreign(tenant, dataset) && (area || method !== 'GET')) return notFound();
 
@@ -710,6 +729,10 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         if (change.name) dataset.name = change.name;
         if (change.description !== undefined) dataset.description = change.description;
         if (change.searchScope) dataset.searchScope = change.searchScope;
+        if (change.residency) dataset.residency = change.residency;
+        if (change.filters) dataset.filters = change.filters;
+        if (change.facets) dataset.facets = change.facets;
+        if (change.valueTypes) dataset.valueTypes = change.valueTypes;
         return json(dataset);
       }
       if (method === 'DELETE') {
@@ -796,22 +819,8 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           ...files.filter((f) => !result.uploaded.some((u) => u.name === f.name)),
           ...result.uploaded,
         ]);
-        const pushing = options.pushes?.includes(dataset.fullId)
-          ? (pipelines.get(dataset.fullId) ?? []).find((p) => p.spec.source.kind === 'upload')
-          : undefined;
-        if (pushing && result.uploaded.length > 0) {
-          const key = `${dataset.fullId}/${pushing.id}`;
-          const pushed: ExecutionView = {
-            id: `push-${Date.now()}-${Math.round(Math.random() * 1000)}`,
-            status: 'running',
-            startedAt: new Date().toISOString(),
-            push: true,
-          };
-          executions.set(key, [pushed, ...(executions.get(key) ?? [])]);
-          polls.set(pushed.id, until);
-          return json({ ...result, run: pushed.id }, 201);
-        }
-        return json(result, 201);
+        const pushed = result.uploaded.length > 0 ? push(dataset.fullId) : undefined;
+        return json(pushed ? { ...result, run: pushed } : result, 201);
       }
       if (item && method === 'DELETE') {
         if (!files.some((f) => f.name === item)) return notFound();
@@ -819,6 +828,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           dataset.fullId,
           files.filter((f) => f.name !== item),
         );
+        push(dataset.fullId);
         return json({ deleted: item });
       }
       return undefined;
@@ -912,6 +922,19 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
         skipped: 0,
       };
       return json(cancelled);
+    }
+    if (action === 'executions' && redriving && method === 'POST') {
+      const found = (executions.get(key) ?? []).find((e) => e.id === redriving);
+      if (!found?.runsAsJobs || isOpen(found))
+        return json({ title: 'Invalid request', status: 400, errors: [] }, 400);
+      const reopened: ExecutionView = { ...found, status: 'running' };
+      delete reopened.endedAt;
+      executions.set(
+        key,
+        (executions.get(key) ?? []).map((e) => (e.id === reopened.id ? reopened : e)),
+      );
+      polls.set(reopened.id, until);
+      return json(reopened, 202);
     }
     if (action === 'execute' && method === 'POST') {
       const running: ExecutionView = {

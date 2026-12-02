@@ -23,7 +23,7 @@ import { isDevMode } from './boot-guard.js';
 import { appendVersion, serialized, type ConfigEntryStore } from './config-store.js';
 import { changeReasonOf } from './http.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
-import { rightRefused, type Right } from './rights.js';
+import { rightRefused, rightsOf, type Right } from './rights.js';
 
 export const serviceAccessKind = 'service-access';
 export const serviceAccessAction = 'platform.service.access';
@@ -272,16 +272,33 @@ export const createAccessPeopleModule =
       id: 'access-people',
       handlers,
       mount: (app, mounted) => {
-        const entered = async (c: Context, right?: Right) => {
+        const entered = async (c: Context, right?: Right | 'any') => {
           const principal = await mounted.authenticate(c.req.raw);
           if (!principal) return { response: problem(c, 401, 'Unauthorized') };
           const tenant = c.req.param('tenant') ?? '';
-          const result = enterTenant(c, mounted.access, principal, tenant, right);
-          return 'response' in result ? result : { principal: result.principal, tenant };
+          const result = enterTenant(
+            c,
+            mounted.access,
+            principal,
+            tenant,
+            right === 'any' ? undefined : right,
+          );
+          if ('response' in result) return result;
+          if (right === 'any' && rightsOf(result.principal, tenant).size === 0)
+            return {
+              response: problem(
+                c,
+                403,
+                'Du trenger en rettighet i organisasjonen for å se hvem som har tilgang',
+                [],
+                'no_platform_right',
+              ),
+            };
+          return { principal: result.principal, tenant };
         };
 
         app.get('/tenants/:tenant/access/people', async (c) => {
-          const guard = await entered(c);
+          const guard = await entered(c, 'any');
           if ('response' in guard) return guard.response;
           if (source.kind === 'entra-groups')
             return c.json({
@@ -298,7 +315,7 @@ export const createAccessPeopleModule =
         });
 
         app.get('/tenants/:tenant/access/services', async (c) => {
-          const guard = await entered(c);
+          const guard = await entered(c, 'any');
           if ('response' in guard) return guard.response;
           const limited = (await entries.latest({ kind: serviceAccessKind, scope: guard.tenant }))
             .filter((e) => !e.deleted)

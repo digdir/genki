@@ -1,6 +1,6 @@
 # 0060 People and service access from Altinn
 
-Status: proposed, 2026-11-18 (built against the local fakes; not yet run against Altinn tt02 or production; a limit per environment proposed in ADR 0064, 2026-11-19; an empty list when Entra groups give the rights, 2026-11-26)
+Status: proposed, 2026-11-18 (built against the local fakes; not yet run against Altinn tt02 or production; a limit per environment proposed in ADR 0064, 2026-11-19; an empty list when Entra groups give the rights, 2026-11-26; reading the lists needs a right, ADR 0036, 2026-12-01)
 
 ## Context
 
@@ -21,7 +21,7 @@ Reading rights from Altinn keeps one source of truth and lets the organisation's
 
 ## Consequences
 
-- New: `GET /tenants/{tenant}/access/people`, `GET /tenants/{tenant}/access/services` and `PUT /tenants/{tenant}/access/services/{service}`, in `apps/api/src/access-people.ts`, with tests in `apps/api/src/access-people.test.ts`, `packages/identity/src/altinn-people.test.ts` and `packages/identity/src/service-access.test.ts`.
+- New: `GET /tenants/{tenant}/access/people`, `GET /tenants/{tenant}/access/services` and `PUT /tenants/{tenant}/access/services/{service}`, in `apps/api/src/access-people.ts`, with tests in `apps/api/src/access-people.test.ts`, `packages/identity/src/altinn-people.test.ts` and `packages/identity/src/service-access.test.ts`. The two lists need at least one of the five rights (ADR 0036), so a member Altinn lists without any right does not see colleagues' rights ("refuses a member who holds no platform right to see who has access").
 - `createMockAltinnAccessManagement` serves the three Altinn reads from the local test data, and the HTTP client is tested against it.
 - `apps/api/src/main.ts` mounts the module and wraps the invoke policy with `serviceAccessPolicy`. Without `ALTINN_PEOPLE_URL` outside dev mode the people list answers `altinn_not_configured`, and the invoke check still applies to limited services.
 - `infra/env/test.bicepparam` passes the settings to genki-test from the GitHub variables and adds the secrets to Key Vault's list only once `ALTINN_PEOPLE_URL` is set; the setup steps are in `infra/README.md`, "Tilgang people list". Prod sets none.

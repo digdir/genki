@@ -1128,6 +1128,66 @@ describe('kernel: interrupts and approvals', () => {
 
     expect(await second.result).toEqual([textPart('Utkast')]);
   });
+
+  it('takes one answer to an interrupt when two arrive at once', async () => {
+    const kernel = kernelWith({
+      strategies: [approval],
+      capabilities: [capability('ka', 'approval')],
+    });
+    const first = await kernel.invoke(kari, 'ka', {});
+    await expect(first.result).rejects.toMatchObject({ code: 'interrupted' });
+
+    const answers = await Promise.allSettled([
+      kernel.resume(leader, first.task, 'i1', { data: { approved: true } }),
+      kernel.resume(leader, first.task, 'i1', { data: { approved: false } }),
+    ]);
+
+    expect(answers.map((a) => a.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const taken = answers.find((a) => a.status === 'fulfilled');
+    expect(await taken?.value.result).toEqual([textPart('Utkast')]);
+    const audit = await collect(await kernel.events(kari, first.task, { audience: 'audit' }));
+    expect(audit.filter((e) => e.type === 'kernel.interrupt.resolved')).toHaveLength(1);
+  });
+
+  it('records the person an operator answers for, and ignores one named by anyone else', async () => {
+    const platform: Principal = { kind: 'operator', issuer: 'platform', subject: 'approval' };
+    const kernel = kernelWith({
+      strategies: [approval],
+      capabilities: [capability('ka', 'approval')],
+    });
+    const answered = await kernel.invoke(kari, 'ka', {});
+    await expect(answered.result).rejects.toMatchObject({ code: 'interrupted' });
+    const claimed = await kernel.invoke(kari, 'ka', {});
+    await expect(claimed.result).rejects.toMatchObject({ code: 'interrupted' });
+
+    await (
+      await kernel.resume(
+        platform,
+        answered.task,
+        'i1',
+        { data: { approved: true } },
+        { onBehalfOf: leader },
+      )
+    ).result;
+    await (
+      await kernel.resume(
+        kari,
+        claimed.task,
+        'i1',
+        { data: { approved: true } },
+        { onBehalfOf: leader },
+      )
+    ).result;
+
+    const responderOf = async (task: string) =>
+      (
+        (await collect(await kernel.events(kari, task, { audience: 'audit' }))).find(
+          (e) => e.type === 'kernel.interrupt.resolved',
+        )?.data as { responder: { id: string } }
+      ).responder.id;
+    expect(await responderOf(answered.task)).toBe(JSON.stringify(['ansattporten', 'leder']));
+    expect(await responderOf(claimed.task)).toBe(JSON.stringify(['ansattporten', 'kari']));
+  });
 });
 
 describe('kernel: annotations and boot checks', () => {
