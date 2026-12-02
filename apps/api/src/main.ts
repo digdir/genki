@@ -13,6 +13,7 @@ import { hostnameSetupFrom } from './hostname-claims.js';
 import {
   assistantHostnameFrom,
   hostedHostnamesFrom,
+  hostedStagesFrom,
   hostView,
   reservedDomainsFrom,
 } from './hosts.js';
@@ -558,6 +559,7 @@ if (platformLogin)
 const hostnameClaims = db?.hostnameClaims ?? new InMemoryHostnameClaims();
 const hosting = {
   hostnames: hostedHostnames,
+  stages: hostedStagesFrom(process.env),
   reservedDomains: reservedDomainsFrom(process.env),
   assistantHostname: assistantHostnameFrom(process.env),
   claims: hostnameClaims,
@@ -881,6 +883,7 @@ const app = createApp(version, {
     lifecycle: platform.lifecycle,
     drafts: platform.serviceDrafts,
     environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
+    serviceAddress: platform.serviceAddress,
     unmaskedInput: platform.unmaskedInput,
     themeProblems: platform.themeProblems,
     names: actorNames(configEntries),

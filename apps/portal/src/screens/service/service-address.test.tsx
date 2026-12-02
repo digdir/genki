@@ -6,7 +6,8 @@ import { createApiClient } from '../../api';
 import { RightsProvider } from '../../Shell';
 import { expectAccessible } from '../../test-utils';
 import type { HostnameView, PortalRight } from '../../types';
-import { ServiceAddress, ServiceWebPage } from './ServiceAddress';
+import { translator } from '../../i18n';
+import { addressNote, ServiceAddress, ServiceWebPage } from './ServiceAddress';
 
 afterEach(cleanup);
 
@@ -122,7 +123,7 @@ describe('the address of a service', () => {
     const open = await screen.findByRole('link', { name: /Åpne tjenesten/ });
 
     expect(open.getAttribute('href')).toBe('https://ka.example.no/');
-    expect(screen.getAllByText('Aktiv')).toHaveLength(2);
+    expect(screen.getAllByText('Klar')).toHaveLength(2);
     expectAccessible();
   });
 
@@ -132,9 +133,8 @@ describe('the address of a service', () => {
       view('qa.example.no', { state: 'failed', failure: 'not_verified' }),
     ]);
 
-    expect(await screen.findByText('Settes opp')).toBeTruthy();
-    expect(screen.getByText('Feilet')).toBeTruthy();
-    expect(screen.getByText('Fant ikke DNS-postene.')).toBeTruthy();
+    expect(await screen.findByText('Venter på sertifikat')).toBeTruthy();
+    expect(screen.getByText('Feilet: Fant ikke DNS-postene.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
   });
 
@@ -163,7 +163,7 @@ describe('the address of a service', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Få en adresse' }));
 
-    expect(await screen.findByText('Settes opp')).toBeTruthy();
+    expect(await screen.findByText('Venter på sertifikat')).toBeTruthy();
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({
       path: '/api/tenants/991825827/services/klarsprak/address',
       reason: 'Gir tjenesten en adresse',
@@ -171,18 +171,13 @@ describe('the address of a service', () => {
     expect(screen.queryByRole('button', { name: 'Få en adresse' })).toBeNull();
   });
 
-  it('explains that a design under Utforming and a publish give the service an address, with no button', async () => {
-    setup([], { hasApp: false });
+  it('shows nothing for a service without an interface and no addresses', async () => {
+    const { calls } = setup([], { hasApp: false });
 
-    expect(
-      await screen.findByText(
-        /Tjenesten får en egen nettside når den har en utforming under Utforming/,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Gå til Utforming' }).getAttribute('href')).toBe(
-      '#/services/klarsprak/interface',
-    );
-    expect(screen.queryByRole('button', { name: 'Få en adresse' })).toBeNull();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('heading', { name: 'Adresse' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('adds and removes an own domain', async () => {
@@ -223,6 +218,15 @@ describe('the address of a service', () => {
     expect(screen.queryByRole('button', { name: 'Få en adresse' })).toBeNull();
   });
 
+  it('says a name the platform opens is managed by the platform, and offers no removal', async () => {
+    setup([view('kunnskap.apps.genki-test.digdir.cloud', { id: null, managed: true })]);
+
+    expect(await screen.findByText('Styres av plattformen')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Fjern kunnskap.apps.genki-test.digdir.cloud' }),
+    ).toBeNull();
+  });
+
   it('speaks English', async () => {
     setup([view('ka.example.no', { state: 'pending-dns' })], { locale: 'en' });
 
@@ -241,27 +245,64 @@ describe('the own web page of a service, in Kanaler and on Oversikt', () => {
     expectAccessible();
   });
 
-  it('says the address is being set up and takes minutes while it binds', async () => {
+  it('marks a served address ready', async () => {
+    setup([view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true })], { page: true });
+
+    expect(await screen.findByText('Klar')).toBeTruthy();
+  });
+
+  it('says the address waits for DNS before its records check out', async () => {
+    setup(
+      [view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true, state: 'pending-dns' })],
+      { page: true },
+    );
+
+    expect(await screen.findByText('Venter på DNS')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('says the address waits for its certificate while it binds', async () => {
     setup([view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true, state: 'binding' })], {
       page: true,
     });
 
-    expect(await screen.findByText('Settes opp')).toBeTruthy();
-    expect(screen.getByText('Tar noen minutter.')).toBeTruthy();
+    expect(await screen.findByText('Venter på sertifikat')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('explains what gives a service without a design its address', async () => {
-    setup([], { page: true, hasApp: false });
+  it('says why the address failed', async () => {
+    setup(
+      [
+        view('klarsprak.apps.genki-test.digdir.cloud', {
+          assigned: true,
+          state: 'failed',
+          failure: 'expired',
+        }),
+      ],
+      { page: true, locale: 'en' },
+    );
 
-    expect(await screen.findByRole('link', { name: 'Gå til Utforming' })).toBeTruthy();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(
+      await screen.findByText('Failed: The DNS records were not in place within 7 days.'),
+    ).toBeTruthy();
+  });
+
+  it('shows nothing and asks nothing for a service without an interface', async () => {
+    const { calls } = setup([view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true })], {
+      page: true,
+      hasApp: false,
+    });
+
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/klarsprak\.apps/)).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   it('asks nothing of the API before the service is published', async () => {
     const { calls } = setup([], { page: true, published: false, hasApp: true });
 
-    expect(await screen.findByRole('link', { name: 'Gå til Utforming' })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('button')).toBeNull();
     expect(calls).toEqual([]);
   });
 
@@ -270,7 +311,7 @@ describe('the own web page of a service, in Kanaler and on Oversikt', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Få en adresse' }));
 
-    expect(await screen.findByText('Settes opp')).toBeTruthy();
+    expect(await screen.findByText('Venter på sertifikat')).toBeTruthy();
     expect(calls.find((c) => c.method === 'POST')?.path).toBe(
       '/api/tenants/991825827/services/klarsprak/address',
     );
@@ -339,5 +380,37 @@ describe('the own web page of a service, in Kanaler and on Oversikt', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Få en adresse' }));
 
     expect((await screen.findByRole('alert')).textContent).toBe(text);
+  });
+});
+
+describe('the note after a publish, promote or rollback', () => {
+  const t = translator('nb');
+
+  it.each([
+    [
+      { outcome: 'assigned', hostname: 'klarsprak.apps.genki.digdir.cloud', state: 'binding' },
+      'Tjenesten får adressen klarsprak.apps.genki.digdir.cloud om noen minutter.',
+    ],
+    [{ outcome: 'failed' }, 'Tjenesten fikk ingen adresse. Prøv «Få en adresse» under Oppsett.'],
+    [
+      { outcome: 'assigned', hostname: 'klarsprak.apps.genki.digdir.cloud', state: 'lapsed' },
+      'Tjenesten fikk ingen adresse. Prøv «Få en adresse» under Oppsett.',
+    ],
+    [
+      { outcome: 'skipped', reason: 'operators_only' },
+      'Nå kan bare plattformens operatører gi en adresse.',
+    ],
+  ] as const)('says %j in plain words', (address, text) => {
+    expect(addressNote(address, t)).toBe(text);
+  });
+
+  it.each([
+    [{ outcome: 'assigned', hostname: 'klarsprak.apps.genki.digdir.cloud', state: 'active' }],
+    [{ outcome: 'assigned', hostname: 'klarsprak.apps.genki.digdir.cloud', state: 'removing' }],
+    [{ outcome: 'skipped', reason: 'no_interface' }],
+    [{ outcome: 'skipped', reason: 'no_zone' }],
+    [undefined],
+  ] as const)('says nothing for %j', (address) => {
+    expect(addressNote(address, t)).toBeUndefined();
   });
 });

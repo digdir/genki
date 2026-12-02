@@ -8,6 +8,7 @@ import type {
   OperationTryOutcome,
 } from '@genai/composition';
 import type { Event, Principal, Task } from '@genai/contracts';
+import type { AddressOutcome } from './hostname-claims.js';
 import type {
   DefinitionStore,
   PluginSchemas,
@@ -106,6 +107,12 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   traceDeliveries?: TraceDeliveryStore;
   evalSlots?: EvalSlots;
   pinService?(tenant: string, service: string, version: number): Promise<string | undefined>;
+  serviceAddress?(
+    tenant: string,
+    service: string,
+    principal: Principal,
+    reason: string,
+  ): Promise<AddressOutcome>;
   kernel: Kernel;
   operations?: {
     tier: EnvironmentTier;

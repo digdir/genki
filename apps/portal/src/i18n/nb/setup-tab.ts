@@ -48,8 +48,8 @@ export const setup = defineNamespace({
   startChatOwn: 'Plattformens chat',
   startFrontends: 'egne løsninger: {names}',
   registeredFrontends:
-    'Registrerte egne løsninger: {names}. De styres under «Egne løsninger» over.',
-  noFrontends: 'Ingen egne løsninger er registrert. Registrer dem under «Egne løsninger» over.',
+    'Registrerte egne løsninger: {names}. De styres under «Egne løsninger» nedenfor.',
+  noFrontends: 'Ingen egne løsninger er registrert. Registrer dem under «Egne løsninger» nedenfor.',
   startApi: 'API',
   startMcp: 'MCP',
   startOpenai: 'OpenAI-kompatibelt API',

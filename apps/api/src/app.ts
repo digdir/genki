@@ -158,6 +158,7 @@ export type PlatformOptions = Authentication & {
   models?: ModelAdmin;
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: DefinitionsApiOptions['environments'];
+  serviceAddress?: DefinitionsApiOptions['serviceAddress'];
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
   themeProblems?: DefinitionsApiOptions['themeProblems'];
   names?: ActorNames;
@@ -331,6 +332,9 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       access,
       ...(options.platform.drafts ? { drafts: options.platform.drafts } : {}),
       ...(options.platform.environments ? { environments: options.platform.environments } : {}),
+      ...(options.platform.serviceAddress
+        ? { serviceAddress: options.platform.serviceAddress }
+        : {}),
       ...(options.platform.unmaskedInput ? { unmaskedInput: options.platform.unmaskedInput } : {}),
       ...(options.platform.themeProblems ? { themeProblems: options.platform.themeProblems } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),

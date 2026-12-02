@@ -94,6 +94,7 @@ const boot = async (lockdown = false) => {
       admin,
       drafts: platform.serviceDrafts,
       environments: (tenant, id) => environmentsOf(platform.configEntries, tenant, id),
+      serviceAddress: platform.serviceAddress,
       lockdown,
     },
   });
@@ -627,6 +628,12 @@ describe('where a publish goes', () => {
       { name: 'prod', version: 1, followsPublishes: false },
       { name: 'test', version: 2, followsPublishes: true },
     ]);
+  });
+
+  it('says why a publish gave the service no address', async () => {
+    const env = await boot();
+    const result = await env.publish({ purpose: 'Svarer grundig' });
+    expect(result.body.address).toEqual({ outcome: 'skipped', reason: 'no_zone' });
   });
 
   it('says prod follows a publish when the service has no other environment', async () => {

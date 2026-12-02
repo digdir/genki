@@ -110,6 +110,7 @@ import { setAt } from '../../definition-path';
 import { checkFlowInputs } from '../../data/flow-inputs';
 import { hasOperationSteps, operationKindsIn } from '../../data/step-operations';
 import { PublishedTest } from '../service/PublishedTest';
+import { addressNote } from '../service/ServiceAddress';
 import { useServiceAddress } from '../service/service-address';
 import { DraftOutdated, type ConflictPick } from './DraftOutdated';
 import type { VersionItem } from './VersionsTab';
@@ -972,8 +973,6 @@ export const Builder = ({
     id,
     Boolean((draftBar && liveVersion) || (live && !isNew && showsInUse)),
   );
-  // A published service whose address sources both answered without one.
-  const noAddress = !address && addressKnown && !archived;
   const inUseVersion =
     pointers.status === 'ready'
       ? (pointers.data?.environments?.find((e) => e.name === productionEnvironment)?.version ??
@@ -995,6 +994,15 @@ export const Builder = ({
     () => (inUseBase ? asServiceDefinition(inUseBase.definition) : undefined),
     [inUseBase],
   );
+  const productionHasApp = inUseDefinition?.spec.interface?.layout !== undefined;
+  // A published service whose address sources both answered without one.
+  const noAddress = productionHasApp && !address && addressKnown && !archived;
+  const addressOnPublish =
+    !productionHasApp &&
+    service.spec.interface?.layout !== undefined &&
+    !address &&
+    addressKnown &&
+    !archived;
   const fileKey = JSON.stringify([
     service.spec.input.accepts,
     service.spec.knowledge?.runtimeDocuments === true,
@@ -1478,7 +1486,9 @@ export const Builder = ({
       actorLabel(result.publishedBy, tRef.current, result.publishedByName),
       reason,
     );
-    await giveUsers(result, reason);
+    const given = await giveUsers(result, reason);
+    const note = given === null ? undefined : addressNote(given ?? result.address, tRef.current);
+    if (note) setFlash((said) => (said ? `${said} ${note}` : note));
     if (isNew && serverDraft) window.location.replace(`#${servicePath(result.id)}`);
   };
 
@@ -1487,21 +1497,28 @@ export const Builder = ({
       const environments =
         result.environments ?? (await api.environments.list(tenant, id)).environments;
       const prod = environments.find((e) => e.name === productionEnvironment);
-      if (!prod || prod.version === result.version) return;
+      if (!prod || prod.version === result.version) return undefined;
       const follower = environments.find((e) => e.followsPublishes && e.version === result.version);
-      if (follower)
-        await api.environments.promote(
-          tenant,
-          id,
-          productionEnvironment,
-          follower.name,
-          reason,
-          result.version,
-        );
-      else
-        await api.environments.rollback(tenant, id, productionEnvironment, result.version, reason);
+      const moved = follower
+        ? await api.environments.promote(
+            tenant,
+            id,
+            productionEnvironment,
+            follower.name,
+            reason,
+            result.version,
+          )
+        : await api.environments.rollback(
+            tenant,
+            id,
+            productionEnvironment,
+            result.version,
+            reason,
+          );
+      return moved.address;
     } catch {
       setFlash(tRef.current('edition.notGivenToUsers'));
+      return null;
     } finally {
       setPointerRound((r) => r + 1);
     }
@@ -1773,7 +1790,7 @@ export const Builder = ({
           ? 'I test'
           : init.status;
 
-  const setup = (only: SectionId[], area?: SetupArea) => (
+  const setup = (only: SectionId[], area?: SetupArea, showWebPage = true) => (
     <SetupTab
       area={area}
       {...(readOnly ? {} : { ask: send })}
@@ -1807,7 +1824,8 @@ export const Builder = ({
       sections={only}
       readOnly={readOnly}
       inUse={publishedDefinition}
-      productionHasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+      productionHasApp={productionHasApp}
+      showWebPage={showWebPage}
       fileInput={fileInput}
       {...(frontends ? { frontends } : {})}
       inputLockedIds={publishedFieldIds}
@@ -2014,7 +2032,7 @@ export const Builder = ({
             />
           ) : item === 'channels' && !isNew ? (
             <>
-              {detail?.split('/')[1] ? null : setup(setupSections, item)}
+              {detail?.split('/')[1] ? null : setup(setupSections, item, false)}
               <ServiceChannels
                 api={api}
                 tenant={tenant}
@@ -2022,7 +2040,7 @@ export const Builder = ({
                 publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
                 onFrontends={setFrontends}
                 frontend={detail?.split('/')[1]}
-                hasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+                hasApp={productionHasApp}
                 listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
                 titled={false}
               />
@@ -2311,6 +2329,8 @@ export const Builder = ({
                 >
                   {t('edition.noAddress')}
                 </Link>
+              ) : addressOnPublish ? (
+                <span className="meta service-no-address">{t('edition.addressOnPublish')}</span>
               ) : null}
               <Button asChild variant="secondary" data-size="sm">
                 <a href={`#${servicePath(routeId, 'interface', '/preview')}`}>

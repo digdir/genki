@@ -14,9 +14,8 @@ import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
-import type { HostnameState, HostnameView } from '../../types';
+import type { AddressOutcome, HostnameState, HostnameView } from '../../types';
 import { problemText } from './ServiceKeys';
-import { servicePath } from './sections';
 import './service-address.css';
 
 type Visible = Exclude<HostnameState, 'removed'>;
@@ -44,6 +43,19 @@ const failureText = (failure: string | null): PlainKey | undefined => {
   if (failure.startsWith('not_verified')) return 'serviceAddress.failedNotVerified';
   if (failure.startsWith('expired')) return 'serviceAddress.failedExpired';
   return 'serviceAddress.failedBind';
+};
+
+/** What a publish, promote or rollback should tell the owner about the address, if anything. */
+export const addressNote = (address: AddressOutcome | undefined, t: T) => {
+  if (address?.outcome === 'failed') return t('serviceAddress.noteFailed');
+  if (address?.outcome === 'skipped' && address.reason === 'operators_only')
+    return t('serviceAddress.operatorsOnly');
+  if (address?.outcome !== 'assigned' || !address.hostname) return undefined;
+  if (address.state === 'binding' || address.state === 'pending-dns')
+    return t('serviceAddress.noteComing', { hostname: address.hostname });
+  if (address.state === 'failed' || address.state === 'lapsed')
+    return t('serviceAddress.noteFailed');
+  return undefined;
 };
 
 export const activeAddress = (hostnames: readonly HostnameView[]) => {
@@ -112,29 +124,25 @@ const useHostnames = (api: ApiClient, tenant: string, service: string, published
   return { state, error, busy, act, give };
 };
 
+const stateLabel = (h: HostnameView, t: T) => {
+  const failure = h.state === 'failed' ? failureText(h.failure) : undefined;
+  return failure
+    ? t('serviceAddress.failedWith', { reason: t(failure) })
+    : t(stateText[h.state as Visible]);
+};
+
 const NoAddress = ({
-  service,
-  hasApp,
   assigns,
   canManage,
   busy,
   onGive,
 }: {
-  service: string;
-  hasApp: boolean;
   assigns: boolean;
   canManage: boolean;
   busy: boolean;
   onGive: () => void;
 }) => {
   const t = useT();
-  if (!hasApp)
-    return (
-      <Paragraph data-size="sm" className="meta">
-        {t('serviceAddress.needsApp')}{' '}
-        <Link href={`#${servicePath(service, 'interface')}`}>{t('serviceAddress.toDesign')}</Link>
-      </Paragraph>
-    );
   if (!assigns)
     return (
       <Paragraph data-size="sm" className="meta">
@@ -172,11 +180,10 @@ export const ServiceWebPage = ({
   canManage: boolean;
 }) => {
   const t = useT();
-  const { state, error, busy, give } = useHostnames(api, tenant, service, published);
+  const { state, error, busy, give } = useHostnames(api, tenant, service, published && hasApp);
   const data = state.status === 'ready' ? state.data : undefined;
-  if (published && !data) return null;
-  const main = mainHostname(data?.hostnames ?? []);
-  const failure = main ? failureText(main.failure) : undefined;
+  if (!published || !hasApp || !data) return null;
+  const main = mainHostname(data.hostnames);
   return (
     <div className="stack-xs fe-webpage">
       {error ? (
@@ -184,35 +191,24 @@ export const ServiceWebPage = ({
           {error}
         </Alert>
       ) : null}
-      {main?.state === 'active' ? (
-        <Link href={`https://${main.hostname}/`} target="_blank" rel="noopener noreferrer">
-          {main.hostname}
-          <Icon icon={ExternalLinkIcon} />
-          <span className="visually-hidden"> {t('serviceAddress.opensInNewTab')}</span>
-        </Link>
-      ) : main ? (
-        <>
-          <span>
-            <strong>{main.hostname}</strong>{' '}
-            <Tag data-size="sm" data-color={stateColor[main.state as Visible]}>
-              {t(stateText[main.state as Visible])}
-            </Tag>
-          </span>
-          {main.state === 'binding' ? (
-            <span className="meta">{t('serviceAddress.takesMinutes')}</span>
-          ) : null}
-          {failure ? <span className="meta">{t(failure)}</span> : null}
-        </>
+      {main ? (
+        <span>
+          {main.state === 'active' ? (
+            <Link href={`https://${main.hostname}/`} target="_blank" rel="noopener noreferrer">
+              {main.hostname}
+              <Icon icon={ExternalLinkIcon} />
+              <span className="visually-hidden"> {t('serviceAddress.opensInNewTab')}</span>
+            </Link>
+          ) : (
+            <strong>{main.hostname}</strong>
+          )}{' '}
+          <Tag data-size="sm" data-color={stateColor[main.state as Visible]}>
+            {stateLabel(main, t)}
+          </Tag>
+        </span>
       ) : null}
-      {!main || (!main.assigned && main.state !== 'active' && hasApp && canManage) ? (
-        <NoAddress
-          service={service}
-          hasApp={hasApp && published}
-          assigns={data?.assigns ?? false}
-          canManage={canManage}
-          busy={busy}
-          onGive={give}
-        />
+      {!main || (!main.assigned && main.state !== 'active' && canManage) ? (
+        <NoAddress assigns={data.assigns} canManage={canManage} busy={busy} onGive={give} />
       ) : null}
     </div>
   );
@@ -220,6 +216,7 @@ export const ServiceWebPage = ({
 
 export const ServiceWebPageSection = (props: Parameters<typeof ServiceWebPage>[0]) => {
   const t = useT();
+  if (!props.hasApp) return null;
   return (
     <section aria-labelledby="webpage-h" className="stack-sm">
       <Heading level={3} data-size="2xs" id="webpage-h">
@@ -252,6 +249,7 @@ export const ServiceAddress = ({
   const shown = hostnames.filter((h) => h.state !== 'removed');
   const open = activeAddress(shown);
   const hasAssigned = shown.some((h) => h.assigned || h.managed);
+  if (!hasApp && shown.length === 0) return null;
 
   const add = async () => {
     const hostname = domain.trim().toLowerCase();
@@ -292,7 +290,7 @@ export const ServiceAddress = ({
         <ul className="fe-address-list">
           {shown.map((h) => {
             const visible = h.state as Visible;
-            const failure = failureText(h.failure);
+            const failure = h.state === 'failed' ? undefined : failureText(h.failure);
             return (
               <li key={h.id ?? h.hostname} className="stack-xs">
                 <div className="row-between">
@@ -309,7 +307,7 @@ export const ServiceAddress = ({
                       <strong>{h.hostname}</strong>
                     )}{' '}
                     <Tag data-size="sm" data-color={stateColor[visible]}>
-                      {t(stateText[visible])}
+                      {stateLabel(h, t)}
                     </Tag>
                   </span>
                   {canManage && !h.managed && h.state !== 'removing' ? (
@@ -333,6 +331,11 @@ export const ServiceAddress = ({
                     </Button>
                   ) : null}
                 </div>
+                {h.managed ? (
+                  <Paragraph data-size="sm" className="meta">
+                    {t('serviceAddress.managedNote')}
+                  </Paragraph>
+                ) : null}
                 {h.redirectTo ? (
                   <Paragraph data-size="sm" className="meta">
                     {t('serviceAddress.redirectsTo', { hostname: h.redirectTo })}
@@ -374,14 +377,7 @@ export const ServiceAddress = ({
         </ul>
       )}
       {shown.length === 0 || (canManage && assigns && hasApp && !hasAssigned) ? (
-        <NoAddress
-          service={service}
-          hasApp={hasApp}
-          assigns={assigns}
-          canManage={canManage}
-          busy={busy}
-          onGive={give}
-        />
+        <NoAddress assigns={assigns} canManage={canManage} busy={busy} onGive={give} />
       ) : null}
       {canManage && client ? (
         <form

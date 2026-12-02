@@ -694,6 +694,7 @@ module apps 'modules/containerapps.bicep' = {
       OPERATOR_SUBJECTS: operatorSubjects
       PLATFORM_TENANT: platformTenant
       GENAI_HOSTED_HOSTNAMES: join(map(allServedNames, h => '${h.hostname}=${h.tenant}'), ',')
+      GENAI_HOSTED_HOSTNAME_STAGES: join(map(concat(servedNames, previousHosted), h => '${h.hostname}=${h.stage}'), ',')
       GENAI_ASSISTANT_HOSTNAME: assistantHostEnabled ? (liveHostnames.?assistant ?? '') : ''
       PLATFORM_LOGIN_CLIENT_ID: platformLoginOn ? platformLoginClientId : ''
       PLATFORM_LOGIN_HOSTNAME: liveLoginHostname

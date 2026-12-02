@@ -22,8 +22,22 @@ export interface PublishedDefinition extends VersionSummary {
   files?: Record<string, string>;
 }
 
+export interface AddressOutcome {
+  outcome: 'assigned' | 'skipped' | 'failed';
+  hostname?: string;
+  state?: HostnameState;
+  reason?:
+    | 'no_zone'
+    | 'not_published'
+    | 'no_interface'
+    | 'had_address'
+    | 'has_hostname'
+    | 'operators_only';
+}
+
 export interface PublishResult extends PublishedDefinition {
   environments?: { name: string; version: number | null; followsPublishes: boolean }[];
+  address?: AddressOutcome;
 }
 
 export interface DefinitionWithHistory {
