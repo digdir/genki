@@ -460,8 +460,7 @@ export const briefProblem = (
     return t('studio.briefTooLong', { max: formatNumber(demoBriefMaxChars) });
   const errors = error.problem?.errors ?? [];
   if (errors.some((e) => /key or token/.test(e.message))) return t('studio.briefHasKey');
-  const detail = errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join('; ');
-  return detail ? t('studio.briefRefused', { detail }) : t('studio.briefRefusedPlain');
+  return t('studio.briefRefusedPlain');
 };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));

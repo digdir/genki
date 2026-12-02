@@ -116,7 +116,6 @@ export const studio = {
   briefOver: '{used} of {max} characters. Shorten the message to send it.',
   briefTooLong: 'The message is too long. The director takes at most {max} characters.',
   briefHasKey: 'The message looks like it holds a key or token. Remove it and send again.',
-  briefRefused: 'The director could not take the message: {detail}',
   briefRefusedPlain: 'The director could not take the message. Check it and send again.',
   draftInvalid:
     'The draft broke the rules for a film, so nothing was saved. Try again, or make the brief shorter.',

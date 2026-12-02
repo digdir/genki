@@ -116,7 +116,6 @@ export const studio = defineNamespace({
   briefTooLong: 'Meldingen er for lang. Regissøren tar høyst {max} tegn.',
   briefHasKey:
     'Meldingen ser ut til å inneholde en nøkkel eller et token. Fjern det og send på nytt.',
-  briefRefused: 'Regissøren kunne ikke ta imot meldingen: {detail}',
   briefRefusedPlain: 'Regissøren kunne ikke ta imot meldingen. Se over den og send på nytt.',
   draftInvalid:
     'Utkastet brøt reglene for en film, så ingenting ble lagret. Prøv igjen, eller gjør beskrivelsen kortere.',

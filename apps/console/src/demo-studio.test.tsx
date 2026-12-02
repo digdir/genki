@@ -987,11 +987,21 @@ describe('a new film from an idea', () => {
     expect(briefProblem(t, String, tooBig, over, 'studio.draftFailed')).toBe(
       `Meldingen er for lang. Regissøren tar høyst ${demoBriefMaxChars} tegn.`,
     );
-    expect(briefProblem(t, String, tooBig, 'kort', 'studio.draftFailed')).toBe(
-      'Regissøren kunne ikke ta imot meldingen: description: Too big',
-    );
     expect(briefProblem(t, String, new Error('x'), 'kort', 'studio.draftFailed')).toBe(
       'Kunne ikke lage steg. Prøv igjen.',
+    );
+  });
+
+  it('shows the plain catalogue text for an unrecognised refusal, never the API English message', () => {
+    const refused = new ApiError(400, {
+      type: 'about:blank',
+      title: 'Bad request',
+      status: 400,
+      errors: [{ path: 'description', message: 'Too big' }],
+    });
+
+    expect(briefProblem(translator('nb'), String, refused, 'kort', 'studio.draftFailed')).toBe(
+      'Regissøren kunne ikke ta imot meldingen. Se over den og send på nytt.',
     );
   });
 
