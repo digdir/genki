@@ -168,6 +168,7 @@ const throughAdminTasks = [
   'POST /tenants/:tenant/datasets/:id/enrichment/hypothetical-questions/revert',
   'POST /tenants/:tenant/datasets/:id/uploads',
   'POST /tenants/:tenant/import',
+  'POST /tenants/:tenant/kept-documents/erase',
   'POST /tenants/:tenant/maskinporten-clients',
   'POST /tenants/:tenant/projects',
   'POST /tenants/:tenant/projects/:project/points',

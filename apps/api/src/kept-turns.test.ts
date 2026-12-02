@@ -105,7 +105,7 @@ describe('a run that read a kept document', () => {
     expect((await timeline('ingrid')).status).toBe(403);
   });
 
-  it("never shows a kept turn's content to an operator, also with the day's reason", async () => {
+  it('never shows the content of a kept turn to an operator, also with a content reason', async () => {
     const { app, timeline } = await boot('visible');
     const given = await app.request(`/operator/tenants/${digdir}/content-reason`, {
       method: 'POST',
