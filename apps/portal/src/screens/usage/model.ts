@@ -501,7 +501,7 @@ export const aggregate = (bars: Bar[]) => {
   return out;
 };
 
-export const othersId = 'others';
+export const othersId = '_others';
 export const chartSeriesCap = 8;
 
 export const chartSeries = (bars: Bar[], cats: Category[], t: T, cap = chartSeriesCap) => {
@@ -538,7 +538,8 @@ export const chartSeries = (bars: Bar[], cats: Category[], t: T, cap = chartSeri
   };
 };
 
-export const hasUsage = (u: UsageTotals) => tokensOf(u) > 0 || (knownCostOf(u) ?? 0) > 0;
+export const hasUsage = (u: UsageTotals) =>
+  tokensOf(u) > 0 || (knownCostOf(u) ?? 0) > 0 || runsOf(u) > 0 || u.requests > 0;
 
 export const usedOnDay = (bar: Bar, cats: Category[]) =>
   cats
