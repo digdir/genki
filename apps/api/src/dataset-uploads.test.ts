@@ -531,6 +531,27 @@ describe('uploads into a dataset on the knowledge database', () => {
     expect(knowledge.pushes[1]).toEqual({ run: expect.any(String), records: [record('a.md')] });
   });
 
+  it('a Parquet file uploaded or deleted is left out of the push, since the upload pipeline leaves it out', async () => {
+    const knowledge = knowledgeRuns();
+    const { call, upload } = await boot(knowledge);
+    await call(`${base}/pipelines`, 'kari', { body: uploadPipeline });
+    await call(`${base}/pipelines/filer/execute`, 'kari', { body: {} });
+
+    const both = await upload('kari', [
+      new File(['# A\n\nInnhold.'], 'a.md'),
+      new File(['PAR1'], 'innspill.parquet'),
+    ]);
+    expect(both.status).toBe(201);
+    expect(knowledge.pushes).toEqual([{ run: expect.any(String), records: [record('a.md')] }]);
+
+    const alone = await upload('kari', [new File(['PAR1'], 'tabell.parquet')]);
+    expect(alone.status).toBe(201);
+    expect(await json(alone)).not.toHaveProperty('run');
+    const removed = await call(`${base}/uploads/innspill.parquet`, 'kari', { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect(knowledge.pushes).toHaveLength(1);
+  });
+
   it('an upload into a dataset whose pipeline is not an upload pipeline only stores the file', async () => {
     const knowledge = knowledgeRuns();
     const { call, upload } = await boot(knowledge);

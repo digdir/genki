@@ -1,6 +1,6 @@
 import { extname } from 'node:path';
 import type { Principal } from '@genai/contracts';
-import { uploadDocumentId, uploadPrefix } from '@genai/ingest';
+import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { enterTenant } from './access.js';
@@ -131,10 +131,13 @@ export const createDatasetUploadsModule =
             const push = prepared.push;
             const prefix = uploadPrefix(g.item.id, g.tenant);
             return {
-              push: async (names: string[]): Promise<PushStarted> =>
-                push && names.length > 0
-                  ? push(names.map((name) => uploadDocumentId(g.tenant, `${prefix}${name}`)))
-                  : {},
+              push: async (names: string[]): Promise<PushStarted> => {
+                // A Parquet file is a table for a parquet pipeline, which the upload pipeline leaves out.
+                const documents = names.filter((name) => !isParquetUpload(name));
+                return push && documents.length > 0
+                  ? push(documents.map((name) => uploadDocumentId(g.tenant, `${prefix}${name}`)))
+                  : {};
+              },
             };
           }
           const locked = prepared.errors.some((e) => e.path === 'principal');
