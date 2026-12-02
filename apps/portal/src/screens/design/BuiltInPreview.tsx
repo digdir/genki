@@ -101,10 +101,12 @@ export const previewLayout = (
 };
 
 const Live = ({
+  block,
   layout,
   state,
   looks,
 }: {
+  block: string;
   layout: AssistantLayout;
   state: BlockState;
   looks: ElementLooks | undefined;
@@ -117,6 +119,13 @@ const Live = ({
     asked.current = true;
     assistant.send(question);
   }, [assistant, state]);
+  const opened = useRef(false);
+  const cited = assistant.answered.find((turn) => turn.answer?.sources?.length);
+  useEffect(() => {
+    if (opened.current || block !== 'document-view' || !cited) return;
+    opened.current = true;
+    assistant.openDocument(cited.id, { index: 1 }, 'answer');
+  }, [assistant, block, cited]);
   return (
     <AssistantView
       assistant={assistant}
@@ -160,7 +169,7 @@ export const BuiltInPreview = ({
   }, []);
   return (
     <div ref={box} className="design-frame" style={{ width: frameWidth, zoom }}>
-      <Live key={state} layout={layout} state={state} looks={looks} />
+      <Live key={state} block={block} layout={layout} state={state} looks={looks} />
     </div>
   );
 };

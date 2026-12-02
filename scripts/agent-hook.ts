@@ -168,11 +168,7 @@ const formatFile = async (root: string, file: string) => {
   }
 };
 
-/**
- * How the pre-push hook runs verify. Git gives a hook GIT_DIR and friends for the pushing repository; verify's
- * tests build repositories of their own in temporary directories, and with those variables inherited their
- * `git init`, `git config` and `git commit` land in the pushing repository instead.
- */
+/** How the pre-push hook runs verify: in the worktree, without the git variables git gave the hook. */
 export const verifyRun = (root: string, env: NodeJS.ProcessEnv) => {
   const npm = npmCommand(['run', 'verify']);
   return {

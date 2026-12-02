@@ -334,7 +334,6 @@ export const Steps = ({
                             </div>
                           ))}
                         </dl>
-                        <span className="small">{t('logSteps.approvalElsewhere')}</span>
                       </div>
                     ) : null}
                   </div>

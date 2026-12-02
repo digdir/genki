@@ -369,7 +369,7 @@ describe('live mode shows only platform data', () => {
   });
 
   it('exports from the platform and offers no example targets in settings', async () => {
-    await renderLive('#/settings/all');
+    await renderLive('#/developer/settings');
 
     expect(await screen.findByText('0 definisjoner, 0 innstillinger')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Tjeneste' })).toBeNull();
@@ -555,4 +555,58 @@ describe('live service page', () => {
       expect(screen.queryByRole('link', { name: 'Slik fungerer tjenesten' })).toBeNull();
     },
   );
+});
+
+describe('a member without rights in live mode', () => {
+  const rightless = {
+    name: 'Erik Strand',
+    organisations: [{ orgNumber: '999888777', name: 'Testetaten', actions: [] }],
+  };
+  const withMe =
+    (me: Record<string, unknown>): typeof fetch =>
+    async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return url.replace(/^(\/api)+/, '').split('?')[0] === '/me'
+        ? new Response(JSON.stringify(me), { headers: { 'content-type': 'application/json' } })
+        : emptyPlatform(input, init);
+    };
+  const renderRightless = async (path: string, fetch: typeof globalThis.fetch = emptyPlatform) => {
+    const auth = mockAnsattporten(rightless);
+    await auth.login();
+    window.location.hash = path;
+    return render(<App auth={auth} fetch={fetch} live />);
+  };
+
+  it('sends a member without rights from Profil to what to ask for and how, not to giving a colleague access', async () => {
+    await renderRightless('#/profile');
+    const ask = await screen.findByRole('link', { name: 'Slik ber du om tilgang' });
+    expect(ask.getAttribute('href')).toBe('#/access');
+    window.location.hash = '#/access';
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Du har ikke tilgang ennå' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Legge til i katalogen')).toBeTruthy();
+    expect(screen.getByText(/bruke virksomhetens hemmeligheter/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Gi en kollega tilgang' })).toBeNull();
+  });
+
+  it('names who adds people to the Entra ID group when the platform knows it', async () => {
+    await renderRightless(
+      '#/access',
+      withMe({ rightsFrom: 'entra-groups', accessContact: 'Plattformteamet i Digdir' }),
+    );
+    expect(
+      await screen.findByText(
+        'Du får tilgang når du legges til i en gruppe i Entra ID. Be Plattformteamet i Digdir om å legge deg til.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Altinn/)).toBeNull();
+  });
+
+  it('points to Kontakt Digdir when no one is named for the Entra ID group', async () => {
+    await renderRightless('#/access', withMe({ rightsFrom: 'entra-groups' }));
+    const contact = await screen.findByRole('link', { name: 'Kontakt Digdir' });
+    expect(contact.getAttribute('href')).toBe('#/contact');
+    expect(screen.queryByText(/Altinn/)).toBeNull();
+  });
 });

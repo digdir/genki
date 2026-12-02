@@ -10,7 +10,7 @@ import { blockedAddress, type HostResolver } from '@genai/ingest';
 import { parquetReader } from '@genai/providers-parquet';
 import { testTlsCertificate } from '../../../scripts/test-tls.js';
 import { pipelineSpec } from './ingestion.js';
-import { parquetSourceOf } from './parquet-files.js';
+import { parquetSourceOf } from '@genai/ingest';
 
 const publicAddress = '93.184.216.34';
 const fixture = (path: string) =>

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { StrictMode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
@@ -34,7 +33,7 @@ const draftChecks = /\/services\/utkast-[0-9a-f]{8}\/draft\/checks$/;
 
 let lastFetch: typeof globalThis.fetch = globalThis.fetch;
 
-const openNew = async (problems: { path: string; message: string }[] = [], strict = false) => {
+const openNew = async (problems: { path: string; message: string }[] = []) => {
   const calls: Call[] = [];
   const base = mockFetch([], logTimelines, undefined, exampleDatasets);
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -50,7 +49,7 @@ const openNew = async (problems: { path: string; message: string }[] = [], stric
   window.location.hash = '#/services/new';
   lastFetch = fetch;
   const app = <App auth={auth} fetch={fetch} live />;
-  render(strict ? <StrictMode>{app}</StrictMode> : app);
+  render(app);
   await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
   return calls;
 };
@@ -61,11 +60,6 @@ const draftBodies = (calls: Call[]) =>
     .map((c) => JSON.stringify(c.body));
 
 const area = (name: string) => screen.getByRole('region', { name });
-const webField = () => within(area('Kunnskap')).getByRole('textbox', { name: 'Nettsider' });
-const addPage = (url: string) => {
-  fireEvent.change(webField(), { target: { value: url } });
-  fireEvent.click(within(area('Kunnskap')).getByRole('button', { name: 'Legg til nettside' }));
-};
 const wishField = () =>
   within(area('Resultat')).getByRole('textbox', {
     name: 'Hva ønsker dere å få ut av tjenesten?',
@@ -115,26 +109,21 @@ describe('Oppsett of a new service', () => {
     expect(within(area('Kunnskap')).queryByText('Dette mangler før publisering')).toBeNull();
   });
 
-  it('shows web pages and own documents under Kunnskap as coming and turned off, and says nothing about saving them', async () => {
+  it('sends web pages and own documents under Kunnskap to a new document collection that leads back to the service', async () => {
     const calls = await openNew();
     const sources = area('Kunnskap');
 
-    const pages = within(sources).getByRole('group', { name: 'Nettsider' });
-    expect(within(pages).getByText('Kommer')).toBeTruthy();
-    expect((webField() as HTMLInputElement).disabled).toBe(true);
-    expect(
-      within(pages)
-        .getByRole('button', { name: 'Legg til nettside' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
-
-    const documents = within(sources).getByRole('group', { name: 'Egne dokumenter' });
-    expect(within(documents).getByText('Kommer')).toBeTruthy();
-    expect(within(documents).getByText('Slipp filer her')).toBeTruthy();
-    expect((within(documents).getByLabelText('Egne dokumenter') as HTMLInputElement).disabled).toBe(
-      true,
-    );
-    expect(within(sources).queryByText(/^Lagres ikke i utkastet ennå/)).toBeNull();
+    const service = /^#\/services\/([^/?]+)/.exec(window.location.hash)?.[1] ?? '';
+    expect(service).toMatch(/^utkast-/);
+    for (const [group, kind] of [
+      ['Nettsider', 'web'],
+      ['Egne dokumenter', 'upload'],
+    ] as const) {
+      const part = within(sources).getByRole('group', { name: group });
+      expect(within(part).queryByText('Kommer')).toBeNull();
+      const link = within(part).getByRole('link', { name: 'Lag en dokumentsamling' });
+      expect(link.getAttribute('href')).toBe(`#/datasets/new?kind=${kind}&service=${service}`);
+    }
 
     const datasets = within(sources).getByRole('combobox', { name: 'Dokumentsamlinger' });
     fireEvent.focus(datasets);
@@ -160,31 +149,8 @@ describe('Oppsett of a new service', () => {
     expect(wishField().value).toBe('Et kort svar med henvisning til loven');
   });
 
-  it('adds a document once and removes only that one when React runs updates twice in StrictMode', async () => {
-    await openNew([], true);
-    const documents = within(area('Kunnskap')).getByRole('group', { name: 'Egne dokumenter' });
-    const upload = (name: string) =>
-      fireEvent.change(within(documents).getByLabelText('Egne dokumenter'), {
-        target: { files: [new File(['rutine'], name)] },
-      });
-    upload('permisjonsrutine.pdf');
-    upload('ferierutine.pdf');
-    const chosen = () =>
-      within(screen.getByRole('list', { name: 'Valgte dokumenter' })).getAllByRole('button');
-    expect(chosen().map((b) => b.getAttribute('aria-label') ?? b.textContent)).toHaveLength(2);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Fjern dokumentet permisjonsrutine.pdf' }));
-    expect(screen.getByRole('button', { name: 'Fjern dokumentet ferierutine.pdf' })).toBeTruthy();
-    expect(chosen()).toHaveLength(1);
-  });
-
-  it('never sends web pages, documents or the wished result to the API, also not to the builder assistant or the publish check', async () => {
+  it('never sends the wished result to the API, also not to the builder assistant or the publish check', async () => {
     const calls = await openNew();
-    addPage('https://www.nav.no/arbeid');
-    const documents = within(area('Kunnskap')).getByRole('group', { name: 'Egne dokumenter' });
-    fireEvent.change(within(documents).getByLabelText('Egne dokumenter'), {
-      target: { files: [new File(['rutine'], 'permisjonsrutine.pdf')] },
-    });
     fireEvent.change(wishField(), { target: { value: 'Et kort svar med lovhenvisning' } });
     const panel = screen.getByRole('complementary', { name: 'Byggeassistent' });
     fireEvent.change(within(panel).getByLabelText('Skriv til assistenten'), {
@@ -199,13 +165,12 @@ describe('Oppsett of a new service', () => {
 
     const sent = calls.map((c) => JSON.stringify(c.body ?? '')).join();
     expect(sent).toContain('Lag en tjeneste om permisjon');
-    expect(sent).not.toMatch(/nav\.no|permisjonsrutine|lovhenvisning/);
+    expect(sent).not.toMatch(/lovhenvisning/);
   });
 
-  it('forgets the web pages and the wished result when the person logs out', async () => {
+  it('forgets the wished result when the person logs out', async () => {
     await openNew();
     const setupHref = window.location.hash;
-    addPage('https://www.nav.no/arbeid');
     fireEvent.change(wishField(), { target: { value: 'Et kort svar med lovhenvisning' } });
 
     fireEvent.click(screen.getByRole('button', { name: /^Brukermeny for Ingrid Berg/ }));
@@ -218,14 +183,13 @@ describe('Oppsett of a new service', () => {
     render(<App auth={auth} fetch={lastFetch} live />);
     await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
 
-    expect(screen.queryByRole('list', { name: 'Valgte nettsider' })).toBeNull();
     expect(wishField().value).toBe('');
   });
 
   it('keeps what was entered for one organisation away from another with the same draft address', async () => {
     await openNew();
     const setupHref = window.location.hash;
-    addPage('https://www.nav.no/arbeid');
+    fireEvent.change(wishField(), { target: { value: 'Et kort svar med lovhenvisning' } });
 
     fireEvent.click(screen.getByRole('button', { name: /^Brukermeny for Ingrid Berg/ }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Prøvekommunen/ }));
@@ -233,6 +197,6 @@ describe('Oppsett of a new service', () => {
     go(setupHref);
     await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
 
-    expect(screen.queryByRole('list', { name: 'Valgte nettsider' })).toBeNull();
+    expect(wishField().value).toBe('');
   });
 });

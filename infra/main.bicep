@@ -26,6 +26,10 @@ param apiPreviousRevision string = ''
 @description('false: deploy the identities and the container apps only, and read the network, registry, vault, storage and servers as they are. deploy.yml passes false when infraFingerprint matches the last full deploy.')
 param deployInfrastructure bool = true
 
+@description('Apply the Postgres servers and administrators. Deploys skip them when their template, settings and dependencies match the last successful database apply; manual infra applies them by default.')
+param deployDatabases bool = true
+param databaseFingerprint string = ''
+
 @description('A hash of the compiled template and this environment\'s settings (deploy.yml, infra.yml), kept in the outputs to tell whether the infrastructure changed since.')
 param infraFingerprint string = ''
 
@@ -235,7 +239,7 @@ param platformLoginSecretName string = 'platform-login-client-secret'
 @allowed(['none', 'hostnames', 'certificates'])
 param platformLoginStage string = 'none'
 
-@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex. See infra/README.md, "Hosted hostnames".')
+@description('Hostnames the assistant host serves, each { hostname or subdomain, tenant, stage, apex?, previousZone? }: a subdomain becomes <subdomain>.apps.<dnsZoneName>, stage as customDomainsStage, apex for a zone apex, previousZone false for a subdomain added after the move from previousDnsZoneName, which then has no name there to keep bound. See infra/README.md, "Hosted hostnames".')
 param hostedHostnames array = []
 
 @description('The hostname binder job, its identity and the apps.<dnsZoneName> zone it writes (ADR 0062, "Later: self-service claims"). Needs assistantHostEnabled and an existing host app; its role and policy are infra/hostname-binder-access.bicep, applied by an owner.')
@@ -322,7 +326,8 @@ var appOrigins = filter(
 var loginNames = platformLoginOn ? [{ hostname: platformLoginHostname, tenant: '', stage: platformLoginStage }] : []
 var previousServed = previousOn
   ? concat(
-      map(assignedNames, h => {
+      // A subdomain added after the move never had a name in the old zone: no records, no certificate.
+      map(filter(assignedNames, h => h.?previousZone ?? true), h => {
         hostname: toLower('${h.subdomain}.apps.${previousDnsZoneName}')
         tenant: h.tenant
         next: toLower('${h.subdomain}.apps.${dnsZoneName}')
@@ -466,7 +471,7 @@ module vault 'modules/keyvault.bicep' = if (infra) {
   }
 }
 
-module postgres 'modules/postgres.bicep' = if (infra) {
+module postgres 'modules/postgres.bicep' = if (infra && deployDatabases) {
   name: 'postgres'
   params: {
     name: postgresServerName
@@ -542,7 +547,7 @@ module knowledgePeering 'modules/peering.bicep' = if (knowledgeOn && infra) {
   }
 }
 
-module knowledgePostgres 'modules/postgres.bicep' = if (knowledgeOn && infra) {
+module knowledgePostgres 'modules/postgres.bicep' = if (knowledgeOn && infra && deployDatabases) {
   name: 'knowledge-postgres'
   params: {
     name: knowledgeServerName
@@ -575,7 +580,7 @@ resource existingKnowledgePostgres 'Microsoft.DBforPostgreSQL/flexibleServers@20
 
 var knowledgeHost = !knowledgeOn
   ? ''
-  : infra ? knowledgePostgres!.outputs.fqdn : existingKnowledgePostgres.properties.fullyQualifiedDomainName
+  : infra && deployDatabases ? knowledgePostgres!.outputs.fqdn : existingKnowledgePostgres.properties.fullyQualifiedDomainName
 
 // The principals job: makes the two logins by object id and sets up the database, as the knowledge admin.
 var knowledgeSetup = knowledgeOn
@@ -725,7 +730,7 @@ module apps 'modules/containerapps.bicep' = {
     blockOriginHostname: blockOriginName
     blockOriginStage: blockOriginStage
     existingCertificates: existingCertificates
-    postgresHost: infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
+    postgresHost: infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
     postgresDatabase: platformDatabase
     knowledge: knowledgeServerStage == 'apps'
       ? {
@@ -895,7 +900,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     emails: alertEmails
     healthCheckFrequencySeconds: healthCheckFrequencySeconds
     thresholds: alertThresholds
-    postgresServerId: infra ? postgres!.outputs.id : ''
+    postgresServerId: existingPostgres.id
     postgresUserConnections: postgresConnections.maxConnections[postgresSkuName] - postgresConnections.reservedConnections
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
@@ -1031,7 +1036,7 @@ output doclingAppName string = apps.outputs.doclingName
 output registryName string = registryName
 output registryLoginServer string = infra ? registry!.outputs.loginServer : existingRegistry.properties.loginServer
 output keyVaultName string = vaultName
-output postgresHost string = infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
+output postgresHost string = infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
 output appIdentityClientId string = appIdentity.properties.clientId
 output appIdentityName string = appIdentity.name
 output knowledgePostgresHost string = knowledgeOn ? knowledgeHost : ''
@@ -1083,3 +1088,5 @@ output blockOrigin object = empty(blockOriginName)
 @description('Whether this deploy applied the infrastructure, and the fingerprint it applied: deploy.yml compares the last full deploy\'s fingerprint with its own.')
 output infrastructureDeployed bool = infra
 output infraFingerprint string = infraFingerprint
+output databasesDeployed bool = infra && deployDatabases
+output databaseFingerprint string = databaseFingerprint

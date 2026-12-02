@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Chunk } from './chunk-document.js';
 import { documentId } from './ids.js';
-import type { IngestSource } from './pipeline.js';
+import type { IngestSource, SourceDocument } from './pipeline.js';
 
 export const parquetColumn = z
   .string()
@@ -55,6 +55,25 @@ const parquetFilePath = z
   .string()
   .regex(/^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]*\.parquet$/, 'must be a .parquet path');
 
+/** A `.parquet` name as the upload route keeps it: no folder, at most 200 characters before it. */
+export const parquetUploadName = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]{0,199}\.parquet$/,
+    'must be the name of a .parquet file uploaded to the dataset',
+  );
+
+export const parquetUpload = z
+  .strictObject({ name: parquetUploadName })
+  .describe("A .parquet file uploaded to the pipeline's own dataset");
+
+/** A name the upload source leaves alone: a Parquet file is data for a parquet pipeline, not a document. */
+export const isParquetUpload = (name: string) => name.toLowerCase().endsWith('.parquet');
+
+/** The origin of an uploaded Parquet file: the tenant, its dataset and the name, never its contents. */
+export const parquetUploadOrigin = (tenant: string, dataset: string, name: string) =>
+  `upload://${tenant}/${dataset.startsWith(`${tenant}/`) ? dataset.slice(tenant.length + 1) : dataset}/${name}`;
+
 const fieldNameOf = (field: z.infer<typeof metadataField>) =>
   typeof field === 'string' ? field : field.as;
 
@@ -69,6 +88,7 @@ export const parquetLookup = z
       .url({ protocol: /^https$/ })
       .optional()
       .describe('An https URL of the lookup file, for a source that is not on Hugging Face'),
+    upload: parquetUpload.optional(),
     key: parquetColumn.describe('The column in the lookup file that holds the key'),
     on: parquetColumn.describe('The column in the source whose value is looked up'),
     fields: z
@@ -98,8 +118,8 @@ export const parquetLookup = z
       .default(1024 * 1024 * 1024)
       .describe('Disk byte cap for the downloaded lookup file'),
   })
-  .refine((l) => (l.file === undefined) !== (l.url === undefined), {
-    message: 'a lookup needs exactly one of file and url',
+  .refine((l) => [l.file, l.url, l.upload].filter((v) => v !== undefined).length === 1, {
+    message: 'a lookup needs exactly one of file, url and upload',
     path: ['file'],
   });
 
@@ -361,6 +381,8 @@ export interface ParquetSourceOptions {
   rejectDuplicates?: boolean;
   /** Builds the lookup tables before the first row is read. */
   lookups?: () => Promise<ParquetLookupTable[]>;
+  /** More facts for the run report, such as which uploaded files the run read. */
+  summary?: () => Record<string, unknown>;
 }
 
 export interface ParquetLookupReport {
@@ -371,97 +393,144 @@ export interface ParquetLookupReport {
   missing: number;
 }
 
-export const parquetSource = (options: ParquetSourceOptions): IngestSource => {
+/** One mapped row as plain JSON, which a knowledge record keeps so its index job reads no file. */
+export interface ParquetDocumentRecord {
+  id: string;
+  origin: string;
+  sourceId: string;
+  title: string;
+  /** The embedded text: the bold title, the text columns and a line per stored field. */
+  markdown: string;
+  url?: string;
+  /** Metadata, joined and constant fields, and `lastmod` and `year` when mapped. */
+  fields: Record<string, unknown>;
+  skip?: 'no_text' | 'too_large';
+}
+
+/** The document an index job or a run writes from one mapped row. */
+export const parquetDocument = (record: ParquetDocumentRecord): SourceDocument => {
+  const name = `${record.origin}#${record.sourceId}`;
+  return {
+    key: record.id,
+    docNum: record.id,
+    name,
+    ...(record.skip ? { skip: record.skip } : {}),
+    texts: [record.markdown],
+    ...(record.url
+      ? { url: record.url, location: { key: 'url' as const, value: record.url } }
+      : {}),
+    stored: (chunks: Chunk[]) => ({
+      ...record.fields,
+      id: record.id,
+      doc_num: record.id,
+      title: record.title,
+      path: name,
+      url: record.url || null,
+      type: 'parquet',
+      source_origin: record.origin,
+      source_id: record.sourceId,
+      total_chunks: chunks.length,
+    }),
+    storedChunks: (chunks: Chunk[]) =>
+      chunks.map((c) => ({
+        id: c.chunk_id,
+        chunk_id: c.chunk_id,
+        doc_num: c.doc_num,
+        chunk_index: c.chunk_index,
+        content_markdown: c.content_markdown,
+        content_length: c.content_length,
+        metadata: c.metadata,
+        path: name,
+      })),
+  };
+};
+
+/** A Parquet source that also yields its rows as plain records, for a knowledge listing. */
+export interface ParquetIngestSource extends IngestSource {
+  records(): AsyncIterable<ParquetDocumentRecord>;
+}
+
+export const parquetSource = (options: ParquetSourceOptions): ParquetIngestSource => {
   const reports: ParquetLookupReport[] = [];
+  const records = async function* (): AsyncIterable<ParquetDocumentRecord> {
+    const { fields, filter } = options.mapping;
+    const keep = parquetRowMatches(filter);
+    const seen = new Set<string>();
+    const tables = (await options.lookups?.()) ?? [];
+    reports.splice(
+      0,
+      reports.length,
+      ...tables.map((t) => ({
+        file: t.file,
+        rows: t.rows,
+        keys: t.values.size,
+        matched: 0,
+        missing: 0,
+      })),
+    );
+    for await (const row of options.rows) {
+      if (!keep(row)) continue;
+      const sourceId = textOf(row[fields.id]).trim();
+      if (sourceId === '') continue;
+      const id = documentId(`${options.origin}#${sourceId}`);
+      if (seen.has(id)) {
+        if (options.rejectDuplicates)
+          throw new Error(`duplicate Parquet row id ${sourceId} in table ${options.origin}`);
+        continue;
+      }
+      seen.add(id);
+      const title = textOf(row[fields.title]).trim() || sourceId;
+      const body = fields.text
+        .map((column) => textOf(row[column]).trim())
+        .filter((t) => t !== '')
+        .join('\n\n');
+      const url = fields.url ? textOf(row[fields.url]).trim() : '';
+      const date = fields.date ? textOf(row[fields.date]).trim() : '';
+      const year = fields.year ? yearOf(row[fields.year]) : undefined;
+      const joined = tables.flatMap((table, i) => {
+        const key = lookupKey(row[table.on]);
+        const entries = key === undefined ? undefined : table.values.get(key);
+        const report = reports[i] as ParquetLookupReport;
+        if (entries) report.matched += 1;
+        else report.missing += 1;
+        return entries ?? [];
+      });
+      const metadata = [...metadataOf(row, options.mapping), ...joined];
+      const lines = [
+        ...metadata.map(([name, value]) => `- ${label(name)}: ${textOf(value)}`),
+        ...(url ? [`- Source: ${url}`] : []),
+      ];
+      yield {
+        id,
+        origin: options.origin,
+        sourceId,
+        title,
+        markdown: [`**${title}**`, '', ...(body ? [body, ''] : []), ...lines].join('\n'),
+        ...(url ? { url } : {}),
+        fields: {
+          ...Object.fromEntries(metadata),
+          ...fields.constants,
+          ...(date ? { lastmod: date } : {}),
+          ...(year === undefined ? {} : { year }),
+        },
+        ...(body === '' ? { skip: 'no_text' as const } : {}),
+      };
+    }
+  };
   return {
     kind: 'parquet',
     phraseRows: 'pipeline',
-    ...(options.mapping.lookups?.length ? { summary: () => ({ lookups: reports }) } : {}),
-    documents: async function* () {
-      const { fields, filter } = options.mapping;
-      const keep = parquetRowMatches(filter);
-      const seen = new Set<string>();
-      const tables = (await options.lookups?.()) ?? [];
-      reports.splice(
-        0,
-        reports.length,
-        ...tables.map((t) => ({
-          file: t.file,
-          rows: t.rows,
-          keys: t.values.size,
-          matched: 0,
-          missing: 0,
-        })),
-      );
-      for await (const row of options.rows) {
-        if (!keep(row)) continue;
-        const sourceId = textOf(row[fields.id]).trim();
-        if (sourceId === '') continue;
-        const id = documentId(`${options.origin}#${sourceId}`);
-        if (seen.has(id)) {
-          if (options.rejectDuplicates)
-            throw new Error(`duplicate Parquet row id ${sourceId} in table ${options.origin}`);
-          continue;
-        }
-        seen.add(id);
-        const title = textOf(row[fields.title]).trim() || sourceId;
-        const body = fields.text
-          .map((column) => textOf(row[column]).trim())
-          .filter((t) => t !== '')
-          .join('\n\n');
-        const url = fields.url ? textOf(row[fields.url]).trim() : '';
-        const date = fields.date ? textOf(row[fields.date]).trim() : '';
-        const year = fields.year ? yearOf(row[fields.year]) : undefined;
-        const joined = tables.flatMap((table, i) => {
-          const key = lookupKey(row[table.on]);
-          const entries = key === undefined ? undefined : table.values.get(key);
-          const report = reports[i] as ParquetLookupReport;
-          if (entries) report.matched += 1;
-          else report.missing += 1;
-          return entries ?? [];
-        });
-        const metadata = [...metadataOf(row, options.mapping), ...joined];
-        const lines = [
-          ...metadata.map(([name, value]) => `- ${label(name)}: ${textOf(value)}`),
-          ...(url ? [`- Source: ${url}`] : []),
-        ];
-        const markdown = [`**${title}**`, '', ...(body ? [body, ''] : []), ...lines].join('\n');
-        const name = `${options.origin}#${sourceId}`;
-        yield {
-          key: id,
-          docNum: id,
-          name,
-          ...(body === '' ? { skip: 'no_text' as const } : {}),
-          texts: [markdown],
-          ...(url ? { url, location: { key: 'url' as const, value: url } } : {}),
-          stored: (chunks: Chunk[]) => ({
-            ...Object.fromEntries(metadata),
-            ...fields.constants,
-            id,
-            doc_num: id,
-            title,
-            path: name,
-            url: url || null,
-            ...(date ? { lastmod: date } : {}),
-            ...(year === undefined ? {} : { year }),
-            type: 'parquet',
-            source_origin: options.origin,
-            source_id: sourceId,
-            total_chunks: chunks.length,
+    ...(options.mapping.lookups?.length || options.summary
+      ? {
+          summary: () => ({
+            ...options.summary?.(),
+            ...(options.mapping.lookups?.length ? { lookups: reports } : {}),
           }),
-          storedChunks: (chunks: Chunk[]) =>
-            chunks.map((c) => ({
-              id: c.chunk_id,
-              chunk_id: c.chunk_id,
-              doc_num: c.doc_num,
-              chunk_index: c.chunk_index,
-              content_markdown: c.content_markdown,
-              content_length: c.content_length,
-              metadata: c.metadata,
-              path: name,
-            })),
-        };
-      }
+        }
+      : {}),
+    records,
+    documents: async function* () {
+      for await (const record of records()) yield parquetDocument(record);
     },
   };
 };

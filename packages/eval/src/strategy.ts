@@ -11,7 +11,7 @@ import {
   type WaitOptions,
 } from './runner.js';
 import { judgedExpectation } from './cases.js';
-import { evalRun, splits, testSet } from './schema.js';
+import { evalRun, splits, testSet, type TestSet } from './schema.js';
 
 export const evalRunConfig = z.strictObject({
   id: z.string().min(1).optional(),
@@ -53,6 +53,7 @@ export interface EvalStrategyDeps {
       avoid: string[];
       id?: string;
       evaluators: string[];
+      judgeModels?: Record<string, string>;
       sink?: string;
       sinkJudges?: unknown[];
     },
@@ -67,6 +68,13 @@ export interface EvalStrategyDeps {
     onQueue: (place: number | undefined) => void,
   ) => { perRun: number; acquire: () => Promise<() => void>; end: () => void };
 }
+
+const judgeModelsOf = (set: TestSet) => {
+  const models = Object.fromEntries(
+    (set.spec.evaluators ?? []).flatMap((e) => (e.model ? [[e.id, e.model]] : [])),
+  );
+  return Object.keys(models).length > 0 ? { judgeModels: models } : {};
+};
 
 export interface EvalNotice {
   kind: 'eval.progress' | 'eval.waiting' | 'eval.queued' | 'eval.case';
@@ -89,6 +97,7 @@ export const evalRunStrategy = (deps: EvalStrategyDeps): Strategy<Partial<EvalRu
         avoid: options.avoidAsJudge ?? [],
         ...(options.id ? { id: options.id } : {}),
         evaluators: options.evaluators,
+        ...judgeModelsOf(options.testSet),
         ...(options.sink ? { sink: options.sink } : {}),
         ...(options.sinkJudges ? { sinkJudges: options.sinkJudges } : {}),
       })) ?? new Map<string, Evaluator>();

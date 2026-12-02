@@ -5,6 +5,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
@@ -20,8 +22,7 @@ export interface Step {
   display: string;
 }
 
-// What `git rev-parse --local-env-vars` lists: the variables that tie a git command to one repository.
-// Git sets some of them for a hook, so a child that runs git in a directory of its own must drop them.
+// What `git rev-parse --local-env-vars` lists; git sets some of them for a hook.
 export const repoLocalGitVars = [
   'GIT_ALTERNATE_OBJECT_DIRECTORIES',
   'GIT_CONFIG',
@@ -54,7 +55,11 @@ export const workingTree = (root: string): string => {
   try {
     const index = join(dir, 'index');
     const realIndex = resolve(root, git(root, ['rev-parse', '--git-path', 'index']));
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
+    if (existsSync(realIndex)) {
+      const written = Math.floor(statSync(realIndex).mtimeMs / 1000);
+      copyFileSync(realIndex, index);
+      utimesSync(index, written, written);
+    }
     const env = { ...process.env, GIT_INDEX_FILE: index };
     git(root, ['add', '--all', '--', ':/'], env);
     return git(root, ['write-tree'], env);

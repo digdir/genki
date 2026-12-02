@@ -199,6 +199,7 @@ const throughAdminTasks = [
   'POST /tenants/:tenant/skills/:id/share',
   'POST /tenants/:tenant/skills/import',
   'POST /tenants/:tenant/tasks/:task/cancel',
+  'POST /tenants/:tenant/tasks/:task/resume',
   'POST /tenants/:tenant/tasks/:task/export',
   'POST /tenants/:tenant/tasks/:task/review/approve',
   'POST /tenants/:tenant/test-sets',

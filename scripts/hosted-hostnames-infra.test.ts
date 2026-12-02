@@ -20,6 +20,7 @@ interface Entry {
   tenant?: unknown;
   stage?: unknown;
   apex?: unknown;
+  previousZone?: unknown;
 }
 interface Resource {
   type: string;
@@ -62,6 +63,11 @@ const problems = (entries: Entry[], zone = 'genki-test.digdir.cloud'): string[] 
     if (!stages.includes(String(e.stage))) found.push(`${i}: stage ${String(e.stage)}`);
     if (e.apex !== undefined && (typeof e.apex !== 'boolean' || e.subdomain !== undefined))
       found.push(`${i}: apex`);
+    if (
+      e.previousZone !== undefined &&
+      (typeof e.previousZone !== 'boolean' || e.subdomain === undefined)
+    )
+      found.push(`${i}: previousZone`);
     if (entries.findIndex((o) => nameOf(o, zone) === host) !== i) found.push(`${i}: twice`);
     return found;
   });
@@ -103,6 +109,22 @@ describe('a hosted hostname entry', () => {
         { ...kunnskap, hostname: 'QA.kunnskap.digdir.cloud', stage: 'hostnames' },
       ]),
     ).toEqual(['1: twice']);
+  });
+
+  it('takes previousZone only as a boolean on a subdomain', () => {
+    const added = { subdomain: 'ki-strategi', tenant: '991825827', stage: 'none' };
+    expect(problems([{ ...added, previousZone: false }])).toEqual([]);
+    expect(problems([{ ...added, previousZone: 'no' }])).toEqual(['0: previousZone']);
+    expect(
+      problems([
+        {
+          hostname: 'qa.kunnskap.digdir.cloud',
+          tenant: '991825827',
+          stage: 'none',
+          previousZone: false,
+        },
+      ]),
+    ).toEqual(['0: previousZone']);
   });
 
   it('takes a subdomain only as one lowercase DNS label, which becomes <label>.apps.<genki zone>', () => {

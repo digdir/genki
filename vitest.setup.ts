@@ -3,8 +3,11 @@ import { join } from 'node:path';
 import { configure, getConfig } from '@testing-library/dom';
 import { beforeEach, expect } from 'vitest';
 import { quarantinedTests } from './scripts/quarantine-check.ts';
+import { repoLocalGitVars } from './scripts/verify.ts';
 
 configure({ asyncUtilTimeout: 12_000 });
+
+for (const name of repoLocalGitVars) Reflect.deleteProperty(process.env, name);
 
 if (process.env.QUARANTINE !== 'off') {
   const quarantined = quarantinedTests(

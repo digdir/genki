@@ -32,6 +32,7 @@ export interface Observation {
   decisions?: ObservedDecision[];
   /** The parts the case answered, as a sink receives them, for a judge that reads a path in them. */
   parts?: Part[];
+  events?: Event[];
 }
 
 export type Observe = (parts: Part[], events: Event[]) => Observation;

@@ -15,6 +15,7 @@ import { hasRunFilters, periodDays, trialRuns, type RunFilters } from './filters
 import { actorText, dateKey, formatDuration, relativeTime, whole } from './format';
 import { ErasedNotice } from './RunDetail';
 import { logHash, trialLabel, useServiceNames } from './RunsTab';
+import { RunActions } from './RunActions';
 import { Steps } from './Steps';
 
 const residencyKeys: Record<Residency, PlainKey> = {
@@ -128,7 +129,7 @@ export const RunPage = ({
     (signal) => api.getTaskTimeline(tenant, runId, signal),
     [api, tenant, runId],
   );
-  const [header] = useAsync(
+  const [header, refreshHeader] = useAsync(
     async (signal) => await api.task(tenant, runId, signal).catch(() => undefined),
     [api, tenant, runId],
   );
@@ -289,6 +290,17 @@ export const RunPage = ({
           </p>
         ) : null}
         {run.erasure ? <ErasedNotice erasure={run.erasure} /> : null}
+        {row ? (
+          <RunActions
+            api={api}
+            tenant={tenant}
+            row={row}
+            onChanged={() => {
+              retry();
+              refreshHeader();
+            }}
+          />
+        ) : null}
       </div>
 
       {question ? (

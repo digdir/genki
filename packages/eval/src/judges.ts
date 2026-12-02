@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { claimVerdicts, type CalibrationItem } from './claim-support.js';
 import type { JudgePrompt } from './evaluators.js';
 
 const criterion = z.strictObject({
@@ -28,3 +29,33 @@ export const parseJudgePrompt = (text: string): JudgePrompt => {
 
 export const bundledJudge = (id: 'answer-quality' | 'pairwise-preference'): JudgePrompt =>
   parseJudgePrompt(readFileSync(join(import.meta.dirname, '..', 'judges', `${id}.yaml`), 'utf8'));
+
+const calibrationFile = z.strictObject({
+  id: z.string().min(1),
+  version: z.string().min(1),
+  source: z.string().min(1),
+  labeller: z.string().min(1),
+  items: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1),
+        question: z.string().min(1),
+        claim: z.string().min(1),
+        excerpt: z.string().min(1),
+        label: z.enum(claimVerdicts),
+      }),
+    )
+    .min(1),
+});
+
+export const bundledClaimCalibration = (): { labeller: string; items: CalibrationItem[] } => {
+  const file = calibrationFile.parse(
+    parseYaml(
+      readFileSync(
+        join(import.meta.dirname, '..', 'judges', 'claim-support-calibration.yaml'),
+        'utf8',
+      ),
+    ),
+  );
+  return { labeller: file.labeller, items: file.items };
+};

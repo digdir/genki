@@ -22,6 +22,7 @@ import {
 } from './folder.js';
 import type { ContentExtractor, WebPage } from './html.js';
 import { documentId } from './ids.js';
+import { isParquetUpload } from './parquet.js';
 import {
   FileUnreachable,
   fillInKudosFields,
@@ -328,6 +329,8 @@ export const uploadSource = (options: UploadSourceOptions): IngestSource => ({
   documents: async function* () {
     for (const info of await options.blobs.list(options.tenant, options.prefix)) {
       const name = info.path.slice(options.prefix.length);
+      // A Parquet file is a table for a parquet pipeline to read, not a document.
+      if (isParquetUpload(name)) continue;
       const id = uploadDocumentId(options.tenant, info.path);
       const skip = skipReasonFor(name, options.converter);
       const blob = skip ? undefined : await options.blobs.get(info);
