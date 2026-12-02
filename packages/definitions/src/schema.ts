@@ -225,6 +225,16 @@ export const serviceSpec = z.strictObject({
       reranker: z.string().min(1).optional(),
     })
     .default({ datasets: [], runtimeDocuments: false }),
+  // Where a person's uploads go (ADR 0077). `kept`: the service searches each person's own kept
+  // documents («Mine dokumenter») beside its datasets. `keptTurns`: whether colleagues with
+  // Administrere tjenester see the question and answer of a turn that read one; operators and trace
+  // sinks never do.
+  uploads: z
+    .strictObject({
+      kept: z.boolean().default(false),
+      keptTurns: z.enum(['hidden', 'visible']).default('hidden'),
+    })
+    .optional(),
   tools: z.array(tool).default([]),
   skills: z.array(versionedRef).default([]),
   model: z.strictObject({
