@@ -205,6 +205,17 @@
     background: var(--genai-threads-new-band-background, var(--ds-color-neutral-surface-default));
   }
 
+  /* Host links under «Ny tråd» (V1); they scroll with the list, so the keyboard stop holds. */
+  .uib-threads-shortcuts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-threads-shortcuts-gap, var(--ds-size-1));
+    inline-size: 100%;
+    padding-block-end: var(--genai-threads-shortcuts-padding, var(--ds-size-2));
+    border-block-end: var(--genai-threads-shortcuts-border-width, var(--ds-border-width-default))
+      solid var(--genai-threads-shortcuts-border-color, var(--ds-color-border-subtle));
+  }
+
   /* What scrolls under it stops below it when reached by keyboard (WCAG 2.4.11). */
   .uib-threads[data-variant='nav'] :is(a, button, input, [tabindex]):not(.uib-threads-new) {
     scroll-margin-block-start: calc(

@@ -70,6 +70,12 @@ describe('the Threads styles', () => {
     );
   });
 
+  it('draw a thin line between the host’s shortcuts and the list, as the left panel board does', () => {
+    expect(ruleFor('.uib-threads-shortcuts').replace(/\s+/g, ' ')).toContain(
+      'border-block-end: var(--genai-threads-shortcuts-border-width, var(--ds-border-width-default)) solid var(--genai-threads-shortcuts-border-color, var(--ds-color-border-subtle))',
+    );
+  });
+
   it('cut a one-line title in the design’s list where the row ends, not after its last whole word', () => {
     expect(ruleFor('.uib-threads-thread-title')).toMatch(
       /overflow: hidden;\s*white-space: nowrap;\s*text-overflow: ellipsis;/,

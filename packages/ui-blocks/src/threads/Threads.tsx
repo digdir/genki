@@ -37,6 +37,8 @@ export interface ThreadsProps {
   newThreadHref?: string | undefined;
   /** A plain click on «Ny tråd». */
   onNewThread?: (() => void) | undefined;
+  /** Links under «Ny tråd» and above the list, such as «Prosjekter», over a thin line. */
+  shortcuts?: ReactNode;
   /** A rename, which gives the rows a menu; a rejection puts the name back, `'gone'` drops the row. */
   onRename?: ((thread: ThreadItem, title: string) => unknown) | undefined;
   /** A confirmed delete; a rejected promise puts the row back, and `'gone'` counts as deleted. */
@@ -92,6 +94,7 @@ export const Threads = ({
   onOpenThread,
   newThreadHref,
   onNewThread,
+  shortcuts,
   onRename,
   onDelete,
   onShowFilters,
@@ -383,6 +386,7 @@ export const Threads = ({
           </Button>
         </NewThreadRow>
       ) : null}
+      {shortcuts ? <div className="uib-threads-shortcuts">{shortcuts}</div> : null}
 
       {/* Hidden on screen, where the groups name themselves; kept so the outline does not jump. */}
       <Heading
