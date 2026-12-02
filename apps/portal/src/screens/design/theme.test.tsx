@@ -72,6 +72,31 @@ describe('«Tema» under Utforming', () => {
     expect(decodeURIComponent(put?.reason ?? '')).toBe('Tema for virksomheten endret: Merke 1');
   });
 
+  it('a failed save after a successful one no longer shows the earlier success', async () => {
+    const { fetch } = recording();
+    let failPut = false;
+    const flaky: typeof globalThis.fetch = async (input, init) => {
+      if (failPut && init?.method === 'PUT')
+        return new Response(JSON.stringify({ title: 'Failed', detail: 'Lagring feilet' }), {
+          status: 500,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      return fetch(input, init);
+    };
+    await studioAt('#/design/theme', flaky);
+    const brand = await screen.findByRole('textbox', { name: 'Merke 1' });
+    fireEvent.change(brand, { target: { value: '#7A2E8E' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
+    expect(await screen.findByText('Lagret i testutgaven')).toBeTruthy();
+    failPut = true;
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Merke 1' }), {
+      target: { value: '#112233' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
+    expect(await screen.findByText('Lagring feilet')).toBeTruthy();
+    expect(screen.queryByText('Lagret i testutgaven')).toBeNull();
+  });
+
   it('saves an app’s layer into its service draft, inheriting what it no longer sets', async () => {
     const base = mockFetch();
     let saved: { definition: { spec: { interface: Record<string, unknown> } } } | undefined;

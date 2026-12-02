@@ -132,6 +132,7 @@ export const Theme = (props: ScreenProps) => {
           setSaved(undefined);
           setSelected(id);
         }}
+        onStart={() => setSaved(undefined)}
         onSaved={(next) => {
           setSaved(next);
           retry();
@@ -149,12 +150,14 @@ const ThemeEditor = ({
   entries,
   entry,
   onSelect,
+  onStart,
   onSaved,
   saved,
 }: ScreenProps & {
   entries: ThemeEntry[];
   entry: ThemeEntry;
   onSelect: (id: string) => void;
+  onStart: () => void;
   onSaved: (saved?: Saved) => void;
   saved?: Saved | undefined;
 }) => {
@@ -297,6 +300,7 @@ const ThemeEditor = ({
   const promote = async () => {
     setPromoting(true);
     setError(undefined);
+    onStart();
     try {
       await api.themes.promoteOrganisation(tenant, t('theme.reasonPromote'), entry.version ?? 0);
       onSaved({ entry: entry.id, text: t('theme.promoted') });
@@ -311,6 +315,7 @@ const ThemeEditor = ({
   const rollback = async (version: number) => {
     setRollingBack(version);
     setError(undefined);
+    onStart();
     try {
       await api.themes.rollbackOrganisation(
         tenant,
@@ -328,6 +333,7 @@ const ThemeEditor = ({
   const save = async () => {
     setBusy(true);
     setError(undefined);
+    onStart();
     const next = clean(own);
     const fields = changedFields(start, next, t).join(', ');
     try {
