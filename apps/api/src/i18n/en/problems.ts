@@ -13,6 +13,7 @@ export const problems = {
   toolNotFound: 'The connection has no such tool to decide on',
   invalidRequest: 'Invalid request',
   notFound: 'Not found',
+  notRecipe: 'Not a recipe',
   unauthorized: 'Unauthorized',
   notAuthenticated: 'Not authenticated',
   notAllowedForTenant: 'Not allowed for this tenant',

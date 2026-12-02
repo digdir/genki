@@ -586,6 +586,10 @@ export const qualityErrors = defineNamespace({
   onlyOperatorsShareRecipes: 'bare operatører deler oppskrifter',
   noRecipeToShare: 'ingen publisert oppskrift {flow} å dele',
   noPendingShare: 'ingen ventende deling av {skill}',
+  noSuchVariant: 'Fant ikke varianten',
+  recipeStepReadsReference:
+    'et oppskriftstrinn ville lest {{ }} i agentinnstillingene som en henvisning',
+  cannotSaveAsRecipe: 'en {id}-tjeneste kan ikke lagres som oppskrift',
 });
 
 export const operationErrors = defineNamespace({
