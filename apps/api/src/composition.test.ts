@@ -1326,6 +1326,39 @@ describe('the composed platform', () => {
     ]);
   });
 
+  it('lists a model that is not released yet, marked candidate, to an operator of the organisation and to no one else', async () => {
+    const operator = { ...kari, kind: 'operator', subject: 'ops' } as Principal;
+    const { app, platform } = await boot({
+      authenticate: async (request) =>
+        request.headers.get('authorization') === 'Bearer operator'
+          ? { principal: operator }
+          : { principal: kari },
+    });
+    const id = 'foundry-openai/gpt-6-luna';
+    const spec = platform.catalog.get('model', id)?.spec ?? {};
+    await platform.catalog.publish({
+      kind: 'model',
+      scope: 'platform',
+      id,
+      spec: { ...spec, release: 'candidate' },
+      by: 'operator:test:drift',
+      reason: 'ny modell',
+    });
+    const listed = async (who: string) =>
+      (
+        (await (
+          await app.request('/models?all=true', { headers: { authorization: `Bearer ${who}` } })
+        ).json()) as { data: { id: string; candidate?: boolean; price: unknown }[] }
+      ).data;
+
+    expect((await listed('operator')).find((m) => m.id === id)).toMatchObject({
+      candidate: true,
+      price: null,
+    });
+    expect((await listed('kari')).map((m) => m.id)).not.toContain(id);
+    expect((await listed('operator')).filter((m) => m.candidate).map((m) => m.id)).toEqual([id]);
+  });
+
   it('shows the price per 1,000 tokens next to each model, or null when it has none', async () => {
     const price = { inputPerThousand: 0.0238, outputPerThousand: 0.0952 };
     const list = async (prices?: Record<string, typeof price>) => {

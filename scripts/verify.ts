@@ -117,6 +117,48 @@ export const fileReadingTests = (root: string): string[] =>
 
 export const rerunsEverything = /(^|\/)(package\.json|(vitest|vite)\.config\.[cm]?[jt]s)$/;
 
+const startsBicep = /\[\s*['"]bicep['"]/;
+const listsDirectories = /\b(readdirSync|readdir|globSync)\(/;
+const namedDirectory = /['"`](?:\.\.\/)*(\.?[\w-]+)\//g;
+
+/** `reads` holds the top-level directories a Bicep test reads; a test without it always runs. */
+export interface DiskTest {
+  path: string;
+  reads?: string[];
+}
+
+export const placeTest = (path: string, source: string): DiskTest => {
+  if (!startsBicep.test(source) || listsDirectories.test(source)) return { path };
+  const named = [...source.matchAll(namedDirectory)].map((match) => match[1] ?? '');
+  const own = path.split('/')[0] ?? '';
+  return { path, reads: [...new Set(['infra', '.github', own, ...named])].sort() };
+};
+
+export const diskTests = (root: string): DiskTest[] =>
+  git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
+    .split('\0')
+    .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
+    .flatMap((path) => {
+      const source = readFileSync(join(root, path), 'utf8');
+      return readsFromDisk.test(source) || startsBicep.test(source)
+        ? [placeTest(path, source)]
+        : [];
+    });
+
+export const runsEveryDiskTest = (changed: string[]) =>
+  changed.some((path) => path.startsWith('.github/workflows/') || rerunsEverything.test(path));
+
+export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolean): string[] =>
+  tests
+    .filter(
+      ({ reads }) =>
+        all ||
+        !reads ||
+        runsEveryDiskTest(changed) ||
+        changed.some((path) => reads.some((dir) => path.startsWith(`${dir}/`))),
+    )
+    .map(({ path }) => path);
+
 const npmStep = (name: string, args: string[]): Step => {
   const npm = npmCommand(args);
   return { name, ...npm, display: `npm ${args.join(' ')}` };
@@ -349,13 +391,21 @@ const main = () => {
   const changedFiles = changes
     .map((change) => change.path)
     .filter((path) => existsSync(join(root, path)));
+  const changedPaths = changes.map((change) => change.path);
+  const placed = staticOnly ? [] : diskTests(root);
+  const diskTestsRun = diskTestsToRun(placed, changedPaths, all);
+  const skipped = placed.length - diskTestsRun.length;
+  if (skipped)
+    console.log(
+      `\n${skipped} test file(s) that start Bicep left out: the change touches nothing they read (CI runs them).`,
+    );
   const cores = availableParallelism();
   const plan: Plan = {
     scope,
     base,
     staticOnly,
     changedFiles,
-    fileReadingTests: staticOnly ? [] : fileReadingTests(root),
+    fileReadingTests: diskTestsRun,
     maxWorkers: vitestWorkers(0, cores),
   };
   const passedOnRerun: string[] = [];

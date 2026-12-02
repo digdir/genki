@@ -312,6 +312,17 @@ describe('the assistant a layout describes', () => {
     }
   });
 
+  it('shows a signed-out refusal as no access where the host keeps no question for a person', async () => {
+    const { api } = fakeApi();
+    // eslint-disable-next-line require-yield
+    api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      throw new HttpError(401, '401 Du er logget ut.', 'signed-out');
+    };
+    draw(state('sources-only').layout, api);
+    await send();
+    expect(await screen.findByText(/Ingen tilgang/)).toBeTruthy();
+  });
+
   it('keeps no markers from earlier sources once the finished answer names none', async () => {
     const { api } = fakeApi();
     const finished = api.ask;

@@ -1,8 +1,9 @@
-import { Fieldset, Heading, Radio } from '@digdir/designsystemet-react';
+import { Fieldset, Heading, Radio, Switch } from '@digdir/designsystemet-react';
 import { LanguageChoice } from '@genai/i18n/react';
 import { useEffect, useId, useState } from 'react';
 import type { ApiClient } from '../api';
 import { formatOrgNumber } from '../data/organisations';
+import { inChristmasSeason, saveChristmas, useChristmas } from '../christmas';
 import { useAsync } from '../hooks';
 import { useT, type PlainKey } from '../i18n';
 import { rightLabel, useRights, useUserName } from '../Shell';
@@ -55,6 +56,7 @@ export const Profile = ({
   const [themeSaved, flashTheme] = useSavedFlash();
   const [themeFailed, setThemeFailed] = useState(false);
   const [languageSaved, flashLanguage] = useSavedFlash();
+  const christmas = useChristmas();
   return (
     <div className="stack profile">
       <Heading level={1} data-size="lg">
@@ -139,6 +141,18 @@ export const Profile = ({
             />
           ))}
         </Fieldset>
+        {inChristmasSeason(new Date()) ? (
+          <Switch
+            data-size="sm"
+            label={t('profile.christmas')}
+            checked={christmas}
+            onChange={() => {
+              const stored = saveChristmas(!christmas);
+              setThemeFailed(!stored);
+              if (stored) flashTheme();
+            }}
+          />
+        ) : null}
         <span role="status" className={themeFailed ? 'profile-saved failed' : 'profile-saved'}>
           {themeFailed ? t('profile.notStored') : themeSaved ? t('profile.savedHere') : ''}
         </span>
