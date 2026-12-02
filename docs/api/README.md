@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: the name list for BankID and MinID testers
+
+- New operator routes `GET /operator/member-names`, `POST /operator/member-names` (body `name`) and `DELETE /operator/member-names/{id}`, the last two with a change reason and audited as `platform.member-name.add` and `platform.member-name.remove`. Each entry has `id`, `name`, `addedBy`, `addedAt`, `reason`, `bound` and, once bound, `boundAt`. In the test tier, a BankID or MinID login in a portal or console session whose full name is on the list gets member rights in the platform organisation, never operator rights, and the first such login binds the entry to that person ([ADR 0033](../adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). A login is audited as `platform.login.member-name`.
+
 ### 2026-12-02: models that are not released yet
 
 - `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.

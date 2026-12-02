@@ -240,6 +240,16 @@ genki ran as the synthetic `312521172` until its data moved to Digdir's `9918258
 
 Set `PLATFORM_TENANT`, never clear it: an empty value means `991825827`, which hides which tenant genki runs as.
 
+## Giving a BankID or MinID tester access
+
+A tester who logs in with BankID or MinID and is in no Entra group gets member rights in genki-test, never operator rights, once an operator puts their full name on the name list ([ADR 0033](adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). No deploy and no restart: it counts from their next login.
+
+1. Ask for the name exactly as BankID gives it, with every given name and the surname. `Kari Elise Nordmann` does not match `Kari Nordmann`.
+2. Add it as an operator, with a reason: in the genki-admin MCP server, `add_member_name` with `name` and `reason`; or `POST /operator/member-names` with body `{"name": "Kari Elise Nordmann"}` and a `change-reason` header.
+3. Ask the tester to log in through the portal and choose BankID or MinID. `list_member_names` (or `GET /operator/member-names`) then shows the entry as bound.
+
+The first login with the name binds the entry to that person; anyone else with the same name is refused, and both show in the console's audit log as `platform.login.member-name`. If the wrong person bound it, or a tester's login changed, remove the name (`remove_member_name`, or `DELETE /operator/member-names/{id}` with a reason) and add it again. Remove the name when the test ends: the next login gets no rights by name.
+
 ## Production Ansattporten
 
 genki signs in through production Ansattporten with genki's production client `c0e4a5af-b2e1-4bba-9324-4caf55be8db5`, rights from the Entra groups, no Altinn and no lockdown ([ADR 0033](adr/0033-locked-test-environment.md#rights-from-entra-groups)), since the switch on 2026-11-26. `infra/env/test.bicepparam` takes the production client and its secret `platform-login-client-secret-prod`, and accepts only `ANSATTPORTEN_ISSUER=https://ansattporten.no`: test Ansattporten is no longer an option there. It refuses the issuer before `HOSTNAMES_STAGE=certificates`, since the production client knows only `login.apps.genki.digdir.cloud`, and with any `ALTINN_PDP_URL` but `https://platform.altinn.no` ([Production Altinn](#production-altinn)). An unset issuer locks the environment, and the deploy keeps the API's current image. Local development keeps test Ansattporten through `.env.local`.

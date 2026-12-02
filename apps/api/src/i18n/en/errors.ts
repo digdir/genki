@@ -876,6 +876,14 @@ export const serviceRequestErrors = {
   serviceRequestServiceGone: 'the service is gone',
 } satisfies Translation<typeof source.serviceRequestErrors>;
 
+export const memberNameErrors = {
+  memberNameOperatorsOnly: 'only operators change the name list',
+  memberNameNoList: 'no name list',
+  memberNameNotFullName: 'a full name, at least two words',
+  memberNameAlreadyListed: 'the name is already on the list',
+  memberNameNotFound: 'no such name on the list',
+} satisfies Translation<typeof source.memberNameErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -889,4 +897,5 @@ export const errors = {
   routeErrors,
   demoErrors,
   serviceRequestErrors,
+  memberNameErrors,
 };

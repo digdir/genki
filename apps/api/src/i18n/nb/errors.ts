@@ -883,6 +883,14 @@ export const serviceRequestErrors = defineNamespace({
   serviceRequestServiceGone: 'tjenesten finnes ikke lenger',
 });
 
+export const memberNameErrors = defineNamespace({
+  memberNameOperatorsOnly: 'bare driftsansvarlige endrer navnelisten',
+  memberNameNoList: 'det finnes ingen navneliste',
+  memberNameNotFullName: 'et fullt navn, minst to ord',
+  memberNameAlreadyListed: 'navnet står allerede på listen',
+  memberNameNotFound: 'navnet finnes ikke på listen',
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -896,4 +904,5 @@ export const errors = {
   routeErrors,
   demoErrors,
   serviceRequestErrors,
+  memberNameErrors,
 };
