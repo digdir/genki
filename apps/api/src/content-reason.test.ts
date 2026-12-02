@@ -113,6 +113,7 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/services/:id/environments',
   'GET /tenants/:tenant/services/:id/lifecycle',
   'GET /tenants/:tenant/services/:id/risk-confirmations',
+  'GET /tenants/:tenant/services/:id/recipe-source',
   'GET /tenants/:tenant/services/:service/address-requests',
   'GET /tenants/:tenant/services/:service/api-keys',
   'GET /tenants/:tenant/services/:service/hostnames',

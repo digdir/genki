@@ -80,6 +80,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 - New, behind `blockStudio`: `GET /tenants/{tenant}/design-connector/status` (`manage-services`), the caller's own status in that organisation: `authorized` while a grant they approved there is live, `authorizedUntil` when it ends, and `lastUsedAt`. `DELETE /tenants/{tenant}/design-connector/grants` ends it at once.
 - `GET /tenants/{tenant}/design-connector/request` adds `readAt`, when Claude first read the request.
 
+### 2026-12-02: the name list for BankID and MinID testers
+
+- New operator routes `GET /operator/member-names`, `POST /operator/member-names` (body `name`) and `DELETE /operator/member-names/{id}`, the last two with a change reason and audited as `platform.member-name.add` and `platform.member-name.remove`. Each entry has `id`, `name`, `addedBy`, `addedAt`, `reason`, `bound` and, once bound, `boundAt`. In the test tier, a BankID or MinID login in a portal or console session whose full name is on the list gets member rights in the platform organisation, never operator rights, and the first such login binds the entry to that person ([ADR 0033](../adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). A login is audited as `platform.login.member-name`.
+
 ### 2026-12-02: models that are not released yet
 
 - `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.

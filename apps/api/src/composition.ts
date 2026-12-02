@@ -234,6 +234,7 @@ import {
   platformServiceConfig,
 } from '@genai/strategy-builder';
 import type { Hono, Env, MiddlewareHandler, Schema } from 'hono';
+import { memberNames } from './member-names.js';
 import {
   consoleAdminExtensions,
   registerConsoleRoutes,
@@ -2364,6 +2365,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const consoleOperator: Principal = { kind: 'operator', issuer: 'platform', subject: 'console' };
   const consoleDeps: ConsoleDeps = {
     names: actorNames(configEntries),
+    memberNames: memberNames(configEntries),
     store: definitions,
     lifecycle: (tenant, service) => lifecycleOf(configEntries, tenant, service),
     pluginUsage: async () =>

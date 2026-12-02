@@ -584,6 +584,9 @@ export const qualityErrors = {
   onlyOperatorsShareRecipes: 'only operators share recipes',
   noRecipeToShare: 'no published recipe {flow} to share',
   noPendingShare: 'no pending share of {skill}',
+  noSuchVariant: 'No such variant',
+  recipeStepReadsReference: 'a recipe step would read {{ }} in the agent settings as a reference',
+  cannotSaveAsRecipe: 'a {id} service cannot be saved as a recipe',
 } satisfies Translation<typeof source.qualityErrors>;
 
 export const operationErrors = {
@@ -873,6 +876,14 @@ export const serviceRequestErrors = {
   serviceRequestServiceGone: 'the service is gone',
 } satisfies Translation<typeof source.serviceRequestErrors>;
 
+export const memberNameErrors = {
+  memberNameOperatorsOnly: 'only operators change the name list',
+  memberNameNoList: 'no name list',
+  memberNameNotFullName: 'a full name, at least two words',
+  memberNameAlreadyListed: 'the name is already on the list',
+  memberNameNotFound: 'no such name on the list',
+} satisfies Translation<typeof source.memberNameErrors>;
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -886,4 +897,5 @@ export const errors = {
   routeErrors,
   demoErrors,
   serviceRequestErrors,
+  memberNameErrors,
 };

@@ -246,6 +246,8 @@ export const adminActionRights: Readonly<
   'platform.judge.label.reject': 'operator',
   'platform.task.cancel': 'operator',
   'platform.audit.export': 'operator',
+  'platform.member-name.add': 'operator',
+  'platform.member-name.remove': 'operator',
   'platform.task.export': 'manage-services',
   'platform.task.review.edit': 'use-services',
   'platform.task.review.approve': 'use-services',

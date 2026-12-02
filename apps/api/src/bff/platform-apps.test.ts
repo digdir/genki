@@ -4,13 +4,17 @@ import {
   createSigningKey,
   createTokenVerifier,
   InMemoryClients,
+  memberEntraScope,
 } from '@genai/identity';
 import { createLocalJWKSet, SignJWT } from 'jose';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientRegistry } from '../frontends.js';
 import { defaultReservedDomains } from '../hosts.js';
 import { operatorDirectory } from '../operators.js';
-import { actingClient, platformAppActing, type PlatformApp } from './acting.js';
+import type { AuditEntry } from '../admin.js';
+import { InMemoryConfigEntryStore } from '../config-store.js';
+import { memberNameLogins, memberNames } from '../member-names.js';
+import { actingClient, platformAppActing, signedInName, type PlatformApp } from './acting.js';
 import { createBff, handoffCookie, loginCookie, sessionCookie } from './bff.js';
 import { InMemoryBffSessions, parsePayload, sessionIdHash } from './sessions.js';
 
@@ -22,6 +26,8 @@ const PLATFORM_TENANT = '991825827';
 const ORG_B = '889640782';
 const PID = '12345678901';
 const OPERATOR_PID = '10987654321';
+const TESTER_PID = '24681357913';
+const MEMBER_GROUP = '789b5488-39ec-47b3-9217-840e5cd957fd';
 const PLATFORM_CLIENT = 'genki-platform-login';
 const PLATFORM_SECRET = 'platform-secret-value';
 const LOGIN_HOST = 'login.apps.genki-test.digdir.cloud';
@@ -39,7 +45,7 @@ beforeAll(async () => {
   stranger = await createSigningKey('platform-apps');
 });
 
-const setup = async () => {
+const setup = async (listed?: string[]) => {
   let clock = start;
   const now = () => clock;
   const mock = createMockAnsattporten({
@@ -62,6 +68,7 @@ const setup = async () => {
             { orgno: PLATFORM_TENANT, name: 'Digdir', resources: { [RESOURCE]: ['read'] } },
           ],
         },
+        { pid: TESTER_PID, name: 'Per Tester', parties: [] },
       ],
     },
     tokenLifetimeSeconds: 300,
@@ -76,6 +83,10 @@ const setup = async () => {
     clientSecret: PLATFORM_SECRET,
   });
   const clients = new InMemoryClients();
+  const grants: AuditEntry[] = [];
+  const names = memberNames(new InMemoryConfigEntryStore());
+  for (const name of listed ?? [])
+    await names.add(name, 'operator:test:drift', 'tester i genki-test');
   const operators = operatorDirectory({
     pids: [OPERATOR_PID],
     clientIds: [PLATFORM_CLIENT],
@@ -98,6 +109,25 @@ const setup = async () => {
           platformLoginClients: [PLATFORM_CLIENT],
           platformLoginKey: new Uint8Array(32).fill(7),
           platformAppSession: () => platformAppActing() !== undefined,
+          ...(listed
+            ? {
+                trustedEntra: {
+                  groups: [],
+                  userGroups: [MEMBER_GROUP],
+                  clientIds: [],
+                  tenant: PLATFORM_TENANT,
+                  resource: RESOURCE,
+                },
+                memberNames: memberNameLogins({
+                  names,
+                  tenant: PLATFORM_TENANT,
+                  audit: async (entry) => {
+                    grants.push(entry);
+                  },
+                  sessionName: signedInName,
+                }),
+              }
+            : {}),
         },
       ],
       now: () => new Date(clock),
@@ -189,8 +219,7 @@ const setup = async () => {
       body: new URLSearchParams({
         login: loginId,
         pid,
-        step: 'organisation',
-        org: PLATFORM_TENANT,
+        ...(pid === TESTER_PID ? {} : { step: 'organisation', org: PLATFORM_TENANT }),
       }),
     });
     return atLocation(chosen);
@@ -250,6 +279,7 @@ const setup = async () => {
     mock,
     via,
     calls,
+    grants,
     cookieValue,
     atLocation,
     toHandoff,
@@ -622,5 +652,31 @@ describe('back-channel logout on the login host', () => {
       body: `logout_token=${await s.logoutToken({ sub: 'x' })}`,
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('a login without Entra groups gets member rights by the name list in a platform app session', () => {
+  it('a BankID login gets member rights by the name in its session when the name is on the list', async () => {
+    const s = await setup(['Per Tester', 'Kari Nordmann']);
+
+    const { id } = await s.signIn(HOSTS.portal, TESTER_PID);
+    await s.via('/me', HOSTS.portal, `${sessionCookie}=${id}`);
+
+    const principal = s.calls.at(-1)?.principal as Principal;
+    expect(principal.scopes).toEqual([memberEntraScope]);
+    expect(principal.tenant).toBe(PLATFORM_TENANT);
+    expect(s.grants.map((g) => [g.outcome, g.reason.split(' got ')[0]])).toContainEqual([
+      'applied',
+      'Per Tester',
+    ]);
+  });
+
+  it('a BankID login whose name is not on the list is told to log in with Microsoft', async () => {
+    const s = await setup(['Kari Nordmann']);
+
+    const { callback } = await s.toHandoff(HOSTS.portal, TESTER_PID);
+
+    expect(callback.status).toBe(403);
+    expect(await callback.text()).toContain('Logg inn med Microsoft-kontoen din i stedet');
   });
 });

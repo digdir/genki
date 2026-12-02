@@ -15,7 +15,7 @@ import { ToolRegistry } from '@genai/port-tools';
 import { builtinBlocks } from './builtins.js';
 import type { BlockRegistry } from './blocks.js';
 import { createStepFlow, stepFlowConfig } from './runtime.js';
-import type { FlowChunk, FlowRetrieval } from './services.js';
+import type { AgentSettings, FlowChunk, FlowRetrieval } from './services.js';
 
 export const tenant = '991825827';
 export const kari: Principal = {
@@ -134,6 +134,7 @@ export interface RunOptions {
   models?: ReturnType<typeof fakeModels>;
   retrieval?: ReturnType<typeof stubRetrieval>;
   agent?: Strategy<unknown>;
+  agentSettings?: AgentSettings;
   tools?: PortProvider;
   config?: Record<string, unknown>;
   strategy?: Record<string, unknown>;
@@ -149,6 +150,7 @@ export const setup = (options: RunOptions) => {
     now: () => new Date('2026-10-06T10:00:00Z'),
     ...(options.retrieval ? { retrieval: options.retrieval.factory } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
+    ...(options.agentSettings ? { agentSettings: options.agentSettings } : {}),
   });
   const models = options.models ?? fakeModels({});
   const modelRef = (id: string) => ({ kind: 'model', id, tenant });
