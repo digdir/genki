@@ -79,7 +79,7 @@
     - { module: kernel, text: 'The kernel runs the task and streams client events.' }
     - { module: strategy-rag, text: 'The RAG strategy retrieves and answers once, with citations.' }
     - { module: adapter-openai, text: 'Real token deltas stream back; citations follow the text.' }
-    - { module: api, text: 'Feedback on the answer becomes a kernel feedback event.' }
+    - { module: api, text: 'Feedback on the answer goes to the feedback store, not the run.' }
 - id: ingest-dataset
   name: A document arrives in a job folder
   steps:

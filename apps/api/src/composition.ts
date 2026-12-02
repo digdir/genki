@@ -2720,6 +2720,8 @@ export const createPlatform = async (input: PlatformInput) => {
           evalCapability: evalCapability.descriptor.id,
           ...evalStores,
           runnable: (principal, capability) => resolvesTo(resolver, principal, capability),
+          runOf: async (id) => (await taskStore.get(id))?.task,
+          runEvents: (id) => log.read(id, 0, () => false),
         },
       });
     if (admin) {

@@ -374,7 +374,7 @@ export const FeedbackSection = ({
                           {item.question ? (
                             <span lang={langOf(item.question)}>{item.question}</span>
                           ) : (
-                            <span className="meta">{t('qualityPage.hiddenQuestion')}</span>
+                            <span className="meta">{t('qualityPage.noQuestion')}</span>
                           )}
                           {item.comment ? (
                             <span className="quality-feedback-comment">«{item.comment}»</span>

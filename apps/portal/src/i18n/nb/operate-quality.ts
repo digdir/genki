@@ -569,7 +569,7 @@ export const qualityArea = {
     feedbackNoneInFilter: 'Ingen tilbakemeldinger de siste 30 dagene passer valget.',
     thumbUp: 'Tommel opp',
     thumbDown: 'Tommel ned',
-    hiddenQuestion: 'Spørsmålet vises ikke når for få har gitt samme vurdering.',
+    noQuestion: 'Spørsmålet er ikke tilgjengelig',
     allFeedback: 'Se alle tilbakemeldinger',
     proposalsLink: 'Forslag fra tilbakemeldinger',
     usageTitle: 'Bruk av tjenesten',

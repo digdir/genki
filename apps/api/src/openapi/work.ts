@@ -1479,7 +1479,9 @@ const FeedbackView = z.object({
   question: z
     .string()
     .optional()
-    .describe('What was asked, with names removed and cut at 300 characters'),
+    .describe(
+      'What was asked, with names removed and cut at 300 characters; only for callers with manage-services, for runs made in the tenant, never for an erased run',
+    ),
   comment: z.string().optional().describe('With personal data and names removed'),
   reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });

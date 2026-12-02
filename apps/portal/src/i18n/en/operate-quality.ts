@@ -578,7 +578,7 @@ export const qualityArea = {
     feedbackNoneInFilter: 'No feedback from the last 30 days matches the choice.',
     thumbUp: 'Thumbs up',
     thumbDown: 'Thumbs down',
-    hiddenQuestion: 'The question is not shown when too few gave the same rating.',
+    noQuestion: 'The question is not available',
     allFeedback: 'See all feedback',
     proposalsLink: 'Proposals from feedback',
     usageTitle: 'Use of the service',
