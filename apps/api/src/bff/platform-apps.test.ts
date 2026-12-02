@@ -5,14 +5,15 @@ import {
   createTokenVerifier,
   InMemoryClients,
   memberEntraScope,
-  type NameMatchGrant,
 } from '@genai/identity';
 import { createLocalJWKSet, SignJWT } from 'jose';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientRegistry } from '../frontends.js';
 import { defaultReservedDomains } from '../hosts.js';
 import { operatorDirectory } from '../operators.js';
-import { entraNameMatch } from '../entra-name-match.js';
+import type { AuditEntry } from '../admin.js';
+import { InMemoryConfigEntryStore } from '../config-store.js';
+import { memberNameLogins, memberNames } from '../member-names.js';
 import { actingClient, platformAppActing, signedInName, type PlatformApp } from './acting.js';
 import { createBff, handoffCookie, loginCookie, sessionCookie } from './bff.js';
 import { InMemoryBffSessions, parsePayload, sessionIdHash } from './sessions.js';
@@ -44,7 +45,7 @@ beforeAll(async () => {
   stranger = await createSigningKey('platform-apps');
 });
 
-const setup = async (groupMembers?: string[]) => {
+const setup = async (listed?: string[]) => {
   let clock = start;
   const now = () => clock;
   const mock = createMockAnsattporten({
@@ -82,7 +83,10 @@ const setup = async (groupMembers?: string[]) => {
     clientSecret: PLATFORM_SECRET,
   });
   const clients = new InMemoryClients();
-  const grants: NameMatchGrant[] = [];
+  const grants: AuditEntry[] = [];
+  const names = memberNames(new InMemoryConfigEntryStore());
+  for (const name of listed ?? [])
+    await names.add(name, 'operator:test:drift', 'tester i genki-test');
   const operators = operatorDirectory({
     pids: [OPERATOR_PID],
     clientIds: [PLATFORM_CLIENT],
@@ -105,7 +109,7 @@ const setup = async (groupMembers?: string[]) => {
           platformLoginClients: [PLATFORM_CLIENT],
           platformLoginKey: new Uint8Array(32).fill(7),
           platformAppSession: () => platformAppActing() !== undefined,
-          ...(groupMembers
+          ...(listed
             ? {
                 trustedEntra: {
                   groups: [],
@@ -114,12 +118,11 @@ const setup = async (groupMembers?: string[]) => {
                   tenant: PLATFORM_TENANT,
                   resource: RESOURCE,
                 },
-                entraNameMatch: entraNameMatch({
-                  groups: { operator: [], user: [MEMBER_GROUP] },
-                  membersOf: async () =>
-                    groupMembers.map((displayName, i) => ({ id: `member-${i}`, displayName })),
-                  onGrant: async (grant) => {
-                    grants.push(grant);
+                memberNames: memberNameLogins({
+                  names,
+                  tenant: PLATFORM_TENANT,
+                  audit: async (entry) => {
+                    grants.push(entry);
                   },
                   sessionName: signedInName,
                 }),
@@ -652,8 +655,8 @@ describe('back-channel logout on the login host', () => {
   });
 });
 
-describe('a login without Entra groups gets group rights by name in a platform app session', () => {
-  it('a BankID login gets member rights by the name in its session when exactly one group member has it', async () => {
+describe('a login without Entra groups gets member rights by the name list in a platform app session', () => {
+  it('a BankID login gets member rights by the name in its session when the name is on the list', async () => {
     const s = await setup(['Per Tester', 'Kari Nordmann']);
 
     const { id } = await s.signIn(HOSTS.portal, TESTER_PID);
@@ -662,10 +665,13 @@ describe('a login without Entra groups gets group rights by name in a platform a
     const principal = s.calls.at(-1)?.principal as Principal;
     expect(principal.scopes).toEqual([memberEntraScope]);
     expect(principal.tenant).toBe(PLATFORM_TENANT);
-    expect(s.grants.map((g) => [g.name, g.group])).toContainEqual(['Per Tester', MEMBER_GROUP]);
+    expect(s.grants.map((g) => [g.outcome, g.reason.split(' got ')[0]])).toContainEqual([
+      'applied',
+      'Per Tester',
+    ]);
   });
 
-  it('a BankID login with no group member of its name is told to log in with Microsoft', async () => {
+  it('a BankID login whose name is not on the list is told to log in with Microsoft', async () => {
     const s = await setup(['Kari Nordmann']);
 
     const { callback } = await s.toHandoff(HOSTS.portal, TESTER_PID);

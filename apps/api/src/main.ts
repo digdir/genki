@@ -6,15 +6,7 @@ import {
   platformAppActing,
   signedInName,
 } from './bff/index.js';
-import {
-  cachedGroupMembers,
-  entraNameMatch,
-  entraNameMatchFrom,
-  failureFields,
-  graphGroupMembers,
-  graphScope,
-  nameGrantAudit,
-} from './entra-name-match.js';
+import { failureFields, memberNameLogins, memberNames, memberNamesOn } from './member-names.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
 import { binderTrustFrom, recorderTrustFrom } from './binder-token.js';
@@ -327,36 +319,19 @@ if (trustedEntra)
     clients: trustedEntra.clientIds.length,
     emailDomain: trustedEntra.emailDomain ?? null,
   });
-const nameMatchSetting = entraNameMatchFrom(process.env);
-const nameMatch =
-  'settings' in nameMatchSetting && trustedEntra && db
-    ? entraNameMatch({
-        groups: { operator: trustedEntra.groups, user: trustedEntra.userGroups ?? [] },
-        membersOf: cachedGroupMembers(
-          graphGroupMembers(
-            federatedAppTokens({
-              assertion: managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
-            })({
-              clientId: nameMatchSetting.settings.appClientId,
-              tenant: nameMatchSetting.settings.tenantId,
-              scope: graphScope,
-            }),
-          ),
-        ),
-        onGrant: nameGrantAudit({
-          tenant: platformTenant,
-          audit: (entry) => db.adminRecords.appendAudit(entry),
-          now: () => new Date(),
-          newId: () => randomUUID(),
-        }),
-        sessionName: signedInName,
-        onFailure: (step, error) => log('the Entra name check failed', failureFields(step, error)),
-      })
-    : undefined;
-if (nameMatch) log('logins without Entra groups get group rights by name (ADR 0033)');
-else if ('settings' in nameMatchSetting)
-  log('the Entra name check is off: it needs the Entra groups and a database');
-else if (nameMatchSetting.off) log('the Entra name check is off', { reason: nameMatchSetting.off });
+const nameDb = memberNamesOn(process.env) && trustedEntra ? db : undefined;
+const nameList = nameDb && memberNames(nameDb.configEntries);
+const nameLogins =
+  nameDb &&
+  nameList &&
+  memberNameLogins({
+    names: nameList,
+    tenant: platformTenant,
+    audit: (entry) => nameDb.adminRecords.appendAudit(entry),
+    sessionName: signedInName,
+    onFailure: (error) => log('the member name list check failed', failureFields(error)),
+  });
+if (nameLogins) log('logins without Entra groups get member rights from the name list (ADR 0033)');
 const { trusted, mock, mockIssuer } = await loginIssuers({
   env: process.env,
   port,
@@ -367,7 +342,7 @@ const { trusted, mock, mockIssuer } = await loginIssuers({
   ...(platformLogin ? { platformLoginKey: platformLogin.subjectKey } : {}),
   platformAppSession: () => platformAppActing() !== undefined,
   ...(trustedEntra ? { trustedEntra } : {}),
-  ...(nameMatch ? { entraNameMatch: nameMatch } : {}),
+  ...(nameLogins ? { memberNames: nameLogins } : {}),
   entraOnly,
   onKeysNotFetched: (fields) => log('login keys not fetched', fields),
 });
@@ -1121,7 +1096,9 @@ const bff = createBff({
   isOperator: async (accessToken) =>
     operators.isOperator((await verifier.verify(accessToken)).principal),
   altinnResource: entraOnly ? undefined : resource,
-  acrValues: loginAcrValues(entraOnly, trustedEntra !== undefined, nameMatch !== undefined),
+  acrValues: nameList
+    ? async () => loginAcrValues(entraOnly, true, await nameList.any())
+    : loginAcrValues(entraOnly, trustedEntra !== undefined),
   secrets: {
     value: clientSecretOf,
     hosts: (tenant, name) => platform.vault.hosts(tenant, name),

@@ -70,11 +70,7 @@ export interface TrustedEntra {
   resource: string;
 }
 
-export interface NameMatchedGroup {
-  group: string;
-}
-
-export interface NameMatchGrant extends NameMatchedGroup {
+export interface NamedLogin {
   issuer: string;
   subject: string;
   name: string;
@@ -82,16 +78,14 @@ export interface NameMatchGrant extends NameMatchedGroup {
   issuedAt?: number;
 }
 
-/** Group rights for a login without groups, from the one group member with its name (ADR 0033). */
-export interface EntraNameMatch {
+/** Member rights for a login without groups whose full name operators keep on genki's list (ADR 0033). */
+export interface MemberNameList {
   /** The name from the session's verified ID token, set only by genki's BFF and never from a request. */
   sessionName?: () => string | undefined;
-  /** Throws when the group members cannot be read. */
-  groupOf(name: string): Promise<NameMatchedGroup | undefined>;
-  /** A grant that cannot be recorded refuses the login. */
-  onGrant(grant: NameMatchGrant): Promise<void>;
-  /** Told the step and the error, never the token or the name. */
-  onFailure?(step: 'members' | 'audit', error: unknown): void;
+  /** True when the name is on the list and bound to this login; throws when the list or the audit log fails. */
+  admits(login: NamedLogin): Promise<boolean>;
+  /** Told the error, never the token or the name. */
+  onFailure?(error: unknown): void;
 }
 
 export type TrustedIssuer =
@@ -103,7 +97,7 @@ export type TrustedIssuer =
       minAssurance?: 'substantial' | 'high';
       acceptEntraId?: boolean;
       trustedEntra?: TrustedEntra;
-      entraNameMatch?: EntraNameMatch;
+      memberNames?: MemberNameList;
       /** Rights come only from `trustedEntra`: every other person login is refused. */
       entraOnly?: boolean;
       trustedClients?: readonly string[];
@@ -297,26 +291,18 @@ const methodOf = (payload: JWTPayload, assurance: Assurance) => {
 const refusedByName = (message: string) =>
   new AuthenticationError('entra_not_trusted', message, 'use-entra');
 
-const nameMatchedLogin = async (
+const nameListLogin = async (
   issuer: string,
   trusted: TrustedEntra,
-  match: EntraNameMatch,
+  list: MemberNameList,
   payload: JWTPayload,
   assurance: Assurance,
 ): Promise<VerifiedIdentity> => {
-  const name = claim(match.sessionName?.()) ?? personNameOf(payload);
-  if (!name) throw refusedByName('the login carries no name to look up in the Entra groups');
-  let matched: NameMatchedGroup | undefined;
+  const name = claim(list.sessionName?.()) ?? personNameOf(payload);
+  if (!name) throw refusedByName('the login carries no name to look up on the list');
+  let admitted: boolean;
   try {
-    matched = await match.groupOf(name);
-  } catch (error) {
-    match.onFailure?.('members', error);
-    throw refusedByName('the Entra group members could not be read');
-  }
-  if (!matched) throw refusedByName('no single Entra group member has the login name');
-  try {
-    await match.onGrant({
-      ...matched,
+    admitted = await list.admits({
       issuer,
       subject: payload.sub as string,
       name,
@@ -324,9 +310,10 @@ const nameMatchedLogin = async (
       ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
     });
   } catch (error) {
-    match.onFailure?.('audit', error);
-    throw refusedByName('the grant by name could not be recorded');
+    list.onFailure?.(error);
+    throw refusedByName('the name list could not be read or the outcome recorded');
   }
+  if (!admitted) throw refusedByName('the login name is not on the list for this person');
   return groupLogin(issuer, trusted, payload, 'user', assurance, name);
 };
 
@@ -351,15 +338,15 @@ const employee = async (
   if (
     assurance !== 'entraid' &&
     issuer.trustedEntra &&
-    issuer.entraNameMatch &&
+    issuer.memberNames &&
     !registered &&
     appSession &&
     !carriesAltinnRights(payload)
   )
-    return nameMatchedLogin(
+    return nameListLogin(
       issuer.issuer,
       issuer.trustedEntra,
-      issuer.entraNameMatch,
+      issuer.memberNames,
       payload,
       assurance,
     );

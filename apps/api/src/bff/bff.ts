@@ -69,7 +69,7 @@ export interface BffDeps {
   issuer: string | undefined;
   altinnResource?: string | undefined;
   /** Sent as `acr_values`: the login methods Ansattporten offers. */
-  acrValues?: string | undefined;
+  acrValues?: string | (() => Promise<string | undefined>) | undefined;
   /** genki's own Ansattporten client, which a hosted Client without `oidc` and the platform apps log in through. */
   platformLogin?: PlatformLogin | undefined;
   /** The tenant a platform app's sessions and back-channel logouts are kept under. */
@@ -509,7 +509,8 @@ export const createBff = (deps: BffDeps) => {
     query.set('code_challenge', codeChallenge(pending.verifier));
     query.set('code_challenge_method', 'S256');
     if (audience) query.set('resource', audience);
-    if (deps.acrValues) query.set('acr_values', deps.acrValues);
+    const acr = typeof deps.acrValues === 'function' ? await deps.acrValues() : deps.acrValues;
+    if (acr) query.set('acr_values', acr);
     if (deps.altinnResource)
       query.set(
         'authorization_details',

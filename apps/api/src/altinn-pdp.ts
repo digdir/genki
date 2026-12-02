@@ -102,8 +102,8 @@ export const altinnPdpFrom = (
 };
 
 /** Entra ID shows on Ansattporten's login page only when `acr_values` names it. */
-export const loginAcrValues = (entraOnly: boolean, entraGroups: boolean, nameMatch = false) =>
-  entraOnly && !nameMatch ? 'entraid' : entraGroups ? 'substantial entraid' : undefined;
+export const loginAcrValues = (entraOnly: boolean, entraGroups: boolean, byName = false) =>
+  entraOnly && !byName ? 'entraid' : entraGroups ? 'substantial entraid' : undefined;
 
 export const withPdpActions = <V extends { verify(token: string): Promise<VerifiedIdentity> }>(
   verifier: V,

@@ -3,7 +3,7 @@ import {
   createSigningKey,
   remoteJwks,
   type IdentityTestDataInput,
-  type EntraNameMatch,
+  type MemberNameList,
   type TrustedEntra,
   type TrustedIssuer,
 } from '@genai/identity';
@@ -26,7 +26,7 @@ export interface LoginIssuerOptions {
   platformLoginKey?: Uint8Array;
   platformAppSession?: () => boolean;
   trustedEntra?: TrustedEntra;
-  entraNameMatch?: EntraNameMatch;
+  memberNames?: MemberNameList;
   entraOnly?: boolean;
   fetch?: typeof fetch;
   onKeysNotFetched?: (fields: {
@@ -64,7 +64,7 @@ export const loginIssuers = async ({
   platformLoginKey,
   platformAppSession,
   trustedEntra,
-  entraNameMatch,
+  memberNames,
   entraOnly = false,
   fetch: fetchFn = fetch,
   onKeysNotFetched,
@@ -87,7 +87,7 @@ export const loginIssuers = async ({
       ...(platformLoginKey ? { platformLoginKey } : {}),
       ...(platformAppSession ? { platformAppSession } : {}),
       ...(trustedEntra ? { trustedEntra } : {}),
-      ...(entraNameMatch ? { entraNameMatch } : {}),
+      ...(memberNames ? { memberNames } : {}),
       ...(entraOnly ? { entraOnly } : {}),
     });
   }

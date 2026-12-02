@@ -1389,6 +1389,98 @@ const giveContentReason = tool({
   },
 });
 
+interface MemberName {
+  id: string;
+  name: string;
+  addedBy: string;
+  addedAt: string;
+  reason: string;
+  bound: boolean;
+  boundAt?: string;
+}
+
+const memberNameLine = (n: MemberName) =>
+  `${n.name} (id ${n.id}), added by ${n.addedBy} at ${n.addedAt}: ${n.reason}; ${n.bound ? `bound to a login at ${n.boundAt ?? 'an unknown time'}` : 'not bound yet'}`;
+
+const listMemberNames = tool({
+  name: 'list_member_names',
+  title: 'List the names whose BankID or MinID login gets member rights',
+  description:
+    "Operators only: the full names on genki's name list. In the test tier, a BankID or MinID login through the portal or console whose full name is on the list gets member rights in the platform organisation, never operator rights. The first login with a name binds the entry to that person; another person with the same name is refused.",
+  kind: 'read',
+  args: z.strictObject({}),
+  run: async ({ client }) => {
+    const { data } = await client.request<{ data: MemberName[] }>('GET', '/operator/member-names');
+    return {
+      text: data.length
+        ? untrusted(data.map(memberNameLine).join('\n'))
+        : 'The name list is empty: no BankID or MinID login gets rights by name.',
+      data: { names: data },
+    };
+  },
+});
+
+const addMemberName = tool({
+  name: 'add_member_name',
+  title: 'Put a full name on the name list',
+  description:
+    'Operators only: give the BankID or MinID login with this full name member rights in the test tier from its next login, never operator rights. Use the full name as in the national population register, at least two words. The first login with the name binds the entry to that person. Give the reason the person gave, in their words.',
+  kind: 'write',
+  args: z.strictObject({
+    name: z.string().min(1).max(200).describe('The full name, such as Kari Nordmann'),
+    reason: z.string().describe('Why this person gets access, at least 10 characters'),
+  }),
+  run: async ({ client }, { name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    const added = await client.request<MemberName>('POST', '/operator/member-names', {
+      body: { name },
+      reason: markedReason(reason),
+    });
+    return {
+      text: `Added ${added.name} (id ${added.id}). It counts from the next login.`,
+      data: { ...added },
+    };
+  },
+});
+
+const removeMemberName = tool({
+  name: 'remove_member_name',
+  title: 'Take a name off the name list',
+  description:
+    "Operators only: the next login with this name gets no rights by name. Removing a name and adding it again clears the person it was bound to. Give the entry's id from list_member_names, or the name as it is listed.",
+  kind: 'write',
+  args: z.strictObject({
+    id: z.string().min(1).optional().describe('The id from list_member_names'),
+    name: z.string().min(1).optional().describe('The name as it is listed'),
+    reason: z.string().describe('Why the name comes off the list, at least 10 characters'),
+  }),
+  run: async ({ client }, { id, name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    let target = id;
+    if (!target) {
+      if (!name) return fail('Give the id or the name.');
+      const wanted = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('nb');
+      const { data } = await client.request<{ data: MemberName[] }>(
+        'GET',
+        '/operator/member-names',
+      );
+      target = data.find((n) => n.name.toLocaleLowerCase('nb') === wanted)?.id;
+      if (!target) return fail(`No name on the list is ${name}. See list_member_names.`);
+    }
+    const removed = await client.request<MemberName>(
+      'DELETE',
+      `/operator/member-names/${segment(target)}`,
+      { reason: markedReason(reason) },
+    );
+    return {
+      text: `Removed ${removed.name}. The next login with it gets no rights by name.`,
+      data: { ...removed },
+    };
+  },
+});
+
 const searchDataset = tool({
   name: 'search_dataset',
   title: 'Search a dataset',
@@ -1443,6 +1535,9 @@ export const adminTools: Tool[] = [
   explainRun,
   evaluateChange,
   giveContentReason,
+  listMemberNames,
+  addMemberName,
+  removeMemberName,
   ...blockTools,
 ];
 
