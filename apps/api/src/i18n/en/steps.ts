@@ -193,5 +193,9 @@ export const steps = {
   media: 'Media kept for the run',
   mediaBytes: '{bytes} bytes, kept as {id}',
   answerWithSources: 'Answer with {sources}',
+  phasePlan: 'Plan',
+  phaseSearch: 'Search and read',
+  phaseAssess: 'Assess the basis',
+  phaseAnswer: 'Answer',
   unknownModel: 'unknown',
 } satisfies Translation<typeof source>;
