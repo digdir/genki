@@ -23,6 +23,7 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.tenant.move': 'audit.actionTenantMove',
   'platform.content.read': 'audit.actionContentRead',
   'platform.content.reason': 'audit.actionContentReason',
+  'platform.login.entra-name-match': 'audit.actionLoginEntraNameMatch',
   'platform.models.refresh': 'audit.actionModelsRefresh',
   'platform.models.classify': 'audit.actionModelsClassify',
   'platform.apikeys.create': 'audit.actionApikeysCreate',

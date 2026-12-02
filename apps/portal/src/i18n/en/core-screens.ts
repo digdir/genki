@@ -186,6 +186,7 @@ export const changes = {
   supportOpen: 'opened support access',
   contentRead: 'viewed content',
   contentReason: 'gave a reason to see content',
+  loginEntraNameMatch: 'was approved by name in an Entra group',
   apikeyCreate: 'created the API key',
   apikeyRevoke: 'revoked the API key',
   hookSave: 'saved the run point',

@@ -175,6 +175,7 @@ export const changes = defineNamespace({
   supportOpen: 'åpnet støttetilgang',
   contentRead: 'så innhold',
   contentReason: 'oppga grunn for å se innhold',
+  loginEntraNameMatch: 'ble godkjent på navn i Entra-gruppe',
   apikeyCreate: 'laget API-nøkkelen',
   apikeyRevoke: 'trakk tilbake API-nøkkelen',
   hookSave: 'lagret kjøringspunktet',

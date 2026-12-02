@@ -14,6 +14,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.support.open': 'changes.supportOpen',
   'platform.content.read': 'changes.contentRead',
   'platform.content.reason': 'changes.contentReason',
+  'platform.login.entra-name-match': 'changes.loginEntraNameMatch',
   'platform.apikeys.create': 'changes.apikeyCreate',
   'platform.apikeys.revoke': 'changes.apikeyRevoke',
   'platform.hook.save': 'changes.hookSave',

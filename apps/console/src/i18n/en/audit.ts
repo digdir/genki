@@ -13,6 +13,7 @@ export const audit = {
   actionTenantMove: "Moved the organisation's data here",
   actionContentRead: 'Digdir viewed content',
   actionContentReason: 'Digdir gave a reason to see content',
+  actionLoginEntraNameMatch: 'Login approved by name in an Entra group',
   actionModelsRefresh: 'Refreshed models',
   actionModelsClassify: 'Changed model',
   actionApikeysCreate: 'Created API key',

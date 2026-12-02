@@ -12,6 +12,7 @@ export const audit = defineNamespace({
   actionTenantMove: 'Flyttet virksomhetens data hit',
   actionContentRead: 'Digdir så innhold',
   actionContentReason: 'Digdir oppga grunn for å se innhold',
+  actionLoginEntraNameMatch: 'Innlogging godkjent på navn i Entra-gruppe',
   actionModelsRefresh: 'Hentet modeller på nytt',
   actionModelsClassify: 'Endret modell',
   actionApikeysCreate: 'Laget API-nøkkel',
