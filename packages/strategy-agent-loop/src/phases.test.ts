@@ -49,12 +49,23 @@ describe('the agent-loop phases', () => {
     expect([...tools].sort()).toEqual([...builtinToolNames].sort());
   });
 
-  it('only the assess phase judges and only the answer phase answers', () => {
-    expect(Object.fromEntries(agentLoopPhases.map((p) => [p.id, p.modelRole]))).toEqual({
-      plan: 'planning',
-      'search-read': 'planning',
-      assess: 'judging',
-      answer: 'answering',
-    });
+  const modelsOf = (id: string) => agentLoopPhases.find((p) => p.id === id)?.models;
+
+  it('the plan phase names the planner model, which falls back to the primary', () => {
+    expect(modelsOf('plan')).toContainEqual({ use: 'planner', fallback: 'primary' });
+  });
+
+  it('the assess phase names the judge, and the verifier that falls back to the judge', () => {
+    expect(modelsOf('assess')).toEqual([
+      { use: 'judge', fallback: 'primary' },
+      { use: 'verifier', fallback: 'judge' },
+    ]);
+  });
+
+  it('the answer phase names the synthesis model, and the primary for an answer when the loop runs out', () => {
+    expect(modelsOf('answer')).toEqual([
+      { use: 'synthesis', fallback: 'primary' },
+      { use: 'primary' },
+    ]);
   });
 });

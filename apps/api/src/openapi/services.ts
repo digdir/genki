@@ -1,5 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
-import { phaseModelRoles } from '@genai/contracts';
+import { phaseModelSlots } from '@genai/contracts';
 import { definitionKinds } from '@genai/definitions';
 import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
@@ -213,10 +213,22 @@ const StrategyPhase = z
       description:
         "Where the phase's instructions are edited: a path in spec.strategy.config such as promptSections.workflow, or for a recipe step the param path such as params.generationPrompt",
     }),
-    modelRole: z.enum(phaseModelRoles).optional().openapi({
-      description:
-        'What the model does in the phase. In agent-loop planning runs on spec.model.primary, judging on spec.model.roles.judge and answering on spec.model.roles.synthesis, each falling back to the primary model; other strategies and steps use the primary model',
-    }),
+    models: z
+      .array(
+        z.object({
+          use: z.enum(phaseModelSlots).openapi({
+            description: 'spec.model.primary, or the role in spec.model.roles',
+          }),
+          fallback: z.enum(phaseModelSlots).optional().openapi({
+            description: 'What the phase calls when the role is not set',
+          }),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          'The models the phase calls. Agent-loop: plan runs the agent on primary and plan_queries on planner, search-read on primary, assess judges on judge and makes the final check (verification: final) on verifier, which falls back to judge, and answer writes with synthesis, or with primary when the loop runs out. rag-single-shot plans its queries on planner and answers on synthesis; single-call uses primary. In a recipe, model, extract, classify and synthesize steps use primary, a retrieve step plans on planner unless its plan param is false, and an agent step runs the agent loop with all its models',
+      }),
     tools: z.array(z.string()).openapi({ description: 'The tools the phase may call' }),
   })
   .openapi('StrategyPhase', {

@@ -77,9 +77,13 @@
             "maxTokens",
             "reasoning"
           ],
+          "models": [
+            {
+              "use": "primary"
+            }
+          ],
           "tools": [],
-          "instructions": "instructions",
-          "modelRole": "answering"
+          "instructions": "instructions"
         },
         {
           "id": "guardrails",
@@ -178,7 +182,15 @@
             "maxIterations"
           ],
           "instructions": "promptSections.workflow",
-          "modelRole": "planning",
+          "models": [
+            {
+              "use": "primary"
+            },
+            {
+              "use": "planner",
+              "fallback": "primary"
+            }
+          ],
           "tools": ["plan_queries", "inspect_filters"]
         },
         {
@@ -207,7 +219,11 @@
             "noToolCallRetry"
           ],
           "instructions": "promptSections.reasoning",
-          "modelRole": "planning",
+          "models": [
+            {
+              "use": "primary"
+            }
+          ],
           "tools": ["search", "read_chunks", "rerank_results"]
         },
         {
@@ -229,7 +245,16 @@
             "abstain.partial"
           ],
           "instructions": "promptSections.gate",
-          "modelRole": "judging",
+          "models": [
+            {
+              "use": "judge",
+              "fallback": "primary"
+            },
+            {
+              "use": "verifier",
+              "fallback": "judge"
+            }
+          ],
           "tools": []
         },
         {
@@ -254,7 +279,15 @@
             "noAnswerText"
           ],
           "instructions": "generationPrompt",
-          "modelRole": "answering",
+          "models": [
+            {
+              "use": "synthesis",
+              "fallback": "primary"
+            },
+            {
+              "use": "primary"
+            }
+          ],
           "tools": ["generate_response"]
         }
       ],
@@ -385,6 +418,12 @@
             "en": "One search in the document collections with the question."
           },
           "settings": ["topK"],
+          "models": [
+            {
+              "use": "planner",
+              "fallback": "primary"
+            }
+          ],
           "tools": []
         },
         {
@@ -418,9 +457,14 @@
             "synthesisTemperature",
             "synthesisMaxTokens"
           ],
+          "models": [
+            {
+              "use": "synthesis",
+              "fallback": "primary"
+            }
+          ],
           "tools": [],
-          "instructions": "generationPrompt",
-          "modelRole": "answering"
+          "instructions": "generationPrompt"
         }
       ],
       "newConfig": {},

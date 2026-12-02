@@ -123,7 +123,7 @@ const modelParams = z.strictObject({ ...generation, stream: z.boolean().default(
 export const modelBlock: Block<z.infer<typeof modelInput>, z.infer<typeof modelParams>> = {
   name: 'model',
   version: '1',
-  modelRole: 'answering',
+  models: [{ use: 'primary' }],
   instructionsParam: 'system',
   description: 'One model call with a prompt; streams the answer when asked',
   input: modelInput,
@@ -401,7 +401,7 @@ async function* extractWindow(
 export const extractBlock: Block<z.infer<typeof extractInput>, z.infer<typeof extractParams>> = {
   name: 'extract',
   version: '1',
-  modelRole: 'answering',
+  models: [{ use: 'primary' }],
   instructionsParam: 'system',
   description:
     'Structured extraction: the model fills a JSON schema, citing the chunks each value came from; long inputs are read window by window and merged',
@@ -452,7 +452,7 @@ const classifyParams = z.strictObject({
 export const classifyBlock: Block<z.infer<typeof classifyInput>, z.infer<typeof classifyParams>> = {
   name: 'classify',
   version: '1',
-  modelRole: 'judging',
+  models: [{ use: 'primary' }],
   instructionsParam: 'instructions',
   description: 'Pick exactly one label for a text',
   input: classifyInput,

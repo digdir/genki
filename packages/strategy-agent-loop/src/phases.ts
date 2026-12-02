@@ -1,6 +1,12 @@
-import type { StrategyPhase, UiText } from '@genai/contracts';
+import type { PhaseModel, StrategyPhase, UiText } from '@genai/contracts';
 
 const text = (nb: string, en: string): UiText => ({ nb, en });
+
+const primary: PhaseModel = { use: 'primary' };
+const planner: PhaseModel = { use: 'planner', fallback: 'primary' };
+const judge: PhaseModel = { use: 'judge', fallback: 'primary' };
+const verifier: PhaseModel = { use: 'verifier', fallback: 'judge' };
+const synthesis: PhaseModel = { use: 'synthesis', fallback: 'primary' };
 
 export const agentLoopPhases: StrategyPhase[] = [
   {
@@ -18,7 +24,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'maxIterations',
     ],
     instructions: 'promptSections.workflow',
-    modelRole: 'planning',
+    models: [primary, planner],
     tools: ['plan_queries', 'inspect_filters'],
   },
   {
@@ -44,7 +50,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'noToolCallRetry',
     ],
     instructions: 'promptSections.reasoning',
-    modelRole: 'planning',
+    models: [primary],
     tools: ['search', 'read_chunks', 'rerank_results'],
   },
   {
@@ -63,7 +69,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'abstain.partial',
     ],
     instructions: 'promptSections.gate',
-    modelRole: 'judging',
+    models: [judge, verifier],
     tools: [],
   },
   {
@@ -85,7 +91,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'noAnswerText',
     ],
     instructions: 'generationPrompt',
-    modelRole: 'answering',
+    models: [synthesis, primary],
     tools: ['generate_response'],
   },
 ];

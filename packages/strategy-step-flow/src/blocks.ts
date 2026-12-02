@@ -1,4 +1,4 @@
-import type { Interrupt, Part, PhaseModelRole } from '@genai/contracts';
+import type { Interrupt, Part, PhaseModel } from '@genai/contracts';
 import type { Emitted, InvocationContext } from '@genai/kernel';
 import type { z } from 'zod';
 import type { FlowServices } from './services.js';
@@ -47,7 +47,7 @@ export interface Block<I = unknown, P = unknown> {
   output: z.ZodType;
   framesStepText?: boolean;
   needsDataset?: boolean;
-  modelRole?: PhaseModelRole;
+  models?: PhaseModel[];
   instructionsParam?: string;
   run: BlockRun<I, P>;
 }

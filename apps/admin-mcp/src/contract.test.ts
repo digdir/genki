@@ -341,7 +341,7 @@ describe('the admin MCP tools against the API', () => {
     );
   });
 
-  it('shows the phases of agent-loop with the settings, instructions, model role and tools of each', async () => {
+  it('shows the phases of agent-loop with the settings, instructions, models and tools of each', async () => {
     const { call } = await boot();
 
     const agent = await call('describe_strategy', { id: 'agent-loop' });
@@ -349,7 +349,7 @@ describe('the admin MCP tools against the API', () => {
     expect(agent.text).toContain('Phases, with the config keys under spec.strategy.config');
     expect(agent.text).toMatch(/2\. Search and read \(search-read, repeats\):.*budget\.searches/);
     expect(agent.text).toMatch(
-      /Assess the basis.*instructions in promptSections\.gate; model role judging/,
+      /Assess the basis.*instructions in promptSections\.gate; models judge \(else primary\), verifier \(else judge\)/,
     );
     expect(agent.text).toMatch(/Answer \(answer\).*tools generate_response/);
   });

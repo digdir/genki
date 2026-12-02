@@ -512,7 +512,7 @@ describe('recipes', () => {
     ]);
   });
 
-  it('a recipe phase takes its title, model role and instructions from the block its step uses', async () => {
+  it('a recipe phase takes its title, models and instructions from the block its step uses', async () => {
     const { platform } = await boot();
     await publishShipped(platform);
     const brief = (await recipesOf(platform.definitions, tenant)).find(
@@ -523,11 +523,13 @@ describe('recipes', () => {
 
     expect(synthesize).toMatchObject({
       title: blockTitle,
-      modelRole: 'answering',
+      models: [{ use: 'primary' }],
       instructions: 'params.generationPrompt',
       tools: [],
     });
-    expect(brief?.phases.find((p) => p.id === 'retrieve')?.modelRole).toBeUndefined();
+    expect(brief?.phases.find((p) => p.id === 'retrieve')?.models).toEqual([
+      { use: 'planner', fallback: 'primary' },
+    ]);
   });
 
   it('matches the recipes the portal mock serves', async () => {

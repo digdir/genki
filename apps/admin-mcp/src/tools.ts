@@ -178,7 +178,7 @@ interface StrategyPhase {
   repeats?: boolean;
   settings: string[];
   instructions?: string;
-  modelRole?: string;
+  models?: { use: string; fallback?: string }[];
   tools: string[];
 }
 
@@ -187,7 +187,9 @@ const phaseLine = (p: StrategyPhase, i: number) =>
     `${i + 1}. ${p.title.en} (${p.id}${p.repeats ? ', repeats' : ''}): ${p.description.en}`,
     p.settings.length ? `settings ${p.settings.join(', ')}` : '',
     p.instructions ? `instructions in ${p.instructions}` : '',
-    p.modelRole ? `model role ${p.modelRole}` : '',
+    p.models?.length
+      ? `models ${p.models.map((m) => (m.fallback ? `${m.use} (else ${m.fallback})` : m.use)).join(', ')}`
+      : '',
     p.tools.length ? `tools ${p.tools.join(', ')}` : '',
   ]
     .filter(Boolean)
@@ -455,7 +457,7 @@ const describeStrategy = tool({
   name: 'describe_strategy',
   title: 'Describe a way of working',
   description:
-    'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, model role and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
+    'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, models and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).optional().describe('A strategy id, e.g. rag-single-shot'),

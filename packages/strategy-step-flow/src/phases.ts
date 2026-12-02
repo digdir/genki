@@ -63,7 +63,7 @@ export const stepFlowPhases = (
       ...(step.repeat || step.forEach ? { repeats: true as const } : {}),
       settings: settingsIn(step),
       ...(instructions ? { instructions } : {}),
-      ...(block?.modelRole ? { modelRole: block.modelRole } : {}),
+      ...(block?.models ? { models: block.models } : {}),
       tools: toolsIn(step),
     };
   });

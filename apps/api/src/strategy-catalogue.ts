@@ -144,7 +144,7 @@ const described: Record<string, Described> = {
             'reasoning',
           ],
           instructions: 'instructions',
-          modelRole: 'answering',
+          models: [{ use: 'primary' }],
         },
       ),
       phase(
@@ -171,7 +171,7 @@ const described: Record<string, Described> = {
           'Ett søk i dokumentsamlingene med spørsmålet.',
           'One search in the document collections with the question.',
         ),
-        { settings: ['topK'] },
+        { settings: ['topK'], models: [{ use: 'planner', fallback: 'primary' }] },
       ),
       phase(
         'rank',
@@ -193,7 +193,7 @@ const described: Record<string, Described> = {
             'synthesisMaxTokens',
           ],
           instructions: 'generationPrompt',
-          modelRole: 'answering',
+          models: [{ use: 'synthesis', fallback: 'primary' }],
         },
       ),
     ],

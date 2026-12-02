@@ -1,7 +1,13 @@
 import type { UiText } from './schema-meta.js';
 
-export const phaseModelRoles = ['planning', 'judging', 'answering'] as const;
-export type PhaseModelRole = (typeof phaseModelRoles)[number];
+export const phaseModelSlots = ['primary', 'planner', 'judge', 'verifier', 'synthesis'] as const;
+export type PhaseModelSlot = (typeof phaseModelSlots)[number];
+
+/** A model the phase calls: spec.model.primary or spec.model.roles.<use>, else its fallback. */
+export interface PhaseModel {
+  use: PhaseModelSlot;
+  fallback?: PhaseModelSlot;
+}
 
 export interface StrategyPhase {
   id: string;
@@ -10,7 +16,7 @@ export interface StrategyPhase {
   repeats?: true;
   settings: string[];
   instructions?: string;
-  modelRole?: PhaseModelRole;
+  models?: PhaseModel[];
   tools: string[];
 }
 

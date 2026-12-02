@@ -78,7 +78,13 @@ const sourcesOf = (parts: Part[]) =>
 export const agentBlock: Block<z.infer<typeof agentInput>, z.infer<typeof agentParams>> = {
   name: 'agent',
   version: '1',
-  modelRole: 'answering',
+  models: [
+    { use: 'primary' },
+    { use: 'planner', fallback: 'primary' },
+    { use: 'judge', fallback: 'primary' },
+    { use: 'verifier', fallback: 'judge' },
+    { use: 'synthesis', fallback: 'primary' },
+  ],
   description: 'Run the agent loop (search, read, answer) as one step',
   input: agentInput,
   params: agentParams,
