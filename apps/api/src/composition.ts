@@ -267,6 +267,7 @@ import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { createServiceRequestsModule } from './service-requests.js';
 import { blockCasesModule } from './block-cases.js';
 import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
@@ -2524,6 +2525,12 @@ export const createPlatform = async (input: PlatformInput) => {
     createKeyPoliciesModule({
       policies: keyPolicies,
       keys: apiKeys,
+    })(moduleDeps),
+    createServiceRequestsModule({
+      locked: input.lockdown !== undefined,
+      claims: hostnameSetup.claims,
+      clients,
+      ...(clock ? { now: () => new Date(clock()) } : {}),
     })(moduleDeps),
     createServiceDeleteModule({
       clients,

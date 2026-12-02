@@ -1491,6 +1491,12 @@ export const createApiClient = ({
           { signal },
         )
       ).data,
+    decideServiceRequest: (tenant: string, id: string, approve: boolean, reason: string) =>
+      call<unknown>(
+        'POST',
+        `/operator/service-requests/${encodeURIComponent(tenant)}/${encodeURIComponent(id)}/${approve ? 'approve' : 'decline'}`,
+        { headers: { 'change-reason': reason } },
+      ),
     decideQuota: (tenant: string, id: string, decision: QuotaDecision, reason: string) =>
       call<QuotaRequestRow>(
         'POST',

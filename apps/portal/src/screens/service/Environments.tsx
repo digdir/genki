@@ -4,6 +4,7 @@ import {
   Field,
   Heading,
   Label,
+  Link,
   Paragraph,
   Select,
   Tag,
@@ -31,6 +32,7 @@ export interface EnvironmentFacts {
   keys?: number | undefined;
   frontends?: number | undefined;
   since?: string | undefined;
+  hostnames?: { hostname: string; active: boolean }[] | undefined;
 }
 
 export interface HistoryEntry {
@@ -383,6 +385,30 @@ export const Environments = ({
                 {t('serviceEnvironments.runs', { version: e.version ?? '' })}
               </span>
               {fact ? <span className="meta">{factText(e, fact)}</span> : null}
+              {fact?.hostnames?.length ? (
+                <ul
+                  className="plain-list env-hostnames"
+                  aria-label={t('serviceRequests.hostnames')}
+                >
+                  {fact.hostnames.map((h) => (
+                    <li key={h.hostname}>
+                      {h.active ? (
+                        <Link
+                          href={`https://${h.hostname}/`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {h.hostname}
+                        </Link>
+                      ) : (
+                        <span className="meta">
+                          {t('serviceRequests.notReady', { hostname: h.hostname })}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {idle ? (
                 <div className="row-wrap">
                   {e.name === productionEnvironment ? (

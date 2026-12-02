@@ -13,6 +13,7 @@ import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
 import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
+import { serviceRequestsMock } from './mock/service-requests';
 import { flagsMock } from './mock/flags';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
@@ -572,6 +573,7 @@ const featureMocks = {
   design: designMock,
   themes: themesMock,
   serviceTabs: serviceTabsMock,
+  serviceRequests: serviceRequestsMock,
 };
 
 export type FeatureMockOptions = {
@@ -929,6 +931,7 @@ export const mockFetch = (
     featureMocks.hooks(extras.features?.hooks),
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
+    featureMocks.serviceRequests(extras.features?.serviceRequests),
     featureMocks.flags(extras.features?.flags),
     featureMocks.platformStatus(
       extras.features?.platformStatus ??
