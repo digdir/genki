@@ -92,6 +92,46 @@ describe('applying ops to the YAML of a design element', () => {
     expect(findNode(state.definition, 'list')?.node.gap).toBeUndefined();
   });
 
+  it("a set on a node in a slot's default list changes no line outside it", () => {
+    const source = [
+      'apiVersion: genai/v1',
+      'kind: Block',
+      'metadata:',
+      '  tenant: "991825827"',
+      '  id: element',
+      '  name: Element',
+      'spec:',
+      '  tier: declarative',
+      '  title:',
+      '    nb: svar',
+      '  template:',
+      '    version: 1',
+      '    slots:',
+      '      footer:',
+      '        default:',
+      '          - id: paragraph-1',
+      '            type: paragraph',
+      '            text: åpne',
+      '            size: md # tail 28',
+      '    states: # tail 29',
+      '      empty:',
+      '        id: tag-2',
+      '        type: tag',
+      '        text: svar',
+      '    root:',
+      '      id: stack-1',
+      '      type: stack',
+      '      children: []',
+      '',
+    ].join('\n');
+    const { state } = applyOps(stateOf(source), [{ op: 'set', node: 'paragraph-1', attr: 'size' }]);
+    const before = source.split('\n');
+    const after = state.source.split('\n');
+    expect(after.slice(0, 18)).toEqual(before.slice(0, 18));
+    expect(after.slice(19)).toEqual(before.slice(19));
+    expect(after[18]).toContain('# tail 28');
+  });
+
   it('moves a node with its comment', () => {
     const { state } = applyOps(fixtureState(), [
       { op: 'move', node: 'open', to: { parent: 'list', slot: 'children', after: 'title' } },
