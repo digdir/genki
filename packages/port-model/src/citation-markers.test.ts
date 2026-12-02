@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normaliseCitationMarkers } from './citation-markers.js';
+import { dropFootnoteMarks, normaliseCitationMarkers } from './citation-markers.js';
 
 describe('OpenAI file-search citation markers', () => {
   it.each([
@@ -107,5 +107,38 @@ describe('a page written inside the citation bracket', () => {
       quickly(() => normaliseCitationMarkers('[1, s. 1 og 2–3; 2, s. 4]'.repeat(20_000), sources)),
     ).toBeLessThan(1000);
     expect(normaliseCitationMarkers('Svar [1, s. 63].', sources)).toBe('Svar [1] s. 63.');
+  });
+});
+
+describe('superscript footnotes', () => {
+  it('drops superscript footnote numbers after punctuation, since no source answers to them', () => {
+    expect(dropFootnoteMarks('Behovet vokser.⁵ Anslaget er usikkert.³ ⁸ ⁹ [2]')).toEqual({
+      text: 'Behovet vokser. Anslaget er usikkert. [2]',
+      dropped: 4,
+    });
+  });
+
+  it('drops a superscript number written after a space together with the space', () => {
+    expect(dropFootnoteMarks('Kapasiteten er for liten ¹² og må økes.')).toEqual({
+      text: 'Kapasiteten er for liten og må økes.',
+      dropped: 1,
+    });
+  });
+
+  it('keeps a superscript that belongs to a unit or a power', () => {
+    const text = 'Arealet er 40 m² og 10³ liter.';
+    expect(dropFootnoteMarks(text)).toEqual({ text, dropped: 0 });
+  });
+
+  it('keeps a superscript on a bracket, after a number or alone in a table cell', () => {
+    const text = '(a + b)² er ikke [x]² eller 10 ³.\n| ¹ | a |';
+    expect(dropFootnoteMarks(text)).toEqual({ text, dropped: 0 });
+  });
+
+  it('drops superscript footnotes in linear time on adversarial input', () => {
+    const started = performance.now();
+    dropFootnoteMarks(`.${'¹ ,'.repeat(50_000)}x`);
+    dropFootnoteMarks('.¹'.repeat(50_000));
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

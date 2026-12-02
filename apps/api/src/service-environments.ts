@@ -341,8 +341,9 @@ export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
       input: Record<string, unknown>;
     }) => Promise<EnvironmentPointers | AdminOutcome>,
   ): AdminHandler => {
-    return (input, principal) =>
-      writes(async () => {
+    return async (input, principal) => {
+      let movedProd = false;
+      const outcome = await writes(async () => {
         const { tenant, reason } = input;
         const id = String(input.id ?? '');
         const target = `service:${tenant}/${id}`;
@@ -375,6 +376,9 @@ export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
           by: actorOf(principal.actor ?? principal),
           reason,
         });
+        movedProd =
+          (pointerOf(after, productionEnvironment)?.version ?? latest) !==
+          (pointerOf(before, productionEnvironment)?.version ?? latest);
         return {
           ok: true,
           value: { environments: environmentViews(after, latest), latestVersion: latest },
@@ -382,6 +386,15 @@ export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
           audit: { before: { environments: before }, after: { environments: after } },
         } as AdminOutcome;
       });
+      if (!outcome.ok || !movedProd || !deps.serviceAddress) return outcome;
+      const address = await deps.serviceAddress(
+        input.tenant,
+        String(input.id ?? ''),
+        principal,
+        'Adresse da prod fikk ny versjon',
+      );
+      return { ...outcome, value: { ...(outcome.value as object), address } };
+    };
   };
 
   const handlers: Record<string, AdminHandler> = {

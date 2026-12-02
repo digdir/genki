@@ -615,6 +615,20 @@
           "x-widget": "select",
           "x-right": "manage-services"
         },
+        "strictAnswers": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Strenge kildekrav til svaret",
+            "en": "Strict source rules for the answer"
+          },
+          "x-help": {
+            "nb": "Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
+            "en": "An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
+          },
+          "x-advanced": true,
+          "x-widget": "toggle",
+          "x-right": "manage-services"
+        },
         "search": {
           "type": "object",
           "properties": {
@@ -927,6 +941,31 @@
             "en": "Most documents in the answer"
           },
           "x-widget": "number",
+          "x-right": "manage-services"
+        },
+        "citeBy": {
+          "type": "string",
+          "enum": ["document", "excerpt"],
+          "x-label": {
+            "nb": "Hva en fotnote peker på",
+            "en": "What a footnote points to"
+          },
+          "x-help": {
+            "nb": "Et utdrag gir én fotnote per avsnitt svaret bygger på.",
+            "en": "An excerpt gives one footnote per passage the answer rests on."
+          },
+          "x-enumLabels": {
+            "document": {
+              "nb": "Et dokument",
+              "en": "A document"
+            },
+            "excerpt": {
+              "nb": "Et utdrag",
+              "en": "An excerpt"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
           "x-right": "manage-services"
         },
         "budget": {

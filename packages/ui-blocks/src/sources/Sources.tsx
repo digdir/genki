@@ -643,7 +643,9 @@ const SourceItem = ({
   const active = target?.chunkId && holds(source, target) ? target.chunkId : undefined;
   const byExcerpt = pairing?.mode === 'excerpt';
   // Footnotes that name only documents number nothing; the passages wait behind a button.
-  const byDocument = pairing?.mode === 'document';
+  // With no footnote paired, the card reads as for an answer without footnotes: its passages in
+  // view, and nothing «not cited».
+  const byDocument = pairing?.mode === 'document' && pairing.uses.size > 0;
   const documentUncited = byDocument && !pairing.uses.has(documentKey);
   const passagesId = useId();
   const backFor = (excerpt: SourceExcerpt): BackTo | undefined =>

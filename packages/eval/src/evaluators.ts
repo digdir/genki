@@ -1,4 +1,4 @@
-import { untrustedData } from '@genai/port-model';
+import { claimCoverage, untrustedData } from '@genai/port-model';
 import { sameSource, type Observation, type ObservedSource } from './observe.js';
 import { compilePattern } from './pattern.js';
 import type { ReportedUsage, Score, SourceRef, TestCase, UsageSummary } from './schema.js';
@@ -310,6 +310,32 @@ export const retrievalRecall = (): Evaluator => {
         );
       }
       return scores;
+    },
+  };
+  return self;
+};
+
+export const claimCoverageMetric = (): Evaluator => {
+  const self: Evaluator = {
+    id: 'claim-coverage',
+    version: '1',
+    kind: 'deterministic',
+    evaluate: async (c, o) => {
+      if (c.grounding !== 'sources-and-answer')
+        return [skipped(self, 'claims-cited', `grounding is ${c.grounding}`)];
+      if (o.noAnswer) return [skipped(self, 'claims-cited', 'the run gave no answer')];
+      const known = new Set(o.markers ?? []);
+      const coverage = claimCoverage(o.answer, (n) =>
+        o.markers ? known.has(n) : o.citations.length > 0,
+      );
+      if (coverage.claims === 0)
+        return [skipped(self, 'claims-cited', 'the answer states no claims')];
+      return [
+        scored(self, 'claims-cited', coverage.cited / coverage.claims, {
+          claims: coverage.claims,
+          cited: coverage.cited,
+        }),
+      ];
     },
   };
   return self;
