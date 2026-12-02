@@ -109,20 +109,28 @@
                 their passages keep the service's order.
               </li>
               <li>
+                <strong>Footnotes that pair with nothing</strong>: an answer with no footnotes, or
+                whose footnotes lead to nothing shown, reads as one without footnotes: nothing is
+                numbered, nothing says «Ikke vist til i svaret», and each document's passages are in
+                view, not behind «Vis utdrag fra dokumentet (n)». Where Sources folds what the
+                answer does not cite (<code>foldUncited</code>, as in the hosted assistant), every
+                document is folded under «Andre kilder som ble lest».
+              </li>
+              <li>
                 <strong>The excerpts, one by one</strong> (dev-kilder-hoyre and
                 dev-kilder-hoyre-2-detalj): in the <code>tool</code> variant, when every footnote
-                names its excerpt and the app holds <code>footnote</code>. The footnotes are
-                numbered 1, 2, 3 as they stand in the answer, and one excerpt can have several
-                numbers. All the cited excerpts stand as tinted Designsystemet cards in the order
-                the footnotes first cite them, «Viser 3 utdrag fra 2 dokumenter»: each card is one
-                button with its footnote numbers, the document and pages («Årsrapport Nkom 2021, s.
-                32–33»), the section and two lines of text. A card or a footnote in the answer shows
-                that excerpt whole, under a row that stays put: «Alle utdrag» back to the cards, and
-                ‹ 2 av 7 › through the footnotes, round at both ends. Under the document stand its
-                type, year and pages («Årsrapport, 2022, s. 32–33»), and the words the footnote
-                rests on are tinted in accent, as the footnote mark is. There is no search and no
-                fold of the sources nothing cites. When the footnotes name documents, the tool keeps
-                the document cards.
+                names its excerpt, at least one pairs with a shown excerpt, and the app holds
+                <code>footnote</code>. The footnotes are numbered 1, 2, 3 as they stand in the
+                answer, and one excerpt can have several numbers. All the cited excerpts stand as
+                tinted Designsystemet cards in the order the footnotes first cite them, «Viser 3
+                utdrag fra 2 dokumenter»: each card is one button with its footnote numbers, the
+                document and pages («Årsrapport Nkom 2021, s. 32–33»), the section and two lines of
+                text. A card or a footnote in the answer shows that excerpt whole, under a row that
+                stays put: «Alle utdrag» back to the cards, and ‹ 2 av 7 › through the footnotes,
+                round at both ends. Under the document stand its type, year and pages («Årsrapport,
+                2022, s. 32–33»), and the words the footnote rests on are tinted in accent, as the
+                footnote mark is. There is no search and no fold of the sources nothing cites. When
+                the footnotes name documents, the tool keeps the document cards.
               </li>
               <li>
                 <strong>Panel</strong>, with a search over the excerpts, and
@@ -964,6 +972,11 @@
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
+              <li>
+                An empty list of footnotes once counted as footnotes that all name excerpts, so an
+                answer whose <code>[N]</code> paired with nothing labelled every excerpt «Ikke vist
+                til i svaret», even the one its text pointed to (#1229).
+              </li>
               <li>
                 A number on an excerpt with no visible use reads as made up. Only what a footnote
                 cites gets a number, and the pairing comes from the answer's footnotes, never a
