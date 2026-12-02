@@ -1692,15 +1692,18 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(screen.getByText('Ingen valg her ennå.')).toBeTruthy();
     });
 
-    it('lists the profile’s trials on «Beta-funksjoner», counts those on in the menu, and turns them all off at once', async () => {
+    it('lists the profile’s trials and genki’s «Tekniske detaljer» on «Beta-funksjoner», counts those on in the menu, and turns them all off at once', async () => {
       kept.set('flags', ['year-ranges', 'compact-filter-chips']);
       drawSettings();
       await screen.findByRole('heading', { level: 1, name: 'Generelt' });
       go(/^Beta-funksjoner ?\(2 slått på\)$/);
       await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
       expect(document.querySelector('.uib-settings-count')?.textContent).toContain(
-        '2 av 2 slått på',
+        '2 av 3 slått på',
       );
+      expect(
+        screen.getByRole<HTMLInputElement>('switch', { name: 'Tekniske detaljer' }).checked,
+      ).toBe(false);
       expect(screen.getByRole('link', { name: 'Gi tilbakemelding' }).getAttribute('href')).toBe(
         '/tilbakemelding',
       );
@@ -1709,8 +1712,35 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
       expect(screen.getAllByRole<HTMLInputElement>('switch').map((one) => one.checked)).toEqual([
         false,
         false,
+        false,
       ]);
       expect(within(settingsNav()).getByRole('button', { name: 'Beta-funksjoner' })).toBeTruthy();
+    });
+
+    it('lists only genki’s «Tekniske detaljer» when the profile offers a trial with the same id', async () => {
+      history.replaceState(null, '', '/#innstillinger');
+      render(
+        <Assistant
+          api={fakeApi().api}
+          layout={nextLayout}
+          service="ka"
+          tenant="digdir"
+          profile={{
+            ...settingsProfile,
+            experiments: [{ id: 'technical-details', title: 'Rammene' }],
+          }}
+          storage={storage}
+          threadInUrl
+          colorScheme="dark"
+          onColorSchemeChange={vi.fn()}
+        />,
+      );
+      await screen.findByRole('heading', { level: 1, name: 'Generelt' });
+      go(/^Beta-funksjoner/);
+      await screen.findByRole('heading', { level: 1, name: 'Beta-funksjoner' });
+      expect(screen.getAllByRole('switch')).toHaveLength(1);
+      expect(screen.getByRole('switch', { name: 'Tekniske detaljer' })).toBeTruthy();
+      expect(screen.queryByText('Rammene')).toBeNull();
     });
 
     it('ends each page with something to choose with the profile’s note, as the current look’s settings do', async () => {
@@ -5214,6 +5244,24 @@ describe('Fremgangsmåte as the card, the tool or both', () => {
     [...root.querySelectorAll('.uib-approach-step-time')].map((time) => time.textContent);
   const frames = (root: Element) =>
     root.parentElement?.querySelector('.uia-frames') ? 'frames' : 'none';
+  // A reader who turned on the trial «Tekniske detaljer» in Innstillinger.
+  const drawWithFlags = (layout: AssistantLayout, api: AssistantApi, flags: string[]) => {
+    const kept = new Map<string, unknown>([['flags', flags]]);
+    render(
+      <Assistant
+        api={api}
+        layout={layout}
+        service="ka"
+        tenant="digdir"
+        profile={{ assistantName: 'KA', suggestions: ['Hva er fast?'] }}
+        storage={{
+          read: (key) => kept.get(key),
+          write: (key, value) => void kept.set(key, value),
+          remove: (key) => void kept.delete(key),
+        }}
+      />,
+    );
+  };
 
   it('draws the card alone, as before, when Fremgangsmåte stands only in the main column', async () => {
     draw(state('knowledge-assistant').layout, timedApi().api);
@@ -5249,7 +5297,7 @@ describe('Fremgangsmåte as the card, the tool or both', () => {
       'level',
       'detailed',
     );
-    draw(both.layout, timedApi().api);
+    drawWithFlags(both.layout, timedApi().api, ['technical-details']);
     await ask();
     const [card] = inMain();
     const [tool] = inPanel();
@@ -5262,13 +5310,37 @@ describe('Fremgangsmåte as the card, the tool or both', () => {
     expect(screen.getByRole('tab', { name: 'Fremgangsmåte', hidden: true })).toBeTruthy();
   });
 
-  it('keeps the frames in the card at the detailed level when the card stands alone', async () => {
-    const alone = withSetting(state('knowledge-assistant'), 'approach', 'level', 'detailed');
-    draw(alone.layout, timedApi().api);
+  it('keeps the frames in the card when the card stands alone and «Tekniske detaljer» is on', async () => {
+    drawWithFlags(state('knowledge-assistant').layout, timedApi().api, ['technical-details']);
     await ask();
     const [card] = inMain();
     if (!card) throw new Error('no card');
     expect(frames(card)).toBe('frames');
+  });
+
+  it('hides the step frames from a reader who has not turned on «Tekniske detaljer», even at the detailed level', async () => {
+    const detailed = withSetting(state('knowledge-assistant'), 'approach', 'level', 'detailed');
+    drawWithFlags(detailed.layout, timedApi().api, []);
+    await ask();
+    const [card] = inMain();
+    if (!card) throw new Error('no card');
+    expect(frames(card)).toBe('none');
+    expect(screen.queryByText('Tekniske detaljer')).toBeNull();
+  });
+
+  it('hides the step frames without Innstillinger, where no reader can turn them on', async () => {
+    const { layout } = state('knowledge-assistant');
+    const zones = Object.fromEntries(
+      Object.entries(layout.zones).map(([zone, placed]) => [
+        zone,
+        placed.filter((one) => one.block !== 'settings'),
+      ]),
+    ) as AssistantLayout['zones'];
+    drawWithFlags({ ...layout, zones }, timedApi().api, ['technical-details']);
+    await ask();
+    const [card] = inMain();
+    if (!card) throw new Error('no card');
+    expect(frames(card)).toBe('none');
   });
 });
 

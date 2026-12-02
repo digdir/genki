@@ -103,6 +103,12 @@ export interface AssistantProfile {
   settingsNote?: string | undefined;
 }
 
+/**
+ * genki's own trial, offered whenever Fremgangsmåte is placed: the step frames as genki sent them,
+ * under «Tekniske detaljer». A profile's trial with the same id gives way to it.
+ */
+export const technicalDetailsFlag = 'technical-details';
+
 export interface AssistantExperiment {
   id: string;
   title: string;

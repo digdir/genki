@@ -20,6 +20,8 @@ const nbAssembly = defineNamespace({
   serviceFailedStatus:
     'Spørsmål kan ikke sendes før tjenesten svarer. Den svarte med feilkode {status}.',
   technicalDetails: 'Tekniske detaljer',
+  technicalDetailsDescription:
+    'Viser stegene genki sendte under Fremgangsmåte, slik de kom. For dem som utvikler tjenesten.',
   stripChange: 'Endre',
   stripClose: 'Lukk',
   // The next look's filter panel beside the threads, as dev-filter-panel names its region.
@@ -82,6 +84,8 @@ const enAssembly = {
   serviceFailedStatus:
     'Questions cannot be sent until the service answers. It answered with error code {status}.',
   technicalDetails: 'Technical details',
+  technicalDetailsDescription:
+    'Shows the steps genki sent under Approach, as they came. For those who develop the service.',
   stripChange: 'Change',
   stripClose: 'Close',
   filterForThread: 'The thread’s filter',

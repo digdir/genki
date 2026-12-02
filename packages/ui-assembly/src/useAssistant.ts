@@ -71,7 +71,13 @@ import {
 } from './api.js';
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
-import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
+import {
+  profileOf,
+  technicalDetailsFlag,
+  type AssistantExperiment,
+  type AssistantProfile,
+  type FieldSpec,
+} from './profile.js';
 import { blockRegistry } from './registry.js';
 import { useStoredValue, type AssistantStorage } from './storage.js';
 import { currentYear, withinYears } from './years.js';
@@ -1355,7 +1361,21 @@ export const useAssistant = ({
   const [flagList, setFlagList] = useStoredValue<readonly string[]>(storage, 'flags', (stored) =>
     Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [],
   );
-  const offered = new Set((profile?.experiments ?? []).map((e) => e.id));
+  // genki's own trial beside the profile's: the step frames under Fremgangsmåte are for those who
+  // work on the service, so they are drawn only for a reader who turns them on.
+  const experiments: readonly AssistantExperiment[] = [
+    ...(profile?.experiments ?? []).filter((e) => e.id !== technicalDetailsFlag),
+    ...(approachOn
+      ? [
+          {
+            id: technicalDetailsFlag,
+            title: t('assembly.technicalDetails'),
+            description: t('assembly.technicalDetailsDescription'),
+          },
+        ]
+      : []),
+  ];
+  const offered = new Set(experiments.map((e) => e.id));
   const flags: ReadonlySet<string> = new Set(
     settingsOn ? flagList.filter((id) => offered.has(id)) : [],
   );
@@ -1551,6 +1571,7 @@ export const useAssistant = ({
     // settings
     level,
     setLevel,
+    experiments,
     flags,
     setFlag,
     flagsOff,
