@@ -62,6 +62,7 @@ import {
   type SkillFinder,
 } from '@genai/definitions';
 import {
+  claimCoverageMetric,
   contractAssertions,
   evalRunStrategy,
   InMemoryCandidateStore,
@@ -122,7 +123,7 @@ import {
 } from '@genai/providers-mcp-client';
 import type { RegisteredAgent } from '@genai/strategy-remote';
 import { checkFlow } from '@genai/strategy-step-flow';
-import { platformActor, type Admin } from './admin.js';
+import { actorOf, platformActor, type Admin } from './admin.js';
 import { contentGatedKernel } from './content-reason.js';
 import {
   capabilityModes,
@@ -248,7 +249,7 @@ import {
 } from './routes/portal-routes.js';
 import { tenantAccess } from './access.js';
 import { actorNames } from './actor-names.js';
-import { platformScope } from './config-store.js';
+import { platformScope, serialized } from './config-store.js';
 import {
   forTenant,
   operationsOverview,
@@ -383,7 +384,8 @@ import {
   serviceAddressAction,
   type ClaimDeps,
   type HostnameSetup,
-  wantsAutoAddress,
+  addressDecision,
+  type AddressOutcome,
 } from './hostname-claims.js';
 import type { WorkloadTrust } from './binder-token.js';
 import { InMemoryHostnameClaims, type HostnameClaimStore } from '@genai/kernel';
@@ -1411,6 +1413,7 @@ export const createPlatform = async (input: PlatformInput) => {
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
+      ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
     ]);
@@ -1960,25 +1963,54 @@ export const createPlatform = async (input: PlatformInput) => {
   ) {
     if (definition.kind !== 'Service' || !hostnameSetup.zone) return;
     const { tenant, id } = definition.metadata as { tenant: string; id: string };
+    await serviceAddress(tenant, id, by, publisher, 'Adresse ved publisering');
+  }
+
+  const addressWrites = serialized();
+  function serviceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
+    return addressWrites(() => assignServiceAddress(tenant, service, by, publisher, reason));
+  }
+
+  async function assignServiceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
     const operator =
       by.startsWith('operator:') || (publisher !== undefined && isOperator(publisher));
     try {
       const admin = claimHooks.admin;
-      if (!admin || !(await wantsAutoAddress(claimDeps(), tenant, id, { operator }))) return;
+      const decided = await addressDecision(claimDeps(), tenant, service, { operator });
+      if (decided.outcome !== 'assign') return decided;
+      if (!admin) return { outcome: 'failed' };
       const result = await admin.perform(platformActor('hostnames', tenant), serviceAddressAction, {
         tenant,
-        service: id,
+        service,
         by,
         byOperator: operator,
-        reason: 'Adresse ved publisering',
+        reason,
       });
-      if (!result.ok) input.logger?.('service address not assigned', { tenant, service: id });
+      if (result.ok) {
+        const now = await addressDecision(claimDeps(), tenant, service, { operator });
+        if (now.outcome !== 'assign') return now;
+      }
+      input.logger?.('service address not assigned', { tenant, service });
+      return { outcome: 'failed' };
     } catch (error) {
       input.logger?.('service address failed', {
         tenant,
-        service: id,
+        service,
         error: error instanceof Error ? error.name : 'unknown',
       });
+      return { outcome: 'failed' };
     }
   }
 
@@ -2454,6 +2486,8 @@ export const createPlatform = async (input: PlatformInput) => {
     tenantOperations,
     drafts,
     evalSlots: caseSlots,
+    serviceAddress: (tenant, service, principal, reason) =>
+      serviceAddress(tenant, service, actorOf(principal.actor ?? principal), principal, reason),
     pinService: async (tenant, service, version) => {
       const compiled = (await definitions.capabilities()).find(
         (c) => c.service.tenant === tenant && c.service.id === service,
@@ -3152,6 +3186,14 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    serviceAddress: (tenant: string, service: string, principal: Principal) =>
+      serviceAddress(
+        tenant,
+        service,
+        actorOf(principal.actor ?? principal),
+        principal,
+        'Adresse ved publisering',
+      ),
     themeProblems: async (d: Definition) =>
       (await modules.find((m) => m.id === 'themes')?.checkPublish?.(d, d.metadata.tenant)) ?? [],
     liveSessions: runtime.liveSessions,

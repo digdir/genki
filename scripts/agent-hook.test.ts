@@ -1,4 +1,15 @@
-import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  closeSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -207,6 +218,50 @@ describe('the pre-push hook', () => {
     } finally {
       closeSync(fd);
     }
+  });
+
+  describe('the hook script launcher', () => {
+    const hook = join(repoRoot, '.githooks', 'pre-push');
+    const fake = (dir: string, name: string, body: string) => {
+      writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(dir, name), 0o755);
+    };
+    const runHook = (withMise: boolean, stdin: string, env: Record<string, string> = {}) => {
+      const dir = mkdtempSync(join(tmpdir(), 'genki-hook-'));
+      try {
+        fake(dir, 'node', 'echo "plain node: $*"');
+        if (withMise)
+          fake(
+            dir,
+            'mise',
+            'echo "trusted: $MISE_TRUSTED_CONFIG_PATHS"; shift 3; echo "mise node: $*"; cat',
+          );
+        const result = spawnSync('/bin/sh', [hook, 'origin', 'url'], {
+          input: stdin,
+          encoding: 'utf8',
+          cwd: dir,
+          env: { PATH: `${dir}:/usr/bin:/bin`, ...env },
+        });
+        return result.stdout;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it('runs the script through mise exec and passes the pushed refs on stdin', () => {
+      const out = runHook(true, 'refs/heads/x abc refs/heads/x def\n');
+      expect(out).toContain('mise node: scripts/agent-hook.ts pre-push origin url');
+      expect(out).toContain('refs/heads/x abc refs/heads/x def');
+    });
+
+    it("trusts the pushing worktree's own mise.toml, so a fresh worktree gets the pinned Node", () => {
+      const out = runHook(true, '', { MISE_TRUSTED_CONFIG_PATHS: '/elsewhere' });
+      expect(out).toMatch(/trusted: \/.*genki-hook-[^:]+:\/elsewhere/);
+    });
+
+    it('falls back to the node on PATH when mise is missing', () => {
+      expect(runHook(false, '')).toContain('plain node: scripts/agent-hook.ts pre-push origin url');
+    });
   });
 });
 

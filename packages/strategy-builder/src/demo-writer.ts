@@ -1,4 +1,10 @@
-import type { Input } from '@genai/contracts';
+import {
+  demoBriefMaxChars,
+  demoMaxMinutes,
+  demoMaxSteps,
+  demoStepsFor,
+  type Input,
+} from '@genai/contracts';
 import type { InvocationContext, Strategy } from '@genai/kernel';
 import { z } from 'zod';
 import { untrusted } from './prompt.js';
@@ -19,9 +25,9 @@ const currentStep = z.object({
 const card = z.object({ title: z.string(), subtitle: z.string().optional() });
 
 export const demoWriterInput = z.object({
-  description: z.string().min(1).max(2000),
+  description: z.string().min(1).max(demoBriefMaxChars),
   app: z.enum(['portal', 'console']).optional(),
-  minutes: z.number().int().min(1).max(5).optional(),
+  minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
   screens: z.record(z.string(), z.array(z.string())),
   current: z
     .object({
@@ -46,10 +52,29 @@ export const demoWriterSystem = (instructions: string, screens: DemoWriterInput[
     ),
   ].join('\n\n');
 
+const sceneLine = /^\s*(?:\d{1,3}[.)]|scene\s+\d{1,3}\b)/gim;
+
+export const briefScenesOf = (description: string) =>
+  Math.min(demoMaxSteps, description.match(sceneLine)?.length ?? 0);
+
+const lengthOf = (input: DemoWriterInput) => {
+  if (input.minutes)
+    return [
+      `Filmen bør vare omtrent ${input.minutes} min, med rundt ${demoStepsFor(input.minutes)} steg.`,
+    ];
+  if (input.current) return [];
+  const scenes = briefScenesOf(input.description);
+  return [
+    scenes > 1
+      ? `Ingen lengde er valgt. Beskrivelsen har ${scenes} scener: skriv ett steg per scene.`
+      : `Ingen lengde er valgt. Skriv så mange steg som beskrivelsen trenger, høyst ${demoMaxSteps}.`,
+  ];
+};
+
 export const demoWriterRequest = (input: DemoWriterInput) =>
   [
     ...(input.app ? [`Appen demoen bør vise: ${input.app}`] : []),
-    ...(input.minutes ? [`Filmen bør vare omtrent ${input.minutes} min.`] : []),
+    ...lengthOf(input),
     `Beskrivelsen fra operatøren:\n${untrusted('description', input.description)}`,
     ...(input.current
       ? [`Demoen slik den er lagret nå:\n${untrusted('current', input.current)}`]

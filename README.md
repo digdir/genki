@@ -1,9 +1,11 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-dark.png">
-  <img src="docs/images/genki.png" alt="Genki" width="520">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-logo-robot-dark.svg">
+    <img src="docs/images/genki-logo-robot-light.svg" alt="Genki" width="500px">
+  </picture>
+</p>
 
 [![Status: exploration, not in production](https://img.shields.io/badge/status-exploration%2C%20not%20in%20production-E5AA20)](#status)
 [![CI](https://img.shields.io/github/actions/workflow/status/digdir/genki/ci.yml?branch=main&label=ci)](https://github.com/digdir/genki/actions/workflows/ci.yml?query=branch%3Amain)
@@ -340,7 +342,7 @@ An exploration (proof of concept), not a production service.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Running**                | One environment in Azure, on `genki.digdir.cloud` (`portal.`, `console.` and `api.`), deployed from `main` by hand.                                                                                                                                                                                                                                                                                                             |
 | **Login and rights**       | genki signs in through production Ansattporten with an Entra ID login, and rights come from Entra groups in Digdir (991825827). Altinn rights are off there for now. Locally, login and rights are mocked in development mode.                                                                                                                                                                                                  |
-| **Hosted assistants**      | Kunnskapsassistenten runs as a hosted assistant on `kunnskap.apps.genki.digdir.cloud` ([ADR 0061](docs/adr/0061-genki-hosts-a-services-assistant.md), proposed).                                                                                                                                                                                                                                                                |
+| **Hosted assistants**      | A service published with an interface gets its own address, `<service>.apps.<zone>` ([ADR 0061](docs/adr/0061-genki-hosts-a-services-assistant.md), [ADR 0062](docs/adr/0062-a-service-owner-adds-a-hostname.md)). Kunnskapsassistenten's move here is planned.                                                                                                                                                                 |
 | **Search**                 | Datasets such as Kudos are on genki's own knowledge server, Postgres with pgvector ([ADR 0042](docs/adr/0042-the-knowledge-database.md), proposed).                                                                                                                                                                                                                                                                             |
 | **Replacing headless-rag** | Every capability of [digdir-headless-rag](https://github.com/digdir/digdir-headless-rag) is covered or a written difference in [ADR 0017](docs/adr/0017-parity-scope-and-intentional-divergences.md). On a draft test set nobody has reviewed yet, the judge score shows no significant difference (platform minus headless-rag: -0.03, 95% CI -0.09 to 0.03; [report](apps/parity/reports/rerun-citations/quality-report.md)). |
 | **Decisions**              | Each [ADR](docs/adr/)'s status line says what is built and what is missing.                                                                                                                                                                                                                                                                                                                                                     |

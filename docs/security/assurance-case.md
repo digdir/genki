@@ -143,7 +143,7 @@ Mapped to the OWASP Top 10 (2021) and, for the model-specific ones, the OWASP To
 
 ## Evidence that it holds
 
-- **Tests that state the rules.** Every rule should get a test whose name states it; no check enforces this, the maintainer who merges does ([CONTRIBUTING.md](../../CONTRIBUTING.md)). The isolation, lockdown, rights, egress and crypto rules have tests. CI runs the tests a pull request affects, and every test on each push to `main`.
+- **Tests that state the rules.** Every rule should get a test whose name states it; no check enforces this, the maintainer who merges does ([CONTRIBUTING.md](../../CONTRIBUTING.md)). The isolation, lockdown, rights, egress and crypto rules have tests. CI runs the tests a pull request affects, and every test in the merge queue before a commit reaches `main`; a push to `main` that the queue did not test runs them all again.
 - **Static analysis.** CodeQL runs with GitHub's default setup and the extended query suite. OpenSSF Scorecard runs weekly and on every push to `main` ([`.github/workflows/scorecard.yml`](../../.github/workflows/scorecard.yml)).
 - **Dependency boundaries.** `npm run boundaries` keeps vendor SDKs in `packages/providers-*` and stops the kernel from importing providers ([`.dependency-cruiser.cjs`](../../.dependency-cruiser.cjs)).
 - **Source security audits.** The team has audited the source five times with an AI security-audit skill, most recently on 2026-11-03. The reports are kept outside the repository.

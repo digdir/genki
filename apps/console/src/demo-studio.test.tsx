@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { demoBriefMaxChars } from '@genai/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, type DirectorMessage, type DirectorReply } from './api';
 import { Demos } from './screens/Demos';
 import { commandLine, describeCommand, parseCommands } from './screens/demos/commands';
 import { demosMock, exampleDemoData } from './screens/demos/mock';
 import { failureText, queueing, specOnly } from './screens/demos/shared';
+import { briefProblem } from './screens/demos/Studio';
 import { DialogError } from './ui';
 import { translator } from './i18n';
 
@@ -873,12 +875,134 @@ describe('a new film from an idea', () => {
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/demos\?demo=/));
     const [draft, save] = writes();
     expect(draft).toMatchObject({ path: '/operator/demo-drafts' });
-    expect(String(draft?.body.description)).toMatch(/120 sekunder.*Konsollen/s);
+    expect(String(draft?.body.description)).toContain('120 sekunder');
+    expect(draft?.body).toMatchObject({ app: 'console', minutes: 2 });
     expect(save).toMatchObject({
       method: 'PUT',
       reason: 'Ny film fra en idé i studioet',
       body: { app: 'console' },
     });
+  });
+
+  it('offers 3 and 5 minute films and asks the writer for that many minutes', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '3 min' }));
+    fireEvent.click(screen.getByRole('button', { name: '5 min' }));
+    fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
+      target: { value: 'Vis hele plattformen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(writes()[0]).toBeDefined());
+    expect(writes()[0]?.body).toMatchObject({ minutes: 5, app: 'portal' });
+    expect(String(writes()[0]?.body.description)).toContain('300 sekunder');
+  });
+
+  it('picks no length by default, so the brief decides how long the film is', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    await screen.findByRole('button', { name: '3 min' });
+    for (const name of ['30 s', '1 min', '2 min', '3 min', '5 min'])
+      expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
+      target: { value: 'Vis hele plattformen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(writes()[0]).toBeDefined());
+    expect(writes()[0]?.body).not.toHaveProperty('minutes');
+    expect(String(writes()[0]?.body.description)).toBe('Vis hele plattformen');
+  });
+
+  it('takes a picked length off again when its chip is pressed a second time', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '3 min' }));
+    expect(screen.getByRole('button', { name: '3 min' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '3 min' }));
+    expect(screen.getByRole('button', { name: '3 min' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
+      target: { value: 'Vis hele plattformen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(writes()[0]).toBeDefined());
+    expect(writes()[0]?.body).not.toHaveProperty('minutes');
+    expect(String(writes()[0]?.body.description)).not.toContain('Lengde');
+  });
+
+  it('counts the characters near the limit and will not send a brief the director cannot take', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+    const box = await screen.findByLabelText('Melding til regissøren');
+    const room = demoBriefMaxChars;
+
+    fireEvent.change(box, { target: { value: 'a'.repeat(room + 1) } });
+    expect(screen.getByText(/tegn\. Gjør meldingen kortere for å sende den\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(writes()).toEqual([]);
+
+    fireEvent.change(box, { target: { value: 'a'.repeat(room) } });
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(writes()[0]).toBeDefined());
+    expect(String(writes()[0]?.body.description)).toHaveLength(demoBriefMaxChars);
+  });
+
+  it('says plainly why the director refused a brief, not just to try again', async () => {
+    const { api } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+    const key = ['sk', 'Q2x9Lm4Rt7Vb1Nz8Kp3W'].join('_');
+
+    fireEvent.change(await screen.findByLabelText('Melding til regissøren'), {
+      target: { value: `Bruk ${key} i filmen` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      await screen.findByText(
+        'Meldingen ser ut til å inneholde en nøkkel eller et token. Fjern det og send på nytt.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('Kunne ikke lage steg. Prøv igjen.')).toBeNull();
+  });
+
+  it('names the limit when the API says a brief is too long', () => {
+    const t = translator('nb');
+    const tooBig = new ApiError(400, {
+      type: 'about:blank',
+      title: 'Bad request',
+      status: 400,
+      errors: [{ path: 'description', message: 'Too big' }],
+    });
+    const over = 'a'.repeat(demoBriefMaxChars + 1);
+
+    expect(briefProblem(t, String, tooBig, over, 'studio.draftFailed')).toBe(
+      `Meldingen er for lang. Regissøren tar høyst ${demoBriefMaxChars} tegn.`,
+    );
+    expect(briefProblem(t, String, new Error('x'), 'kort', 'studio.draftFailed')).toBe(
+      'Kunne ikke lage steg. Prøv igjen.',
+    );
+  });
+
+  it('shows the plain catalogue text for an unrecognised refusal, never the API English message', () => {
+    const refused = new ApiError(400, {
+      type: 'about:blank',
+      title: 'Bad request',
+      status: 400,
+      errors: [{ path: 'description', message: 'Too big' }],
+    });
+
+    expect(briefProblem(translator('nb'), String, refused, 'kort', 'studio.draftFailed')).toBe(
+      'Regissøren kunne ikke ta imot meldingen. Se over den og send på nytt.',
+    );
   });
 
   it('shows the path at Idé with no stage done, and the chat beside an empty board', async () => {

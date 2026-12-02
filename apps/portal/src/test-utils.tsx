@@ -35,6 +35,26 @@ export const entraGroupsFetch =
     return Response.json({ ...((await response.json()) as object), rightsFrom: 'entra-groups' });
   };
 
+/** Adds an assistant interface to every Service definition answered on paths that match. */
+export const withInterface =
+  (pattern: RegExp, base: typeof globalThis.fetch = mockFetch()): typeof globalThis.fetch =>
+  async (input, init) => {
+    const answer = await base(input, init);
+    if (!pattern.test(String(input)) || (init?.method ?? 'GET') !== 'GET') return answer;
+    const add = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(add);
+      if (!value || typeof value !== 'object') return value;
+      const node = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, add(v)]));
+      return node.kind === 'Service' && node.spec && typeof node.spec === 'object'
+        ? { ...node, spec: { ...node.spec, interface: { layout: { zones: {} } } } }
+        : node;
+    };
+    return new Response(JSON.stringify(add(await answer.json())), {
+      status: answer.status,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
 export const heldFetch = (pattern: RegExp, base: typeof globalThis.fetch = mockFetch()) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));

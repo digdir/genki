@@ -507,6 +507,45 @@ describe('agent retrieval factory', () => {
     );
   });
 
+  it('a reranker that fails keeps the order of the chunks it was given and says it failed', async () => {
+    const s = stub();
+    const r = reranker(() => {
+      throw new Error('HTTP 500');
+    });
+    const agent = createAgentRetrieval({ knowledge: s.knowledge, rerank: r.port });
+    const chunks = await agent.read(['c1', 'c3'], signal);
+    const failures: string[] = [];
+
+    const kept = await agent.rerank('årsverk', chunks, signal, (message) => failures.push(message));
+
+    expect(kept.map((c) => c.chunkId)).toEqual(['c1', 'c3']);
+    expect(failures).toHaveLength(1);
+  });
+
+  it('the text sent to the reranker is the whole chunk with its title when windowing is off and maxChunkLength covers it', async () => {
+    const saved = corpus.c1 as (typeof corpus)[string];
+    const words = Array.from({ length: 600 }, (_, i) => `ord${i}`).join(' ');
+    corpus.c1 = { ...saved, text: words };
+    try {
+      const r = reranker((request) =>
+        request.documents.map((_, i) => ({ index: i, score: i, rank: i + 1 })),
+      );
+      await createAgentRetrieval({
+        knowledge: stub().knowledge,
+        rerank: r.port,
+        config: { ...metadataOnly, rerank: { windowing: false, maxChunkLength: 6000 } },
+        facetCache: new FacetCache(),
+      }).search(['årsverk'], {}, signal);
+
+      const sent = r.requests[0]?.documents.find((d) => d.includes('ord0 '));
+      expect(words.length).toBeGreaterThan(2000);
+      expect(sent?.startsWith('Title: Årsrapport 2022\n\n')).toBe(true);
+      expect(sent?.endsWith(words)).toBe(true);
+    } finally {
+      corpus.c1 = saved;
+    }
+  });
+
   it('agent search reranks with the service reranker unless rerank is explicitly disabled', async () => {
     const r = reranker((request) =>
       request.documents.map((_, i) => ({ index: i, score: i, rank: request.documents.length - i })),

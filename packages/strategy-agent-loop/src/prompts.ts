@@ -340,6 +340,12 @@ export const modelRefusals: Record<AnswerLanguage, string> = {
   en: 'The model refused the request, so there is no answer here.',
 };
 
+export const truncatedNotes: Record<AnswerLanguage, string> = {
+  nb: '*Svaret ble kuttet fordi det nådde lengdegrensen. Be om en kortere oppsummering, eller del opp spørsmålet.*',
+  nn: '*Svaret vart kutta fordi det nådde lengdegrensa. Be om ei kortare oppsummering, eller del opp spørsmålet.*',
+  en: '*The answer was cut off because it reached the length limit. Ask for a shorter summary, or split the question.*',
+};
+
 export const honestMisses: Record<AnswerLanguage, string> = {
   nb: 'Jeg fant ikke informasjon i kunnskapsbasen som svarer på dette spørsmålet.',
   nn: 'Eg fann ikkje informasjon i kunnskapsbasen som svarar på dette spørsmålet.',

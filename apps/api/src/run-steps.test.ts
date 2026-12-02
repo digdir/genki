@@ -268,6 +268,82 @@ describe('the run mapper', () => {
     expect(JSON.stringify(hidden)).not.toContain('ECONNREFUSED');
   });
 
+  it('an agent search step shows it was reranked and how long the rerank took', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(2_000, {
+        kind: 'retrieval',
+        queries: ['ventetid'],
+        hits: [{ id: 'c1', document: 'd1' }],
+        reranked: { ms: 1_400 },
+      }),
+    ]);
+
+    const search = run.steps.find((s) => s.type === 'search');
+    expect(search?.summary).toBe('«ventetid» · 1 treff · rangert på nytt på 1,4 s');
+    expect(search?.warning).toBeUndefined();
+    expect(run.stats().warnings).toEqual([]);
+  });
+
+  it('a reranker that fails leaves the hybrid order and the search step warns', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(11_000, {
+        kind: 'retrieval',
+        queries: ['ventetid'],
+        hits: [{ id: 'c1', document: 'd1' }],
+        rerankFailed: true,
+      }),
+      notice(11_200, {
+        event: 'agent/turn-completed',
+        iteration: 0,
+        'tool-calls': [
+          { tool: 'search', args: { queries: ['ventetid'] }, 'ok?': true, 'duration-ms': 10_600 },
+        ],
+      }),
+    ]);
+
+    const search = run.steps.find((s) => s.type === 'search');
+    expect(search).toMatchObject({ warning: true, state: 'partial' });
+    expect(search?.blocks).toContainEqual({
+      kind: 'note',
+      text: 'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    });
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+  });
+
+  it('a service with no reranker shows no rerank on its search steps', () => {
+    seq = 0;
+    const search = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'search', iteration: 0 }),
+      notice(700, { kind: 'retrieval', queries: ['ventetid'], hits: [{ id: 'c1' }] }),
+    ]).steps.find((s) => s.type === 'search');
+
+    expect(search?.summary).toBe('«ventetid» · 1 treff');
+    expect(JSON.stringify(search?.blocks)).not.toMatch(/rangert|rerang/i);
+  });
+
+  it('the rerank_results tool warns on the timeline when the reranker fails', () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'rerank_results', iteration: 0 }),
+      notice(900, { stage: 'rerank-failed' }),
+    ]);
+
+    expect(run.stats().warnings).toEqual([
+      'Rerangeringen feilet, så rekkefølgen fra søket ble brukt.',
+    ]);
+    expect(run.steps.some((s) => s.title === 'Rerangering feilet' && s.warning)).toBe(true);
+  });
+
   it('a search with no failed strategy is not marked as a warning', () => {
     seq = 0;
     const search = mapRun([
@@ -686,6 +762,107 @@ describe('the run mapper', () => {
 
     expect(changes).toContainEqual({ kind: 'retract', reason: 'discarded' });
     expect(mapper.steps.filter((s) => s.type === 'note')).toEqual([]);
+  });
+
+  it('shows the sentence check with the share of located citations and the sentences without a citation', () => {
+    const mapper = new RunMapper({ details: true });
+    [
+      notice(0, { stage: 'gate', status: 'sufficient' }),
+      usage(4000, 900, 120),
+      notice(4100, {
+        stage: 'sentence-citations',
+        located: 28,
+        missed: 0,
+        cited: 32,
+        uncited: 1,
+        claims: 40,
+        uncitedClaims: 3,
+      }),
+    ].flatMap((e) => mapper.push(e));
+
+    const step = mapper.steps.find((s) => s.type === 'guard' && s.title !== 'Kontrollerte kildene');
+    expect(step).toMatchObject({
+      title: 'Kontrollerte kildehenvisningene per setning',
+      summary: '28 av 32 peker på setninger i kilden · 3 av 40 setninger uten kildehenvisning',
+      tokens: 1020,
+    });
+    expect(mapper.steps.some((s) => s.title === 'Ukjent hendelse')).toBe(false);
+  });
+
+  it('shows the paragraphs without a citation when a run from before the sentence count has only those', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'sentence-citations', located: 0, missed: 0, cited: 0, uncited: 2 }),
+    ]).steps;
+
+    expect(steps[0]).toMatchObject({ summary: '2 avsnitt uten kildehenvisning' });
+  });
+
+  it('gives the call that wrote the answer a step of its own, so the citation check shows only its own time and tokens', () => {
+    seq = 0;
+    const steps = mapRun([
+      notice(0, { stage: 'gate', status: 'sufficient', strategy: 'finalize' }),
+      usage(25_000, 19_678, 2_893),
+      notice(25_010, { stage: 'answer-written', iteration: 1 }),
+      usage(30_000, 14_000, 2_500),
+      notice(30_010, { stage: 'citations', action: 'backfill', adopted: true }),
+    ]).steps;
+
+    expect(steps.map((s) => [s.title, s.tokens, s.durationSeconds])).toEqual([
+      ['Kontrollerte kildene', undefined, 0],
+      ['Skrev svaret', 22_571, 25],
+      ['Kontrollerte kildehenvisningene', 16_500, 5],
+    ]);
+  });
+
+  it('warns that an answer was cut at the output cap and names the cap', () => {
+    seq = 0;
+    const run = mapRun([notice(0, { stage: 'answer-truncated', maxTokens: 4000 })]);
+
+    expect(run.steps[0]).toMatchObject({
+      type: 'note',
+      title: 'Svaret ble kuttet',
+      summary: 'Svaret nådde lengdegrensen på 4\u00a0000 tokens og ble kuttet.',
+      warning: true,
+    });
+  });
+
+  it.each([
+    ['chunk-ids', {}, 'Gjorde tekstbit-id-er i svaret om til kildehenvisninger.'],
+    ['unknown-markers', {}, 'Fjernet kildehenvisninger som ikke pekte på noen kilde.'],
+    ['dead-markers', { count: 3 }, 'Fjernet 3 fotnotetegn som ikke pekte på noen kilde.'],
+    ['no-answer', {}, 'Svarte med tjenestens egen tekst for spørsmål kildene ikke dekker.'],
+  ])(
+    'names an answer changed for %s as an adjustment, never as sources that did not hold',
+    (reason, extra, summary) => {
+      const mapper = new RunMapper({ details: true });
+      const changes = [notice(0, { stage: 'answer-discarded', reason, ...extra })].flatMap((e) =>
+        mapper.push(e),
+      );
+
+      expect(changes).toContainEqual({ kind: 'retract', reason: 'discarded' });
+      expect(mapper.steps).toEqual([
+        expect.objectContaining({ title: 'Justerte svaret', summary }),
+      ]);
+      expect(mapper.steps[0]?.warning).toBeUndefined();
+    },
+  );
+
+  it('keeps the warning that the sources did not hold for a draft the gate discarded', () => {
+    seq = 0;
+    const steps = mapRun([notice(0, { stage: 'answer-discarded', iteration: 2 })]).steps;
+
+    expect(steps[0]).toMatchObject({
+      summary: 'Et svarutkast ble forkastet fordi kildene ikke holdt.',
+      warning: true,
+    });
+  });
+
+  it('calls a draft discarded for a reason it does not know discarded, without blaming the sources', () => {
+    seq = 0;
+    const steps = mapRun([notice(0, { stage: 'answer-discarded', reason: 'x-new' })]).steps;
+
+    expect(steps[0]).toMatchObject({ summary: 'Et svarutkast ble forkastet.', warning: true });
   });
 
   it('shows a decline cut to its decline and offer as a cut, not as a rewrite for citations', () => {
