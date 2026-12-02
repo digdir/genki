@@ -1182,29 +1182,29 @@ export const Builder = ({
   };
   const assistantOff = assistant.availability.kind !== 'ready';
   const improve = assistant.improve;
-  const improveSlot = (
-    <ImproveInstructions
-      state={improve}
-      off={assistantOff}
-      onToggle={() => void assistant.startImprove(sharedInstructionsOf(serviceRef.current.spec))}
-      onApply={() => {
-        if (improve.status !== 'open') return;
-        const text = improve.data.after;
-        patch((cur) => withSharedInstructions(cur.spec, text));
-        assistant.setImprove({ ...improve, status: 'applied' });
-      }}
-      onUndo={() => {
-        if (improve.status !== 'applied') return;
-        const text = improve.previous;
-        patch((cur) => withSharedInstructions(cur.spec, text));
-        assistant.setImprove({ ...improve, status: 'open' });
-      }}
-      onClose={() => assistant.setImprove({ status: 'idle' })}
-    />
-  );
+  const improveProps = {
+    state: improve,
+    off: assistantOff,
+    onToggle: () => void assistant.startImprove(sharedInstructionsOf(serviceRef.current.spec)),
+    onApply: () => {
+      if (improve.status !== 'open') return;
+      const text = improve.data.after;
+      patch((cur) => withSharedInstructions(cur.spec, text));
+      assistant.setImprove({ ...improve, status: 'applied' });
+    },
+    onUndo: () => {
+      if (improve.status !== 'applied') return;
+      const text = improve.previous;
+      patch((cur) => withSharedInstructions(cur.spec, text));
+      assistant.setImprove({ ...improve, status: 'open' });
+    },
+    onClose: () => assistant.setImprove({ status: 'idle' }),
+  };
+  const improveSlot = <ImproveInstructions {...improveProps} />;
+  const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
   const model =
     modelCatalog?.find((m) => m.id === service.spec.model.primary) ??
-    modelFor(service.spec.model.primary, service.spec.model.residency, live);
+    modelFor(service.spec.model.primary, undefined, live);
   const fallback = (modelCatalog ?? models).find((x) => x.id === service.spec.model.fallback);
   const per1000 = Math.round(
     (model?.ore ?? 0) * (service.spec.strategy.id === 'agent-loop' ? 3 : 1) * 10,
@@ -1865,7 +1865,7 @@ export const Builder = ({
         />
       }
       instructionsAssist={improveSlot}
-      assistantOff={assistantOff}
+      improveChip={improveChip}
       {...(service.spec.strategy.id === 'remote-agent'
         ? {}
         : {
@@ -2017,7 +2017,6 @@ export const Builder = ({
           onAdded={clearAdding}
           onFullscreen={() => go('interface', '/preview')}
           onExitFullscreen={() => go('interface')}
-          published={!isNew}
         />
       );
     if (section === 'advanced') {

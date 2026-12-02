@@ -73,11 +73,18 @@ export interface OrganisationTheme {
   }[];
 }
 
-export const themesApi = ({ get, request, query, tenantPath }: ApiContext) => {
+export const themesApi = ({ get, request, query, send, tenantPath }: ApiContext) => {
   const base = (tenant: string) => `${tenantPath(tenant)}/themes`;
   return {
     list: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ data: ThemeEntry[] }>(base(tenant), signal)).data,
+    stylesheet: async (path: string, signal?: AbortSignal) => {
+      if (!send) throw new Error(path);
+      signal?.throwIfAborted();
+      const response = await send('GET', path, undefined);
+      if (!response.ok) throw new Error(path);
+      return response.text();
+    },
     check: (tenant: string, theme: ThemeLayer, layer: 'organisation' | 'service') =>
       (query ?? request)<ThemeCheck>('POST', `${base(tenant)}/check`, { theme, layer }),
     readConfig: (tenant: string, config: unknown, layer: 'organisation' | 'service') =>

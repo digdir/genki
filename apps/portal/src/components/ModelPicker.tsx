@@ -17,12 +17,14 @@ import type { AsyncState } from '../hooks';
 import {
   bestFitFirst,
   compareMax,
+  distinctNames,
   entriesOf,
   fitsOperation,
   matchesQuery,
   pickerVisible,
   residencies,
   usable,
+  withinResidency,
 } from '../models';
 import { ErrorState, Loading } from '../states';
 import type { Residency } from '../types';
@@ -36,11 +38,13 @@ const Chosen = ({
   id,
   text,
   action,
+  residency,
 }: {
   model: CatalogModel | undefined;
   id: string;
   text: ModelText;
   action: ReactNode;
+  residency: Residency | undefined;
 }) => (
   <div className="mp-chosen">
     {model ? <ModelMark model={model} /> : null}
@@ -60,6 +64,11 @@ const Chosen = ({
         {model && !usable(model) ? (
           <Tag data-size="sm" data-color="warning">
             {text.reason(model)}
+          </Tag>
+        ) : null}
+        {model && !withinResidency(model, residency) ? (
+          <Tag data-size="sm" data-color="warning">
+            {text.t('modelPicker.outsideRequirement')}
           </Tag>
         ) : null}
       </div>
@@ -129,6 +138,8 @@ export const ModelPicker = ({
 
   const all = entriesOf(models.data).sort(bestFitFirst(operation, value, residency));
   const chosen = all.find((m) => m.id === value);
+  const names = distinctNames(all);
+  const nameOf = (m: (typeof all)[number]) => names.get(m.id) ?? text.name(m);
   const operationName = text.use(operation).toLocaleLowerCase();
   const fits = all.filter(
     (m) =>
@@ -206,6 +217,7 @@ export const ModelPicker = ({
         model={chosen}
         id={value}
         text={text}
+        residency={residency}
         action={
           readOnly ? null : (
             <button
@@ -321,7 +333,7 @@ export const ModelPicker = ({
                             <span className="tag-row">
                               <span className="mp-name">
                                 <ModelMark model={m} size="sm" />
-                                <span>{text.name(m)}</span>
+                                <span>{nameOf(m)}</span>
                               </span>
                               {m.id === value ? (
                                 <Tag data-size="sm" data-color="accent">
@@ -338,6 +350,11 @@ export const ModelPicker = ({
                                   {note}
                                 </Tag>
                               ) : null}
+                              {withinResidency(m, residency) ? null : (
+                                <Tag data-size="sm" data-color="warning">
+                                  {t('modelPicker.outsideRequirement')}
+                                </Tag>
+                              )}
                             </span>
                           }
                           description={
@@ -364,7 +381,7 @@ export const ModelPicker = ({
                             label={
                               <>
                                 {`${t('modelWords.compare')} `}
-                                <span className="visually-hidden">{text.name(m)}</span>
+                                <span className="visually-hidden">{nameOf(m)}</span>
                               </>
                             }
                             checked={compared.includes(m.id)}
@@ -374,7 +391,7 @@ export const ModelPicker = ({
                           {m.reason === 'requires_approval' ? (
                             <Link
                               href={modelBlockHref(m.id)}
-                              aria-label={t('modelWords.requestAccess', { name: text.name(m) })}
+                              aria-label={t('modelWords.requestAccess', { name: nameOf(m) })}
                             >
                               {t('modelWords.requestAccessShort')}
                             </Link>

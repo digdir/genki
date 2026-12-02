@@ -260,7 +260,7 @@ describe('Lag en tjeneste av dette', () => {
       definition: {
         metadata: { name: `Ny tjeneste fra prøveområdet ${id?.slice(-4)}`, version: 1 },
         spec: {
-          model: { primary: 'aivar/borealis-27b', residency: 'norway' },
+          model: { primary: 'aivar/borealis-27b', residency: 'eu' },
           strategy: { config: { instructions: 'Svar kort og vis kilden.' } },
           knowledge: { datasets: [{ dataset: '999888777/tilsynsrapporter-2025' }] },
         },

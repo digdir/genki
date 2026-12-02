@@ -9,6 +9,7 @@ import { changeReason, problemContent } from '../http.js';
 import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
 import { blockReviewRoutes } from './block-reviews.js';
+import { serviceRequestRoutes } from './service-requests.js';
 import { blockRoutes } from './blocks.js';
 import { realAnswerRoutes } from './real-answers.js';
 import { liveDraftRoutes } from './live-drafts.js';
@@ -2401,7 +2402,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'post',
     path: '/tenants/{tenant}/definitions/complete',
     summary:
-      'Fill in what the platform derives for a Service definition: residency from the model, form field ids from labels, the starting strategy config, human approval for high risk, no required sources for a fields output, only the output parts of its kind, and a result field description from its name. Nothing is saved. Needs manage-services',
+      'Fill in what the platform derives for a Service definition: a missing residency as the wider of the model residency and EU/EEA, form field ids from labels, the starting strategy config, human approval for high risk, no required sources for a fields output, only the output parts of its kind, and a result field description from its name. Nothing is saved. Needs manage-services',
     request: { params: z.object({ tenant }), body: body(z.object({ definition: record })) },
     responses: {
       200: json(
@@ -3384,6 +3385,7 @@ export const documentServiceRoutes = (app: unknown) => {
     ...blockDraftRoutes,
     ...liveDraftRoutes,
     ...blockReviewRoutes,
+    ...serviceRequestRoutes,
     ...realAnswerRoutes,
     ...designConnectorRoutes,
   ])
