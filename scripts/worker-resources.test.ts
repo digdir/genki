@@ -59,7 +59,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the worker in the template', () => {
     return JSON.stringify(app.properties.template?.containers);
   };
 
-  it('gives the worker its own cores and memory, 2 vCPU and 4 GiB in test and prod, and leaves the API at 0.5 and 1 GiB', () => {
+  it('gives the worker its own cores and memory, 2 vCPU and 4 GiB, and leaves the API at 0.5 and 1 GiB', () => {
     const defaults = Object.fromEntries(
       ['cpu', 'memory', 'workerCpu', 'workerMemory'].map((p) => [
         p,
@@ -67,11 +67,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the worker in the template', () => {
       ]),
     );
     expect(defaults).toEqual({ cpu: '0.5', memory: '1Gi', workerCpu: '2', workerMemory: '4Gi' });
-    // Neither environment overrides them.
-    for (const file of ['test', 'prod'])
-      expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(
-        /param (cpu|memory|workerCpu|workerMemory)\b/,
-      );
+    expect(read('infra/env/test.bicepparam')).not.toMatch(
+      /param (cpu|memory|workerCpu|workerMemory)\b/,
+    );
     expect(container('worker')).toContain(
       "'resources', createObject('cpu', json(parameters('workerCpu')), 'memory', parameters('workerMemory'))",
     );

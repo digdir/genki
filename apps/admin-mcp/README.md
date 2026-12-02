@@ -43,7 +43,7 @@ No login is needed against a local API in development mode. The server logs in t
 
 3. Start Claude Code in the genki repository, so the `genki-admin` skill in `.claude/skills` loads too. Run `/mcp` to check that `genki-admin` is connected with 19 tools.
 
-## Against genki-test
+## Against genki
 
 ```sh
 claude mcp add genki-admin -s local \
@@ -54,7 +54,7 @@ claude mcp add genki-admin -s local \
   -- <path to genki>/node_modules/.bin/tsx --conditions=source <path to genki>/apps/admin-mcp/src/main.ts
 ```
 
-genki-test signs in through production Ansattporten and gives rights from Entra groups, without Altinn ([runbook](../../docs/runbook.md#production-ansattporten)). The first tool call opens the browser for an Ansattporten login with the authorization code flow and PKCE, callback on `http://127.0.0.1:5173/callback`. Without `GENKI_ALTINN_RESOURCE` the server asks for an Entra ID login (`acr_values=entraid`) and no Altinn resource, as the platform login does with Altinn off. The API accepts this client's Entra login only if the client is in `OPERATOR_CLIENT_IDS`, only with an email in `ENTRA_EMAIL_DOMAIN` when that is set, and only for a member of `OPERATOR_ENTRA_GROUPS` (the whole platform and the operator role) or `MEMBER_ENTRA_GROUPS` (every right in `PLATFORM_TENANT`). When the token is about to expire the server refreshes it; if it has no refresh token or the refresh fails, it opens the browser again. Restarting the agent means logging in again.
+genki signs in through production Ansattporten and gives rights from Entra groups, without Altinn ([runbook](../../docs/runbook.md#production-ansattporten)). The first tool call opens the browser for an Ansattporten login with the authorization code flow and PKCE, callback on `http://127.0.0.1:5173/callback`. Without `GENKI_ALTINN_RESOURCE` the server asks for an Entra ID login (`acr_values=entraid`) and no Altinn resource, as the platform login does with Altinn off. The API accepts this client's Entra login only if the client is in `OPERATOR_CLIENT_IDS`, only with an email in `ENTRA_EMAIL_DOMAIN` when that is set, and only for a member of `OPERATOR_ENTRA_GROUPS` (the whole platform and the operator role) or `MEMBER_ENTRA_GROUPS` (every right in `PLATFORM_TENANT`). When the token is about to expire the server refreshes it; if it has no refresh token or the refresh fails, it opens the browser again. Restarting the agent means logging in again.
 
 The client is a production Ansattporten client of its own, registered in Digdir's self-service:
 
@@ -67,13 +67,13 @@ The client is a production Ansattporten client of its own, registered in Digdir'
 
 Its id goes into the GitHub variable `OPERATOR_CLIENT_IDS` in the `test` environment (comma separated), which the deploy passes to the API; deploy test after changing it.
 
-To log in through test Ansattporten instead, with an Altinn resource, set `ANSATTPORTEN_ISSUER=https://test.ansattporten.no`, `GENKI_ALTINN_RESOURCE=urn:altinn:resource:digdir-genai-platform-test` and, for a client registered with `http://localhost:5173/callback`, `ADMIN_MCP_REDIRECT_URI=http://localhost:5173/callback`.
+Against a local API on test Ansattporten, with an Altinn resource, set `ANSATTPORTEN_ISSUER=https://test.ansattporten.no`, `GENKI_ALTINN_RESOURCE=urn:altinn:resource:digdir-genai-platform-test` and, for a client registered with `http://localhost:5173/callback`, `ADMIN_MCP_REDIRECT_URI=http://localhost:5173/callback`.
 
 If you run the portal's dev server on port 5173, stop it while you log in, or set `ADMIN_MCP_REDIRECT_URI` to another callback registered for the client.
 
 ## Other clients
 
-Use absolute paths. These examples use local development mode; for genki-test, replace the `env` block with `GENKI_API_BASE`, `GENKI_TENANT`, `ANSATTPORTEN_ISSUER` and `ADMIN_MCP_CLIENT_ID` as above.
+Use absolute paths. These examples use local development mode; for genki, replace the `env` block with `GENKI_API_BASE`, `GENKI_TENANT`, `ANSATTPORTEN_ISSUER` and `ADMIN_MCP_CLIENT_ID` as above.
 
 Cursor (`.cursor/mcp.json`) and Claude Desktop (`claude_desktop_config.json`) use `mcpServers`:
 
@@ -232,7 +232,7 @@ Claude Code loads it when it runs in the genki repository and the task is to cha
 | `The playground budget for this session … is used up` | Ask before spending more. Raise `GENKI_PLAYGROUND_BUDGET_NOK` and restart the server                                                                                      |
 | `unknown model`                                       | The error lists the models the organisation may use. `list_models` shows them with price and data location                                                                |
 | `… must use https unless it is on this machine`       | Use an `https://` URL, or `localhost`/`127.0.0.1` for a local API                                                                                                         |
-| `GENKI_DEV_LOGIN works only against a local API`      | Dev login is for a local API in development mode. Use the browser login against genki-test                                                                                |
+| `GENKI_DEV_LOGIN works only against a local API`      | Dev login is for a local API in development mode. Use the browser login against genki                                                                                     |
 | `dev login answered 404`                              | The local API does not run in development mode with the mock login                                                                                                        |
 | `GENKI_TENANT must be an organisation number`         | Use the 9-digit organisation number                                                                                                                                       |
 

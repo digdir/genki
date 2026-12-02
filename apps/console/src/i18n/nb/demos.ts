@@ -52,7 +52,7 @@ export const demos = defineNamespace({
   recordAgain: 'Ta opp på nytt',
   recordAgainTitle: 'Ta opp «{title}» på nytt',
   recordAgainText:
-    'Opptakeren kjører hele demoen mot genki-test og leser fortellingen. Det siste gode opptaket vises til det nye er ferdig.',
+    'Opptakeren kjører hele demoen mot genki og leser fortellingen. Det siste gode opptaket vises til det nye er ferdig.',
   recordAgainConfirm: 'Start opptaket',
   recordingBusy: 'Demoen har et opptak som ikke er ferdig.',
   recordingNotSetUp:
@@ -176,8 +176,7 @@ export const demos = defineNamespace({
   settingsWidth: 'Bredde (piksler)',
   settingsHeight: 'Høyde (piksler)',
   settingsTenant: 'Testvirksomhet',
-  settingsTenantHelp:
-    'Org.nr. til demovirksomheten i genki-test. Tomt betyr røyktestens virksomhet.',
+  settingsTenantHelp: 'Org.nr. til demovirksomheten i genki. Tomt betyr røyktestens virksomhet.',
   settingsLogin: 'Innlogging for opptak',
   settingsLoginHelp: 'Hvem opptakeren logger inn som. Nøkkelen ligger i nøkkelhvelvet, aldri her.',
   settingsRetention: 'Lagringstid (dager)',

@@ -184,6 +184,7 @@ export const modelPicker = defineNamespace({
   cancel: 'Avbryt',
   apply: 'Bruk {name}',
   current: 'Brukes nå',
+  outsideRequirement: 'Utenfor tjenestens krav',
   pickAnother: 'Velg en annen modell',
   close: 'Lukk',
   notInList: 'Modellen {model} er ikke blant modellene dere kan bruke nå. Velg en annen.',

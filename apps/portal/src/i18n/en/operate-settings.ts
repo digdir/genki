@@ -301,7 +301,7 @@ const settings = {
   fileMustBeYaml: 'The file must be a YAML file exported from the platform.',
   downloaded: 'The file has been downloaded. The export is logged.',
   fileYaml: 'Configuration file (YAML)',
-  useExample: 'Use the example file from genki-test',
+  useExample: 'Use the example file',
   include: 'Include',
   itemTenant: 'Organisation settings',
   itemTenantDesc: '{count} settings set, of which {secrets} secrets (reference only)',
