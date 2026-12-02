@@ -79,6 +79,7 @@ import {
 } from 'react';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
 import { stepsOf } from './procedure.js';
+import { technicalDetailsFlag } from './profile.js';
 import { blockData, blockState, type BlockContext } from './block-data.js';
 import { BlockHostContext, type BlockHost } from './block-events.js';
 import { BlockPlaceholder } from './block-placeholder.js';
@@ -329,8 +330,8 @@ const approachOf = (
         {...(changed && !card ? { note: t('filter.changed') } : {})}
         {...(scope && !card ? { scope } : {})}
       />
-      {a.level === 'detailed' && place !== 'compact' ? (
-        // No block draws the detailed level yet: the step frames as genki sent them, for now.
+      {a.flags.has(technicalDetailsFlag) && place !== 'compact' ? (
+        // The step frames as genki sent them, for those who turn on the trial «Tekniske detaljer».
         <Details data-size="sm">
           <Details.Summary>{t('assembly.technicalDetails')}</Details.Summary>
           <Details.Content>
@@ -1086,7 +1087,7 @@ const AssistantBody = ({
   // ── The next look's «Innstillinger» (dev-innstillinger-1 to -4): the primary panel turns into
   // the settings menu, each page stands in the main card, and there is no secondary panel. ──
   const nextSettings = next && a.page === 'settings' && settingsOn;
-  const experimentRows = (a.profile?.experiments ?? []).map((experiment) => ({
+  const experimentRows = a.experiments.map((experiment) => ({
     ...experiment,
     on: a.flags.has(experiment.id),
   }));
@@ -1356,7 +1357,7 @@ const AssistantBody = ({
       : undefined;
 
   // ── The main column ──
-  const experiments = a.profile?.experiments ?? [];
+  const experiments = a.experiments;
   let main: ReactNode;
   if (nextSettings) {
     // Each page draws only what works here: the colour scheme the host keeps, the reader from the
