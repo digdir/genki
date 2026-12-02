@@ -76,6 +76,7 @@ param hostnames = {
 param customDomainsStage = readEnvironmentVariable('CUSTOM_DOMAINS_STAGE', 'none')
 param createDnsZone = true
 param dnsZoneName = 'genki.digdir.cloud'
+// Being phased out: once the binder is on here, a new app gets its address by a claim at publish (ADR 0062).
 param hostedHostnames = []
 
 param alertsEnabled = true

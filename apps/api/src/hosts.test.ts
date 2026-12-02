@@ -6,7 +6,7 @@ import { actorNames } from './actor-names.js';
 import { createAdmin } from './admin.js';
 import { createPlatform } from './composition.js';
 import { appendVersion, InMemoryConfigEntryStore } from './config-store.js';
-import { defaultReservedDomains, hostNotFoundType } from './hosts.js';
+import { defaultReservedDomains, hostedStagesFrom, hostNotFoundType } from './hosts.js';
 import {
   organisationInUseThemeId,
   organisationThemeId,
@@ -126,6 +126,20 @@ const boot = async (
 
 const errorsOf = async (res: Response) =>
   ((await res.json()) as { errors: { path: string; message: string }[] }).errors;
+
+describe('the stage of each opened hostname', () => {
+  it('reads host=stage pairs and drops an unknown stage', () => {
+    expect([
+      ...hostedStagesFrom({
+        GENAI_HOSTED_HOSTNAME_STAGES:
+          'Kunnskap.apps.genki.digdir.cloud=hostnames, ki.example.no=certificates,x.example.no=bound,=none',
+      }),
+    ]).toEqual([
+      ['kunnskap.apps.genki.digdir.cloud', 'hostnames'],
+      ['ki.example.no', 'certificates'],
+    ]);
+  });
+});
 
 describe('the assistant host', () => {
   it('shows a hosted service by its hostname, with its menu and pages, to anyone', async () => {

@@ -647,6 +647,7 @@ export const OverviewSection = ({
   });
   const residencyKey = known?.dataLocation ? residencyKeys[known.dataLocation] : undefined;
   const consent = (published?.definition as ServiceDefinition | undefined)?.spec?.riskConfirmation;
+  const hasApp = published ? draftLayoutOf(published.definition) !== undefined : false;
 
   const changeCount = (() => {
     if (draft.status !== 'ready' || !draft.data.definition || !latest) return undefined;
@@ -962,17 +963,21 @@ export const OverviewSection = ({
             loading={running.status === 'loading'}
           >
             <dl className="kv ov-kv">
-              <dt>{t('serviceAddress.webPage')}</dt>
-              <dd>
-                <ServiceWebPage
-                  api={api}
-                  tenant={tenant}
-                  service={id}
-                  published={published !== undefined}
-                  hasApp={published ? draftLayoutOf(published.definition) !== undefined : false}
-                  canManage={canManage}
-                />
-              </dd>
+              {hasApp ? (
+                <>
+                  <dt>{t('serviceAddress.webPage')}</dt>
+                  <dd>
+                    <ServiceWebPage
+                      api={api}
+                      tenant={tenant}
+                      service={id}
+                      published
+                      hasApp
+                      canManage={canManage}
+                    />
+                  </dd>
+                </>
+              ) : null}
               <dt>{t('serviceHealth.version')}</dt>
               <dd>
                 {latest

@@ -199,6 +199,28 @@ export const HostnameClaimView = z
   })
   .openapi('HostnameClaim');
 
+export const ServiceAddressOutcome = z
+  .object({
+    outcome: z
+      .enum(['assigned', 'skipped', 'failed'])
+      .describe(
+        'assigned: the service holds a name genki assigned; skipped: genki gives none, see reason; failed: it should have one and could not get it',
+      ),
+    hostname: z.string().optional(),
+    state: HostnameClaimView.shape.state.optional(),
+    reason: z
+      .enum([
+        'no_zone',
+        'not_published',
+        'no_interface',
+        'had_address',
+        'has_hostname',
+        'operators_only',
+      ])
+      .optional(),
+  })
+  .openapi('ServiceAddressOutcome');
+
 const Client = z
   .object({
     definition: clientDefinition,

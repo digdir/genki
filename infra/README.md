@@ -329,19 +329,22 @@ Afterwards, once Kunnskapsassistenten and the scripts call the new API name: tak
 
 ### Hosted hostnames
 
-A hosted service is served by the assistant host (`<name>-assistant`, ADR 0061) on a name genki assigns in its own zone, `<subdomain>.apps.<zone>` such as `kunnskap.apps.genki-test.digdir.cloud`, or on a custom domain the service owns, such as `qa.kunnskap.digdir.cloud`. Either is added with a pull request to the environment's parameter file, and one entry in `hostedHostnames` does every part:
+A hosted service is served by the assistant host (`<name>-assistant`, ADR 0061) on a name genki assigns in its own zone, `<subdomain>.apps.<zone>` such as `kunnskap.apps.genki-test.digdir.cloud`, or on a custom domain the service owns.
+
+A new app needs nothing here: where the binder is on, it gets `<service>.apps.<zone>` when it is first published with an interface (ADR 0062; in lockdown an operator does that first publish), with no pull request. `hostedHostnames` is being phased out and takes no new name (`scripts/hosted-hostnames-infra.test.ts`). What test has left in it:
 
 ```bicep
 param hostedHostnames = [
-  { subdomain: 'kunnskap', tenant: '991825827', stage: 'certificates' }
-  { hostname: 'qa.kunnskap.digdir.cloud', tenant: '991825827', stage: 'certificates' }
-  { hostname: 'kunnskap.digdir.cloud', tenant: '991825827', stage: 'hostnames', apex: true }
+  { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
+  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'certificates', previousZone: false }
 ]
 ```
 
+How an entry works:
+
 - **A subdomain is the default.** It is one lowercase DNS label (letters, digits and hyphens, no dots, at most 63 characters) and becomes `<subdomain>.apps.<dnsZoneName>`. genki assigns these names; nothing is claimed in its zone. The template writes the CNAME to the host's generated host name and the `TXT asuid.<subdomain>.apps` record in genki's own DNS zone, as it does for the four app hostnames, so no one else touches DNS. The `apps.` level holds these names alone: no app hostname and no custom domain may sit there. Each name gets its own managed certificate; there is no wildcard.
 - **A custom domain is the option** for a service that has its own: `hostname` instead of `subdomain`.
-- The API gets every entry as `GENAI_HOSTED_HOSTNAMES` (`host=tenant,host=tenant`), which opens the hostname to that organisation: only its hosted Clients may then name it in `spec.hostnames`, and only then does `GET /v1/hosts/{hostname}` answer.
+- The API gets every entry as `GENAI_HOSTED_HOSTNAMES` (`host=tenant,host=tenant`), which opens the hostname to that organisation: only its hosted Clients may then name it in `spec.hostnames`, and only then does `GET /v1/hosts/{hostname}` answer. Its stage reaches the API as `GENAI_HOSTED_HOSTNAME_STAGES` (`host=stage`), so the portal shows such a name as waiting for DNS (`none`), waiting for its certificate (`hostnames`) or ready (`certificates`).
 - The assistant host binds every entry whose `stage` is past `none`, with a managed certificate in `<name>-hosted-env`. The stages are those of `CUSTOM_DOMAINS_STAGE`, per hostname, since a new hostname must be on the app before Azure issues its certificate: `none` (the API only), then `hostnames` once DNS points at the host, then `certificates`. Each step is its own pull request and deploy. The four app hostnames above keep `hostnames` and `CUSTOM_DOMAINS_STAGE` as before.
 - `apex: true` is for a zone apex, which can have no CNAME: an A record to the host environment's static IP, and a certificate validated over HTTP instead of CNAME.
 - The records a custom domain needs are in the output `assistantHost.dnsRecords`: a CNAME to the host's generated host name (an A record to `assistantHost.staticIp` for an apex), and `TXT asuid.<hostname>` with `assistantHost.verificationId`. They go in the owner's DNS zone, which the template does not write. A CAA record on the domain, if any, must allow `digicert.com`.
@@ -354,7 +357,7 @@ Removing an entry unbinds the hostname and closes it in the API at the next depl
 
 ### Turning on the assistant host
 
-genki-test runs the assistant host with its BFF (`assistantHostEnabled`, `assistantBffEnabled`), with genki's own `assistant.genki-test.digdir.cloud` (`assistantHostnameStage`) and Kunnskapsassistenten's `kunnskap.apps.genki-test.digdir.cloud` starting at stage `none`. The template cannot do these steps itself; they are for an operator with Azure access (Azure), a genki-test platform operator (genki), and whoever holds the service's Ansattporten client in Samarbeidsportalen (Ansattporten). In order:
+genki-test runs the assistant host with its BFF (`assistantHostEnabled`, `assistantBffEnabled`), with genki's own `assistant.genki-test.digdir.cloud` (`assistantHostnameStage`) and `kunnskap.apps.genki-test.digdir.cloud`, kept for Kunnskapsassistenten. Steps 3 to 7 are what moving Kunnskapsassistenten there takes, and are not done yet (2026-12-01). The template cannot do these steps itself; they are for an operator with Azure access (Azure), a genki-test platform operator (genki), and whoever holds the service's Ansattporten client in Samarbeidsportalen (Ansattporten). In order:
 
 1. **Proxy key, before the deploy** (Azure). The host's Key Vault is created by the template, but the host's app reads `genai-proxy-key` from it in the same deploy, so create the vault first with the template's settings and put the same key in both vaults:
 
@@ -402,7 +405,7 @@ genki-test runs the assistant host with its BFF (`assistantHostEnabled`, `assist
 7. **Stages** (a pull request each, then its deploy). Move the `kunnskap` entry and `assistantHostnameStage` to `hostnames`, then to `certificates`. After the second, `https://kunnskap.apps.genki-test.digdir.cloud/` signs people in.
 8. **Who gets in.** An Entra login in the operator groups passes on any Client; anyone else needs an Entra group in `SERVICE_ENTRA_GROUPS` (GitHub variable `SERVICE_ENTRA_GROUPS` in the test environment, then **deploy**), which a hosted Client in the platform tenant admits.
 
-Kunnskapsassistenten's own `qa.kunnskap.digdir.cloud` follows later, with the steps in [docs/runbook.md](../docs/runbook.md#moving-a-teams-domain-to-genki): lower the TTLs, after the move in #464, add `{ hostname: 'qa.kunnskap.digdir.cloud', tenant: '991825827', stage: 'none' }`, put `TXT asuid.qa` with `assistantHost.verificationId` in the `kunnskap.digdir.cloud` zone, take the name off `ka-app`, point `CNAME qa` at the host, and move the entry through the stages; add the hostname and its URIs to the Client and the Ansattporten client as in steps 4 and 5.
+Kunnskapsassistenten has not moved to the host yet (2026-12-01). Its own `qa.kunnskap.digdir.cloud` would follow, with the steps in [docs/runbook.md](../docs/runbook.md#moving-a-teams-domain-to-genki): lower the TTLs, after the move in #464, add `{ hostname: 'qa.kunnskap.digdir.cloud', tenant: '991825827', stage: 'none' }`, put `TXT asuid.qa` with `assistantHost.verificationId` in the `kunnskap.digdir.cloud` zone, take the name off `ka-app`, point `CNAME qa` at the host, and move the entry through the stages; add the hostname and its URIs to the Client and the Ansattporten client as in steps 4 and 5.
 
 ### Platform login
 

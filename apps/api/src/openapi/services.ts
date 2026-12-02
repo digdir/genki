@@ -6,6 +6,7 @@ import { serviceIntents, skillIntents, unavailableReasons } from '@genai/strateg
 import { turnBody } from '../assistant.js';
 import { InputField } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
+import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
 import { blockReviewRoutes } from './block-reviews.js';
 import { blockRoutes } from './blocks.js';
@@ -636,6 +637,9 @@ const ServiceEnvironments = z
       }),
     ),
     latestVersion: z.number().int(),
+    address: ServiceAddressOutcome.optional().describe(
+      "The service's address after a change that moved the version prod runs",
+    ),
   })
   .openapi('ServiceEnvironments');
 

@@ -11,8 +11,9 @@ import { usePortalFormat } from '../../format';
 import { useAsync } from '../../hooks';
 import { useRights } from '../../Shell';
 import { EmptyState, ErrorState, Loading } from '../../states';
-import type { PublishedDefinition, VersionSummary } from '../../types';
+import type { AddressOutcome, PublishedDefinition, VersionSummary } from '../../types';
 import { problemErrors, withoutVersion } from './definition';
+import { addressNote } from './ServiceAddress';
 import { shortWhen } from './dev-format';
 import { VersionDiff } from './VersionDiff';
 import './sections.css';
@@ -113,6 +114,7 @@ export const History = ({
   const { t, f, actor } = usePortalFormat();
   const canManage = useRights().has('manage-services');
   const [round, setRound] = useState(0);
+  const [note, setNote] = useState<string>();
   const [state, retry] = useAsync(
     async (signal) => {
       const [history, pointers] = await Promise.all([
@@ -135,6 +137,11 @@ export const History = ({
         {t('edition.historyHeading')}
       </Heading>
       <Paragraph className="meta">{t('edition.historyLead')}</Paragraph>
+      {note ? (
+        <Alert data-color="info" data-size="sm" role="status">
+          {note}
+        </Alert>
+      ) : null}
     </div>
   );
   if (state.status === 'loading')
@@ -181,14 +188,15 @@ export const History = ({
     const date = f.date(target.publishedAt, 'medium');
     const reason =
       kind === 'undo' ? t('edition.undoReason', { date }) : t('edition.restoreReason', { date });
+    let address: AddressOutcome | undefined;
     if (staged) {
-      await api.environments.rollback(
+      ({ address } = await api.environments.rollback(
         tenant,
         serviceId,
         productionEnvironment,
         target.version,
         reason,
-      );
+      ));
     } else {
       const old: PublishedDefinition = await api.getVersion(
         tenant,
@@ -196,7 +204,7 @@ export const History = ({
         serviceId,
         target.version,
       );
-      await api.publishDefinition(
+      ({ address } = await api.publishDefinition(
         withoutVersion({
           ...keepSharing(
             asServiceDefinition(old.definition),
@@ -205,8 +213,9 @@ export const History = ({
         }),
         old.files ?? {},
         reason,
-      );
+      ));
     }
+    setNote(addressNote(address, t));
     close();
     setOpen(undefined);
     setRound((r) => r + 1);
