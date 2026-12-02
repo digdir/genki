@@ -1,0 +1,143 @@
+import { keptLoginOf, type KeptDocumentStore, type KeptLogin } from '@genai/jobs';
+import type { InvocationContext } from '@genai/kernel';
+import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
+import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
+
+/** The source name a person's kept documents have beside the service's datasets in a search. */
+export const keptSource = '@kept';
+
+/** What a run that read kept chunks shows in its steps, never the file's name (ADR 0077). */
+export const keptTitle = 'Eget dokument';
+
+export interface KeptSearchDeps {
+  reads: {
+    search(
+      reach: PrivateReach,
+      request: { query: string; vector?: number[]; model?: string; limit?: number },
+    ): Promise<PrivateHit[]>;
+    fetch(reach: PrivateReach, ids: string[]): Promise<PrivateHit[]>;
+    range(reach: PrivateReach, document: string, from: number, to: number): Promise<PrivateHit[]>;
+  };
+  store: Pick<KeptDocumentStore, 'userOf' | 'touch'>;
+  /** The question's vector with the model kept documents are embedded with, through the gate. */
+  embed?(
+    ctx: InvocationContext,
+    text: string,
+  ): Promise<{ model: string; vector: number[] } | undefined>;
+  /** Called once per run that read a kept chunk, so its turn is hidden from others. */
+  onRead?(ctx: InvocationContext): Promise<void>;
+  now?: () => Date;
+}
+
+interface ServiceUploads {
+  uploads?: { kept?: boolean };
+}
+
+/** True when the service has kept documents switched on (`uploads.kept`). */
+export const searchesKept = (config: unknown) =>
+  (config as ServiceUploads | undefined)?.uploads?.kept === true;
+
+/**
+ * The login whose kept documents this run may search: only a person's own chat turn, through `/v1`
+ * or the hosted assistant, on a published service. Never a playground, builder, trial, test, eval or
+ * batch run (they run as a draft, an eval, or a child of another run), an API key or a Maskinporten
+ * client, or an operator acting in the organisation. The organisation is the caller's, also in a
+ * service another organisation shares (ADR 0077, #1169 Q3 and Q12).
+ */
+export const keptLoginOfRun = (ctx: InvocationContext): KeptLogin | undefined => {
+  if (ctx.entryPoint !== 'openai') return undefined;
+  if (ctx.capability.id.startsWith('platform/')) return undefined;
+  const login = keptLoginOf(ctx.principal);
+  if (!login || login.tenant !== ctx.tenant) return undefined;
+  return login;
+};
+
+/**
+ * Kept documents are searched by their text only: a filter on a dataset's field, or a profile for
+ * titles or metadata, has no meaning here, so such a search gets nothing from them.
+ */
+const contentOnly = (request: SearchRequest) =>
+  Object.keys(request.filters ?? {}).length === 0 &&
+  (request.profile === undefined || request.profile === 'content');
+
+const hitOf = (hit: PrivateHit): Hit => ({
+  id: hit.id,
+  score: hit.score,
+  text: hit.text,
+  title: keptTitle,
+  document: hit.document,
+  position: hit.position,
+  fields: {
+    kept: true,
+    keptDocument: hit.document,
+    ...(hit.page === undefined ? {} : { page: hit.page }),
+  },
+});
+
+/**
+ * A knowledge port over the person's own kept documents, or undefined when this run may not read
+ * them or they have none. Every read is scoped to the user id the verified login was given.
+ */
+export const keptKnowledge = async (
+  ctx: InvocationContext,
+  config: unknown,
+  deps: KeptSearchDeps | undefined,
+): Promise<KnowledgePort | undefined> => {
+  if (!deps || !searchesKept(config)) return undefined;
+  const login = keptLoginOfRun(ctx);
+  if (!login) return undefined;
+  const user = await deps.store.userOf(login, false);
+  if (!user) return undefined;
+  const reach: PrivateReach = { tenant: login.tenant, scopes: [`user:${user}`] };
+  const now = deps.now ?? (() => new Date());
+  let marked = false;
+  /** Restarts the idle clock of the documents read into this turn, and marks the turn as kept. */
+  const used = async (hits: PrivateHit[]) => {
+    if (hits.length === 0) return;
+    await deps.store.touch(
+      login.tenant,
+      user,
+      [...new Set(hits.map((h) => h.document))],
+      now().toISOString(),
+    );
+    if (!marked) {
+      marked = true;
+      await deps.onRead?.(ctx);
+    }
+  };
+  const search = async (request: { query: string; limit?: number }) => {
+    const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
+    const hits = await deps.reads.search(reach, {
+      query: request.query,
+      ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
+      ...(request.limit === undefined ? {} : { limit: request.limit }),
+    });
+    await used(hits);
+    return { hits: hits.map(hitOf), found: hits.length };
+  };
+  return {
+    info: () => ({
+      id: keptSource,
+      residency: 'norway',
+      filters: {},
+      profiles: ['content'],
+      capabilities: ['search.hybrid', 'search.text', 'fetch', 'range'],
+    }),
+    search: (request) => (contentOnly(request) ? search(request) : Promise.resolve({ hits: [] })),
+    searchMany: (requests) =>
+      Promise.all(
+        requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
+      ),
+    fetch: async (ids) => {
+      const hits = await deps.reads.fetch(reach, ids);
+      await used(hits);
+      return hits.map(hitOf);
+    },
+    range: async (document, from, to) => {
+      const hits = await deps.reads.range(reach, document, from, to);
+      await used(hits);
+      return hits.map(hitOf);
+    },
+    facets: async () => ({}),
+  };
+};

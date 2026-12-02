@@ -10,6 +10,7 @@ import type {
 /** Kept documents in memory, for dev mode without a database and for tests. */
 export class MemoryKeptDocuments implements KeptDocumentStore {
   readonly users = new Map<string, string>();
+  readonly turns = new Set<string>();
   readonly documents = new Map<string, KeptDocument>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -122,5 +123,14 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   remove(tenant: string, id: string) {
     this.documents.delete(this.#key(tenant, id));
     return Promise.resolve();
+  }
+
+  markTurn(tenant: string, task: string) {
+    this.turns.add(JSON.stringify([tenant, task]));
+    return Promise.resolve();
+  }
+
+  keptTurns(tenant: string, tasks: string[]) {
+    return Promise.resolve(new Set(tasks.filter((t) => this.turns.has(JSON.stringify([tenant, t])))));
   }
 }

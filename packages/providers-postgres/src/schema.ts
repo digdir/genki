@@ -64,6 +64,7 @@ const tenantTables = [
   'block_draft_entries',
   'kept_users',
   'kept_documents',
+  'kept_turns',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -1363,6 +1364,14 @@ const migrations: string[] = [
   `create index if not exists kept_documents_user on kept_documents (tenant, user_id, created_at)`,
   `create index if not exists kept_documents_status on kept_documents (tenant, status, last_used)`,
   ...tenantIsolation('kept_documents'),
+  // The runs that read a kept document: their content is hidden from everyone but the person.
+  `create table if not exists kept_turns (
+     tenant text not null,
+     task text not null,
+     created_at timestamptz not null default now(),
+     primary key (tenant, task)
+   )`,
+  ...tenantIsolation('kept_turns'),
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

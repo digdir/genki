@@ -1607,6 +1607,7 @@ export const createPlatform = async (input: PlatformInput) => {
         }),
       ),
     ...(input.knowledgeServer ? { knowledgeServer: input.knowledgeServer } : {}),
+    ...(input.kept ? { keptDocuments: input.kept.store } : {}),
     ...(input.knowledgeEngines ? { knowledgeEngines: input.knowledgeEngines } : {}),
     ...(input.embeddingAdapters ? { embeddingAdapters: input.embeddingAdapters } : {}),
     ...(input.rerankAdapters ? { rerankAdapters: input.rerankAdapters } : {}),

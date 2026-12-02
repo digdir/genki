@@ -72,6 +72,16 @@ describe('kept documents in Postgres', () => {
     expect(erased.rows).toEqual([{ reason: 'erased' }]);
   });
 
+  it('marks a run that read a kept document, once and only in its own organisation', async () => {
+    const task = randomUUID();
+    await stores.keptDocuments.markTurn(digdir, task);
+    await stores.keptDocuments.markTurn(digdir, task);
+    expect(await stores.keptDocuments.keptTurns(digdir, [task, randomUUID()])).toEqual(
+      new Set([task]),
+    );
+    expect(await stores.keptDocuments.keptTurns(nav, [task])).toEqual(new Set());
+  });
+
   it('answers only the owner, never another user in the same organisation', async () => {
     const kari = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k4' }, true))!;
     const ingrid = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'i4' }, true))!;

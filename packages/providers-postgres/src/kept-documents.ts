@@ -210,4 +210,24 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     });
     await this.keys.erase(tenant, keptDocumentScope(id), 'erased');
   }
+
+  async markTurn(tenant: string, task: string) {
+    await withTenant(this.pool, tenant, (client) =>
+      client.query(
+        'insert into kept_turns (tenant, task) values ($1, $2) on conflict do nothing',
+        [tenant, task],
+      ),
+    );
+  }
+
+  async keptTurns(tenant: string, tasks: string[]) {
+    if (tasks.length === 0) return new Set<string>();
+    const { rows } = await withTenant(this.pool, tenant, (client) =>
+      client.query<{ task: string }>(
+        'select task from kept_turns where tenant = $1 and task = any($2::text[])',
+        [tenant, tasks],
+      ),
+    );
+    return new Set(rows.map((r) => r.task));
+  }
 }

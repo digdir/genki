@@ -53,6 +53,20 @@ describe('services that need a dataset', () => {
     expect(missingDatasetProblems(service(['kudos'], variants), rag)).toEqual([]);
   });
 
+  it('a service with kept documents and no dataset searches them', async () => {
+    const variants = [
+      { id: 'rag', strategy: { id: 'rag-single-shot', version: 1, config: {} } },
+    ] as unknown as ServiceDefinition['spec']['variants'];
+    const kept = (definition: ServiceDefinition) =>
+      ({
+        ...definition,
+        spec: { ...definition.spec, uploads: { kept: true, keptTurns: 'hidden' } },
+      }) as ServiceDefinition;
+
+    expect(missingDatasetProblems(kept(service([], variants)), rag)).toEqual([]);
+    expect(await flowDatasetProblems(kept(service([])), flow, 'f@1', retrieve, none)).toEqual([]);
+  });
+
   it('a flow step nested in a loop that searches needs a dataset', async () => {
     expect(await flowDatasetProblems(service([]), flow, 'f@1', retrieve, none)).toEqual([
       {

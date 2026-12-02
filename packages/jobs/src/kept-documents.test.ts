@@ -67,7 +67,7 @@ const setup = async () => {
       list: (t, p) => blobs.list(t, p),
       delete: async (key) => {
         steps.push(`file:${chunks.has(id) ? 'chunks-left' : 'chunks-gone'}`);
-        await blobs.delete(key);
+        return blobs.delete(key);
       },
     },
     audit: {

@@ -4,6 +4,7 @@ import { checkContent, docxType, pdfType, uploadLimits } from '@genai/adapter-op
 import type { Principal } from '@genai/contracts';
 import {
   keptFolder,
+  keptLoginOf,
   keptReadingMs,
   type KeptDocument,
   type KeptDocumentStore,
@@ -39,17 +40,7 @@ export const keptTypes: Record<string, string> = {
   '.md': 'text/markdown',
 };
 
-/**
- * The login a person's kept documents belong to, or undefined. Only an employee or citizen genki
- * verified from their own login has kept documents: never an API key (also one that names a user in
- * `x-user-id`), a Maskinporten client, or an operator acting in an organisation (ADR 0077, #1168 Q9).
- */
-export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undefined => {
-  if (!principal) return undefined;
-  if (principal.kind !== 'employee' && principal.kind !== 'citizen') return undefined;
-  if (principal.actor || principal.confinedTo || !principal.tenant) return undefined;
-  return { tenant: principal.tenant, issuer: principal.issuer, subject: principal.subject };
-};
+export { keptLoginOf };
 
 /** A kept document as its owner's list shows it; `deleting` ones are not listed. */
 export const keptView = (document: KeptDocument, now: Date) => {

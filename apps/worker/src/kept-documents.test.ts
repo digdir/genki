@@ -39,7 +39,7 @@ const pdfBytes = new TextEncoder().encode('%PDF-1.7 kari');
 const converter = (pages: string[], calls: string[] = []): DocumentConverter => ({
   convert: async (file) => {
     calls.push(file.name);
-    return { pages };
+    return { pages, converter: { name: 'test', version: '1', settings: {} } };
   },
 });
 

@@ -141,7 +141,7 @@ const boot = async (options: { lockdown?: boolean; sendFails?: boolean } = {}) =
     call,
     upload,
     later: (ms: number) => (now = new Date(now.getTime() + ms)),
-    audit: () => platform.adminRecords?.audit(digdir) ?? admin.audit(digdir),
+    audit: () => admin.audit(digdir),
   };
 };
 

@@ -1,3 +1,4 @@
+import type { Principal } from '@genai/contracts';
 import type { BlobStore } from '@genai/port-blob';
 import { z } from 'zod';
 import { defineQueue, queueWork, type QueueWork } from './job-queue.js';
@@ -34,6 +35,18 @@ export interface KeptLogin {
   issuer: string;
   subject: string;
 }
+
+/**
+ * The login a person's kept documents belong to, or undefined. Only an employee or citizen genki
+ * verified from their own login has kept documents: never an API key (also one that names a user in
+ * `x-user-id`), a Maskinporten client, or an operator acting in an organisation (ADR 0077, #1168 Q9).
+ */
+export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undefined => {
+  if (!principal) return undefined;
+  if (principal.kind !== 'employee' && principal.kind !== 'citizen') return undefined;
+  if (principal.actor || principal.confinedTo || !principal.tenant) return undefined;
+  return { tenant: principal.tenant, issuer: principal.issuer, subject: principal.subject };
+};
 
 export interface KeptDocument {
   tenant: string;
@@ -88,6 +101,10 @@ export interface KeptDocumentStore {
   touch(tenant: string, user: string, ids: string[], at: string): Promise<void>;
   /** Deletes the row and the content key its name was sealed with: the delete's last step. */
   remove(tenant: string, id: string): Promise<void>;
+  /** Marks a run that read a kept document, so its question and answer are hidden from others. */
+  markTurn(tenant: string, task: string): Promise<void>;
+  /** Of these runs, the ones that read a kept document. */
+  keptTurns(tenant: string, tasks: string[]): Promise<Set<string>>;
 }
 
 const segment = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/, 'a tenant');

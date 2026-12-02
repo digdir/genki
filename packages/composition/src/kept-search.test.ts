@@ -1,0 +1,291 @@
+import type { Principal } from '@genai/contracts';
+import { MemoryKeptDocuments } from '@genai/jobs';
+import type { InvocationContext } from '@genai/kernel';
+import type { KnowledgePort } from '@genai/port-knowledge';
+import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
+import { describe, expect, it } from 'vitest';
+import { keptKnowledge, keptSource, keptTitle, type KeptSearchDeps } from './kept-search.js';
+import { openRetrievalPorts, searchesAnything } from './retrieval-ports.js';
+
+const digdir = '991825827';
+const nav = '889640782';
+const issuer = 'https://test.ansattporten.no';
+const now = new Date('2026-12-02T10:00:00Z');
+
+const person = (subject: string, tenant = digdir, extra: Partial<Principal> = {}): Principal =>
+  ({ kind: 'employee', issuer, subject, tenant, ...extra }) as Principal;
+
+const kari = person('kari');
+const ingrid = person('ingrid');
+
+interface Chunk {
+  tenant: string;
+  scope: string;
+  document: string;
+  position: number;
+  page?: number;
+  text: string;
+}
+
+/** The private space's read functions: only the reach's tenant and scopes, as the database checks. */
+const privateSpace = (chunks: Chunk[]) => {
+  const reads: string[] = [];
+  const within = (reach: PrivateReach) =>
+    chunks.filter((c) => c.tenant === reach.tenant && reach.scopes.includes(c.scope));
+  const hit = (c: Chunk): PrivateHit => ({
+    id: `${c.document}#${c.position}`,
+    scope: c.scope,
+    document: c.document,
+    position: c.position,
+    ...(c.page === undefined ? {} : { page: c.page }),
+    text: c.text,
+    score: 1,
+  });
+  return {
+    reads,
+    space: {
+      search: async (reach: PrivateReach, request: { query: string }) => {
+        reads.push(`search:${reach.tenant}:${reach.scopes.join(',')}`);
+        const words = request.query.toLowerCase().split(/\s+/);
+        return within(reach)
+          .filter((c) => words.some((w) => c.text.toLowerCase().includes(w)))
+          .map(hit);
+      },
+      fetch: async (reach: PrivateReach, ids: string[]) =>
+        within(reach)
+          .filter((c) => ids.includes(`${c.document}#${c.position}`))
+          .map(hit),
+      range: async (reach: PrivateReach, document: string, from: number, to: number) =>
+        within(reach)
+          .filter((c) => c.document === document && c.position >= from && c.position <= to)
+          .map(hit),
+    },
+  };
+};
+
+const setUp = async () => {
+  const store = new MemoryKeptDocuments(() => now);
+  const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, true)) ?? '';
+  const ingridUser =
+    (await store.userOf({ tenant: digdir, issuer, subject: 'ingrid' }, true)) ?? '';
+  const kariInNav = (await store.userOf({ tenant: nav, issuer, subject: 'kari' }, true)) ?? '';
+  const kariDoc = await store.add(digdir, {
+    id: '11111111-1111-4111-8111-111111111111',
+    user: kariUser,
+    name: 'Kari sin sykemelding.pdf',
+    mediaType: 'application/pdf',
+    size: 10,
+  });
+  await store.settle(digdir, kariDoc.id, { status: 'ready' });
+  const { space, reads } = privateSpace([
+    {
+      tenant: digdir,
+      scope: `user:${kariUser}`,
+      document: kariDoc.id,
+      position: 0,
+      page: 3,
+      text: 'Ferieplanen for juli',
+    },
+    {
+      tenant: digdir,
+      scope: `user:${ingridUser}`,
+      document: '22222222-2222-4222-8222-222222222222',
+      position: 0,
+      page: 1,
+      text: 'Ingrid sin ferieplan',
+    },
+    {
+      tenant: nav,
+      scope: `user:${kariInNav}`,
+      document: '33333333-3333-4333-8333-333333333333',
+      position: 0,
+      text: 'Ferieplan i Nav',
+    },
+  ]);
+  const marked: string[] = [];
+  const deps: KeptSearchDeps = {
+    reads: space,
+    store,
+    onRead: async (ctx) => {
+      marked.push(ctx.task);
+      await store.markTurn(ctx.tenant, ctx.task);
+    },
+    now: () => now,
+  };
+  return { store, deps, reads, marked, kariDoc };
+};
+
+const context = (
+  principal: Principal,
+  extra: Partial<InvocationContext> = {},
+  datasets: Record<string, KnowledgePort> = {},
+): InvocationContext =>
+  ({
+    tenant: principal.tenant ?? digdir,
+    principal,
+    task: 'task-1',
+    entryPoint: 'openai',
+    capability: { id: `${digdir}/assistent/default`, version: '1' },
+    signal: new AbortController().signal,
+    use: async (_port: string, ref: { id: string }) => datasets[ref.id],
+    ...extra,
+  }) as unknown as InvocationContext;
+
+const kept = { uploads: { kept: true } };
+
+const searchFor = async (
+  ctx: InvocationContext,
+  deps: KeptSearchDeps,
+  config: unknown = kept,
+  query = 'ferieplan',
+) => {
+  const port = await keptKnowledge(ctx, config, deps);
+  return port ? (await port.search({ query })).hits : [];
+};
+
+const dataset = (id: string, text: string): KnowledgePort => ({
+  info: () => ({ id, residency: 'norway', filters: {}, profiles: ['content'] }),
+  search: async () => ({ hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos' }], found: 1 }),
+  searchMany: async (requests) =>
+    requests.map(() => ({ hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos' }] })),
+  fetch: async () => [],
+  range: async () => [],
+  facets: async () => ({}),
+});
+
+describe('searching kept documents in a run', () => {
+  it('a service without kept documents switched on never reads them', async () => {
+    const { deps, reads } = await setUp();
+
+    expect(await searchFor(context(kari), deps, {})).toEqual([]);
+    expect(await searchFor(context(kari), deps, { uploads: { kept: false } })).toEqual([]);
+    expect(reads).toEqual([]);
+    expect(searchesAnything({})).toBe(false);
+  });
+
+  it('a service with kept documents and no dataset searches them', async () => {
+    const { deps } = await setUp();
+    const config = { model: { tenant: digdir }, ...kept };
+
+    expect(searchesAnything(config)).toBe(true);
+    const ports = await openRetrievalPorts(context(kari), config, {}, deps);
+    const { hits } = await ports.knowledge.search({ query: 'ferieplan' });
+
+    expect(hits.map((h) => h.text)).toEqual(['Ferieplanen for juli']);
+    expect(Object.keys(ports.sources)).toEqual([keptSource]);
+  });
+
+  it("searches kept documents beside the service's datasets", async () => {
+    const { deps } = await setUp();
+    const ctx = context(kari, {}, { kudos: dataset('kudos', 'Tildelingsbrev 2026') });
+    const config = { model: { tenant: digdir }, knowledge: { datasets: [{ dataset: 'kudos' }] } };
+
+    const ports = await openRetrievalPorts(ctx, { ...config, ...kept }, {}, deps);
+    const { hits } = await ports.knowledge.search({ query: 'ferieplan' });
+
+    expect(hits.map((h) => h.fields?.dataset).sort()).toEqual(['@kept', 'kudos']);
+    // The same service with kept documents off searches its datasets only.
+    const without = await openRetrievalPorts(ctx, config, {}, deps);
+    expect(Object.keys(without.sources)).toEqual(['kudos']);
+  });
+
+  it('a person with no kept document is searched for nothing, and nothing fails', async () => {
+    const { deps } = await setUp();
+    const ports = await openRetrievalPorts(context(person('ola')), kept, {}, deps);
+
+    expect((await ports.knowledge.search({ query: 'ferieplan' })).hits).toEqual([]);
+  });
+
+  it('another user in the same organisation never gets my documents in a run', async () => {
+    const { deps } = await setUp();
+
+    expect((await searchFor(context(ingrid), deps)).map((h) => h.text)).toEqual([
+      'Ingrid sin ferieplan',
+    ]);
+  });
+
+  it('a batch, eval, playground or test run never reads kept documents', async () => {
+    const { deps, reads } = await setUp();
+    const runs: Partial<InvocationContext>[] = [
+      { entryPoint: undefined },
+      { entryPoint: 'kernel' },
+      { capability: { id: 'platform/draft/991825827/assistent', version: '1' } },
+      { capability: { id: 'platform/eval/991825827/assistent', version: '1' } },
+    ] as Partial<InvocationContext>[];
+
+    for (const run of runs) expect(await searchFor(context(kari, run), deps)).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  it('gives an operator acting in an organisation, an API key or a Maskinporten client no kept documents', async () => {
+    const { deps, reads } = await setUp();
+    const callers = [
+      { kind: 'operator', issuer, subject: 'ola', tenant: digdir },
+      person('kari', digdir, { actor: { kind: 'operator', issuer, subject: 'ola' } as Principal }),
+      { kind: 'api-key', issuer: 'genki', subject: 'key-1', tenant: digdir },
+      { kind: 'agency-system', issuer: 'maskinporten', subject: 'client', tenant: digdir },
+    ] as Principal[];
+
+    for (const caller of callers)
+      expect(await searchFor(context(caller, { tenant: digdir }), deps)).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  it("a shared service searches the caller's organisation's kept documents, not the owner's", async () => {
+    const { deps } = await setUp();
+    // A service Digdir owns and shares with Nav: Kari, signed in for Nav, reads her Nav documents.
+    const ctx = context(person('kari', nav), {
+      capability: { id: `${digdir}/assistent/default`, version: '1' },
+    } as Partial<InvocationContext>);
+    const ports = await openRetrievalPorts(ctx, { model: { tenant: digdir }, ...kept }, {}, deps);
+
+    expect((await ports.knowledge.search({ query: 'ferieplan' })).hits.map((h) => h.text)).toEqual([
+      'Ferieplan i Nav',
+    ]);
+  });
+
+  it('cites a kept document by its id and page, and a hit carries no file name', async () => {
+    const { deps, kariDoc } = await setUp();
+    const [hit] = await searchFor(context(kari), deps);
+
+    expect(hit).toMatchObject({
+      id: `${kariDoc.id}#0`,
+      document: kariDoc.id,
+      title: keptTitle,
+      fields: { kept: true, keptDocument: kariDoc.id, page: 3 },
+    });
+    expect(JSON.stringify(hit)).not.toContain('sykemelding');
+  });
+
+  it('reading a kept document into a turn restarts its idle clock, and marks the turn once', async () => {
+    const { deps, store, marked, kariDoc } = await setUp();
+    const before = (await store.find(digdir, kariDoc.id))?.lastUsed;
+    const later = new Date(now.getTime() + 86_400_000);
+    const port = await keptKnowledge(context(kari), kept, { ...deps, now: () => later });
+
+    await port?.search({ query: 'ferieplan' });
+    await port?.fetch([`${kariDoc.id}#0`]);
+
+    expect(before).toBe(now.toISOString());
+    expect((await store.find(digdir, kariDoc.id))?.lastUsed).toBe(later.toISOString());
+    expect(marked).toEqual(['task-1']);
+    expect(await store.keptTurns(digdir, ['task-1', 'task-2'])).toEqual(new Set(['task-1']));
+  });
+
+  it('a search that finds no kept chunk neither touches the clock nor marks the turn', async () => {
+    const { deps, marked } = await setUp();
+
+    expect(await searchFor(context(kari), deps, kept, 'budsjett')).toEqual([]);
+    expect(marked).toEqual([]);
+  });
+
+  it('a search with a filter or a title profile gets nothing from kept documents', async () => {
+    const { deps } = await setUp();
+    const port = await keptKnowledge(context(kari), kept, deps);
+
+    expect((await port?.search({ query: 'ferieplan', filters: { year: '2026' } }))?.hits).toEqual(
+      [],
+    );
+    expect((await port?.search({ query: 'ferieplan', profile: 'title' }))?.hits).toEqual([]);
+  });
+});
