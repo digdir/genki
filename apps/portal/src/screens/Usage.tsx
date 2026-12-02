@@ -47,6 +47,7 @@ import {
   percentText,
   monthOptions,
   periodLabels,
+  hasUsage,
   periodOf,
   quotaOf,
   runsOf,
@@ -470,58 +471,64 @@ const UsageView = ({
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableHeaderCell scope="row" className="usage-name">
-                    <span className="row-name">
-                      <span aria-hidden="true" className="swatch" style={{ background: r.color }} />
-                      <span className="col">
-                        <span>{r.label}</span>
-                        {r.sub ? <span className="meta-xs">{r.sub}</span> : null}
+              {rows
+                .filter((r) => hasUsage(r.u))
+                .map((r) => (
+                  <TableRow key={r.id}>
+                    <TableHeaderCell scope="row" className="usage-name">
+                      <span className="row-name">
+                        <span
+                          aria-hidden="true"
+                          className="swatch"
+                          style={{ background: r.color }}
+                        />
+                        <span className="col">
+                          <span>{r.label}</span>
+                          {r.sub ? <span className="meta-xs">{r.sub}</span> : null}
+                        </span>
                       </span>
-                    </span>
-                  </TableHeaderCell>
-                  <TableCell className="num">{nb(f, r.u.inputTokens)}</TableCell>
-                  <TableCell className="num">{nb(f, r.u.outputTokens)}</TableCell>
-                  <TableCell className="num strong">{nb(f, r.tok)}</TableCell>
-                  <TableCell className="num">
-                    {nb(f, group === 'model' ? r.u.requests : runsOf(r.u))}
-                  </TableCell>
-                  <TableCell className="num">
-                    {group === 'model' && r.cost === null && r.tok > 0
-                      ? t('usage.priceMissingFor', { model: r.label })
-                      : money(f, t, r.cost, r.costAtLeast)}
-                  </TableCell>
-                  <TableCell className="num">
-                    {percentText(f, sum.tin + sum.tout ? r.tok / (sum.tin + sum.tout) : 0)}
-                  </TableCell>
-                  {group === 'model' ? (
-                    <TableCell className="small">
-                      {r.price === undefined
-                        ? t('usage.priceUnknown')
-                        : r.price === null
-                          ? t('usage.priceMissingFor', { model: r.label })
-                          : t('usage.modelPrice', {
-                              input: f.number(r.price.inputPerThousand * 1000, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              }),
-                              output: f.number(r.price.outputPerThousand * 1000, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              }),
-                            })}
+                    </TableHeaderCell>
+                    <TableCell className="num">{nb(f, r.u.inputTokens)}</TableCell>
+                    <TableCell className="num">{nb(f, r.u.outputTokens)}</TableCell>
+                    <TableCell className="num strong">{nb(f, r.tok)}</TableCell>
+                    <TableCell className="num">
+                      {nb(f, group === 'model' ? r.u.requests : runsOf(r.u))}
                     </TableCell>
-                  ) : null}
-                  {group === 'model' ? (
-                    <TableCell>
-                      <Tag data-size="sm" data-color={r.norway ? 'success' : 'info'}>
-                        {r.location}
-                      </Tag>
+                    <TableCell className="num">
+                      {group === 'model' && r.cost === null && r.tok > 0
+                        ? t('usage.priceMissingFor', { model: r.label })
+                        : money(f, t, r.cost, r.costAtLeast)}
                     </TableCell>
-                  ) : null}
-                </TableRow>
-              ))}
+                    <TableCell className="num">
+                      {percentText(f, sum.tin + sum.tout ? r.tok / (sum.tin + sum.tout) : 0)}
+                    </TableCell>
+                    {group === 'model' ? (
+                      <TableCell className="small">
+                        {r.price === undefined
+                          ? t('usage.priceUnknown')
+                          : r.price === null
+                            ? t('usage.priceMissingFor', { model: r.label })
+                            : t('usage.modelPrice', {
+                                input: f.number(r.price.inputPerThousand * 1000, {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                }),
+                                output: f.number(r.price.outputPerThousand * 1000, {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                }),
+                              })}
+                      </TableCell>
+                    ) : null}
+                    {group === 'model' ? (
+                      <TableCell>
+                        <Tag data-size="sm" data-color={r.norway ? 'success' : 'info'}>
+                          {r.location}
+                        </Tag>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                ))}
             </TableBody>
             <TableFoot>
               <TableRow>

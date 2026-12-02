@@ -763,7 +763,18 @@ export const SetupTab = ({
     [api, !!modelCatalog],
   );
   const pickerModels: AsyncState<CatalogModel[]> =
-    modelCatalog && api ? liveModels : { status: 'ready', data: modelList.map(choiceModel) };
+    modelCatalog && api
+      ? liveModels.status === 'ready'
+        ? {
+            status: 'ready',
+            data: liveModels.data.map((m) =>
+              m.candidate
+                ? { ...m, name: t('playground.candidateName', { name: m.name ?? m.id }) }
+                : m,
+            ),
+          }
+        : liveModels
+      : { status: 'ready', data: modelList.map(choiceModel) };
   const [catalog, setCatalog] = useState(false);
   const [datasetPicker, setDatasetPicker] = useState(false);
   const [modelEdit, setModelEdit] = useState<'fallback' | 'operations'>();

@@ -29,6 +29,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { ApiClient } from './api';
+import { useChristmas } from './christmas';
+import { ChristmasLights, Snow } from './components/ChristmasDecor';
 import { Icon, type IconComponent } from './components/Icon';
 import { useFlag } from './flags';
 import { formatOrgNumber, hasOwnName, organisationName, profileFor } from './data/organisations';
@@ -464,6 +466,7 @@ export const Shell = ({
   const userInSidebar = !narrow && !unregistered;
   const userInMenu = narrow && !unregistered;
   const userBelow = userInSidebar || userInMenu;
+  const christmas = useChristmas();
   const brand = (
     <a className="brand" href="#/overview">
       <img src="/emblem-felleslosning.svg" alt="" width={32} height={32} />
@@ -607,6 +610,7 @@ export const Shell = ({
   return (
     <div className={userInSidebar ? 'shell no-header' : 'shell'}>
       <SkipLink href="#hovedinnhold">{t('shell.skipToContent')}</SkipLink>
+      {christmas ? <Snow /> : null}
       {userInSidebar ? null : (
         <header className="header">
           <div className="header-bar">
@@ -662,6 +666,7 @@ export const Shell = ({
           </nav>
         )}
         <main id="hovedinnhold" className="main" tabIndex={-1}>
+          {christmas ? <ChristmasLights /> : null}
           <div className="main-inner">
             <LockdownBanner api={api} />
             {gated ? (

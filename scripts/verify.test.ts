@@ -6,11 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { scopeOf } from './ci-scope.ts';
 import {
   changesSince,
+  diskTests,
+  diskTestsToRun,
   fileReadingTests,
   gitleaksStep,
   hasOwnChanges,
   nodeMismatch,
   parseOptions,
+  placeTest,
   readStamp,
   repoLocalGitVars,
   rerunNote,
@@ -297,6 +300,62 @@ describe('the other checks', () => {
     expect(found).toContain('scripts/size-budget.test.ts');
     expect(found).not.toContain('scripts/demo-pointer.test.ts');
     expect(found.length).toBeGreaterThan(150);
+  });
+});
+
+describe('the tests that read files from disk', () => {
+  const bicepTest = placeTest(
+    'scripts/worker-infra.test.ts',
+    "const root = join(import.meta.dirname, '..');\nexecFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep')]);\nreadFileSync(join(root, 'docker/worker/Dockerfile'));\n",
+  );
+  const otherTest = placeTest(
+    'apps/portal/src/app-css.test.ts',
+    "readFileSync(join(import.meta.dirname, 'app.css'), 'utf8');",
+  );
+  const run = (changed: string[], all = false) =>
+    diskTestsToRun([bicepTest, otherTest], changed, all);
+
+  it('a change outside infra does not run the Bicep tests', () => {
+    expect(run(['apps/portal/src/screens/services/ServicesScreen.tsx'])).toEqual([
+      'apps/portal/src/app-css.test.ts',
+    ]);
+  });
+
+  it('a change under infra runs them', () => {
+    expect(run(['infra/main.bicep'])).toContain('scripts/worker-infra.test.ts');
+  });
+
+  it('a change to .github, to its own directory or to any directory it names runs them', () => {
+    for (const path of ['.github/CODEOWNERS', 'scripts/infra-state.sh', 'docker/worker/Dockerfile'])
+      expect(run([path]), path).toContain('scripts/worker-infra.test.ts');
+  });
+
+  it('a file-reading test it cannot place still runs', () => {
+    expect(otherTest.reads).toBeUndefined();
+    const listsInfra = placeTest(
+      'scripts/all-infra.test.ts',
+      "execFileSync('az', ['bicep', 'build']);\nreaddirSync(join(root, 'infra'));",
+    );
+    expect(diskTestsToRun([listsInfra], ['apps/portal/src/x.ts'], false)).toEqual([
+      'scripts/all-infra.test.ts',
+    ]);
+  });
+
+  it('runs every one with --all, after a workflow change and after a change that reruns the whole suite', () => {
+    expect(run(['apps/portal/src/x.ts'], true)).toHaveLength(2);
+    expect(run(['.github/workflows/ci.yml'])).toHaveLength(2);
+    expect(run(['apps/portal/package.json'])).toHaveLength(2);
+  });
+
+  it('places every test in the repository that starts Bicep, and those that read nothing else skip a portal change', () => {
+    const found = diskTests(repoRoot);
+    const bicep = found.filter(({ reads }) => reads);
+    expect(bicep.map(({ path }) => path)).toContain('scripts/worker-resources.test.ts');
+    expect(bicep.map(({ path }) => path)).toContain('scripts/hostname-move-infra.test.ts');
+    expect(bicep.length).toBeGreaterThan(15);
+    const portal = diskTestsToRun(found, ['apps/portal/src/screens/x.tsx'], false);
+    expect(portal).not.toContain('scripts/worker-resources.test.ts');
+    expect(portal).toContain('scripts/size-budget.test.ts');
   });
 });
 

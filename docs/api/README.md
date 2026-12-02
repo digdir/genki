@@ -79,6 +79,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 - New operator routes `GET /operator/member-names`, `POST /operator/member-names` (body `name`) and `DELETE /operator/member-names/{id}`, the last two with a change reason and audited as `platform.member-name.add` and `platform.member-name.remove`. Each entry has `id`, `name`, `addedBy`, `addedAt`, `reason`, `bound` and, once bound, `boundAt`. In the test tier, a BankID or MinID login in a portal or console session whose full name is on the list gets member rights in the platform organisation, never operator rights, and the first such login binds the entry to that person ([ADR 0033](../adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). A login is audited as `platform.login.member-name`.
 
+### 2026-12-02: models that are not released yet
+
+- `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.
+
 ### 2026-12-02: longer demo briefs
 
 - `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.

@@ -4,6 +4,7 @@ export interface SignedIn {
   organisation: string | null;
   organisations: { orgNumber: string; name?: string }[];
   expiresAt: string;
+  person?: string;
 }
 
 export type HostSession =
@@ -42,9 +43,10 @@ export const bffSignIn = (fetcher: typeof fetch = fetch): HostSignIn => ({
     const body: unknown = await response.json().catch(() => undefined);
     if (response.status === 401) return { kind: 'signed-out' };
     if (response.ok && isSignedIn(body)) return { kind: 'signed-in', who: body };
+    const code = (body as { code?: unknown } | undefined)?.code;
     if (
-      response.status === 404 &&
-      (body as { code?: unknown } | undefined)?.code === 'bff-not-configured'
+      (response.status === 404 && code === 'bff-not-configured') ||
+      (response.status === 503 && code === 'login-unavailable')
     )
       return { kind: 'unavailable' };
     return { kind: 'off' };
