@@ -394,6 +394,26 @@ describe('who may search an organisation dataset', () => {
     expect(theirs.data.map((d) => d.fullId)).not.toContain(`${digdir}/interne-sider`);
   });
 
+  it('a dataset change keeps the value types and source link rule it does not name', async () => {
+    const { call } = await boot();
+    await ownDataset(call);
+    await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { valueTypes: { year: 'integer' }, links: 'kudos-legacy' },
+    });
+
+    const renamed = await call(`/tenants/${digdir}/datasets/interne-sider`, 'kari', {
+      method: 'PUT',
+      body: { name: 'Intranettet' },
+    });
+
+    expect(await json(renamed)).toMatchObject({
+      name: 'Intranettet',
+      valueTypes: { year: 'integer' },
+      links: 'kudos-legacy',
+    });
+  });
+
   it('lets every organisation search a dataset opened to all, read only, without its files or skipped documents', async () => {
     const { call, platform } = await boot();
     await ownDataset(call);
@@ -552,6 +572,29 @@ describe('who may search an organisation dataset', () => {
       tenant: digdir,
       name: null,
     });
+  });
+
+  it('an operator dataset change keeps the organisations a platform dataset is limited to', async () => {
+    const { call, platform } = await boot();
+    await call('/operator/catalog/dataset/smal', 'drift', {
+      method: 'PUT',
+      body: {
+        name: 'Smal',
+        residency: 'norway',
+        endpoint: 'search',
+        filters: {},
+        options: {},
+        tenants: [digdir],
+      },
+    });
+
+    const renamed = await call('/operator/datasets/smal', 'drift', {
+      method: 'PUT',
+      body: { name: 'Smalere' },
+    });
+
+    expect(renamed.status).toBe(200);
+    expect(platform.knowledge.datasets().get('smal')?.tenants).toEqual([digdir]);
   });
 
   it('refuses a search scope on a platform dataset or one it does not know', async () => {

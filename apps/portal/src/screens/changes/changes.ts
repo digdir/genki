@@ -189,6 +189,8 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.quota.postpone': 'changes.quotaPostpone',
   'platform.quota.request': 'changes.quotaRequest',
   'platform.run.cancel': 'changes.taskCancel',
+  'platform.run.approve': 'changes.runApprove',
+  'platform.run.reject': 'changes.runReject',
   'platform.service.copy': 'logChanges.serviceCopy',
   'platform.tools.revoke': 'logChanges.toolsRevoke',
 };
@@ -214,6 +216,8 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.keypolicy.', 'access'],
   ['platform.maskinporten-client.', 'access'],
   ['platform.clients.', 'access'],
+  ['platform.apikeys.', 'access'],
+  ['platform.service.access', 'access'],
   ['platform.setting.', 'settings'],
   ['platform.quota.', 'settings'],
   ['platform.incident.', 'settings'],
@@ -224,6 +228,9 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.private-networks.', 'settings'],
   ['platform.tenant.', 'settings'],
 ];
+
+export const isChangeArea = (value: string | null): value is ChangeArea =>
+  (changeAreas as readonly (string | null)[]).includes(value);
 
 export const areaOf = (action: string): ChangeArea =>
   areaPrefixes.find(([prefix]) => action.startsWith(prefix))?.[1] ?? 'services';

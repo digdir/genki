@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-01: how many people ran a service
+
+- `GET /tenants/{tenant}/usage` adds `people` to each service in `byService`: how many different people ran it in the period, or `null` when fewer than 5. API keys and other systems are not counted.
+
 ### 2026-12-01: PDF and Word sent with a question, one intake
 
 - `POST /v1/chat/completions` reads a PDF or Word (.docx) file sent in `genai_documents` or as a `file` content part when the service takes that type, waits at most 2 minutes for it, and gives it to the model one page at a time ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md), [frontend contract](../frontend-contract.md)). New errors: `422 document_encrypted`, `422 document_no_text`, `422 document_too_long` and `504 document_conversion_timeout`. New response fields: `skipped_documents`, and on a stream with such a file a first chunk with `genai_reading` and the run's task as `genai_task` in a chunk, not the `genai-task` header; a quota refusal on that stream carries `retry_after` in its error chunk.

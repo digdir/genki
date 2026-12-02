@@ -132,6 +132,7 @@ export const Content = ({
   canUpload,
   canManage,
   onUpload,
+  onRemoved,
 }: {
   api: ApiClient;
   tenant: string;
@@ -139,6 +140,7 @@ export const Content = ({
   canUpload: boolean;
   canManage: boolean;
   onUpload: () => void;
+  onRemoved: () => void;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -345,7 +347,10 @@ export const Content = ({
         ? [{ ok: false, text: t('datasets.removeFailed', { names: failed.join(', ') }) }]
         : []),
     ]);
-    if (removed.length) retry();
+    if (removed.length) {
+      retry();
+      onRemoved();
+    }
   };
 
   if (endpoint)

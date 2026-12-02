@@ -19,6 +19,8 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
+import type { Residency } from '../../types';
+import { useAsync } from '../../hooks';
 import type {
   DatasetDeleteResult,
   DatasetDetailView,
@@ -30,10 +32,21 @@ import type {
 import { reasonProblem, ReasonField } from '../../components/ReasonField';
 import { kudosDocumentTypes } from '../../data/datasets';
 import { useT, type PlainKey } from '../../i18n';
+import { facetLabel } from './Content';
+import {
+  declaredFilters,
+  filterChange,
+  sortedFilters,
+  seenFields,
+  type FieldFilter,
+  type FilterKind,
+  type ValueType,
+} from './filter-fields';
 import {
   countText,
   failureText,
   fromGlobs,
+  isOwnEndpoint,
   residencyText,
   sourceText,
   toGlobs,
@@ -52,6 +65,8 @@ interface SourceForm {
   fromYear: string;
   schedule: Schedule;
   searchScope: SearchScope;
+  residency: Residency;
+  filters: Record<string, FieldFilter>;
 }
 
 const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): SourceForm => {
@@ -66,6 +81,8 @@ const formOf = (view: DatasetDetailView, pipeline: PipelineView | undefined): So
     fromYear: source?.kind === 'kudos' && source.since ? source.since.slice(0, 4) : defaultFromYear,
     schedule: pipeline?.spec.schedule ?? 'none',
     searchScope: view.searchScope ?? 'tenant',
+    residency: view.residency ?? 'global',
+    filters: declaredFilters(view),
   };
 };
 
@@ -82,7 +99,7 @@ const kudosSourceFrom = (
 const sourceFrom = (form: SourceForm, current: PipelineSource): PipelineSource =>
   current.kind === 'website'
     ? {
-        kind: 'website',
+        ...current,
         sitemap: form.sitemap.trim(),
         include: toGlobs(form.include),
         exclude: toGlobs(form.exclude),
@@ -99,6 +116,23 @@ const frequencies: [Schedule, PlainKey, PlainKey][] = [
 
 const scopes: SearchScope[] = ['tenant', 'all'];
 
+const residencies: [Residency, PlainKey][] = [
+  ['norway', 'datasets.residencyNorwayLabel'],
+  ['eu', 'datasets.residencyEuLabel'],
+  ['global', 'datasets.residencyGlobalLabel'],
+];
+
+const filterChoices: [FilterKind | '', PlainKey][] = [
+  ['', 'datasets.filterNone'],
+  ['multiselect', 'datasets.filterMultiselect'],
+  ['select', 'datasets.filterSelect'],
+  ['range', 'datasets.filterRange'],
+  ['text', 'datasets.filterText'],
+  ['boolean', 'datasets.filterBoolean'],
+];
+
+const filterSample = 50;
+
 export const SourceSettings = ({
   api,
   tenant,
@@ -107,6 +141,7 @@ export const SourceSettings = ({
   pipeline,
   onSaved,
   onDirty,
+  active = true,
   children,
 }: {
   api: ApiClient;
@@ -116,6 +151,7 @@ export const SourceSettings = ({
   pipeline: PipelineView | undefined;
   onSaved: (text: string) => void;
   onDirty: (dirty: boolean) => void;
+  active?: boolean;
   children?: ReactNode;
 }) => {
   const t = useT();
@@ -134,6 +170,22 @@ export const SourceSettings = ({
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const nameMissing = !form.name.trim();
   const descriptionCleared = !form.description.trim() && !!view.description;
+  const ownEndpoint = isOwnEndpoint(view);
+  const [shown, setShown] = useState(active);
+  useEffect(() => {
+    if (active) setShown(true);
+  }, [active]);
+  const [sample] = useAsync(
+    (signal) =>
+      ownEndpoint || !shown
+        ? Promise.resolve([])
+        : api.datasets
+            .documents(tenant, view.id, { limit: filterSample, offset: 0 }, signal)
+            .then((page) => page.documents),
+    [api, tenant, view.id, ownEndpoint, shown],
+  );
+  const seen: Record<string, ValueType> = sample.status === 'ready' ? seenFields(sample.data) : {};
+  const filterFields = [...new Set([...Object.keys(form.filters), ...Object.keys(seen)])].sort();
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => {
@@ -159,10 +211,14 @@ export const SourceSettings = ({
     const why = reason.trim();
     try {
       const scopeChanged = form.searchScope !== saved.searchScope;
+      const residencyChanged = form.residency !== saved.residency;
+      const filtersChanged = JSON.stringify(form.filters) !== JSON.stringify(saved.filters);
       if (
         form.name.trim() !== view.name ||
         form.description.trim() !== (view.description ?? '') ||
-        scopeChanged
+        scopeChanged ||
+        residencyChanged ||
+        filtersChanged
       )
         await api.datasets.rename(
           tenant,
@@ -171,6 +227,8 @@ export const SourceSettings = ({
             name: form.name.trim(),
             ...(form.description.trim() ? { description: form.description.trim() } : {}),
             ...(scopeChanged ? { searchScope: form.searchScope } : {}),
+            ...(residencyChanged ? { residency: form.residency } : {}),
+            ...(filtersChanged ? filterChange(view, form.filters, seen) : {}),
           },
           why,
         );
@@ -222,6 +280,27 @@ export const SourceSettings = ({
             <dd>{t(sourceText[view.source])}</dd>
           </div>
         </dl>
+        {ownEndpoint ? (
+          <Field className="year-field">
+            <Label htmlFor="kilde-sted">{t('datasets.endpointLocation')}</Label>
+            <Field.Description>{t('datasets.endpointLocationHelp')}</Field.Description>
+            <Select
+              id="kilde-sted"
+              value={form.residency}
+              onChange={(e) =>
+                set({
+                  residency: residencies.find(([r]) => r === e.target.value)?.[0] ?? 'global',
+                })
+              }
+            >
+              {residencies.map(([value, label]) => (
+                <Select.Option key={value} value={value}>
+                  {t(label)}
+                </Select.Option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         {source?.kind === 'website' ? (
           <>
             <Textfield
@@ -316,6 +395,61 @@ export const SourceSettings = ({
           </Fieldset>
         </section>
       ) : null}
+      {ownEndpoint ? null : (
+        <section aria-labelledby="filtre-h" className="source-card">
+          <h2 id="filtre-h" className="card-title">
+            {t('datasets.filtersHeading')}
+          </h2>
+          {filterFields.length === 0 ? (
+            <p className="meta">
+              {sample.status === 'loading' || !shown
+                ? t('datasets.filtersLoading')
+                : t('datasets.filtersNone')}
+            </p>
+          ) : (
+            <div className="stack-sm">
+              {filterFields.map((field) => {
+                const current = form.filters[field];
+                const type = view.valueTypes?.[field] ?? seen[field];
+                return (
+                  <Field key={field} className="year-field">
+                    <Label htmlFor={`filter-${field}`}>{facetLabel(t, field)}</Label>
+                    <Field.Description>
+                      {[
+                        field,
+                        ...(type
+                          ? [t(type === 'integer' ? 'datasets.valueNumber' : 'datasets.valueText')]
+                          : []),
+                      ].join(' · ')}
+                    </Field.Description>
+                    {Array.isArray(current) ? (
+                      <p className="meta">{current.join(', ')}</p>
+                    ) : (
+                      <Select
+                        id={`filter-${field}`}
+                        value={current ?? ''}
+                        onChange={(e) => {
+                          const kind = filterChoices.find(([k]) => k === e.target.value)?.[0];
+                          const rest = Object.fromEntries(
+                            Object.entries(form.filters).filter(([f]) => f !== field),
+                          );
+                          set({ filters: sortedFilters(kind ? { ...rest, [field]: kind } : rest) });
+                        }}
+                      >
+                        {filterChoices.map(([value, label]) => (
+                          <Select.Option key={value} value={value}>
+                            {t(label)}
+                          </Select.Option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       {ownScope ? (
         <section aria-labelledby="hvem-h" className="source-card">
           <h2 id="hvem-h" className="card-title">
@@ -459,7 +593,9 @@ export const DeleteDataset = ({
       <h2 id="slett-h" className="card-title">
         {t('datasets.deleteTitle')}
       </h2>
-      <p className="meta">{t('datasets.deleteIntro')}</p>
+      <p className="meta">
+        {t(view.source === 'endpoint' ? 'datasets.deleteEndpointToo' : 'datasets.deleteIntro')}
+      </p>
       {blocked ? (
         <Alert data-color="info" data-size="sm">
           {t('datasets.deleteBlockedBy', {
@@ -494,8 +630,9 @@ export const DeleteDataset = ({
               {t('datasets.deleteQuestion', { name: view.name })}
             </Heading>
             <Paragraph>
-              {t('datasets.deleteForGood')}
-              {view.source === 'endpoint' ? ` ${t('datasets.deleteEndpointToo')}` : ''}
+              {view.source === 'endpoint'
+                ? t('datasets.deleteEndpointToo')
+                : t('datasets.deleteForGood')}
             </Paragraph>
             <Textfield
               label={t('datasets.typeNameToConfirm')}

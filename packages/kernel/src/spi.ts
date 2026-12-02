@@ -132,6 +132,11 @@ export interface InvokeOptions {
   environment?: string;
 }
 
+export interface ResumeOptions {
+  /** The person the platform answers for; only an operator caller may name one. */
+  onBehalfOf?: Principal;
+}
+
 export interface EventsOptions {
   fromSeq?: number;
   audience?: EventAudience;
@@ -150,7 +155,13 @@ export interface Kernel {
     input: Input,
     options?: InvokeOptions,
   ): Promise<Run>;
-  resume(principal: Principal, task: string, interrupt: string, response: Input): Promise<Run>;
+  resume(
+    principal: Principal,
+    task: string,
+    interrupt: string,
+    response: Input,
+    options?: ResumeOptions,
+  ): Promise<Run>;
   cancel(principal: Principal, task: string): Promise<void>;
   task(principal: Principal, task: string): Promise<Task>;
   events(

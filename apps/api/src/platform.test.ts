@@ -1068,4 +1068,27 @@ describe('the signed-in person', () => {
     expect(await me(true)).toMatchObject({ rightsFrom: 'entra-groups' });
     expect(await me(false)).not.toHaveProperty('rightsFrom');
   });
+
+  it('names who adds people to the Entra ID groups only when the groups give the rights', async () => {
+    const { store, admin, settings } = setup();
+    const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
+    const me = async (rightsFromEntraGroups: boolean) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => kari },
+            tasks: { task: async () => undefined, events: async () => [] },
+            rightsFromEntraGroups,
+            accessContact: 'Plattformteamet, genki@example.no',
+          },
+        }).request('/me', { headers: { authorization: 'Bearer kari' } }),
+      );
+
+    expect(await me(true)).toMatchObject({ accessContact: 'Plattformteamet, genki@example.no' });
+    expect(await me(false)).not.toHaveProperty('accessContact');
+  });
 });

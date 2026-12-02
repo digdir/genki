@@ -899,6 +899,14 @@ export const mockFetch = (
   const chatReply = extras.chatReply ?? exampleChatReply;
   const taskRows = extras.tasks ?? exampleTasks;
   const trialRows = extras.playgroundTasks ?? playgroundTasks;
+  const runStates = new Map<string, { status: string }>();
+  const withRunState = <R extends TaskRow | undefined>(row: R): R => {
+    const changed = row && runStates.get(row.id);
+    if (!row || !changed) return row;
+    const next: TaskRow = { ...row, status: changed.status };
+    delete next.interrupt;
+    return next as R;
+  };
   const lifecycles = new Map<
     string,
     { state: string; reason?: string; by?: string; byName?: string; at?: string }
@@ -1305,12 +1313,30 @@ export const mockFetch = (
             };
           }),
       });
+    const runAction = /^\/tenants\/[^/]+\/tasks\/([^/]+)\/(cancel|resume)$/.exec(path);
+    if (runAction && init?.method === 'POST') {
+      const found = withRunState(
+        taskRows.find((t) => t.id === decodeURIComponent(runAction[1] ?? '')),
+      );
+      if (!found) return notFound();
+      if (runAction[2] === 'cancel') {
+        if (!found.cancellable)
+          return json({ title: 'Conflict', type: 'urn:genai:problem:run-not-cancellable' }, 409);
+        runStates.set(found.id, { status: 'cancelled' });
+        return json({ task: found.id, status: 'cancelled' });
+      }
+      const { decision } = JSON.parse(String(init.body ?? '{}')) as { decision?: string };
+      if (!found.interrupt)
+        return json({ title: 'Conflict', type: 'urn:genai:problem:run-not-waiting' }, 409);
+      runStates.set(found.id, { status: 'running' });
+      return json({ task: found.id, status: 'running', decision });
+    }
     const taskOne = /^\/tenants\/[^/]+\/tasks\/([^/]+)$/.exec(path);
     if (taskOne) {
       const found = [...taskRows, ...trialRows].find(
         (t) => t.id === decodeURIComponent(taskOne[1] ?? ''),
       );
-      return found ? json(found) : notFound();
+      return found ? json(withRunState(found)) : notFound();
     }
     const portal = /^\/tenants\/([^/]+)\/(overview|access|usage|tasks|integrations)$/.exec(path);
     if (portal) {
@@ -1373,9 +1399,15 @@ export const mockFetch = (
         return json({ title: 'Invalid request', status: 400 }, 400);
       const wantedActor = actor === 'me' ? mockMeActor : actor;
       const frontend = url.searchParams.get('frontend');
-      const rows = url.searchParams.get('origin') === 'playground' ? trialRows : taskRows;
+      const needle = url.searchParams.get('q')?.trim().toLowerCase();
+      const rows = (url.searchParams.get('origin') === 'playground' ? trialRows : taskRows).map(
+        withRunState,
+      );
       const matching = rows.filter(
         (t) =>
+          (!needle ||
+            t.id.toLowerCase().includes(needle) ||
+            (t.excerpt ?? '').toLowerCase().includes(needle)) &&
           (!status || t.status === status) &&
           (!wanted || t.service === wanted) &&
           (!environment || t.environment === environment) &&
@@ -1387,6 +1419,7 @@ export const mockFetch = (
       return json({
         offset,
         limit,
+        ...(needle ? { q: needle, searched: rows.length } : {}),
         data: matching.slice(offset, offset + limit).map((t) =>
           t.status === 'failed' && !t.failure
             ? {
