@@ -330,6 +330,8 @@ export interface TaskRow {
   failure?: { code: string; reason: string; step?: string };
   channel?: RunChannel | null;
   frontend?: string;
+  cancellable?: boolean;
+  interrupt?: { id: string; reason: string; expiresAt?: string };
 }
 
 export interface ServiceLifecycleView {

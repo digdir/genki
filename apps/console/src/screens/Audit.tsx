@@ -164,6 +164,8 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.quota.postpone': 'audit.actionQuotaPostpone',
   'platform.quota.request': 'audit.actionQuotaRequest',
   'platform.run.cancel': 'audit.actionRunCancel',
+  'platform.run.approve': 'audit.actionRunApprove',
+  'platform.run.reject': 'audit.actionRunReject',
   'platform.secrets.delete': 'audit.actionSecretsDelete',
   'platform.secrets.hosts': 'audit.actionSecretsHosts',
   'platform.service.access': 'audit.actionServiceAccess',

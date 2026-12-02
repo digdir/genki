@@ -14,6 +14,7 @@ export const overview = defineNamespace({
   badgeReady: 'Klar',
   badgeUnknown: 'Ukjent',
   badgeErrorsToday: 'Feil i dag',
+  badgeApproval: 'Venter på svar',
   badgeNoSource: 'Ingen kilde',
   badgeFollowUp: 'Oppfølging',
   badgePartial: 'Delvis',
@@ -46,6 +47,13 @@ export const overview = defineNamespace({
   runsUnknown:
     'Vi fikk ikke sjekket kjøringene. Kjøringer som har feilet, vises ikke her før sjekken virker.',
   seeRuns: 'Se kjøringene',
+  approvalWaiting: ' venter på godkjenning.',
+  approvalsWaiting: {
+    one: '{count} kjøring venter på godkjenning.',
+    other: '{count} kjøringer venter på godkjenning.',
+  },
+  answer: 'Svar',
+  answerFor: 'Svar: {service}',
   seeRunsFor: 'Se kjøringene: {service}',
   partialText: {
     one: ': {skipped} av {total} dokumenter kunne ikke leses. Tjenestene bruker det ene andre.',
@@ -343,6 +351,8 @@ export const changes = defineNamespace({
   supportEnd: 'avsluttet støttetilgangen',
   supportExtend: 'forlenget støttetilgangen',
   taskCancel: 'avbrøt kjøringen',
+  runApprove: 'godkjente kjøringen',
+  runReject: 'avviste kjøringen',
   taskExport: 'eksporterte kjøringen',
   testsetSave: 'lagret testsettet',
   testcasePropose: 'foreslo et testtilfelle for',
