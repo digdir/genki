@@ -141,6 +141,12 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v) : [];
 
 const numberFormat = () => new Intl.NumberFormat(intlLocale(requestLocale()));
+/** Milliseconds as seconds with one decimal, in the reader's locale: 1400 is «1,4». */
+const secondsText = (ms: number) =>
+  new Intl.NumberFormat(intlLocale(requestLocale()), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(ms / 1000);
 export const nbCount = (n: number) => numberFormat().format(n);
 const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
@@ -905,6 +911,16 @@ export class RunMapper {
       step.warning = true;
       step.blocks.push({ kind: 'note', text: t('steps.filterFellBack') });
       this.warn(t('steps.warnFellBack'));
+    }
+    const rerankMs = num(record(data.reranked).ms);
+    if (rerankMs !== undefined)
+      step.summary = `${step.summary} · ${t('steps.searchReranked', { seconds: secondsText(rerankMs) })}`;
+    if (data.rerankFailed === true) {
+      if (open) this.stateOnClose.set(open, 'partial');
+      else step.state = 'partial';
+      step.warning = true;
+      step.blocks.push({ kind: 'note', text: t('steps.warnRerank') });
+      this.warn(t('steps.warnRerank'));
     }
     const everyFailed = data.failedCompletely !== undefined;
     const failed = everyFailed

@@ -97,6 +97,7 @@ export const steps = defineNamespace({
   detectedFilter: '{field}: {values}, brukt som filter',
   topHits: 'Beste treff',
   searchOne: '«{query}» · {hits}',
+  searchReranked: 'rangert på nytt på {seconds} s',
   searchMany: '{searches}: {queries} · {hits}',
   filterFellBack: 'Ingen treff med filteret, så det ble søkt uten.',
   warnFellBack: 'Søket fant ingenting med filteret og ble kjørt uten.',

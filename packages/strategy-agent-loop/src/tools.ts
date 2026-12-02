@@ -119,7 +119,19 @@ export interface SearchMade {
   failed?: SearchFailure[];
   /** The whole search threw, so no strategy found anything. */
   failedCompletely?: SearchFailureReason;
+  /** The service's reranker put the hits in a new order, taking this long. */
+  reranked?: { ms: number };
+  /** The reranker failed, so the hits keep the search's order. */
+  rerankFailed?: true;
 }
+
+/** What the timeline says about a search's rerank: nothing when the service has no reranker. */
+const rerankOf = (attribution: SearchAttribution | undefined): Partial<SearchMade> =>
+  attribution?.rerankError !== undefined
+    ? { rerankFailed: true }
+    : attribution?.rerankEnabled
+      ? { reranked: { ms: attribution.rerankMs ?? 0 } }
+      : {};
 
 const searchSeparator = ' search: ';
 
@@ -184,6 +196,8 @@ export interface ToolOutcome {
   planned?: { queries: string[]; userIntent?: string };
   /** The engine's message when the whole search threw: for the audit log only, never the model. */
   searchError?: string;
+  /** The rerank_results call's reranker failed and the workspace kept its order. */
+  rerankFailed?: true;
 }
 
 export const retrievalHits = (chunks: ChunkSummary[]): RetrievalHit[] =>
@@ -801,6 +815,7 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
         ? { detections: outcome.attribution.detections }
         : {}),
       ...(failed.length ? { failed } : {}),
+      ...rerankOf(attribution),
     },
     ...(autoRead.length ? { read: { chunks: retrievalHits(autoRead), auto: true } } : {}),
   };
@@ -1081,15 +1096,24 @@ const rerank = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
         if (known) workspace.chunks.set(full.chunkId, { ...known, content: full.content });
       }
     }
+    let failure: string | undefined;
     const reranked = await env.retrieval.rerank(
       args.data.query,
       workspace.workspaceChunks(),
       env.signal,
+      (message) => {
+        failure = message;
+      },
     );
     workspace.contextDocs = reranked;
     if (reranked.length === 0)
       return {
         content: 'No chunks in workspace to rerank. Use read_chunks first to load content.',
+      };
+    if (failure !== undefined)
+      return {
+        content: `Rerank failed (${failure}): kept the search order of ${reranked.length} chunks.`,
+        rerankFailed: true,
       };
     const top = reranked
       .slice(0, 3)

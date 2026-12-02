@@ -131,7 +131,13 @@ export interface AgentRetrieval {
     history: ConversationTurn[],
     signal: AbortSignal,
   ): Promise<{ queries: string[]; userIntent?: string }>;
-  rerank(query: string, chunks: Chunk[], signal: AbortSignal): Promise<Chunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the order was kept. */
+  rerank(
+    query: string,
+    chunks: Chunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<Chunk[]>;
   /** False when the service has no reranker, so rerank keeps the search order. */
   reranks: boolean;
   filterFields(
