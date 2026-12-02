@@ -465,8 +465,7 @@ export const serviceUi = {
   serviceClient: defineNamespace({
     nameRequired: 'Skriv navnet på løsningen.',
     nameInvalid: 'Navnet må inneholde minst én bokstav eller ett tall.',
-    urlInvalid:
-      'Skriv en adresse som begynner med https://. I genki-test kan du bruke http://localhost.',
+    urlInvalid: 'Skriv en adresse som begynner med https://, eller http://localhost.',
     channelRequired: 'Velg minst én kanal.',
     originsInvalid:
       'Skriv én opprinnelse per linje, for eksempel https://app.example.no, uten sti.',
@@ -503,7 +502,7 @@ export const serviceUi = {
     loginRequired: 'Påkrevd. Det er alltid tilgangen til den innloggede personen som gjelder.',
     loginOptional: 'Valgfri. Fyll ut hvis serveren logger inn ansatte og kaller på vegne av dem.',
     clientId: 'Klient-ID',
-    clientIdDescription: 'Fra Samarbeidsportalen. I genki-test registreres den automatisk.',
+    clientIdDescription: 'Fra Samarbeidsportalen.',
     redirects: 'Adresser brukeren sendes tilbake til etter innlogging',
     redirectsDescription: 'Én per linje. Må være nøyaktig lik adressen i koden deres.',
     webhookLegend: 'Varsler (webhook)',

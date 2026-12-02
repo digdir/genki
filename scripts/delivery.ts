@@ -264,7 +264,7 @@ const prData = (prs: Pr[], commits: Commit[] = []) =>
 
 export const summaryPrompt = (log: Pick<Changelog, 'prs' | 'commits'>) => ({
   system: [
-    'Du skriver en kort nyhetssak på norsk bokmål om hva en ny deploy av genki til testmiljøet genki-test har ført med seg, for kolleger som bruker genki.',
+    'Du skriver en kort nyhetssak på norsk bokmål om hva en ny deploy av genki har ført med seg, for kolleger som bruker genki.',
     untrustedNote,
     'Svar bare med JSON: {"title": "kort nyhetsoverskrift for deployen", "summary": "to eller tre setninger i nyhetstone om hva som er endret for dem som bruker genki", "highlights": [{"headline": "kort overskrift", "text": "en eller to setninger om hva som er nytt eller annerledes, og for hvem"}]}.',
     'title er høyst 80 tegn og slutter ikke med punktum. Høyst fem highlights, det viktigste først. Si hvem endringen gjelder: organisasjoner, operatører, ansatte, de som bygger tjenester, eller teamet.',
@@ -291,13 +291,13 @@ export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
     'sections handler om genki. Ta med hver endring som brukere, virksomheter eller de som drifter genki vil merke, hver i sitt eget punkt, og ikke noe mer. Hvor mange punkter det blir, avhenger bare av hva som skjedde: en rolig uke gir få, en travel uke flere. Del punktene i grupper med en kort overskrift, det viktigste først.',
     ...(services.length ? [servicesNote] : []),
     `Hvert punkt er én eller to hele setninger på høyst ${limits.pointChars - 40} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
-    'Skriv bare det som faktisk er endret. genki-endringene er deployet til testmiljøet genki-test. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
+    'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
     'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
     'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
     'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
   ].join('\n'),
   user: [
-    `Pull requests deployet til genki-test denne uka:\n${prData(publicPrs(prs))}`,
+    `Pull requests deployet til genki denne uka:\n${prData(publicPrs(prs))}`,
     ...services.map(
       (service) =>
         `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
@@ -438,7 +438,7 @@ export const prsInRelease = (body: string): number[] => {
 };
 
 export const releaseName = (log: Pick<Changelog, 'deployedAt' | 'summary'>) =>
-  `${quietMentions(log.summary?.title || 'Nytt i genki-test')} · ${osloDate(new Date(log.deployedAt))}`;
+  `${quietMentions(log.summary?.title || 'Nytt i genki')} · ${osloDate(new Date(log.deployedAt))}`;
 
 export const releaseBody = (log: Changelog) => {
   const prs = publicPrs(log.prs);
@@ -484,7 +484,7 @@ export const releaseBody = (log: Changelog) => {
       '',
     );
   const technical = [
-    `Deployet \`${short(log.sha)}\` til genki-test ${timeOf(new Date(log.deployedAt))}`,
+    `Deployet \`${short(log.sha)}\` til genki ${timeOf(new Date(log.deployedAt))}`,
     `[kjøring](${log.runUrl})`,
   ];
   if (log.previousSha)
@@ -811,12 +811,10 @@ const genkiBlocks = (week: Week): Block[] => {
       lines: bullets(s.points),
     }));
   if (!week.prs.length)
-    return [{ title: '', lines: ['genki-test fikk ingen nye endringer denne uka.'] }];
+    return [{ title: '', lines: ['genki fikk ingen nye endringer denne uka.'] }];
   if (!publicPrs(week.prs).length)
-    return [{ title: '', lines: ['Denne uka var det bare interne forbedringer i genki-test.'] }];
-  return [
-    { title: '', lines: [`genki-test fikk ${changes(week.prs.length + week.more)} denne uka.`] },
-  ];
+    return [{ title: '', lines: ['Denne uka var det bare interne forbedringer i genki.'] }];
+  return [{ title: '', lines: [`genki fikk ${changes(week.prs.length + week.more)} denne uka.`] }];
 };
 
 const serviceBlock = (service: ServiceWeek): Block => ({

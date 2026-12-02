@@ -22,7 +22,7 @@
  * `.data/engine-benchmark/<time>`). The API's own comparison refuses runs on different data, so the
  * script compares them itself.
  *
- * Login: against genki-test, set GENKI_API_BASE (https) and ADMIN_MCP_CLIENT_ID (the genki-admin
+ * Login: against genki, set GENKI_API_BASE (https) and ADMIN_MCP_CLIENT_ID (the genki-admin
  * production client's id), and the browser opens for Ansattporten, as for the genki-admin MCP server
  * (apps/admin-mcp/README.md; ANSATTPORTEN_ISSUER, GENKI_AUDIENCE, GENKI_ALTINN_RESOURCE and
  * ADMIN_MCP_REDIRECT_URI as there). Locally, GENKI_DEV_LOGIN=kari (or another mock person) uses

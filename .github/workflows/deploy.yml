@@ -3,11 +3,6 @@ name: deploy
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target environment
-        type: choice
-        options: [test, prod]
-        default: test
       infrastructure:
         description: Apply the whole template, even when infra/ and its settings have not changed since the last full deploy
         type: boolean
@@ -17,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ inputs.environment || 'test' }}
+  group: deploy-test
   cancel-in-progress: false
 
 jobs:
@@ -40,13 +35,12 @@ jobs:
           SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          ENVIRONMENT: ${{ inputs.environment }}
           FORCE_INFRASTRUCTURE: ${{ inputs.infrastructure }}
         run: |
           result=$(bash scripts/deploy-request.sh)
           echo "$result" >> "$GITHUB_OUTPUT"
           if [ "$result" = proceed=false ]; then
-            echo "An overlapping request already deployed this commit to $ENVIRONMENT. This duplicate is skipped; a fresh request or a re-run still deploys." >> "$GITHUB_STEP_SUMMARY"
+            echo "An overlapping request already deployed this commit. This duplicate is skipped; a fresh request or a re-run still deploys." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Takes ci.yml's green run on this exact commit, from the merge queue or the push to main; `check` runs it otherwise.
@@ -550,90 +544,3 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_SHA: ${{ github.sha }}
         run: node scripts/delivery.ts release
-
-  deploy-prod:
-    needs: [build, deploy-test]
-    if: >-
-      !cancelled() && needs.build.result == 'success' && needs.deploy-test.result == 'success' &&
-      github.event_name == 'workflow_dispatch' && inputs.environment == 'prod' && vars.PROD_READY == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: prod
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: required settings
-        env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
-          ANSATTPORTEN_ISSUER: ${{ vars.ANSATTPORTEN_ISSUER }}
-          ALTINN_PDP_URL: ${{ vars.ALTINN_PDP_URL }}
-        run: |
-          missing=""
-          for name in ACR_NAME ANSATTPORTEN_ISSUER ALTINN_PDP_URL; do
-            [ -n "${!name}" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then echo "Not set in the prod environment:$missing"; exit 1; fi
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - id: image
-        env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
-          SOURCE_REGISTRY: ${{ needs.build.outputs.registry }}
-        run: |
-          server=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)
-          copy_image() {
-            digest="${2#*@}"
-            az acr import --name "$ACR_NAME" --registry "$SOURCE_REGISTRY" \
-              --source "$1@$digest" --image "$1:${{ github.sha }}" --force
-            echo "$3=$server/$1@$digest" >> "$GITHUB_OUTPUT"
-          }
-          copy_image genai-api "${{ needs.build.outputs.api }}" api
-          copy_image genai-worker "${{ needs.build.outputs.worker }}" worker
-          copy_image genai-apps "${{ needs.build.outputs.apps }}" apps
-          copy_image genai-docling "${{ needs.build.outputs.docling }}" docling
-      - id: deploy
-        env:
-          PG_ADMIN_GROUP_OBJECT_ID: ${{ vars.PG_ADMIN_GROUP_OBJECT_ID }}
-          PG_ADMIN_GROUP_NAME: ${{ vars.PG_ADMIN_GROUP_NAME }}
-          DEPLOY_PRINCIPAL_ID: ${{ vars.DEPLOY_PRINCIPAL_ID }}
-          ANSATTPORTEN_ISSUER: ${{ vars.ANSATTPORTEN_ISSUER }}
-          ALTINN_PDP_URL: ${{ vars.ALTINN_PDP_URL }}
-          ALTINN_PDP_MASKINPORTEN_CLIENT_ID: ${{ vars.ALTINN_PDP_MASKINPORTEN_CLIENT_ID }}
-          MASKINPORTEN_ISSUER: ${{ vars.MASKINPORTEN_ISSUER }}
-          MASKINPORTEN_TOKEN_URL: ${{ vars.MASKINPORTEN_TOKEN_URL }}
-          OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
-          CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
-          FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
-          FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
-          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
-          LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
-          PLATFORM_TENANT: ${{ vars.PLATFORM_TENANT }}
-          OPERATOR_ENTRA_GROUPS: ${{ vars.OPERATOR_ENTRA_GROUPS }}
-          MEMBER_ENTRA_GROUPS: ${{ vars.MEMBER_ENTRA_GROUPS }}
-          SERVICE_ENTRA_GROUPS: ${{ vars.SERVICE_ENTRA_GROUPS }}
-          SERVICE_ENTRA_CLIENT_IDS: ${{ vars.SERVICE_ENTRA_CLIENT_IDS }}
-          ENTRA_EMAIL_DOMAIN: ${{ vars.ENTRA_EMAIL_DOMAIN }}
-          ACCESS_CONTACT: ${{ vars.ACCESS_CONTACT }}
-          KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
-          ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
-        run: |
-          url=$(az deployment group create \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "genki-${{ github.run_id }}" \
-            --parameters infra/env/prod.bicepparam \
-            --parameters apiImage="${{ steps.image.outputs.api }}" workerImage="${{ steps.image.outputs.worker }}" appsImage="${{ steps.image.outputs.apps }}" doclingImage="${{ steps.image.outputs.docling }}" appVersion="${{ github.sha }}" \
-            --query properties.outputs.apiUrl.value -o tsv)
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-      - name: smoke
-        run: |
-          for _ in $(seq 1 60); do
-            body=$(curl -fsS --max-time 10 "${{ steps.deploy.outputs.url }}/health" || true)
-            if echo "$body" | jq -e --arg v "${{ github.sha }}" '.version == $v and (.modelDiscovery.state // "ok") == "ok" and [(.catalog.skipped // [])[] | select(.unused != true)] == []' >/dev/null 2>&1; then echo "$body"; exit 0; fi
-            sleep 5
-          done
-          echo "health check did not report ${{ github.sha }} with its models found and no catalog entry skipped that something uses: $body"; exit 1

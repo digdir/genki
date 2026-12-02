@@ -466,8 +466,7 @@ export const serviceUi = {
   serviceClient: {
     nameRequired: 'Enter the name of the own frontend.',
     nameInvalid: 'The name must contain at least one letter or number.',
-    urlInvalid:
-      'Enter an address that starts with https://. In genki-test you can use http://localhost.',
+    urlInvalid: 'Enter an address that starts with https://, or http://localhost.',
     channelRequired: 'Choose at least one channel.',
     originsInvalid:
       'Enter one origin per line, for example https://app.example.no, without a path.',
@@ -505,7 +504,7 @@ export const serviceUi = {
     loginRequired: 'Required. The access of the signed-in person always applies.',
     loginOptional: 'Optional. Fill in if the server signs in employees and calls on their behalf.',
     clientId: 'Client ID',
-    clientIdDescription: 'From Samarbeidsportalen. In genki-test it is registered automatically.',
+    clientIdDescription: 'From Samarbeidsportalen.',
     redirects: 'Addresses the user is sent back to after sign-in',
     redirectsDescription: 'One per line. Must match the address in your code exactly.',
     webhookLegend: 'Notifications (webhook)',

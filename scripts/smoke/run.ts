@@ -1,4 +1,4 @@
-// Runs the deterministic post-deploy smoke test against genki-test; see docs/smoke-tests.md.
+// Runs the deterministic post-deploy smoke test against genki; see docs/smoke-tests.md.
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -109,8 +109,7 @@ export const reviewDecision = (input: {
   maxPerDay: number;
 }): { review: boolean; note?: string } => {
   if (!input.asked) return { review: false, note: 'The model review was not asked for.' };
-  if (!input.healthy)
-    return { review: false, note: 'genki-test does not run the version under test.' };
+  if (!input.healthy) return { review: false, note: 'genki does not run the version under test.' };
   if (input.prs === 0)
     return { review: false, note: 'No pull request was merged since the last green run.' };
   if (input.runsToday === undefined || input.runsToday > input.maxPerDay)
@@ -777,9 +776,7 @@ export const main = async () => {
     sha || undefined,
   );
   if (health.ok && !closing.ok)
-    notes.push(
-      `genki-test changed during the run (${closing.detail}), so the results mix versions.`,
-    );
+    notes.push(`genki changed during the run (${closing.detail}), so the results mix versions.`);
 
   const outcome = overallOutcome(checks, tiers);
   const report: SmokeReport = {
