@@ -141,6 +141,12 @@ const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v) : [];
 
 const numberFormat = () => new Intl.NumberFormat(intlLocale(requestLocale()));
+/** Milliseconds as seconds with one decimal, in the reader's locale: 1400 is «1,4». */
+const secondsText = (ms: number) =>
+  new Intl.NumberFormat(intlLocale(requestLocale()), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(ms / 1000);
 export const nbCount = (n: number) => numberFormat().format(n);
 const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
@@ -172,7 +178,14 @@ const stopText = (reason: string, category: string | undefined) => {
 };
 
 const counted = (
-  key: 'steps.hits' | 'steps.searches' | 'steps.chunks' | 'steps.documents' | 'steps.sources',
+  key:
+    | 'steps.hits'
+    | 'steps.searches'
+    | 'steps.chunks'
+    | 'steps.documents'
+    | 'steps.sources'
+    | 'steps.uncitedBlocks'
+    | 'steps.adjustedDeadMarkers',
   n: number,
 ) => t(key, { count: n });
 
@@ -744,6 +757,9 @@ export class RunMapper {
     if (stage === 'citations') return this.citations(e, ts, prev, data);
     if (stage === 'verifier') return this.verifier(e, ts, prev, data);
     if (stage === 'answer-discarded') return this.discarded(e, ts, data);
+    if (stage === 'sentence-citations') return this.sentenceCitations(e, ts, prev, data);
+    if (stage === 'answer-written') return this.answerWritten(e, ts, prev);
+    if (stage === 'answer-truncated') return this.truncated(e, ts, data);
     if (stage === 'exhausted' || stage === 'recovered-empty') return this.exhausted(e, ts, data);
     if (stage === 'model-refused') return this.refused(e, ts, data);
     if (kind === 'decision') return this.decision(e, ts, data);
@@ -912,6 +928,16 @@ export class RunMapper {
       step.warning = true;
       step.blocks.push({ kind: 'note', text: t('steps.filterFellBack') });
       this.warn(t('steps.warnFellBack'));
+    }
+    const rerankMs = num(record(data.reranked).ms);
+    if (rerankMs !== undefined)
+      step.summary = `${step.summary} · ${t('steps.searchReranked', { seconds: secondsText(rerankMs) })}`;
+    if (data.rerankFailed === true) {
+      if (open) this.stateOnClose.set(open, 'partial');
+      else step.state = 'partial';
+      step.warning = true;
+      step.blocks.push({ kind: 'note', text: t('steps.warnRerank') });
+      this.warn(t('steps.warnRerank'));
     }
     const everyFailed = data.failedCompletely !== undefined;
     const failed = everyFailed
@@ -1352,12 +1378,89 @@ export class RunMapper {
     );
   }
 
+  private sentenceCitations(e: Event, ts: number, prev: number, data: Data) {
+    const cited = num(data.cited) ?? 0;
+    const claims = num(data.claims);
+    const uncitedBlocks = num(data.uncited) ?? 0;
+    const summary = [
+      cited ? t('steps.sentenceLocated', { located: num(data.located) ?? 0, cited }) : '',
+      claims
+        ? t('steps.uncitedClaims', { uncited: num(data.uncitedClaims) ?? 0, claims })
+        : uncitedBlocks
+          ? counted('steps.uncitedBlocks', uncitedBlocks)
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'guard',
+        title: t('steps.sentenceCitationsTitle'),
+        summary,
+        blocks: [],
+        ...this.rawOf(data),
+      }),
+      true,
+    );
+  }
+
+  private answerWritten(e: Event, ts: number, prev: number) {
+    const call = this.pendingUsage.pop();
+    if (call) {
+      call.title = t('steps.answerWritten');
+      return void this.emit(call);
+    }
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'model',
+        title: t('steps.answerWritten'),
+        summary: t('steps.answerWritten'),
+        blocks: [],
+      }),
+    );
+  }
+
+  private truncated(e: Event, ts: number, data: Data) {
+    const tokens = num(data.maxTokens);
+    const text = t('steps.truncated', { tokens: tokens === undefined ? '?' : nbCount(tokens) });
+    this.warn(text);
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.truncatedTitle'),
+      summary: text,
+      at: this.offset(ts),
+      warning: true,
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private adjusted(e: Event, ts: number, data: Data, text: string) {
+    this.out.push({ kind: 'retract', reason: 'discarded' });
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.adjustedTitle'),
+      summary: text,
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
   private discarded(e: Event, ts: number, data: Data) {
     // Renumbered markers and markers added to uncited blocks (#1051) keep the answer's words.
     if (data.reason === 'renumbered' || data.reason === 'uncited-blocks') {
       this.out.push({ kind: 'retract', reason: 'discarded' });
       return;
     }
+    if (data.reason === 'chunk-ids') return this.adjusted(e, ts, data, t('steps.adjustedChunkIds'));
+    if (data.reason === 'unknown-markers')
+      return this.adjusted(e, ts, data, t('steps.adjustedUnknownMarkers'));
+    if (data.reason === 'dead-markers')
+      return this.adjusted(e, ts, data, counted('steps.adjustedDeadMarkers', num(data.count) ?? 0));
+    if (data.reason === 'no-answer') return this.adjusted(e, ts, data, t('steps.adjustedNoAnswer'));
     const text =
       data.reason === 'uncited'
         ? t('steps.discardedUncited')
@@ -1367,7 +1470,9 @@ export class RunMapper {
             ? t('steps.discardedUnsupported')
             : data.reason === 'not-covered'
               ? t('steps.discardedNotCovered')
-              : t('steps.discardedGate');
+              : data.reason === undefined
+                ? t('steps.discardedGate')
+                : t('steps.discardedOther');
     this.warn(text);
     this.out.push({ kind: 'retract', reason: 'discarded' });
     this.add({

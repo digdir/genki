@@ -728,6 +728,7 @@ export const serviceEval = (
   const evaluatorsFor = (cases: TestCase[], gates: string[] = [], set?: TestSet) => [
     'contract',
     ...(cases.some((c) => c.expected.sources.length > 0) ? ['retrieval'] : []),
+    ...(cases.some((c) => c.grounding === 'sources-and-answer') ? ['claim-coverage'] : []),
     ...(cases.some((c) => caseTypeOf(c) === 'criteria') ? [criteriaJudgeId] : []),
     ...new Set(gates.flatMap((g) => (gateEvaluators[g] ? [gateEvaluators[g]] : []))),
     ...new Set((set?.spec.evaluators ?? []).map((e) => optInEvaluatorIds[e.id])),

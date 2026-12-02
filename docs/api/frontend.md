@@ -47,7 +47,7 @@ One assembly is built per deploy, the same for every service and environment. An
 A hostname is opened by an operator's parameter file or by a claim of the service owner (ADR 0062). A claim is served, and a signed-in page on it admitted, only while it is `active`.
 
 - `GET /tenants/{tenant}/services/{service}/hostnames`: the service's addresses with their state (`pending-dns`, `binding`, `active`, `failed`, `lapsed`, `removing`, `removed`) and, for an own domain, the three DNS records it needs.
-- `POST /tenants/{tenant}/services/{service}/address` gives a published service with an assistant interface genki's name for it, `<label>.apps.<zone>`, where the label is the service id, or `<label>-2` and on when that is taken. The first publish does this by itself.
+- `POST /tenants/{tenant}/services/{service}/address` gives a published service with an assistant interface genki's name for it, `<label>.apps.<zone>`, where the label is the service id, or `<label>-2` and on when that is taken. A publish, promote or rollback that puts a version with an interface in prod does this by itself, and its answer says what happened under `address`.
 - `POST /tenants/{tenant}/clients/{client}/hostnames` with `{ hostname, environment | redirectTo, reason }` claims an own domain for a hosted Client; `DELETE .../hostnames/{hostname}` removes it. Both need `manage-services`.
 
 ## On genki's assistant host

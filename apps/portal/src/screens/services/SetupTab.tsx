@@ -704,6 +704,7 @@ interface Props {
   modelNote?: ReactNode;
   inUse?: ServiceDefinition | undefined;
   productionHasApp?: boolean;
+  showWebPage?: boolean;
   fileInput?: AsyncState<FileInput | undefined>;
   assistantOff?: boolean;
 }
@@ -746,6 +747,7 @@ export const SetupTab = ({
   modelNote,
   inUse,
   productionHasApp = false,
+  showWebPage = true,
   fileInput = { status: 'loading' },
   assistantOff = false,
 }: Props) => {
@@ -2219,7 +2221,7 @@ export const SetupTab = ({
         case 'channels':
           return (
             <>
-              {api && tenant ? (
+              {api && tenant && showWebPage ? (
                 <ServiceWebPageSection
                   api={api}
                   tenant={tenant}

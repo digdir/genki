@@ -131,7 +131,13 @@ export interface AgentRetrieval {
     history: ConversationTurn[],
     signal: AbortSignal,
   ): Promise<{ queries: string[]; userIntent?: string }>;
-  rerank(query: string, chunks: Chunk[], signal: AbortSignal): Promise<Chunk[]>;
+  /** `onDegraded` hears the reranker's message when it failed and the order was kept. */
+  rerank(
+    query: string,
+    chunks: Chunk[],
+    signal: AbortSignal,
+    onDegraded?: (message: string) => void,
+  ): Promise<Chunk[]>;
   /** False when the service has no reranker, so rerank keeps the search order. */
   reranks: boolean;
   filterFields(
@@ -313,6 +319,7 @@ export class Workspace {
   quotedText: string | undefined;
   /** The resolved answer differs from what the stream showed, so it is sent again. */
   restream = false;
+  cutAnswers: string[] = [];
   attached: Chunk[] = [];
   sourceOrder: Chunk[] = [];
   citationValidation: CitationValidation | undefined;

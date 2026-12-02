@@ -1,8 +1,10 @@
 import {
   approvalUsd,
+  demoBriefMaxChars,
   demoVoices,
   filmCostUsd,
   retakeCostUsd,
+  secretPathIn,
   stepSoundProblem,
   voiceNeedsApproval,
   type DemoScene,
@@ -1031,6 +1033,20 @@ export const demosMock = (
     if (path === '/operator/demo-drafts' && method === 'POST') {
       const description = String(body().description ?? '').trim();
       if (!description) return problem(400, 'about:blank', 'description is empty', 'description');
+      if (description.length > demoBriefMaxChars)
+        return problem(
+          400,
+          'about:blank',
+          `Too big: expected string to have <=${demoBriefMaxChars} characters`,
+          'description',
+        );
+      if (secretPathIn(description))
+        return problem(
+          400,
+          'about:blank',
+          'this looks like a key or token; keys belong in Key Vault, never in a demo',
+          'description',
+        );
       const lines = description
         .split(/(?<=[.!?])\s+|\n+/)
         .map((l) => l.replace(/^[-*]\s+/, '').trim())

@@ -133,6 +133,7 @@ param previousDnsZoneName = 'genki-test.digdir.cloud'
 param assistantHostEnabled = true
 param assistantBffEnabled = true
 param assistantHostnameStage = hostnamesStage
+// Being phased out: a new app gets its address by a claim at publish (ADR 0062), not an entry here.
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
   // The assistant for the submissions to the new national AI strategy. Added after the move, so it has

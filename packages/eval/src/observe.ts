@@ -28,6 +28,8 @@ export interface Observation {
   /** The sources the run returned, in their order; left out when it returned no sources part. */
   returned?: ObservedSource[];
   citations: ObservedSource[];
+  markers?: number[];
+  noAnswer?: boolean;
   fields?: Record<string, unknown>;
   decisions?: ObservedDecision[];
   /** The parts the case answered, as a sink receives them, for a judge that reads a path in them. */
@@ -93,6 +95,14 @@ export const defaultObserve: Observe = (parts, events) => {
     ...sourceParts.flat(),
   ];
   const citations = parts.flatMap((p) => asSources(p.meta?.citations));
+  const markers = parts.flatMap((p) =>
+    Array.isArray(p.meta?.citations)
+      ? (p.meta.citations as unknown[]).flatMap((c) => {
+          const index = (c as { index?: unknown } | null)?.index;
+          return typeof index === 'number' ? [index] : [];
+        })
+      : [],
+  );
   const decisions = events.flatMap((e): ObservedDecision[] => {
     const d = e.data as Record<string, unknown> | undefined;
     if (e.type !== 'kernel.notice' || d?.kind !== 'decision') return [];
@@ -112,6 +122,8 @@ export const defaultObserve: Observe = (parts, events) => {
     retrieved,
     ...(sourceParts.length > 0 ? { returned: sourceParts.flat() } : {}),
     citations,
+    ...(markers.length ? { markers } : {}),
+    ...(parts.some((p) => p.meta?.noAnswer === true) ? { noAnswer: true } : {}),
     ...(fields ? { fields } : {}),
     ...(decisions.length ? { decisions } : {}),
   };

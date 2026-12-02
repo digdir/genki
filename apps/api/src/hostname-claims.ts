@@ -18,7 +18,7 @@ import { enterTenant, tenantAccess } from './access.js';
 import { actorOf, platformActor, type Admin, type AdminHandler } from './admin.js';
 import type { ConfigEntryStore } from './config-store.js';
 import { saveClient, type FrontendDeps } from './frontends.js';
-import { hostnameNotAllowed, openedTo, type HostingRules } from './hosts.js';
+import { hostnameNotAllowed, openedTo, type HostingRules, type HostnameStage } from './hosts.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { isWorkload, type WorkloadTrust } from './binder-token.js';
 import { isHiddenService } from './internal-services.js';
@@ -125,6 +125,9 @@ export interface HostnameView {
   checkedAt: string | null;
   createdAt: string | null;
 }
+
+const managedState = (stage: HostnameStage | undefined): HostnameClaimState =>
+  stage === 'none' ? 'pending-dns' : stage === 'hostnames' ? 'binding' : 'active';
 
 export const claimView = (claim: HostnameClaim, target: HostTarget): HostnameView => ({
   id: claim.id,
@@ -472,22 +475,39 @@ export const assignAddress = async (
   return { ok: false, path: 'hostname', message: 'no free name under apps.' };
 };
 
-export const wantsAutoAddress = async (
+export type AddressSkip =
+  'no_zone' | 'not_published' | 'no_interface' | 'had_address' | 'has_hostname' | 'operators_only';
+
+export type AddressOutcome =
+  | { outcome: 'assigned'; hostname: string; state: HostnameClaimState }
+  | { outcome: 'skipped'; reason: AddressSkip }
+  | { outcome: 'failed' };
+
+/** What the service's address is now, why genki would not assign one, or `assign` when it would. */
+export const addressDecision = async (
   deps: ClaimDeps,
   tenant: string,
   service: string,
   by: { operator: boolean },
-): Promise<boolean> => {
-  if (!deps.setup.zone) return false;
-  if ((await deps.setup.claims.list(tenant)).some((c) => c.service === service && c.assigned))
-    return false;
+): Promise<AddressOutcome | { outcome: 'assign' }> => {
+  if (!deps.setup.zone) return { outcome: 'skipped', reason: 'no_zone' };
+  const assigned = (await deps.setup.claims.list(tenant)).filter(
+    (c) => c.service === service && c.assigned,
+  );
+  const held = assigned.find(live);
+  if (held) return { outcome: 'assigned', hostname: held.hostname, state: held.state };
+  if (assigned.length > 0) return { outcome: 'skipped', reason: 'had_address' };
   const hosted = (await deps.clients.list(tenant)).filter(
     (c) => c.definition.spec.service === service && c.definition.spec.hosted === true,
   );
-  if (hosted.some((c) => (c.definition.spec.hostnames ?? []).length > 0)) return false;
-  if (hosted.length === 0 && deps.locked && !by.operator) return false;
+  if (hosted.some((c) => (c.definition.spec.hostnames ?? []).length > 0))
+    return { outcome: 'skipped', reason: 'has_hostname' };
   const definition = await productionDefinition(deps, tenant, service);
-  return Boolean(definition?.spec.interface?.layout);
+  if (!definition) return { outcome: 'skipped', reason: 'not_published' };
+  if (!definition.spec.interface?.layout) return { outcome: 'skipped', reason: 'no_interface' };
+  if (hosted.length === 0 && deps.locked && !by.operator)
+    return { outcome: 'skipped', reason: 'operators_only' };
+  return { outcome: 'assign' };
 };
 
 export type BinderResult = {
@@ -757,7 +777,7 @@ export const registerHostnameRoutes = <E extends Env, S extends Schema, B extend
           apex: false,
           assigned: false,
           managed: true,
-          state: 'active' as const,
+          state: managedState(deps.rules.stages?.get(n.hostname)),
           failure: null,
           message: null,
           records: [],

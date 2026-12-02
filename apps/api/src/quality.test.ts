@@ -720,6 +720,18 @@ describe('eval runs for a service', () => {
     });
   });
 
+  it('scores the share of cited sentences in every service eval run, with no model call', async () => {
+    const env = await boot();
+    const id = await runPublished(env);
+
+    const stored = await env.platform.evalStores.runs.get(id);
+
+    const scores = stored?.run.results.flatMap((r) =>
+      r.scores.filter((s) => s.evaluator === 'claim-coverage'),
+    );
+    expect(scores?.some((s) => typeof s.value === 'number')).toBe(true);
+  });
+
   it('marks a run judged by an older version of the criteria judge as stale, in the list, the run and a comparison', async () => {
     const env = await boot();
     const current = await runPublished(env);

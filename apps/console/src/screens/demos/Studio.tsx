@@ -1,6 +1,7 @@
 import { Button, Dialog, Heading, Link, Paragraph, Popover } from '@digdir/designsystemet-react';
 import {
   approvalUsd,
+  demoBriefMaxChars,
   demoVoiceOf,
   demoVoices,
   filmCostUsd,
@@ -83,10 +84,14 @@ const styleLabel: Record<FilmStyle, PlainKey> = {
   walkthrough: 'studio.lookWalkthrough',
 };
 
+const draftInvalidType = 'urn:genai:problem:demo-draft-invalid';
+
 const lengths = [
   { label: 'studio.length30', seconds: 30 },
   { label: 'studio.length60', seconds: 60 },
   { label: 'studio.length120', seconds: 120 },
+  { label: 'studio.length180', seconds: 180 },
+  { label: 'studio.length300', seconds: 300 },
 ] as const;
 
 const apps = [
@@ -175,14 +180,16 @@ const EmptyBoard = () => {
 
 export const NewStudio = ({ api }: { api: ApiClient }) => {
   const t = useT();
-  const [length, setLength] = useState<number>(60);
+  const f = useFormat();
+  const [length, setLength] = useState<number | undefined>(undefined);
   const [app, setApp] = useState<DemoSpec['app']>('portal');
   const [items, setItems] = useState<ChatItem[]>([
     { key: 'hello', role: 'director', text: t('studio.ideaHello') },
   ]);
   const [busy, setBusy] = useState(false);
-  const lengthName = t(lengths.find((l) => l.seconds === length)?.label ?? 'studio.length60');
+  const lengthLabel = lengths.find((l) => l.seconds === length)?.label;
   const appName = t(apps.find((a) => a.app === app)?.label ?? 'studio.appPortal');
+  const briefSuffix = length ? `\n${t('studio.ideaBrief', { seconds: length })}` : '';
   const save = async (spec: DemoSpec) => {
     const base = (slugOf(spec.title) || 'ny-film').slice(0, 60);
     for (const id of [base, `${base}-2`, `${base}-3`]) {
@@ -200,14 +207,16 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
       key: 'idea',
       role: 'user',
       text: idea,
-      note: `${lengthName} · ${appName}`,
+      note: lengthLabel ? `${t(lengthLabel)} · ${appName}` : appName,
     };
     setItems((all) => [...all, said, { key: 'typing', role: 'director', text: '', typing: true }]);
     setBusy(true);
+    const brief = `${idea}${briefSuffix}`;
     try {
-      const draft = await api.draftDemo(
-        `${idea}\n${t('studio.ideaBrief', { seconds: length, app: appName })}`,
-      );
+      const draft = await api.draftDemo(brief, {
+        app,
+        ...(length && length >= 60 ? { minutes: Math.round(length / 60) } : {}),
+      });
       const spec = { ...draft.spec, app, path: app === 'console' ? '/' : '/#/' };
       const saved = await save(spec);
       const seconds = spec.steps.reduce((sum, s) => sum + spokenSeconds(s.say), 0);
@@ -230,10 +239,9 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           key: `failed-${all.length}`,
           role: 'director',
           text:
-            error instanceof ApiError &&
-            error.problem?.type === 'urn:genai:problem:demo-writer-budget'
-              ? t('studio.draftBudget')
-              : t('studio.draftFailed'),
+            error instanceof ApiError && error.problem?.type === draftInvalidType
+              ? t('studio.draftInvalid')
+              : briefProblem(t, f.number, error, brief, 'studio.draftFailed'),
         },
       ]);
     } finally {
@@ -266,10 +274,11 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           placeholder={t('studio.ideaPlaceholder')}
           busy={busy}
           allowEmpty
+          maxChars={demoBriefMaxChars - briefSuffix.length}
           onSend={(text) => void send(text)}
           onChip={(chip) => {
             const l = lengths.find((x) => t(x.label) === chip.label);
-            if (l) setLength(l.seconds);
+            if (l) setLength(l.seconds === length ? undefined : l.seconds);
             const a = apps.find((x) => t(x.label) === chip.label);
             if (a) setApp(a.app);
           }}
@@ -434,10 +443,24 @@ const textFields = new Set(['say', 'chapter', 'title']);
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
-const directorProblem = (error: unknown): PlainKey => {
-  if (error instanceof ApiError && error.status === 503) return 'studio.directorUnavailable';
-  if (error instanceof ApiError && error.status === 429) return 'studio.draftBudget';
-  return 'studio.directorFailed';
+type Translate = ReturnType<typeof useT>;
+
+export const briefProblem = (
+  t: Translate,
+  formatNumber: (n: number) => string,
+  error: unknown,
+  sent: string,
+  fallback: PlainKey,
+): string => {
+  if (!(error instanceof ApiError)) return t(fallback);
+  if (error.status === 503) return t('studio.directorUnavailable');
+  if (error.status === 429) return t('studio.draftBudget');
+  if (error.status !== 400) return t(fallback);
+  if (sent.trim().length > demoBriefMaxChars)
+    return t('studio.briefTooLong', { max: formatNumber(demoBriefMaxChars) });
+  const errors = error.problem?.errors ?? [];
+  if (errors.some((e) => /key or token/.test(e.message))) return t('studio.briefHasKey');
+  return t('studio.briefRefusedPlain');
 };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -706,7 +729,11 @@ const StudioView = ({
     } catch (error) {
       setPendingItems([
         { key: 'me', role: 'user', text },
-        { key: 'failed', role: 'director', text: t(directorProblem(error)) },
+        {
+          key: 'failed',
+          role: 'director',
+          text: briefProblem(t, f.number, error, text, 'studio.directorFailed'),
+        },
       ]);
     } finally {
       setAsking(false);
