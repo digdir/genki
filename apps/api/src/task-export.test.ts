@@ -33,6 +33,13 @@ const people: Record<string, Principal> = {
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
   },
   per: { kind: 'employee', issuer: 'test', subject: 'per', tenant: other },
+  tove: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'tove',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+  },
 };
 
 const capabilityId = `${digdir}/svar/default`;
@@ -124,10 +131,15 @@ const entry = (bytes: Uint8Array, wanted: string): unknown => {
   return undefined;
 };
 
-const boot = async () => {
+const boot = async (kept = false) => {
   const settings = new SettingsRegistry(platformSettings);
   const configEntries = new InMemoryConfigEntryStore();
-  const deps = { configEntries } as unknown as ModuleDeps;
+  const deps = {
+    configEntries,
+    ...(kept
+      ? { kept: { store: { keptTurns: async (_t: string, ids: string[]) => new Set(ids) } } }
+      : {}),
+  } as unknown as ModuleDeps;
   const module = taskExportModule(deps);
   const admin = createAdmin({
     store: new InMemoryDefinitionStore(plugins),
@@ -229,6 +241,13 @@ describe('exporting a task', () => {
     expect((await exportTask('ola')).status).toBe(403);
     expect((await exportTask('kari', digdir, '')).status).toBe(400);
     expect(await admin.audit(digdir)).toEqual([]);
+  });
+
+  it('never exports a run that read a kept document to a colleague while kept turns are hidden', async () => {
+    const { exportTask } = await boot(true);
+
+    expect((await exportTask('tove')).status).toBe(404);
+    expect((await exportTask('kari')).status).toBe(200);
   });
 
   it('never exports a task to another tenant', async () => {

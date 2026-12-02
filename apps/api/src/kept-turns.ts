@@ -4,6 +4,12 @@ import type { TaskTimeline } from './timeline.js';
 /** Of these runs in one organisation, the ones that read a kept document. */
 export type KeptTurnsOf = (tenant: string, tasks: string[]) => Promise<Set<string>>;
 
+/** The kept turns of the kept-document store, when this environment keeps documents. */
+export const keptTurnsIn = (
+  kept: { store: { keptTurns: KeptTurnsOf } } | undefined,
+): KeptTurnsOf | undefined =>
+  kept ? (tenant, tasks) => kept.store.keptTurns(tenant, tasks) : undefined;
+
 /** True when the service lets colleagues see its kept turns (`uploads.keptTurns: visible`). */
 export const keptTurnsShown = (config: unknown) =>
   (config as { uploads?: { keptTurns?: string } } | undefined)?.uploads?.keptTurns === 'visible';

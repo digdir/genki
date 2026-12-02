@@ -31,6 +31,8 @@ export interface KeptDocumentsService {
 export const keptLoginsOnlyType = 'urn:genai:problem:kept-documents-logins-only';
 export const uploadEncryptedType = 'urn:genai:problem:upload-encrypted';
 export const keptUnavailableType = 'urn:genai:problem:kept-documents-unavailable';
+/** Every other error of the kept-document routes; its `code` says which. */
+export const keptProblemType = 'urn:genai:problem:kept-documents';
 
 /** The types a kept document may have: what the one intake reads (ADR 0077). */
 export const keptTypes: Record<string, string> = {
@@ -68,7 +70,7 @@ const problem = (
   title: string,
   extra: Record<string, unknown> = {},
 ) =>
-  c.json({ type: 'about:blank', title, status, ...extra }, status, {
+  c.json({ type: keptProblemType, title, status, ...extra }, status, {
     'content-type': 'application/problem+json',
   });
 

@@ -261,7 +261,7 @@ Shapes:
 
 ### Kept documents («Dine dokumenter»)
 
-A person signed in with their own login keeps documents of their own in the organisation they act for, and a service with `uploads.kept` on searches them in that person's own chat turns, beside its datasets (ADR 0077). Nobody else gets them: not a colleague, not an API key (also one that names a user in `x-user-id`), not a Maskinporten client and not an operator, who all get `403` with type `urn:genai:problem:kept-documents-logins-only`. Another user's document answers the same `404` as one that does not exist.
+A person signed in with their own login keeps documents of their own in the organisation they act for, and a service with `uploads.kept` on searches them in that person's own chat turns, beside its datasets (ADR 0077). Nobody else gets them: not a colleague, not an API key (also one that names a user in `x-user-id`), not a Maskinporten client and not an operator, who all get `403` with type `urn:genai:problem:kept-documents-logins-only`. Another user's document answers the same `404` as one that does not exist. Every other error has type `urn:genai:problem:kept-documents` and a `code` where one applies.
 
 | Call                                | Send                                    | Get                                                                     |
 | ----------------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |

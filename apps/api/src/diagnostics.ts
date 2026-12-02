@@ -16,6 +16,7 @@ import { defaultSearchDisplayLimit, shownOnPage } from '@genai/strategy-agent-lo
 import type { Context, Env, Hono, Schema } from 'hono';
 import { z } from 'zod';
 import { enterTenant, type Access } from './access.js';
+import { hiddenKeptTurns, keptTurnsIn, type KeptTurnsOf } from './kept-turns.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { t } from './i18n/index.js';
 import { citedChunks } from './run-steps.js';
@@ -248,6 +249,8 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
   deps: DiagnosticsDeps & {
     authenticate(request: Request): Promise<Principal | undefined>;
     access: Access;
+    /** The runs that read a kept document: their starter's, a colleague's only when the service shows them, never an operator's (ADR 0077). */
+    keptTurns?: KeptTurnsOf | undefined;
   },
 ) => {
   const enter = async (c: Context) => {
@@ -410,14 +413,19 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
     const task = await deps.task(c.req.param('task') ?? '');
     if (!task || task.tenant !== tenant)
       return problem(c, 404, t('problems.diagnosticsTaskNotFound'));
-    const events: Event[] = [];
-    for await (const e of deps.events(task.id)) events.push(e);
     const capability = task.service.capability.id;
     const resolved = await resolveService(
       deps,
       tenant,
       (x) => x.capability.descriptor.id === capability,
     );
+    const hidden = await hiddenKeptTurns(deps.keptTurns, member.principal, [task], {
+      managesServices: true,
+      configOf: () => resolved?.config,
+    });
+    if (hidden.has(task.id)) return problem(c, 404, t('problems.diagnosticsTaskNotFound'));
+    const events: Event[] = [];
+    for await (const e of deps.events(task.id)) events.push(e);
     return c.json({
       task: task.id,
       service: resolved?.compiled.service.id ?? capability,
@@ -431,7 +439,7 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
 
 export const createDiagnosticsModule =
   (options: { rerank?: Opener<RerankPort> } = {}): PlatformModuleFactory =>
-  () => ({
+  (moduleDeps) => ({
     id: 'diagnostics',
     mount: <E extends Env, S extends Schema, B extends string>(
       app: Hono<E, S, B>,
@@ -447,6 +455,7 @@ export const createDiagnosticsModule =
         events: deps.events,
         authenticate: deps.authenticate,
         access: deps.access,
+        ...(moduleDeps.kept ? { keptTurns: keptTurnsIn(moduleDeps.kept) } : {}),
       }),
   });
 
