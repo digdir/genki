@@ -86,6 +86,7 @@ export const demos = {
   recordedText: 'The video is now on the demo page.',
   toDemo: 'Go to the demo',
   failedTitle: 'The recording failed at step {step} of {steps}',
+  failedBeforeStartTitle: 'The recording stopped before the first step',
   failedStartTitle: 'The start page never became ready',
   failedStartText:
     'The recorder waited for the start page to show «{ready}», but it did not within 30 seconds.',

@@ -25,6 +25,7 @@ import {
   changeParts,
   collapseRepeats,
   isDigdirCatalogChange,
+  personOf,
   keyOfActor,
   newestFirst,
   type ChangeArea,
@@ -147,10 +148,11 @@ export const LiveChanges = ({
       </div>
     );
   const who = (e: AuditRow) => actorOf(e, t, (id) => data.keys.get(id));
-  const people = [...new Set(entries.map(who))].sort((a, b) => a.localeCompare(b));
+  const personWho = (e: AuditRow) => personOf(e, t, (id) => data.keys.get(id));
+  const people = [...new Set(entries.map(personWho))].sort((a, b) => a.localeCompare(b));
   const matching = entries
     .filter((e) => !area || areaOfEntry(e) === area)
-    .filter((e) => !person || who(e) === person);
+    .filter((e) => !person || personWho(e) === person);
   const shown = paged ? matching : matching.slice(0, limit);
   const reset = () => {
     setArea('');

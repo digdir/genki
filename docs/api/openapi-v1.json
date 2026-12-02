@@ -454,8 +454,28 @@
               }
             }
           },
+          "422": {
+            "description": "document_encrypted, document_no_text, document_too_long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "service_paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V1Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "document_conversion_timeout",
             "content": {
               "application/json": {
                 "schema": {
@@ -1183,6 +1203,32 @@
               "$ref": "#/components/schemas/Attachment"
             },
             "description": "Media that steps of the run made, each fetched from its `url` with the same credential."
+          },
+          "skipped_documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "skipped_pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                },
+                "skipped_images": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "skipped_pages",
+                "skipped_images"
+              ]
+            },
+            "description": "Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077)."
           },
           "no_answer": {
             "type": "boolean"

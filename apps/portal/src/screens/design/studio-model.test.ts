@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { translator } from '../../i18n';
 import { ownFields } from './AdjustPanel';
 import { looksOf } from '../../api/design';
@@ -19,9 +19,10 @@ import {
 } from './look';
 import { newElementPrompt } from './NewElement';
 import { matchCommands } from './Palette';
-import { measureProblems, pickAt } from './Stage';
+import { focusRoots, measureProblems, pickAt, stepPast } from './Stage';
 import {
   applyChanges,
+  claudeUrl,
   applyOps,
   applyToHistory,
   diffDocs,
@@ -289,6 +290,61 @@ describe('picking on the stage', () => {
     el.remove();
   });
 
+  const chat: LookManifest = {
+    variables: {
+      '--genai-answer-body-padding': { type: 'size', default: 'size.4' },
+      '--genai-composer-field-gap': { type: 'size', default: 'size.2' },
+    },
+    texts: {},
+  };
+
+  it('picks a part of another block the built-in draws, as chat draws the answer', () => {
+    const el = frame('<div class="uib-answer-body"><p id="in">Svar</p></div>');
+    const picked = pickAt(el.querySelector('#in') as Element, {
+      kind: 'look',
+      builtIn: 'chat',
+      manifest: chat,
+      definition: look({ builtIn: 'chat' }),
+    });
+    expect(picked).toEqual({
+      kind: 'part',
+      part: 'answer-body',
+      vars: ['--genai-answer-body-padding'],
+      texts: [],
+    });
+    el.remove();
+  });
+
+  it('marks every outermost part of the built-in being edited, and the zone of an own element', () => {
+    const el = frame(
+      '<div class="uia-chat"><div class="uib-answer-body"><p class="uib-answer-note">x</p></div><div class="uib-composer-field"></div></div><div class="uib-sources"></div><div class="studio-zone"></div>',
+    );
+    expect(
+      focusRoots(el, { kind: 'look', builtIn: 'chat', manifest: chat }).map((r) => r.className),
+    ).toEqual(['uib-answer-body', 'uib-composer-field']);
+    expect(
+      focusRoots(el, { kind: 'look', builtIn: 'sources', manifest }).map((r) => r.className),
+    ).toEqual(['uib-sources']);
+    expect(
+      focusRoots(el, { kind: 'block', builtIn: '', manifest: undefined }).map((r) => r.className),
+    ).toEqual(['studio-zone']);
+    el.remove();
+  });
+
+  it('lets Tab step past the sample app in both directions, never into it', () => {
+    const el = frame(
+      '<button id="first">0</button><button id="before">A</button><div id="app"><button>i</button><textarea></textarea></div><input id="after">',
+    );
+    const shown = vi
+      .spyOn(HTMLElement.prototype, 'getClientRects')
+      .mockReturnValue([{}] as unknown as DOMRectList);
+    const app = el.querySelector('#app') as Element;
+    expect(stepPast(app, el.querySelector('#before') as Element)?.id).toBe('after');
+    expect(stepPast(app, el.querySelector('#after') as Element)?.id).toBe('before');
+    shown.mockRestore();
+    el.remove();
+  });
+
   it('picks a declarative node by its data-node id', () => {
     const el = frame('<div data-node="card"><p id="in">x</p></div>');
     const picked = pickAt(el.querySelector('#in') as Element, {
@@ -383,6 +439,7 @@ describe('Claude’s answer', () => {
     const review = reviewOf(
       {
         phase: 'waiting',
+        id: 'h-1',
         text: 'Mer luft',
         prompt: '',
         element: 'kildeliste',
@@ -508,9 +565,25 @@ describe('small helpers', () => {
     expect(body).toBe('Trenger animasjon\n\n```diff\n e\n f\n-g\n+G\n```\n');
   });
 
-  it('writes the new element prompt with the zone and what it should do', () => {
+  it('opens Claude without the prompt when it is too long for the address, so it is copied instead', () => {
+    expect(new URL(claudeUrl('Mer luft')).searchParams.get('q')).toBe('Mer luft');
+    expect(claudeUrl('x'.repeat(9000))).toBe('https://claude.ai/new');
+  });
+
+  it('writes the new element prompt from text, a screenshot, pasted HTML or an artifact link', () => {
     expect(newElementPrompt(t, 'secondary', ' forslag til spørsmål ')).toBe(
-      'Lag et nytt designelement i genki fra skjermbildet med import_design. Plassering: Høyre panel. Det skal: forslag til spørsmål.',
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Høyre panel. Det skal: forslag til spørsmål.',
+    );
+    expect(newElementPrompt(t, 'main', '', { shot: true })).toBe(
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk skjermbildet jeg legger ved.',
+    );
+    expect(newElementPrompt(t, 'main', '', { html: '<div class="kort">Hei</div>' })).toBe(
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk dette designet:\n<div class="kort">Hei</div>',
+    );
+    expect(
+      newElementPrompt(t, 'main', '', { html: ' https://claude.ai/public/artifacts/abc ' }),
+    ).toBe(
+      'Lag et nytt designelement i genki gjennom designkoblingen. Plassering: Innhold. Bruk Claude-artefakten https://claude.ai/public/artifacts/abc.',
     );
   });
 

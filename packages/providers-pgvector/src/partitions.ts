@@ -577,6 +577,39 @@ export const dropGeneration = (
     await client.query(`delete from kn_generations where generation = $1`, [generation]);
   });
 
+/** A dataset's record tables, emptied by its drop; shared conversions stay for their own cleanup. */
+const datasetRecordTables = [
+  'src_conversion_waits',
+  'kn_applied',
+  'src_files',
+  'src_documents',
+  'src_tombstones',
+  'src_changes',
+] as const;
+
+/**
+ * Drops a deleted dataset from the knowledge server (issue 250): each of its generations as
+ * `dropGeneration` does, finishing a detach left pending, then its records in one transaction.
+ */
+export const dropDataset = async (owner: Pool, dataset: string, options: PartitionOptions = {}) => {
+  const { rows } = await owner.query<{ generation: string }>(
+    `select generation from kn_generations where dataset = $1 order by generation`,
+    [dataset],
+  );
+  for (const { generation } of rows) await dropGeneration(owner, generation, options);
+  await onClient(owner, async (client) => {
+    try {
+      await client.query('begin');
+      for (const table of datasetRecordTables)
+        await client.query(`delete from ${table} where dataset = $1`, [dataset]);
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback').catch(() => undefined);
+      throw error;
+    }
+  });
+};
+
 /** The columns a chunk made from parts fills (ADR 0055, "Chunks and reads"); a page chunk leaves them null. */
 export const chunkPartsColumns = [
   ['conversion', 'bigint'],

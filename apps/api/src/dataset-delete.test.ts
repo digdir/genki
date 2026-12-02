@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { InMemoryDatasetDrops } from '@genai/composition';
 import { envSecrets } from '@genai/kernel';
 import { onePage, type DocumentConverter } from '@genai/ingest';
 import { InMemoryBlobStore, type BlobKey, type BlobStore } from '@genai/port-blob';
@@ -17,9 +18,10 @@ import { InMemoryConfigEntryStore, type ConfigEntryStore } from './config-store.
 import {
   datasetInUseType,
   datasetRunOpenType,
+  type DatasetDeleteModule,
   type DatasetDeleteResult,
 } from './dataset-delete.js';
-import { deleteHoldMessage } from './ingestion.js';
+import { deleteHoldMessage, type JobRunStore } from './ingestion.js';
 import { internalServiceViewer } from './internal-services.js';
 import { digdir, fakeModels, files, testService } from './testkit.js';
 
@@ -116,9 +118,14 @@ const boot = async (
     converter?: DocumentConverter;
     store?: ConfigEntryStore;
     now?: () => Date;
+    drops?: InMemoryDatasetDrops;
+    /** While true, sending `knowledge.drop` fails. */
+    dropDown?: () => boolean;
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
+  /** The `knowledge.drop` jobs the API sends, as the worker would get them. */
+  const sent: { tenant: string; dataset: string; generation?: string }[] = [];
   const local = options.local ?? localEngine();
   const platform = await createPlatform({
     catalogs: {
@@ -170,7 +177,20 @@ const boot = async (
       scheduleIntervalMs: 0,
       ...(options.store ? { store: options.store } : {}),
       ...(options.now ? { now: options.now } : {}),
+      ...(options.drops
+        ? {
+            jobRuns: {
+              runsAsJobs: () => false,
+              runs: {} as JobRunStore,
+              drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
+                if (options.dropDown?.()) throw new Error('job queue down');
+                sent.push(input);
+              },
+            },
+          }
+        : {}),
     },
+    ...(options.drops ? { datasetDrops: options.drops } : {}),
   });
   const admin = createAdmin({
     store: platform.definitions,
@@ -217,7 +237,7 @@ const boot = async (
       body: form,
     });
   };
-  return { platform, admin, app, call, upload, blobs, local };
+  return { platform, admin, app, call, upload, blobs, local, sent };
 };
 
 type Booted = Awaited<ReturnType<typeof boot>>;
@@ -366,6 +386,7 @@ describe('deleting a dataset', () => {
         pipelines: ['filer'],
         uploads: ['notat.md'],
         generations: [run],
+        knowledgeRecords: false,
       },
       kept: { knowledgeRecords: false, generations: [] },
     });
@@ -382,8 +403,9 @@ describe('deleting a dataset', () => {
     expect((await call(base('veiledere'), 'kari')).status).toBe(200);
   });
 
-  it('a dataset on the knowledge database keeps its records until the drop job exists, and its id is held', async () => {
-    const booted = await boot();
+  it('deleting a dataset on the knowledge database sends its drop, and holds its id until the drop has finished', async () => {
+    const drops = new InMemoryDatasetDrops();
+    const booted = await boot({ drops });
     const { call } = booted;
     await createDataset(booted, 'arkitektur', 'knowledge-pg');
 
@@ -391,26 +413,157 @@ describe('deleting a dataset', () => {
     expect(deleted.status).toBe(200);
     expect(await json<DatasetDeleteResult>(deleted)).toMatchObject({
       deleted: `${digdir}/arkitektur`,
+      removed: { knowledgeRecords: true },
       kept: { knowledgeRecords: true, generations: [] },
     });
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkitektur` }]);
     expect((await call(base('arkitektur'), 'kari')).status).toBe(404);
 
-    const again = await call(`/tenants/${digdir}/datasets`, 'kari', {
-      body: {
-        id: 'arkitektur',
-        name: 'Arkitektur',
-        residency: 'norway',
-        index: { endpoint: 'lokal' },
-        embedding,
-      },
-    });
+    const create = () =>
+      call(`/tenants/${digdir}/datasets`, 'kari', {
+        body: {
+          id: 'arkitektur',
+          name: 'Arkitektur',
+          residency: 'norway',
+          index: { endpoint: 'lokal' },
+          embedding,
+        },
+      });
+    const again = await create();
     expect(again.status).toBe(409);
-    expect(JSON.stringify(await json(again))).toContain('until they are dropped');
+    expect(JSON.stringify(await json(again))).toContain('not dropped yet');
     const viaCatalog = await call(`/tenants/${digdir}/catalog/dataset/arkitektur`, 'kari', {
       method: 'PUT',
       body: { name: 'Arkitektur', residency: 'norway', endpoint: 'lokal', embedding },
     });
     expect(viaCatalog.status).toBe(409);
+
+    // The worker's last step: the drop of that deletion is recorded on the platform server.
+    const version = (await booted.platform.catalog.history('dataset', `${digdir}/arkitektur`)).at(
+      -1,
+    )?.version as number;
+    await drops.record({
+      scope: digdir,
+      dataset: `${digdir}/arkitektur`,
+      version,
+      droppedAt: '2026-12-01T10:00:00.000Z',
+    });
+    expect((await create()).status).toBe(201);
+  });
+
+  it('deleting a dataset on the knowledge database through the catalog sends its drop', async () => {
+    const booted = await boot({ drops: new InMemoryDatasetDrops() });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    await createDataset(booted, 'lokalt');
+
+    for (const id of ['arkiv', 'lokalt'])
+      expect(
+        (
+          await booted.call(`/tenants/${digdir}/catalog/dataset/${id}`, 'kari', {
+            method: 'DELETE',
+          })
+        ).status,
+      ).toBe(200);
+
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
+  it('deleting a dataset on the knowledge database through the catalog refuses while a run of it is open', async () => {
+    const booted = await boot({ drops: new InMemoryDatasetDrops() });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    const open = vi.spyOn(booted.platform.ingestion, 'openRuns').mockResolvedValue(['run-1']);
+    const path = `/tenants/${digdir}/catalog/dataset/arkiv`;
+
+    const refused = await booted.call(path, 'kari', { method: 'DELETE' });
+    expect(refused.status).toBe(409);
+    expect(booted.sent).toEqual([]);
+    expect((await booted.call(base('arkiv'), 'kari')).status).toBe(200);
+
+    open.mockResolvedValue([]);
+    expect((await booted.call(path, 'kari', { method: 'DELETE' })).status).toBe(200);
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
+  it('a drop that cannot be sent still deletes the dataset, and the sweep sends it', async () => {
+    let down = true;
+    const booted = await boot({ drops: new InMemoryDatasetDrops(), dropDown: () => down });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    expect((await booted.call(base('arkiv'), 'kari')).status).toBe(404);
+    expect(booted.sent).toEqual([]);
+
+    down = false;
+    const sweeper = booted.platform.modules.find(
+      (m) => m.id === 'dataset-delete',
+    ) as DatasetDeleteModule;
+    expect(await sweeper.sweep()).toEqual({ ran: true, sent: 1 });
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/arkiv` }]);
+  });
+
+  it('a dataset recreated, then deleted again, is held until its new drop', async () => {
+    const drops = new InMemoryDatasetDrops();
+    const booted = await boot({ drops });
+    const id = `${digdir}/arkiv`;
+    const dropLast = async () =>
+      drops.record({
+        scope: digdir,
+        dataset: id,
+        version: (await booted.platform.catalog.history('dataset', id)).at(-1)?.version as number,
+        droppedAt: '2026-12-01T10:00:00.000Z',
+      });
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    await dropLast();
+    await createDataset(booted, 'arkiv', 'knowledge-pg');
+    expect((await booted.call(base('arkiv'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    booted.sent.length = 0;
+
+    const sweeper = booted.platform.modules.find(
+      (m) => m.id === 'dataset-delete',
+    ) as DatasetDeleteModule;
+    expect(await sweeper.sweep()).toEqual({ ran: true, sent: 1 });
+    const create = () =>
+      booted.call(`/tenants/${digdir}/datasets`, 'kari', {
+        body: {
+          id: 'arkiv',
+          name: 'Arkiv',
+          residency: 'norway',
+          index: { endpoint: 'lokal' },
+          embedding,
+        },
+      });
+    expect((await create()).status).toBe(409);
+    await dropLast();
+    expect((await create()).status).toBe(201);
+  });
+
+  it('the sweep sends the drop again for a deleted dataset whose drop has not finished', async () => {
+    const drops = new InMemoryDatasetDrops();
+    const booted = await boot({ drops });
+    for (const id of ['venter', 'ferdig']) {
+      await createDataset(booted, id, 'knowledge-pg');
+      expect((await booted.call(base(id), 'kari', { method: 'DELETE' })).status).toBe(200);
+    }
+    await createDataset(booted, 'lokalt');
+    expect((await booted.call(base('lokalt'), 'kari', { method: 'DELETE' })).status).toBe(200);
+    const ferdig = `${digdir}/ferdig`;
+    const version = (await booted.platform.catalog.history('dataset', ferdig)).at(-1)
+      ?.version as number;
+    await drops.record({
+      scope: digdir,
+      dataset: ferdig,
+      version,
+      droppedAt: '2026-12-01T10:00:00.000Z',
+    });
+    booted.sent.length = 0;
+
+    const sweeper = booted.platform.modules.find(
+      (m) => m.id === 'dataset-delete',
+    ) as DatasetDeleteModule;
+    expect(await sweeper.sweep()).toEqual({ ran: true, sent: 1 });
+
+    expect(booted.sent).toEqual([{ tenant: digdir, dataset: `${digdir}/venter` }]);
   });
 
   it('refuses while a run of the dataset is in progress', async () => {
