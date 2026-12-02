@@ -5,13 +5,14 @@ import {
   isHostname,
   oidcAudienceOf,
   usesPlatformLogin,
+  type AuthenticationHint,
   type ClientDefinition,
   type ClientStore,
 } from '@genai/identity';
 import { openingOf, type HostingRules } from '../hosts.js';
 import { organisationNames, type OrganisationNameSources } from '../organisation-names.js';
 import { t, translatorFor } from '../i18n/index.js';
-import { actAsPlatformApp, actFor, type PlatformApp } from './acting.js';
+import { actAsPlatformApp, actAsSignedIn, actFor, type PlatformApp } from './acting.js';
 import {
   codeChallenge,
   createOidc,
@@ -278,12 +279,23 @@ const signedOutPage = (request: Request, cookies: string[] = []) =>
     cookies,
   );
 
-const noAccessPage = (request: Request, host: Host, cookies: string[], lang?: Locale) =>
+const noAccessPage = (
+  request: Request,
+  host: Host,
+  cookies: string[],
+  lang?: Locale,
+  hint?: AuthenticationHint,
+) =>
   page(
     request,
     (say) =>
       host.app
-        ? { title: say('problems.entraNotTrusted'), text: say('problems.entraNotTrustedDetail') }
+        ? {
+            title: say('problems.entraNotTrusted'),
+            text: say(
+              hint === 'use-entra' ? 'problems.useEntraLogin' : 'problems.entraNotTrustedDetail',
+            ),
+          }
         : { title: say('problems.serviceLocked'), text: say('problems.serviceLockedDetail') },
     cookies,
     403,
@@ -295,8 +307,12 @@ const chosenLocale = (request: Request) => {
   return isLocale(lang) ? lang : undefined;
 };
 
-const refusedLogin = (error: unknown) =>
+const refusedLogin = (error: unknown): error is AuthenticationError =>
   error instanceof AuthenticationError && error.code === 'entra_not_trusted';
+
+interface Refused {
+  refused: AuthenticationHint | undefined;
+}
 
 const encodeHostCookie = (hostname: string, sealed: string) =>
   Buffer.from(JSON.stringify({ h: hostname, s: sealed })).toString('base64url');
@@ -383,9 +399,9 @@ export const createBff = (deps: BffDeps) => {
   const active = async (host: Host) =>
     host.app !== undefined || (await deps.hostActive(host.hostname));
   /** Runs an API call as the session's hosted Client or platform app, inside this process only. */
-  const within = <T>(host: Host, work: () => T): T =>
+  const within = <T>(host: Host, work: () => T, name?: string): T =>
     host.app
-      ? actAsPlatformApp(host.app, work)
+      ? actAsPlatformApp(host.app, () => actAsSignedIn(name, work))
       : host.platform
         ? actFor({ tenant: host.tenant, client: host.clientId }, work)
         : work();
@@ -560,7 +576,7 @@ export const createBff = (deps: BffDeps) => {
     redirect: string,
     verifier: string,
     nonce: string,
-  ): Promise<SessionPayload | 'refused' | undefined> => {
+  ): Promise<SessionPayload | Refused | undefined> => {
     const discovery = await oidc.discover(deps.issuer ?? '');
     try {
       const tokens = await oidc.token(discovery, credentials, {
@@ -583,10 +599,10 @@ export const createBff = (deps: BffDeps) => {
           hostname: host.hostname,
           claims: Object.keys(claims).sort(),
         });
-      const organisations = await within(host, () => deps.organisations(tokens.accessToken));
+      const organisations = await within(host, () => deps.organisations(tokens.accessToken), name);
       const operator =
         host.app === 'console'
-          ? await within(host, () => deps.isOperator?.(tokens.accessToken) ?? false)
+          ? await within(host, () => deps.isOperator?.(tokens.accessToken) ?? false, name)
           : undefined;
       const keys = logoutKeysOf(deps.issuer ?? '', credentials.clientId, claims);
       return {
@@ -605,7 +621,7 @@ export const createBff = (deps: BffDeps) => {
     } catch (error) {
       if (refusedLogin(error)) {
         log('bff login refused', { hostname: host.hostname, reason: 'no-access' });
-        return 'refused';
+        return { refused: error.hint };
       }
       log('bff login failed', {
         hostname: host.hostname,
@@ -675,12 +691,13 @@ export const createBff = (deps: BffDeps) => {
       pending.verifier,
       pending.nonce,
     );
-    if (payload === 'refused')
+    if (payload && 'refused' in payload)
       return noAccessPage(
         request,
         host,
         [clear],
         isLocale(pending.lang) ? pending.lang : undefined,
+        payload.refused,
       );
     if (!payload) return back();
     return redirect(pending.next, [await startSession(request, host, payload), clear]);
@@ -771,12 +788,13 @@ export const createBff = (deps: BffDeps) => {
       pending.verifier,
       pending.nonce,
     );
-    if (session === 'refused')
+    if (session && 'refused' in session)
       return noAccessPage(
         request,
         host,
         [clear],
         isLocale(pending.lang) ? pending.lang : undefined,
+        session.refused,
       );
     if (!session) return refused('login', host);
     if (host.app === 'console' && session.operator !== true) {
@@ -1020,6 +1038,7 @@ export const createBff = (deps: BffDeps) => {
     for (const name of strippedHeaders) headers.delete(name);
     let clear = cookieOf(request, sessionCookie) !== undefined;
     let swapped = false;
+    let signedInPerson: string | undefined;
     const own = request.headers.get('authorization');
     if (host?.app && !clear && own) headers.set('authorization', own);
     const found = host && (await sessionOf(request, host));
@@ -1037,6 +1056,7 @@ export const createBff = (deps: BffDeps) => {
           'set-cookie': clearedCookie(sessionCookie),
         });
       headers.set('authorization', `Bearer ${payload.accessToken}`);
+      signedInPerson = payload.name;
       if (payload.organisation && !host.app) headers.set('genai-acting-for', payload.organisation);
       clear = false;
       swapped = true;
@@ -1049,7 +1069,9 @@ export const createBff = (deps: BffDeps) => {
       signal: request.signal,
     } as RequestInit);
     const response =
-      host && swapped ? await within(host, () => next(outgoing)) : await next(outgoing);
+      host && swapped
+        ? await within(host, () => next(outgoing), signedInPerson)
+        : await next(outgoing);
     return clear ? withSetCookie(response, clearedCookie(sessionCookie)) : response;
   };
 

@@ -56,6 +56,8 @@ export const problems = {
   entraNotTrusted: 'Your login gives no access to genki',
   entraNotTrustedDetail:
     'genki only lets in Digdir accounts (Entra ID) in the groups given access. Ask the people who run genki for access.',
+  useEntraLogin:
+    'Log in with your Microsoft account instead. Log in again and choose Microsoft Entra ID among the login options in Ansattporten, not BankID or MinID.',
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',

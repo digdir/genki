@@ -71,6 +71,9 @@ param appEnv = {
   SERVICE_ENTRA_GROUPS: readEnvironmentVariable('SERVICE_ENTRA_GROUPS', '')
   SERVICE_ENTRA_CLIENT_IDS: readEnvironmentVariable('SERVICE_ENTRA_CLIENT_IDS', '')
   ENTRA_EMAIL_DOMAIN: empty(emailDomain) ? 'digdir.no' : emailDomain
+  ENTRA_GROUP_NAME_MATCH: readEnvironmentVariable('ENTRA_GROUP_NAME_MATCH', '')
+  ENTRA_GROUP_TENANT_ID: readEnvironmentVariable('ENTRA_GROUP_TENANT_ID', '')
+  ENTRA_GROUP_APP_CLIENT_ID: readEnvironmentVariable('ENTRA_GROUP_APP_CLIENT_ID', '')
   ACCESS_CONTACT: readEnvironmentVariable('ACCESS_CONTACT', '')
   OPERATOR_CLIENT_IDS: readEnvironmentVariable('OPERATOR_CLIENT_IDS', '')
   GATEWAY_USAGE_URL: 'https://api.aivar.no'

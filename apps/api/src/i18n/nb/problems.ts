@@ -55,6 +55,8 @@ export const problems = defineNamespace({
   entraNotTrusted: 'Innloggingen din gir ikke tilgang til genki',
   entraNotTrustedDetail:
     'genki slipper bare inn Digdir-kontoer (Entra ID) i gruppene som er gitt tilgang. Be dem som forvalter genki om tilgang.',
+  useEntraLogin:
+    'Logg inn med Microsoft-kontoen din i stedet. Logg inn på nytt og velg Microsoft Entra ID blant innloggingsvalgene i Ansattporten, ikke BankID eller MinID.',
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',

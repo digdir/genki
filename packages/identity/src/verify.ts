@@ -30,10 +30,14 @@ export type AuthenticationErrorCode =
   | 'not_authorized_for_org'
   | 'entra_not_trusted';
 
+/** `use-entra`: the person may get in by logging in with their Microsoft (Entra ID) account instead. */
+export type AuthenticationHint = 'use-entra';
+
 export class AuthenticationError extends Error {
   constructor(
     readonly code: AuthenticationErrorCode,
     message: string,
+    readonly hint?: AuthenticationHint,
   ) {
     super(message);
     this.name = 'AuthenticationError';
@@ -66,6 +70,30 @@ export interface TrustedEntra {
   resource: string;
 }
 
+export interface NameMatchedGroup {
+  group: string;
+}
+
+export interface NameMatchGrant extends NameMatchedGroup {
+  issuer: string;
+  subject: string;
+  name: string;
+  method: string;
+  issuedAt?: number;
+}
+
+/** Group rights for a login without groups, from the one group member with its name (ADR 0033). */
+export interface EntraNameMatch {
+  /** The name from the session's verified ID token, set only by genki's BFF and never from a request. */
+  sessionName?: () => string | undefined;
+  /** Throws when the group members cannot be read. */
+  groupOf(name: string): Promise<NameMatchedGroup | undefined>;
+  /** A grant that cannot be recorded refuses the login. */
+  onGrant(grant: NameMatchGrant): Promise<void>;
+  /** Told the step and the error, never the token or the name. */
+  onFailure?(step: 'members' | 'audit', error: unknown): void;
+}
+
 export type TrustedIssuer =
   | {
       kind: 'ansattporten';
@@ -75,6 +103,7 @@ export type TrustedIssuer =
       minAssurance?: 'substantial' | 'high';
       acceptEntraId?: boolean;
       trustedEntra?: TrustedEntra;
+      entraNameMatch?: EntraNameMatch;
       /** Rights come only from `trustedEntra`: every other person login is refused. */
       entraOnly?: boolean;
       trustedClients?: readonly string[];
@@ -221,33 +250,91 @@ const trustedEntraLogin = (
   const email = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
   if (trusted.emailDomain && !email.endsWith(`@${trusted.emailDomain.toLowerCase()}`))
     throw new AuthenticationError('entra_not_trusted', 'the email is outside the trusted domain');
-  return {
-    principal: {
-      kind: 'employee',
-      issuer,
-      subject: payload.sub as string,
-      ...named(personNameOf(payload)),
-      ...emailOf(payload.email),
-      assurance: 'entraid',
-      tenant: trusted.tenant,
-      authorizedFor: [
-        {
-          org: trusted.tenant,
-          resource: trusted.resource,
-          actions: grant === 'service' ? ['use-services'] : [...PLATFORM_RIGHTS],
-        },
-      ],
-      scopes: [scopeOf[grant]],
-      ...expiresAt(payload),
-    },
-  };
+  return groupLogin(issuer, trusted, payload, grant, 'entraid');
 };
 
-const employee = (
+const groupLogin = (
+  issuer: string,
+  trusted: TrustedEntra,
+  payload: JWTPayload,
+  grant: keyof typeof scopeOf,
+  assurance: Assurance,
+  name = personNameOf(payload),
+): VerifiedIdentity => ({
+  principal: {
+    kind: 'employee',
+    issuer,
+    subject: payload.sub as string,
+    ...named(name),
+    ...emailOf(payload.email),
+    assurance,
+    tenant: trusted.tenant,
+    authorizedFor: [
+      {
+        org: trusted.tenant,
+        resource: trusted.resource,
+        actions: grant === 'service' ? ['use-services'] : [...PLATFORM_RIGHTS],
+      },
+    ],
+    scopes: [scopeOf[grant]],
+    ...expiresAt(payload),
+  },
+});
+
+const carriesAltinnRights = (payload: JWTPayload) =>
+  Array.isArray(payload.authorization_details) &&
+  (payload.authorization_details as AltinnResourceDetail[]).some(
+    (d) => d.type === 'ansattporten:altinn:resource' && (d.authorized_parties ?? []).length > 0,
+  );
+
+const methodOf = (payload: JWTPayload, assurance: Assurance) => {
+  const amr = Array.isArray(payload.amr)
+    ? payload.amr.filter((m): m is string => typeof m === 'string')
+    : [];
+  return [assurance, ...amr].join(' ').slice(0, 120);
+};
+
+const refusedByName = (message: string) =>
+  new AuthenticationError('entra_not_trusted', message, 'use-entra');
+
+const nameMatchedLogin = async (
+  issuer: string,
+  trusted: TrustedEntra,
+  match: EntraNameMatch,
+  payload: JWTPayload,
+  assurance: Assurance,
+): Promise<VerifiedIdentity> => {
+  const name = claim(match.sessionName?.()) ?? personNameOf(payload);
+  if (!name) throw refusedByName('the login carries no name to look up in the Entra groups');
+  let matched: NameMatchedGroup | undefined;
+  try {
+    matched = await match.groupOf(name);
+  } catch (error) {
+    match.onFailure?.('members', error);
+    throw refusedByName('the Entra group members could not be read');
+  }
+  if (!matched) throw refusedByName('no single Entra group member has the login name');
+  try {
+    await match.onGrant({
+      ...matched,
+      issuer,
+      subject: payload.sub as string,
+      name,
+      method: methodOf(payload, assurance),
+      ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
+    });
+  } catch (error) {
+    match.onFailure?.('audit', error);
+    throw refusedByName('the grant by name could not be recorded');
+  }
+  return groupLogin(issuer, trusted, payload, 'user', assurance, name);
+};
+
+const employee = async (
   issuer: Extract<TrustedIssuer, { kind: 'ansattporten' }>,
   payload: JWTPayload,
   registered: RegisteredClient | undefined,
-): VerifiedIdentity => {
+): Promise<VerifiedIdentity> => {
   const assurance = assuranceOf(payload.acr);
   if (!assurance) throw new AuthenticationError('insufficient_assurance', 'unknown acr');
   const clientId = typeof payload.client_id === 'string' ? payload.client_id : undefined;
@@ -261,6 +348,21 @@ const employee = (
     );
   if (assurance === 'entraid' && issuer.trustedEntra)
     return trustedEntraLogin(issuer.issuer, issuer.trustedEntra, payload, registered, appSession);
+  if (
+    assurance !== 'entraid' &&
+    issuer.trustedEntra &&
+    issuer.entraNameMatch &&
+    !registered &&
+    appSession &&
+    !carriesAltinnRights(payload)
+  )
+    return nameMatchedLogin(
+      issuer.issuer,
+      issuer.trustedEntra,
+      issuer.entraNameMatch,
+      payload,
+      assurance,
+    );
   if (issuer.entraOnly)
     throw new AuthenticationError(
       'entra_not_trusted',
@@ -494,7 +596,7 @@ export const createTokenVerifier = (options: TokenVerifierOptions) => ({
     if (issuer.kind === 'ansattporten') {
       if (typeof payload.sub !== 'string')
         throw new AuthenticationError('invalid_token', 'missing sub');
-      const verified = employee(issuer, payload, registered);
+      const verified = await employee(issuer, payload, registered);
       return registered ? confineToClient(verified, registered, issuer.platformLoginKey) : verified;
     }
     if (issuer.kind === 'entra') return operator(issuer, payload);
