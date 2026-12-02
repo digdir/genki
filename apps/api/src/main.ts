@@ -475,6 +475,13 @@ const traces = process.env.TRACES_ENDPOINT
         tasks: async (id) => (await tasks.get(id))?.task,
         serviceName: 'genai-api',
         sampleRateFor: (tenant) => tenantSampleRate(settings)(tenant),
+        // A run that read a person's kept document sends no content, also in dev mode (ADR 0077).
+        ...(db
+          ? {
+              withoutContent: async (task) =>
+                (await db.keptDocuments.keptTurns(task.tenant, [task.id])).has(task.id),
+            }
+          : {}),
       },
     )
   : undefined;
@@ -929,6 +936,7 @@ const app = createApp(version, {
       { kind: 'operator', issuer: 'platform', subject: 'task-reader' },
       tasks,
     ),
+    ...(db ? { keptTurns: db.keptDocuments.keptTurns.bind(db.keptDocuments) } : {}),
     ...organisationNameSources,
     tenantQuota: platform.quota,
     inbox: platform.inbox,

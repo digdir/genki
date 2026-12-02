@@ -145,9 +145,12 @@ const searchFor = async (
 
 const dataset = (id: string, text: string): KnowledgePort => ({
   info: () => ({ id, residency: 'norway', filters: {}, profiles: ['content'] }),
-  search: async () => ({ hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos' }], found: 1 }),
+  search: async () => ({
+    hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos', fields: {} }],
+    found: 1,
+  }),
   searchMany: async (requests) =>
-    requests.map(() => ({ hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos' }] })),
+    requests.map(() => ({ hits: [{ id: `${id}-1`, score: 1, text, title: 'Kudos', fields: {} }] })),
   fetch: async () => [],
   range: async () => [],
   facets: async () => ({}),

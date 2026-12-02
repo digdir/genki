@@ -306,7 +306,7 @@ describe('runs read through the kernel outside the tenant routes', () => {
       tenant: '991825827',
       principal: { kind: owner.kind, id: JSON.stringify([owner.issuer, owner.subject]) },
     }) as unknown as Task;
-  const gated = (owner: Principal, reason?: string) => {
+  const gated = (owner: Principal, reason?: string, kept = false) => {
     const reads: string[] = [];
     const kernel = { task: async () => runOf(owner) } as unknown as Kernel;
     const admin = {
@@ -315,8 +315,21 @@ describe('runs read through the kernel outside the tenant routes', () => {
         reads.push(`${tenant}: ${given}`);
       },
     } as unknown as Parameters<typeof contentGatedKernel>[1];
-    return { kernel: contentGatedKernel(kernel, admin, reader), reads };
+    const keptTurns = async (_tenant: string, ids: string[]) => new Set(kept ? ids : []);
+    return { kernel: contentGatedKernel(kernel, admin, reader, keptTurns), reads };
   };
+
+  it("never lets an operator read a run that read a person's kept document, also with the day's reason", async () => {
+    const { kernel, reads } = gated(kari, 'Feil svar i sak 42', true);
+
+    await expect(kernel.task(drift, 't1')).rejects.toBeInstanceOf(KernelError);
+    await expect(kernel.events(drift, 't1')).rejects.toBeInstanceOf(KernelError);
+    expect(reads).toEqual([]);
+    // The person reads their own kept turn.
+    await expect(gated(kari, undefined, true).kernel.task(kari, 't1')).resolves.toMatchObject({
+      id: 't1',
+    });
+  });
 
   it("refuses an operator an organisation's run until a reason is given for it today", async () => {
     const { kernel, reads } = gated(kari);

@@ -2759,6 +2759,7 @@ export const createPlatform = async (input: PlatformInput) => {
                 taskStore.erasures?.(tenant, ids) ?? Promise.resolve([]),
             }
           : {}),
+        ...(input.kept ? { keptTurns: input.kept.store.keptTurns.bind(input.kept.store) } : {}),
         apiKeys,
         connections,
         requirementFor:
@@ -2912,7 +2913,14 @@ export const createPlatform = async (input: PlatformInput) => {
         );
       return c.json({ data });
     });
-    const edgeKernel = contentGatedKernel(kernel, admin, consoleOperator);
+    const edgeKernel = contentGatedKernel(
+      kernel,
+      admin,
+      consoleOperator,
+      input.kept
+        ? (tenant, ids) => input.kept?.store.keptTurns(tenant, ids) ?? Promise.resolve(new Set())
+        : undefined,
+    );
     app.route(
       '/',
       createMcpApp({

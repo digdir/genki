@@ -56,6 +56,7 @@ import { osloDay } from './content-reason.js';
 import { t } from './i18n/index.js';
 import { readOnlyInLockdown } from './lockdown.js';
 import { onlyTypes, toTimeline, type TaskReader } from './timeline.js';
+import { hiddenKeptTurns, withoutTurnContent, type KeptTurnsOf } from './kept-turns.js';
 import { withContentReason } from './openapi/content-reason.js';
 import { isPersonActor, type ActorNames } from './actor-names.js';
 import type { AuditTargetNames } from './audit-target-names.js';
@@ -77,6 +78,8 @@ export interface PlatformApiOptions {
   admin: Admin;
   access: Access;
   tasks: TaskReader;
+  /** The runs that read a kept document, whose content others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   models?: ModelAdmin;
   tenantDirectory?: () => Promise<
     { orgNumber: string; name: string; status?: 'active' | 'onboarding' | 'paused' }[]
@@ -345,6 +348,12 @@ const Timeline = z
     costMicroNok: z.number().int().nullable().optional(),
     priced: z.boolean().optional(),
     erasure: RunErasure.optional(),
+    contentHidden: z
+      .literal('kept-document')
+      .optional()
+      .describe(
+        "The run read the person's own kept document: its question, answer, model text and read chunks are left out for everyone but the person, an operator always, and colleagues unless the service shows kept turns",
+      ),
     steps: z.array(
       z.object({
         id: z.string(),
@@ -1076,7 +1085,13 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
       !startedBy(found, principal) && refusedRight(c, acting, tenant, 'manage-services');
     if (lacking) return lacking;
     const erasure = await options.tasks.erasure?.(tenant, task);
-    const timeline = toTimeline(
+    const capabilities = await store.capabilities();
+    const hidden = await hiddenKeptTurns(options.keptTurns, principal, [found], {
+      managesServices: requireRight(acting, tenant, 'manage-services').ok,
+      configOf: (id) =>
+        capabilities.find((c) => c.capability.descriptor.id === id)?.capability.config,
+    });
+    const full = toTimeline(
       found,
       await options.tasks.events(task),
       now(),
@@ -1087,6 +1102,7 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
         ...(erasure ? { erasure } : {}),
       },
     );
+    const timeline = hidden.has(found.id) ? withoutTurnContent(full) : full;
     return c.json(types ? onlyTypes(timeline, types) : timeline, 200);
   });
 
