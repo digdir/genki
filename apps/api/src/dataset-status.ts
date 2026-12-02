@@ -89,9 +89,14 @@ export const datasetState = (pipelines: PipelineState[]): DatasetState => {
   return 'configured';
 };
 
-/** A pipeline's latest run; a replacement run converts in the background and is not one. */
+/**
+ * A pipeline's latest run: a replacement run converts in the background and is not one, and
+ * neither is a push run, which writes only the documents of one upload (issue 250).
+ */
 export const latestOf = (executions: Execution[]) =>
-  executions.filter((r) => !r.replaces).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+  executions
+    .filter((r) => !r.replaces && !r.push)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
 
 export const publicDatasetState = async (
   ingestion: Pick<IngestionService, 'list' | 'executions'>,

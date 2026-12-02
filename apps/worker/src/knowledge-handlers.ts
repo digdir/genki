@@ -11,6 +11,7 @@ import {
   isPartsStrategy,
   indexRecord,
   ingestListing,
+  pushRecord,
   doclingParts,
   looksLikePdf,
   NotDoclingDocument,
@@ -43,6 +44,7 @@ import {
   knowledgeIndexQueue,
   knowledgeIngestQueue,
   knowledgeKeys,
+  knowledgePush2Queue,
   knowledgeReplaceQueue,
   nextNightWindowStart,
   type JobQueue,
@@ -181,6 +183,8 @@ export interface KnowledgeHandlerDeps {
   copyListingOf?(run: IngestionExecution, signal: AbortSignal): Promise<CopyListing>;
   /** Throws while the knowledge server is bound to another platform server (ADR 0042). */
   bound?: () => void;
+  /** Whether the dataset's latest catalog version is a deletion: a push then writes nothing. */
+  deletedFromCatalog?(dataset: string): Promise<boolean>;
   admission: AdmissionDeps;
   /** How many index and fill jobs this worker works at once; 1 when left out. */
   indexConcurrency?: number;
@@ -571,6 +575,48 @@ export const knowledgeWork = (
       transaction,
     );
   };
+  /**
+   * Sends the index job of a record a run wrote, or, with stored conversions, makes the record
+   * wait on each file a converter reads that has none, whose finished conversion sends the index
+   * job (ADR 0042, "Ingestion runs"). A push sends its convert jobs at the upload priority.
+   */
+  const sendRecord =
+    (
+      run: IngestionExecution,
+      tenant: string,
+      generation: string,
+      chunking: ChunkDocumentConfig | typeof copiedChunking,
+      priority: number = convertPriority.run,
+    ) =>
+    async (record: string, transaction: RecordTransaction) => {
+      const index = () =>
+        deps.knowledge.send(
+          knowledgeIndexQueue,
+          { run: run.id, tenant, generation, record },
+          { key: knowledgeKeys.index(generation, record), transaction },
+        );
+      const conversions = deps.conversions;
+      if (!conversions) return index();
+      const waiter = { dataset: run.dataset, record, generation, run: run.id, tenant };
+      // A wait left from an earlier run, on a file the record no longer holds or on a
+      // conversion that ended as a dead letter, is ended before the record waits again.
+      await conversions.clear(transaction, run.dataset, record);
+      // A parts chunking waits on parts, any other on pages (issue 635).
+      const parts = readsParts(chunking);
+      let waiting = false;
+      for (const file of await conversions.missing(transaction, record, acceptedFor(chunking)))
+        waiting =
+          (await waitOn(
+            conversions,
+            file.sha256,
+            waiter,
+            transaction,
+            { priority },
+            undefined,
+            parts,
+          )) || waiting;
+      return waiting ? undefined : index();
+    };
   const ingest = admittedWork(
     knowledgeIngestQueue,
     async ({ job, run, cancelled }) => {
@@ -601,44 +647,45 @@ export const knowledgeWork = (
         pipeline: run.pipeline,
         generation,
         onPlan: (plan) => deps.runs.report(run.id, { ...plan.counts, ...skips() }, 'set'),
-        send: async (record: string, transaction: RecordTransaction) => {
-          const index = () =>
-            deps.knowledge.send(
-              knowledgeIndexQueue,
-              { run: run.id, tenant: job.data.tenant, generation, record },
-              { key: knowledgeKeys.index(generation, record), transaction },
-            );
-          const conversions = deps.conversions;
-          if (!conversions) return index();
-          // A file a converter reads with no stored conversion is converted first; its record
-          // waits and the finished conversion sends the index job (ADR 0042, "Ingestion runs").
-          const waiter = {
-            dataset: run.dataset,
-            record,
-            generation,
-            run: run.id,
-            tenant: job.data.tenant,
-          };
-          // A wait left from an earlier run, on a file the record no longer holds or on a
-          // conversion that ended as a dead letter, is ended before the record waits again.
-          await conversions.clear(transaction, run.dataset, record);
-          // A parts chunking waits on parts, any other on pages (issue 635).
-          const parts = readsParts(chunking);
-          let waiting = false;
-          for (const file of await conversions.missing(transaction, record, acceptedFor(chunking)))
-            waiting =
-              (await waitOn(
-                conversions,
-                file.sha256,
-                waiter,
-                transaction,
-                undefined,
-                undefined,
-                parts,
-              )) || waiting;
-          return waiting ? undefined : index();
-        },
+        send: sendRecord(run, job.data.tenant, generation, chunking),
       });
+    },
+    deps.admission,
+  );
+
+  /**
+   * One document of a push run (issue 250): reads the upload listing of the run's pipeline, takes
+   * only the job's record and writes it as the ingest job would, beside any open run. Nothing for
+   * a dataset the catalog has deleted, or a job whose dataset is not its run's.
+   */
+  const push = admittedWork(
+    knowledgePush2Queue,
+    async ({ job, run, cancelled }) => {
+      deps.bound?.();
+      if (job.data.dataset !== run.dataset || (await deps.deletedFromCatalog?.(run.dataset))) {
+        deps.log?.('a push job wrote nothing', { run: run.id, job: job.id });
+        return;
+      }
+      const signal = job.signal;
+      const { dataset, generation } = await datasetOf(deps, run, signal);
+      if (await cancelled()) return;
+      if (deps.prepare && !(await deps.generationExists?.(generation)))
+        await deps.prepare(dataset, generation);
+      const { listing, chunking } = await listingFor(deps, run, signal);
+      await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
+      const counts = await pushRecord({
+        records: deps.records,
+        listing,
+        dataset: run.dataset,
+        pipeline: run.pipeline,
+        generation,
+        record: job.data.record,
+        send: sendRecord(run, job.data.tenant, generation, chunking, convertPriority.upload),
+      });
+      // Counted once its write has committed. A job delivered again that finds its write done
+      // sees the document unchanged, which its first delivery has already counted.
+      const wrote = counts.new + counts.changed + counts.deleted > 0;
+      if (wrote || job.retryCount === 0) await deps.runs.report(run.id, { ...counts }, 'add');
     },
     deps.admission,
   );
@@ -1279,7 +1326,7 @@ export const knowledgeWork = (
   );
 
   return {
-    platform: [ingest as QueueWork],
+    platform: [ingest as QueueWork, push as QueueWork],
     knowledge: [
       { ...documentWork(knowledgeIndexQueue), options: documentOptions } as QueueWork,
       ...(deps.conversions
@@ -1341,13 +1388,19 @@ export interface ReplacementDeps {
 /**
  * Sends the replacement run of a run that ended with text-layer files or short Docling files
  * (ADR 0042, "Conversion"; issue 749), when the worker has a Docling server: one at a time per
- * pipeline, with the sender's admission. A cancelled run, a copy, and a replacement run itself
- * send none.
+ * pipeline, with the sender's admission. A cancelled run, a copy, a push run and a replacement run
+ * itself send none.
  */
 export const replacementRuns =
   (deps: ReplacementDeps) =>
   async (ended: IngestionExecution): Promise<IngestionExecution | undefined> => {
-    if (ended.replaces || ended.status === 'cancelled' || ended.pipeline === copyOwner) return;
+    if (
+      ended.replaces ||
+      ended.push ||
+      ended.status === 'cancelled' ||
+      ended.pipeline === copyOwner
+    )
+      return;
     const now = deps.now?.() ?? new Date();
     if (deps.lockdown && admissionRefusal(ended, now, true)) return;
     const left = async (select: StoredConversions['replaceable']) =>

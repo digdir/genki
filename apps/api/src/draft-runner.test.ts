@@ -107,12 +107,16 @@ const service = (id: string, instructions: string) => ({
   },
 });
 
-const boot = async (corpus?: Parameters<typeof seededKnowledge>[0]) => {
+const boot = async (
+  corpus?: Parameters<typeof seededKnowledge>[0],
+  options: { worker?: boolean } = {},
+) => {
   const model = await fakeHttp(modelReply);
   const search = await seededKnowledge(corpus);
   servers.push(model);
   const env = { FOUNDRY_OPENAI_BASE_URL: `${model.url}/v1` };
   const platform = await createPlatform({
+    ...(options.worker ? { uploadConvert: async () => {} } : {}),
     catalogs: {
       models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
       knowledge: resolveCatalog(seedOnMemory(yaml('knowledge.yaml')), 'datasets', env).catalog,
@@ -227,6 +231,26 @@ describe('a draft with options drawn from dataset facets', () => {
         maxRequestBytes: bodyLimits.chat,
       });
     }
+  });
+
+  it('offers PDF and Word in the file types only where a worker reads them', async () => {
+    const withPdf = {
+      ...withForm,
+      spec: {
+        ...withForm.spec,
+        knowledge: { ...withForm.spec.knowledge, runtimeDocuments: true },
+        input: { ...withForm.spec.input, accepts: ['text/plain', 'application/pdf'] },
+      },
+    };
+    const accepts = async (worker: boolean) => {
+      const { app } = await boot(undefined, { worker });
+      const res = await post(app, '/definitions/input-fields', { definition: withPdf });
+      return ((await res.json()) as { files: { documents: { accepts: string[] } } }).files.documents
+        .accepts;
+    };
+
+    expect(await accepts(false)).toEqual(['text/plain']);
+    expect(await accepts(true)).toEqual(['text/plain', 'application/pdf']);
   });
 
   it('gives no file limits for a definition that takes only text', async () => {
