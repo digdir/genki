@@ -1,4 +1,4 @@
-import { Button, Tag, ToggleGroup } from '@digdir/designsystemet-react';
+import { Button, ToggleGroup } from '@digdir/designsystemet-react';
 import { blockFixtures } from '@genai/contracts/block-fixtures';
 import type { BlockState, RefBlockPayload } from '@genai/contracts/blocks';
 import { useLocale } from '@genai/i18n/react';
@@ -19,6 +19,7 @@ import {
 import { useT, type T } from '../../i18n';
 import { BuiltInPreview } from './BuiltInPreview';
 import { selectionLabel } from './ClaudeHandoff';
+import { WaitingTag } from './ConnectorStatus';
 import { nameOf, partLabel, stateKey } from './labels';
 import { backgroundOf, contrast, parseColor } from './contrast';
 import {
@@ -487,7 +488,7 @@ export const Stage = ({
       <div className="studio-stbar" role="toolbar" aria-label={t('studio.viewLabel')}>
         <ToggleGroup
           data-size="sm"
-          variant="secondary"
+          variant="primary"
           aria-label={t('studio.stateLabel')}
           value={ctx.view}
           onChange={(v) => ctx.set({ view: v as StageView })}
@@ -551,7 +552,7 @@ export const Stage = ({
         </span>
         <ToggleGroup
           data-size="sm"
-          variant="secondary"
+          variant="primary"
           aria-label={t('studio.colourMode')}
           value={ctx.dark ? 'dark' : 'light'}
           onChange={(v) => ctx.set({ dark: v === 'dark' })}
@@ -567,7 +568,7 @@ export const Stage = ({
         </ToggleGroup>
         <ToggleGroup
           data-size="sm"
-          variant="secondary"
+          variant="primary"
           className="studio-wide-only"
           aria-label={t('studio.widthLabel')}
           value={ctx.width}
@@ -650,7 +651,7 @@ export const Stage = ({
           <strong>{t('studio.comparing', { version: compare.version })}</strong>
           <ToggleGroup
             data-size="sm"
-            variant="secondary"
+            variant="primary"
             aria-label={t('studio.compareAs')}
             value={compare.picture ? 'picture' : 'code'}
             onChange={(v) => onComparePicture(v === 'picture')}
@@ -766,11 +767,15 @@ export const Stage = ({
             )}
           </>
         ) : null}
+        {ctx.editable ? (
+          <AskBar
+            prompt={prompt}
+            onPrompt={onPrompt}
+            onSend={onSend}
+            onClaudeView={onClaudeView}
+          />
+        ) : null}
       </div>
-
-      {ctx.editable ? (
-        <AskBar prompt={prompt} onPrompt={onPrompt} onSend={onSend} onClaudeView={onClaudeView} />
-      ) : null}
     </section>
   );
 };
@@ -1059,7 +1064,7 @@ const AskBar = ({
             <span className="studio-grow">{t('studio.newFromClaudeHint')}</span>
             <ToggleGroup
               data-size="sm"
-              variant="secondary"
+              variant="primary"
               aria-label={t('studio.view')}
               value={claude.before ? 'before' : 'after'}
               onChange={(v) => onClaudeView(v === 'before')}
@@ -1071,9 +1076,7 @@ const AskBar = ({
         ) : null}
         {claude?.phase === 'waiting' ? (
           <div className="studio-askrow" role="status">
-            <Tag data-size="sm" data-color="warning">
-              {t('studio.stateWaiting')}
-            </Tag>
+            <WaitingTag picked={claude.picked} />
             <span className="studio-grow">«{claude.text}»</span>
           </div>
         ) : null}
@@ -1099,8 +1102,10 @@ const AskBar = ({
           />
           <Button
             data-size="sm"
-            aria-disabled={!prompt.trim() || undefined}
-            onClick={() => prompt.trim() && onSend()}
+            variant={prompt.trim() ? 'primary' : 'secondary'}
+            onClick={() =>
+              prompt.trim() ? onSend() : document.getElementById('studio-ask')?.focus()
+            }
           >
             {t('studio.sendToClaude')}
           </Button>

@@ -534,7 +534,7 @@ export const createDesignConnector = (options: DesignConnectorOptions) => {
     shoot: options.shoot,
     log,
     handoff: {
-      read: () => grants.handoff(grant.principal, grant.tenant),
+      read: () => grants.readHandoff(grant.principal, grant.tenant),
       answer: (request, edition) =>
         grants.answerHandoff(grant.principal, grant.tenant, request, edition),
     },

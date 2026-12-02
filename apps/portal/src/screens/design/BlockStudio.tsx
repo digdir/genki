@@ -19,6 +19,7 @@ import { ErrorState, Loading } from '../../states';
 import { AdjustPanel } from './AdjustPanel';
 import { ClaudeMenu, sendToClaude, useClaudeAnswer } from './ClaudeHandoff';
 import { CodePane } from './CodePane';
+import { useConnection } from './ConnectorStatus';
 import { axesOf, type LookManifest } from './look';
 import { titleOf } from './naming';
 import { Palette, type Command } from './Palette';
@@ -202,6 +203,10 @@ const Editor = ({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [claude, setClaude] = useState<Claude | null>(null);
+  const { connection, refresh: refreshConnection, ended: connectionEnded } = useConnection(
+    api,
+    tenant,
+  );
   const [compare, setCompare] = useState<StudioContext['compare']>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [madeNow, setMadeNow] = useState(false);
@@ -316,7 +321,7 @@ const Editor = ({
     },
     [refresh],
   );
-  useClaudeAnswer(api, tenant, claude, answered, setError);
+  useClaudeAnswer(api, tenant, claude, answered, setError, setClaude);
 
   const ctx: StudioContext = {
     api,
@@ -343,6 +348,8 @@ const Editor = ({
     editing: ui.editing,
     problems,
     claude,
+    connection,
+    connectionEnded,
     compare,
     set,
     apply,
@@ -577,13 +584,25 @@ const Editor = ({
                 variant="secondary"
                 data-size="sm"
                 aria-expanded={ui.pop === 'claude'}
-                onClick={() => togglePop('claude')}
+                onClick={() => {
+                  if (ui.pop !== 'claude') refreshConnection();
+                  togglePop('claude');
+                }}
               >
-                <span aria-hidden className="studio-claude-dot" />
-                Claude
+                <span
+                  aria-hidden
+                  className="studio-claude-dot"
+                  data-on={connection?.authorized ?? false}
+                />
+                {connection === undefined
+                  ? 'Claude'
+                  : connection.authorized
+                    ? t('studio.claudeOn')
+                    : t('studio.claudeOff')}
               </Button>
               {ui.pop === 'claude' ? (
                 <ClaudeMenu
+                  connection={connection}
                   onAsk={askClaude}
                   onWeb={() => {
                     setClaude({ phase: 'web' });
@@ -713,7 +732,7 @@ const axisCommands = (ctx: StudioContext): Command[] =>
 
 const originText = (ctx: StudioContext, t: ReturnType<typeof useT>) =>
   ctx.kind === 'look'
-    ? t('studio.originLook', { org: ctx.tenantName })
+    ? t('studio.originLook')
     : ctx.detail.origin === 'own'
       ? ctx.kind === 'block'
         ? t('studio.originOwn')

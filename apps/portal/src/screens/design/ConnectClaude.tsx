@@ -1,5 +1,4 @@
 import { Heading, Paragraph } from '@digdir/designsystemet-react';
-import { useLocale } from '@genai/i18n/react';
 import { useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { BusyButton } from '../../components/BusyButton';
@@ -7,24 +6,26 @@ import { CopyButton } from '../../components/CopyButton';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { Loading } from '../../states';
-import { dayOf } from './naming';
+import { ConnectionLine, type Connection } from './ConnectorStatus';
 import { Problems } from './Problems';
 
-/** «Koble til Claude»: the connector's address, what Claude may do, and how to add it. */
+/** «Koble til Claude»: whether Claude is connected, the connector's address, and how to add it. */
 export const ConnectClaude = ({
   api,
   tenant,
   tenantName,
+  connection,
+  onEnded,
 }: {
   api: ApiClient;
   tenant: string;
   tenantName: string;
+  connection: Connection | undefined;
+  onEnded: () => void;
 }) => {
   const t = useT();
-  const { locale } = useLocale();
   const [state] = useAsync((signal) => api.design.connector(tenant, signal), [api, tenant]);
   const [busy, setBusy] = useState(false);
-  const [ended, setEnded] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   if (state.status === 'loading') return <Loading label={t('design.connectClaude')} />;
   if (state.status === 'error')
@@ -33,14 +34,14 @@ export const ConnectClaude = ({
     ) : (
       <Problems error={state.error} />
     );
-  const { url, lastUsedAt } = state.data;
+  const { url } = state.data;
   const command = `claude mcp add --transport http genki-design ${url}`;
   const disconnect = async () => {
     setBusy(true);
     setError(undefined);
     try {
       await api.design.disconnect(tenant);
-      setEnded(true);
+      onEnded();
     } catch (e) {
       setError(e);
     } finally {
@@ -49,6 +50,7 @@ export const ConnectClaude = ({
   };
   return (
     <div className="stack design-connect">
+      <ConnectionLine connection={connection} />
       <Paragraph data-size="sm">{t('design.connectLead', { org: tenantName })}</Paragraph>
       <div className="stack-xs">
         <Heading level={3} data-size="2xs">
@@ -58,11 +60,6 @@ export const ConnectClaude = ({
           <code>{url}</code>
           <CopyButton text={url} ariaLabel={t('design.copyAddress')} />
         </div>
-        {lastUsedAt && !ended ? (
-          <Paragraph data-size="sm" className="meta">
-            {t('design.connectLastUsed', { when: dayOf(lastUsedAt, locale) })}
-          </Paragraph>
-        ) : null}
       </div>
       <ol className="design-connect-steps">
         <li>{t('design.connectStep1')}</li>
@@ -91,11 +88,6 @@ export const ConnectClaude = ({
         >
           {t('design.disconnect')}
         </BusyButton>
-        {ended ? (
-          <Paragraph data-size="sm" role="status">
-            {t('design.disconnected')}
-          </Paragraph>
-        ) : null}
       </div>
       {error ? <Problems error={error} /> : null}
     </div>

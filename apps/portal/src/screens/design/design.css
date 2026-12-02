@@ -539,12 +539,12 @@ textarea.design-code,
   align-items: center;
 }
 
-.design-page .ds-toggle-group {
+.design-page .ds-toggle-group:not(.studio-dialog *) {
   --dsc-togglegroup-button-size: 30px;
   flex-shrink: 0;
 }
 
-.design-page .ds-toggle-group > :is(button, label) {
+.design-page .ds-toggle-group:not(.studio-dialog *) > :is(button, label) {
   --dsc-button-padding: 0 10px;
   font-size: 13px;
   font-weight: 500;
@@ -779,10 +779,23 @@ textarea.design-code,
 }
 
 .studio-claude-dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--studio-claude);
+  border: 1.5px solid var(--ds-color-neutral-border-default);
+}
+
+.studio-claude-dot[data-on='true'] {
+  border-color: var(--ds-color-success-base-default);
+  background: var(--ds-color-success-base-default);
+}
+
+.studio-conn {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+  width: 100%;
 }
 
 .studio-error {
@@ -1202,10 +1215,10 @@ textarea.design-code,
 
 .studio-ask {
   position: sticky;
-  bottom: 0;
+  bottom: -40px;
   z-index: 20;
-  padding: 10px 16px 14px;
-  background: linear-gradient(transparent, var(--ds-color-neutral-background-tinted) 40%);
+  flex-basis: 100%;
+  padding: 0 0 40px;
 }
 
 .studio-askbox {
@@ -1429,6 +1442,14 @@ textarea.design-code,
 .studio-more-body {
   gap: 10px;
   padding-top: 6px;
+}
+
+.studio-ph-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .studio-log {
@@ -1811,14 +1832,31 @@ textarea.design-code,
 
 .studio-drop {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 28px;
-  border: 2px dashed var(--ds-color-neutral-border-default);
-  border-radius: 10px;
-  text-align: center;
+  gap: var(--ds-size-3);
+  padding: var(--ds-size-2) var(--ds-size-3);
+  border: 1px dashed var(--ds-color-neutral-border-default);
+  border-radius: var(--ds-border-radius-md);
+  color: var(--ds-color-neutral-text-subtle);
   background: var(--ds-color-neutral-background-tinted);
+}
+
+.studio-sec.studio-new {
+  gap: var(--ds-size-4);
+  font-size: inherit;
+}
+
+.studio-new-foot {
+  align-items: center;
+  gap: var(--ds-size-3);
+  border-bottom: 0;
+}
+
+.studio-dialog > .studio-ph {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ds-color-neutral-background-default);
 }
 
 .studio-shot {

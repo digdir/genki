@@ -664,13 +664,26 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     return req.json(result);
   };
 
+  let authorized = true;
+  const lastUsedAt = () => new Date(Date.now() - 4 * 60_000).toISOString();
+
   const connector = (req: MockRequest, rest: string[]) => {
     const { method } = req;
     if (method === 'GET' && rest.length === 0)
       return req.json({
         url: 'http://localhost:8080/mcp/design',
-        lastUsedAt: '2026-11-28T14:05:00.000Z',
+        ...(authorized ? { lastUsedAt: lastUsedAt() } : {}),
       });
+    if (method === 'GET' && rest[0] === 'status')
+      return req.json(
+        authorized
+          ? {
+              authorized,
+              authorizedUntil: new Date(Date.now() + 6 * 3600_000).toISOString(),
+              lastUsedAt: lastUsedAt(),
+            }
+          : { authorized },
+      );
     if (rest[0] === 'requests' && rest[1] === 'gone') return req.notFound();
     if (method === 'GET' && rest[0] === 'requests' && rest[1])
       return req.json({
@@ -689,7 +702,10 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
             : 'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s',
       });
     }
-    if (method === 'DELETE' && rest[0] === 'grants') return req.json({ ended: 2 });
+    if (method === 'DELETE' && rest[0] === 'grants') {
+      authorized = false;
+      return req.json({ ended: 2 });
+    }
     return req.notFound();
   };
 
@@ -747,6 +763,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     }
     if (!handoff) return req.notFound();
     handoffReads += 1;
+    if (authorized) handoff.readAt ??= new Date().toISOString();
     if (!handoff.answered && handoffReads > 1) {
       const version = answer(tenant, handoff);
       if (version) handoff.answered = { edition: version, at: new Date().toISOString() };

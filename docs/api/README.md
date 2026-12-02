@@ -75,6 +75,11 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: whether Claude is connected in Utforming
+
+- New, behind `blockStudio`: `GET /tenants/{tenant}/design-connector/status` (`manage-services`), the caller's own status in that organisation: `authorized` while a grant they approved there is live, `authorizedUntil` when it ends, and `lastUsedAt`. `DELETE /tenants/{tenant}/design-connector/grants` ends it at once.
+- `GET /tenants/{tenant}/design-connector/request` adds `readAt`, when Claude first read the request.
+
 ### 2026-12-02: longer demo briefs
 
 - `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.

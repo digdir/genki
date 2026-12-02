@@ -219,6 +219,9 @@ describe('task 3: ask Claude through the connector and take part of the answer',
     await within(panel()).findByRole('heading', { name: 'Forespørsel til Claude' });
     expect(within(panel()).getByText('Venter')).toBeTruthy();
     expect(within(panel()).getByText('Svar på Utforming-forespørselen min')).toBeTruthy();
+    expect(
+      await within(panel()).findByText('Claude har hentet den', undefined, { timeout: 6000 }),
+    ).toBeTruthy();
     expect(within(panel()).getByRole('button', { name: /Kopier/ })).toBeTruthy();
     await within(panel()).findByRole('heading', { name: 'Nytt fra Claude' }, { timeout: 6000 });
     expect(within(panel()).getByText('Ferdig')).toBeTruthy();
@@ -577,7 +580,7 @@ describe('a new design element', () => {
     fireEvent.change(within(sheet()).getByRole('textbox', { name: 'Hva skal det gjøre?' }), {
       target: { value: 'forslag til spørsmål' },
     });
-    fireEvent.click(within(sheet()).getByRole('button', { name: 'Høyre panel' }));
+    fireEvent.click(within(sheet()).getByRole('radio', { name: 'Høyre panel' }));
     fireEvent.click(make());
     const link = await within(sheet()).findByRole('link', { name: /Åpne Claude/ });
     expect(new URL(link.getAttribute('href') ?? '').searchParams.get('q')).toBe(
@@ -601,12 +604,30 @@ describe('a new design element', () => {
     expect(sheet.textContent).not.toContain('import_design');
   });
 
+  it('keeps the HTML field hidden until the person asks for it, and says why it cannot start only when tried', async () => {
+    await studioAt('#/design/new');
+    await screen.findAllByRole('link', { name: /Kildeliste/ });
+    const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    const html = () =>
+      within(sheet).queryByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' });
+
+    expect(html()).toBeNull();
+    expect(within(sheet).queryByText('Beskriv det eller legg ved et skjermbilde.')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
+    expect(within(sheet).getByText('Beskriv det eller legg ved et skjermbilde.')).toBeTruthy();
+    fireEvent.click(within(sheet).getByText('Har du HTML eller en lenke?'));
+    expect(await within(sheet).findByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' })).toBeTruthy();
+  });
+
   it('makes an element from pasted HTML alone', async () => {
     await studioAt('#/design/new');
     await screen.findAllByRole('link', { name: /Kildeliste/ });
     const sheet = screen.getByRole('dialog', { name: 'Nytt designelement' });
+    fireEvent.click(within(sheet).getByText('Har du HTML eller en lenke?'));
     fireEvent.change(
-      within(sheet).getByRole('textbox', { name: 'HTML eller lenke til en Claude-artefakt' }),
+      await within(sheet).findByRole('textbox', {
+        name: 'HTML eller lenke til en Claude-artefakt',
+      }),
       { target: { value: '<div class="border">Hei</div>' } },
     );
     fireEvent.click(within(sheet).getByRole('button', { name: '✦ Lag i Claude' }));
@@ -642,27 +663,65 @@ describe('a new design element', () => {
   });
 });
 
+const withStatus = (authorized: boolean) => {
+  const base = mockFetch();
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url, 'http://mock').pathname.endsWith('/design-connector/status'))
+      return Response.json(
+        authorized
+          ? { authorized, authorizedUntil: '2099-01-01T00:00:00.000Z' }
+          : { authorized },
+      );
+    return base(input, init);
+  };
+  return fetch;
+};
+
 describe('Claude Code', () => {
   it('shows the connector address and the command from the Claude menu, and ends every connection', async () => {
     await open('999888777/kildeliste');
-    fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
     fireEvent.click(screen.getByRole('button', { name: 'Koble til Claude Code' }));
     expect(await screen.findByText('http://localhost:8080/mcp/design')).toBeTruthy();
-    expect(screen.getByText(/^Sist brukt /)).toBeTruthy();
     expect(
       screen.getByText(
         'claude mcp add --transport http genki-design http://localhost:8080/mcp/design',
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Koble fra Claude' }));
-    expect(await screen.findByText('Koblet fra. Claude må koble til på nytt.')).toBeTruthy();
+    expect(await screen.findByText('Koblingen er avsluttet')).toBeTruthy();
+  });
+
+  it('Utforming says Claude is connected only when the person has authorised the connector', async () => {
+    await open('999888777/kildeliste', withStatus(false));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · ikke koblet til' }));
+    expect(screen.getByText('Claude er ikke koblet til ennå')).toBeTruthy();
+    expect(screen.queryByText(/Claude er koblet til/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Koble til' }));
+    expect(await screen.findByText('http://localhost:8080/mcp/design')).toBeTruthy();
+    cleanup();
+
+    await open('999888777/kildeliste', withStatus(true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
+    expect(screen.getByText('Claude er koblet til')).toBeTruthy();
+  });
+
+  it('ending the connection shows it as not connected', async () => {
+    await open('999888777/kildeliste');
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude · koblet til' }));
+    expect(screen.getByText(/^Claude er koblet til · sist brukt /)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Koble til Claude Code' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Koble fra Claude' }));
+    expect(await screen.findByText('Koblingen er avsluttet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Claude · ikke koblet til' })).toBeTruthy();
   });
 
   it('says Claude cannot connect yet where the API has no connector', async () => {
     const base = mockFetch();
     await open('999888777/kildeliste', async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (new URL(url, 'http://mock').pathname.endsWith('/design-connector'))
+      if (/\/design-connector(\/status)?$/.test(new URL(url, 'http://mock').pathname))
         return Response.json({ title: 'Not found', status: 404 }, { status: 404 });
       return base(input, init);
     });
