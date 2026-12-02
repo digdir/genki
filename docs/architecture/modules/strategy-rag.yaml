@@ -9,7 +9,8 @@ packages:
   - '@genai/strategy-rag'
 summary: Retrieve context for the question, then synthesise one cited answer.
 description: Uses the retrieval pipeline injected by the composition root and the agent-loop
-  citation helpers, so citations number documents the same way KA does.
+  citation helpers, so citations number documents the same way KA does, or excerpts when the
+  service sets citeBy excerpt.
 responsibilities:
   - Retrieve with the configured pipeline
   - Synthesise a cited answer

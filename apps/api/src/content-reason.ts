@@ -211,9 +211,9 @@ export const contentGatedKernel = (
     describe: (principal) => kernel.describe(principal),
     invoke: (principal, capability, input, options) =>
       kernel.invoke(principal, capability, input, options),
-    resume: async (principal, task, interrupt, response) => {
+    resume: async (principal, task, interrupt, response, options) => {
       await check(principal, task, 'kernel resume');
-      return kernel.resume(principal, task, interrupt, response);
+      return kernel.resume(principal, task, interrupt, response, options);
     },
     cancel: async (principal, task) => {
       await check(principal, task, 'kernel cancel');

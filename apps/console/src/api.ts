@@ -25,7 +25,7 @@ import type {
   TenantFlag,
   TenantHostname,
   TenantOverview,
-  TenantPerson,
+  TenantPeople,
   TenantUsage,
 } from './operator-types';
 import { tenantLabel } from './tenant-names';
@@ -918,9 +918,12 @@ export const createApiClient = ({
       call<LinePreview>('GET', `/operator/demo-line-previews/${encodeURIComponent(previewId)}`, {
         signal,
       }),
-    draftDemo: (description: string, demo?: string) =>
+    draftDemo: (
+      description: string,
+      options: { demo?: string; app?: 'portal' | 'console'; minutes?: number } = {},
+    ) =>
       call<DemoDraft>('POST', '/operator/demo-drafts', {
-        body: demo ? { description, demo } : { description },
+        body: { description, ...options },
       }),
     demoVoices: (signal?: AbortSignal) =>
       call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
@@ -1482,14 +1485,10 @@ export const createApiClient = ({
         `/operator/tenants/${encodeURIComponent(tenant)}/private-networks`,
         { signal },
       ),
-    tenantPeople: async (tenant: string, signal?: AbortSignal) =>
-      (
-        await call<{ people: TenantPerson[] }>(
-          'GET',
-          `/tenants/${encodeURIComponent(tenant)}/access/people`,
-          { signal },
-        )
-      ).people,
+    tenantPeople: (tenant: string, signal?: AbortSignal) =>
+      call<TenantPeople>('GET', `/tenants/${encodeURIComponent(tenant)}/access/people`, {
+        signal,
+      }),
     failedRuns: async (from: string | undefined, signal?: AbortSignal) =>
       (
         await call<{ data: FailedRun[] }>(

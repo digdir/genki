@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  demoBriefMaxChars,
   demoVoiceOf,
   demoVoices,
   maxCostCapUsd,
@@ -75,6 +76,7 @@ import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { documentDemoDirectorRoutes } from './openapi/demo-director.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { runPlatformService } from './platform-services.js';
+import { storedSystemReason } from './system-reasons.js';
 
 export const directorUnavailableType = 'urn:genai:problem:demo-director-unavailable';
 export const directorFailedType = 'urn:genai:problem:demo-director-failed';
@@ -110,7 +112,7 @@ export const directorRequest = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(2000)
+    .max(demoBriefMaxChars)
     .refine(
       (text) => !secretPathIn(text),
       'this looks like a key or token; keys belong in Key Vault, never in a demo',
@@ -840,7 +842,7 @@ export const createDemoDirectorModule =
               'platform.demo.recording.finish',
               {
                 tenant,
-                reason: 'recorded by the demo recorder',
+                reason: storedSystemReason('demoRecorder'),
                 target: `demo-line-preview:${id}`,
               },
               () =>

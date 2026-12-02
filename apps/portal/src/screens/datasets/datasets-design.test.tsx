@@ -86,6 +86,16 @@ const nettsider = `#/datasets/${encodeURIComponent('999888777/nettsider')}`;
 const writes = (calls: Call[]) =>
   calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url.replace(/^\/api/, '')}`);
 
+const removeAll = async () => {
+  const table = await docsTable();
+  fireEvent.click(
+    within(table).getByRole('checkbox', { name: 'Velg alle opplastede filer på siden' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern fra dokumentsamlingen' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Fjern \d+ fil/ }));
+};
+
 const problem = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify({ title: 'Feil', status, ...body }), {
     status,
@@ -440,7 +450,7 @@ describe('dataset Innhold tab', () => {
     );
   });
 
-  it('asks before removing, names the count, and removes each chosen file with a reason', async () => {
+  it('asks before removing, removes each chosen file with a reason, and reads the collection in again so they leave the search', async () => {
     const { calls, fetch } = recorded({
       uploads: {
         '999888777/veiledere': [
@@ -464,9 +474,14 @@ describe('dataset Innhold tab', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE').length).toBe(3));
     expect(
       await screen.findByText(
-        '3 filer er fjernet. Dokumentene forsvinner fra søket ved neste innlesing.',
+        '3 filer er fjernet. De forsvinner fra søket når innlesingen er ferdig.',
       ),
     ).toBeTruthy();
+    await waitFor(() =>
+      expect(writes(calls)).toContain(
+        'POST /tenants/999888777/datasets/veiledere/pipelines/upload/execute',
+      ),
+    );
     const removed = calls.filter((c) => c.method === 'DELETE');
     expect(removed.map((c) => decodeURIComponent(c.url.split('/uploads/')[1] ?? ''))).toEqual([
       'Rundskriv 3-2026.pdf',
@@ -477,6 +492,43 @@ describe('dataset Innhold tab', () => {
       'Fjernet Rundskriv 3-2026.pdf fra Veiledere og rundskriv i Innhold',
     );
     expect(screen.queryByRole('region', { name: 'Valgte dokumenter' })).toBeNull();
+  });
+
+  it('says a removed file is not ingested when the collection has no ingestion', async () => {
+    const { calls, fetch } = recorded({ pipelines: { '999888777/veiledere': [] } });
+    await renderLive(veiledere, fetch);
+    await removeAll();
+
+    expect(
+      await screen.findByText(
+        'Lagret, men ikke lest inn, så søket er som før. Dokumentsamlingen har ingen innlesing ennå.',
+      ),
+    ).toBeTruthy();
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
+  it('ingests after a removal once the ingestion setup has loaded', async () => {
+    const { calls, fetch: recordedFetch } = recorded();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if ((init?.method ?? 'GET') === 'GET' && /\/veiledere\/pipelines$/.test(urlOf(input)))
+        await held;
+      return recordedFetch(input, init);
+    };
+    await renderLive(veiledere, fetch);
+    await removeAll();
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+
+    release();
+    await waitFor(() =>
+      expect(writes(calls)).toContain(
+        'POST /tenants/999888777/datasets/veiledere/pipelines/upload/execute',
+      ),
+    );
   });
 
   it('names the files it could not remove and keeps them chosen', async () => {
@@ -700,6 +752,40 @@ describe('dataset header', () => {
     expect(writes(calls)).toEqual(['POST /tenants/999888777/datasets/veiledere/uploads']);
   });
 
+  it('an upload or file delete under Innstillinger in a dataset on the knowledge database starts no full run', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(`${veiledere}/source`, fetch);
+    const files = await screen.findByRole('list', { name: 'Opplastede filer' });
+    const zone = screen.getByLabelText('Last opp filer').closest('.drop-zone') as HTMLElement;
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(['a'], 'Ny veileder.pdf')] } });
+    expect(await screen.findByText('Filene er lastet opp og leses inn nå.')).toBeTruthy();
+
+    fireEvent.click(within(files).getAllByRole('button', { name: /^Slett / })[0] as HTMLElement);
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Fjern 1 fil' }),
+    );
+    expect(await screen.findByText(/er slettet\. Den forsvinner fra søket/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.includes('/pipelines/upload/executions')).length,
+      ).toBeGreaterThan(2),
+    );
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
+  it('removing files in Innhold from a dataset on the knowledge database follows their push run', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(veiledere, fetch);
+    await removeAll();
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.includes('/pipelines/upload/executions')).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
   it('after an upload the portal watches the push run the upload names, not the newest run', async () => {
     const mine: ExecutionView = {
       id: 'push-mine',
@@ -765,7 +851,9 @@ describe('dataset ingestions', () => {
     await renderLive(`${veiledere}/ingestions`, fetch);
     fireEvent.click(await screen.findByRole('button', { name: /18\. november 2026/ }));
     expect(
-      screen.getByText('Filen har ikke tekst vi kan lese, for eksempel et skannet dokument.'),
+      screen.getByText(
+        'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument. Lagre den som søkbar PDF (OCR) eller som tekst, og last den opp på nytt.',
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /tekstgjenkjenning/i })).toBeNull();
   });
@@ -1186,7 +1274,7 @@ describe('deleting an endpoint dataset', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Slett dokumentsamlingen' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain(
-      'Tilkoblingen til endepunktet og API-nøkkelen slettes også.',
+      'Tilkoblingen til endepunktet og API-nøkkelen slettes. Dokumentene ligger hos dere og berøres ikke.',
     );
     fireEvent.change(
       within(dialog).getByLabelText('Skriv navnet på dokumentsamlingen for å bekrefte'),
@@ -1200,5 +1288,26 @@ describe('deleting an endpoint dataset', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Slett dokumentsamlingen' }));
     expect(await screen.findByText(/Tilkoblingen endpoint-saksarkivet er fjernet\./)).toBeTruthy();
     expect(writes(calls)).toEqual(['DELETE /tenants/999888777/datasets/saksarkivet']);
+  });
+});
+
+describe('where an own endpoint processes the data', () => {
+  it('changes the data location of an endpoint dataset in Innstillinger, with a reason', async () => {
+    const { calls, fetch } = recorded({ datasets: [...exampleLiveDatasets, endpointDataset] });
+    await renderLive(`#/datasets/${encodeURIComponent('999888777/saksarkivet')}/source`, fetch);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Hvor behandles dataene?' }), {
+      target: { value: 'eu' },
+    });
+    const bar = screen.getByRole('region', { name: 'Du har endringer som ikke er lagret' });
+    fireEvent.change(within(bar).getByLabelText('Begrunnelse'), {
+      target: { value: 'Endepunktet er flyttet til EU' },
+    });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Lagre endringene' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ residency: 'eu' }),
+    );
+    expect(writes(calls)).toEqual(['PUT /tenants/999888777/datasets/saksarkivet']);
+    expect(screen.queryByRole('region', { name: 'Filtre' })).toBeNull();
   });
 });

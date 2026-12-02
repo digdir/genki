@@ -92,6 +92,20 @@ export type CaseExpectation = z.infer<typeof caseExpectation>;
 export const expectedFor = (type: CaseType, text: string | undefined) =>
   !text ? {} : type === 'criteria' ? { criteria: { criteria: text } } : { referenceAnswer: text };
 
+export const optInEvaluators = ['claim-support', 'trajectory'] as const;
+export type OptInEvaluator = (typeof optInEvaluators)[number];
+
+export const testSetEvaluator = z
+  .strictObject({
+    id: z.enum(optInEvaluators),
+    model: z.string().min(1).optional(),
+  })
+  .refine((e) => e.id !== 'trajectory' || e.model === undefined, {
+    message: 'trajectory takes no model',
+    path: ['model'],
+  });
+export type TestSetEvaluator = z.infer<typeof testSetEvaluator>;
+
 export const testSet = z
   .strictObject({
     apiVersion: z.literal('genai/v1'),
@@ -106,6 +120,7 @@ export const testSet = z
       service: slug.optional(),
       corpus: z.string().optional(),
       provenance: z.record(z.string(), z.unknown()).optional(),
+      evaluators: z.array(testSetEvaluator).optional(),
       cases: z.array(testCase),
     }),
   })
@@ -180,12 +195,13 @@ export const gate = z
   .strictObject({
     id: slug,
     metric: z.string().min(1),
-    kind: z.enum(['threshold', 'no-regression']),
+    kind: z.enum(['threshold', 'no-regression', 'no-decrease']),
     threshold: z.number().min(0).max(1).optional(),
     maxRegression: z.number().min(0).max(1).default(0),
     perTag: z.boolean().default(false),
     languages: z.array(z.enum(caseLanguages)).optional(),
     split: z.enum(splits).default('validation'),
+    mode: z.enum(['block', 'report']).optional(),
   })
   .refine(
     (g) => g.kind !== 'threshold' || g.threshold !== undefined,

@@ -372,6 +372,29 @@ describe('service definitions', () => {
     expect(validateDefinition(service('global'), outsideEu).ok).toBe(true);
   });
 
+  it("a reranker in the EU data zone keeps a service's residency", () => {
+    const service = (residency: string) =>
+      withSpec({
+        model: { primary: 'foundry/gpt-4o', residency },
+        knowledge: { datasets: [{ dataset: 'digdir/kudos' }], reranker: 'omrangering' },
+      });
+    const inEu = { ...plugins, rerankerResidency: () => 'eu' as const };
+
+    expect(validateDefinition(service('eu'), inEu).ok).toBe(true);
+    expect(validateDefinition(service('global'), inEu).ok).toBe(true);
+    const result = validateDefinition(service('global'), {
+      ...inEu,
+      datasetLocation: (): DatasetLocation => ({ stored: 'global' }),
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    expect(
+      serviceDataLocation((result.definition as ServiceDefinition).spec, {
+        ...inEu,
+        datasetLocation: (): DatasetLocation => ({ stored: 'global' }),
+      }),
+    ).toBe('global');
+  });
+
   it('refuses a remote agent that declares a wider residency than the service requires', () => {
     const service = (endpoint: string, residency: string) =>
       withSpec({
@@ -1084,6 +1107,28 @@ describe('compiling a service into capabilities', () => {
     expect(
       borealis?.capability.grants.filter((g) => g.port === 'model').map((g) => g.ref.id),
     ).not.toContain('foundry/gpt-4o');
+  });
+
+  it('grants the verifier role its own model and passes the role to the strategy', () => {
+    const result = validateService(
+      withSpec({
+        model: {
+          primary: 'foundry/gpt-4o',
+          roles: { verifier: 'aivar/borealis' },
+          residency: 'norway',
+        },
+      }),
+      plugins,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+
+    const [compiled] = toCapabilities(result.definition, 1);
+    expect(
+      compiled?.capability.grants.filter((g) => g.port === 'model').map((g) => g.ref.id),
+    ).toContain('aivar/borealis');
+    expect(compiled?.capability.config).toMatchObject({
+      model: { roles: { verifier: 'aivar/borealis' } },
+    });
   });
 
   it('shares a capability with every tenant when the service says so', () => {

@@ -6,6 +6,7 @@ import {
   Label,
   Paragraph,
   Switch,
+  Tag,
   ToggleGroup,
 } from '@digdir/designsystemet-react';
 import { useState } from 'react';
@@ -425,13 +426,16 @@ const Waiting = ({
 }) => {
   const ctx = useStudio();
   const t = useT();
+  const sentence = t('studio.fetchSentence');
   return (
     <>
       <div className="studio-ph">
-        <span className="studio-spin" aria-hidden="true" />
         <Heading level={2} data-size="2xs" id="studio-panel-h">
-          {t('studio.waiting')}
+          {t('studio.requestTitle')}
         </Heading>
+        <Tag data-size="sm" data-color="warning">
+          {t('studio.stateWaiting')}
+        </Tag>
       </div>
       <div className="studio-sec">
         <div className="studio-cmsg">«{claude.text}»</div>
@@ -442,9 +446,15 @@ const Waiting = ({
             version: claude.base,
           })}
         </span>
+      </div>
+      <div className="studio-sec">
+        <span>{t('studio.fetchInClaude')}</span>
+        <div className="studio-row">
+          <code className="studio-say">{sentence}</code>
+          <CopyButton text={sentence} label={t('studio.copy')} />
+        </div>
         <div className="studio-row">
           <OpenClaude prompt={claude.prompt} />
-          <CopyButton text={claude.prompt} label={t('studio.copy')} />
         </div>
         <details className="studio-more">
           <summary>{t('studio.prompt')}</summary>
@@ -503,6 +513,9 @@ const Review = ({
         <Heading level={2} data-size="2xs" id="studio-panel-h">
           {t('studio.newFromClaude')}
         </Heading>
+        <Tag data-size="sm" data-color="success">
+          {t('studio.stateDone')}
+        </Tag>
       </div>
       <div className="studio-sec">
         <span className="studio-sub">

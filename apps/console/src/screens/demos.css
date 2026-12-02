@@ -1188,6 +1188,15 @@ a.dstudio-crumb:hover {
   resize: none;
 }
 
+.dchat-count {
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: 12.5px;
+}
+
+.dchat-count.is-over {
+  color: var(--ds-color-danger-text-default);
+}
+
 .mini-button {
   padding: 2px 4px;
   border: 0;

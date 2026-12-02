@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { expectAccessible, renderAt } from '../../test-utils';
+import { App } from '../../App';
+import { mockAnsattporten } from '../../auth';
+import { expectAccessible, kari, renderAt, withInterface } from '../../test-utils';
 
 beforeEach(() => {
   window.location.hash = '';
@@ -53,13 +55,26 @@ describe("the footer of a published service's Oppsett", () => {
 });
 
 describe('Avansert → API-nøkler og kanaler of a published service', () => {
-  it('shows API keys, address and clients under Avansert → Kanaler for a published service', async () => {
+  it('shows API keys and clients under Avansert → Kanaler for a published service, and no own web page without an interface', async () => {
     await open('#/services/rapportassistenten/advanced/channels');
     expect(
       await screen.findByRole('button', { name: 'Lag API-nøkkel' }, { timeout: 5000 }),
     ).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'API-nøkler' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'Egne løsninger' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 3, name: 'Egen nettside' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Egen nettside' })).toBeNull();
+  });
+
+  it('shows one address block under Avansert → Kanaler for a service with an interface', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten/advanced/channels';
+    render(
+      <App auth={auth} fetch={withInterface(/\/definitions\/services\/rapportassistenten/)} live />,
+    );
+    expect(
+      await screen.findByRole('heading', { level: 3, name: 'Adresse' }, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 3, name: 'Egen nettside' })).toBeNull();
   });
 });
