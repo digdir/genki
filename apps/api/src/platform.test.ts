@@ -920,6 +920,58 @@ describe("a tenant's change list", () => {
     }
   });
 
+  it('names an operator who acts in their own organisation like any member of it', async () => {
+    const { send } = setup();
+    await send('/definitions', 'group-operator', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Gro Drift',
+    });
+
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asTenant[0]).toMatchObject({
+      actor: 'employee:test:gruppe-drift',
+      actorName: 'Gro Drift',
+    });
+  });
+
+  it('keeps an operator who acts in an organisation they do not belong to an operator, unnamed', async () => {
+    const { send } = setup();
+    await send('/definitions', 'operator-employed-at-other', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+      name: 'Ola Drift',
+    });
+
+    const asTenant = await listed<{ actor: string; actorName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(asTenant[0]?.actor).toBe('operator:test:drift');
+    expect(asTenant[0]).not.toHaveProperty('actorName');
+  });
+
+  it("gives each entry its target's name when the platform knows one, asked for the log's organisation", async () => {
+    const asked: [string, string[]][] = [];
+    const { send } = setup({
+      targetNames: async (tenant, targets) => {
+        asked.push([tenant, targets]);
+        return new Map([['Service:klarsprak@1', 'Klarspråk']]);
+      },
+    });
+    await send('/definitions', 'kari', {
+      body: { definition: klarsprak(), files },
+      reason: 'første versjon',
+    });
+
+    const entries = await listed<{ target: string; targetName?: string }>(
+      await send(`/tenants/${digdir}/audit`, 'kari'),
+    );
+    expect(entries[0]).toMatchObject({ target: 'Service:klarsprak@1', targetName: 'Klarspråk' });
+    expect(asked).toEqual([[digdir, ['Service:klarsprak@1']]]);
+  });
+
   it("gives a reason the portal wrote in the reader's language and marks it, and a typed reason as written", async () => {
     const { app, send } = setup();
     await send('/definitions', 'kari', {
@@ -1015,5 +1067,28 @@ describe('the signed-in person', () => {
 
     expect(await me(true)).toMatchObject({ rightsFrom: 'entra-groups' });
     expect(await me(false)).not.toHaveProperty('rightsFrom');
+  });
+
+  it('names who adds people to the Entra ID groups only when the groups give the rights', async () => {
+    const { store, admin, settings } = setup();
+    const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant: digdir };
+    const me = async (rightsFromEntraGroups: boolean) =>
+      body<Record<string, unknown>>(
+        await createApp('test', {
+          platform: {
+            store,
+            plugins,
+            settings,
+            admin,
+            auth: { authenticate: async () => kari },
+            tasks: { task: async () => undefined, events: async () => [] },
+            rightsFromEntraGroups,
+            accessContact: 'Plattformteamet, genki@example.no',
+          },
+        }).request('/me', { headers: { authorization: 'Bearer kari' } }),
+      );
+
+    expect(await me(true)).toMatchObject({ accessContact: 'Plattformteamet, genki@example.no' });
+    expect(await me(false)).not.toHaveProperty('accessContact');
   });
 });

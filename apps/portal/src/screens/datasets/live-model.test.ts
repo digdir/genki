@@ -260,6 +260,15 @@ describe('a file skipped for having no readable text', () => {
     expect(text).not.toMatch(/tekstgjenkjenning|slått på|text recognition|turned on/i);
     expect(text).toMatch(/skannet|scanned/);
   });
+
+  it.each(['nb', 'en'] as const)(
+    'tells the owner what to do with a scanned file in %s',
+    (locale) => {
+      expect(reasonText(translator(locale), 'no_text')).toMatch(
+        /søkbar PDF.*last den opp på nytt|searchable PDF.*upload it again/,
+      );
+    },
+  );
 });
 
 describe('a document skipped for chunking to nothing', () => {

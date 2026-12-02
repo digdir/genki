@@ -17,7 +17,7 @@ describe('spinners in the portal', () => {
   it('shows a spinner only inside a button after a click, through BusyButton', () => {
     expect(sources.length).toBeGreaterThan(100);
     const spinning = sources
-      .filter(([, text]) => /<Spinner\b|ds-spinner/.test(text))
+      .filter(([, text]) => /<Spinner\b|ds-spinner|studio-spin/.test(text))
       .map(([file]) => file.replaceAll('\\', '/'));
     expect(spinning).toEqual([]);
   });

@@ -939,6 +939,27 @@ describe('the design connector for Claude', () => {
       ),
     ).toMatchObject({ actor: 'employee:test:kari', outcome: 'applied' });
   });
+
+  it('marks what the person did through Claude as done through the connector, and the connection itself not', async () => {
+    const { connect, callTool, admin } = await boot();
+    const { access_token } = await connect();
+    await callTool(access_token, 'import_design', {
+      name: 'Velkommen',
+      html: design('plain.html'),
+    });
+
+    const audit = await admin.audit(digdir);
+
+    expect(audit.find((a) => a.action === 'platform.design-connector.connect')).not.toHaveProperty(
+      'via',
+    );
+    expect(
+      audit.find(
+        (a) =>
+          a.action === 'platform.service.publish' && a.reason?.startsWith('Importert fra Claude'),
+      ),
+    ).toMatchObject({ actor: 'employee:test:kari', via: 'design-connector' });
+  });
 });
 
 describe('the design connector v2 tools', () => {

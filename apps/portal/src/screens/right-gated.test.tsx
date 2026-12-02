@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockAnsattporten } from '../auth';
@@ -228,5 +228,22 @@ describe('rights in live mode', () => {
     await renderAs('#/integrations?tab=keys', manager, fromApi('999888777', ['use-services']));
     const create = await screen.findByRole('button', { name: 'Ny API-nøkkel' });
     await expect.poll(() => create.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
+describe('runs waiting for approval in «Trenger deg nå»', () => {
+  const asksFor = (calls: string[]) =>
+    calls.filter((c) => c.startsWith('GET') && c.includes('status=interrupted'));
+
+  it("asks only for my own waiting runs when I cannot answer anyone else's", async () => {
+    const calls = await renderAs('#/overview', useOnly);
+    await waitFor(() => expect(asksFor(calls)).toHaveLength(1));
+    expect(asksFor(calls)[0]).toContain('actor=me');
+  });
+
+  it('asks for every waiting run when I may answer them all', async () => {
+    const calls = await renderAs('#/overview', manager);
+    await waitFor(() => expect(asksFor(calls)).toHaveLength(1));
+    expect(asksFor(calls)[0]).not.toContain('actor=');
   });
 });

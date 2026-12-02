@@ -309,6 +309,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const now = options.now ?? (() => new Date());
   const live = new Map<string, Live>();
+  const resuming = new Set<string>();
   const idle: (() => void)[] = [];
   let stopping = false;
   const settleIdle = () => {
@@ -976,32 +977,50 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     invoke: (principal, capabilityId, input, invokeOptions) =>
       invoke(principal, capabilityId, input, invokeOptions),
 
-    resume: async (principal, taskId, interruptId, response) => {
+    resume: async (principal, taskId, interruptId, response, resumeOptions = {}) => {
       const stored = await authorize(principal, taskId, 'resume');
       const pending = stored.task.pendingInterrupt;
-      if (stored.task.status !== 'interrupted' || pending?.id !== interruptId) {
+      if (
+        resuming.has(taskId) ||
+        stored.task.status !== 'interrupted' ||
+        pending?.id !== interruptId
+      ) {
         throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
       }
       if (pending.expiresAt && Date.parse(pending.expiresAt) < now().getTime()) {
         throw new KernelError('invalid_state', `interrupt ${interruptId} has expired`);
       }
       if (stopping) throw new KernelError('server_stopped', 'the server is stopping');
+      const responder =
+        principal.kind === 'operator' && resumeOptions.onBehalfOf
+          ? resumeOptions.onBehalfOf
+          : principal;
       const l = revive(stored);
       if (!l.strategy.resume)
         throw new KernelError('invalid_state', `strategy ${l.strategy.id} cannot resume`);
       const resumeStrategy = l.strategy.resume.bind(l.strategy);
-      delete l.task.pendingInterrupt;
-      l.responder = principal;
-      await emit(
-        l,
-        {
-          type: 'kernel.interrupt.resolved',
-          data: { interrupt: interruptId, responder: principalRef(principal), response },
-          audience: 'audit',
-        },
-        principalRef(principal),
-      );
+      resuming.add(taskId);
+      try {
+        const current = (await load(taskId)).task;
+        if (current.status !== 'interrupted' || current.pendingInterrupt?.id !== interruptId)
+          throw new KernelError('invalid_state', `task ${taskId} is not waiting on ${interruptId}`);
+        delete l.task.pendingInterrupt;
+        l.responder = responder;
+        await emit(
+          l,
+          {
+            type: 'kernel.interrupt.resolved',
+            data: { interrupt: interruptId, responder: principalRef(responder), response },
+            audience: 'audit',
+          },
+          principalRef(principal),
+        );
+      } catch (error) {
+        resuming.delete(taskId);
+        throw error;
+      }
       const run = runFor(l, l.lastSeq + 1);
+      void run.result.catch(() => undefined).finally(() => resuming.delete(taskId));
       runInBackground(l, () =>
         resumeStrategy(contextFor(l), l.checkpoint, response, l.capability.config),
       );
