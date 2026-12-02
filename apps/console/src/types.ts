@@ -1068,6 +1068,16 @@ export interface QuarantinedDefinition {
   at: string;
 }
 
+/** Data on the knowledge server for a dataset the catalog has never known (issue 250). */
+export interface KnowledgeOrphan {
+  dataset: string;
+  generations: string[];
+  documents: number;
+  chunks: number;
+  lastChange?: string;
+  checkedAt: string;
+}
+
 export type ApiBindings = Record<ModelOperation, string>;
 
 export interface ModelApi {

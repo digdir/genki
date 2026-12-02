@@ -28,6 +28,7 @@ import type { WorkloadTrust } from './binder-token.js';
 import type { CatalogRegistry } from './catalog-registry.js';
 import type { ChangeTopic } from './change-feed.js';
 import type { ConfigEntryStore } from './config-store.js';
+import type { DatasetDrops } from '@genai/composition';
 import type { ApiLog } from './failure-log.js';
 import type { OperationsOverview } from './operations.js';
 import type { DraftDecoration, DraftRunner, ModelPrice } from './draft-runner.js';
@@ -63,6 +64,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  /** Finished drops of deleted datasets on the knowledge database (issue 250). */
+  datasetDrops?: Pick<DatasetDrops, 'list'>;
   blockDrafts: BlockDraftStore;
   flags: Flags;
   models: ModelRouter;

@@ -152,6 +152,7 @@ import {
   type HeavyDeps,
 } from './heavy-work.js';
 import { dropWork } from './knowledge-drop.js';
+import { knownDatasets } from './knowledge-orphans.js';
 import { fieldsWork } from './knowledge-fields.js';
 import {
   convertConcurrencyOf,
@@ -440,6 +441,22 @@ const heavyDeps: HeavyDeps | undefined = knowledgeServer?.pools.owner
       report: (id, counts, mode) =>
         knowledgeRunRecords?.report(id, counts, mode) ?? Promise.resolve(),
       running: heavyRunning(),
+      // Data for a dataset the catalog has never known is reported to operators (issue 250).
+      ...(db
+        ? {
+            orphans: {
+              server: knowledgeHeavyWork(knowledgeServer.pools.owner),
+              known: () =>
+                knownDatasets(
+                  db.configEntries,
+                  runtimeFor('compare the knowledge server with the catalog')
+                    .writers.datasetIds()
+                    .map((id) => ({ id })),
+                ),
+              store: db.knowledgeOrphans,
+            },
+          }
+        : {}),
     }
   : undefined;
 // Writers that give way log who holds the generation's lock, once a minute at most (issue 948).
@@ -512,6 +529,9 @@ const knowledgeHandlers =
               `${run.dataset}#${run.pipeline}`,
             )
           ).find((entry) => entry.version === run.pipelineVersion && !entry.deleted)?.spec,
+        deletedFromCatalog: async (dataset) =>
+          (await db.configEntries.history('dataset', executionScope(dataset), dataset)).at(-1)
+            ?.deleted === true,
         dataset: (id, signal) => {
           try {
             return runtimeFor('read the catalog').writers.open(id, { signal }).dataset;
@@ -630,6 +650,9 @@ const workerJobs = db
               dropWork({
                 datasets: knowledgeServerDatasets,
                 server: knowledgeHeavyWork(knowledgeServer.pools.owner),
+                catalog: async (scope, id) =>
+                  (await db.configEntries.history('dataset', scope, id)).at(-1),
+                drops: db.datasetDrops,
                 bound: () => knowledgeBinding.knowledgeBound(),
                 log,
               }),
@@ -776,7 +799,7 @@ const runtime = await createRuntime({
   secrets,
   vault,
   settings,
-  ...(db ? { configEntries: db.configEntries } : {}),
+  ...(db ? { configEntries: db.configEntries, datasetDrops: db.datasetDrops } : {}),
   definitions: (plugins, sharedSkill) =>
     db
       ? new PostgresDefinitionStore(

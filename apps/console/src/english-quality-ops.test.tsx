@@ -56,6 +56,9 @@ describe('quality, tracing and operations in English', () => {
     expect(screen.getByRole('link', { name: /^Incidents/ })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Runs in progress' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Definitions in quarantine' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Knowledge data without a catalog entry' }),
+    ).toBeTruthy();
   });
 
   it('shows diagnostics in English', async () => {

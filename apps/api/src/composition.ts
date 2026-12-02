@@ -17,6 +17,8 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  type DatasetDrops,
+  type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
@@ -648,6 +650,10 @@ export interface PlatformInput {
   /** Labels brought back from tenants' trace sinks, pending until an operator accepts them. */
   sinkLabels?: SinkLabelStore;
   configurables?: ConfigurablesInput;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: DatasetDrops;
+  /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -1487,6 +1493,7 @@ export const createPlatform = async (input: PlatformInput) => {
     secrets: input.secrets,
     vault,
     configEntries,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -2386,6 +2393,7 @@ export const createPlatform = async (input: PlatformInput) => {
     plugins,
     settings,
     configEntries: configurables.store,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,
@@ -2741,6 +2749,14 @@ export const createPlatform = async (input: PlatformInput) => {
       if (!principal) return problem(c, 401, 'Du er ikke logget inn');
       if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
       return c.json({ data: runtime.quarantined() });
+    });
+    // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+    // knowledge.check lists and nothing deletes (issue 250). It names datasets of every organisation.
+    app.get('/operator/knowledge/orphans', async (c) => {
+      const principal = (await callerOf(c.req.raw))?.principal;
+      if (!principal) return problem(c, 401, 'Du er ikke logget inn');
+      if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
+      return c.json({ data: (await input.knowledgeOrphans?.list()) ?? [] });
     });
     const caller = async (request: Request) => principalAuth.authenticate(request);
     documentDatasetRoutes(app, ['models']);
