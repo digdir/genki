@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: feedback shown whatever the count
+
+- `GET /tenants/{tenant}/feedback` lists every feedback with the question that was asked, day (`YYYY-MM-DD`, never the time), comment and reasons, never the run id or who gave it, also for a rating given fewer than five times. The `task` field is gone: nothing in the list leads back to the run, and a run's timeline, its raw events and a task export no longer carry the feedback given on it (new feedback is no longer written to the run at all). Names are removed from comments and reasons when they are given and again when they are listed. The rule of at least five now applies only to counts that could point to a person, such as `people` in `GET /tenants/{tenant}/usage`.
+
 ### 2026-12-02: the name list for BankID and MinID testers
 
 - New operator routes `GET /operator/member-names`, `POST /operator/member-names` (body `name`) and `DELETE /operator/member-names/{id}`, the last two with a change reason and audited as `platform.member-name.add` and `platform.member-name.remove`. Each entry has `id`, `name`, `addedBy`, `addedAt`, `reason`, `bound` and, once bound, `boundAt`. In the test tier, a BankID or MinID login in a portal or console session whose full name is on the list gets member rights in the platform organisation, never operator rights, and the first such login binds the entry to that person ([ADR 0033](../adr/0033-locked-test-environment.md#member-rights-by-a-name-list)). A login is audited as `platform.login.member-name`.

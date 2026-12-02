@@ -205,7 +205,6 @@ export interface FeedbackDetail {
   before?: string;
   after?: string;
   c: string;
-  run?: string;
 }
 
 export const qualityFeedback: FeedbackDetail[] = [
@@ -217,7 +216,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor mange tilsyn hadde vi i fjor?',
     a: 'Testetaten gjennomførte 212 tilsyn (Årsrapport 2023).',
     c: 'Dette er tall fra 2023, ikke fjoråret. Jeg måtte sjekke selv.',
-    run: 'opg_5b2c',
   },
   {
     id: 'f2',
@@ -227,7 +225,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor stor andel av henvendelsene kom digitalt i 2024?',
     a: 'Omtrent 61 prosent kom digitalt (Kanalanalyse 2022).',
     c: 'Oppgir 2022-tall som om de gjelder 2024.',
-    run: 'opg_5a91',
   },
   {
     id: 'f3',
@@ -237,7 +234,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva var ventetiden på telefon i 2025?',
     a: 'Gjennomsnittlig ventetid var 6 minutter (Evaluering 2021).',
     c: '',
-    run: 'opg_59f0',
   },
   {
     id: 'f8',
@@ -247,7 +243,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvor mange klager kom inn i 2025?',
     a: 'Det kom 41 klager (Årsrapport 2023).',
     c: 'Feil år igjen.',
-    run: 'opg_58d1',
   },
   {
     id: 'f9',
@@ -257,7 +252,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva var budsjettet for veiledning i 2025?',
     a: 'Budsjettet var 14 millioner kroner (Tildelingsbrev 2022).',
     c: '',
-    run: 'opg_57a3',
   },
   {
     id: 'f4',
@@ -270,7 +264,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     after:
       'Søknaden innvilges med 85 000 kroner, jf. forskrift om tilskudd til frivillige organisasjoner § 4 første ledd. Tilskuddet skal brukes innen 31. desember 2027.',
     c: 'La til presis hjemmel og frist for bruk.',
-    run: 'opg_9a1r',
   },
   {
     id: 'f5',
@@ -280,7 +273,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Vedtaksutkast, sak 2026/1398',
     a: 'Utkast som innvilger 400 000 kroner.',
     c: 'Søkeren har ikke levert vedtekter. Utkastet skulle vært avslag eller anmodning om vedlegg.',
-    run: 'opg_97c2',
   },
   {
     id: 'f6',
@@ -290,7 +282,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hva sier evalueringer om digital veiledning siden 2020?',
     a: 'Evalueringene peker på tre ting: …',
     c: 'Akkurat det jeg trengte, med sidetall.',
-    run: 'opg_7f2k',
   },
   {
     id: 'f7',
@@ -300,7 +291,6 @@ export const qualityFeedback: FeedbackDetail[] = [
     q: 'Hvilke funn gikk igjen i tilsynene i 2025?',
     a: 'Tre funn gikk igjen: …',
     c: '',
-    run: 'opg_5a12',
   },
 ];
 
@@ -558,7 +548,7 @@ const feedbackDates: Record<string, string> = {
 };
 
 export const exampleQualityFeedback: FeedbackItem[] = qualityFeedback.map((f) => ({
-  ...(f.run ? { task: f.run } : {}),
+  ...(f.q ? { question: f.q } : {}),
   rating: f.type === 'Tommel opp' ? 'up' : 'down',
   at: feedbackDates[f.id] ?? '2026-10-01T00:00:00Z',
   ...(f.c ? { comment: f.c } : {}),

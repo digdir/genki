@@ -450,6 +450,7 @@ import { taskExportModule } from './task-export.js';
 import { frontendOpenApiModule } from './frontend-openapi.js';
 import { servicesOpenApiModule } from './openapi/services.js';
 import { workOpenApiModule } from './openapi/work.js';
+import { withoutFeedback } from './timeline.js';
 import { schemasModule } from './schemas.js';
 import {
   mayInvokeServices,
@@ -2519,7 +2520,7 @@ export const createPlatform = async (input: PlatformInput) => {
     tasks: taskIndex,
     inbox: (viewer) => collectInbox(modules, viewer),
     task: hidingInternalTasks(definitions, async (id) => (await taskStore.get(id))?.task),
-    events: (task) => log.read(task, 0, () => false),
+    events: (task) => withoutFeedback(log.read(task, 0, () => false)),
     webhooks,
     sync: resync,
     onChange: (topic, listener) => input.changes?.on(topic, listener) ?? (() => undefined),
@@ -2728,6 +2729,8 @@ export const createPlatform = async (input: PlatformInput) => {
           evalCapability: evalCapability.descriptor.id,
           ...evalStores,
           runnable: (principal, capability) => resolvesTo(resolver, principal, capability),
+          runOf: async (id) => (await taskStore.get(id))?.task,
+          runEvents: (id) => log.read(id, 0, () => false),
         },
       });
     if (admin) {
@@ -2741,7 +2744,7 @@ export const createPlatform = async (input: PlatformInput) => {
         retentionOf: (capability) => retentionFor(settings, capability.service.tenant, capability),
         task: hidingInternalTasks(definitions, async (id) => (await taskStore.get(id))?.task),
         ...(taskIndex.envelopes ? { taskEnvelopes: taskIndex.envelopes } : {}),
-        events: (id) => log.read(id, 0, () => false),
+        events: (id) => withoutFeedback(log.read(id, 0, () => false)),
         ...(taskIndex.usageEvents ? { usageEvents: taskIndex.usageEvents } : {}),
         ...(taskIndex.eventsOfType ? { eventsOfType: taskIndex.eventsOfType } : {}),
         ...(taskStore.erasures

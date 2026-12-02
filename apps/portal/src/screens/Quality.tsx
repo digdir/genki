@@ -67,7 +67,6 @@ const AllFeedback = ({
       added={added}
       onAdded={(fb, c) => setAdded((a) => ({ ...a, [fb]: c }))}
       onAddCase={() => ''}
-      onShowProposal={() => undefined}
       onPropose={async (fb: FeedbackDetail, input: string, expected: string) => {
         try {
           await api.quality.proposeCandidate(
@@ -77,7 +76,6 @@ const AllFeedback = ({
               input,
               expected,
               origin: 'feedback',
-              ...(fb.run ? { task: fb.run } : {}),
             },
             t('quality.proposeReason'),
           );
