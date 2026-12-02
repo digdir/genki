@@ -218,6 +218,14 @@ describe('user projects', () => {
     expect(events.filter((e) => e.action === 'changed')).toHaveLength(1);
   });
 
+  it('refuses a change with neither name nor goal, and records no change', async () => {
+    const { send, project, events } = setup();
+    const id = await project('kari', 'Tilskudd', 'Svar i punkter.');
+    const res = await send(`/api/projects/${id}`, 'kari', 'PUT', {});
+    expect(res.status).toBe(400);
+    expect(events.filter((e) => e.action === 'changed')).toHaveLength(0);
+  });
+
   it('a thread in a project is not listed under «Tråder»', async () => {
     const { project, thread, move, listed, send } = setup();
     const id = await project('kari');

@@ -236,6 +236,8 @@ export const userProjectRoutes = ({
         ...(body.name === undefined ? {} : { name: textField(body.name, 'name') }),
         ...(body.goal === undefined ? {} : { goal: textField(body.goal, 'goal') }),
       };
+      if (Object.keys(changes).length === 0)
+        throw new HttpError(400, 'Give a name or a goal', undefined, 'invalid_request');
       const updated = await projects.update(who.owner, c.req.param('id'), changes);
       if (!updated) throw notFound();
       await record(who, 'changed', updated.id);
