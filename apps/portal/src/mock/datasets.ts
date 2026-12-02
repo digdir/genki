@@ -27,6 +27,8 @@ export interface DatasetsMockOptions {
   documents?: Record<string, DatasetDocumentDetail[]>;
   documentsFound?: Record<string, number | undefined>;
   listing?: Record<string, DocumentListing>;
+  /** Datasets on the knowledge database: an upload answers with a push run of its upload pipeline. */
+  pushes?: string[];
 }
 
 const day = 86_400_000;
@@ -713,6 +715,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
                   ...(keyed.has(dataset.fullId) ? { secret: `endpoint-${dataset.id}-key` } : {}),
                 }
               : {}),
+            knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg',
           },
           kept: { knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg', generations: [] },
         };
@@ -766,6 +769,21 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           ...files.filter((f) => !result.uploaded.some((u) => u.name === f.name)),
           ...result.uploaded,
         ]);
+        const pushing = options.pushes?.includes(dataset.fullId)
+          ? (pipelines.get(dataset.fullId) ?? []).find((p) => p.spec.source.kind === 'upload')
+          : undefined;
+        if (pushing && result.uploaded.length > 0) {
+          const key = `${dataset.fullId}/${pushing.id}`;
+          const pushed: ExecutionView = {
+            id: `push-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+            status: 'running',
+            startedAt: new Date().toISOString(),
+            push: true,
+          };
+          executions.set(key, [pushed, ...(executions.get(key) ?? [])]);
+          polls.set(pushed.id, until);
+          return json({ ...result, run: pushed.id }, 201);
+        }
         return json(result, 201);
       }
       if (item && method === 'DELETE') {

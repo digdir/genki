@@ -382,3 +382,4 @@ export const readPdfLayout = async (
     await task.destroy();
   }
 };
+export { pdfNeedsPassword } from './pdf-password.js';

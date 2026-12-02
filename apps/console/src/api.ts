@@ -99,6 +99,7 @@ import type {
   ModelSettings,
   PlatformProposal,
   QuarantinedDefinition,
+  KnowledgeOrphan,
   ServiceAnswer,
   SkillShareRequest,
   TenantKey,
@@ -1357,6 +1358,12 @@ export const createApiClient = ({
     quarantinedDefinitions: async (signal?: AbortSignal) =>
       (
         await call<{ data: QuarantinedDefinition[] }>('GET', '/operator/definitions/quarantine', {
+          signal,
+        })
+      ).data,
+    knowledgeOrphans: async (signal?: AbortSignal) =>
+      (
+        await call<{ data: KnowledgeOrphan[] }>('GET', '/operator/knowledge/orphans', {
           signal,
         })
       ).data,
