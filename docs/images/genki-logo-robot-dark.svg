@@ -1,20 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="genki-logo" viewBox="0 0 1226 358" width="137" height="40" role="img" aria-label="Genki – et samarbeid mellom Digdir og KS Digital" style="overflow:visible">
   <title>Genki</title>
-  <!--
-    Animert Genki-logo. Tegnet om som vektor etter docs/images/genki-dark.png.
-    Syklus 16 s, 8 s per eier: bytte med rotasjon (1 s), roboten kommer ut (1 s),
-    vinker og blir stående (5 s), forsvinner inn i logoen (1 s). Så samme runde for den andre eieren.
-    Farge på navnetrekket: currentColor. Som frittstående fil (img) velges mørk eller lys tekst
-    etter prefers-color-scheme. Inline i HTML arver den tekstfargen fra siden.
-    Uten animasjon (eller ved redusert bevegelse) vises roboten stående i logoen.
-  -->
+  <!-- Animated Genki logo: the Digdir and KS Digital symbols take turns, 8 s each. -->
   <style>
-    :root.genki-logo { color: #1E2B3C; }
-    @media (prefers-color-scheme: dark) { :root.genki-logo { color: #F3F4F4; } }
 
-    .gk-eier, .gk-spinn { transform-origin: 172px 179px; }
-    .gk-eier  { animation: gk-skala 16s infinite both, gk-synlig 16s linear infinite both; }
-    .gk-spinn { animation: gk-spinn 16s infinite both; }
+    .gk-owner, .gk-spin { transform-origin: 172px 179px; }
+    .gk-owner  { animation: gk-scale 16s infinite both, gk-fade 16s linear infinite both; }
+    .gk-spin { animation: gk-spin 16s infinite both; }
     .gk-pos-d  { animation: gk-pos-d 16s infinite both; }
     .gk-pos-ks { animation: gk-pos-ks 16s infinite both; }
     .gk-tilt   { animation: gk-tilt 16s ease-in-out infinite both; }
@@ -23,24 +14,24 @@
     .gk-bob    { animation: gk-bob 2.4s ease-in-out infinite alternate; }
     .gk-ks, .gk-ks * { animation-delay: -8s; }
 
-    /* Bytte av eier: krymp, roter en halv omdreining, voks opp igjen */
-    @keyframes gk-skala {
+    /* Owner swap: shrink, half turn, grow back */
+    @keyframes gk-scale {
       0%          { transform: scale(.5); animation-timing-function: cubic-bezier(.7, 0, .9, .2); }
       6.25%, 50%  { transform: scale(1);  animation-timing-function: cubic-bezier(.1, .8, .3, 1); }
       56.25%, 100% { transform: scale(.5); }
     }
-    @keyframes gk-spinn {
+    @keyframes gk-spin {
       0%          { transform: rotate(-180deg); animation-timing-function: cubic-bezier(.1, .4, .55, 1); }
       6.25%, 50%  { transform: rotate(0deg);    animation-timing-function: cubic-bezier(.45, 0, .9, .6); }
       56.25%, 100% { transform: rotate(180deg); }
     }
-    @keyframes gk-synlig {
+    @keyframes gk-fade {
       0%, 2.2%    { opacity: 0; }
       4%, 52.2%   { opacity: 1; }
       54%, 100%   { opacity: 0; }
     }
 
-    /* Roboten: skjult nede i logoen, opp i hullet, ut i positur, og tilbake */
+    /* Robot: hidden below, up into the hole, out to its pose, and back */
     @keyframes gk-pos-d {
       0%, 6.25%  { transform: translate(169px, 372px) scale(0.45); animation-timing-function: cubic-bezier(.2, .8, .3, 1); }
       9.4%       { transform: translate(169px, 179px) scale(0.45); animation-timing-function: cubic-bezier(.34, 1.45, .64, 1); }
@@ -65,7 +56,7 @@
       22%, 43.75% { transform: rotate(17deg); }
       46.9%, 100% { transform: rotate(0deg); }
     }
-    /* Venstre hånd tar tak i kanten, vinker, og tar tak igjen */
+    /* Left hand grips the edge, waves, grips again */
     @keyframes gk-hand-l {
       0%, 10.5%   { transform: translate(-20px, 60px) scale(0); }
       12.5%       { transform: translate(-78px, 113px) scale(1); }
@@ -88,24 +79,25 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      /* Ingen bevegelse: roboten står i logoen, og eierne tones rolig over i hverandre */
+      /* No movement: the robot stays in its pose and the owners cross-fade */
       .genki-logo * { animation: none; }
-      .genki-logo .gk-eier { animation: gk-synlig 16s linear infinite both; }
+      .genki-logo .gk-owner { animation: gk-fade 16s linear infinite both; }
+      .genki-logo .gk-ks { animation-delay: -8s; }
     }
   </style>
 
   <defs>
-    <clipPath id="gk-clip-hull"><circle cx="169.3" cy="178.6" r="110.9"/></clipPath>
+    <clipPath id="gk-clip-hole"><circle cx="169.3" cy="178.6" r="110.9"/></clipPath>
     <clipPath id="gk-clip-d"><rect x="-600" y="-600" width="2400" height="779"/><circle cx="169.3" cy="178.6" r="108.9"/><rect x="232" y="-600" width="1600" height="1800"/></clipPath>
-    <clipPath id="gk-clip-rute"><rect x="122" y="129" width="100" height="100"/></clipPath>
+    <clipPath id="gk-clip-square"><rect x="122" y="129" width="100" height="100"/></clipPath>
     <clipPath id="gk-clip-ks"><rect x="-600" y="-600" width="2400" height="831"/></clipPath>
   </defs>
 
-  <!-- Digdir: blå D (emblem for fellesløsning, #0062B8), offisiell form -->
-  <g class="gk-eier gk-digdir">
-    <g class="gk-spinn">
+  <!-- Digdir D emblem -->
+  <g class="gk-owner gk-digdir">
+    <g class="gk-spin">
       <circle cx="169.3" cy="178.6" r="109.9" fill="#ffffff"/>
-      <g clip-path="url(#gk-clip-hull)">
+      <g clip-path="url(#gk-clip-hole)">
         <g class="gk-bob"><g class="gk-pos-d" transform="translate(265 187) scale(1)"><g class="gk-tilt" transform="rotate(17)">
           <ellipse cx="-25" cy="82" rx="50" ry="40" fill="#2C1D80"/>
         </g></g></g>
@@ -130,17 +122,16 @@
     </g>
   </g>
 
-  <!-- KS Digital: symbolet tegnet for hånd etter bildet dere sendte. Bytt ut de fire formene
-       med den offisielle SVG-filen fra KS Digital for produksjon (308 × 308 med sentrum i (172, 179)). -->
-  <g class="gk-eier gk-ks" opacity="0">
-    <g class="gk-spinn">
+  <!-- KS Digital symbol -->
+  <g class="gk-owner gk-ks" opacity="0">
+    <g class="gk-spin">
       <g transform="translate(18 25) scale(8.3243)" fill="#6249E1">
         <path d="M24.5 12 L12.5 12 A12 12 0 0 1 24.5 0 Z"/>
         <path d="M12 12.5 L12 24.5 A12 12 0 0 1 0 12.5 Z"/>
         <path d="M25 12.5 H37 V24.5 H25 Z"/>
         <path d="M12.5 25 L24.5 25 A12 12 0 0 1 12.5 37 Z"/>
       </g>
-      <g clip-path="url(#gk-clip-rute)">
+      <g clip-path="url(#gk-clip-square)">
         <g class="gk-bob"><g class="gk-pos-ks" transform="translate(200 150) scale(0.72)"><g class="gk-tilt" transform="rotate(17)">
           <ellipse cx="-25" cy="82" rx="50" ry="40" fill="#0B4482"/>
         </g></g></g>
@@ -164,6 +155,6 @@
     </g>
   </g>
 
-  <!-- Navnetrekk: Inter Display som kurver (ingen fontavhengighet), farge fra currentColor -->
-  <path fill="currentColor" d="M522 336.9C580.3 336.9 625.4 294.2 625.4 237V210.5H532V236.8H596.1C595.8 279.9 562.8 309.3 522 309.3C473 309.3 439.6 268.9 439.6 210.7C439.6 152.1 473 111.7 522 111.7C558 111.7 586.4 134.4 594 167.3H623.9C615.4 118.3 573.9 84.1 522 84.1C456.7 84.1 410 136.5 410 210.7C410 284.3 456.9 336.9 522 336.9Z M726.9 336.9C764.7 336.9 794.3 314.3 800.9 281H772.9C767.6 299.1 751.5 311.6 726.9 311.6C694 311.6 675.2 288.3 673.9 254.2H803.8V246.5C803.8 192.6 773.2 155.4 724.9 155.4C678.8 155.4 646.3 193.7 646.3 246.5C646.3 298.8 675.9 336.9 726.9 336.9ZM674.2 230.2C677.2 199.6 696.4 180.4 724.9 180.4C753.5 180.4 772.9 199.6 775.9 230.2Z M856.9 231.4C856.9 196.4 877.3 181.7 902.6 181.7C928.6 181.7 943.8 197 943.8 227.1V333H971.7V225.1C971.7 178.9 942.9 156.1 907.9 156.1C885.9 156.1 868.3 165.1 856.3 184.8V159.4H829V333H856.9Z M1006.4 333H1034.4V268.9L1053.8 251.3L1121.7 333H1157.2L1075.1 233.7L1151.6 159.4H1115.4L1034.7 237.5H1034.4V88H1006.4Z M1170.5 333H1198.5V159.4H1170.5ZM1184.5 125.5C1195 125.5 1203.6 116.9 1203.6 106.4C1203.6 95.9 1195 87.3 1184.5 87.3C1174 87.3 1165.4 95.9 1165.4 106.4C1165.4 116.9 1174 125.5 1184.5 125.5Z"/>
+  <!-- Wordmark: Inter Display outlines -->
+  <path fill="#E6EDF3" d="M522 336.9C580.3 336.9 625.4 294.2 625.4 237V210.5H532V236.8H596.1C595.8 279.9 562.8 309.3 522 309.3C473 309.3 439.6 268.9 439.6 210.7C439.6 152.1 473 111.7 522 111.7C558 111.7 586.4 134.4 594 167.3H623.9C615.4 118.3 573.9 84.1 522 84.1C456.7 84.1 410 136.5 410 210.7C410 284.3 456.9 336.9 522 336.9Z M726.9 336.9C764.7 336.9 794.3 314.3 800.9 281H772.9C767.6 299.1 751.5 311.6 726.9 311.6C694 311.6 675.2 288.3 673.9 254.2H803.8V246.5C803.8 192.6 773.2 155.4 724.9 155.4C678.8 155.4 646.3 193.7 646.3 246.5C646.3 298.8 675.9 336.9 726.9 336.9ZM674.2 230.2C677.2 199.6 696.4 180.4 724.9 180.4C753.5 180.4 772.9 199.6 775.9 230.2Z M856.9 231.4C856.9 196.4 877.3 181.7 902.6 181.7C928.6 181.7 943.8 197 943.8 227.1V333H971.7V225.1C971.7 178.9 942.9 156.1 907.9 156.1C885.9 156.1 868.3 165.1 856.3 184.8V159.4H829V333H856.9Z M1006.4 333H1034.4V268.9L1053.8 251.3L1121.7 333H1157.2L1075.1 233.7L1151.6 159.4H1115.4L1034.7 237.5H1034.4V88H1006.4Z M1170.5 333H1198.5V159.4H1170.5ZM1184.5 125.5C1195 125.5 1203.6 116.9 1203.6 106.4C1203.6 95.9 1195 87.3 1184.5 87.3C1174 87.3 1165.4 95.9 1165.4 106.4C1165.4 116.9 1174 125.5 1184.5 125.5Z"/>
 </svg>
