@@ -501,6 +501,52 @@ export const aggregate = (bars: Bar[]) => {
   return out;
 };
 
+export const othersId = '_others';
+export const chartSeriesCap = 8;
+
+export const chartSeries = (bars: Bar[], cats: Category[], t: T, cap = chartSeriesCap) => {
+  const totals = aggregate(bars);
+  const used = cats.filter((c) => tokensIn(totals, c.id) > 0);
+  const kept = new Set(
+    [...used]
+      .sort((a, b) => tokensIn(totals, b.id) - tokensIn(totals, a.id))
+      .slice(0, cap)
+      .map((c) => c.id),
+  );
+  const shown = used.filter((c) => kept.has(c.id));
+  const folds = used.length > shown.length;
+  const others: Category = {
+    id: othersId,
+    label: t('usage.others'),
+    sub: '',
+    color: 'var(--ds-color-neutral-border-strong)',
+    extra: true,
+  };
+  return {
+    cats: folds ? [...shown, others] : shown,
+    bars: folds
+      ? bars.map((b) => {
+          const values: Record<string, UsageTotals> = {};
+          let rest: UsageTotals | undefined;
+          for (const [id, u] of Object.entries(b.values)) {
+            if (kept.has(id)) values[id] = u;
+            else if (tokensOf(u) > 0) rest = add(rest ?? zeroUsage(), u);
+          }
+          return rest ? { ...b, values: { ...values, [othersId]: rest } } : { ...b, values };
+        })
+      : bars,
+  };
+};
+
+export const hasUsage = (u: UsageTotals) =>
+  tokensOf(u) > 0 || (knownCostOf(u) ?? 0) > 0 || runsOf(u) > 0 || u.requests > 0;
+
+export const usedOnDay = (bar: Bar, cats: Category[]) =>
+  cats
+    .map((c) => ({ c, tokens: tokensIn(bar.values, c.id) }))
+    .filter((r) => hasUsage(bar.values[r.c.id] ?? zeroUsage()))
+    .sort((a, b) => b.tokens - a.tokens);
+
 export const monthStatus = (
   report: UsageReport,
   quota: number | null,
