@@ -1,9 +1,11 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-dark.png">
-  <img src="docs/images/genki.png" alt="Genki" width="520">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/genki-logo-robot-dark.svg">
+    <img src="docs/images/genki-logo-robot-light.svg" alt="Genki" width="500px">
+  </picture>
+</p>
 
 [![Status: exploration, not in production](https://img.shields.io/badge/status-exploration%2C%20not%20in%20production-E5AA20)](#status)
 [![CI](https://img.shields.io/github/actions/workflow/status/digdir/genki/ci.yml?branch=main&label=ci)](https://github.com/digdir/genki/actions/workflows/ci.yml?query=branch%3Amain)
