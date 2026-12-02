@@ -644,7 +644,8 @@ const SourceItem = ({
   const byExcerpt = pairing?.mode === 'excerpt';
   // Footnotes that name only documents number nothing; the passages wait behind a button.
   const byDocument = pairing?.mode === 'document';
-  const documentUncited = byDocument && !pairing.uses.has(documentKey);
+  // With no footnote paired, Kilder reads as for an answer without footnotes: nothing is «not cited».
+  const documentUncited = byDocument && pairing.uses.size > 0 && !pairing.uses.has(documentKey);
   const passagesId = useId();
   const backFor = (excerpt: SourceExcerpt): BackTo | undefined =>
     back && {

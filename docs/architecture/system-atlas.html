@@ -5466,6 +5466,7 @@
                     },
                     contextTopK: { type: 'integer', minimum: 1, maximum: 100 },
                     maxDocs: { type: 'integer', minimum: 1, maximum: 100 },
+                    citeBy: { type: 'string', enum: ['document', 'excerpt'] },
                     budget: {
                       type: 'object',
                       properties: {

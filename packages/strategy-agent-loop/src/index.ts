@@ -63,6 +63,7 @@ import {
   sourcesFirst,
   stripPageMarkers,
   validateCitations,
+  type Citation,
 } from './citations.js';
 import { citeGaps } from './citation-gaps.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
@@ -452,15 +453,19 @@ export const citedOnly = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
 };
 
 // Each footnote points to one passage, so only the cited passages are sources, in footnote order.
-export const citedExcerpts = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
-  if (workspace.citations.length === 0) return chunks;
+export const citedExcerpts = (
+  chunks: Chunk[],
+  citations: Citation[],
+  known: (chunkId: string) => Chunk | undefined = () => undefined,
+): Chunk[] => {
+  if (citations.length === 0) return chunks;
   const byId = new Map(chunks.map((c) => [c.chunkId, c]));
-  const ids = [...workspace.citations]
+  const ids = [...citations]
     .sort((a, b) => a.index - b.index)
     .map((c) => c.chunkId)
     .filter((id, i, all) => all.indexOf(id) === i);
   return ids.flatMap((id) => {
-    const chunk = byId.get(id) ?? workspace.chunks.get(id);
+    const chunk = byId.get(id) ?? known(id);
     return chunk ? [chunk] : [];
   });
 };
@@ -1401,7 +1406,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       settings.sources === 'read'
         ? outputChunks()
         : citeBy === 'excerpt'
-          ? citedExcerpts(outputChunks(), workspace)
+          ? citedExcerpts(outputChunks(), workspace.citations, (id) => workspace.chunks.get(id))
           : citedOnly(outputChunks(), workspace);
     if (!clarification && citeBy !== 'excerpt' && answer && workspace.citations.length) {
       const numbered = numberByPublished(answer, workspace.citations, publishedChunks, (id) =>

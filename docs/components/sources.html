@@ -109,6 +109,11 @@
                 their passages keep the service's order.
               </li>
               <li>
+                <strong>Footnotes that pair with nothing</strong>: an answer with no footnotes, or
+                whose footnotes lead to nothing shown, reads as one without footnotes. Nothing is
+                numbered and nothing says «Ikke vist til i svaret».
+              </li>
+              <li>
                 <strong>The excerpts, one by one</strong> (dev-kilder-hoyre and
                 dev-kilder-hoyre-2-detalj): in the <code>tool</code> variant, when every footnote
                 names its excerpt and the app holds <code>footnote</code>. The footnotes are
@@ -964,6 +969,11 @@
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
+              <li>
+                An empty list of footnotes once counted as footnotes that all name excerpts, so an
+                answer whose <code>[N]</code> paired with nothing labelled every excerpt «Ikke vist
+                til i svaret», even the one its text pointed to (#1229).
+              </li>
               <li>
                 A number on an excerpt with no visible use reads as made up. Only what a footnote
                 cites gets a number, and the pairing comes from the answer's footnotes, never a

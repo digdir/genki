@@ -1,8 +1,8 @@
 # 0052 Answers cite excerpts, not whole documents
 
-Status: proposed, 2026-11-03 (prototype, agent loop only; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24)
+Status: proposed, 2026-11-03 (prototype, agent loop only; `@genai/client` passes the markers on, 2026-11-10; stored conversation turns keep the markers, 2026-11-12; the playground gives them, 2026-11-24; markers carry the cited sentences as a quote, 2026-11-24; `rag-single-shot` takes the same `citeBy`, 2026-12-02)
 
-Left: the `rag` and `step-flow` strategies keep numbering documents. A quote's position and page selectors wait for conversion parts (#638).
+Left: the `step-flow` strategy keeps numbering documents. A quote's position and page selectors wait for conversion parts (#638).
 
 ## Context
 
@@ -62,7 +62,8 @@ Not measured: the whole loop against live retrieval (search, reading, backfill),
 
 - **Migration note for frontends.** With `citeBy: excerpt`, several markers can lead to one source, and `sources[].index` is only the lowest of them. Resolve `[N]` through `markers` (`/v1`), `structuredContent.markers` (MCP) or `answer.markers` (`@genai/client`), never through `index` alone. `docs/frontend-contract.md` says so.
 - A service turns it on with one line in its strategy config, after its frontend reads `markers`.
-- Not built: excerpt numbering in the `rag` and `step-flow` strategies.
+- Built for `rag-single-shot` (#1229): `citeBy: excerpt` numbers its context by excerpt with agent-loop's own `numberByExcerpt`, instruction, sentence-id filter and resolver, marks the answer part `citeBy: 'excerpt'`, and publishes only the cited excerpts (every excerpt read when the answer cites nothing). Its default stays `document`. It has no gap call, no renumbering by published position and no `sources` setting.
+- Not built: excerpt numbering in the `step-flow` strategy.
 - The per-block check is tested in `packages/strategy-agent-loop/src/citation-gaps.test.ts`, with a replay of a real answer that named page 25 without a marker, and `linear-time.test.ts`. Not measured yet: whether faithfulness on KA's golden set returns to what it was when KA cited documents (#1051).
 - The sentence quotes are tested in `packages/strategy-agent-loop/src/sentences.test.ts`, `sentence-citations.test.ts` and `linear-time.test.ts`, the contract tests above, `apps/api/src/playground.test.ts`, `apps/portal/src/screens/services/blocks/draftApi.test.ts`, and in `@genai/ui-blocks` (`sources/sources.test.tsx`, `sources/excerpt-tool.test.tsx`, `answer/answer.test.tsx`) and `@genai/ui-assembly` (`assistant.test.tsx`, `api.test.ts`). Not measured yet: the share of citations that get a location, and whether the answer metrics hold, on a service's test set.
 - The tests are `packages/strategy-agent-loop/src/excerpt-citations.test.ts`, `packages/adapter-openai/src/frontend-contract.test.ts` ("when the answer cites excerpts"), `packages/adapter-mcp/src/markers.test.ts`, `packages/client/src/client.test.ts` and, for stored turns, `packages/conversations/src/conversations.test.ts` and `packages/providers-postgres/src/tenancy.test.ts`.

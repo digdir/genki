@@ -10,23 +10,30 @@ import {
 } from '@genai/port-model';
 import {
   attachedChunks,
+  citedExcerpts,
   defaultGenerationPrompt,
+  documentKey,
   generationPromptFor,
   modelRoles,
   sessionFor,
+  locateSentences,
   numberByDocument,
+  numberByExcerpt,
+  unlocated,
   runtimeSkills,
   skillsSection,
   parseCitations,
   readInput,
   readRetrievalRequest,
   retrievalHits,
+  sentenceIdFilter,
   sourceRecord,
   sourceListFilter,
   sourcesPart,
   stripSourceLists,
   systemPromptWithDate,
   withDeltas,
+  withoutSentenceIds,
   type Chunk,
   type ConversationTurn,
   type RetrievalRequest,
@@ -62,6 +69,7 @@ export const ragConfig = z.strictObject({
   synthesisMaxTokens: z.number().int().positive().optional(),
   contextTopK: z.number().int().min(1).max(100).optional(),
   maxDocs: z.number().int().min(1).max(100).optional(),
+  citeBy: z.enum(['document', 'excerpt']).optional(),
   budget: z
     .strictObject({
       searches: z.number().int().positive().optional(),
@@ -215,14 +223,17 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
     }
 
     const session = sessionFor(ctx, config.model, 'synthesis');
-    const numbered = numberByDocument(context);
+    const citeBy = settings.citeBy ?? 'document';
+    const numbered = citeBy === 'excerpt' ? numberByExcerpt(context) : numberByDocument(context);
     const prompt = generationPromptFor(
       settings.generationPrompt ?? defaultGenerationPrompt,
       numbered.context,
       query,
+      citeBy,
     );
     const generated = yield* withDeltas(async (push) => {
-      const filter = sourceListFilter(push);
+      const ids = citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
+      const filter = sourceListFilter(ids.push);
       const full = await session.text(
         {
           purpose: 'answer',
@@ -244,22 +255,48 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
         filter.push,
       );
       filter.end();
+      ids.end();
       return full;
     });
-    const text = stripSourceLists(
+    const written = stripSourceLists(
       normaliseCitationMarkers(generated, (n) => numbered.index.has(n)),
     );
-    const citations = parseCitations(text, numbered.index);
+    const located =
+      citeBy === 'excerpt'
+        ? locateSentences(written, numbered.index, numbered.chunks)
+        : unlocated(written, numbered.index);
+    const text = located.text;
+    const citations = parseCitations(text, located.index);
+    const byId = new Map(numbered.chunks.map((c) => [c.chunkId, c]));
+    // Resolving sentence ids renumbers the footnotes, so the streamed text is replaced.
+    if (citeBy === 'excerpt' && text !== withoutSentenceIds(written)) {
+      yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+      yield { type: 'kernel.part.delta', data: { text } };
+    }
     yield {
       type: 'kernel.result',
       data: [
         {
           ...textPart(text),
           meta: {
-            citations: citations.map((c) => ({ index: c.index, chunkId: c.chunkId })),
+            citations: citations.map((c) => {
+              const chunk = byId.get(c.chunkId);
+              const quote = located.quotes.get(c.index);
+              return {
+                index: c.index,
+                chunkId: c.chunkId,
+                ...(citeBy === 'excerpt' && chunk ? { document: documentKey(chunk) } : {}),
+                ...(citeBy === 'excerpt' && quote ? { quote } : {}),
+              };
+            }),
+            ...(citeBy === 'excerpt' ? { citeBy } : {}),
           },
         },
-        sourcesPart(numbered.chunks.map(sourceRecord)),
+        sourcesPart(
+          (citeBy === 'excerpt' ? citedExcerpts(numbered.chunks, citations) : numbered.chunks).map(
+            sourceRecord,
+          ),
+        ),
         retrievalPart,
       ],
     };

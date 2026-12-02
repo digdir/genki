@@ -75,8 +75,9 @@ export const readingOrder = (
   return { documents, excerpts };
 };
 
+// An empty list cites nothing, so it is no reason to read Kilder by excerpt.
 export const citesExcerpts = (citations: readonly SourceCitation[]) =>
-  citations.every((citation) => citation.chunkId !== undefined);
+  citations.length > 0 && citations.every((citation) => citation.chunkId !== undefined);
 
 const documentOf = (
   sources: readonly SourceDocument[],
@@ -97,9 +98,13 @@ export const pairCitations = (
   sources: readonly SourceDocument[],
   citations: readonly SourceCitation[],
 ): Pairing => {
-  const mode: CitationMode = citesExcerpts(citations) ? 'excerpt' : 'document';
-  const keys = documentKeys(sources);
   const shownChunks = new Set(sources.flatMap((s) => s.excerpts.map((e) => e.chunkId)));
+  // Footnotes that pair with no shown excerpt label nothing «not cited»: Kilder reads as without them.
+  const mode: CitationMode =
+    citesExcerpts(citations) && citations.some((c) => shownChunks.has(c.chunkId ?? ''))
+      ? 'excerpt'
+      : 'document';
+  const keys = documentKeys(sources);
   const numbers = new Map<string, number>();
   const uses = new Map<string, number[]>();
   const unpaired: number[] = [];

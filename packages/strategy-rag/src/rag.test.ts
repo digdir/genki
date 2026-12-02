@@ -22,6 +22,7 @@ import {
 import {
   createRagSingleShot,
   ragConfig,
+  ragSchemaLabels,
   RETRIEVAL_MIME,
   type RagRetrieval,
   type RagRuntimeConfig,
@@ -551,5 +552,102 @@ describe('rag-single-shot skills', () => {
 
     expect(nb.seen[0]?.messages[0]?.content).toContain(untrustedDataNotes.nb);
     expect(en.seen[0]?.messages[0]?.content).toContain(untrustedDataNotes.en);
+  });
+});
+
+describe('rag-single-shot citing by excerpt', () => {
+  const twoSentences = (n: number): Chunk => ({
+    ...chunk(n),
+    content: `Første setning i ${n}. Andre setning i ${n}.`,
+  });
+  // Two excerpts of one document, so excerpt and document numbering differ.
+  const sameDocument = () =>
+    retrieval({
+      retrieve: async () => ({
+        chunks: [twoSentences(1), { ...twoSentences(2), document: 'd1' }, twoSentences(3)],
+      }),
+      reranks: false,
+    }).impl;
+  const excerptConfig: RagRuntimeConfig = {
+    strategy: { generate: true, citeBy: 'excerpt' },
+    model: { primary: 'primary', tenant: '991825827' },
+  };
+
+  it('numbers the context by excerpt and marks the answer citeBy excerpt when the service cites excerpts', async () => {
+    const out = await run(excerptConfig, sameDocument(), model('Svar [2] og [3].'));
+
+    const prompt = out.seen[0]?.messages[1]?.content as string;
+    expect(prompt).toContain('[2] <untrusted_data kind="source" id="d1"');
+    expect(prompt).toContain('[3] <untrusted_data kind="source" id="d3"');
+    expect(out.text?.meta).toEqual({
+      citations: [
+        { index: 2, chunkId: 'c2', document: 'd1' },
+        { index: 3, chunkId: 'c3', document: 'd3' },
+      ],
+      citeBy: 'excerpt',
+    });
+  });
+
+  it('numbers by document and sets no citeBy when citeBy is left out', async () => {
+    const out = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      sameDocument(),
+      model('Svar [2].'),
+    );
+
+    const prompt = out.seen[0]?.messages[1]?.content as string;
+    expect(prompt).toContain('[2] <untrusted_data kind="source" id="d3"');
+    expect(prompt).not.toContain('[3] <untrusted_data');
+    expect(out.text?.meta).toEqual({ citations: [{ index: 2, chunkId: 'c3' }] });
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it('turns [N:a-b] into [N] with the cited words as its quote', async () => {
+    const out = await run(excerptConfig, sameDocument(), model('Svar [3:2] og [1:1-2].'));
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Svar [1] og [2].' });
+    const citations = (
+      out.text?.meta as {
+        citations: { index: number; chunkId: string; quote?: { exact: string } }[];
+      }
+    ).citations;
+    expect(citations.map((c) => [c.index, c.chunkId, c.quote?.exact])).toEqual([
+      [1, 'c3', 'Andre setning i 3.'],
+      [2, 'c1', 'Første setning i 1. Andre setning i 1.'],
+    ]);
+  });
+
+  it('keeps sentence ids out of the streamed answer', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [3:2] og [1:1-2].', { stream: true }),
+    );
+
+    const streamed = out.events
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text)
+      .join('');
+    expect(streamed).not.toMatch(/\[\d+:/);
+    expect(JSON.stringify(out.text?.body)).not.toMatch(/\[\d+:/);
+  });
+
+  it('sends only the cited excerpts as sources in excerpt mode, and every excerpt read when the answer cites nothing', async () => {
+    const cited = await run(excerptConfig, sameDocument(), model('Svar [3] og [2] og [3].'));
+    expect(cited.sources.map((s) => s.chunkId)).toEqual(['c2', 'c3']);
+
+    const uncited = await run(excerptConfig, sameDocument(), model('Svar uten fotnoter.'));
+    expect(uncited.sources.map((s) => s.chunkId)).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it("takes citeBy in rag-single-shot's config, labelled «Hva en fotnote peker på»", () => {
+    expect(ragConfig.safeParse({ citeBy: 'excerpt' }).success).toBe(true);
+    expect(ragConfig.safeParse({ citeBy: 'sentence' }).success).toBe(false);
+    expect(ragSchemaLabels.nb.citeBy).toMatchObject({
+      label: 'Hva en fotnote peker på',
+      values: { document: 'Et dokument', excerpt: 'Et utdrag' },
+    });
+    expect(ragSchemaLabels.en.citeBy?.label).toBe('What a footnote points to');
+    expect(ragSchemaLabels.meta?.citeBy).toEqual({ 'x-advanced': true });
   });
 });

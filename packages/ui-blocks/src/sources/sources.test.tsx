@@ -345,6 +345,17 @@ describe('numbered excerpts, linked both ways', () => {
     expect(titles).toEqual([memo.title, nkom.title, third.title]);
   });
 
+  it('labels nothing uncited when no footnote in the answer pairs', () => {
+    const { unmount } = draw({ citations: [] });
+    expect(screen.queryByText('Ikke vist til i svaret')).toBeNull();
+    expect(screen.queryByText(/^Utdrag \d/)).toBeNull();
+    unmount();
+
+    draw({ citations: cite('kudos::gone-1') });
+    expect(screen.queryByText('Ikke vist til i svaret')).toBeNull();
+    expect(screen.queryByText(/^Utdrag \d/)).toBeNull();
+  });
+
   it('numbers nothing and links nothing back without the answer’s footnotes', () => {
     draw({ onShowUse: () => {} });
     expect(screen.queryByText(/^Utdrag \d/)).toBeNull();
