@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  KeptDeleter,
   KeptDocument,
   KeptDocumentStore,
   KeptLogin,
@@ -24,12 +25,13 @@ interface Row {
   size: string;
   status: KeptStatus;
   reason: KeptRefusal | null;
+  deleted_by: KeptDeleter | null;
   created_at: Date;
   last_used: Date;
 }
 
 const columns =
-  'tenant, id, user_id, name, media_type, size, status, reason, created_at, last_used';
+  'tenant, id, user_id, name, media_type, size, status, reason, deleted_by, created_at, last_used';
 
 const aad = (tenant: string, id: string) => `kept-document:${tenant}\u0000${id}`;
 
@@ -57,6 +59,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
       size: Number(row.size),
       status: row.status,
       ...(row.reason ? { reason: row.reason } : {}),
+      ...(row.deleted_by ? { deletedBy: row.deleted_by } : {}),
       createdAt: row.created_at.toISOString(),
       lastUsed: row.last_used.toISOString(),
     };
@@ -150,7 +153,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   markDeleting(tenant: string, user: string, id: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const { rowCount } = await client.query(
-        `update kept_documents set status = 'deleting' where tenant = $1 and user_id = $2 and id = $3`,
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'user')
+         where tenant = $1 and user_id = $2 and id = $3`,
         [tenant, user, id],
       );
       return (rowCount ?? 0) > 0;
@@ -160,7 +164,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   markUserDeleting(tenant: string, user: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<{ id: string }>(
-        `update kept_documents set status = 'deleting' where tenant = $1 and user_id = $2 returning id`,
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'admin')
+         where tenant = $1 and user_id = $2 returning id`,
         [tenant, user],
       );
       return rows.map((r) => r.id);
@@ -170,7 +175,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   markIdleDeleting(tenant: string, before: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<{ id: string }>(
-        `update kept_documents set status = 'deleting'
+        `update kept_documents set status = 'deleting', deleted_by = 'retention'
          where tenant = $1 and status <> 'deleting' and last_used < $2 returning id`,
         [tenant, before],
       );

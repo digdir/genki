@@ -1355,6 +1355,7 @@ const migrations: string[] = [
      size bigint not null,
      status text not null check (status in ('reading', 'ready', 'refused', 'deleting')),
      reason text,
+     deleted_by text check (deleted_by in ('user', 'admin', 'retention')),
      created_at timestamptz not null default now(),
      last_used timestamptz not null default now(),
      primary key (tenant, id)

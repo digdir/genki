@@ -139,7 +139,7 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const stored = await deps.blobs.get({ tenant, path: upload.path });
       if (!stored) return;
       const readingKey = { tenant, path: `${folder}/${uploadReadingName}` };
-      const reading = await read(deps, stored.body, deadline, job.signal, now);
+      const reading = await readUpload(deps, stored.body, deadline, job.signal, now);
       if (!reading || job.signal.aborted) return;
       await deps.blobs.put(
         readingKey,
@@ -162,8 +162,8 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
     { concurrency: deps.concurrency },
   ) as QueueWork;
 
-/** The file's reading, or undefined when the attempt was stopped before it was read. */
-const read = async (
+/** The file's reading, or undefined when the attempt was stopped before it was read. Kept documents read through it too. */
+export const readUpload = async (
   deps: UploadConvertDeps,
   bytes: Uint8Array,
   deadline: number,

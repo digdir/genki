@@ -45,6 +45,8 @@ export interface KeptDocument {
   size: number;
   status: KeptStatus;
   reason?: KeptRefusal;
+  /** Who asked for the delete, once the document is `deleting`. */
+  deletedBy?: KeptDeleter;
   createdAt: string;
   lastUsed: string;
 }
@@ -132,6 +134,7 @@ export interface KeptAudit {
     scope: string;
     mediaType: string;
     size: number;
+    by: KeptDeleter;
   }): Promise<void>;
 }
 
@@ -165,6 +168,7 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
     scope: `user:${document.user}`,
     mediaType: document.mediaType,
     size: document.size,
+    by: document.deletedBy ?? 'user',
   });
   return true;
 };

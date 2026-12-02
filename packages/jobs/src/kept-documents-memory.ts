@@ -76,6 +76,7 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   markDeleting(tenant: string, user: string, id: string) {
     const d = this.documents.get(this.#key(tenant, id));
     if (!d || d.user !== user) return Promise.resolve(false);
+    if (d.status !== 'deleting') d.deletedBy = 'user';
     d.status = 'deleting';
     return Promise.resolve(true);
   }
@@ -84,6 +85,7 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     const ids = this.#of(tenant)
       .filter((d) => d.user === user)
       .map((d) => {
+        if (d.status !== 'deleting') d.deletedBy = 'admin';
         d.status = 'deleting';
         return d.id;
       });
@@ -94,6 +96,7 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     const ids = this.#of(tenant)
       .filter((d) => d.status !== 'deleting' && d.lastUsed < before)
       .map((d) => {
+        d.deletedBy = 'retention';
         d.status = 'deleting';
         return d.id;
       });

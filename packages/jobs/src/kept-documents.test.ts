@@ -109,7 +109,14 @@ describe('deleting a kept document', () => {
     await s.store.markDeleting(tenant, s.user, s.id);
     await finishKeptDelete(s.deps, { tenant, document: s.id });
     expect(s.audited).toEqual([
-      { tenant, document: s.id, scope: `user:${s.user}`, mediaType: 'application/pdf', size: 1234 },
+      {
+        tenant,
+        document: s.id,
+        scope: `user:${s.user}`,
+        mediaType: 'application/pdf',
+        size: 1234,
+        by: 'user',
+      },
     ]);
     expect(JSON.stringify(s.audited)).not.toMatch(/lønn|lnn|Kari/);
   });

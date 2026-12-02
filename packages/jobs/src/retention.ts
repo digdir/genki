@@ -8,6 +8,7 @@ import {
 } from '@genai/kernel';
 import type { BlobStore } from '@genai/port-blob';
 import { retentionFor, tenantAuditDays } from './retention-policy.js';
+import { keptIdleDaysDefault, purgeKeptDocuments, type KeptRetentionDeps } from './kept-documents.js';
 import { purgeRunDocuments } from './run-documents.js';
 import type { TraceDeliveryStore } from './trace-deliveries.js';
 import { schedule, type Clock, type ScheduledJob } from './scheduler.js';
@@ -24,6 +25,8 @@ export interface RetentionDeps {
   tenants?: () => Promise<string[]>;
   /** Traces sent to a sink are deleted there too once their task's content is purged. */
   deliveries?: Pick<TraceDeliveryStore, 'markPending'>;
+  /** Kept documents unused past the organisation's `uploads.keptIdleDays`, and deletes stopped halfway (ADR 0077). */
+  kept?: Pick<KeptRetentionDeps, 'store' | 'sendDelete'>;
   now?: () => Date;
 }
 
@@ -36,6 +39,8 @@ export interface RetentionRun {
   conversations: number;
   documents: number;
   outsideRunDays: number;
+  keptExpired: number;
+  keptResent: number;
 }
 
 const serviceNamed = (capabilities: CompiledCapability[], tenant: string, agent: string) =>
@@ -105,8 +110,20 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
         now,
       })
     : 0;
+  const kept = deps.kept
+    ? await purgeKeptDocuments({
+        ...deps.kept,
+        tenants: async () => [...tenants],
+        idleDays: (tenant) =>
+          (deps.settings.effective(tenant)['uploads.keptIdleDays']?.value as number | undefined) ??
+          keptIdleDaysDefault,
+        now: () => now,
+      })
+    : { expired: 0, resent: 0 };
   return {
     at: now.toISOString(),
+    keptExpired: kept.expired,
+    keptResent: kept.resent,
     groups,
     payloads: groups.reduce((n, g) => n + g.payloads, 0),
     envelopes: groups.reduce((n, g) => n + g.envelopes, 0),
