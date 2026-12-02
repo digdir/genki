@@ -232,7 +232,7 @@ describe('the private space on the knowledge server', () => {
     try {
       await client.query('begin');
       await client.query('set local enable_seqscan = off');
-      const explained = await client.query<{ 'QUERY PLAN': string }>(`explain ${rows[0]!.sql}`);
+      const explained = await client.query<{ 'QUERY PLAN': string }>(`explain ${rows[0]?.sql}`);
       plan = explained.rows.map((r) => r['QUERY PLAN']).join('\n');
     } finally {
       await client.query('rollback');

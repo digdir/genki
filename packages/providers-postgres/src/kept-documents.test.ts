@@ -41,10 +41,8 @@ describe('kept documents in Postgres', () => {
   });
 
   it('seals the file name, and erases its content key when the document is deleted', async () => {
-    const user = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'k2' },
-      true,
-    ))!;
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k2' }, true)) ?? '';
     const id = randomUUID();
     await stores.keptDocuments.add(digdir, {
       id,
@@ -57,7 +55,7 @@ describe('kept documents in Postgres', () => {
       'select name from kept_documents where id = $1',
       [id],
     );
-    expect(raw.rows[0]!.name.toString('latin1')).not.toContain('Kari');
+    expect(raw.rows[0]?.name.toString('latin1')).not.toContain('Kari');
     expect((await stores.keptDocuments.get(digdir, user, id))?.name).toBe(
       'Lønnsavtale Kari Nordmann.pdf',
     );
@@ -74,10 +72,8 @@ describe('kept documents in Postgres', () => {
   });
 
   it("erases a kept document's content key when it is deleted", async () => {
-    const user = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'k3' },
-      true,
-    ))!;
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k3' }, true)) ?? '';
     const id = randomUUID();
     await stores.keptDocuments.add(digdir, {
       id,
@@ -105,14 +101,10 @@ describe('kept documents in Postgres', () => {
   });
 
   it('answers only the owner, never another user in the same organisation', async () => {
-    const kari = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'k4' },
-      true,
-    ))!;
-    const ingrid = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'i4' },
-      true,
-    ))!;
+    const kari =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k4' }, true)) ?? '';
+    const ingrid =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'i4' }, true)) ?? '';
     const id = randomUUID();
     await stores.keptDocuments.add(digdir, {
       id,
@@ -129,10 +121,8 @@ describe('kept documents in Postgres', () => {
   });
 
   it('settles a reading once, and lists a document being deleted no more', async () => {
-    const user = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'k5' },
-      true,
-    ))!;
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k5' }, true)) ?? '';
     const id = randomUUID();
     await stores.keptDocuments.add(digdir, {
       id,
@@ -158,10 +148,8 @@ describe('kept documents in Postgres', () => {
   });
 
   it('marks idle documents deleting, and touching restarts the clock', async () => {
-    const user = (await stores.keptDocuments.userOf(
-      { tenant: digdir, issuer, subject: 'k6' },
-      true,
-    ))!;
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k6' }, true)) ?? '';
     const [a, b] = [randomUUID(), randomUUID()];
     for (const id of [a, b])
       await stores.keptDocuments.add(digdir, {

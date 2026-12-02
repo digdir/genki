@@ -19,10 +19,9 @@ const setup = async () => {
   const blobs = new InMemoryBlobStore();
   const chunks = new Set<string>();
   const audited: unknown[] = [];
-  const user = (await store.userOf(
-    { tenant, issuer: 'https://ansattporten.no', subject: 'kari' },
-    true,
-  ))!;
+  const user =
+    (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+    '';
   const id = randomUUID();
   await store.add(tenant, {
     id,
@@ -143,7 +142,7 @@ describe('deleting a kept document', () => {
       now: () => now,
     });
     expect(sent).toEqual([{ tenant, document: s.id }]);
-    await finishKeptDelete(s.deps, sent[0]!);
+    await finishKeptDelete(s.deps, sent[0] as KeptJob);
     expect(await s.store.find(tenant, s.id)).toBeUndefined();
     expect(await s.blobs.list(tenant, 'users/')).toEqual([]);
   });
@@ -199,10 +198,11 @@ describe('the idle clock', () => {
 
   it("touches only the user's own documents", async () => {
     const s = await setup();
-    const other = (await s.store.userOf(
-      { tenant, issuer: 'https://ansattporten.no', subject: 'ingrid' },
-      true,
-    ))!;
+    const other =
+      (await s.store.userOf(
+        { tenant, issuer: 'https://ansattporten.no', subject: 'ingrid' },
+        true,
+      )) ?? '';
     await s.store.touch(tenant, other, [s.id], '2027-06-01T00:00:00.000Z');
     expect((await s.store.find(tenant, s.id))?.lastUsed).toBe(now.toISOString());
   });

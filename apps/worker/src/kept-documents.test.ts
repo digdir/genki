@@ -48,10 +48,9 @@ const setup = async (
 ) => {
   const store = new MemoryKeptDocuments(() => new Date(start));
   const blobs = new InMemoryBlobStore();
-  const user = (await store.userOf(
-    { tenant, issuer: 'https://ansattporten.no', subject: 'kari' },
-    true,
-  ))!;
+  const user =
+    (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+    '';
   const id = randomUUID();
   await store.add(tenant, {
     id,
@@ -139,7 +138,7 @@ describe('reading a kept document', () => {
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
     const hits = await search(s.user, 'budsjettet 2027');
     expect(hits[0]).toMatchObject({ document: s.id, page: 2, scope: `user:${s.user}` });
-    expect(hits[0]!.text).toContain('14 millioner');
+    expect(hits[0]?.text).toContain('14 millioner');
   });
 
   it('a kept upload that needs a password is refused with document_encrypted in the list', async () => {
@@ -174,7 +173,7 @@ describe('reading a kept document', () => {
           await owner.query<{ n: string }>(
             `select (select count(*) from src_conversions) + (select count(*) from src_conversion_units) as n`,
           )
-        ).rows[0]!.n,
+        ).rows[0]?.n,
       );
     const before = await cached();
     const calls: string[] = [];
@@ -194,8 +193,9 @@ describe('reading a kept document', () => {
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
     // A retry after the row turned ready is a no-op; one written again from reading gives the same rows.
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
-    const doc = s.store.documents.get(`${tenant}\u0000${s.id}`)!;
-    doc.status = 'reading';
+    const doc = s.store.documents.get(`${tenant}\u0000${s.id}`);
+    expect(doc).toBeDefined();
+    if (doc) doc.status = 'reading';
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
     const read = await privateSpaceReads(api.pools.reader as pg.Pool).range(
       { tenant, scopes: [`user:${s.user}`] },
@@ -208,7 +208,7 @@ describe('reading a kept document', () => {
 
   it('writes no chunks for a document deleted while it was read', async () => {
     const s = await setup();
-    const embed = s.deps.embed!;
+    const embed = s.deps.embed as NonNullable<typeof s.deps.embed>;
     s.deps.embed = async (t, texts, sig) => {
       await s.store.markDeleting(tenant, s.user, s.id);
       return embed(t, texts, sig);

@@ -176,7 +176,7 @@ describe('the kept-document routes', () => {
     const { id } = (await (await b.upload('kari')).json()) as { id: string };
     const user = await b.store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false);
     const paths = (await b.blobs.list(digdir, 'users/')).map((f) => f.path);
-    expect(paths).toEqual([`${keptFolder(user!, id)}/Budsjett-2027-Kari.pdf`]);
+    expect(paths).toEqual([`${keptFolder(user ?? '', id)}/Budsjett-2027-Kari.pdf`]);
     expect(paths[0]).not.toContain('kari/');
   });
 

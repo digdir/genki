@@ -98,7 +98,9 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
           document.size,
         ],
       );
-      return this.#document(rows[0]!, client);
+      const [row] = rows;
+      if (!row) throw new Error('the kept document was not added');
+      return this.#document(row, client);
     });
   }
 
