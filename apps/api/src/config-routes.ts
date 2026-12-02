@@ -190,7 +190,7 @@ const nextSet = (
     ...(current?.spec ?? {}),
     ...(op === 'create' || op === 'update'
       ? Object.fromEntries(
-          ['service', 'corpus', 'provenance']
+          ['service', 'corpus', 'provenance', 'evaluators']
             .filter((k) => body[k] !== undefined)
             .map((k) => [k, body[k]]),
         )
@@ -1544,7 +1544,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     deps.gates,
     { save: 'platform.gate.save', remove: 'platform.gate.delete' },
     () => ({
-      kinds: ['threshold', 'no-regression'],
+      kinds: ['threshold', 'no-regression', 'no-decrease'],
     }),
   );
   scopedRoutes(

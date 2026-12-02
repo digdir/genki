@@ -6890,6 +6890,18 @@
                               propertyNames: { type: 'string' },
                               additionalProperties: {},
                             },
+                            evaluators: {
+                              type: 'array',
+                              items: {
+                                type: 'object',
+                                properties: {
+                                  id: { type: 'string', enum: ['claim-support', 'trajectory'] },
+                                  model: { type: 'string', minLength: 1 },
+                                },
+                                required: ['id'],
+                                additionalProperties: false,
+                              },
+                            },
                             cases: {
                               type: 'array',
                               items: {

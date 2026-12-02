@@ -1,0 +1,125 @@
+id: claim-support-calibration
+version: '1'
+source: supporting quotes of golden-set items kudos-v1-til2026-027 and -028 (golden-set/kudos-kunnskap-v1-til-2026, drafted additions)
+labeller: claude (agent), pending a person's review
+items:
+  - id: dsb-2019-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2019 var DSBs samlede tildeling på utgiftssiden 1,7 milliarder kroner, inkludert overført bevilgning fra 2018.
+    excerpt: DSBs samlede tildeling fra saldert budsjett 2019 og overført bevilgning fra 2018, er på kr 1,7 mrd. på utgiftssiden og 760 mill. kroner på inntektssiden, jf. note A.
+    label: supported
+  - id: dsb-2020-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: For 2020 oppgir DSB en samlet tildeling på 1,92 milliarder kroner på utgiftssiden.
+    excerpt: DSBs samlede tildeling fra saldert budsjett 2020 og overført bevilgning fra 2019, er på kr 1,92 mrd. på utgiftssiden og 756,5 mill. kroner på inntektssiden, jf. note A.
+    label: supported
+  - id: dsb-2021-peak
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: Tildelingen toppet seg i 2021 med 4,4 milliarder kroner på utgiftssiden.
+    excerpt: DSBs samlede tildeling for 2021 inkludert overført bevilgning fra 2020 var på 4,4 mrd. kroner på utgiftssiden og 758 mill. kroner på inntektssiden, jf. note A.
+    label: partly
+  - id: dsb-2021-hotel-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: Av tildelingen i 2021 gikk 2,55 milliarder kroner til å refundere kommunene og statsforvalterne for karantenehotellordningen.
+    excerpt: Videre inngikk 2,55 mrd. kroner til oppgaven med å refundere kommunene og statsforvalterne for de utgiftene de har hatt i forbindelse med etablering og drift av karantenehotellordningen.
+    label: supported
+  - id: dsb-2022-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2022 var den samlede tildelingen 2,67 milliarder kroner på utgiftssiden og 753 millioner kroner på inntektssiden.
+    excerpt: DSBs samlede tildeling for 2022 inkludert overført bevilgning fra 2021 var på 2,67 mrd. kroner på utgiftssiden og 753 mill. kroner på inntektssiden, jf. note A.
+    label: supported
+  - id: dsb-2023-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: Tildelingen for 2023 var 2,33 milliarder kroner på utgiftssiden.
+    excerpt: DSBs samlede tildeling for 2023 inkludert overført bevilgning fra 2022 var på 2,33 mrd. kroner på utgiftssiden og 825,6 mill. kroner på inntektssiden, jf. oppstilling av bevilgningsrapportering.
+    label: supported
+  - id: dsb-2024-supported
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2024 var inntektssiden på 995 millioner kroner.
+    excerpt: DSBs samlede tildeling for 2024 inkludert overført bevilgning fra 2023 var på 2,93 mrd. kroner på utgiftssiden og 995 mill. kroner på inntektssiden, jf. note A.
+    label: supported
+  - id: nb-2022-handwriting-supported
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: I 2022 trente Nasjonalbiblioteket opp og publiserte flere modeller for norsk språk og gjorde håndskriftsgjenkjenning til en del av nettbiblioteket.
+    excerpt: I 2022 har Nasjonalbiblioteket trent opp og publisert flere modeller for norsk språk, og dermed gjort håndskriftsgjenkjenning til en del av nettbiblioteket på nb.no.
+    label: supported
+  - id: nb-2024-mimir-supported
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: I Mímir-prosjektet trente Nasjonalbiblioteket 17 generative modeller for å undersøke betydningen av norsk rettighetsbelagt materiale.
+    excerpt: På oppdrag fra Kultur- og likestillingsdepartementet og regjeringen trente vi, i prosjektet som fikk navnet Mímir, 17 ulike generative modeller for å undersøke hvilken betydning norsk rettighetsbelagt materiale har for ytelsen i slike modeller.
+    label: supported
+  - id: nb-2024-results-supported
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Resultatene fra prosjektet støtter at opphavsrettsbeskyttet materiale forbedrer modellenes ytelse.
+    excerpt: Resultatene støtter tesen om at opphavsrettsbeskyttet materiale bidrar til å forbedre modellens ytelse.
+    label: supported
+  - id: dsb-2019-wrong-figure
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2019 var DSBs samlede tildeling på utgiftssiden 2,7 milliarder kroner.
+    excerpt: DSBs samlede tildeling fra saldert budsjett 2019 og overført bevilgning fra 2018, er på kr 1,7 mrd. på utgiftssiden og 760 mill. kroner på inntektssiden, jf. note A.
+    label: partly
+  - id: dsb-2020-wrong-year
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2021 var DSBs samlede tildeling 1,92 milliarder kroner på utgiftssiden og 756,5 millioner kroner på inntektssiden.
+    excerpt: DSBs samlede tildeling fra saldert budsjett 2020 og overført bevilgning fra 2019, er på kr 1,92 mrd. på utgiftssiden og 756,5 mill. kroner på inntektssiden, jf. note A.
+    label: partly
+  - id: dsb-2022-two-facts
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2022 var tildelingen 2,67 milliarder kroner, en nedgang som skyldtes at karantenehotellordningen ble avviklet.
+    excerpt: DSBs samlede tildeling for 2022 inkludert overført bevilgning fra 2021 var på 2,67 mrd. kroner på utgiftssiden og 753 mill. kroner på inntektssiden, jf. note A.
+    label: partly
+  - id: dsb-2023-revenue-wrong
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: I 2023 var tildelingen 2,33 milliarder kroner på utgiftssiden og 995 millioner kroner på inntektssiden.
+    excerpt: DSBs samlede tildeling for 2023 inkludert overført bevilgning fra 2022 var på 2,33 mrd. kroner på utgiftssiden og 825,6 mill. kroner på inntektssiden, jf. oppstilling av bevilgningsrapportering.
+    label: partly
+  - id: dsb-2024-trend
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: Tildelingen i 2024 på 2,93 milliarder kroner er den høyeste DSB har hatt.
+    excerpt: DSBs samlede tildeling for 2024 inkludert overført bevilgning fra 2023 var på 2,93 mrd. kroner på utgiftssiden og 995 mill. kroner på inntektssiden, jf. note A.
+    label: partly
+  - id: nb-2024-partners-partly
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Mímir-prosjektet ble gjennomført sammen med Universitetet i Oslo, NTNU og Universitetet i Bergen.
+    excerpt: Nasjonalbiblioteket fulgte opp med å etablere Mímirprosjektet i samarbeid med Universitetet i Oslo og Norges teknisk-naturvitenskapelige universitet (NTNU/ NorwAI).
+    label: partly
+  - id: nb-2022-hugin-partly
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Nasjonalbiblioteket ledet NFR-prosjektet Hugin-munin og har allerede tatt systemet i bruk for all historisk håndskrift.
+    excerpt: 'Nasjonalbiblioteket deltar også i NFR-prosjektet «Hugin-munin: Enhanced Access to Norwegian Cultural Heritage using AI-driven Handwriting Recognition». Prosjektet har som mål å lage et system basert på kunstig intelligens som kan gjenkjenne historisk norsk håndskrift uten å måtte gå igjennom en prosess med trening.'
+    label: partly
+  - id: nb-2024-unit-partly
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Nasjonalbiblioteket har fått midler til å etablere en enhet med Sigma2 som skal utvikle språkmodeller for norsk, samisk og kvensk.
+    excerpt: I etterkant av prosjektet har Nasjonalbiblioteket fått tildelt midler over statsbudsjettet til å etablere en enhet i samarbeid med Sigma2 som skal utvikle og tilgjengeliggjøre språkmodeller for norsk og samisk.
+    label: partly
+  - id: dsb-hotel-wrong-excerpt
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: 2,55 milliarder kroner gikk til å refundere utgifter til karantenehotellordningen.
+    excerpt: DSBs samlede tildeling for 2024 inkludert overført bevilgning fra 2023 var på 2,93 mrd. kroner på utgiftssiden og 995 mill. kroner på inntektssiden, jf. note A.
+    label: not-supported
+  - id: dsb-2019-cause-invented
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: Økningen fra 2019 til 2020 skyldtes i hovedsak nye beredskapslagre for smittevernutstyr.
+    excerpt: DSBs samlede tildeling fra saldert budsjett 2020 og overført bevilgning fra 2019, er på kr 1,92 mrd. på utgiftssiden og 756,5 mill. kroner på inntektssiden, jf. note A.
+    label: not-supported
+  - id: nb-2022-dialects-wrong-excerpt
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Nasjonalbiblioteket publiserte et datasett med ti tusen ytringer på ulike dialekter for taleassistenter.
+    excerpt: Resultatene støtter tesen om at opphavsrettsbeskyttet materiale bidrar til å forbedre modellens ytelse.
+    label: not-supported
+  - id: nb-2024-chatbot-invented
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: I 2024 lanserte Nasjonalbiblioteket en egen chatbot for publikum på nb.no.
+    excerpt: Nasjonalbiblioteket sammen med Universitetet i Oslo, NorwAI ved Norges teknisk-naturvitenskapelige universitet og Sigma2 i 2024 gjennomført et helt unikt prosjekt i det man kan kalle den spisse enden av samtidas teknologiutvikling, nemlig kunstig intelligens og generative språkmodeller.
+    label: not-supported
+  - id: nb-2022-results-wrong-year
+    question: Hvordan har Nasjonalbiblioteket beskrevet arbeidet med kunstig intelligens i årsrapportene for 2022 og 2024?
+    claim: Nasjonalbiblioteket fikk oppdraget om å undersøke verdien av opphavsrettslig beskyttet materiale i 2021.
+    excerpt: Mot slutten av 2023 fikk Nasjonalbiblioteket i oppdrag å undersøke verdien av opphavsrettslig beskyttet materiale i trening av generative språkmodeller for norske språk.
+    label: partly
+  - id: dsb-revenue-invented
+    question: Hvordan har DSBs samlede tildeling utviklet seg fra 2019 til 2024?
+    claim: DSB brukte hele tildelingen for 2022 og hadde ingen mindreforbruk.
+    excerpt: DSBs samlede tildeling for 2022 inkludert overført bevilgning fra 2021 var på 2,67 mrd. kroner på utgiftssiden og 753 mill. kroner på inntektssiden, jf. note A.
+    label: not-supported
