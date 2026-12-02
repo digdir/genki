@@ -18,6 +18,7 @@ export const modelsLane = {
     requestAccess: 'Ask for access to {name}',
     requestAccessShort: 'Ask for access',
     recommended: 'Recommended',
+    notReleased: 'Not released',
     unknownMaker: 'Unknown',
     byLine: '{maker} · {operator}',
     byOperator: 'Run by {operator}',
