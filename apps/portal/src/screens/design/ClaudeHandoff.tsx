@@ -54,6 +54,7 @@ export const sendToClaude = async (ctx: StudioContext, text: string, t: T): Prom
   });
   return {
     phase: 'waiting',
+    id: sent.id,
     text,
     prompt: sent.prompt,
     element: target.element,
@@ -118,7 +119,7 @@ export const useClaudeAnswer = (
     let alive = true;
     const poll = async () => {
       const open = await api.design.openHandoff(tenant).catch(() => undefined);
-      const edition = open?.answered?.edition;
+      const edition = open?.id === waiting.id ? open.answered?.edition : undefined;
       if (!alive || !edition) return;
       try {
         const after = await api.design.detail(tenant, tenant, waiting.element, edition);
