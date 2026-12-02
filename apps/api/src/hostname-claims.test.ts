@@ -90,6 +90,7 @@ const boot = async (
     lockdown?: boolean;
     zone?: string | null;
     isOperator?: (principal: Principal) => boolean;
+    stages?: Map<string, 'none' | 'hostnames' | 'certificates'>;
   } = {},
 ) => {
   let clock = start;
@@ -129,6 +130,7 @@ const boot = async (
     now: () => clock,
     hosting: {
       hostnames: new Map([[`kunnskap.apps.${zone}`, digdir]]),
+      ...(options.stages ? { stages: options.stages } : {}),
       reservedDomains: [...defaultReservedDomains, 'intern.example.no'],
     },
     hostnames: {
@@ -231,6 +233,7 @@ const boot = async (
     claims,
     audit: () => admin.audit(digdir),
     admin,
+    platform,
     tick: (ms: number) => {
       clock += ms;
     },
@@ -694,6 +697,30 @@ describe('a service owner claims a hostname', () => {
   });
 });
 
+describe('a hostname the platform opens in the parameter file', () => {
+  it.each([
+    ['none', 'pending-dns'],
+    ['hostnames', 'binding'],
+    ['certificates', 'active'],
+  ] as const)('shows the stage %s as %s', async (stage, state) => {
+    const t = await boot({ stages: new Map([[`kunnskap.apps.${zone}`, stage]]) });
+    expect((await t.publish(service('klarsprak', digdir, false))).ok).toBe(true);
+    const saved = await t.saveClient(
+      'klarsprak-host',
+      hostedClient('klarsprak', [{ hostname: `kunnskap.apps.${zone}` }]),
+    );
+    expect(saved.status).toBe(200);
+
+    const listed = (await (
+      await t.call(`/tenants/${digdir}/services/klarsprak/hostnames`, { as: 'kari' })
+    ).json()) as { hostnames: { hostname: string; managed: boolean; state: string }[] };
+
+    expect(listed.hostnames).toEqual([
+      expect.objectContaining({ hostname: `kunnskap.apps.${zone}`, managed: true, state }),
+    ]);
+  });
+});
+
 describe('the internal hostname routes', () => {
   it('refuse every principal but the binder with the same 404', async () => {
     const t = await boot();
@@ -845,6 +872,107 @@ describe('a published service gets an address', () => {
     expect(await res.json()).toMatchObject({
       hostname: `klarsprak.apps.${zone}`,
       state: 'binding',
+    });
+  });
+
+  it('when prod is promoted to a version with an interface, and the promote answers the address', async () => {
+    const t = await boot();
+    expect((await t.publish(service('klarsprak', digdir, false))).ok).toBe(true);
+    const env = (path: string, body: unknown = {}) =>
+      t.call(`/tenants/${digdir}/services/klarsprak/environments${path}`, {
+        method: 'POST',
+        as: 'kari',
+        body,
+      });
+    const added = await env('', { name: 'test' });
+    expect(added.status).toBe(201);
+    expect(await added.json()).not.toHaveProperty('address');
+    expect((await t.publish(service('klarsprak'))).ok).toBe(true);
+    expect(await t.work()).toEqual([]);
+
+    const promoted = await env('/prod/promote', { from: 'test' });
+
+    expect(promoted.status).toBe(200);
+    expect(((await promoted.json()) as { address: unknown }).address).toEqual({
+      outcome: 'assigned',
+      hostname: `klarsprak.apps.${zone}`,
+      state: 'binding',
+    });
+    expect((await t.work()).map((i) => i.hostname)).toEqual([`klarsprak.apps.${zone}`]);
+  });
+
+  it('when prod is rolled back to a version with an interface', async () => {
+    const t = await boot();
+    const env = (path: string, body: unknown = {}) =>
+      t.call(`/tenants/${digdir}/services/klarsprak/environments${path}`, {
+        method: 'POST',
+        as: 'kari',
+        body,
+      });
+    expect((await t.publish(service('klarsprak', digdir, false))).ok).toBe(true);
+    expect((await env('', { name: 'test' })).status).toBe(201);
+    expect((await t.publish(service('klarsprak'))).ok).toBe(true);
+    expect((await t.publish(service('klarsprak', digdir, false))).ok).toBe(true);
+    const promoted = await env('/prod/promote', { from: 'test' });
+    expect(((await promoted.json()) as { address: unknown }).address).toEqual({
+      outcome: 'skipped',
+      reason: 'no_interface',
+    });
+
+    const rolled = await env('/prod/rollback', { version: 2 });
+
+    expect(rolled.status).toBe(200);
+    expect(((await rolled.json()) as { address: unknown }).address).toMatchObject({
+      outcome: 'assigned',
+      hostname: `klarsprak.apps.${zone}`,
+    });
+  });
+
+  it.each([
+    ['no_interface', {}, false],
+    ['operators_only', { lockdown: true }, true],
+    ['no_zone', { zone: null }, true],
+  ] as const)('answers why it gave no address: %s', async (reason, options, withInterface) => {
+    const t = await boot(options);
+    expect((await t.publish(service('klarsprak', digdir, withInterface))).ok).toBe(true);
+
+    const outcome = await t.platform.serviceAddress(digdir, 'klarsprak', people.kari as Principal);
+
+    expect(outcome).toEqual({ outcome: 'skipped', reason });
+  });
+
+  it('answers why it gave no address: had_address, once its owner removed the one genki gave', async () => {
+    const t = await boot();
+    expect((await t.publish(service('klarsprak'))).ok).toBe(true);
+    const id = (await t.work())[0]?.id ?? '';
+    await t.call(`/tenants/${digdir}/clients/klarsprak-host/hostnames/klarsprak.apps.${zone}`, {
+      method: 'DELETE',
+      as: 'kari',
+    });
+    await t.report(id, { step: 'unbind', ok: true });
+
+    expect(await t.platform.serviceAddress(digdir, 'klarsprak', people.kari as Principal)).toEqual({
+      outcome: 'skipped',
+      reason: 'had_address',
+    });
+  });
+
+  it('answers why it gave no address: has_hostname, when the parameter file gives it one', async () => {
+    const t = await boot();
+    expect((await t.publish(service('klarsprak', digdir, false))).ok).toBe(true);
+    expect(
+      (
+        await t.saveClient(
+          'klarsprak-host',
+          hostedClient('klarsprak', [{ hostname: `kunnskap.apps.${zone}` }]),
+        )
+      ).status,
+    ).toBe(200);
+    expect((await t.publish(service('klarsprak'))).ok).toBe(true);
+
+    expect(await t.platform.serviceAddress(digdir, 'klarsprak', people.kari as Principal)).toEqual({
+      outcome: 'skipped',
+      reason: 'has_hostname',
     });
   });
 

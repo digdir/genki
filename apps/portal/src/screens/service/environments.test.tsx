@@ -349,6 +349,32 @@ describe('service environments in the portal', () => {
     expect(calls.some((c) => c.path === '/definitions')).toBe(false);
   });
 
+  it('says when the address comes after undoing publishing', async () => {
+    const { api } = platform({
+      [`GET ${definitionPath}`]: history,
+      [`GET ${environmentsPath}`]: staged,
+      [`POST ${environmentsPath}/prod/rollback`]: () => ({
+        ...staged(),
+        address: {
+          outcome: 'assigned',
+          hostname: 'klarsprak.apps.genki.digdir.cloud',
+          state: 'binding',
+        },
+      }),
+    });
+    render(asManager(<History api={api} tenant={tenant} serviceId="klarsprak" />));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Angre publisering' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Angre publisering?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Angre publisering' }));
+
+    expect(
+      await screen.findByText(
+        'Tjenesten får adressen klarsprak.apps.genki.digdir.cloud om noen minutter.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('asks to undo publishing at once when opened from the header link', async () => {
     const { api } = platform({
       [`GET ${definitionPath}`]: history,

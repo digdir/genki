@@ -33,6 +33,7 @@ import { designMock } from './mock/design';
 import { themesMock } from './mock/themes';
 import { serviceTabsMock } from './mock/service-tabs';
 import { exampleSecretNames } from './data/building-blocks';
+import { fromTemplate } from '@genai/ui-blocks/builder';
 import { inputFieldsOf } from './data/playground';
 import { parseYaml } from './yaml';
 import { reasonProblem } from './components/ReasonField';
@@ -158,6 +159,9 @@ export const exampleServices: DefinitionWithHistory[] = [
       tools: ['rag@1'],
       model: { primary: 'aivar/borealis-27b', fallback: 'aivar/qwen3-8', residency: 'norway' },
       exposure: { chat: true, mcp: true, openai: true, rest: true },
+      ...(import.meta.env.MODE === 'test'
+        ? {}
+        : { interface: { layout: fromTemplate('knowledge-assistant-next').layout } }),
     },
     [
       ...(import.meta.env.MODE === 'test'
