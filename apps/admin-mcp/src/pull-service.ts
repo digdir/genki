@@ -11,6 +11,7 @@ import {
 } from './client.js';
 
 export const knownSources: Record<string, string> = {
+  genki: 'https://api.genki.digdir.cloud',
   'genki-test': 'https://api.genki.digdir.cloud',
 };
 
@@ -209,7 +210,7 @@ const orgNumber = (name: string, value: string) => {
 };
 
 export const pullUsage =
-  'usage: npm run service:pull -- <service> [--from genki-test] [--version <n>] [--tenant <org>] [--local-tenant <org>] [--to <local api url>]';
+  'usage: npm run service:pull -- <service> [--from genki] [--version <n>] [--tenant <org>] [--local-tenant <org>] [--to <local api url>]';
 
 export const parsePullArgs = (argv: string[]): PullArgs => {
   const { values, positionals } = parseArgs({
@@ -217,7 +218,7 @@ export const parsePullArgs = (argv: string[]): PullArgs => {
     allowPositionals: true,
     strict: true,
     options: {
-      from: { type: 'string', default: 'genki-test' },
+      from: { type: 'string', default: 'genki' },
       to: { type: 'string', default: 'http://localhost:8080' },
       version: { type: 'string' },
       tenant: { type: 'string' },

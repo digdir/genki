@@ -301,7 +301,7 @@ const settings = defineNamespace({
   fileMustBeYaml: 'Filen må være en YAML-fil eksportert fra plattformen.',
   downloaded: 'Filen er lastet ned. Eksporten er logget.',
   fileYaml: 'Konfigurasjonsfil (YAML)',
-  useExample: 'Bruk eksempelfil fra genki-test',
+  useExample: 'Bruk eksempelfil',
   include: 'Ta med',
   itemTenant: 'Virksomhetsinnstillinger',
   itemTenantDesc: '{count} innstillinger satt, hvorav {secrets} hemmeligheter (bare referanse)',

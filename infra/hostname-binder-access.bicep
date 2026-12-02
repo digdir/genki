@@ -1,6 +1,6 @@
 targetScope = 'subscription'
 
-@allowed(['test', 'prod'])
+@allowed(['test'])
 param environmentName string
 param namePrefix string = 'genai'
 param resourceGroupName string

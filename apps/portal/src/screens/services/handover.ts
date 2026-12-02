@@ -2,7 +2,13 @@ import type { AssistantLayout } from '@genai/ui-blocks/builder';
 import type { PlaygroundSetup } from '../../api/playground';
 import type { SetupChange } from '../../data/playground';
 import { asServiceDefinition, forTenant, renamed, applySpec } from '../../data/service-definition';
-import { autoPublicName, slug, withModel, withPublicName } from '../../data/service-form';
+import {
+  autoPublicName,
+  newServiceResidency,
+  slug,
+  withPublicName,
+  withResidency,
+} from '../../data/service-form';
 import type { TriedHere } from '../../components/playground/PlaygroundPanel';
 import { withPlaygroundChanges } from '../../components/playground/startDraft';
 
@@ -72,10 +78,9 @@ export const serviceFromPlayground = ({
     const own: PlaygroundSetup = { ...setup, instructions: tried.instructions ?? '' };
     delete own.service;
     const next = withPlaygroundChanges(definition, own, changes);
-    // Keep data where the tried model does, so the model is allowed.
     definition = tried.residency
       ? (applySpec(asServiceDefinition(next.definition), (d) =>
-          withModel(d.spec, setup.model, tried.residency),
+          withResidency(d.spec, newServiceResidency(tried.residency)),
         ) as unknown as Record<string, unknown>)
       : next.definition;
     files = next.files;

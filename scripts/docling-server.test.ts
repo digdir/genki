@@ -120,21 +120,13 @@ describe('the deploy and infra workflows', () => {
     );
   });
 
-  it('deploys the Docling image by digest, and copies the same digest to prod', () => {
+  it('deploys the Docling image by digest', () => {
     expect(workflow('images.yml').jobs.build?.outputs?.docling).toBe(
       '${{ steps.image.outputs.docling }}',
     );
     expect(deploy.jobs.build?.uses).toBe('./.github/workflows/images.yml');
-    const prodImport = deploy.jobs['deploy-prod']?.steps?.find((s) => s.id === 'image');
-    expect(prodImport?.run).toContain(
-      'copy_image genai-docling "${{ needs.build.outputs.docling }}" docling',
-    );
-    for (const job of ['deploy-test', 'deploy-prod']) {
-      const step = deploy.jobs[job]?.steps?.find((s) => s.id === 'deploy');
-      expect(step?.run, job).toMatch(
-        /doclingImage="\$\{\{ (needs\.build|steps\.image)\.outputs\.docling \}\}"/,
-      );
-    }
+    const step = deploy.jobs['deploy-test']?.steps?.find((s) => s.id === 'deploy');
+    expect(step?.run).toMatch(/doclingImage="\$\{\{ needs\.build\.outputs\.docling \}\}"/);
   });
 
   it('keeps the running Docling image when infra runs alone', () => {
@@ -229,8 +221,7 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(env()).toContain(
       `{"name":"DOCLING_SERVE_API_KEY","secretRef":"[variables('doclingKeySecret').name]"}`,
     );
-    for (const file of ['test', 'prod'])
-      expect(read(`infra/env/${file}.bicepparam`), file).not.toContain('docling-api-key');
+    expect(read('infra/env/test.bicepparam')).not.toContain('docling-api-key');
   });
 
   it('the template keeps 2 Docling replicas from ingestion for uploads', () => {
@@ -268,9 +259,8 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(worker).toContain(`{"name":"DOCLING_URL","value":"[variables('doclingUrl')]"}`);
     expect(url).toBe("[format('http://{0}-docling:5001', parameters('name'))]");
     expect(read('infra/modules/containerapps.bicep')).toContain(`name: '\${name}-docling'`);
-    // No switch: the same template gives both environments the server.
-    for (const file of ['test', 'prod'])
-      expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(/docling/i);
+    // No switch: the template itself gives the environment the server.
+    expect(read('infra/env/test.bicepparam')).not.toMatch(/docling/i);
     // Only the deploy's candidate step leaves it out, so it keeps the image and settings it runs (issue 947).
     expect(docling().condition).toBe("[not(parameters('candidate'))]");
   });

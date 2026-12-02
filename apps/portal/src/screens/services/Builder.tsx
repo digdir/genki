@@ -1204,7 +1204,7 @@ export const Builder = ({
   const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
   const model =
     modelCatalog?.find((m) => m.id === service.spec.model.primary) ??
-    modelFor(service.spec.model.primary, service.spec.model.residency, live);
+    modelFor(service.spec.model.primary, undefined, live);
   const fallback = (modelCatalog ?? models).find((x) => x.id === service.spec.model.fallback);
   const per1000 = Math.round(
     (model?.ore ?? 0) * (service.spec.strategy.id === 'agent-loop' ? 3 : 1) * 10,

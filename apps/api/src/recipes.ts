@@ -6,6 +6,7 @@ import {
   type ConfigEntryStore,
   type RecipeShareSpec,
 } from '@genai/composition';
+import type { StrategyPhase } from '@genai/contracts';
 import {
   resolvePrompts,
   variantId,
@@ -15,11 +16,13 @@ import {
   type ServiceDefinition,
   type StepFlowDefinition,
 } from '@genai/definitions';
+import { builtinBlocks, stepFlowPhases } from '@genai/strategy-step-flow';
 import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorOf, type AdminHandler } from './admin.js';
 import { changeReasonOf, isReasonLongEnough, problem, reasonTooShort } from './http.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
+import { describeBlocks } from './step-blocks.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
 
 export interface Recipe {
@@ -34,6 +37,7 @@ export interface Recipe {
   purpose: string;
   settings: Record<string, unknown>;
   steps: StepFlowDefinition['spec']['steps'];
+  phases: StrategyPhase[];
   from?: 'digdir';
   readOnly?: true;
   builtin?: { strategy: string; version: number; config: Record<string, unknown> };
@@ -43,6 +47,9 @@ export interface RecipeSources {
   platformTenant: string;
   configEntries: ConfigEntryStore;
 }
+
+const blocks = builtinBlocks();
+const blockTexts = new Map(describeBlocks(blocks).map((b) => [b.name, b]));
 
 const recipeOf = (
   flow: StepFlowDefinition | undefined,
@@ -61,6 +68,7 @@ const recipeOf = (
         purpose: flow.spec.purpose,
         settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
         steps: flow.spec.steps,
+        phases: stepFlowPhases(flow.spec.steps, blocks, (name) => blockTexts.get(name)),
       }
     : undefined;
 
@@ -109,6 +117,7 @@ const builtinRecipeOf = (entry: StrategyEntry): Recipe => ({
   purpose: entry.description.en,
   settings: noSettings,
   steps: entry.id === 'agent-loop' ? agentRecipeSteps(entry.newConfig) : [],
+  phases: entry.phases,
   builtin: { strategy: entry.id, version: entry.version, config: entry.newConfig },
 });
 

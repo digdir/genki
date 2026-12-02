@@ -50,7 +50,6 @@ cat "$FAKE_DIR/$file"
       SHA: sha,
       RUN_ID: '20',
       RUN_ATTEMPT: '1',
-      ENVIRONMENT: 'test',
       FORCE_INFRASTRUCTURE: 'false',
       ...env,
     },
@@ -79,14 +78,8 @@ describe.skipIf(process.platform === 'win32')('duplicate deploy requests', () =>
     expect(request([prior], [{ name: 'deploy-test', conclusion: 'skipped' }])).toBe('proceed=true');
   });
 
-  it('does not treat a test deploy as a production deploy', () => {
-    expect(request([prior], undefined, { ENVIRONMENT: 'prod' })).toBe('proceed=true');
-  });
-
-  it('skips a duplicate production request only after production deployed successfully', () => {
-    expect(
-      request([prior], [{ name: 'deploy-prod', conclusion: 'success' }], { ENVIRONMENT: 'prod' }),
-    ).toBe('proceed=false');
+  it('counts only a successful deploy-test job as the previous deploy', () => {
+    expect(request([prior], [{ name: 'deploy-prod', conclusion: 'success' }])).toBe('proceed=true');
   });
 
   it('honours a forced infrastructure apply and an explicit rerun', () => {

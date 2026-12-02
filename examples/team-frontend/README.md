@@ -15,9 +15,9 @@ What is here:
 | Variable          | Example                                     | What it is                                                              |
 | ----------------- | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `PUBLIC_URL`      | `https://assistent.example.no`              | Where this frontend is served; `/callback` under it is the redirect URI |
-| `GENKI_API_URL`   | `https://api.genki-test.digdir.cloud`       | genki's API, as people's browsers see it                                |
+| `GENKI_API_URL`   | `https://api.genki.digdir.cloud`            | genki's API, as people's browsers see it                                |
 | `GENKI_UPSTREAM`  | `http://host.docker.internal:8080`          | Optional: where the container reaches genki, if not `GENKI_API_URL`     |
-| `OIDC_ISSUER`     | `https://test.ansattporten.no`              | The login issuer                                                        |
+| `OIDC_ISSUER`     | `https://ansattporten.no`                   | The login issuer                                                        |
 | `OIDC_CLIENT_ID`  | your Ansattporten client id                 | The same id as in the genki registration                                |
 | `ALTINN_RESOURCE` | `urn:altinn:resource:digdir-genai-platform` | Optional: the Altinn resource the login asks rights for                 |
 | `GENKI_SERVICE`   | `kunnskapsassistenten`                      | Optional: show only this service                                        |

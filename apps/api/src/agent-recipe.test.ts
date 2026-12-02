@@ -6,7 +6,7 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import type { InvocationContext, Strategy } from '@genai/kernel';
-import { agentLoopRuntimeConfig } from '@genai/strategy-agent-loop';
+import { agentLoopPhases, agentLoopRuntimeConfig } from '@genai/strategy-agent-loop';
 import { builtinBlocks, createStepFlow } from '@genai/strategy-step-flow';
 import { agentStepSettings, withSettings } from './settings-runtime.js';
 import { bootPlatform, digdir, fakeModels, files, testService } from './testkit.js';
@@ -306,6 +306,17 @@ describe('built-in ways of working as Digdir recipes', () => {
     const { send } = await boot();
 
     expect(await list(send)).toEqual([]);
+  });
+
+  it('a built-in recipe has the phases of its strategy', async () => {
+    const { send } = await boot();
+
+    const recipes = (await (
+      await send(`/tenants/${other}/step-flows/recipes?builtin=true`, 'ola')
+    ).json()) as { recipes: (Listed & { phases: { id: string }[] })[] };
+    const agent = recipes.recipes.find((r) => r.builtin?.strategy === 'agent-loop');
+
+    expect(agent?.phases.map((p) => p.id)).toEqual(agentLoopPhases.map((p) => p.id));
   });
 
   it('a built-in recipe can be read by its version like any other', async () => {

@@ -306,6 +306,20 @@ describe('the model picker', () => {
     ).toBe(true);
   });
 
+  it("marks the models that run outside the service's data requirement", () => {
+    render(<Harness residency="norway" initial="borealis" />);
+    const dialog = open();
+    const row = (name: RegExp) =>
+      within(dialog).getByRole('radio', { name }).closest('.mp-row') as HTMLElement;
+    expect(within(row(/^alpha/)).getByText('Utenfor tjenestens krav')).toBeTruthy();
+    expect(within(row(/^borealis/)).queryByText('Utenfor tjenestens krav')).toBeNull();
+  });
+
+  it('marks the chosen model when it runs outside the requirement', () => {
+    render(<Harness residency="norway" />);
+    expect(screen.getByText('Utenfor tjenestens krav')).toBeTruthy();
+  });
+
   it('warns when the chosen model is not among the models the tenant can use', () => {
     render(<Harness initial="gone/model" />);
     expect(
