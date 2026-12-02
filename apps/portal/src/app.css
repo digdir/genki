@@ -379,6 +379,12 @@ a:not([class^='ds-'], [class*=' ds-']):hover {
   background: var(--ds-color-neutral-background-default);
 }
 
+@media (max-height: 1040px) {
+  .sidebar-account {
+    position: static;
+  }
+}
+
 .user-button-text {
   display: flex;
   flex-direction: column;

@@ -15,7 +15,7 @@ export const designUi = {
     ourTag: 'Egen',
     version: 'v{version}',
     zonePrimary: 'Venstre panel',
-    zoneMain: 'Innhold',
+    zoneMain: 'Midten',
     zoneSecondary: 'Høyre panel',
     withoutCode: 'Deklarativ',
     withCode: 'Kode, sandkasse',
@@ -104,7 +104,7 @@ export const designUi = {
     idTaken: 'Navnet er i bruk. Velg et annet.',
     claudeDesign: 'Designet fra Claude',
     claudeDesignHint:
-      'Lim inn HTML-en Claude laget. Claude kan også lagre utkastet selv med save_block_draft.',
+      'Lim inn HTML-en Claude laget. Claude kan også gjøre det selv med import_design og save_block.',
     dropSketch: 'Velg en skisse',
     dropSketchHint: '.dc.html eller .html',
     chooseFile: 'Velg fil',
@@ -173,6 +173,7 @@ export const designUi = {
     deny: 'Avvis',
 
     fromLibrary: 'Fra Utforming',
+    serviceTheme: 'Farger og panelbredder for tjenesten',
     colEdition: 'Utgave',
     pinnedAt: '{version} · {zone}',
     newer: 'Nyere: {version}',

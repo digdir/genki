@@ -151,6 +151,8 @@ export interface ModelOption {
   parameters?: {
     temperature?: { mode: 'unsupported' } | { mode: 'fixed'; value: number | string };
   };
+  available?: boolean;
+  reason?: 'not_allowed' | 'requires_approval';
 }
 
 export interface DatasetSummary {

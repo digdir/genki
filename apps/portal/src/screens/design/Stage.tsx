@@ -3,6 +3,7 @@ import { blockFixtures } from '@genai/contracts/block-fixtures';
 import type { BlockState, RefBlockPayload } from '@genai/contracts/blocks';
 import { useLocale } from '@genai/i18n/react';
 import { looksOf } from '../../api/design';
+import { ThemedPreview, usePreviewTheme } from '../services/blocks/previewTheme';
 import { RefBlock } from '@genai/ui-assembly';
 import '@genai/ui-assembly/styles.css';
 import '@genai/ui-blocks/styles.css';
@@ -162,6 +163,7 @@ const Frame = ({
   const ctx = useStudio();
   const t = useT();
   const { locale } = useLocale();
+  const theme = usePreviewTheme(ctx.api, ctx.tenant, ctx.app || undefined, !!ctx.app);
   const appName =
     ctx.detail.usedIn.find((u) => u.service === ctx.app)?.name ?? t('studio.appDigdir');
   const spec = (definition.spec ?? {}) as Record<string, unknown>;
@@ -187,57 +189,59 @@ const Frame = ({
   return (
     <figure className="studio-figure" data-live={live ? 'true' : 'false'}>
       {caption ? <figcaption className="studio-cap">{caption}</figcaption> : null}
-      <div
-        ref={frameRef}
-        className="studio-app"
-        data-width={widthClass[ctx.width]}
-        data-color-scheme={dark ? 'dark' : 'light'}
-        data-size="sm"
-        style={look as CSSProperties}
-        onFocusCapture={(e) => {
-          if (e.target instanceof HTMLElement && e.target !== e.currentTarget) e.target.blur();
-        }}
-        {...(onClick ? { onClickCapture: onClick } : {})}
-        {...(onDoubleClick ? { onDoubleClickCapture: onDoubleClick } : {})}
-      >
-        <div className="studio-appbar" aria-hidden="true">
-          <span className="studio-logo" />
-          <b>{appName}</b>
-          <span>{t('studio.testTag')}</span>
-        </div>
-        {ctx.kind === 'look' ? (
-          <BuiltInPreview
-            block={ctx.builtIn}
-            zone={ctx.detail.zones[0] ?? 'main'}
-            settings={{}}
-            look="current"
-            state={state}
-            looks={looksOf(ctx.definition)}
-          />
-        ) : (
-          <div className="studio-appbody">
-            <div className="studio-chat" aria-hidden="true">
-              <span className="studio-bubble">{t('studio.sampleQuestion')}</span>
-              <span className="studio-answer">{t('studio.sampleAnswer')}</span>
-              <span className="studio-askfake">{t('studio.sampleAsk')}</span>
-            </div>
-            <div className="studio-zone">
-              {payload ? (
-                <RefBlock
-                  payload={payload}
-                  data={(state === 'filled' ? ctx.data : undefined) ?? blockFixtures[state] ?? {}}
-                  state={state}
-                  settings={settings}
-                  locale={locale}
-                  level={2}
-                />
-              ) : (
-                <p>{t('design.noPreview')}</p>
-              )}
-            </div>
+      <ThemedPreview theme={theme}>
+        <div
+          ref={frameRef}
+          className="studio-app"
+          data-width={widthClass[ctx.width]}
+          data-color-scheme={dark ? 'dark' : 'light'}
+          data-size="sm"
+          style={look as CSSProperties}
+          onFocusCapture={(e) => {
+            if (e.target instanceof HTMLElement && e.target !== e.currentTarget) e.target.blur();
+          }}
+          {...(onClick ? { onClickCapture: onClick } : {})}
+          {...(onDoubleClick ? { onDoubleClickCapture: onDoubleClick } : {})}
+        >
+          <div className="studio-appbar" aria-hidden="true">
+            <span className="studio-logo" />
+            <b>{appName}</b>
+            <span>{t('studio.testTag')}</span>
           </div>
-        )}
-      </div>
+          {ctx.kind === 'look' ? (
+            <BuiltInPreview
+              block={ctx.builtIn}
+              zone={ctx.detail.zones[0] ?? 'main'}
+              settings={{}}
+              look="current"
+              state={state}
+              looks={looksOf(ctx.definition)}
+            />
+          ) : (
+            <div className="studio-appbody">
+              <div className="studio-chat" aria-hidden="true">
+                <span className="studio-bubble">{t('studio.sampleQuestion')}</span>
+                <span className="studio-answer">{t('studio.sampleAnswer')}</span>
+                <span className="studio-askfake">{t('studio.sampleAsk')}</span>
+              </div>
+              <div className="studio-zone">
+                {payload ? (
+                  <RefBlock
+                    payload={payload}
+                    data={(state === 'filled' ? ctx.data : undefined) ?? blockFixtures[state] ?? {}}
+                    state={state}
+                    settings={settings}
+                    locale={locale}
+                    level={2}
+                  />
+                ) : (
+                  <p>{t('design.noPreview')}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </ThemedPreview>
     </figure>
   );
 };

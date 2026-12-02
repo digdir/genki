@@ -45,6 +45,8 @@ export const serviceUi = {
     areaSettings: 'Limits and logging',
     areaDefinition: 'Technical text',
     flowNotPublished: 'The workflow {flow} is not published.',
+    gatesRefused:
+      'The requirements {gates} are not met. Run the test sets on the test edition first.',
     residencyMismatch: 'The model processes data in {actual}, but the service requires {required}.',
     required: 'This field is required.',
   },
@@ -175,7 +177,7 @@ export const serviceUi = {
     inUse: 'In use',
     tryIt: 'Try',
     testService: 'Test the service',
-    openService: 'Open the service',
+    openService: 'Open the version in use',
     opensInNewTab: '(opens in a new tab)',
     noAddress: 'No address yet',
     publish: 'Publish',

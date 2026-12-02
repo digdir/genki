@@ -16,7 +16,7 @@ export const designUi: Translation<typeof nb> = {
     ourTag: 'Ours',
     version: 'v{version}',
     zonePrimary: 'Left panel',
-    zoneMain: 'Content',
+    zoneMain: 'Middle',
     zoneSecondary: 'Right panel',
     withoutCode: 'Declarative',
     withCode: 'Code, sandboxed',
@@ -105,7 +105,7 @@ export const designUi: Translation<typeof nb> = {
     idTaken: 'The name is taken. Choose another.',
     claudeDesign: 'The design from Claude',
     claudeDesignHint:
-      'Paste the HTML Claude made. Claude can also save the draft itself with save_block_draft.',
+      'Paste the HTML Claude made. Claude can also do it itself with import_design and save_block.',
     dropSketch: 'Choose a sketch',
     dropSketchHint: '.dc.html or .html',
     chooseFile: 'Choose file',
@@ -174,6 +174,7 @@ export const designUi: Translation<typeof nb> = {
     deny: 'Deny',
 
     fromLibrary: 'From Design',
+    serviceTheme: 'Colours and panel widths for the service',
     colEdition: 'Edition',
     pinnedAt: '{version} · {zone}',
     newer: 'Newer: {version}',

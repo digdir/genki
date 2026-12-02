@@ -668,6 +668,8 @@ export const exampleModels: ModelOption[] = [
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
     operations: ['chat', 'generate-image'],
+    available: false,
+    reason: 'requires_approval',
   },
   {
     id: 'foundry-openai/gpt-4.1-mini',
@@ -1374,16 +1376,18 @@ export const mockFetch = (
       const wantedActor = actor === 'me' ? mockMeActor : actor;
       const frontend = url.searchParams.get('frontend');
       const rows = url.searchParams.get('origin') === 'playground' ? trialRows : taskRows;
-      const matching = rows.filter(
-        (t) =>
-          (!status || t.status === status) &&
-          (!wanted || t.service === wanted) &&
-          (!environment || t.environment === environment) &&
-          (!wantedActor || t.actor?.id === wantedActor) &&
-          (!frontend || t.frontend === frontend) &&
-          (!from || t.createdAt >= from) &&
-          (!to || t.createdAt <= to),
-      );
+      const matching = rows
+        .filter(
+          (t) =>
+            (!status || t.status === status) &&
+            (!wanted || t.service === wanted) &&
+            (!environment || t.environment === environment) &&
+            (!wantedActor || t.actor?.id === wantedActor) &&
+            (!frontend || t.frontend === frontend) &&
+            (!from || t.createdAt >= from) &&
+            (!to || t.createdAt <= to),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return json({
         offset,
         limit,

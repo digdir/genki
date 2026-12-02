@@ -11,7 +11,7 @@ export const themeUi: Translation<typeof nb> = {
     layers: 'Layers',
     base: 'Base',
     organisation: 'Organisation',
-    apps: 'Apps',
+    apps: 'Services',
     digdir: 'Digdir',
     digdirNote: 'Default, cannot be changed',
     colorsChanged: '{count} colours changed',
@@ -21,7 +21,7 @@ export const themeUi: Translation<typeof nb> = {
     shell: 'Panel widths',
     primaryWidth: 'Left panel, px',
     secondaryWidth: 'Right panel, px',
-    mainMinWidth: 'Main column at least, px',
+    mainMinWidth: 'Middle at least, px',
     mainMaxWidth: 'Reading width, px',
     shellPart: 'panel widths',
     radiusPart: 'corners {value}',
@@ -73,5 +73,8 @@ export const themeUi: Translation<typeof nb> = {
     reasonPromote: 'Theme of the organisation taken into use',
     saved: 'Saved in the test edition',
     savedDraft: 'Saved in the service’s draft',
+    noServiceLayer:
+      'The service gets its own theme once it is published with a layout. This is the organisation’s theme.',
+    toPublish: 'Publish {name} when you are ready',
   },
 };

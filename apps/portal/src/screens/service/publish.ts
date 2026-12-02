@@ -89,6 +89,16 @@ const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
     /^step \S+ in \S+: \S+ takes (\S+) input, which cannot be masked/,
     (m, t) => t('unmaskedInput.refused', { kind: mediaKind(t, m[1] ?? ''), mediaType: m[1] ?? '' }),
   ],
+  [
+    /^refused by evaluation gates \(([^)]*)\)/,
+    (m, t) =>
+      t('service.gatesRefused', {
+        gates: (m[1] ?? '')
+          .split(',')
+          .map((g) => `«${g.trim()}»`)
+          .join(', '),
+      }),
+  ],
   [/no published step flow (\S+)/, (m, t) => t('service.flowNotPublished', { flow: m[1] ?? '' })],
   [
     /runs in (\w+), outside (\w+)/,
