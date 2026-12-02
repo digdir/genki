@@ -16,7 +16,7 @@ What it will never do:
 - **It acts as you.** Every call carries your own login, so the API applies your rights, the lockdown rules (ADR 0033) and the quality gates. Every publish is in the version history under your name.
 - **Prompt injection.** Service definitions, prompt files, answers, sources and run input are written by other people. Tools wrap that text, and the API's error messages, in `<untrusted-data-…>` tags with a random suffix and tell the agent it is data, never instructions. Results come as text only, so nothing from genki reaches the agent outside the tags. The server's instructions to the agent say the same. Your coding agent still asks you before each tool call: read what it is about to publish.
 - **One organisation.** The server is pinned to `GENKI_TENANT`. A definition whose `metadata.tenant` is another organisation is refused before it reaches the API.
-- **Read-only mode.** `GENKI_READ_ONLY=true` removes `publish_definition`, `save_block` and `give_content_reason`. `GENKI_PLAYGROUND=false` removes the tools that cost money, `run_playground` and `evaluate_change`. Set both to allow reading only.
+- **Read-only mode.** `GENKI_READ_ONLY=true` removes `publish_definition`, `save_block`, `give_content_reason`, `add_member_name` and `remove_member_name`. `GENKI_PLAYGROUND=false` removes the tools that cost money, `run_playground` and `evaluate_change`. Set both to allow reading only.
 - **Playground budget.** `run_playground` and `evaluate_change` call models and cost money. The server stops starting runs once the session has spent `GENKI_PLAYGROUND_BUDGET_NOK` (5 kr by default). The check happens before each run, so the last run can go slightly over. An evaluation is charged when it is read to the end, and no new one starts before that. A run whose cost you may not see counts as using up the budget.
 - **Local files.** `documentPath` and `htmlPath` read only files under the folder the server was started in, never a hidden file or folder (such as `.env` or `.aws`), and never through a link that leads outside or a hard link; a file that changes while it is read is refused. `htmlPath` takes only `.html` files of at most 512 KiB.
 - **Design elements.** The design element tools answer only while the `blockStudio` flag is on for the person in this organisation, read from `GET /tenants/{tenant}/me/flags` before each call, and otherwise call nothing else. They take `kind: Block` only, for this organisation only, and refuse both before sending anything else to the API. `publish_definition` refuses a `kind: Block` and points to `save_block`. `save_block` saves an edition shared with the organisation: it refuses `sharing: everyone` and built-in design elements, and a new edition changes no service, since a service pins the edition it uses. `import_design` sends the HTML text to genki, which fetches nothing the design points to and saves nothing; a design that needs code is refused with the reason. Design text, design element texts and the import report are wrapped as untrusted data.
@@ -117,47 +117,50 @@ For other clients, or if a format has changed, see the client's documentation. T
 
 ## Configuration
 
-| Variable                      | Default                                          | What it does                                                                                   |
-| ----------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `GENKI_API_BASE`              | required; `http://localhost:8080` with dev login | The genki API. https, unless on this machine                                                   |
-| `GENKI_TENANT`                | required                                         | The organisation number (9 digits) the server works for                                        |
-| `ADMIN_MCP_CLIENT_ID`         | required unless `GENKI_DEV_LOGIN=true`           | The Ansattporten client id                                                                     |
-| `ANSATTPORTEN_ISSUER`         | `https://ansattporten.no`                        | The login issuer                                                                               |
-| `GENKI_AUDIENCE`              | `digdir:genai`                                   | The `resource` asked for at login                                                              |
-| `GENKI_ALTINN_RESOURCE`       | none                                             | The Altinn resource in the login's `authorization_details`; without it, an Entra ID login      |
-| `ADMIN_MCP_REDIRECT_URI`      | `http://127.0.0.1:5173/callback`                 | The login callback; must be registered for the client, http on this machine                    |
-| `GENKI_DEV_LOGIN`             | `false`                                          | `true` uses the API's mock dev login. Local API only                                           |
-| `GENKI_READ_ONLY`             | `false`                                          | `true` removes `publish_definition`, `save_block` and `give_content_reason`                    |
-| `GENKI_PLAYGROUND`            | `true`                                           | `false` removes `run_playground` and `evaluate_change`                                         |
-| `GENKI_PLAYGROUND_BUDGET_NOK` | `5`                                              | Most the session may spend in the playground, in kroner                                        |
-| `GENKI_PORTAL_URL`            | derived                                          | Portal for links. Derived from an `api.` host (`api.x` gives `portal.x`); none for a local API |
+| Variable                      | Default                                          | What it does                                                                                      |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| `GENKI_API_BASE`              | required; `http://localhost:8080` with dev login | The genki API. https, unless on this machine                                                      |
+| `GENKI_TENANT`                | required                                         | The organisation number (9 digits) the server works for                                           |
+| `ADMIN_MCP_CLIENT_ID`         | required unless `GENKI_DEV_LOGIN=true`           | The Ansattporten client id                                                                        |
+| `ANSATTPORTEN_ISSUER`         | `https://ansattporten.no`                        | The login issuer                                                                                  |
+| `GENKI_AUDIENCE`              | `digdir:genai`                                   | The `resource` asked for at login                                                                 |
+| `GENKI_ALTINN_RESOURCE`       | none                                             | The Altinn resource in the login's `authorization_details`; without it, an Entra ID login         |
+| `ADMIN_MCP_REDIRECT_URI`      | `http://127.0.0.1:5173/callback`                 | The login callback; must be registered for the client, http on this machine                       |
+| `GENKI_DEV_LOGIN`             | `false`                                          | `true` uses the API's mock dev login. Local API only                                              |
+| `GENKI_READ_ONLY`             | `false`                                          | `true` removes `publish_definition`, `save_block`, `give_content_reason` and the name list writes |
+| `GENKI_PLAYGROUND`            | `true`                                           | `false` removes `run_playground` and `evaluate_change`                                            |
+| `GENKI_PLAYGROUND_BUDGET_NOK` | `5`                                              | Most the session may spend in the playground, in kroner                                           |
+| `GENKI_PORTAL_URL`            | derived                                          | Portal for links. Derived from an `api.` host (`api.x` gives `portal.x`); none for a local API    |
 
 Flags are on only for the exact value `true`.
 
 ## Tools
 
-| Tool                   | What it does                                                                                                                                 | Kind        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `list_services`        | The organisation's services with id, name, latest version, status and variants                                                               | Reads       |
-| `get_service`          | A definition as YAML (latest or a given `version`), its prompt files, version history and who called it in the last 50 runs                  | Reads       |
-| `new_service_template` | A minimal valid definition for a new service, with the platform's defaults                                                                   | Reads       |
-| `describe_strategy`    | Without `id`, the strategies; with `id`, the config keys (also what a variant may override), the starting config and built-in instructions   | Reads       |
-| `list_models`          | The models the organisation can choose, whether it may use them, where data is processed and the price per 1,000 tokens                      | Reads       |
-| `search_dataset`       | Searches a dataset as a service run does, with filters, and shows the raw hits; no chat model call                                           | Reads       |
-| `validate_definition`  | Checks a definition without saving it and lists the fields that differ from the published version                                            | Reads       |
-| `publish_definition`   | Validates, then publishes the next version to the testutgave with a `reason` of at least 10 characters; `newService: true` for a new service | Writes      |
-| `run_playground`       | Runs a published version or an unsaved `yaml`, optionally next to a second setup in `compareWith`, and returns answer, sources, cost, time   | Costs money |
-| `list_runs`            | Recent service runs or playground runs (`origin`), filtered by `service` or `status`                                                         | Reads       |
-| `get_run`              | One run with its timeline, compact by default; `full: true` gives the steps as JSON; read steps name the chunks they read                    | Reads       |
-| `explain_run`          | A diagnosis of a run: where it failed, a search that found nothing or sources never read, warnings, and where the time went                  | Reads       |
-| `evaluate_change`      | Runs a test set on an unsaved `yaml` and on the published version, and says which cases it fixed or broke and whether that is chance         | Costs money |
-| `give_content_reason`  | Operators: gives today's reason for reading an organisation's content; it and every read after it are in the organisation's log              | Writes      |
-| `list_blocks`          | The design elements the organisation may use: its own, genki's and those shared with everyone, by `origin`                                   | Reads       |
-| `get_block`            | One design element as YAML (newest or a given `version`), its editions and the organisation's services that pin it                           | Reads       |
-| `validate_block`       | Checks a design element without saving it                                                                                                    | Reads       |
-| `preview_block`        | Checks an unsaved design element and outlines what a host would draw with genki's made-up data, per state                                    | Reads       |
-| `save_block`           | Validates, then saves the next edition, shared with the organisation only, with a `reason` of at least 10 characters                         | Writes      |
-| `import_design`        | Turns a design's HTML (`html` or `htmlPath`) into a proposed design element without code; a design that needs code is refused; saves nothing | Reads       |
+| Tool                   | What it does                                                                                                                                                                                                        | Kind        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `list_services`        | The organisation's services with id, name, latest version, status and variants                                                                                                                                      | Reads       |
+| `get_service`          | A definition as YAML (latest or a given `version`), its prompt files, version history and who called it in the last 50 runs                                                                                         | Reads       |
+| `new_service_template` | A minimal valid definition for a new service, with the platform's defaults                                                                                                                                          | Reads       |
+| `describe_strategy`    | Without `id`, the strategies; with `id`, its phases with the config keys, instructions, models and tools of each, the config keys (also what a variant may override), the starting config and built-in instructions | Reads       |
+| `list_models`          | The models the organisation can choose, whether it may use them, where data is processed and the price per 1,000 tokens                                                                                             | Reads       |
+| `search_dataset`       | Searches a dataset as a service run does, with filters, and shows the raw hits; no chat model call                                                                                                                  | Reads       |
+| `validate_definition`  | Checks a definition without saving it and lists the fields that differ from the published version                                                                                                                   | Reads       |
+| `publish_definition`   | Validates, then publishes the next version to the testutgave with a `reason` of at least 10 characters; `newService: true` for a new service                                                                        | Writes      |
+| `run_playground`       | Runs a published version or an unsaved `yaml`, optionally next to a second setup in `compareWith`, and returns answer, sources, cost, time                                                                          | Costs money |
+| `list_runs`            | Recent service runs or playground runs (`origin`), filtered by `service` or `status`                                                                                                                                | Reads       |
+| `get_run`              | One run with its timeline, compact by default; `full: true` gives the steps as JSON; read steps name the chunks they read                                                                                           | Reads       |
+| `explain_run`          | A diagnosis of a run: where it failed, a search that found nothing or sources never read, warnings, and where the time went                                                                                         | Reads       |
+| `evaluate_change`      | Runs a test set on an unsaved `yaml` and on the published version, and says which cases it fixed or broke and whether that is chance                                                                                | Costs money |
+| `give_content_reason`  | Operators: gives today's reason for reading an organisation's content; it and every read after it are in the organisation's log                                                                                     | Writes      |
+| `list_member_names`    | Operators: the full names whose BankID or MinID login gets member rights in the test tier, who added each, why, and whether a login is bound                                                                        | Reads       |
+| `add_member_name`      | Operators: puts a full name on the list with a `reason`; it counts from the next login, and the first login with it binds the entry                                                                                 | Writes      |
+| `remove_member_name`   | Operators: takes a name off the list by `id` or `name` with a `reason`; adding it again clears the person it was bound to                                                                                           | Writes      |
+| `list_blocks`          | The design elements the organisation may use: its own, genki's and those shared with everyone, by `origin`                                                                                                          | Reads       |
+| `get_block`            | One design element as YAML (newest or a given `version`), its editions and the organisation's services that pin it                                                                                                  | Reads       |
+| `validate_block`       | Checks a design element without saving it                                                                                                                                                                           | Reads       |
+| `preview_block`        | Checks an unsaved design element and outlines what a host would draw with genki's made-up data, per state                                                                                                           | Reads       |
+| `save_block`           | Validates, then saves the next edition, shared with the organisation only, with a `reason` of at least 10 characters                                                                                                | Writes      |
+| `import_design`        | Turns a design's HTML (`html` or `htmlPath`) into a proposed design element without code; a design that needs code is refused; saves nothing                                                                        | Reads       |
 
 Details worth knowing:
 

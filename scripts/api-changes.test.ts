@@ -2,7 +2,13 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assembleChanges, changesFolder, readChangeEntries } from './api-changes.ts';
+import {
+  assembleChanges,
+  changesFolder,
+  datedEntriesIn,
+  readChangeEntries,
+  readmeFile,
+} from './api-changes.ts';
 import { announcedOperations, withChangeEntries } from './openapi-compat.ts';
 
 const entry = (file: string, title: string, line = '- text.') => ({
@@ -52,7 +58,17 @@ describe('api changes', () => {
     const root = join(import.meta.dirname, '..');
     for (const { file, text } of readChangeEntries(root))
       expect(text.split('\n')[0], file).toMatch(new RegExp(`^### ${file.slice(0, 10)}: .+`));
-    expect(readFileSync(join(root, 'docs/api/README.md'), 'utf8')).not.toMatch(/^### \d{4}-/m);
+  });
+
+  it('refuses a dated change entry in the API README', () => {
+    const readme = '# Platform HTTP API\n\n## API changes\n\nIntro.\n\n### 2026-12-03: x\n\n- y.\n';
+    expect(datedEntriesIn(readme)).toEqual(['### 2026-12-03: x']);
+    expect(datedEntriesIn('### Areas\n\n#### 2026-12-03: not an entry\n')).toEqual([]);
+  });
+
+  it('the API README holds no dated change entry', () => {
+    const root = join(import.meta.dirname, '..');
+    expect(datedEntriesIn(readFileSync(join(root, readmeFile), 'utf8'))).toEqual([]);
   });
 
   it('every relative link in an API change entry points to a file that exists', () => {

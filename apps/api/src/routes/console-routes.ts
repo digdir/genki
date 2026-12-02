@@ -30,6 +30,7 @@ import { isOperator } from '../rights.js';
 import { actsAsOperator } from '../content-reason.js';
 import { AuditFilter, auditMatches } from '../audit-filter.js';
 import { shownReason } from '../system-reasons.js';
+import type { MemberNames } from '../member-names.js';
 
 const OperatorAuditQuery = AuditFilter.extend({
   tenant: z
@@ -47,6 +48,8 @@ export const consoleActions = [
   'platform.judge.label.reject',
   'platform.task.cancel',
   'platform.audit.export',
+  'platform.member-name.add',
+  'platform.member-name.remove',
 ] as const;
 
 export interface TraceStatus {
@@ -88,6 +91,7 @@ export interface ConsoleDeps {
   operations?(): Promise<OperationsOverview>;
   organization?(orgNumber: string): Promise<Organization | undefined>;
   names?: Pick<ActorNames, 'namesOf'>;
+  memberNames?: MemberNames;
   now?: () => Date;
 }
 
@@ -218,6 +222,37 @@ export const consoleAdminExtensions = (deps: ConsoleDeps): Record<string, AdminH
         return invalid(target, [{ path: 'task', message: 'no running task with that id' }]);
       await deps.cancel(task);
       return { ok: true, value: { task, cancelled: true }, target, audit: { scope: 'platform' } };
+    },
+    'platform.member-name.add': async (input, principal) => {
+      const target = 'member-names';
+      if (!isOperator(principal)) return refused(target, 'only operators change the name list');
+      if (!deps.memberNames) return invalid(target, [{ path: 'name', message: 'no name list' }]);
+      const added = await deps.memberNames.add(
+        typeof input.name === 'string' ? input.name : '',
+        actorOf(principal),
+        String(input.reason),
+      );
+      if (added === 'not-a-full-name')
+        return invalid(target, [{ path: 'name', message: 'a full name, at least two words' }]);
+      if (added === 'already-listed')
+        return invalid(target, [{ path: 'name', message: 'the name is already on the list' }]);
+      return {
+        ok: true,
+        value: added,
+        target: `member-name:${added.id}`,
+        audit: { scope: 'platform' },
+      };
+    },
+    'platform.member-name.remove': async (input, principal) => {
+      const target = `member-name:${String(input.id)}`;
+      if (!isOperator(principal)) return refused(target, 'only operators change the name list');
+      const removed = await deps.memberNames?.remove(
+        String(input.id),
+        actorOf(principal),
+        String(input.reason),
+      );
+      if (!removed) return invalid(target, [{ path: 'id', message: 'no such name on the list' }]);
+      return { ok: true, value: removed, target, audit: { scope: 'platform' } };
     },
     'platform.audit.export': async (input, principal) => {
       const target = 'audit:export';
@@ -560,6 +595,27 @@ export const registerConsoleRoutes = <E extends Env, S extends Schema, B extends
       data.push({ ...t, ...details });
     }
     return c.json({ data: data.sort((a, b) => b.at.localeCompare(a.at)) });
+  });
+
+  app.get('/operator/member-names', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    return c.json({ data: (await deps.memberNames?.list()) ?? [] });
+  });
+
+  app.post('/operator/member-names', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    const body = (await c.req.json().catch(() => undefined)) as { name?: unknown } | undefined;
+    if (typeof body?.name !== 'string')
+      return problem(c, 400, 'Invalid request', [{ path: 'name', message: 'required' }]);
+    return applied(c, who.principal, 'platform.member-name.add', { name: body.name });
+  });
+
+  app.delete('/operator/member-names/:id', async (c) => {
+    const who = await operatorOf(c);
+    if (who.response) return who.response;
+    return applied(c, who.principal, 'platform.member-name.remove', { id: c.req.param('id') });
   });
 
   app.post('/operator/tasks/:task/cancel', async (c) => {

@@ -88,6 +88,16 @@ const operatorOnly = {
 
 const member = 'Any member of the tenant, or an operator';
 const operator = 'Operators only';
+
+const MemberName = z.object({
+  id: z.string(),
+  name: z.string(),
+  addedBy: z.string(),
+  addedAt: z.string(),
+  reason: z.string(),
+  bound: z.boolean(),
+  boundAt: z.string().optional(),
+});
 const audited = 'Audited.';
 const notAudited = 'Not in the audit log.';
 const described = (right: string, audit: string, more = '') =>
@@ -1246,6 +1256,45 @@ const taskRoutes: RouteConfig[] = [
       ...operatorOnly,
     },
   }),
+  createRoute({
+    method: 'get',
+    path: '/operator/member-names',
+    summary:
+      'The full names whose BankID or MinID login gets member rights in the test tier, with who added each and why',
+    description: described(operator, notAudited),
+    responses: {
+      200: json(z.object({ data: z.array(MemberName) }), 'Names'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/member-names',
+    summary: 'Put a full name on the list; the first login with it binds the entry to that person',
+    description: described(operator, audited),
+    request: {
+      headers: operatorWriteHeaders,
+      body: body(z.object({ name: z.string().min(1).max(200) })),
+    },
+    responses: {
+      200: json(MemberName, 'Added'),
+      400: problem('Missing change reason, not a full name, or already on the list'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/operator/member-names/{id}',
+    summary: 'Take a name off the list; its next login gets no rights by name',
+    description: described(operator, audited),
+    request: { params: z.object({ id: z.string() }), headers: operatorWriteHeaders },
+    responses: {
+      200: json(MemberName, 'Removed'),
+      400: problem('Missing change reason'),
+      404: problem('No such name on the list'),
+      ...operatorOnly,
+    },
+  }),
 ];
 
 const TestSetShape = {
@@ -1475,10 +1524,15 @@ const ServiceEvalRun = z
 
 const FeedbackView = z.object({
   rating: z.enum(['up', 'down']),
-  at: z.string().describe('Only the date while fewer than five share the rating'),
-  task: z.string().optional(),
-  comment: z.string().optional(),
-  reasons: z.array(z.string()).optional(),
+  at: z.string().describe('The day, YYYY-MM-DD, never the time'),
+  question: z
+    .string()
+    .optional()
+    .describe(
+      'What was asked, with names removed and cut at 300 characters; only for callers with manage-services, for runs made in the tenant, never for an erased run',
+    ),
+  comment: z.string().optional().describe('With personal data and names removed'),
+  reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });
 
 const evalProblems = {
@@ -1776,7 +1830,7 @@ const evalRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/feedback',
     summary:
-      'Feedback on runs, the latest per run and credential; a rating given fewer than five times shows only rating and date',
+      'Feedback on runs, the latest per run and credential, never who gave it and with names removed from the text',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),

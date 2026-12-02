@@ -20,7 +20,7 @@ const area = new RegExp(
   [
     '^/tenants/\\{tenant\\}/(projects|tasks|test-sets|eval-runs|testcase-candidates|gates|guardrail-rules|diagnostics|feedback|usage|audit|overview)\\b',
     '^/(tasks|eval-tasks|eval-runs|testcase-candidates|a2a|up)\\b',
-    '^/operator/(tasks|gates|guardrail-rules|quality|usage|audit|operations|running-tasks|tracing|hooks)\\b',
+    '^/operator/(tasks|gates|guardrail-rules|quality|usage|audit|operations|running-tasks|tracing|hooks|member-names)\\b',
     '^/api/',
   ].join('|'),
 );
@@ -236,6 +236,30 @@ describe('work, quality and operations API reference', () => {
       }),
       'post',
       '/operator/tasks/{task}/cancel',
+    );
+    const added = await conforms(
+      200,
+      await send('/operator/member-names', 'drift', {
+        body: { name: 'Kari Nordmann' },
+        reason: 'Tester i genki-test',
+      }),
+      'post',
+      '/operator/member-names',
+    );
+    await conforms(
+      200,
+      await send('/operator/member-names', 'drift'),
+      'get',
+      '/operator/member-names',
+    );
+    await conforms(
+      200,
+      await send(`/operator/member-names/${String(added.id)}`, 'drift', {
+        method: 'DELETE',
+        reason: 'Testen er ferdig',
+      }),
+      'delete',
+      '/operator/member-names/{id}',
     );
   });
 

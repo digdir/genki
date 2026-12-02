@@ -10,6 +10,7 @@ export * from './demo-secrets.js';
 export * from './demo-voices.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
+export * from './phases.js';
 export * from './right-names.js';
 export * from './run-errors.js';
 export * from './schema-meta.js';

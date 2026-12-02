@@ -213,6 +213,7 @@ describe('the steps verify runs', () => {
   it('runs the static checks, size and the related tests for a code change', () => {
     expect(names(plan())).toEqual([
       'format',
+      'api changes',
       'lint',
       'typecheck',
       'boundaries',
@@ -253,9 +254,10 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
   });
 
-  it('runs only format for a docs-only change, as CI does', () => {
+  it('runs only format and the API change check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
+      'api changes',
     ]);
   });
 

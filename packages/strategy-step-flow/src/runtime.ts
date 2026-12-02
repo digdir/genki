@@ -28,7 +28,7 @@ import {
   type Scope,
   type StepRecord,
 } from './expressions.js';
-import type { FlowRetrievalFactory, FlowServices } from './services.js';
+import type { AgentSettings, FlowRetrievalFactory, FlowServices } from './services.js';
 
 export const stepFlowConfig = z.strictObject({
   flow: z.string().regex(/^[a-z0-9][a-z0-9.-]*@\d+(\.\d+)*$/, 'must be a versioned flow reference'),
@@ -53,6 +53,7 @@ export interface StepFlowOptions {
   flows: FlowResolver;
   retrieval?: FlowRetrievalFactory;
   agent?: Strategy<unknown>;
+  agentSettings?: AgentSettings;
   now?: () => Date;
   maxSteps?: number;
   maxDepth?: number;
@@ -474,6 +475,7 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     now: options.now ?? (() => new Date()),
     ...(options.retrieval ? { retrieval: options.retrieval } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
+    ...(options.agentSettings ? { agentSettings: options.agentSettings } : {}),
   };
 
   async function* execute(

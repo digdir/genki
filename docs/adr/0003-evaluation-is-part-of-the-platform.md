@@ -1,13 +1,14 @@
 # 0003 Evaluation is part of the platform
 
-Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19; claim support and gates that only report, 2026-12-01). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19; claim support and gates that only report, 2026-12-01; feedback kept off the run, 2026-12-02). Proposed 2026-10-06
 
 ## Decision
 
 - An evaluation run is a task. It invokes the service under test for each case, like any other caller.
 - Evaluators are a plugin type next to strategies: deterministic, model-based or human.
 - Test sets are versioned records owned by a tenant, with cases split into train, validation and holdout. Optimisers never see the holdout split.
-- Scores and feedback are `kernel.score` and `kernel.feedback` events on the task they judge, added with `Kernel.annotate`.
+- Scores are `kernel.score` events on the task they judge, added with `Kernel.annotate`.
+- Feedback lives only in the feedback store (`FeedbackStore`, table `eval_feedback`), keyed by the organisation that made the run, never as an event on the run (amended 2026-12-02). `recordFeedback` writes no `kernel.feedback` event, and the timelines and run reads leave out the ones written before (tested by `keeps a thumbs rating for the tenant without writing it to the run, so the run never shows who rated it`).
 - Publishing gates live in the service definition. A version with a failing gate cannot be published to production.
 - Every result records the code version, the data, the served model and the judge, so only like is compared with like. `GET /eval-runs/compare` may be asked (`allowDifferent`) to compare two runs that differ in data, services or served models, which is how two search engines or two versions of a service are compared on the same test set; it never compares runs on a different code version or judges (tested by `two runs on different services and data compare when the request allows those differences` and `a comparison still refuses runs on different judges or commits`). A publishing gate's no-regression comparison sets its own allowances.
 
@@ -50,6 +51,8 @@ These rules replace or extend the decision above once they are built. The ones m
 ## Why
 
 headless-rag's golden sets, judge and findings are the most valuable thing it has, and its worst measurement errors came from silent fallbacks and comparing runs taken on different code or models.
+
+Feedback is anonymous. A run's events name who started it, so a rating on the run would tie it to the person who asked, for anyone who can read the run. Kept apart, a rating says only how the service did.
 
 The rules accepted with ADR 0040 follow from the same lesson. Calibration has to cover every judge that can block, not only metrics whose name starts with `judge.`, and two agreeing labels are not evidence. A second runner without judges or provenance cannot feed gates or calibration.
 

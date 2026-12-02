@@ -180,7 +180,10 @@ export const vitestWorkers = (load: number, cores: number) =>
 export const testReporter = './scripts/verify-reporter.ts';
 
 export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: Plan): Step[] => {
-  const steps: Step[] = [npmStep('format', ['run', 'format:check'])];
+  const steps: Step[] = [
+    npmStep('format', ['run', 'format:check']),
+    npmStep('api changes', ['run', 'api:changes:check']),
+  ];
   if (scope.static)
     steps.push(
       npmStep('lint', ['run', 'lint']),

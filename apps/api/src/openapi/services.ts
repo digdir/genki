@@ -1,4 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
+import { phaseModelSlots } from '@genai/contracts';
 import { definitionKinds } from '@genai/definitions';
 import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
@@ -196,6 +197,46 @@ const UiText = z
   .object({ nb: z.string(), en: z.string() })
   .openapi('UiText', { description: 'A text in bokmål and English' });
 
+const StrategyPhase = z
+  .object({
+    id: z.string(),
+    title: UiText,
+    description: UiText,
+    repeats: z
+      .literal(true)
+      .optional()
+      .openapi({ description: 'The phase can run more than once' }),
+    settings: z.array(z.string()).openapi({
+      description:
+        'Dotted paths in spec.strategy.config that tune the phase, such as budget.searches; for a recipe, settings.<name> for each recipe setting its step reads',
+    }),
+    instructions: z.string().optional().openapi({
+      description:
+        "Where the phase's instructions are edited: a path in spec.strategy.config such as promptSections.workflow, or for a recipe step the param path such as params.generationPrompt",
+    }),
+    models: z
+      .array(
+        z.object({
+          use: z.enum(phaseModelSlots).openapi({
+            description: 'spec.model.primary, or the role in spec.model.roles',
+          }),
+          fallback: z.enum(phaseModelSlots).optional().openapi({
+            description: 'What the phase calls when the role is not set',
+          }),
+        }),
+      )
+      .optional()
+      .openapi({
+        description:
+          'The models the phase calls. Agent-loop: plan runs the agent on primary and plan_queries on planner, search-read on primary, assess judges on judge and makes the final check (verification: final) on verifier, which falls back to judge, and answer writes with synthesis, or with primary when the loop runs out. rag-single-shot plans its queries on planner and answers on synthesis; single-call uses primary. In a recipe, model, extract, classify and synthesize steps use primary, a retrieve step plans on planner unless its plan param is false, and an agent step runs the agent loop with all its models',
+      }),
+    tools: z.array(z.string()).openapi({ description: 'The tools the phase may call' }),
+  })
+  .openapi('StrategyPhase', {
+    description:
+      'One phase of a way of working, with the settings, instructions, model and tools that belong to it',
+  });
+
 const StrategyCatalogueEntry = z
   .object({
     id: z.string(),
@@ -208,9 +249,12 @@ const StrategyCatalogueEntry = z
     }),
     title: UiText,
     description: UiText,
-    pipeline: z.array(
-      z.object({ title: UiText, description: UiText, repeats: z.literal(true).optional() }),
-    ),
+    pipeline: z
+      .array(z.object({ title: UiText, description: UiText, repeats: z.literal(true).optional() }))
+      .openapi({ description: 'The phases as display text only, read from phases' }),
+    phases: z.array(StrategyPhase).openapi({
+      description: 'The phases of the strategy, empty for a step flow whose phases are its steps',
+    }),
     newConfig: record.openapi({
       description: 'Starting values for spec.strategy.config when a service switches to it',
     }),
@@ -2552,8 +2596,16 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/step-flows/recipes',
     summary:
-      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata. Any member",
-    request: { params: z.object({ tenant }) },
+      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in ways of working as Digdir recipes. Any member",
+    request: {
+      params: z.object({ tenant }),
+      query: z.object({
+        builtin: z
+          .enum(['true', 'false'])
+          .optional()
+          .openapi({ description: 'true adds the built-in ways of working, read-only' }),
+      }),
+    },
     responses: {
       200: json(
         z.object({
@@ -2567,9 +2619,22 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
               summary: z.object({ nb: z.string(), en: z.string() }),
               origin: z.enum(['own', 'shared']),
               shared: z.boolean().optional(),
+              from: z.literal('digdir').optional(),
+              readOnly: z.literal(true).optional(),
+              builtin: z
+                .object({ strategy: z.string(), version: z.number(), config: record })
+                .optional()
+                .openapi({
+                  description:
+                    'A built-in way of working: a service uses it as its strategy with this config',
+                }),
               purpose: z.string(),
               settings: record,
               steps: z.array(record),
+              phases: z.array(StrategyPhase).openapi({
+                description:
+                  'One phase per step; for a built-in way of working, the strategy phases',
+              }),
             }),
           ),
         }),
@@ -2577,6 +2642,34 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ),
       ...signedIn,
       404: problem('Not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/services/{id}/recipe-source',
+    summary:
+      "A published service's way of working as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
+    request: {
+      params: z.object({ tenant, id: z.string() }),
+      query: z.object({
+        version: z.string().optional().openapi({ description: 'Defaults to the latest' }),
+        variant: z.string().optional().openapi({ description: 'Defaults to default' }),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          service: z.object({ id: z.string(), version: z.number(), variant: z.string() }),
+          strategy: z.object({ id: z.string(), version: z.number() }),
+          steps: z.array(record),
+          settings: record.optional(),
+        }),
+        'Recipe source',
+      ),
+      ...signedIn,
+      403: problem('Needs manage-services'),
+      404: problem('No such service, version or variant in the tenant'),
+      422: problem('The way of working cannot be saved as a recipe'),
     },
   }),
   createRoute({
@@ -3178,6 +3271,9 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
             purpose: z.string(),
             settings: record,
             steps: z.array(record),
+            phases: z.array(StrategyPhase).openapi({
+              description: 'One phase per step; for a built-in way of working, the strategy phases',
+            }),
           }),
         }),
         'Recipe',
