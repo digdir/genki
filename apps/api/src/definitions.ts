@@ -3,8 +3,10 @@ import { serviceArchived, serviceArchivedType } from './archived-services.js';
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import {
+  blockLintRules,
   definitionKinds,
   definitionWarnings,
+  lintBlockTemplate,
   validateDefinition,
   validateYaml,
   type Definition,
@@ -20,6 +22,7 @@ import type { ActorNames } from './actor-names.js';
 import {
   actorOf,
   blockPublisherProblems,
+  definitionStaleType,
   serviceIdTakenType,
   shareOperatorOnlyType,
   sharingRefused,
@@ -39,9 +42,11 @@ import {
   problemContent,
 } from './http.js';
 import { draftOutdatedTitle, draftOutdatedType, type ServiceDrafts } from './service-drafts.js';
+import { definitionVersion } from './schemas.js';
 import { tenantNotRegistered } from './tenant-gate.js';
 import { environmentViews, type EnvironmentPointers } from './service-environments.js';
 import { withContentReason } from './openapi/content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
 
 export interface DefinitionsApiOptions {
   store: DefinitionStore;
@@ -52,6 +57,7 @@ export interface DefinitionsApiOptions {
   drafts?: Pick<ServiceDrafts, 'outdated' | 'followPublish'>;
   environments?: (tenant: string, service: string) => Promise<EnvironmentPointers>;
   unmaskedInput?: (definition: Definition) => Promise<UnmaskedInputUse[]>;
+  themeProblems?: (definition: Definition) => Promise<ValidationError[]>;
   names?: ActorNames;
   now?: () => Date;
   registered?: (tenant: string) => Promise<boolean>;
@@ -77,10 +83,24 @@ const VersionSummary = z
     publishedByName: z.string().optional(),
     publishedAt: z.string(),
     reason: z.string(),
+    author: z.literal('claude').optional().openapi({
+      description: "Set when the version was saved through genki's design connector for Claude",
+    }),
   })
   .openapi('VersionSummary');
 
 const Warning = z.object({ path: z.string(), message: z.string() }).openapi('DefinitionWarning');
+const BlockLint = z
+  .object({ rule: z.enum(blockLintRules), path: z.string(), message: z.string() })
+  .openapi('BlockLint');
+export const blockSchemaRef = `/schemas/Block@${definitionVersion}`;
+
+const blockLintOf = (definition: Definition) =>
+  definition.kind === 'Block' && definition.spec.tier === 'declarative'
+    ? { lint: lintBlockTemplate(definition.spec), schema: blockSchemaRef }
+    : definition.kind === 'Block'
+      ? { schema: blockSchemaRef }
+      : {};
 
 const UnmaskedInput = z
   .object({
@@ -143,7 +163,7 @@ const ResolvedName = z
 const definitionBody = {
   required: true,
   description:
-    'A definition as JSON or YAML, or JSON {definition, files, draftRevision?, newService?} where definition may be YAML text, files maps prompts/<name>.md to its text, draftRevision marks a publish of the service draft, and newService: true publishes a new service, which only takes an id no service has',
+    'A definition as JSON or YAML, or JSON {definition, files, draftRevision?, newService?, expectedLatest?} where definition may be YAML text, files maps prompts/<name>.md to its text, draftRevision marks a publish of the service draft, newService: true publishes a new service, which only takes an id no service has, and expectedLatest publishes only while that version is still the newest',
   content: {
     'application/json': { schema: z.record(z.string(), z.unknown()) },
     'application/yaml': { schema: z.string() },
@@ -177,11 +197,14 @@ const routes = {
             schema: z.object({
               valid: z.literal(true),
               warnings: z.array(Warning).optional(),
+              lint: z.array(BlockLint).optional(),
+              schema: z.string().optional(),
               unmaskedInput: z.array(UnmaskedInput).optional(),
             }),
           },
         },
-        description: 'The definition is valid',
+        description:
+          'The definition is valid; a Block also gets its lint (for a declarative one) and where its JSON Schema is served',
       },
       400: { content: problemContent, description: 'The body could not be read' },
       401: { content: problemContent, description: 'Not authenticated' },
@@ -215,7 +238,7 @@ const routes = {
       },
       409: {
         content: problemContent,
-        description: `${draftOutdatedType}: the body's draftRevision names a draft started from an older version, and publishing it would undo newer published changes; rebase the draft first. ${serviceArchivedType}: the service is archived; restore it first. ${serviceIdTakenType}: the body has newService: true, and another service, archived ones too, already has the definition's id; the problem's id names it`,
+        description: `${draftOutdatedType}: the body's draftRevision names a draft started from an older version, and publishing it would undo newer published changes; rebase the draft first. ${serviceArchivedType}: the service is archived; restore it first. ${serviceIdTakenType}: the body has newService: true, and another service, archived ones too, already has the definition's id; the problem's id names it. ${definitionStaleType}: the body's expectedLatest is no longer the newest version`,
       },
       413: tooLarge,
       422: { content: problemContent, description: 'The definition is invalid' },
@@ -325,6 +348,7 @@ const summary = (v: PublishedVersion, names: Names = new Map()) => {
     ...(name ? { publishedByName: name } : {}),
     publishedAt: v.publishedAt,
     reason: reasonOf(v),
+    ...(v.author ? { author: v.author } : {}),
   };
 };
 
@@ -356,7 +380,7 @@ const bodyOf = async (c: Context) =>
   isYaml(c.req.header('content-type'))
     ? undefined
     : ((await c.req.json().catch(() => undefined)) as
-        { draftRevision?: unknown; newService?: unknown } | undefined);
+        { draftRevision?: unknown; newService?: unknown; expectedLatest?: unknown } | undefined);
 
 const draftRevisionOf = async (c: Context) => {
   const body = await bodyOf(c);
@@ -364,6 +388,11 @@ const draftRevisionOf = async (c: Context) => {
 };
 
 const newServiceOf = async (c: Context) => (await bodyOf(c))?.newService === true;
+
+const expectedLatestOf = async (c: Context) => {
+  const expected = (await bodyOf(c))?.expectedLatest;
+  return Number.isInteger(expected) && (expected as number) >= 0 ? (expected as number) : undefined;
+};
 
 const serviceIdTaken = (c: Context, id: string) =>
   c.json(
@@ -397,7 +426,7 @@ export const readDefinition = async (c: Context, plugins: PluginSchemas): Promis
 
 const takenBy = / is used by (Service|StepFlow):([^/]+)\/\S+$/;
 
-const redact = (errors: ValidationError[], tenant: string) =>
+export const redact = (errors: ValidationError[], tenant: string) =>
   errors.map((e) => {
     const match = takenBy.exec(e.message);
     return match && match[2] !== tenant
@@ -429,7 +458,11 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
     const lacking = tenant && refusedRight(c, principal, tenant, 'manage-services');
     if (lacking) return lacking;
     if (!validated.ok) return problem(c, 422, 'Invalid definition', { errors: validated.errors });
-    const unpublishable = blockPublisherProblems(validated.definition, acting ?? principal);
+    const unpublishable = blockPublisherProblems(
+      validated.definition,
+      acting ?? principal,
+      admin.platformTenant,
+    );
     if (unpublishable.length > 0) return sharingRefused(c, unpublishable);
     const unmasked = (await options.unmaskedInput?.(validated.definition)) ?? [];
     const unmaskedInput = unmasked.length ? { unmaskedInput: unmasked } : {};
@@ -439,12 +472,18 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
       ...(validated.definition.kind === 'Service'
         ? await blockRefProblems(store, validated.definition)
         : []),
+      ...((await options.themeProblems?.(validated.definition)) ?? []),
     ];
     if (errors.length > 0)
       return problem(c, 422, 'Invalid definition', { errors, ...unmaskedInput });
     const warnings = definitionWarnings(validated.definition);
     return c.json(
-      { valid: true as const, ...(warnings.length ? { warnings } : {}), ...unmaskedInput },
+      {
+        valid: true as const,
+        ...(warnings.length ? { warnings } : {}),
+        ...blockLintOf(validated.definition),
+        ...unmaskedInput,
+      },
       200,
     );
   });
@@ -501,17 +540,31 @@ export const registerDefinitionRoutes = (app: OpenAPIHono, options: DefinitionsA
       );
 
     const reason = changeReasonOf(c) ?? '';
+    const expectedLatest = await expectedLatestOf(c);
     const result = await admin.publish(acting, {
       definition: confirmedBy(validated.definition, acting, now()),
       files: read.files,
       reason,
       ...(newService ? { newService } : {}),
+      ...(expectedLatest === undefined ? {} : { expectedLatest }),
+      ...(connectorCaller(c.req.raw) ? { author: 'claude' as const } : {}),
     });
     c.header('genai-task', result.task);
     if (!result.ok && result.type === serviceIdTakenType) return serviceIdTaken(c, service);
     if (!result.ok && result.type === shareOperatorOnlyType)
       return sharingRefused(c, result.errors);
     if (!result.ok && result.type === serviceArchivedType) return serviceArchived(c);
+    if (!result.ok && result.type === definitionStaleType)
+      return c.json(
+        {
+          type: definitionStaleType,
+          title: t('problems.definitionStaleTitle'),
+          status: 409,
+          detail: t('problems.definitionStale', { expected: String(expectedLatest ?? 0) }),
+        },
+        409,
+        { 'content-type': 'application/problem+json' },
+      );
     if (!result.ok)
       return problem(c, 422, 'Invalid definition', { errors: redact(result.errors, tenant) });
     if (service && !fromDraft)

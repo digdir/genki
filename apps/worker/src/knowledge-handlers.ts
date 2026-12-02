@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SettingError } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import {
   chunkingOf,
@@ -10,6 +11,7 @@ import {
   isPartsStrategy,
   indexRecord,
   ingestListing,
+  pushRecord,
   doclingParts,
   looksLikePdf,
   NotDoclingDocument,
@@ -28,6 +30,7 @@ import {
   type DocumentRecords,
   type KnowledgeListingScope,
   type Listing,
+  type PdfLayout,
   type PipelineSpec,
   type RecordTransaction,
 } from '@genai/ingest';
@@ -41,6 +44,7 @@ import {
   knowledgeIndexQueue,
   knowledgeIngestQueue,
   knowledgeKeys,
+  knowledgePush2Queue,
   knowledgeReplaceQueue,
   nextNightWindowStart,
   type JobQueue,
@@ -53,6 +57,8 @@ import {
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
+  doclingPartsHeadersDerivation,
+  doclingPartsLevelledDerivation,
   isPartsKey,
   GenerationBusy,
   textLayerDerivation,
@@ -66,6 +72,7 @@ import {
 } from '@genai/port-knowledge';
 import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding';
 import type { RunProgress } from './run-progress.js';
+import { rederiveWork, type RederiveDeps } from './conversion-rederive.js';
 import { seedWork } from './conversion-seed.js';
 import { nativeOutputEntry, type NativeOutputStore } from '@genai/port-blob';
 import type { PortContext } from '@genai/kernel';
@@ -100,6 +107,18 @@ export interface KnowledgeHandlerDeps {
    * file it refuses, a file that is not a PDF among them, goes to the text layer in the same job.
    */
   docling?: DocumentConverter;
+  /**
+   * Reads a PDF's outline and text sizes, so a convert job that has a PDF's bytes stores Docling's
+   * parts as `docling-parts` 3, with heading levels (issue 516) and without running headers (issue
+   * 635), and version 2 beside it for one release. Without it, or when it fails, the parts are version 1.
+   * A re-derive job reads it too, on a worker without Docling (issue 1184).
+   */
+  pdfLayout?: (bytes: Uint8Array) => Promise<PdfLayout>;
+  /**
+   * A dataset's files under a sha256 prefix, and a KUDOS file's verified bytes: with them, with
+   * `pdfLayout` and Docling's output in Blob, the worker works re-derive batches (issue 1184).
+   */
+  rederive?: Pick<RederiveDeps, 'files' | 'fetch'>;
   /**
    * The Blob container for converters' native output (#473), keyed by file sha256; the text layer
    * has none, so nothing is written there until Docling.
@@ -164,6 +183,8 @@ export interface KnowledgeHandlerDeps {
   copyListingOf?(run: IngestionExecution, signal: AbortSignal): Promise<CopyListing>;
   /** Throws while the knowledge server is bound to another platform server (ADR 0042). */
   bound?: () => void;
+  /** Whether the dataset's latest catalog version is a deletion: a push then writes nothing. */
+  deletedFromCatalog?(dataset: string): Promise<boolean>;
   admission: AdmissionDeps;
   /** How many index and fill jobs this worker works at once; 1 when left out. */
   indexConcurrency?: number;
@@ -296,9 +317,7 @@ export const indexConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 8;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_INDEX_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_INDEX_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 
@@ -311,9 +330,7 @@ export const convertConcurrencyOf = (env: NodeJS.ProcessEnv): number => {
   if (raw === undefined) return 2;
   const value = Number(raw);
   if (raw.trim() === '' || !Number.isInteger(value) || value < 1 || value > 32)
-    throw new Error(
-      `KNOWLEDGE_CONVERT_CONCURRENCY must be a whole number from 1 to 32, not "${raw}"`,
-    );
+    throw new SettingError('KNOWLEDGE_CONVERT_CONCURRENCY', 'a whole number from 1 to 32', raw);
   return value;
 };
 
@@ -558,6 +575,48 @@ export const knowledgeWork = (
       transaction,
     );
   };
+  /**
+   * Sends the index job of a record a run wrote, or, with stored conversions, makes the record
+   * wait on each file a converter reads that has none, whose finished conversion sends the index
+   * job (ADR 0042, "Ingestion runs"). A push sends its convert jobs at the upload priority.
+   */
+  const sendRecord =
+    (
+      run: IngestionExecution,
+      tenant: string,
+      generation: string,
+      chunking: ChunkDocumentConfig | typeof copiedChunking,
+      priority: number = convertPriority.run,
+    ) =>
+    async (record: string, transaction: RecordTransaction) => {
+      const index = () =>
+        deps.knowledge.send(
+          knowledgeIndexQueue,
+          { run: run.id, tenant, generation, record },
+          { key: knowledgeKeys.index(generation, record), transaction },
+        );
+      const conversions = deps.conversions;
+      if (!conversions) return index();
+      const waiter = { dataset: run.dataset, record, generation, run: run.id, tenant };
+      // A wait left from an earlier run, on a file the record no longer holds or on a
+      // conversion that ended as a dead letter, is ended before the record waits again.
+      await conversions.clear(transaction, run.dataset, record);
+      // A parts chunking waits on parts, any other on pages (issue 635).
+      const parts = readsParts(chunking);
+      let waiting = false;
+      for (const file of await conversions.missing(transaction, record, acceptedFor(chunking)))
+        waiting =
+          (await waitOn(
+            conversions,
+            file.sha256,
+            waiter,
+            transaction,
+            { priority },
+            undefined,
+            parts,
+          )) || waiting;
+      return waiting ? undefined : index();
+    };
   const ingest = admittedWork(
     knowledgeIngestQueue,
     async ({ job, run, cancelled }) => {
@@ -588,44 +647,45 @@ export const knowledgeWork = (
         pipeline: run.pipeline,
         generation,
         onPlan: (plan) => deps.runs.report(run.id, { ...plan.counts, ...skips() }, 'set'),
-        send: async (record: string, transaction: RecordTransaction) => {
-          const index = () =>
-            deps.knowledge.send(
-              knowledgeIndexQueue,
-              { run: run.id, tenant: job.data.tenant, generation, record },
-              { key: knowledgeKeys.index(generation, record), transaction },
-            );
-          const conversions = deps.conversions;
-          if (!conversions) return index();
-          // A file a converter reads with no stored conversion is converted first; its record
-          // waits and the finished conversion sends the index job (ADR 0042, "Ingestion runs").
-          const waiter = {
-            dataset: run.dataset,
-            record,
-            generation,
-            run: run.id,
-            tenant: job.data.tenant,
-          };
-          // A wait left from an earlier run, on a file the record no longer holds or on a
-          // conversion that ended as a dead letter, is ended before the record waits again.
-          await conversions.clear(transaction, run.dataset, record);
-          // A parts chunking waits on parts, any other on pages (issue 635).
-          const parts = readsParts(chunking);
-          let waiting = false;
-          for (const file of await conversions.missing(transaction, record, acceptedFor(chunking)))
-            waiting =
-              (await waitOn(
-                conversions,
-                file.sha256,
-                waiter,
-                transaction,
-                undefined,
-                undefined,
-                parts,
-              )) || waiting;
-          return waiting ? undefined : index();
-        },
+        send: sendRecord(run, job.data.tenant, generation, chunking),
       });
+    },
+    deps.admission,
+  );
+
+  /**
+   * One document of a push run (issue 250): reads the upload listing of the run's pipeline, takes
+   * only the job's record and writes it as the ingest job would, beside any open run. Nothing for
+   * a dataset the catalog has deleted, or a job whose dataset is not its run's.
+   */
+  const push = admittedWork(
+    knowledgePush2Queue,
+    async ({ job, run, cancelled }) => {
+      deps.bound?.();
+      if (job.data.dataset !== run.dataset || (await deps.deletedFromCatalog?.(run.dataset))) {
+        deps.log?.('a push job wrote nothing', { run: run.id, job: job.id });
+        return;
+      }
+      const signal = job.signal;
+      const { dataset, generation } = await datasetOf(deps, run, signal);
+      if (await cancelled()) return;
+      if (deps.prepare && !(await deps.generationExists?.(generation)))
+        await deps.prepare(dataset, generation);
+      const { listing, chunking } = await listingFor(deps, run, signal);
+      await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
+      const counts = await pushRecord({
+        records: deps.records,
+        listing,
+        dataset: run.dataset,
+        pipeline: run.pipeline,
+        generation,
+        record: job.data.record,
+        send: sendRecord(run, job.data.tenant, generation, chunking, convertPriority.upload),
+      });
+      // Counted once its write has committed. A job delivered again that finds its write done
+      // sees the document unchanged, which its first delivery has already counted.
+      const wrote = counts.new + counts.changed + counts.deleted > 0;
+      if (wrote || job.retryCount === 0) await deps.runs.report(run.id, { ...counts }, 'add');
     },
     deps.admission,
   );
@@ -840,6 +900,7 @@ export const knowledgeWork = (
     run: IngestionExecution,
     sender: IngestionExecution | undefined,
   ) {
+    let fetched: { file: DocumentFile; record: { dataset: string; id: string } };
     try {
       const waiter = sender
         ? { dataset: job.data.dataset, record: job.data.record }
@@ -850,10 +911,21 @@ export const knowledgeWork = (
         throw new Error(`record ${waiter.record} is not a record of its dataset`);
       const { listing } = await listingFor(deps, sender ?? run, job.signal, () => deps.converter);
       if (!listing.file) throw new Error(`the source of record ${waiter.record} fetches no file`);
-      return await listing.file(record.record, job.data.file);
+      fetched = { file: await listing.file(record.record, job.data.file), record };
     } catch (error) {
       throw new FetchFailed(error);
     }
+    // Where the bytes came from is kept with this record's file only, never with the conversion
+    // every organisation that holds the file shares (issue 631, ADR 0042). It is extra
+    // information: a failed write is logged by the error's name, and the conversion goes on.
+    const from = fetched.file.fetchedFrom;
+    if (from)
+      try {
+        await deps.records.fetched(fetched.record, job.data.file, from);
+      } catch (error) {
+        deps.log?.('fetched url could not be kept', { error: (error as Error).name });
+      }
+    return fetched.file;
   }
 
   /** The index job of a record whose wait a stored conversion ended. */
@@ -916,6 +988,20 @@ export const knowledgeWork = (
     if (looksLikePdf(file.bytes))
       await storeParts(conversions, target, textLayerPartsDerivation, () => textLayerParts(pages));
     await conversions.store({ ...target, derivation: textLayerDerivation, pages }, sendIndex);
+  }
+
+  /**
+   * A PDF's outline and text sizes for its heading levels (issue 516), or undefined for a file that
+   * is no PDF or that the reader fails on: its parts are then version 1, and the job goes on.
+   */
+  async function layoutOf(file: DocumentFile) {
+    if (!deps.pdfLayout || !looksLikePdf(file.bytes)) return undefined;
+    try {
+      return await deps.pdfLayout(file.bytes);
+    } catch (error) {
+      deps.log?.('pdf layout could not be read', { error: (error as Error).name });
+      return undefined;
+    }
   }
 
   /**
@@ -1015,7 +1101,13 @@ export const knowledgeWork = (
     if (partsKey && (await partsFromBlob(conversions, job.data.file, partsKey))) return;
     let stored: { pages: string[]; output?: Uint8Array; outputPath?: string; failure?: string };
     // Parts made from this conversion, when it is new: Docling's from its output, a PDF's text layer's from its pages.
-    let parts: { derivation: Derivation; derive: () => ConversionUnit[] } | undefined;
+    let parts:
+      | {
+          derivation: Derivation;
+          derive: () => ConversionUnit[];
+          beside?: { derivation: Derivation; derive: () => ConversionUnit[] };
+        }
+      | undefined;
     // A conversion stored by an earlier try is not made again: only its waits are ended. A file
     // stored as unreachable is fetched again, by every try. Only this version and settings count:
     // a seeded Docling conversion is another's.
@@ -1051,11 +1143,24 @@ export const knowledgeWork = (
           ...(conversion.output ? { output: conversion.output } : {}),
         };
         const output = conversion.output;
-        if (made.name === doclingIdentity.name && output)
-          parts = {
-            derivation: doclingPartsDerivation,
-            derive: () => doclingParts(readDoclingOutput(output)).units,
-          };
+        if (made.name === doclingIdentity.name && output) {
+          const layout = await layoutOf(file);
+          parts = layout
+            ? {
+                derivation: doclingPartsHeadersDerivation,
+                derive: () =>
+                  doclingParts(readDoclingOutput(output), { layout, runningHeaders: true }).units,
+                // Version 2 too for one release, so a revert to code that reads no version 3 still finds parts.
+                beside: {
+                  derivation: doclingPartsLevelledDerivation,
+                  derive: () => doclingParts(readDoclingOutput(output), { layout }).units,
+                },
+              }
+            : {
+                derivation: doclingPartsDerivation,
+                derive: () => doclingParts(readDoclingOutput(output)).units,
+              };
+        }
         // By its bytes, not its name or media type: a source can pass on a server's Content-Type,
         // such as application/octet-stream for a PDF.
         else if (made.name === textLayer.name && looksLikePdf(file.bytes))
@@ -1100,6 +1205,9 @@ export const knowledgeWork = (
             partsKey,
           )
         : undefined;
+    // After the parts that end the waits, so an index job never reads the version beside them first.
+    if (madeParts && parts?.beside)
+      await storeParts(conversions, key, parts.beside.derivation, parts.beside.derive, outputPath);
     // A parts job ends the waits on pages only under the conversion's own key, and stores its pages
     // before it fails on its parts, so a Docling job's retry derives its parts from Blob and does
     // not call Docling again.
@@ -1218,7 +1326,7 @@ export const knowledgeWork = (
   );
 
   return {
-    platform: [ingest as QueueWork],
+    platform: [ingest as QueueWork, push as QueueWork],
     knowledge: [
       { ...documentWork(knowledgeIndexQueue), options: documentOptions } as QueueWork,
       ...(deps.conversions
@@ -1235,6 +1343,21 @@ export const knowledgeWork = (
                 NonNullable<KnowledgeHandlerDeps['nativeOutputs']>
               >,
               sendIndex,
+              ...(deps.log ? { log: deps.log } : {}),
+              ...(deps.bound ? { bound: deps.bound } : {}),
+            }),
+          ]
+        : []),
+      ...(deps.conversions && deps.nativeOutputs?.read && deps.pdfLayout && deps.rederive
+        ? [
+            rederiveWork({
+              conversions: deps.conversions,
+              outputs: { read: deps.nativeOutputs.read },
+              ...deps.rederive,
+              pdfLayout: deps.pdfLayout,
+              sendIndex,
+              queue: deps.knowledge,
+              heavy: deps.heavy,
               ...(deps.log ? { log: deps.log } : {}),
               ...(deps.bound ? { bound: deps.bound } : {}),
             }),
@@ -1265,13 +1388,19 @@ export interface ReplacementDeps {
 /**
  * Sends the replacement run of a run that ended with text-layer files or short Docling files
  * (ADR 0042, "Conversion"; issue 749), when the worker has a Docling server: one at a time per
- * pipeline, with the sender's admission. A cancelled run, a copy, and a replacement run itself
- * send none.
+ * pipeline, with the sender's admission. A cancelled run, a copy, a push run and a replacement run
+ * itself send none.
  */
 export const replacementRuns =
   (deps: ReplacementDeps) =>
   async (ended: IngestionExecution): Promise<IngestionExecution | undefined> => {
-    if (ended.replaces || ended.status === 'cancelled' || ended.pipeline === copyOwner) return;
+    if (
+      ended.replaces ||
+      ended.push ||
+      ended.status === 'cancelled' ||
+      ended.pipeline === copyOwner
+    )
+      return;
     const now = deps.now?.() ?? new Date();
     if (deps.lockdown && admissionRefusal(ended, now, true)) return;
     const left = async (select: StoredConversions['replaceable']) =>

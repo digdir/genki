@@ -47,7 +47,7 @@ describe('config screens in English', () => {
     expect(screen.getByText('Required')).toBeTruthy();
     expect(screen.getByText('faithfulness · at least 0.7')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last changed' })).toBeTruthy();
-    expect(screen.getByText(/2026.*Digdir/)).toBeTruthy();
+    expect(screen.getByText(/2026.*genki administrator/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Open/ }));
     expect(screen.getByLabelText('Content (JSON)')).toBeTruthy();
     expect(screen.getByText('Save new edition')).toBeTruthy();

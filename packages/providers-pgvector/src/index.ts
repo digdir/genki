@@ -11,6 +11,7 @@ export {
 export {
   addChunkColumns,
   attachGeneration,
+  dropDataset,
   dropGeneration,
   migrateKnowledgeServer,
   partitionOf,
@@ -21,3 +22,4 @@ export {
 export { knowledgeRecordsOf } from './knowledge-records.js';
 export * from './heavy-work.js';
 export * from './knowledge-conversions.js';
+export * from './rederive.js';

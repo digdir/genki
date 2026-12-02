@@ -1,5 +1,15 @@
 import type { FlagState } from '@genai/contracts/flags';
-import type { ColorScheme, DemoScene, DemoVoiceProvider } from '@genai/contracts';
+import type {
+  ColorScheme,
+  CardEffect,
+  DemoClaim,
+  DemoDensity,
+  DemoVoiceProvider,
+  FilmScene,
+  FilmStyle,
+  SectionMusic,
+  StepEffect,
+} from '@genai/contracts';
 import { translator, type Locale, type T } from './i18n';
 import { definitionKindSegments } from './definition-kinds';
 import type {
@@ -15,10 +25,11 @@ import type {
   TenantFlag,
   TenantHostname,
   TenantOverview,
-  TenantPerson,
+  TenantPeople,
   TenantUsage,
 } from './operator-types';
 import { tenantLabel } from './tenant-names';
+import { createResponseCache } from './response-cache';
 import type {
   AuditEntry,
   DatasetSearchAnswer,
@@ -88,6 +99,7 @@ import type {
   ModelSettings,
   PlatformProposal,
   QuarantinedDefinition,
+  KnowledgeOrphan,
   ServiceAnswer,
   SkillShareRequest,
   TenantKey,
@@ -143,6 +155,9 @@ export interface DemoRecording {
   costUsd?: number;
   lines?: DemoLineScore[];
   sound?: { voice?: number; music?: number; mix: number; peak: number };
+  retakeOf?: string;
+  retakeSteps?: number[];
+  changedSteps?: number[];
 }
 
 export interface DemoLineScore {
@@ -156,14 +171,20 @@ export interface DemoLineScore {
 }
 
 export interface DemoStep {
+  id?: string;
+  version?: string;
   say: string;
   do?: string[][];
   hold?: number;
   chapter?: string;
   focus?: string[];
   spoken?: Partial<Record<DemoVoiceProvider, string>>;
-  scene?: DemoScene;
+  scene?: FilmScene;
   page?: string;
+  still?: true;
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
 }
 
 export interface DemoCard {
@@ -190,12 +211,16 @@ export interface DemoSpec {
   exampleData?: boolean;
   scrub?: string[];
   colorScheme?: ColorScheme;
+  style?: FilmStyle;
+  density?: DemoDensity;
+  claims?: DemoClaim[];
   steps: DemoStep[];
 }
 
 export interface Demo extends DemoSpec {
   id: string;
   version: number;
+  storyboard?: DemoStoryboard;
   updatedBy?: string;
   updatedAt: string;
   latest?: DemoRecording;
@@ -210,9 +235,19 @@ export interface DemoLibrary {
   data: Demo[];
 }
 
+export interface DemoStoryboard {
+  approved: boolean;
+  ownDraft: boolean;
+  approvedVersion?: number;
+  approvedBy?: string;
+  approvedAt?: string;
+}
+
 export interface DemoDetail extends Demo {
+  sceneTags?: Record<string, string>;
   genkiVersion: string | null;
   recorder?: RecorderMode;
+  storyboard?: DemoStoryboard;
   recordings: DemoRecording[];
 }
 
@@ -231,6 +266,107 @@ export interface DemoSettingsView extends DemoSettings {
   updatedAt?: string;
   recorder: RecorderMode;
   sample?: { recording: string; file: string };
+}
+
+export interface DemoDraft {
+  drafter: 'model' | 'rules';
+  spec: DemoSpec;
+  model?: string;
+  usage?: { tokens: number; costNok: number; budgetLeftToday: number; dailyBudget: number };
+}
+
+export interface DirectorChange {
+  id: string;
+  sceneId: string | null;
+  field: string;
+  before: unknown;
+  after: unknown;
+  position?: number;
+  afterScene?: string | null;
+}
+
+export interface DirectorProposal {
+  kind: 'recording' | 'retake';
+  silent?: boolean;
+  sceneIds?: string[];
+  estimateUsd: number;
+  capUsd: number;
+  reason: string;
+}
+
+export interface DirectorReply {
+  threadId: string;
+  reply: string;
+  changes: DirectorChange[];
+  skipped: DirectorChange[];
+  proposals: DirectorProposal[];
+  refused?: { path: string; message: string }[];
+  runId: string;
+  usage: { inputTokens: number; outputTokens: number };
+  costUsd: number | null;
+  costNok: number;
+  demoVersion: number;
+}
+
+export interface DirectorMessage {
+  id: string;
+  role: 'user' | 'director';
+  text: string;
+  at: string;
+  by?: string;
+  sceneId?: string;
+  runId?: string;
+  costNok?: number;
+  costUsd?: number | null;
+  changes?: DirectorChange[];
+  proposals?: DirectorProposal[];
+  undone?: boolean;
+}
+
+export interface DirectorThread {
+  threadId: string | null;
+  demoVersion: number;
+  sceneTags: Record<string, string>;
+  messages: DirectorMessage[];
+}
+
+export interface SceneSaved {
+  scene: DemoStep & { id: string };
+  etag: string;
+  changes: DirectorChange[];
+  demoVersion: number;
+}
+
+export interface ChangesUndone {
+  undone: string[];
+  demoVersion: number;
+  sceneTags: Record<string, string>;
+}
+
+export interface LinePreview {
+  id: string;
+  voice: string;
+  text: string;
+  status: 'queued' | 'ready' | 'failed';
+  needsApproval: boolean;
+  costCapUsd?: number;
+  costUsd?: number;
+  failure?: string;
+  audio?: string;
+}
+
+export interface DemoVoiceSample {
+  voice: string;
+  status: 'none' | 'queued' | 'ready' | 'failed';
+  needsApproval: boolean;
+  costCapUsd?: number;
+  costUsd?: number;
+  failure?: string;
+}
+
+export interface DemoVoiceSamples {
+  recorder: RecorderMode;
+  data: DemoVoiceSample[];
 }
 
 export class ApiError extends Error {
@@ -265,6 +401,9 @@ export interface OrganizationLookup {
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 const usageFreshMs = 30_000;
+const tenantScoped = /\/tenants\/[^/?]+/;
+const liveStatus =
+  /^\/(health|operator\/(operations|incidents|running-tasks|tasks|demo-line-previews))(\/|\?|$)/;
 
 const encodeReason = (headers: Record<string, string>) =>
   headers['change-reason'] === undefined
@@ -401,7 +540,7 @@ export const createApiClient = ({
     givingReason.set(tenant, giving);
     return giving;
   };
-  const call = async <T>(
+  const reasoned = async <T>(
     method: string,
     path: string,
     options?: Parameters<typeof request>[2],
@@ -414,6 +553,31 @@ export const createApiClient = ({
       if (!tenant || !ask) throw e;
       await giveReasonFor(tenant, e as ApiError, ask);
       return request<T>(method, path, options);
+    }
+  };
+  const cache = createResponseCache();
+  const call = async <T>(
+    method: string,
+    path: string,
+    options?: Parameters<typeof request>[2],
+  ): Promise<T> => {
+    if (method === 'GET' && !tenantScoped.test(path) && !liveStatus.test(path))
+      return cache.load(
+        [
+          actorName?.() ?? '',
+          locale?.() ?? '',
+          options?.headers?.['accept-language'] ?? '',
+          path,
+        ].join('\u0000'),
+        (signal) => reasoned<T>(method, path, { ...options, signal }),
+        options?.signal,
+      );
+    if (method === 'GET') return reasoned<T>(method, path, options);
+    cache.clear();
+    try {
+      return await reasoned<T>(method, path, options);
+    } finally {
+      cache.clear();
     }
   };
   let usageCache: { key: string; at: number; data: Map<string, MonthUsage['usage']> } | undefined;
@@ -442,6 +606,7 @@ export const createApiClient = ({
       headers: { 'change-reason': reason },
     });
   return {
+    forgetResponses: () => cache.clear(),
     getJson: (path: string, signal?: AbortSignal, language?: Locale) =>
       call<unknown>('GET', path, {
         signal,
@@ -681,6 +846,10 @@ export const createApiClient = ({
           ...(version === undefined ? {} : { 'if-match': String(version) }),
         },
       }),
+    approveStoryboard: (id: string, reason: string, version: number) =>
+      call<DemoStoryboard>('POST', `/operator/demos/${encodeURIComponent(id)}/storyboard`, {
+        headers: { 'change-reason': reason, 'if-match': String(version) },
+      }),
     requestRecording: (id: string, reason: string, upTo?: number, costCapUsd?: number) =>
       call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
         body: {
@@ -700,6 +869,66 @@ export const createApiClient = ({
         body: { editOf, instruction, costCapUsd },
         headers: { 'change-reason': reason },
       }),
+    requestRetake: (
+      id: string,
+      reason: string,
+      retakeOf: string,
+      retakeSteps: number[],
+      costCapUsd?: number,
+    ) =>
+      call<DemoRecording>('POST', `/operator/demos/${encodeURIComponent(id)}/recordings`, {
+        body: { retakeOf, retakeSteps, ...(costCapUsd === undefined ? {} : { costCapUsd }) },
+        headers: { 'change-reason': reason },
+      }),
+    directorThread: (id: string, signal?: AbortSignal) =>
+      call<DirectorThread>('GET', `/operator/demos/${encodeURIComponent(id)}/director`, { signal }),
+    askDirector: (id: string, message: string, reason: string, sceneId?: string) =>
+      call<DirectorReply>('POST', `/operator/demos/${encodeURIComponent(id)}/director`, {
+        body: sceneId === undefined ? { message } : { message, sceneId },
+        headers: { 'change-reason': reason },
+      }),
+    saveScene: (
+      id: string,
+      sceneId: string,
+      fields: Record<string, unknown>,
+      reason: string,
+      tag: string,
+    ) =>
+      call<SceneSaved>(
+        'PATCH',
+        `/operator/demos/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}`,
+        { body: fields, headers: { 'change-reason': reason, 'if-match': tag } },
+      ),
+    undoChange: (id: string, changeId: string, reason: string) =>
+      call<ChangesUndone>(
+        'POST',
+        `/operator/demos/${encodeURIComponent(id)}/changes/${encodeURIComponent(changeId)}/undo`,
+        { headers: { 'change-reason': reason } },
+      ),
+    previewLine: (id: string, sceneId: string, say: string, reason: string, costCapUsd?: number) =>
+      call<LinePreview>(
+        'POST',
+        `/operator/demos/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/preview-line`,
+        {
+          body: costCapUsd === undefined ? { say } : { say, costCapUsd },
+          headers: { 'change-reason': reason },
+        },
+      ),
+    linePreview: (previewId: string, signal?: AbortSignal) =>
+      call<LinePreview>('GET', `/operator/demo-line-previews/${encodeURIComponent(previewId)}`, {
+        signal,
+      }),
+    draftDemo: (description: string, demo?: string) =>
+      call<DemoDraft>('POST', '/operator/demo-drafts', {
+        body: demo ? { description, demo } : { description },
+      }),
+    demoVoices: (signal?: AbortSignal) =>
+      call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
+    requestVoiceSample: (voice: string, reason: string, costCapUsd?: number) =>
+      call<DemoVoiceSample>('POST', `/operator/demo-voices/${encodeURIComponent(voice)}/sample`, {
+        body: costCapUsd === undefined ? {} : { costCapUsd },
+        headers: { 'change-reason': reason },
+      }),
     recording: (id: string, signal?: AbortSignal) =>
       call<DemoRecording>('GET', `/operator/recordings/${encodeURIComponent(id)}`, { signal }),
     cancelRecording: (id: string, reason: string) =>
@@ -713,6 +942,38 @@ export const createApiClient = ({
         body: settings,
         headers: { 'change-reason': reason, 'if-match': String(version) },
       }),
+    voiceSample: async (voice: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/demo-voices/${encodeURIComponent(voice)}/sample`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
+    linePreviewAudio: async (previewId: string, signal?: AbortSignal) => {
+      const bearer = token();
+      const response = await send(
+        `${baseUrl}/operator/demo-line-previews/${encodeURIComponent(previewId)}/audio`,
+        {
+          headers: { 'genai-csrf': '1', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          (await response.json().catch(() => undefined)) as Problem | undefined,
+        );
+      return response.blob();
+    },
     demoFile: async (recording: string, name: string, signal?: AbortSignal) => {
       const bearer = token();
       const response = await send(
@@ -1100,6 +1361,12 @@ export const createApiClient = ({
           signal,
         })
       ).data,
+    knowledgeOrphans: async (signal?: AbortSignal) =>
+      (
+        await call<{ data: KnowledgeOrphan[] }>('GET', '/operator/knowledge/orphans', {
+          signal,
+        })
+      ).data,
     modelEndpoints: async (signal?: AbortSignal) =>
       (
         await call<{ data: ConfigEntry[] }>(
@@ -1215,14 +1482,10 @@ export const createApiClient = ({
         `/operator/tenants/${encodeURIComponent(tenant)}/private-networks`,
         { signal },
       ),
-    tenantPeople: async (tenant: string, signal?: AbortSignal) =>
-      (
-        await call<{ people: TenantPerson[] }>(
-          'GET',
-          `/tenants/${encodeURIComponent(tenant)}/access/people`,
-          { signal },
-        )
-      ).people,
+    tenantPeople: (tenant: string, signal?: AbortSignal) =>
+      call<TenantPeople>('GET', `/tenants/${encodeURIComponent(tenant)}/access/people`, {
+        signal,
+      }),
     failedRuns: async (from: string | undefined, signal?: AbortSignal) =>
       (
         await call<{ data: FailedRun[] }>(

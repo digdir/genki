@@ -7,6 +7,7 @@ import { osloDayEnd } from '../content-reason.js';
 import { problem } from '../http.js';
 import { concerns, nearQuotaLimit, type InboxItem } from '../operator-inbox.js';
 import { quotaSettingKey } from '../playground.js';
+import { shownReason } from '../system-reasons.js';
 
 export interface RunFailureView {
   code: string;
@@ -123,7 +124,8 @@ export const registerOperatorTenantRoutes = <E extends Env, S extends Schema, B 
       failedRunsLast7Days: failed.length,
       latestAudit: latest.map((e) => {
         const actorName = names.get(e.actor);
-        return actorName ? { ...e, actorName } : e;
+        const shown = { ...e, ...shownReason(e.reason) };
+        return actorName ? { ...shown, actorName } : shown;
       }),
     });
   });

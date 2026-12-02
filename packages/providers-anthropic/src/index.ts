@@ -1,19 +1,16 @@
-import Anthropic, { APIError, APIUserAbortError } from '@anthropic-ai/sdk';
-import type {
-  ContentBlock,
-  ContentBlockParam,
-  MessageCreateParamsBase,
-  MessageParam,
-  RefusalStopDetails,
-  StopReason,
-  ToolResultBlockParam,
-} from '@anthropic-ai/sdk/resources/messages/messages';
 import {
   authenticatedFetch,
   errorFromStatus,
   ModelError,
+  ProviderAbortError,
+  ProviderHttpError,
+  providerJson,
+  providerStream,
+  providerURL,
   rejectedParameter,
   shape,
+  sseJson,
+  type ProviderCall,
   type ChatChunk,
   type ChatMessage,
   type ChatRequest,
@@ -26,6 +23,19 @@ import {
   type TunableParameter,
 } from '@genai/port-model';
 import { z } from 'zod';
+import type {
+  ContentBlock,
+  ContentBlockParam,
+  Message,
+  MessageCreateParams,
+  MessageParam,
+  MessageStreamEvent,
+  RefusalStopDetails,
+  StopReason,
+  ToolResultBlockParam,
+} from './wire.js';
+
+export const anthropicVersion = '2026-10-21';
 
 const modelOptions = z.strictObject({
   defaultMaxTokens: z.number().int().positive().default(4096),
@@ -119,8 +129,11 @@ const toAnthropic = (messages: ChatMessage[]) => {
       // The API refuses empty content on any message but a last assistant one.
       const content = assistantContent(m);
       if (content.length) out.push({ role: 'assistant', content });
-    } else if (m.role !== 'tool') out.push({ role: 'user', content: escapeNoteTag(m.content) });
-    else {
+    } else if (m.role !== 'tool') {
+      if (m.images?.length)
+        throw new ModelError('unsupported', 'this adapter sends no images to the model');
+      out.push({ role: 'user', content: escapeNoteTag(m.content) });
+    } else {
       const result: ToolResultBlockParam = {
         type: 'tool_result',
         tool_use_id: m.toolCallId,
@@ -145,7 +158,7 @@ const params = (
   model: DeploymentConfig<ModelOptions>,
   request: ChatRequest,
   omitTemperature = false,
-): MessageCreateParamsBase => {
+): MessageCreateParams => {
   const { system, messages } = toAnthropic(request.messages);
   const outputConfig = {
     ...(request.reasoning ? { effort: request.reasoning } : {}),
@@ -224,11 +237,11 @@ const messagesContinuation = shape.array(
   }),
 );
 
-const toModelError = (error: unknown): ModelError => {
+const toModelError = (error: unknown, signal: AbortSignal): ModelError => {
   if (error instanceof ModelError) return error;
-  if (error instanceof APIUserAbortError)
+  if (signal.aborted || error instanceof ProviderAbortError)
     return new ModelError('cancelled', 'the request was cancelled');
-  if (error instanceof APIError)
+  if (error instanceof ProviderHttpError)
     return errorFromStatus(error.status, error.message, undefined, error.message);
   return new ModelError('unavailable', error instanceof Error ? error.message : String(error));
 };
@@ -258,26 +271,31 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
   continuation: messagesContinuation,
 
   connect(endpoint: EndpointConfig) {
-    const client = new Anthropic({
-      baseURL: endpoint.baseURL,
-      apiKey: 'replaced-by-fetch',
-      authToken: null,
-      credentials: null,
-      fetch: authenticatedFetch(
-        endpoint.credential,
-        'x-api-key',
-        ['x-api-key', 'authorization'],
-        endpoint.fetch,
-      ),
+    const fetch = authenticatedFetch(endpoint.credential, 'x-api-key', [], endpoint.fetch);
+    const call = (
+      body: MessageCreateParams & { stream: boolean },
+      signal: AbortSignal,
+    ): ProviderCall => ({
+      url: providerURL(endpoint.baseURL, '/v1/messages'),
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        'anthropic-version': anthropicVersion,
+        'x-stainless-timeout': String(Math.trunc(endpoint.timeoutMs / 1000)),
+      },
+      body,
+      signal,
       maxRetries: endpoint.maxRetries,
-      timeout: endpoint.timeoutMs,
+      timeoutMs: endpoint.timeoutMs,
+      fetch,
+      errors: 'anthropic',
     });
 
     const noTemperature = new Set<string>();
     const create = async <T>(
       model: DeploymentConfig<ModelOptions>,
       request: ChatRequest,
-      send: (body: MessageCreateParamsBase) => Promise<T>,
+      send: (body: MessageCreateParams) => Promise<T>,
     ): Promise<{ response: T; dropped: TunableParameter[] }> => {
       const known = request.temperature !== undefined && noTemperature.has(model.deployment);
       try {
@@ -287,7 +305,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
         };
       } catch (error) {
         const rejected =
-          error instanceof APIError &&
+          error instanceof ProviderHttpError &&
           rejectedParameter(error.status, error.message) === 'temperature';
         if (request.temperature === undefined || !rejected) throw error;
         noTemperature.add(model.deployment);
@@ -299,7 +317,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
       chat: async (model, request, signal): Promise<ChatResult> => {
         try {
           const { response: message, dropped } = await create(model, request, (body) =>
-            client.messages.create({ ...body, stream: false }, { signal }),
+            providerJson(call({ ...body, stream: false }, signal)).then((raw) => raw as Message),
           );
           return {
             ...fromContent(message.content),
@@ -315,7 +333,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
             ...(dropped.length ? { droppedParameters: dropped } : {}),
           };
         } catch (error) {
-          throw toModelError(error);
+          throw toModelError(error, signal);
         }
       },
 
@@ -328,10 +346,11 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
         const dropped: TunableParameter[] = [];
         try {
           const opened = await create(model, request, (body) =>
-            client.messages.create({ ...body, stream: true }, { signal }),
+            providerStream(call({ ...body, stream: true }, signal)),
           );
           dropped.push(...opened.dropped);
-          for await (const event of opened.response) {
+          for await (const raw of sseJson(opened.response, 'anthropic')) {
+            const event = raw as MessageStreamEvent;
             if (event.type === 'message_start') {
               served = event.message.model || served;
               usage.inputTokens = inputTokens(event.message.usage);
@@ -366,7 +385,7 @@ export const anthropicMessages: ModelAdapter<ModelOptions> = {
             }
           }
         } catch (error) {
-          throw toModelError(error);
+          throw toModelError(error, signal);
         }
         const ordered = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, b]) => b);
         const toolCalls: ToolCall[] = ordered.flatMap((b) =>

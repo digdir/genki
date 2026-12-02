@@ -1,3 +1,5 @@
+import { templateLimits } from '@genai/contracts/block-template';
+
 export type ImportNoteKind = 'converted' | 'dropped' | 'text' | 'data';
 
 export const importNoteCodes = [
@@ -8,8 +10,13 @@ export const importNoteCodes = [
   'droppedLink',
   'droppedBase',
   'droppedStyle',
+  'droppedClass',
+  'droppedProperty',
   'droppedElement',
   'colours',
+  'mappedToken',
+  'mappedCard',
+  'mappedSubtle',
   'englishLeftOut',
   'buttonWithoutEvent',
   'linkAsText',
@@ -27,7 +34,15 @@ export interface ImportFinding {
   values?: Record<string, string | number>;
 }
 
-const maxFindings = 50;
+const maxFindings = 5 * templateLimits.nodes + 50;
+
+const perPlace = new Set<ImportNoteCode>([
+  'mappedToken',
+  'mappedCard',
+  'mappedSubtle',
+  'droppedClass',
+  'droppedProperty',
+]);
 
 /** Collects findings once per kind and code, counting repeats, in the order first seen. */
 export const findings = () => {
@@ -39,7 +54,7 @@ export const findings = () => {
       where: string,
       values: Record<string, string | number> = {},
     ) {
-      const key = `${kind}:${code}`;
+      const key = perPlace.has(code) ? `${kind}:${code}:${where}` : `${kind}:${code}`;
       const found = seen.get(key);
       if (found) {
         found.values.count = Number(found.values.count ?? 1) + 1;

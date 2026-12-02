@@ -1,4 +1,4 @@
-import { Button, Heading, Link, Paragraph, Tag } from '@digdir/designsystemet-react';
+import { Alert, Button, Heading, Link, Paragraph, Tag } from '@digdir/designsystemet-react';
 import { demoVoiceProviders, demoVoices, silentVoice, type DemoVoice } from '@genai/contracts';
 import { useFormat } from '@genai/i18n/react';
 import { useState } from 'react';
@@ -7,8 +7,8 @@ import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { EmptyState, ErrorState, Loading } from '../../states';
 import { DialogError, ReasonDialog } from '../../ui';
-import { specOnly } from './Editor';
-import { demoHref, editionsOf } from './shared';
+import { demoHref, editionsOf, failureText, problemText, specOnly, useOnce } from './shared';
+import { useVoiceSamples, VoiceSample } from './VoiceSample';
 
 type Language = 'nb' | 'en';
 
@@ -66,10 +66,35 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
   );
   const [music, setMusic] = useState(demo.music);
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>();
+  const [pending, once] = useOnce((error) => setFailed(failureText(error, t)));
+  const samples = useVoiceSamples(api);
   const changed = voice !== demo.voice || music !== demo.music;
   const latest = editionsOf(demo.recordings).at(-1);
   const sound = latest?.recording.sound;
 
+  const saveWith = async (reason: string) => {
+    try {
+      await api.saveDemo(
+        demo.id,
+        specOnly({
+          ...(({ music: _, ...rest }) => rest)(demo),
+          voice,
+          language: chosen?.language ?? demo.language,
+          ...(music ? { music } : {}),
+        }),
+        reason,
+        demo.version,
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409)
+        throw new DialogError(t('demos.saveMoved'));
+      const text = problemText(error, t);
+      if (text) throw new DialogError(text);
+      throw error;
+    }
+    navigate('/demos', { demo: demo.id });
+  };
   return (
     <>
       <nav aria-label={t('demos.breadcrumb')} className="demo-crumbs">
@@ -87,37 +112,31 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
           <Button asChild variant="secondary" data-size="sm">
             <a href={demoHref(demo.id)}>{t('studio.backToStudio')}</a>
           </Button>
-          <Button data-size="sm" disabled={!changed} onClick={() => setSaving(true)}>
+          <Button
+            data-size="sm"
+            disabled={!changed || pending}
+            onClick={() =>
+              demo.storyboard?.ownDraft
+                ? once(() => saveWith(t('studio.reasonOwnDraft')))
+                : setSaving(true)
+            }
+          >
             {t('demos.save')}
           </Button>
         </div>
       </div>
+      {failed ? (
+        <Alert data-color="danger" data-size="sm">
+          {failed}
+        </Alert>
+      ) : null}
       <ReasonDialog
         open={saving}
         title={t('studio.saveVoiceTitle')}
         text={t('demos.saveText')}
         confirmLabel={t('demos.save')}
         onClose={() => setSaving(false)}
-        onConfirm={async (reason) => {
-          try {
-            await api.saveDemo(
-              demo.id,
-              specOnly({
-                ...(({ music: _, ...rest }) => rest)(demo),
-                voice,
-                language: chosen?.language ?? demo.language,
-                ...(music ? { music } : {}),
-              }),
-              reason,
-              demo.version,
-            );
-          } catch (error) {
-            if (error instanceof ApiError && error.status === 409)
-              throw new DialogError(t('demos.saveMoved'));
-            throw error;
-          }
-          navigate('/demos', { demo: demo.id });
-        }}
+        onConfirm={saveWith}
       />
       <div className="vs-grid">
         <section className="dp" aria-labelledby="sound-voice">
@@ -181,14 +200,7 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
                       <span className="muted small">
                         {voice === v.id ? t('studio.chosen') : ''}
                       </span>
-                      <Button
-                        variant="secondary"
-                        data-size="sm"
-                        disabled
-                        aria-label={t('studio.listenTo', { name: v.name })}
-                      >
-                        {t('studio.listen')}
-                      </Button>
+                      <VoiceSample api={api} voice={v.id} name={v.name} samples={samples} />
                     </li>
                   ))}
                 </ul>
@@ -211,9 +223,6 @@ const SoundForm = ({ api, demo }: { api: ApiClient; demo: DemoDetail }) => {
               <span className="muted small">{voice === silentVoice ? t('studio.chosen') : ''}</span>
             </li>
           </ul>
-          <Paragraph data-size="sm" className="muted dp-body dp-foot">
-            {t('studio.listenLater')}
-          </Paragraph>
         </section>
         <div className="stack">
           <section className="dp" aria-labelledby="sound-music">

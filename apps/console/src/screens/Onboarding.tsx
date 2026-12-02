@@ -173,8 +173,6 @@ const stateTag: Record<StepState, [PlainKey, 'success' | 'info' | 'warning' | 'n
   later: ['onboarding.stateLater', 'neutral'],
 };
 
-const personOf = (actor: string) => actor.replace(/^operator:(entra:)?/, '');
-
 export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowUp[] => {
   const servicesOf = (org: string) => tenants.find((t) => t.orgNumber === org)?.services ?? 0;
   const asked = new Set(requests.map((r) => r.org));
@@ -184,7 +182,7 @@ export const followUps = (requests: AccessRequest[], tenants: Tenant[]): FollowU
       org: r.org,
       name: tenants.find((t) => t.orgNumber === r.org)?.name ?? r.orgName ?? r.org,
       contact: r.contactName ?? r.requestedBy,
-      ...(r.decision ? { registeredBy: personOf(r.decision.by) } : {}),
+      ...(r.decision?.byName ? { registeredBy: r.decision.byName } : {}),
       registeredAt: r.decision?.at,
       services: servicesOf(r.org),
     }));
@@ -434,7 +432,7 @@ export const Onboarding = ({ api }: { api: ApiClient }) => {
   const t = useT();
   const tRef = useRef(t);
   tRef.current = t;
-  const [state, retry] = useAsync(
+  const [state, retry, refreshing] = useAsync(
     async (signal) => {
       const tenants = await api.listTenants(signal);
       try {
@@ -474,7 +472,7 @@ export const Onboarding = ({ api }: { api: ApiClient }) => {
       </div>
       <Flash message={flash.message} />
       {state.status === 'loading' ? (
-        <Loading label={t('onboarding.loading')} />
+        <Loading label={t('onboarding.loading')} shape="cards" rows={3} onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : !state.data.live ? (
@@ -495,7 +493,7 @@ export const Onboarding = ({ api }: { api: ApiClient }) => {
           </Paragraph>
         </EmptyState>
       ) : (
-        <div className="card-grid wide">
+        <div className="card-grid wide refreshing" aria-busy={refreshing || undefined}>
           {list.map((item) => (
             <Card key={item.org} item={item} />
           ))}

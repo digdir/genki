@@ -11,6 +11,7 @@ export const bridgeLimits = {
   defaultHeight: 120,
   question: 2_000,
   notify: 200,
+  copy: 4_000,
   filterField: 64,
   filterValues: 50,
   filterValue: 200,
@@ -69,7 +70,7 @@ export interface RenderMessage {
   locale: 'nb' | 'nn' | 'en';
   colorScheme: 'light' | 'dark';
   theme: Record<string, string>;
-  props: Record<string, boolean | string>;
+  props: Record<string, boolean | string | number>;
   texts: Record<string, string>;
   data: BlockData;
 }
@@ -79,7 +80,8 @@ export type BridgeEvent =
   | { name: 'open-document'; payload: { source: number } }
   | { name: 'set-filter'; payload: { field: string; values: string[] } }
   | { name: 'open-page'; payload: { page: string } }
-  | { name: 'notify'; payload: { text: string } };
+  | { name: 'notify'; payload: { text: string } }
+  | { name: 'copy'; payload: { text: string; done?: string } };
 
 export type FrameMessage =
   | { genki: 1; type: 'ready' }
@@ -133,6 +135,15 @@ const payloadOf = (name: unknown, payload: unknown): BridgeEvent | undefined => 
       return onlyKeys(payload, ['text']) && text(payload.text, bridgeLimits.notify)
         ? { name, payload: { text: payload.text } }
         : undefined;
+    case 'copy': {
+      const { text: copied, done } = payload;
+      return onlyKeys(payload, ['text', 'done']) &&
+        text(copied, bridgeLimits.copy) &&
+        copied.length > 0 &&
+        (done === undefined || text(done, bridgeLimits.notify))
+        ? { name, payload: { text: copied, ...(done === undefined ? {} : { done }) } }
+        : undefined;
+    }
     default:
       return undefined;
   }

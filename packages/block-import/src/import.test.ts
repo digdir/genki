@@ -326,4 +326,205 @@ describe('importDesign', () => {
 
     expect(json(importDesign(html, options))).toBe(json(importDesign(html, options)));
   });
+
+  it('maps spacing, radius, shadow and colour roles in the CSS to Designsystemet tokens and says so', () => {
+    const result = importDesign(
+      `<style>.box { padding: 16px; border-radius: var(--ds-border-radius-lg); box-shadow: 0 1px 2px black }</style>
+       <div class="ds-card box"><h2 style="color: var(--ds-color-accent-text-default)">Kilder</h2><p>Tekst</p></div>
+       <div style="display: flex; gap: 0.5rem"><span class="ds-tag">A</span><span class="ds-tag">B</span></div>`,
+      options,
+    );
+    const template = json(result.definition.spec.template);
+
+    expect(template).toContain(
+      '"look":{"padding":"size.4","radius":"radius.lg","shadow":"shadow.sm"}',
+    );
+    expect(template).toContain('"look":{"color":"color.accent"}');
+    expect(template).toContain('"look":{"gap":"size.2"}');
+    expect(result.report.filter((n) => n.code === 'mappedToken').map((n) => n.values)).toEqual([
+      { property: 'color', token: 'color.accent' },
+      { property: 'padding', token: 'size.4' },
+      { property: 'radius', token: 'radius.lg' },
+      { property: 'shadow', token: 'shadow.sm' },
+      { property: 'gap', token: 'size.2' },
+    ]);
+    expect(codes(result)).not.toContain('droppedStyle');
+    expect(validateDefinition(result.definition, noPlugins).ok).toBe(true);
+  });
+
+  it('never turns a hex colour into a token, and notes the colours follow the theme', () => {
+    const result = importDesign(
+      '<div class="ds-card" style="background: #ff0000; color: #fff"><p>Hei</p></div>',
+      options,
+    );
+
+    expect(json(result.definition.spec.template)).not.toContain('look');
+    expect(codes(result)).toEqual(expect.arrayContaining(['droppedStyle', 'colours']));
+  });
+
+  it('gives every imported node a stable id', () => {
+    const template = json(
+      importDesign(fixture('sources-card.html'), options).definition.spec.template,
+    );
+    const nodes = template.match(/"type":"/g)?.length ?? 0;
+
+    expect(template.match(/"id":"[a-z]+-\d+"/g)?.length).toBe(nodes);
+  });
+
+  it('reads a long style sheet in linear time', () => {
+    const css = `.a { padding: ${'1'.repeat(100_000)}px; ${'gap: 1px;'.repeat(20_000)} }`;
+    const started = performance.now();
+    importDesign(`<style>${css}</style><div class="a"><p>A</p><p>B</p></div>`, options);
+    const repeated = `.a { ${Array.from({ length: 5_000 }, (_, i) => `p${i}: 1;`).join(' ')} }${' .a {}'.repeat(20_000)}`;
+    importDesign(`<style>${repeated}</style><div class="a"><p>A</p></div>`, options);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('reports each token it maps once, with the token it chose', () => {
+    const result = importDesign(
+      '<div class="ds-card" style="padding: 16px"><p>A</p></div><div class="ds-card" style="padding: 32px"><p>B</p></div><div class="ds-card" style="padding: 1rem"><p>C</p></div>',
+      options,
+    );
+    expect(result.report.filter((n) => n.code === 'mappedToken')).toEqual([
+      {
+        kind: 'converted',
+        code: 'mappedToken',
+        where: 'padding size.4',
+        values: { property: 'padding', token: 'size.4', count: 2 },
+      },
+      {
+        kind: 'converted',
+        code: 'mappedToken',
+        where: 'padding size.8',
+        values: { property: 'padding', token: 'size.8' },
+      },
+    ]);
+  });
+
+  it('turns a bordered box into a card and muted text into variant subtle, and says so', () => {
+    const result = importDesign(
+      `<style>.box { border: 1px solid #ddd; border-radius: 8px; padding: 16px } .note { color: #6b7280 }</style>
+       <div class="box"><h3>Kilder</h3><p>Første kilde</p><p class="note">Sist oppdatert i dag</p></div>
+       <div class="border rounded-lg p-4"><p>Andre</p><p class="text-sm text-gray-500">Dempet</p></div>`,
+      options,
+    );
+    const template = json(result.definition.spec.template);
+
+    expect(template.match(/"type":"card"/g)).toHaveLength(2);
+    expect(template.match(/"variant":"subtle"/g)).toHaveLength(2);
+    expect(result.report.filter((n) => n.code === 'mappedCard').map((n) => n.where)).toEqual([
+      'body > div',
+      'body > div[2]',
+    ]);
+    expect(result.report.filter((n) => n.code === 'mappedSubtle').map((n) => n.where)).toEqual([
+      'body > div > p[2]',
+      'body > div[2] > p[2]',
+    ]);
+  });
+
+  it('keeps a bordered row as a row inside the card, and draws no card for an empty box', () => {
+    const template = json(
+      importDesign(
+        '<div class="flex border gap-4"><p>A</p><p>B</p></div><div style="border: 1px solid #ddd"></div>',
+        options,
+      ).definition.spec.template,
+    );
+
+    expect(template).toContain('{"type":"card","children":[{"type":"row"');
+    expect(template.match(/"type":"card"/g)).toHaveLength(1);
+  });
+
+  it('draws no card for a border that is off or on one side only', () => {
+    for (const html of [
+      '<div style="border: none"><p>A</p><p>B</p></div>',
+      '<div style="border: 0"><p>A</p><p>B</p></div>',
+      '<div class="border-b border-t-2"><p>A</p><p>B</p></div>',
+      '<div style="border-width: 1px 0 0 0"><p>A</p><p>B</p></div>',
+      '<div style="border-style: solid none none none"><p>A</p><p>B</p></div>',
+    ])
+      expect(json(importDesign(html, options).definition.spec.template), html).not.toContain(
+        '"card"',
+      );
+  });
+
+  it('draws a card for a fractional border width', () => {
+    expect(
+      json(
+        importDesign('<div style="border: 0.5px solid #ddd"><p>A</p><p>B</p></div>', options)
+          .definition.spec.template,
+      ),
+    ).toContain('"card"');
+  });
+
+  it('names the first list item the same place in the subtle and dropped-class notes', () => {
+    const result = importDesign('<ul><li class="text-gray-500 foo">a</li></ul>', options);
+    const at = (code: string) => result.report.filter((n) => n.code === code).map((n) => n.where);
+
+    expect(at('mappedSubtle')).toHaveLength(1);
+    expect(at('droppedClass')).toEqual(at('mappedSubtle'));
+  });
+
+  it('counts faded text as muted, by opacity or its class', () => {
+    for (const html of [
+      '<p style="opacity: 0.6">Dempet</p>',
+      '<p class="opacity-70">Dempet</p>',
+      '<p class="text-muted-foreground">Dempet</p>',
+    ])
+      expect(json(importDesign(html, options).definition.spec.template), html).toContain(
+        '"variant":"subtle"',
+      );
+    expect(
+      json(importDesign('<p style="opacity: 1">Klar</p>', options).definition.spec.template),
+    ).not.toContain('subtle');
+  });
+
+  it('names an element by the same place in every note, also next to bound and inline siblings', () => {
+    const result = importDesign(
+      '<div><p data-genki-bind="title">x</p><span>løs</span><p class="text-gray-500 foo">B</p><p class="text-gray-500 bar">C</p></div>',
+      options,
+    );
+    const at = (code: string) => result.report.filter((n) => n.code === code).map((n) => n.where);
+
+    expect(at('mappedSubtle')).toEqual(['body > div > p[2]', 'body > div > p[3]']);
+    expect(at('droppedClass')).toEqual(['body > div > p[2]', 'body > div > p[3]']);
+  });
+
+  it('lists every class and style the template does not carry, with where it was', () => {
+    const result = importDesign(
+      `<style>.title { font-weight: 700; padding: 8px }</style>
+       <div class="border rounded-lg p-4 shadow"><h3 class="title">Kilder</h3><p class="text-sm text-gray-500">Dempet</p><p style="letter-spacing: 1px">Siste</p></div>`,
+      options,
+    );
+    const dropped = result.report
+      .filter((n) => n.code === 'droppedClass' || n.code === 'droppedProperty')
+      .map((n) => [n.code, n.where, n.values]);
+
+    expect(dropped).toEqual([
+      ['droppedClass', 'body > div', { where: 'body > div', classes: 'rounded-lg p-4 shadow' }],
+      [
+        'droppedProperty',
+        'body > div > h3',
+        { where: 'body > div > h3', properties: 'font-weight, padding' },
+      ],
+      ['droppedClass', 'body > div > p', { where: 'body > div > p', classes: 'text-sm' }],
+      [
+        'droppedProperty',
+        'body > div > p[2]',
+        { where: 'body > div > p[2]', properties: 'letter-spacing' },
+      ],
+    ]);
+  });
+
+  it('notes a style it could map but has nowhere to put as dropped', () => {
+    for (const html of [
+      '<div style="padding: 16px"><p>Hei</p></div>',
+      '<p style="padding: 16px">Hei</p><p>Hallo</p>',
+      '<p>Hei <span style="color: var(--ds-color-accent-text-default)">du</span></p>',
+      '<div class="ds-card" style="color: var(--ds-color-danger-text-default); background: var(--ds-color-accent-surface-default)"><p>Hei</p></div>',
+      '<style>.unused { padding: 8px }</style><p>Hei</p>',
+      '<p style="display:none">Hei</p><p>Hallo</p>',
+      '<div style="display: grid"><p>Hei</p></div>',
+    ])
+      expect(codes(importDesign(html, options)), html).toContain('droppedStyle');
+  });
 });

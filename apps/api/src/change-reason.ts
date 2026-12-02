@@ -3,12 +3,15 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { changeReasonOf, isReasonLongEnough, problem, reasonTooShort } from './http.js';
 
-export type ReasonFreeWrite = 'run' | 'check' | 'personal' | 'feedback' | 'application';
+export type ReasonFreeWrite = 'run' | 'check' | 'personal' | 'feedback' | 'application' | 'draft';
 
 export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'PUT /tenants/:tenant/me/preferences': 'personal',
   'PUT /tenants/:tenant/me/flags/:key': 'personal',
   'DELETE /tenants/:tenant/design-connector/grants': 'personal',
+  'PUT /tenants/:tenant/design-connector/request': 'personal',
+  'DELETE /tenants/:tenant/design-connector/request': 'personal',
+  'PUT /tenants/:tenant/blocks/:publisher/:id/draft/presence': 'personal',
   'POST /api/conversations': 'personal',
   'PUT /api/conversations/:id': 'personal',
   'DELETE /api/conversations/:id': 'personal',
@@ -29,6 +32,8 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /definitions/validate': 'check',
   'POST /tenants/:tenant/blocks/preview': 'check',
   'POST /tenants/:tenant/blocks/import': 'check',
+  'POST /tenants/:tenant/blocks/:publisher/:id/draft/ops': 'draft',
+  'POST /tenants/:tenant/themes/check': 'check',
   'POST /tenants/:tenant/tracing/connections/:id/check': 'check',
   'POST /tenants/:tenant/services/:id/batch-runs/estimate': 'check',
   'POST /tenants/:tenant/services/:id/assistant/turns': 'run',
@@ -52,6 +57,10 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /operator/knowledge/endpoints/test': 'check',
   'POST /operator/plugins/manifest-check': 'check',
   'POST /operator/quality/matrix/estimate': 'check',
+  'POST /operator/demo-drafts': 'run',
+  'POST /operator/demos/:id/director': 'run',
+  'POST /operator/demos/:id/scenes/:sceneId/preview-line': 'run',
+  'POST /operator/demos/validate': 'check',
   // Reads what people labelled; nothing counts until a batch is accepted with a reason.
   'POST /operator/quality/sink-labels/fetch': 'check',
 };
@@ -63,7 +72,17 @@ export const bodyReasonWrites = new Set([
 
 export const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export const selfAuthenticatedWrites = new Set(['POST /internal/hostnames/:id/result']);
+export const selfAuthenticatedWrites = new Set([
+  'POST /internal/hostnames/:id/result',
+  'POST /recorder/demos/:id/recordings',
+  'PUT /recorder/recordings/:id/files/:name',
+  'POST /recorder/recordings/:id/finish',
+  'POST /recorder/recordings/:id/director',
+  'PUT /recorder/line-previews/:previewId',
+  'POST /recorder/line-previews/:previewId/fail',
+  'PUT /recorder/voice-samples/:voice',
+  'POST /recorder/voice-samples/:voice/fail',
+]);
 
 export const routeOf = (c: Context) => {
   const method = c.req.method === 'HEAD' ? 'GET' : c.req.method;

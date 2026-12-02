@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spørsmålskort</title>
+<link rel="stylesheet" href="elements.css">
+</head>
+<body data-color-scheme="light">
+<main class="element-doc">
+<p><a href="en/sporsmal-kort.html" hreflang="en">English</a></p>
+<p><a href="index.html">Alle designelementer</a></p>
+<h1>Spørsmålskort</h1>
+
+<dl><dt>Id</dt><dd><code>sporsmal-kort</code></dd><dt>Type</dt><dd>Uten kode</dd><dt>Soner</dt><dd><code>main</code></dd></dl><section data-section="examples"><h2>Tegnede eksempler</h2><div class="state"><h3>filled</h3><div class="widths"><figure class="example"><figcaption><code>filled</code> ved 360px</figcaption><div class="frame" style="width:360px"><div class="uib-declarative"><div class="ds-card" data-variant="tinted"><p class="ds-paragraph" data-size="md">Spørsmålet ditt: Hva er klarspråk?</p><button class="ds-button" data-variant="secondary" type="button" data-size="sm">Spør igjen</button></div></div></div></figure><figure class="example"><figcaption><code>filled</code> ved 800px</figcaption><div class="frame" style="width:800px"><div class="uib-declarative"><div class="ds-card" data-variant="tinted"><p class="ds-paragraph" data-size="md">Spørsmålet ditt: Hva er klarspråk?</p><button class="ds-button" data-variant="secondary" type="button" data-size="sm">Spør igjen</button></div></div></div></figure></div></div></section><section data-section="props"><h2>Egenskaper</h2><p class="none">ingen</p></section><section data-section="variants"><h2>Varianter</h2><p class="none">ingen</p></section><section data-section="tokens"><h2>Tokens</h2><p class="none">ingen</p></section><section data-section="states"><h2>Tilstander</h2><table><thead><tr><th>Tilstand</th><th>Tegnes som</th></tr></thead><tbody><tr><td><code>filled</code></td><td>rotmalen</td></tr></tbody></table></section><section data-section="slots"><h2>Spor</h2><p class="none">ingen</p></section><section data-section="responsive"><h2>Responsivt</h2><p class="none">ingen</p></section><section data-section="texts"><h2>Tekster</h2><table><thead><tr><th>Nøkkel</th><th>en</th><th>nb</th></tr></thead><tbody><tr><td><code>again</code></td><td>Ask again</td><td>Spør igjen</td></tr><tr><td><code>label</code></td><td>Your question:</td><td>Spørsmålet ditt:</td></tr></tbody></table></section><section data-section="events"><h2>Hendelser</h2><table><thead><tr><th>Hendelse</th><th>Deklarert</th><th>Utløses av</th><th>Leser</th></tr></thead><tbody><tr><td><code>ask</code></td><td>ja</td><td>en knapp</td><td><code>question.text</code></td></tr></tbody></table></section><section data-section="source"><h2>React-kode</h2><p><code>SporsmalKort.tsx</code> <button type="button" data-copy="Kopiert">Kopier</button></p><pre><code>import { Button, Card, Paragraph } from '@digdir/designsystemet-react';
+
+const texts: Texts = {
+  nb: {
+    label: &quot;Spørsmålet ditt:&quot;,
+    again: &quot;Spør igjen&quot;,
+  },
+  en: {
+    label: &quot;Your question:&quot;,
+    again: &quot;Ask again&quot;,
+  },
+};
+
+type Locale = 'nb' | 'nn' | 'en';
+type Texts = Partial&lt;Record&lt;Locale, Record&lt;string, string&gt;&gt;&gt;;
+type Path = string;
+type TextPart =
+  | string
+  | { t: string; args?: Record&lt;string, Path | { count: Path }&gt; }
+  | { bind: Path; format?: 'plain' | 'date' | 'number' }
+  | { count: Path };
+type Text = TextPart | TextPart[];
+type Href = string | { bind: Path } | { page: string };
+type Condition =
+  | { exists: Path }
+  | { empty: Path }
+  | { equals: [Path, string | number | boolean] }
+  | { state: string }
+  | { not: Condition };
+type Action =
+  | { name: 'ask'; question: Text }
+  | { name: 'open-document'; source: Path }
+  | { name: 'set-filter'; field: string; values: Path | string[] }
+  | { name: 'open-page'; page: string }
+  | { name: 'notify'; text: Text };
+
+export type BlockEvent =
+  | { name: 'ask'; question: string }
+  | { name: 'notify'; text: string }
+  | { name: 'open-page'; page: string }
+  | { name: 'open-document'; index: number }
+  | { name: 'set-filter'; field: string; values: string[] };
+
+interface Scope {
+  data: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+  props: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+  items: ReadonlyMap&lt;string, unknown&gt;;
+}
+
+const pagePattern = /^[a-z][a-z0-9-]{0,63}$/;
+
+const intlLocale = (locale: Locale) =&gt;
+  locale === 'en' ? 'en-GB' : locale === 'nn' ? 'nn-NO' : 'nb-NO';
+
+const isRecord = (value: unknown): value is Record&lt;string, unknown&gt; =&gt;
+  typeof value === 'object' &amp;&amp; value !== null &amp;&amp; !Array.isArray(value);
+
+const valueAt = (path: Path, scope: Scope): unknown =&gt; {
+  const [head = '', ...rest] = path.split('.');
+  let value: unknown = scope.items.has(head)
+    ? scope.items.get(head)
+    : head === 'props'
+      ? scope.props
+      : Object.hasOwn(scope.data, head)
+        ? scope.data[head]
+        : undefined;
+  for (const key of rest) {
+    if (!isRecord(value) || !Object.hasOwn(value, key)) return undefined;
+    value = value[key];
+  }
+  return value;
+};
+
+const listAt = (path: Path, scope: Scope): unknown[] =&gt; {
+  const value = valueAt(path, scope);
+  return Array.isArray(value) ? value : [];
+};
+
+const withItem = (scope: Scope, alias: string, item: unknown): Scope =&gt; ({
+  ...scope,
+  items: new Map(scope.items).set(alias, item),
+});
+
+const formatValue = (
+  value: unknown,
+  locale: Locale,
+  format: 'plain' | 'date' | 'number' = 'plain',
+): string =&gt; {
+  if (format === 'date' &amp;&amp; typeof value === 'string') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? value
+      : new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: 'medium' }).format(date);
+  }
+  if (typeof value === 'number')
+    return format === 'number'
+      ? new Intl.NumberFormat(intlLocale(locale)).format(value)
+      : String(value);
+  if (typeof value === 'string' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.filter((v) =&gt; typeof v === 'string').join(', ');
+  return '';
+};
+
+const textIn = (locale: Locale, key: string) =&gt; {
+  const own = texts[locale];
+  if (own &amp;&amp; Object.hasOwn(own, key)) return own[key];
+  const nb = texts.nb;
+  return nb &amp;&amp; Object.hasOwn(nb, key) ? nb[key] : undefined;
+};
+
+const partOf = (part: TextPart, scope: Scope, locale: Locale): string =&gt; {
+  if (typeof part === 'string') return part;
+  if ('bind' in part) return formatValue(valueAt(part.bind, scope), locale, part.format);
+  if (!('t' in part)) return formatValue(listAt(part.count, scope).length, locale, 'number');
+  const args = new Map&lt;string, string&gt;();
+  let count: number | undefined;
+  for (const [name, arg] of Object.entries(part.args ?? {})) {
+    if (typeof arg === 'string') args.set(name, formatValue(valueAt(arg, scope), locale));
+    else {
+      const n = listAt(arg.count, scope).length;
+      if (name === 'count') count = n;
+      args.set(name, formatValue(n, locale, 'number'));
+    }
+  }
+  const key =
+    count === undefined ? part.t : `${part.t}.${new Intl.PluralRules(intlLocale(locale)).select(count)}`;
+  const template = textIn(locale, key) ?? textIn(locale, `${part.t}.other`) ?? '';
+  return template.replace(
+    /\{([a-zA-Z][a-zA-Z0-9]{0,31})\}/g,
+    (whole, name: string) =&gt; args.get(name) ?? whole,
+  );
+};
+
+const textOf = (text: Text, scope: Scope, locale: Locale) =&gt;
+  (Array.isArray(text) ? text : [text]).map((part) =&gt; partOf(part, scope, locale)).join('');
+
+const isHttpsAddress = (link: string) =&gt; {
+  if (link.length &gt; 2_000 || !link.startsWith('https://')) return false;
+  const rest = link.slice('https://'.length);
+  const hostEnd = rest.search(/[/?#]/);
+  const host = hostEnd &lt; 0 ? rest : rest.slice(0, hostEnd);
+  return /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?::\d{1,5})?$/.test(host) &amp;&amp; !/[\s\\]/.test(rest);
+};
+
+const isSitePath = (link: string) =&gt; link.length &lt;= 2_000 &amp;&amp; /^\/(?![/\\])[^\\\s]*$/.test(link);
+
+const hrefOf = (href: Href, scope: Scope): string | undefined =&gt; {
+  if (typeof href === 'string') return isHttpsAddress(href) ? href : undefined;
+  if ('page' in href) return pagePattern.test(href.page) ? `/${href.page}` : undefined;
+  const value = valueAt(href.bind, scope);
+  return typeof value === 'string' &amp;&amp; (isHttpsAddress(value) || isSitePath(value))
+    ? value
+    : undefined;
+};
+
+const isEmpty = (value: unknown) =&gt;
+  value === undefined || value === null || value === '' || (Array.isArray(value) &amp;&amp; value.length === 0);
+
+const holds = (condition: Condition, scope: Scope, state: string, depth = 0): boolean =&gt; {
+  if (depth &gt; 3) return false;
+  if ('not' in condition) return !holds(condition.not, scope, state, depth + 1);
+  if ('exists' in condition) return !isEmpty(valueAt(condition.exists, scope));
+  if ('empty' in condition) return isEmpty(valueAt(condition.empty, scope));
+  if ('equals' in condition) return valueAt(condition.equals[0], scope) === condition.equals[1];
+  return condition.state === state;
+};
+
+const eventOf = (action: Action, scope: Scope, locale: Locale): BlockEvent | undefined =&gt; {
+  switch (action.name) {
+    case 'ask': {
+      const question = textOf(action.question, scope, locale).trim();
+      return question ? { name: 'ask', question } : undefined;
+    }
+    case 'notify':
+      return { name: 'notify', text: textOf(action.text, scope, locale) };
+    case 'open-page':
+      return pagePattern.test(action.page) ? { name: 'open-page', page: action.page } : undefined;
+    case 'open-document': {
+      const index = valueAt(action.source, scope);
+      return typeof index === 'number' ? { name: 'open-document', index } : undefined;
+    }
+    case 'set-filter': {
+      const values = typeof action.values === 'string' ? listAt(action.values, scope) : action.values;
+      return {
+        name: 'set-filter',
+        field: action.field,
+        values: values.filter((v): v is string =&gt; typeof v === 'string'),
+      };
+    }
+  }
+};
+
+export type SporsmalKortState = &quot;filled&quot;;
+
+export interface SporsmalKortProps {
+  data: Readonly&lt;Record&lt;string, unknown&gt;&gt;;
+  locale?: Locale;
+  state?: SporsmalKortState;
+  props?: Readonly&lt;Record&lt;string, boolean | string | number&gt;&gt;;
+  onEvent?: (event: BlockEvent) =&gt; void;
+}
+
+export const SporsmalKort = ({
+  data,
+  locale = 'nb',
+  state = 'filled',
+  props = {},
+  onEvent = () =&gt; undefined,
+}: SporsmalKortProps) =&gt; {
+  const scope0: Scope = { data, props, items: new Map() };
+  return (
+    &lt;div className=&quot;uib-declarative&quot;&gt;
+      &lt;Card data-variant={&quot;tinted&quot;}&gt;
+        &lt;Paragraph data-size={&quot;md&quot;}&gt;{textOf([{ t: &quot;label&quot; }, &quot; &quot;, { bind: &quot;question.text&quot; }], scope0, locale)}&lt;/Paragraph&gt;
+        &lt;Button
+          type=&quot;button&quot;
+          variant={&quot;secondary&quot;}
+          data-size=&quot;sm&quot;
+          onClick={() =&gt; {
+            const event = eventOf({ name: &quot;ask&quot;, question: { bind: &quot;question.text&quot; } }, scope0, locale);
+            if (event) onEvent(event);
+          }}
+        &gt;
+          {textOf({ t: &quot;again&quot; }, scope0, locale)}
+        &lt;/Button&gt;
+      &lt;/Card&gt;
+    &lt;/div&gt;
+  );
+};
+</code></pre></section><script>document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var c=b.closest('section').querySelector('pre code');navigator.clipboard.writeText(c.textContent).then(function(){var l=b.textContent;b.textContent=b.dataset.copy;setTimeout(function(){b.textContent=l},1500)})})})</script>
+</main>
+</body>
+</html>

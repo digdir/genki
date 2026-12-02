@@ -41,5 +41,5 @@ edges:
     target: http
     witness:
       file: packages/providers-anthropic/src/index.ts
-      contains: new Anthropic(
+      contains: anthropicVersion
 keywords: anthropic claude provider messages

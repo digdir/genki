@@ -39,7 +39,7 @@
     gap: var(--genai-declarative-gap-lg, var(--ds-size-6));
   }
   .uib-declarative-subtle {
-    color: var(--genai-declarative-subtle-color, var(--ds-color-text-subtle));
+    color: var(--genai-declarative-subtle-color, var(--ds-color-neutral-text-subtle));
   }
   .uib-declarative-key-value {
     display: grid;
@@ -60,5 +60,254 @@
   .uib-declarative-icon {
     flex: none;
     font-size: var(--genai-declarative-icon-size, var(--ds-size-6));
+  }
+  .uib-declarative[data-responsive='true'] {
+    container: genai-declarative / inline-size;
+  }
+  .uib-declarative [data-space='0'] {
+    --_declarative-space: var(--ds-size-0);
+  }
+  .uib-declarative [data-space='1'] {
+    --_declarative-space: var(--ds-size-1);
+  }
+  .uib-declarative [data-space='2'] {
+    --_declarative-space: var(--ds-size-2);
+  }
+  .uib-declarative [data-space='3'] {
+    --_declarative-space: var(--ds-size-3);
+  }
+  .uib-declarative [data-space='4'] {
+    --_declarative-space: var(--ds-size-4);
+  }
+  .uib-declarative [data-space='5'] {
+    --_declarative-space: var(--ds-size-5);
+  }
+  .uib-declarative [data-space='6'] {
+    --_declarative-space: var(--ds-size-6);
+  }
+  .uib-declarative [data-space='7'] {
+    --_declarative-space: var(--ds-size-7);
+  }
+  .uib-declarative [data-space='8'] {
+    --_declarative-space: var(--ds-size-8);
+  }
+  .uib-declarative [data-space='9'] {
+    --_declarative-space: var(--ds-size-9);
+  }
+  .uib-declarative [data-space='10'] {
+    --_declarative-space: var(--ds-size-10);
+  }
+  .uib-declarative [data-space='11'] {
+    --_declarative-space: var(--ds-size-11);
+  }
+  .uib-declarative [data-space='12'] {
+    --_declarative-space: var(--ds-size-12);
+  }
+  .uib-declarative [data-space='13'] {
+    --_declarative-space: var(--ds-size-13);
+  }
+  .uib-declarative [data-space='14'] {
+    --_declarative-space: var(--ds-size-14);
+  }
+  .uib-declarative [data-space='15'] {
+    --_declarative-space: var(--ds-size-15);
+  }
+  .uib-declarative [data-space='18'] {
+    --_declarative-space: var(--ds-size-18);
+  }
+  .uib-declarative [data-space='22'] {
+    --_declarative-space: var(--ds-size-22);
+  }
+  .uib-declarative [data-space='26'] {
+    --_declarative-space: var(--ds-size-26);
+  }
+  .uib-declarative [data-space='30'] {
+    --_declarative-space: var(--ds-size-30);
+  }
+  .uib-declarative [data-space] {
+    gap: var(--genai-declarative-look-gap, var(--_declarative-space));
+  }
+  .uib-declarative [data-pad='0'] {
+    --_declarative-pad: var(--ds-size-0);
+  }
+  .uib-declarative [data-pad='1'] {
+    --_declarative-pad: var(--ds-size-1);
+  }
+  .uib-declarative [data-pad='2'] {
+    --_declarative-pad: var(--ds-size-2);
+  }
+  .uib-declarative [data-pad='3'] {
+    --_declarative-pad: var(--ds-size-3);
+  }
+  .uib-declarative [data-pad='4'] {
+    --_declarative-pad: var(--ds-size-4);
+  }
+  .uib-declarative [data-pad='5'] {
+    --_declarative-pad: var(--ds-size-5);
+  }
+  .uib-declarative [data-pad='6'] {
+    --_declarative-pad: var(--ds-size-6);
+  }
+  .uib-declarative [data-pad='7'] {
+    --_declarative-pad: var(--ds-size-7);
+  }
+  .uib-declarative [data-pad='8'] {
+    --_declarative-pad: var(--ds-size-8);
+  }
+  .uib-declarative [data-pad='9'] {
+    --_declarative-pad: var(--ds-size-9);
+  }
+  .uib-declarative [data-pad='10'] {
+    --_declarative-pad: var(--ds-size-10);
+  }
+  .uib-declarative [data-pad='11'] {
+    --_declarative-pad: var(--ds-size-11);
+  }
+  .uib-declarative [data-pad='12'] {
+    --_declarative-pad: var(--ds-size-12);
+  }
+  .uib-declarative [data-pad='13'] {
+    --_declarative-pad: var(--ds-size-13);
+  }
+  .uib-declarative [data-pad='14'] {
+    --_declarative-pad: var(--ds-size-14);
+  }
+  .uib-declarative [data-pad='15'] {
+    --_declarative-pad: var(--ds-size-15);
+  }
+  .uib-declarative [data-pad='18'] {
+    --_declarative-pad: var(--ds-size-18);
+  }
+  .uib-declarative [data-pad='22'] {
+    --_declarative-pad: var(--ds-size-22);
+  }
+  .uib-declarative [data-pad='26'] {
+    --_declarative-pad: var(--ds-size-26);
+  }
+  .uib-declarative [data-pad='30'] {
+    --_declarative-pad: var(--ds-size-30);
+  }
+  .uib-declarative [data-pad] {
+    padding: var(--genai-declarative-look-padding, var(--_declarative-pad));
+  }
+  .uib-declarative
+    :is(.uib-declarative-stack, .uib-declarative-row, .ds-heading, .ds-paragraph)[data-color] {
+    color: var(--genai-declarative-look-color, var(--ds-color-text-default));
+  }
+  .uib-declarative :is(.uib-declarative-stack, .uib-declarative-row)[data-color] {
+    background: var(--genai-declarative-look-background, var(--ds-color-surface-tinted));
+  }
+  .uib-declarative [data-radius='sm'] {
+    --_declarative-radius: var(--ds-border-radius-sm);
+  }
+  .uib-declarative [data-radius='md'] {
+    --_declarative-radius: var(--ds-border-radius-md);
+  }
+  .uib-declarative [data-radius='lg'] {
+    --_declarative-radius: var(--ds-border-radius-lg);
+  }
+  .uib-declarative [data-radius='xl'] {
+    --_declarative-radius: var(--ds-border-radius-xl);
+  }
+  .uib-declarative [data-radius='default'] {
+    --_declarative-radius: var(--ds-border-radius-default);
+  }
+  .uib-declarative [data-radius='full'] {
+    --_declarative-radius: var(--ds-border-radius-full);
+  }
+  .uib-declarative [data-radius] {
+    border-radius: var(--genai-declarative-look-radius, var(--_declarative-radius));
+  }
+  .uib-declarative [data-shadow='xs'] {
+    --_declarative-shadow: var(--ds-shadow-xs);
+  }
+  .uib-declarative [data-shadow='sm'] {
+    --_declarative-shadow: var(--ds-shadow-sm);
+  }
+  .uib-declarative [data-shadow='md'] {
+    --_declarative-shadow: var(--ds-shadow-md);
+  }
+  .uib-declarative [data-shadow='lg'] {
+    --_declarative-shadow: var(--ds-shadow-lg);
+  }
+  .uib-declarative [data-shadow='xl'] {
+    --_declarative-shadow: var(--ds-shadow-xl);
+  }
+  .uib-declarative [data-shadow] {
+    box-shadow: var(--genai-declarative-look-shadow, var(--_declarative-shadow));
+  }
+  .uib-declarative-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-declarative-gap-sm, var(--ds-size-1));
+  }
+  .uib-declarative-skeleton [data-variant='rectangle'] {
+    height: var(--genai-declarative-skeleton-height, var(--ds-size-18));
+  }
+  @container genai-declarative (max-width: 30rem) {
+    .uib-declarative [data-narrow-hide] {
+      display: none;
+    }
+    .uib-declarative [data-narrow-gap='none'] {
+      gap: 0;
+    }
+    .uib-declarative [data-narrow-gap='sm'] {
+      gap: var(--genai-declarative-gap-sm, var(--ds-size-1));
+    }
+    .uib-declarative [data-narrow-gap='md'] {
+      gap: var(--genai-declarative-gap-md, var(--ds-size-3));
+    }
+    .uib-declarative [data-narrow-gap='lg'] {
+      gap: var(--genai-declarative-gap-lg, var(--ds-size-6));
+    }
+    .uib-declarative [data-narrow-columns='1'] {
+      display: grid;
+      grid-template-columns: repeat(1, minmax(0, 1fr));
+    }
+    .uib-declarative [data-narrow-columns='2'] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .uib-declarative [data-narrow-columns='3'] {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .uib-declarative [data-narrow-columns='4'] {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @container genai-declarative (min-width: 48rem) {
+    .uib-declarative [data-wide-hide] {
+      display: none;
+    }
+    .uib-declarative [data-wide-gap='none'] {
+      gap: 0;
+    }
+    .uib-declarative [data-wide-gap='sm'] {
+      gap: var(--genai-declarative-gap-sm, var(--ds-size-1));
+    }
+    .uib-declarative [data-wide-gap='md'] {
+      gap: var(--genai-declarative-gap-md, var(--ds-size-3));
+    }
+    .uib-declarative [data-wide-gap='lg'] {
+      gap: var(--genai-declarative-gap-lg, var(--ds-size-6));
+    }
+    .uib-declarative [data-wide-columns='1'] {
+      display: grid;
+      grid-template-columns: repeat(1, minmax(0, 1fr));
+    }
+    .uib-declarative [data-wide-columns='2'] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .uib-declarative [data-wide-columns='3'] {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .uib-declarative [data-wide-columns='4'] {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
   }
 }

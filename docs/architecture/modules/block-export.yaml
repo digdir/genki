@@ -1,0 +1,34 @@
+id: block-export
+plane: runtime
+name: Block export
+note: Declarative block to React
+icon: config
+color: '#46d7c8'
+status: Library
+packages:
+  - '@genai/block-export'
+summary: Writes a declarative block as one React file a developer can copy into an app, drawn exactly like the stage.
+description: Read only, from the element's spec (ADR 0067). The file imports the same Designsystemet
+  components and Aksel icons as the stage, holds the element's texts, and carries the stage's text,
+  link and condition rules, so data stays text and links stay https or the host's own pages. Every
+  text and path from the element is written as a literal whose strings and odd keys are JSON
+  strings, without a formatter. Tests type-check the file under
+  strict settings and render it against the stage for the bundled examples.
+responsibilities:
+  - Write a declarative block as a React component with its texts, states and events
+  - Keep the stage's rules for text, links, conditions and lists in the written file
+files:
+  - packages/block-export/src/react-export.ts
+  - packages/block-export/src/runtime.ts
+input: A declarative Block definition
+output: A formatted .tsx file
+replaces: []
+edges:
+  - to: kernel
+    label: The template language
+    kind: call
+    target: call
+    witness:
+      file: packages/block-export/src/react-export.ts
+      imports: '@genai/contracts'
+keywords: export react code developer copy block template designelement utforming

@@ -47,8 +47,34 @@ describe('Kudos file fetch', () => {
       seen,
     );
 
-    expect(await fetchKudosFile(file(), get)).toEqual(pdf);
+    expect((await fetchKudosFile(file(), get)).bytes).toEqual(pdf);
     expect(seen).toEqual(['https://kudos.dfo.no/files/abc', 'https://kudos.dfo.no/pdf/abc.pdf']);
+  });
+
+  it('a file fetched directly records its own URL', async () => {
+    const get = server({ 'https://kudos.dfo.no/files/abc': pdf });
+
+    expect(await fetchKudosFile(file(), get)).toEqual({
+      bytes: pdf,
+      url: 'https://kudos.dfo.no/files/abc',
+      via: 'direct',
+    });
+  });
+
+  it("a file reached through a landing page records the PDF's URL, not the landing page's", async () => {
+    const get = server({
+      'https://kudos.dfo.no/files/abc': html(
+        '<meta name="citation_pdf_url" content="/pdf/abc.pdf">',
+      ),
+      'https://kudos.dfo.no/pdf/abc.pdf': pdf,
+    });
+
+    const fetched = await fetchKudosFile(file(), get);
+
+    expect(fetched).toMatchObject({
+      url: 'https://kudos.dfo.no/pdf/abc.pdf',
+      via: 'citation_pdf_url',
+    });
   });
 
   it('treats a 404, a 410 or a landing page without citation_pdf_url as an unreachable file', async () => {

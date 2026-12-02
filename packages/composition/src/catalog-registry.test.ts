@@ -417,3 +417,32 @@ describe('skipped entries', () => {
     expect(result).toMatchObject({ ok: false, errors: [{ message: 'no model nobody/none' }] });
   });
 });
+
+describe('dataset ids', () => {
+  it('a platform dataset id cannot begin with an organisation number', async () => {
+    const store = new InMemoryConfigEntryStore();
+    await save(store, 'knowledge-endpoint', 'server', knowledgeServer, '2026-11-05T08:26:00Z');
+    const registry = registryOn(store);
+    await registry.initialize();
+
+    // A tenant's dataset ids take this form, and a drop of one removes every dataset with its id.
+    const refused = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: '991825827/arkiv',
+      spec: dataset('server'),
+      by: 'drift',
+      reason: 'test',
+    });
+    expect(refused).toMatchObject({ ok: false, errors: [{ path: 'id' }] });
+    const kept = await registry.publish({
+      kind: 'dataset',
+      scope: platformScope,
+      id: 'digdir/arkiv',
+      spec: dataset('server'),
+      by: 'drift',
+      reason: 'test',
+    });
+    expect(kept.ok).toBe(true);
+  });
+});

@@ -1,4 +1,4 @@
-import { Checkbox, Link, Paragraph, Tag } from '@digdir/designsystemet-react';
+import { Link, Paragraph, Tag } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -8,9 +8,11 @@ import {
   type DemoApp,
   type DemoAudience,
   type DemoRecording,
+  type DemoSpec,
   type RecorderMode,
 } from '../../api';
-import { useT, type PlainKey } from '../../i18n';
+import { useT, type PlainKey, type T } from '../../i18n';
+import { personOf } from '../queue/lanes';
 import { DialogError, useFlash } from '../../ui';
 
 export type DemoState = 'ready' | 'outdated' | 'failed' | 'none';
@@ -71,13 +73,14 @@ export const canRecord = (recorder: RecorderMode | undefined) =>
 export const isOpen = (recording: Pick<DemoRecording, 'status'>) =>
   recording.status === 'queued' || recording.status === 'running';
 
-export const actorName = (actor: string | undefined) =>
-  (actor ?? '').replace(/^(operator|employee|platform):(test:)?/, '');
+export const actorName = (actor: string | undefined, t: T) => personOf(actor, t);
 
 export const demoHref = (id: string) => `#/demos?demo=${encodeURIComponent(id)}`;
 export const recordingHref = (id: string) => `#/demos?recording=${encodeURIComponent(id)}`;
 export const editHref = (id: string, step?: number) =>
   `#/demos?edit=${encodeURIComponent(id)}${step ? `&step=${step}` : ''}`;
+
+export const soundHref = (id: string) => `#/demos?demo=${encodeURIComponent(id)}&sound=1`;
 
 export const workflowUrl = 'https://github.com/digdir/genki/actions/workflows/demos.yml';
 
@@ -204,28 +207,6 @@ export const requestRecording = (
   costCapUsd?: number,
 ) => queueing(t, () => api.requestRecording(id, reason, upTo, costCapUsd));
 
-export const CostApproval = ({
-  usd,
-  required,
-  checked,
-  onChange,
-}: {
-  usd: number;
-  required: boolean;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) => {
-  const t = useT();
-  return (
-    <Checkbox
-      label={t('demos.costApprove', { usd })}
-      description={t(required ? 'demos.costApproveModelVoice' : 'demos.costApproveDirector')}
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-    />
-  );
-};
-
 export const CostLine = ({ recording }: { recording: DemoRecording }) => {
   const t = useT();
   const f = useFormat();
@@ -295,6 +276,16 @@ export const queueing = async (t: ReturnType<typeof useT>, send: () => Promise<D
   try {
     return await send();
   } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.problem?.type === 'urn:genai:problem:storyboard-not-approved'
+    )
+      throw new DialogError(t('studio.storyboardNotApproved'));
+    if (
+      error instanceof ApiError &&
+      error.problem?.type === 'urn:genai:problem:claim-without-source'
+    )
+      throw new DialogError(t('studio.claimsNeedSource'));
     if (error instanceof ApiError && error.status === 409)
       throw new DialogError(t('demos.recordingBusy'));
     if (error instanceof ApiError && error.status === 503)
@@ -320,3 +311,70 @@ export const toneOf = (score: number): Tone => (score === 0 ? 'ok' : score <= 3 
 
 export const scoreOf = (recording: DemoRecording | undefined, step: number) =>
   recording?.lines?.find((l) => l.step === step);
+
+export const specOnly = (spec: DemoSpec): DemoSpec => ({
+  title: spec.title,
+  description: spec.description ?? '',
+  audience: spec.audience ?? [],
+  language: spec.language,
+  voice: spec.voice,
+  ...(spec.viewport ? { viewport: spec.viewport } : {}),
+  app: spec.app,
+  path: spec.path,
+  ...(spec.signedIn !== undefined ? { signedIn: spec.signedIn } : {}),
+  ...(spec.ready ? { ready: spec.ready } : {}),
+  ...(spec.intro ? { intro: spec.intro } : {}),
+  ...(spec.outro ? { outro: spec.outro } : {}),
+  ...(spec.respell ? { respell: spec.respell } : {}),
+  ...(spec.music ? { music: spec.music } : {}),
+  ...(spec.exampleData !== undefined ? { exampleData: spec.exampleData } : {}),
+  ...(spec.scrub ? { scrub: spec.scrub } : {}),
+  ...(spec.colorScheme ? { colorScheme: spec.colorScheme } : {}),
+  ...(spec.style ? { style: spec.style } : {}),
+  ...(spec.density ? { density: spec.density } : {}),
+  ...(spec.claims ? { claims: spec.claims } : {}),
+  steps: spec.steps.map((s) => ({
+    ...(s.id ? { id: s.id } : {}),
+    say: s.say,
+    ...(s.do && s.do.length > 0 ? { do: s.do } : {}),
+    ...(s.hold !== undefined ? { hold: s.hold } : {}),
+    ...(s.chapter ? { chapter: s.chapter } : {}),
+    ...(s.focus ? { focus: s.focus } : {}),
+    ...(s.spoken ? { spoken: s.spoken } : {}),
+    ...(s.scene ? { scene: s.scene } : {}),
+    ...(s.page ? { page: s.page } : {}),
+    ...(s.still ? { still: s.still } : {}),
+    ...(s.music ? { music: s.music } : {}),
+    ...(s.effect ? { effect: s.effect } : {}),
+    ...(s.cardEffect ? { cardEffect: s.cardEffect } : {}),
+  })),
+});
+
+export const problemText = (error: unknown, t: ReturnType<typeof useT>) => {
+  if (error instanceof ApiError && error.status === 409) return t('demos.saveMoved');
+  if (error instanceof ApiError && error.problem?.errors?.length)
+    return `${t('demos.saveRefused')} ${error.problem.errors
+      .map((e) => (e.path ? `${e.path}: ${e.message}` : e.message))
+      .join('; ')}`;
+  return undefined;
+};
+
+export const failureText = (error: unknown, t: ReturnType<typeof useT>) =>
+  error instanceof DialogError ? error.message : t('studio.saveFailed');
+
+export const useOnce = (onError: (error: unknown) => void) => {
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState(false);
+  const once = (run: () => Promise<unknown>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setPending(true);
+    void run()
+      .catch(onError)
+      .finally(() => {
+        inFlight.current = false;
+        setPending(false);
+      });
+  };
+  return [pending, once] as const;
+};

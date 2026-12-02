@@ -30,7 +30,18 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.block.request': 'changes.blockRequest',
   'platform.block.settings': 'changes.blockSettings',
   'platform.block.archive': 'changes.blockArchive',
+  'platform.block.draft.start': 'changes.blockDraftStart',
+  'platform.block.draft.edit': 'changes.blockDraftEdit',
+  'platform.block.draft.discard': 'changes.blockDraftDiscard',
+  'platform.block.propose': 'changes.blockPropose',
+  'platform.block.proposal-close': 'changes.blockProposalClose',
+  'platform.theme.organisation.set': 'changes.themeSet',
+  'platform.theme.organisation.remove': 'changes.themeRemove',
+  'platform.theme.organisation.promote': 'changes.themePromote',
+  'platform.theme.organisation.rollback': 'changes.themeRollback',
   'platform.block-share.request': 'changes.blockShareRequest',
+  'platform.block-case.save': 'changes.blockCaseSave',
+  'platform.block-case.remove': 'changes.blockCaseRemove',
   'platform.block-share.approve': 'changes.blockShareApprove',
   'platform.block-share.decline': 'changes.blockShareDecline',
   'platform.catalog.delete': 'changes.catalogDelete',
@@ -48,6 +59,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.operations.kind.delete': 'changes.operationKindDelete',
   'platform.demo.save': 'changes.demoSave',
   'platform.demo.recording.start': 'changes.demoRecordingStart',
+  'platform.demo.draft': 'changes.demoDraft',
   'platform.demo.recording.finish': 'changes.demoRecordingFinish',
   'platform.operations.processor-record': 'changes.processorRecord',
   'platform.operations.descriptor-upload': 'changes.descriptorUpload',
@@ -202,6 +214,8 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.keypolicy.', 'access'],
   ['platform.maskinporten-client.', 'access'],
   ['platform.clients.', 'access'],
+  ['platform.apikeys.', 'access'],
+  ['platform.service.access', 'access'],
   ['platform.setting.', 'settings'],
   ['platform.quota.', 'settings'],
   ['platform.incident.', 'settings'],
@@ -212,6 +226,9 @@ const areaPrefixes: [string, ChangeArea][] = [
   ['platform.private-networks.', 'settings'],
   ['platform.tenant.', 'settings'],
 ];
+
+export const isChangeArea = (value: string | null): value is ChangeArea =>
+  (changeAreas as readonly (string | null)[]).includes(value);
 
 export const areaOf = (action: string): ChangeArea =>
   areaPrefixes.find(([prefix]) => action.startsWith(prefix))?.[1] ?? 'services';
@@ -288,6 +305,7 @@ const targetOf = (
       service,
     };
   }
+  if (entry.targetName) return { text: entry.targetName };
   const id = typed[2].replace(/^\d{9}\//, '');
   const versioned = /^(.+)@(\d+)$/.exec(id);
   return {
@@ -379,7 +397,7 @@ export const changeText = (entry: AuditRow, t: T = nbT, tenantName = '') => {
   return `${target ? `${label} ${target.text}` : label}${suffix}`;
 };
 
-export const actorOf = (
+export const personOf = (
   entry: AuditRow,
   t: T,
   keyName: (id: string) => string | undefined = () => undefined,
@@ -393,6 +411,15 @@ export const actorOf = (
   if (/^(platform|worker):/.test(entry.actor)) return t('common.actorPlatform');
   if (entry.actor.startsWith('employee:')) return entry.actorName ?? t('common.actorEmployee');
   return t('logRuns.actorSystem');
+};
+
+export const actorOf = (
+  entry: AuditRow,
+  t: T,
+  keyName: (id: string) => string | undefined = () => undefined,
+) => {
+  const who = personOf(entry, t, keyName);
+  return entry.via === 'design-connector' ? t('common.actorViaClaude', { who }) : who;
 };
 
 const sameMinutes = 10 * 60_000;

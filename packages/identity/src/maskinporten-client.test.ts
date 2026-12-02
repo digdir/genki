@@ -8,6 +8,7 @@ import {
   createTokenVerifier,
   isUnregisteredClient,
   keyGrantPolicy,
+  keyReaches,
   altinnTokens,
   maskinportenTokens,
   toOrgNo,
@@ -159,6 +160,18 @@ describe('registered Maskinporten clients', () => {
     expect(isUnregisteredClient(refused)).toBe(true);
     expect(refused.scopes).not.toContain('legacy:query');
     expect((await allowAll.decide(refused, 'invoke', capability('veileder'))).allow).toBe(false);
+  });
+
+  it('reach nothing when the registration was never looked up', async () => {
+    const vendor: Principal = { ...system, kind: 'vendor-system', supplier: '912345678' };
+
+    for (const principal of [system, vendor]) {
+      expect(isUnregisteredClient(principal)).toBe(true);
+      expect(keyReaches(principal, 'query', { datasets: ['kudos'] })).toBe(false);
+      expect((await allowAll.decide(principal, 'invoke', capability('veileder'))).allow).toBe(
+        false,
+      );
+    }
   });
 
   it('never takes grants from the token itself', async () => {

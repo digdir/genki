@@ -128,7 +128,7 @@ const withoutNul = <T>(value: T): T => {
 /** Units a statement: a long report's parts stay well under a statement's size. */
 const unitBatch = 200;
 
-const partsNames = partsDerivations.map((d) => d.name);
+const partsNames = [...new Set(partsDerivations.map((d) => d.name))];
 
 /** Stored conversions on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
@@ -420,7 +420,7 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
            from src_documents d
            join src_files f on f.dataset = d.dataset and f.document = d.id
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason = 'no_text'))
+            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
             and f.converts and f.sha256 is not null
             -- By the accepted derivation too: a file's parts never count as its pages (ADR 0055).
             and exists (
@@ -485,7 +485,7 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
          select d.dataset, d.id, d.number
            from src_documents d
           where d.dataset = $1 and d.number > $2::bigint and $5 = any(d.owners)
-            and (d.state = 'stored' or (d.state = 'skipped' and d.reason = 'no_text'))
+            and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
             and exists (
               select 1 from src_files f
                where f.dataset = d.dataset and f.document = d.id
@@ -518,7 +518,7 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
          from src_documents d
          join src_files f on f.dataset = d.dataset and f.document = d.id
         where d.dataset = $1 and $2 = any(d.owners) and f.sha256 = $3
-          and (d.state = 'stored' or (d.state = 'skipped' and d.reason = 'no_text'))
+          and (d.state = 'stored' or (d.state = 'skipped' and d.reason in ('no_text', 'no_chunks')))
           -- A record still waiting on a conversion is indexed when its last one is stored.
           and not exists (select 1 from src_conversion_waits w
                            where w.dataset = d.dataset and w.record = d.number)`,

@@ -34,6 +34,8 @@ responsibilities:
   - Serving discovered models from the last good listing in a store every replica reads, keeping a
     model a listing leaves out for a grace period, and reporting per connection what it found
   - Credential resolution
+  - The provider HTTP client the built-in adapters share, with the retry rules, per-attempt
+    timeout, cancellation, both vendors' error bodies and server-sent events
 files:
   - packages/port-model/src/port.ts
   - packages/port-model/src/router.ts
@@ -45,6 +47,7 @@ files:
   - packages/port-model/src/instructions.ts
   - packages/port-model/src/capability-checks.ts
   - packages/port-model/src/discovery.ts
+  - packages/port-model/src/http.ts
 input: Generic chat request
 output: Completion, deltas, decision answers, usage
 replaces:

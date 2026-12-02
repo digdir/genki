@@ -157,6 +157,14 @@ const claim = (...values: unknown[]) =>
 
 const named = (name: string | undefined) => (name ? { name } : {});
 
+const notEmail = (name: string | undefined) => (name && !name.includes('@') ? name : undefined);
+
+const personNameOf = (payload: JWTPayload) =>
+  notEmail(claim(payload.name)) ??
+  notEmail(
+    claim([claim(payload.given_name), claim(payload.family_name)].filter(Boolean).join(' ')),
+  );
+
 const emailOf = (value: unknown) => {
   const email = claim(value)?.toLowerCase();
   return email && /^[^\s@]+@[^\s@]+$/.test(email) ? { email } : {};
@@ -218,7 +226,7 @@ const trustedEntraLogin = (
       kind: 'employee',
       issuer,
       subject: payload.sub as string,
-      ...named(claim(payload.name, payload.email)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       assurance: 'entraid',
       tenant: trusted.tenant,
@@ -302,7 +310,7 @@ const employee = (
       kind: 'employee',
       issuer: issuer.issuer,
       subject: payload.sub as string,
-      ...named(claim(payload.name)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       ...(typeof payload.client_id === 'string' ? { client: payload.client_id } : {}),
       assurance,
@@ -402,7 +410,7 @@ const operator = (
       kind: 'operator',
       issuer: issuer.issuer,
       subject: payload.oid,
-      ...named(claim(payload.name, payload.preferred_username, payload.email)),
+      ...named(personNameOf(payload)),
       ...emailOf(payload.email),
       assurance: 'entraid',
       roles,

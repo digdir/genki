@@ -1,4 +1,3 @@
-import { MotionConfig } from 'motion/react';
 import { createContext, useContext, type ReactNode } from 'react';
 
 export type Scheme = 'light' | 'dark';
@@ -18,14 +17,12 @@ export function DocsSiteRoot({
 }) {
   return (
     <SchemeContext.Provider value={scheme}>
-      <MotionConfig reducedMotion="user">
-        <div
-          className={`docs-site${className ? ` ${className}` : ''}`}
-          {...(scheme ? { 'data-color-scheme': scheme } : {})}
-        >
-          {children}
-        </div>
-      </MotionConfig>
+      <div
+        className={`docs-site${className ? ` ${className}` : ''}`}
+        {...(scheme ? { 'data-color-scheme': scheme } : {})}
+      >
+        {children}
+      </div>
     </SchemeContext.Provider>
   );
 }

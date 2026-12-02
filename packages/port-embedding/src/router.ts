@@ -47,7 +47,7 @@ export interface EmbeddingRouterOptions {
 export interface EmbeddingOpenOptions {
   maxResidency?: Residency;
   /**
-   * The SDK's own retries for this embedder's calls, in place of the router's `maxRetries`. A
+   * The provider client's own retries for this embedder's calls, in place of the router's `maxRetries`. A
    * knowledge job opens with 0 and retries itself, so a 429 pauses every job at once (#400).
    */
   retries?: number;

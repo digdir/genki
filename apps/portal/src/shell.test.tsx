@@ -2,9 +2,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { rightsFor } from './Shell';
+import { rightLabelsByLanguage } from '@genai/contracts';
+import { rightKeys, rightsFor } from './Shell';
+import { translator } from './i18n';
 import { mockAnsattporten, type AuthClient } from './auth';
 import { mockFetch } from './mock';
+import { withStudio } from './screens/design/studio.test-utils';
 import { expectAccessible, go, kari, renderAt } from './test-utils';
 import type { Session } from './types';
 
@@ -252,6 +255,21 @@ describe('shell', () => {
     expect(localStorage.getItem('genki.sidebarCollapsed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Vis sidepanelet' }));
     expect(within(menu).getByRole('link', { name: 'Tjenester' })).toBeTruthy();
+  });
+
+  it('folds the sidebar to its rail on a focus screen without changing what the person chose', async () => {
+    localStorage.removeItem('genki.sidebarCollapsed');
+    await renderAt('#/design/999888777/kildeliste', withStudio());
+    await screen.findByRole('heading', { level: 1, name: 'Kildeliste' }, { timeout: 5000 });
+    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
+    expect(menu.className).toContain('collapsed');
+    expect(localStorage.getItem('genki.sidebarCollapsed')).not.toBe('true');
+    fireEvent.click(within(menu).getByRole('button', { name: 'Vis sidepanelet' }));
+    expect(menu.className).not.toContain('collapsed');
+    expect(localStorage.getItem('genki.sidebarCollapsed')).not.toBe('true');
+    await go('#/overview');
+    await screen.findByRole('heading', { level: 1, name: 'Oversikt' });
+    expect(menu.className).not.toContain('collapsed');
   });
 
   it('switches organisation from Handler for in the user menu and closes it back on its button', async () => {
@@ -563,6 +581,16 @@ it('reads a right from its Altinn action name and shows the portal label for it'
     rights: ['manage-datasets', 'register-building-blocks'],
     labels: ['Administrere dokumentsamlinger', 'Legge til i katalogen'],
   });
+});
+
+it('names each right as the console and the API do, in both languages', () => {
+  for (const language of ['nb', 'en'] as const) {
+    const t = translator(language);
+    const labels = Object.fromEntries(
+      Object.entries(rightKeys).map(([right, key]) => [right, t(key)]),
+    );
+    expect(labels).toEqual(rightLabelsByLanguage[language]);
+  }
 });
 
 describe('language choice on the profile page', () => {

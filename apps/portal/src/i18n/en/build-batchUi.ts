@@ -42,7 +42,7 @@ export const batchUi = {
     itemNotFound: 'Not found',
     truncated: 'Truncated',
     unknown: 'Unknown',
-    actorOperator: 'Digdir',
+    actorOperator: 'genki administrator',
     actorEmployee: 'Employee of the organisation',
     fieldType: 'Document type',
     fieldYear: 'Year',

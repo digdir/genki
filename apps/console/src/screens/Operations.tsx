@@ -65,7 +65,7 @@ const Running = ({ api, refresh }: { api: ApiClient; refresh: number }) => {
   const [service, setService] = useState('');
   const [status, setStatus] = useState<TaskFilter>('running');
   const running = status === 'running';
-  const [state, retry] = useAsync(
+  const [state, retry, refreshing] = useAsync(
     async (signal) => ({
       status,
       list: running
@@ -153,7 +153,11 @@ const Running = ({ api, refresh }: { api: ApiClient; refresh: number }) => {
         </Alert>
       ) : null}
       {state.status === 'loading' || (state.status === 'ready' && loaded?.status !== status) ? (
-        <Loading label={running ? t('operations.loadingRunning') : t('operations.loadingTasks')} />
+        <Loading
+          label={running ? t('operations.loadingRunning') : t('operations.loadingTasks')}
+          shape="table"
+          onRetry={retry}
+        />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : tasks.length === 0 ? (
@@ -167,7 +171,10 @@ const Running = ({ api, refresh }: { api: ApiClient; refresh: number }) => {
           <EmptyState title={t('operations.noTasksTitle')} />
         )
       ) : (
-        <TableRegion label={running ? t('operations.runningLabel') : t('operations.tasksLabel')}>
+        <TableRegion
+          label={running ? t('operations.runningLabel') : t('operations.tasksLabel')}
+          busy={refreshing}
+        >
           <Table>
             <TableHead>
               <TableRow>
@@ -231,7 +238,10 @@ const kindLabel: Record<string, PlainKey> = {
 const Quarantine = ({ api }: { api: ApiClient }) => {
   const t = useT();
   const f = useFormat();
-  const [state, retry] = useAsync((signal) => api.quarantinedDefinitions(signal), [api]);
+  const [state, retry, refreshing] = useAsync(
+    (signal) => api.quarantinedDefinitions(signal),
+    [api],
+  );
   const tenantName = useTenantNames(api);
   return (
     <section className="stack" aria-labelledby="karantene-h">
@@ -240,13 +250,13 @@ const Quarantine = ({ api }: { api: ApiClient }) => {
       </Heading>
       <Paragraph data-size="sm">{t('operations.quarantineText')}</Paragraph>
       {state.status === 'loading' ? (
-        <Loading label={t('operations.loadingQuarantine')} />
+        <Loading label={t('operations.loadingQuarantine')} shape="table" onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : state.data.length === 0 ? (
         <Paragraph>{t('operations.noQuarantine')}</Paragraph>
       ) : (
-        <TableRegion label={t('operations.quarantineLabel')}>
+        <TableRegion label={t('operations.quarantineLabel')} busy={refreshing}>
           <Table>
             <TableHead>
               <TableRow>
@@ -289,6 +299,61 @@ const Quarantine = ({ api }: { api: ApiClient }) => {
   );
 };
 
+/** Data on the knowledge server the catalog has never known (issue 250): reported, never deleted. */
+const KnowledgeOrphans = ({ api }: { api: ApiClient }) => {
+  const t = useT();
+  const f = useFormat();
+  const [state, retry, refreshing] = useAsync((signal) => api.knowledgeOrphans(signal), [api]);
+  return (
+    <section className="stack" aria-labelledby="kunnskapsdata-h">
+      <Heading level={2} data-size="xs" id="kunnskapsdata-h">
+        {t('operations.orphansTitle')}
+      </Heading>
+      <Paragraph data-size="sm">{t('operations.orphansText')}</Paragraph>
+      {state.status === 'loading' ? (
+        <Loading label={t('operations.loadingOrphans')} shape="table" onRetry={retry} />
+      ) : state.status === 'error' ? (
+        <ErrorState error={state.error} onRetry={retry} />
+      ) : state.data.length === 0 ? (
+        <Paragraph>{t('operations.noOrphans')}</Paragraph>
+      ) : (
+        <TableRegion label={t('operations.orphansLabel')} busy={refreshing}>
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell scope="col">{t('operations.colDataset')}</TableHeaderCell>
+                <TableHeaderCell scope="col">{t('operations.colGenerations')}</TableHeaderCell>
+                <TableHeaderCell scope="col">{t('operations.colDocuments')}</TableHeaderCell>
+                <TableHeaderCell scope="col">{t('operations.colChunks')}</TableHeaderCell>
+                <TableHeaderCell scope="col">{t('operations.colLastChange')}</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {state.data.map((o) => (
+                <TableRow key={o.dataset}>
+                  <TableCell className="label-strong">{o.dataset}</TableCell>
+                  <TableCell className="sm">
+                    <ul className="plain">
+                      {o.generations.map((g) => (
+                        <li key={g}>{g}</li>
+                      ))}
+                    </ul>
+                  </TableCell>
+                  <TableCell>{f.number(o.documents)}</TableCell>
+                  <TableCell>{f.number(o.chunks)}</TableCell>
+                  <TableCell className="sm nowrap">
+                    {o.lastChange ? formatWhen(o.lastChange, f, t) : t('operations.unknown')}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableRegion>
+      )}
+    </section>
+  );
+};
+
 export const Operations = ({ api, tab }: { api: ApiClient; tab?: string | undefined }) => (
   <OperationsPage
     api={api}
@@ -297,6 +362,7 @@ export const Operations = ({ api, tab }: { api: ApiClient; tab?: string | undefi
       <>
         <Running api={api} refresh={tick} />
         <Quarantine api={api} />
+        <KnowledgeOrphans api={api} />
       </>
     )}
   />

@@ -56,6 +56,9 @@ jobs:
   check:
     needs: ci
     if: needs.ci.outputs.passed != 'true'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   # Reuses the images images.yml built and attested on the push to main; builds those missing.
@@ -102,6 +105,9 @@ jobs:
       OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
       CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
       HOSTNAMES_STAGE: ${{ vars.HOSTNAMES_STAGE }}
+      BLOCK_ORIGIN_HOSTNAME: ${{ vars.BLOCK_ORIGIN_HOSTNAME }}
+      BLOCK_ORIGIN_STAGE: ${{ vars.BLOCK_ORIGIN_STAGE }}
+      BLOCK_ORIGIN_DNS_ZONE: ${{ vars.BLOCK_ORIGIN_DNS_ZONE }}
       FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
       FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
       LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
@@ -117,6 +123,13 @@ jobs:
       KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
       ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
       DEMO_RECORDER_KEY_SHA256: ${{ vars.DEMO_RECORDER_KEY_SHA256 }}
+      DEMO_RECORDER_MODE: ${{ vars.DEMO_RECORDER_MODE }}
+      DEMO_RECORDER_JOB_ENABLED: ${{ vars.DEMO_RECORDER_JOB_ENABLED }}
+      DEMO_RECORDER_AUDIENCE: ${{ vars.DEMO_RECORDER_AUDIENCE }}
+      DEMO_SPEECH_ENDPOINT: ${{ vars.DEMO_SPEECH_ENDPOINT }}
+      DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_AUDIO_ENDPOINT }}
+      DEMO_ELEVENLABS_KEY_SECRET_NAME: ${{ vars.DEMO_ELEVENLABS_KEY_SECRET_NAME }}
+      DEMO_SIGN_IN_KEY_SECRET_NAME: ${{ vars.DEMO_SIGN_IN_KEY_SECRET_NAME }}
       HOSTNAME_BINDER_AUDIENCE: ${{ vars.HOSTNAME_BINDER_AUDIENCE }}
       HOSTNAME_BINDER_ENABLED: ${{ vars.HOSTNAME_BINDER_ENABLED }}
     steps:
@@ -135,6 +148,11 @@ jobs:
           field() { jq -r --arg suffix "-$1" "first(.[] | select(.name | endswith(\$suffix)) | $2) // empty" apps.json; }
           version_of() { field "$1" '.properties.template.containers[0].env[]? | select(.name == "APP_VERSION") | .value'; }
           image_of() { local found; found=$(field "$1" '.properties.template.containers[0].image'); echo "${found:-$placeholder}"; }
+          recorder_image() {
+            local found
+            found=$(az containerapp job list -g "$rg" --query "[?ends_with(name, '-demo-recorder')].properties.template.containers[0].image | [0]" -o tsv)
+            echo "${found:-$placeholder}"
+          }
           app=$(field api .name)
           image=$placeholder version=bootstrap suffix="" live="" previous=""
           if [ -n "$app" ]; then
@@ -162,6 +180,7 @@ jobs:
             echo "worker=$(image_of worker)"
             echo "apps=$(image_of portal)"
             echo "docling=$(image_of docling)"
+            echo "recorder=$(recorder_image)"
           } >> "$GITHUB_OUTPUT"
       - id: infra
         if: env.ANSATTPORTEN_ISSUER != ''
@@ -191,8 +210,8 @@ jobs:
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --name "genki-${{ github.run_id }}-${{ github.run_attempt }}-candidate" \
             --parameters infra/env/test.bicepparam \
-            --parameters apiImage="${{ steps.plan.outputs.image }}" apiRevisionSuffix="${{ steps.plan.outputs.suffix }}" apiLiveRevision="${{ steps.plan.outputs.live }}" apiPreviousRevision="" workerImage="${{ steps.plan.outputs.worker }}" appsImage="${{ steps.plan.outputs.apps }}" doclingImage="${{ steps.plan.outputs.docling }}" appVersion="${{ steps.plan.outputs.version }}" workerVersion="${{ steps.plan.outputs.worker_version }}" \
-              deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
+            --parameters apiImage="${{ steps.plan.outputs.image }}" apiRevisionSuffix="${{ steps.plan.outputs.suffix }}" apiLiveRevision="${{ steps.plan.outputs.live }}" apiPreviousRevision="" workerImage="${{ steps.plan.outputs.worker }}" appsImage="${{ steps.plan.outputs.apps }}" doclingImage="${{ steps.plan.outputs.docling }}" recorderImage="${{ steps.plan.outputs.recorder }}" appVersion="${{ steps.plan.outputs.version }}" workerVersion="${{ steps.plan.outputs.worker_version }}" \
+              candidate=true deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
             --query properties.outputs > outputs.json
           {
             echo "revision=$(jq -r .apiCandidateRevision.value outputs.json)"
@@ -238,7 +257,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -363,6 +382,9 @@ jobs:
           OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
           CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
           HOSTNAMES_STAGE: ${{ vars.HOSTNAMES_STAGE }}
+          BLOCK_ORIGIN_HOSTNAME: ${{ vars.BLOCK_ORIGIN_HOSTNAME }}
+          BLOCK_ORIGIN_STAGE: ${{ vars.BLOCK_ORIGIN_STAGE }}
+          BLOCK_ORIGIN_DNS_ZONE: ${{ vars.BLOCK_ORIGIN_DNS_ZONE }}
           FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
           FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
           LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
@@ -378,6 +400,13 @@ jobs:
           KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
           ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
           DEMO_RECORDER_KEY_SHA256: ${{ vars.DEMO_RECORDER_KEY_SHA256 }}
+          DEMO_RECORDER_MODE: ${{ vars.DEMO_RECORDER_MODE }}
+          DEMO_RECORDER_JOB_ENABLED: ${{ vars.DEMO_RECORDER_JOB_ENABLED }}
+          DEMO_RECORDER_AUDIENCE: ${{ vars.DEMO_RECORDER_AUDIENCE }}
+          DEMO_SPEECH_ENDPOINT: ${{ vars.DEMO_SPEECH_ENDPOINT }}
+          DEMO_AUDIO_ENDPOINT: ${{ vars.DEMO_AUDIO_ENDPOINT }}
+          DEMO_ELEVENLABS_KEY_SECRET_NAME: ${{ vars.DEMO_ELEVENLABS_KEY_SECRET_NAME }}
+          DEMO_SIGN_IN_KEY_SECRET_NAME: ${{ vars.DEMO_SIGN_IN_KEY_SECRET_NAME }}
           HOSTNAME_BINDER_AUDIENCE: ${{ vars.HOSTNAME_BINDER_AUDIENCE }}
           HOSTNAME_BINDER_ENABLED: ${{ vars.HOSTNAME_BINDER_ENABLED }}
         run: |
@@ -390,7 +419,7 @@ jobs:
             --name "genki-${{ github.run_id }}-${{ github.run_attempt }}" \
             --parameters infra/env/test.bicepparam \
             --parameters deployInfrastructure="$infrastructure" infraFingerprint="$fingerprint" \
-            --parameters apiImage="${{ needs.candidate.outputs.image }}" apiRevisionSuffix="${{ needs.candidate.outputs.suffix }}" apiLiveRevision="${{ steps.api.outputs.live }}" apiPreviousRevision="${{ steps.api.outputs.previous }}" workerImage="${{ needs.build.outputs.worker }}" appsImage="${{ needs.build.outputs.apps }}" doclingImage="${{ needs.build.outputs.docling }}" appVersion="${{ needs.candidate.outputs.version }}" \
+            --parameters apiImage="${{ needs.candidate.outputs.image }}" apiRevisionSuffix="${{ needs.candidate.outputs.suffix }}" apiLiveRevision="${{ steps.api.outputs.live }}" apiPreviousRevision="${{ steps.api.outputs.previous }}" workerImage="${{ needs.build.outputs.worker }}" appsImage="${{ needs.build.outputs.apps }}" doclingImage="${{ needs.build.outputs.docling }}" recorderImage="${{ needs.build.outputs.recorder }}" appVersion="${{ needs.candidate.outputs.version }}" \
             --query properties.outputs.apiUrl.value -o tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: start the worker's newest revision
@@ -440,7 +469,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       - id: login
         if: vars.AZURE_REVIEW_FOUNDRY_RESOURCE != ''
         continue-on-error: true
@@ -477,8 +506,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           name: deploy-changelog

@@ -54,6 +54,7 @@ import {
   type TakeScore,
 } from './demo-voice.ts';
 import {
+  demoSampleLine,
   demoScrubbedWords,
   demoVoiceOf,
   demoVoiceProviders,
@@ -70,21 +71,34 @@ import {
 import { secretPathIn } from '../packages/contracts/src/demo-secrets.ts';
 import {
   colorSchemes,
+  densityProblem,
+  filmStyleProblem,
   pageProblem,
   sceneProblem,
+  stepSoundProblem,
+  type CardEffect,
   type ColorScheme,
-  type DemoScene,
+  type SectionMusic,
+  type StepEffect,
+  type DemoDensity,
+  type FilmScene,
+  type FilmStyle,
 } from '../packages/contracts/src/demo-scenes.ts';
+import { identityTokenUrl, recorderAuthOf, signInKeyOf, type RecorderAuth } from './demo-auth.ts';
 import { elevenLabsKeyOf, elevenLabsRead } from './demo-elevenlabs.ts';
 import { musicBeds, type MusicBed, type SoundReport } from './demo-sound.ts';
 import {
   landmarkScript,
   type Card,
   type CaptureLog,
+  type Interval,
   type Landmark,
   type StepLog,
 } from './demo-events.ts';
 import { editFilm, hearClip, makeFilm } from './demo-film.ts';
+import { baselineEdl, parseEdl } from './demo-edl.ts';
+import { parseCaptureLog } from './demo-events.ts';
+import { keptScores, lastRetaken, retakeLinesOf, spliceArgs, spliceLog } from './demo-retake.ts';
 import { writeRunFile, writeRunJson } from './demo-files.ts';
 import { exampleExists } from './demo-scenes.ts';
 
@@ -95,8 +109,12 @@ export interface DemoStep {
   chapter?: string;
   focus?: string[];
   spoken?: Spoken;
-  scene?: DemoScene;
+  scene?: FilmScene;
   page?: string;
+  still?: boolean;
+  music?: SectionMusic;
+  effect?: StepEffect;
+  cardEffect?: CardEffect;
 }
 
 export interface Demo {
@@ -114,6 +132,8 @@ export interface Demo {
   exampleData?: boolean;
   scrub?: string[];
   colorScheme?: ColorScheme;
+  style?: FilmStyle;
+  density?: DemoDensity;
   steps: DemoStep[];
 }
 
@@ -177,6 +197,22 @@ export const lightScript =
 
 export const schemeScripts: Record<ColorScheme, string> = { dark: darkScript, light: lightScript };
 
+export const largeScript =
+  "(()=>{const large=()=>{const r=document.documentElement;if(r&&r.getAttribute('data-size')!=='lg')r.setAttribute('data-size','lg')};new MutationObserver(large).observe(document,{childList:true});new MutationObserver(large).observe(document.documentElement||document,{attributes:true,attributeFilter:['data-size']});large()})();";
+
+export const freezeScript =
+  "(()=>{let s=document.getElementById('genki-still');if(!s){s=document.createElement('style');s.id='genki-still';(document.head||document.documentElement).appendChild(s)}s.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}'})()";
+
+export const thawScript = "document.getElementById('genki-still')?.remove()";
+
+export const typingCommands = ['fill', 'type', 'keyboard'];
+
+export const commandKind = (command: string[]) => {
+  const name = command[0] === 'find' ? (command[3] ?? 'click') : command[0];
+  if (typingCommands.includes(name ?? '')) return 'typing';
+  return name === 'wait' ? 'wait' : undefined;
+};
+
 export interface DemoApps {
   portal: string;
   console: string;
@@ -225,11 +261,16 @@ export const browserLaunch = (
   signIn?: { key: string; apps: DemoApps },
   scrub: readonly string[] = demoScrubbedWords,
   scheme: ColorScheme = 'dark',
+  density: DemoDensity = 'default',
 ) => {
   const init = [join(dir, 'language.js'), join(dir, 'scheme.js'), join(dir, 'scrub.js')];
   writeFileSync(join(dir, 'language.js'), languageScript(language), { flag: 'wx', mode: 0o600 });
   writeFileSync(join(dir, 'scheme.js'), schemeScripts[scheme], { flag: 'wx', mode: 0o600 });
   writeFileSync(join(dir, 'scrub.js'), scrubScript(scrub), { flag: 'wx', mode: 0o600 });
+  if (density === 'large') {
+    init.push(join(dir, 'density.js'));
+    writeFileSync(join(dir, 'density.js'), largeScript, { flag: 'wx', mode: 0o600 });
+  }
   if (signIn) {
     const script = apiKeyScript(signIn.key, signIn.apps);
     init.push(join(dir, 'api-key.js'));
@@ -325,6 +366,8 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     'exampleData',
     'scrub',
     'colorScheme',
+    'style',
+    'density',
     'steps',
   ];
   for (const key of Object.keys(raw)) if (!known.includes(key)) fail(`unknown field ${key}`);
@@ -344,6 +387,10 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     !(colorSchemes as readonly unknown[]).includes(raw.colorScheme)
   )
     fail(`colorScheme must be ${colorSchemes.join(' or ')}`);
+  const style = filmStyleProblem(raw.style);
+  if (style) fail(style);
+  const density = densityProblem(raw.density);
+  if (density) fail(density);
   if (
     raw.scrub !== undefined &&
     !(
@@ -382,9 +429,28 @@ export const parseDemo = (text: string, source = 'demo'): Demo => {
     const at = `step ${i + 1}`;
     const step = (value ?? {}) as Record<string, unknown>;
     for (const key of Object.keys(step))
-      if (!['say', 'do', 'hold', 'chapter', 'focus', 'spoken', 'scene', 'page'].includes(key))
+      if (
+        ![
+          'say',
+          'do',
+          'hold',
+          'chapter',
+          'focus',
+          'spoken',
+          'scene',
+          'page',
+          'still',
+          'music',
+          'effect',
+          'cardEffect',
+        ].includes(key)
+      )
         fail(`${at}: unknown field ${key}`);
-    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene);
+    if (step.still !== undefined && typeof step.still !== 'boolean')
+      fail(`${at}: still must be true or false`);
+    const sound = stepSoundProblem(step);
+    if (sound) fail(`${at}: ${sound}`);
+    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene, 'recorder');
     if (scene) fail(`${at}: ${scene}`);
     const code = step.scene as { template?: string; definition?: string } | undefined;
     if (code?.template === 'code' && !exampleExists(code.definition ?? ''))
@@ -559,6 +625,7 @@ export interface StepHooks {
   point?: (command: string[]) => void;
   navigate?: () => void;
   cue?: () => void;
+  ran?: (command: string[], seconds: number) => void;
 }
 
 export const runStep = (
@@ -584,8 +651,10 @@ export const runStep = (
     try {
       hooks.point?.(command);
       if (i === leave) hooks.navigate?.();
+      const began = now();
       if (retried.has(command[0] ?? '')) retrying(() => browser(...command), timeoutMs, now, pause);
       else browser(...command);
+      hooks.ran?.(command, (now() - began) / 1000);
     } catch (error) {
       throw stepFailure(index, step, command, error);
     }
@@ -656,12 +725,8 @@ export const canVoice = (voice: string, spend: Spend, env: NodeJS.ProcessEnv) =>
   speechConfigured(voice, env) &&
   (Boolean(placeholderVoiceOf(env)) || !voiceNeedsApproval(voice) || approved(spend));
 
-export const managedIdentityTokenUrl = (endpoint: string) => {
-  const url = new URL(endpoint);
-  url.searchParams.set('resource', 'https://cognitiveservices.azure.com');
-  url.searchParams.set('api-version', '2019-08-01');
-  return url.toString();
-};
+export const managedIdentityTokenUrl = (endpoint: string, clientId?: string) =>
+  identityTokenUrl(endpoint, 'https://cognitiveservices.azure.com', clientId).toString();
 
 const speechEndpoint = async () => {
   const {
@@ -670,7 +735,7 @@ const speechEndpoint = async () => {
     IDENTITY_HEADER: secret,
   } = process.env;
   if (direct && identity) {
-    const res = await fetch(managedIdentityTokenUrl(identity), {
+    const res = await fetch(managedIdentityTokenUrl(identity, process.env.AZURE_CLIENT_ID), {
       headers: { 'x-identity-header': secret ?? '' },
     });
     if (!res.ok) throw new Error(`The managed identity answered ${res.status}`);
@@ -1028,10 +1093,7 @@ const speechOnce = (): Speech => {
   return () => (endpoint ??= speechEndpoint());
 };
 
-export const sampleLineOf = (language: string) =>
-  language.startsWith('en-')
-    ? 'Hi! This is the voice that reads the demos in genki.'
-    : 'Hei! Det er denne stemmen som leser demoene i genki.';
+export const sampleLineOf = demoSampleLine;
 
 async function voice(path: string) {
   const demo = parseDemo(readFileSync(path, 'utf8'), path);
@@ -1085,18 +1147,17 @@ const recordingId = /^[0-9a-f-]{36}$/;
 
 export const queuedOf = async (
   api: string,
-  key: string,
+  auth: RecorderAuth,
   send: typeof fetch = fetch,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<QueuedNarration[]> => {
   const base = api.replace(/\/$/, '');
-  const headers = { 'x-recorder-key': key };
-  const res = await send(`${base}/recorder/recordings?status=queued`, { headers });
+  const res = await send(`${base}/recorder/recordings?status=queued`, { headers: await auth() });
   if (!res.ok) throw new Error(`The queued recordings answered ${res.status}`);
   const { data } = (await res.json()) as { data: { id: string }[] };
   const queued: QueuedNarration[] = [];
   for (const { id } of data.filter((r) => recordingId.test(r.id))) {
-    const one = await send(`${base}/recorder/recordings/${id}`, { headers });
+    const one = await send(`${base}/recorder/recordings/${id}`, { headers: await auth() });
     if (!one.ok) {
       console.error(`The recording ${id} answered ${one.status}, so it is left for the next run`);
       continue;
@@ -1110,7 +1171,7 @@ export const queuedOf = async (
       queued.push({ id, demo: stored.demo, voice, language, lines: [] });
       continue;
     }
-    const demo = demoOfRecording(stored, {});
+    const demo = demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, {});
     queued.push({
       id,
       demo: stored.demo,
@@ -1118,9 +1179,11 @@ export const queuedOf = async (
       language: demo.language,
       ...(demo.respell ? { respell: demo.respell } : {}),
       lines:
-        stored.upTo || stored.editOf || demo.voice === silentVoice
+        stored.upTo || stored.editOf || demo.voice === silentVoice || stored.narrated === false
           ? []
-          : demo.steps.map((s) => ({ say: s.say, ...(s.spoken ? { spoken: s.spoken } : {}) })),
+          : (stored.retakeSteps ? retakeLinesOf(demo.steps, stored.retakeSteps) : demo.steps).map(
+              (s) => ({ say: s.say, ...(s.spoken ? { spoken: s.spoken } : {}) }),
+            ),
       ...(stored.costCapUsd !== undefined ? { costCapUsd: stored.costCapUsd } : {}),
     });
   }
@@ -1167,6 +1230,244 @@ export const parseQueued = (text: string): QueuedNarration[] =>
 
 const readQueued = () => parseQueued(readFileSync(queuedFile(), 'utf8'));
 
+export interface QueuedSample {
+  voice: string;
+  language: string;
+  requested: boolean;
+  costCapUsd?: number;
+}
+
+export const samplesFile = () => resolve('demos/out/samples.json');
+
+export const queuedSamplesOf = async (
+  api: string,
+  auth: RecorderAuth,
+  send: typeof fetch = fetch,
+): Promise<QueuedSample[]> => {
+  const base = api.replace(/\/$/, '');
+  const list = async (status: 'queued' | 'missing') => {
+    const res = await send(`${base}/recorder/voice-samples?status=${status}`, {
+      headers: await auth(),
+    });
+    if (!res.ok) throw new Error(`The ${status} voice samples answered ${res.status}`);
+    return ((await res.json()) as { data: { voice: string; costCapUsd?: number }[] }).data;
+  };
+  const known = (voice: string) => demoVoiceOf(voice);
+  const queued = (await list('queued')).flatMap((q) => {
+    const voice = known(q.voice);
+    return voice
+      ? [
+          {
+            voice: voice.id,
+            language: voice.language,
+            requested: true,
+            ...(q.costCapUsd !== undefined ? { costCapUsd: q.costCapUsd } : {}),
+          },
+        ]
+      : [];
+  });
+  const missing = (await list('missing')).flatMap((m) => {
+    const voice = known(m.voice);
+    return voice && !voiceNeedsApproval(voice.id)
+      ? [{ voice: voice.id, language: voice.language, requested: false }]
+      : [];
+  });
+  return [...queued, ...missing];
+};
+
+const readSamples = (): QueuedSample[] => {
+  try {
+    return z
+      .array(
+        z.strictObject({
+          voice: z.string().refine((v) => demoVoiceOf(v) !== undefined),
+          language: z.string().regex(languageTag),
+          requested: z.boolean(),
+          costCapUsd: z.number().min(0).max(maxCostCapUsd).optional(),
+        }),
+      )
+      .parse(JSON.parse(readFileSync(samplesFile(), 'utf8'))) as QueuedSample[];
+  } catch {
+    return [];
+  }
+};
+
+export const sampleSpend = (sample: QueuedSample) =>
+  spendOf(sample.requested ? sample.costCapUsd : undefined);
+
+async function voiceSamples(cache: string, speech: Speech) {
+  const spent: Record<string, number> = {};
+  for (const sample of readSamples()) {
+    if (!sample.requested && voiceNeedsApproval(sample.voice)) continue;
+    const spend = sampleSpend(sample);
+    try {
+      await speak({ say: sampleLineOf(sample.language) }, sample, cache, speech, spend);
+      console.log(`sample of ${sample.voice}: voiced`);
+    } catch (error) {
+      console.log(
+        `sample of ${sample.voice}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      spent[`sample:${sample.voice}`] = spend.spentUsd;
+    }
+  }
+  return spent;
+}
+
+export const uploadSamples = async (
+  api: string,
+  auth: RecorderAuth,
+  cache: string,
+  samples: QueuedSample[],
+  send: typeof fetch = fetch,
+  read: (file: string) => Buffer = readFileSync,
+) => {
+  const base = api.replace(/\/$/, '');
+  for (const sample of samples) {
+    const headers = await auth();
+    const clip = clipOf(cache, sample, { say: sampleLineOf(sample.language) });
+    const voice = encodeURIComponent(sample.voice);
+    if (!cached(clip)) {
+      if (sample.requested)
+        await send(`${base}/recorder/voice-samples/${voice}/fail`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ message: 'the voice job made no sample' }),
+        });
+      continue;
+    }
+    const usd = Math.round(voiceSpentOf(cache, `sample:${sample.voice}`) * 100) / 100;
+    const res = await send(`${base}/recorder/voice-samples/${voice}?costUsd=${usd}`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'audio/mpeg' },
+      body: new Uint8Array(read(clip)),
+    });
+    console.log(`sample of ${sample.voice}: ${res.ok ? 'stored' : `answered ${res.status}`}`);
+  }
+};
+
+export interface QueuedPreview {
+  id: string;
+  voice: string;
+  language: string;
+  text: string;
+  respell?: Respellings;
+  costCapUsd?: number;
+}
+
+export const previewsFile = () => resolve('demos/out/previews.json');
+
+const previewId = /^[0-9a-f]{16}$/;
+
+const previewSchema = z.strictObject({
+  id: z.string().regex(previewId),
+  voice: z.string().refine((v) => demoVoiceOf(v) !== undefined),
+  language: z.string().regex(languageTag),
+  text: z.string().min(1).max(1000),
+  respell: z
+    .partialRecord(
+      queuedProvider,
+      z.record(z.string().max(60), z.string().max(120)).refine((g) => Object.keys(g).length <= 100),
+    )
+    .optional(),
+  costCapUsd: z.number().min(0).max(maxCostCapUsd).optional(),
+});
+
+export const queuedPreviewsOf = async (
+  api: string,
+  auth: RecorderAuth,
+  send: typeof fetch = fetch,
+): Promise<QueuedPreview[]> => {
+  const base = api.replace(/\/$/, '');
+  const res = await send(`${base}/recorder/line-previews?status=queued`, {
+    headers: await auth(),
+  });
+  if (!res.ok) throw new Error(`The queued line previews answered ${res.status}`);
+  const { data } = (await res.json()) as {
+    data: (Omit<QueuedPreview, 'respell'> & { respell?: Record<string, string> })[];
+  };
+  return data.flatMap(({ respell, ...q }) => {
+    const provider = providerOf(q.voice);
+    const parsed = previewSchema.safeParse({
+      ...q,
+      ...(respell && provider ? { respell: { [provider]: respell } } : {}),
+    });
+    return parsed.success ? [parsed.data as QueuedPreview] : [];
+  });
+};
+
+const readPreviews = (): QueuedPreview[] => {
+  try {
+    return z
+      .array(previewSchema)
+      .parse(JSON.parse(readFileSync(previewsFile(), 'utf8'))) as QueuedPreview[];
+  } catch {
+    return [];
+  }
+};
+
+const previewLine = (preview: QueuedPreview): Line => ({ say: preview.text });
+
+export const voicePreviews = async (
+  cache: string,
+  previews: QueuedPreview[],
+  speech: Speech,
+  say: typeof speak = speak,
+) => {
+  const spent: Record<string, number> = {};
+  for (const preview of previews) {
+    if (preview.costCapUsd === undefined && voiceNeedsApproval(preview.voice)) {
+      console.log(`preview ${preview.id}: not voiced, ${preview.voice} needs an approved cap`);
+      continue;
+    }
+    const spend = spendOf(preview.costCapUsd);
+    try {
+      await say(previewLine(preview), preview, cache, speech, spend);
+      console.log(`preview ${preview.id}: voiced`);
+    } catch (error) {
+      console.log(
+        `preview ${preview.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      spent[`preview:${preview.id}`] = spend.spentUsd;
+    }
+  }
+  return spent;
+};
+
+export const uploadPreviews = async (
+  api: string,
+  auth: RecorderAuth,
+  cache: string,
+  previews: QueuedPreview[],
+  send: typeof fetch = fetch,
+  read: (file: string) => Buffer = readFileSync,
+) => {
+  const base = api.replace(/\/$/, '');
+  for (const preview of previews) {
+    const headers = await auth();
+    const clip = clipOf(cache, preview, previewLine(preview));
+    const fail = (message: string) =>
+      send(`${base}/recorder/line-previews/${preview.id}/fail`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+    if (!cached(clip)) {
+      await fail('the voice job made no clip of this line');
+      continue;
+    }
+    const usd = Math.round(voiceSpentOf(cache, `preview:${preview.id}`) * 100) / 100;
+    const res = await send(`${base}/recorder/line-previews/${preview.id}?costUsd=${usd}`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'audio/mpeg' },
+      body: new Uint8Array(read(clip)),
+    });
+    if (!res.ok && res.status !== 409) await fail(`the API refused the clip with ${res.status}`);
+    console.log(`preview ${preview.id}: ${res.ok ? 'stored' : `answered ${res.status}`}`);
+  }
+};
+
 async function voiceQueued() {
   const cache = cacheDir();
   mkdirSync(cache, { recursive: true });
@@ -1190,6 +1491,9 @@ async function voiceQueued() {
       reportSpend(spend);
     }
   }
+  Object.assign(spent, await voiceSamples(cache, speech));
+  Object.assign(spent, await voicePreviews(cache, readPreviews(), speech));
+  writeRunJson(cache, basename(spentFile(cache)), spent);
   if (failed) process.exitCode = 1;
 }
 
@@ -1222,7 +1526,7 @@ export interface Library {
 
 export const libraryOf = (
   api: string,
-  key: string,
+  auth: RecorderAuth,
   send: typeof fetch = fetch,
   read: (file: string) => Buffer = readFileSync,
 ): Library => {
@@ -1235,7 +1539,7 @@ export const libraryOf = (
   const call = async (method: string, path: string, body?: BodyInit, type?: string) => {
     const res = await send(`${base}${path}`, {
       method,
-      headers: { 'x-recorder-key': key, ...(type ? { 'content-type': type } : {}) },
+      headers: { ...(await auth()), ...(type ? { 'content-type': type } : {}) },
       ...(body === undefined ? {} : { body }),
     });
     if (res.status === 409) {
@@ -1280,10 +1584,12 @@ export const libraryOf = (
   };
 };
 
+const recorderAuth = recorderAuthOf(process.env);
+
 const libraryFromEnv = (env: NodeJS.ProcessEnv) =>
-  env.DEMO_RECORDER_KEY && env.DEMO_API_URL
-    ? libraryOf(env.DEMO_API_URL, env.DEMO_RECORDER_KEY)
-    : undefined;
+  recorderAuth && env.DEMO_API_URL ? libraryOf(env.DEMO_API_URL, recorderAuth) : undefined;
+
+const signInKey = signInKeyOf(process.env);
 
 export const exampleBases = (env: NodeJS.ProcessEnv) => ({
   portal: env.DEMO_EXAMPLE_PORTAL_URL || 'http://portal.localhost:5173',
@@ -1300,18 +1606,26 @@ export const onTarget = (url: string, bases: Record<(typeof appNames)[number], s
     : url;
 };
 
+export const toExample = (url: string, env: NodeJS.ProcessEnv) => {
+  const bases = exampleBases(env);
+  const parsed = new URL(url);
+  const app = appNames.find((a) => new URL(appBases(env)[a]).origin === parsed.origin);
+  return app
+    ? `${bases[app].replace(/\/$/, '')}${parsed.pathname}${parsed.search}${parsed.hash}`
+    : onTarget(url, bases);
+};
+
 export const withExampleData = (demo: Demo, env: NodeJS.ProcessEnv): Demo => {
   if (!demo.exampleData) return demo;
-  const bases = exampleBases(env);
   return {
     ...demo,
-    start: onTarget(demo.start, bases),
+    start: toExample(demo.start, env),
     steps: demo.steps.map((step) =>
       step.do
         ? {
             ...step,
             do: step.do.map((c) =>
-              c[0] === 'open' && c[1] ? ['open', onTarget(c[1], bases), ...c.slice(2)] : c,
+              c[0] === 'open' && c[1] ? ['open', toExample(c[1], env), ...c.slice(2)] : c,
             ),
           }
         : step,
@@ -1332,6 +1646,10 @@ export interface StoredRecording {
   editOf?: string;
   instruction?: string;
   costCapUsd?: number;
+  retakeOf?: string;
+  retakeSteps?: number[];
+  voice?: string;
+  lines?: LineScore[];
   files?: { name: string }[];
   demoSpec: Omit<Demo, 'start'> & { app: 'portal' | 'console'; path: string };
   settings: { viewport: [number, number]; tenant: string | null };
@@ -1346,12 +1664,14 @@ export const storedProblem = (stored: StoredRecording, env: NodeJS.ProcessEnv) =
   if (spec.exampleData && env.CI === 'true' && !env.DEMO_EXAMPLE_PORTAL_URL)
     return 'example data is recorded against the mock apps, which this run does not start';
   for (const [i, step] of spec.steps.entries()) {
-    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene);
+    const scene = step.scene === undefined ? undefined : sceneProblem(step.scene, 'recorder');
     if (scene) return `step ${i + 1}: ${scene}`;
     if (step.scene?.template === 'code' && !exampleExists(step.scene.definition))
       return `step ${i + 1}: there is no example definition ${step.scene.definition}`;
     const page = step.page === undefined ? undefined : pageProblem(step.page);
     if (page) return `step ${i + 1}: ${page}`;
+    const sound = stepSoundProblem(step);
+    if (sound) return `step ${i + 1}: ${sound}`;
   }
   return undefined;
 };
@@ -1374,6 +1694,8 @@ export const demoOfRecording = (stored: StoredRecording, env: NodeJS.ProcessEnv)
     ...(rest.exampleData ? { exampleData: true } : {}),
     ...(rest.scrub ? { scrub: rest.scrub } : {}),
     ...(rest.colorScheme ? { colorScheme: rest.colorScheme } : {}),
+    ...(rest.style ? { style: rest.style } : {}),
+    ...(rest.density ? { density: rest.density } : {}),
     steps,
   };
 };
@@ -1421,25 +1743,39 @@ async function record(path: string, silent: boolean): Promise<DemoResult> {
 async function recordStored(id: string, silent: boolean): Promise<DemoResult> {
   const env = process.env;
   const library = libraryFromEnv(env);
-  if (!library || !env.DEMO_API_URL || !env.DEMO_RECORDER_KEY)
-    throw new Error('Set DEMO_API_URL and DEMO_RECORDER_KEY to record a queued recording');
+  if (!library || !env.DEMO_API_URL || !recorderAuth)
+    throw new Error(
+      'Set DEMO_API_URL and DEMO_RECORDER_KEY or DEMO_RECORDER_AUDIENCE to record a queued recording',
+    );
   const res = await fetch(
     `${env.DEMO_API_URL.replace(/\/$/, '')}/recorder/recordings/${encodeURIComponent(id)}`,
-    { headers: { 'x-recorder-key': env.DEMO_RECORDER_KEY } },
+    { headers: await recorderAuth() },
   );
   if (!res.ok) throw new Error(`The recording ${id} answered ${res.status}`);
   const stored = (await res.json()) as StoredRecording;
-  const spend = spendOf(stored.costCapUsd, voiceSpentOf(cacheDir(), stored.id));
+  const spend: Spend = {
+    ...spendOf(stored.costCapUsd, voiceSpentOf(cacheDir(), stored.id)),
+    director: { api: env.DEMO_API_URL, auth: recorderAuth, recording: stored.id },
+  };
   if (stored.editOf && stored.instruction)
     return editStored(
       stored,
       stored.editOf,
       stored.instruction,
       library,
-      { api: env.DEMO_API_URL, key: env.DEMO_RECORDER_KEY },
+      { api: env.DEMO_API_URL, auth: recorderAuth },
       spend,
     );
   const problem = storedProblem(stored, env);
+  if (!problem && stored.retakeOf && stored.retakeSteps)
+    return retakeStored(
+      stored,
+      stored.retakeOf,
+      stored.retakeSteps,
+      library,
+      { api: env.DEMO_API_URL, auth: recorderAuth },
+      spend,
+    );
   if (problem) {
     const started = await library.start(stored.demo, false, stored.id);
     await library.finish(started, { status: 'failed', failure: { step: 0, message: problem } });
@@ -1467,15 +1803,14 @@ const editSourceMaxBytes = (name: string) =>
 
 export const downloadEditSource = async (
   api: string,
-  key: string,
+  auth: RecorderAuth,
   source: string,
   out: string,
   voices: string,
   send: typeof fetch = fetch,
 ) => {
   const base = `${api.replace(/\/$/, '')}/recorder/recordings/${encodeURIComponent(source)}`;
-  const headers = { 'x-recorder-key': key };
-  const res = await send(base, { headers });
+  const res = await send(base, { headers: await auth() });
   if (!res.ok) throw new Error(`The recording ${source} answered ${res.status}`);
   const names =
     ((await res.json()) as StoredRecording).files
@@ -1484,7 +1819,9 @@ export const downloadEditSource = async (
   const missing = ['capture.mp4', 'events.json', 'edl.json'].filter((n) => !names.includes(n));
   if (missing.length) throw new Error(`The recording ${source} has no ${missing.join(', ')}`);
   for (const name of names) {
-    const file = await send(`${base}/files/${encodeURIComponent(name)}`, { headers });
+    const file = await send(`${base}/files/${encodeURIComponent(name)}`, {
+      headers: await auth(),
+    });
     if (!file.ok) throw new Error(`${name} of ${source} answered ${file.status}`);
     const max = editSourceMaxBytes(name);
     if (Number(file.headers.get('content-length') ?? 0) > max)
@@ -1501,7 +1838,7 @@ async function editStored(
   source: string,
   instruction: string,
   library: Library,
-  from: { api: string; key: string },
+  from: { api: string; auth: RecorderAuth },
   spend: Spend,
 ): Promise<DemoResult> {
   const name = stored.demo;
@@ -1522,7 +1859,7 @@ async function editStored(
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     mkdirSync(cache, { recursive: true });
-    const downloaded = await downloadEditSource(from.api, from.key, source, out, cache);
+    const downloaded = await downloadEditSource(from.api, from.auth, source, out, cache);
     const film = await editFilm(out, name, cache, instruction, spend);
     await library.upload(recording, 'demo.mp4', film.mp4);
     await library.upload(recording, 'demo.srt', film.srt);
@@ -1564,6 +1901,110 @@ async function editStored(
 
 const spentUsd = (spend: Spend) => Math.round(spend.spentUsd * 100) / 100;
 
+export const retakeVoice = (stored: StoredRecording) => ({
+  ...stored.demoSpec,
+  voice: stored.voice ?? stored.demoSpec.voice,
+});
+
+export const sourceScores = async (
+  api: string,
+  auth: RecorderAuth,
+  source: string,
+  send: typeof fetch = fetch,
+) => {
+  const res = await send(
+    `${api.replace(/\/$/, '')}/recorder/recordings/${encodeURIComponent(source)}`,
+    { headers: await auth() },
+  );
+  if (!res.ok) throw new Error(`The recording ${source} answered ${res.status}`);
+  return ((await res.json()) as StoredRecording).lines ?? [];
+};
+
+async function retakeStored(
+  stored: StoredRecording,
+  source: string,
+  retake: number[],
+  library: Library,
+  from: { api: string; auth: RecorderAuth },
+  spend: Spend,
+): Promise<DemoResult> {
+  const name = stored.demo;
+  const env = process.env;
+  const demo = { ...demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, env) };
+  const key = env.DEMO_API_KEY || undefined;
+  const cache = cacheDir();
+  const narrate =
+    stored.narrated !== false &&
+    narrationOf(
+      { ...demo, steps: retakeLinesOf(demo.steps, retake) },
+      cache,
+      canVoice(demo.voice, spend, env),
+    );
+  let recording: string;
+  try {
+    recording = await library.start(name, narrate, stored.id);
+  } catch (error) {
+    if (error instanceof RecordingOpen || error instanceof Cancelled) {
+      console.log(`${name}: skipped, ${error.message}`);
+      return { name, outcome: 'skipped', reason: error.message };
+    }
+    throw error;
+  }
+  const out = resolve('demos/out', name);
+  const upload = (file: string, as: string) => library.upload(recording, as, file);
+  try {
+    if (stored.narrated !== false && !narrate)
+      throw new Error('The retaken lines cannot be voiced here, so the film is left as it is');
+    if (demo.signedIn && !key && !demo.exampleData)
+      throw new Error('needs DEMO_API_KEY to sign in');
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    mkdirSync(cache, { recursive: true });
+    const downloaded = await downloadEditSource(from.api, from.auth, source, out, cache);
+    const old = parseCaptureLog(JSON.parse(readFileSync(join(out, 'events.json'), 'utf8')));
+    if (old.steps.length !== demo.steps.length)
+      throw new Error(`The film has ${old.steps.length} steps and the demo ${demo.steps.length}`);
+    const scores = await sourceScores(from.api, from.auth, source);
+    for (const still of downloaded.filter((n) => /^step-\d{1,2}\.png$/.test(n)))
+      if (Number(/\d+/.exec(still)?.[0]) > lastRetaken(retake))
+        await upload(join(out, still), still);
+    return await capture(
+      withExampleData(demo, env),
+      name,
+      narrate,
+      key,
+      out,
+      cache,
+      upload,
+      async (seconds, heard) =>
+        library.finish(recording, {
+          status: 'recorded',
+          seconds: Math.round(seconds * 10) / 10,
+          costUsd: spentUsd(spend),
+          lines: keptScores(scores, heard.lines ?? [], retake),
+          ...(heard.sound ? { sound: heard.sound } : {}),
+        }),
+      spend,
+      stored.settings.tenant,
+      { steps: retake, log: old },
+    );
+  } catch (error) {
+    if (error instanceof Cancelled) {
+      console.log(`${name}: cancelled`);
+      return { name, outcome: 'skipped', reason: 'cancelled' };
+    }
+    const failure = failureOf(error);
+    await library
+      .finish(recording, {
+        status: 'failed',
+        ...(failure ? { failure } : {}),
+        costUsd: spentUsd(spend),
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function recordDemo(
   demo: Demo,
   name: string,
@@ -1572,9 +2013,19 @@ export async function recordDemo(
   spend: Spend = spendOf(),
 ): Promise<DemoResult> {
   const env = process.env;
-  const key = env.DEMO_API_KEY || undefined;
-  if (demo.signedIn && !key && !demo.exampleData) {
-    const why = 'needs DEMO_API_KEY to sign in';
+  const needsKey = Boolean(demo.signedIn && !demo.exampleData);
+  const read = needsKey
+    ? await signInKey().then(
+        (found) => ({ key: found || undefined, why: 'needs DEMO_API_KEY to sign in' }),
+        (error: unknown) => ({
+          key: undefined,
+          why: `could not read its sign-in key: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+      )
+    : { key: undefined, why: '' };
+  const key = read.key;
+  if (needsKey && !key) {
+    const why = read.why;
     if (reporting?.recording) {
       const { library } = reporting;
       const started = await library.start(name, false, reporting.recording).catch(() => undefined);
@@ -1784,12 +2235,19 @@ async function capture(
   finished: (seconds: number, heard: Pick<RecordingFinish, 'lines' | 'sound'>) => Promise<void>,
   spend: Spend,
   tenantOverride?: string | null,
+  retake?: { steps: number[]; log: CaptureLog },
 ): Promise<DemoResult> {
   const env = process.env;
   const speech = speechOnce();
   const clips: Clip[] = [];
   const lines: LineScore[] = [];
+  const again = (n: number) => !retake || retake.steps.includes(n);
+  const last = retake ? lastRetaken(retake.steps) : demo.steps.length;
   for (const [i, step] of demo.steps.entries()) {
+    if (!again(i + 1)) {
+      clips.push({ seconds: 0 });
+      continue;
+    }
     if (!narrate) {
       clips.push({ seconds: estimateSeconds(step.say) });
       continue;
@@ -1810,7 +2268,7 @@ async function capture(
       return;
     }
   };
-  const raw = join(out, 'capture.mp4');
+  const raw = join(out, retake ? 'retake.mp4' : 'capture.mp4');
   const [w, h] = demo.viewport ?? defaultViewport;
   const steps: StepLog[] = [];
   try {
@@ -1841,6 +2299,7 @@ async function capture(
         signIn,
         [...demoScrubbedWords, ...(demo.scrub ?? [])],
         demo.colorScheme,
+        demo.density,
       ),
     );
     if (signIn) signInBrowser(signIn.apps, Date.now(), ab);
@@ -1860,12 +2319,14 @@ async function capture(
     const clock = () => (Date.now() - t0) / 1000;
     const pointer = pointerOf(ab, quietly, [w, h], clock);
     try {
-      for (const [i, step] of demo.steps.entries()) {
+      for (const [i, step] of demo.steps.slice(0, last).entries()) {
         const clip = clips[i] as Clip;
         const start = clock();
         let at = start;
         let leftAt: number | undefined;
         let area: Box | undefined;
+        const typing: Interval[] = [];
+        const waits: Interval[] = [];
         const seen: { page: ReturnType<typeof pageOf> } = { page: { landmarks: [] } };
         console.log(`${name}: step ${i + 1}/${demo.steps.length}`);
         try {
@@ -1876,9 +2337,16 @@ async function capture(
             },
             cue: () => {
               if (step.do?.length || step.page) pointer.settle();
+              if (step.still) quietly('eval', freezeScript);
               if (step.focus) area = pointer.area(step.focus);
               seen.page = pageOf(ab);
               at = clock();
+            },
+            ran: (command, seconds) => {
+              const kind = commandKind(command);
+              const interval = { at: Math.max(0, clock() - seconds), seconds };
+              if (kind === 'typing') typing.push(interval);
+              else if (kind === 'wait') waits.push(interval);
             },
           });
         } catch (error) {
@@ -1889,7 +2357,8 @@ async function capture(
         quietly('screenshot', shot);
         if (cached(shot)) await upload(shot, `step-${i + 1}.png`);
         const elapsed = clock() - at;
-        sleep((clip.seconds + (step.hold ?? 0.6) - elapsed) * 1000);
+        if (again(i + 1)) sleep((clip.seconds + (step.hold ?? 0.6) - elapsed) * 1000);
+        if (step.still) quietly('eval', thawScript);
         steps.push({
           say: step.say,
           start,
@@ -1905,6 +2374,12 @@ async function capture(
           ...(step.chapter ? { chapter: step.chapter } : {}),
           ...(step.hold !== undefined ? { hold: step.hold } : {}),
           ...(step.scene ? { scene: step.scene } : {}),
+          ...(step.still ? { still: true } : {}),
+          ...(step.music ? { music: step.music } : {}),
+          ...(step.effect ? { effect: step.effect } : {}),
+          ...(step.cardEffect ? { cardEffect: step.cardEffect } : {}),
+          ...(typing.length ? { typing } : {}),
+          ...(waits.length ? { waits } : {}),
         });
       }
     } finally {
@@ -1915,7 +2390,7 @@ async function capture(
     rmSync(scripts, { recursive: true, force: true });
   }
 
-  const log: CaptureLog = {
+  const fresh: CaptureLog = {
     viewport: [w, h],
     scale: captureScale,
     seconds: duration(raw),
@@ -1924,8 +2399,30 @@ async function capture(
     ...(demo.outro ? { outro: demo.outro } : {}),
     ...(demo.music ? { music: demo.music } : {}),
     ...(demo.exampleData ? { exampleData: true } : {}),
+    ...(demo.style ? { style: demo.style } : {}),
+    ...(demo.density ? { density: demo.density } : {}),
     steps,
   };
+  let log = fresh;
+  if (retake) {
+    const spliced = spliceLog(retake.log, fresh, retake.steps);
+    run(
+      'ffmpeg',
+      spliceArgs(spliced.cuts, join(out, 'capture.mp4'), raw, join(out, 'spliced.mp4')),
+    );
+    renameSync(join(out, 'spliced.mp4'), join(out, 'capture.mp4'));
+    rmSync(raw, { force: true });
+    log = spliced.log;
+    const kept = log;
+    const edl = (() => {
+      try {
+        return parseEdl(JSON.parse(readFileSync(join(out, 'edl.json'), 'utf8')), kept);
+      } catch {
+        return baselineEdl(kept);
+      }
+    })();
+    writeRunJson(out, 'edl.json', edl);
+  }
   writeRunJson(out, 'events.json', log);
   const film = await makeFilm(out, name, cache, spend);
   await upload(film.mp4, 'demo.mp4');
@@ -1939,7 +2436,7 @@ async function capture(
   }
   if (cached(poster)) await upload(poster, 'poster.jpg');
   const sample = clipOf(cache, demo, { say: sampleLineOf(demo.language) });
-  if (narrate && cached(sample)) await upload(sample, 'sample.mp3');
+  if (narrate && !retake && cached(sample)) await upload(sample, 'sample.mp3');
   await finished(duration(film.mp4), { lines, ...(film.sound ? { sound: film.sound } : {}) });
   console.log(`${name}: ${film.mp4}`);
   return { name, outcome: 'recorded' };
@@ -1953,6 +2450,7 @@ export const parseArgs = (argv: string[]) => {
     first === 'record' ||
     first === 'recording' ||
     first === 'queued' ||
+    first === 'samples' ||
     first === 'film'
       ? first
       : 'record';
@@ -1971,12 +2469,37 @@ export const parseArgs = (argv: string[]) => {
 async function main(argv: string[]) {
   const { mode, silent, queued, only, files } = parseArgs(argv);
   if (mode === 'queued') {
-    const { DEMO_API_URL: api, DEMO_RECORDER_KEY: key } = process.env;
-    if (!api || !key) throw new Error('Set DEMO_API_URL and DEMO_RECORDER_KEY to list the queue');
-    const found = await queuedOf(api, key);
+    const api = process.env.DEMO_API_URL;
+    if (!api || !recorderAuth)
+      throw new Error(
+        'Set DEMO_API_URL and DEMO_RECORDER_KEY or DEMO_RECORDER_AUDIENCE to list the queue',
+      );
+    const found = await queuedOf(api, recorderAuth);
+    const samples = await queuedSamplesOf(api, recorderAuth).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return [];
+    });
+    const previews = await queuedPreviewsOf(api, recorderAuth).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      return [];
+    });
     mkdirSync(resolve('demos/out'), { recursive: true });
     writeRunJson(dirname(queuedFile()), basename(queuedFile()), found);
+    writeRunJson(dirname(samplesFile()), basename(samplesFile()), samples);
+    writeRunJson(dirname(previewsFile()), basename(previewsFile()), previews);
     console.log(`${found.length} queued: ${found.map((q) => q.demo).join(', ') || 'none'}`);
+    console.log(`${samples.length} voice samples to make`);
+    console.log(`${previews.length} line previews to make`);
+    return;
+  }
+  if (mode === 'samples') {
+    const api = process.env.DEMO_API_URL;
+    if (!api || !recorderAuth)
+      throw new Error(
+        'Set DEMO_API_URL and DEMO_RECORDER_KEY or DEMO_RECORDER_AUDIENCE to store samples',
+      );
+    await uploadSamples(api, recorderAuth, cacheDir(), readSamples());
+    await uploadPreviews(api, recorderAuth, cacheDir(), readPreviews());
     return;
   }
   if (mode === 'voice' && queued) return voiceQueued();

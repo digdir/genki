@@ -1,3 +1,4 @@
+import { InMemoryBlockDrafts, type BlockDraftStore } from '@genai/block-ops';
 import { throughGatewayConnections, type UsageReads } from '@genai/port-usage';
 import type { DescriptorRegistry } from '@genai/operations';
 import {
@@ -16,6 +17,8 @@ import {
   identityOf,
   type ConnectionFacts,
   createFlags,
+  type DatasetDrops,
+  type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
@@ -87,6 +90,7 @@ import {
   nynorskReference,
   type TraceDeliveryStore,
   type TriggerRunStore,
+  type UploadConvertJob,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -216,6 +220,13 @@ import {
   builderStrategyId,
   createBuilderAssistant,
   createOptimiser,
+  createDemoWriter,
+  createDemoDirector,
+  createDemoCut,
+  demoCutConfig,
+  demoCutStrategyId,
+  demoDirectorStrategyId,
+  demoWriterStrategyId,
   optimiserStrategyId,
   platformServiceConfig,
 } from '@genai/strategy-builder';
@@ -249,14 +260,22 @@ import { cachedOrganizationLookup, organizationLookup } from './organizations.js
 import { locationOf } from './residency.js';
 import { retiredModelMessage, serviceHealth, type ServiceModels } from './service-health.js';
 import { serviceDrafts } from './service-drafts.js';
-import { resolveInterfaceBlocks } from './interface-blocks.js';
+import { resolveInterfaceBlocks, resolveInterfaceLooks } from './interface-blocks.js';
+import { assemblyAnswer, assemblyModule, type Assembly } from './assembly.js';
+import { interfaceLooksOf, lookStylesheetsModule, lookStylesheetsOf } from './look-stylesheets.js';
 import { codeBlockProblems } from './block-bundles.js';
 import { blockFrameUrl } from './block-origin.js';
 import { archivedRefProblems, blockArchiveModule } from './block-archive.js';
+import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { blockCasesModule } from './block-cases.js';
+import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
+import { memoryLiveBus, type LiveBus } from './live-drafts/bus.js';
+import type { DraftLog, LiveLimits } from './live-drafts/hub.js';
+import { createLiveDrafts, liveDraftsModule } from './live-drafts/module.js';
 import { serviceSchemaOf } from './service-schema.js';
 import { problem } from './http.js';
 
@@ -316,6 +335,9 @@ import { sinkLabels } from './sink-labels.js';
 import { knowledgeEndpointsModule } from './knowledge-endpoints.js';
 import { stateRegisterModule } from './state-register.js';
 import { demosModule } from './demo-routes.js';
+import { demoDirectorModule } from './demo-director-routes.js';
+import { checkDirectorDemo } from './demo-director.js';
+import { demoCutModule } from './demo-cut-routes.js';
 import { playgroundModule } from './playground.js';
 import { proposalsModule } from './proposals.js';
 import { connectorsModule, privateNetworkRegistry } from './connectors.js';
@@ -347,6 +369,7 @@ import { skillsModule } from './skills.js';
 import { createKeyPoliciesModule } from './key-policies.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { defaultReservedDomains, registerHostRoutes, type HostingRules } from './hosts.js';
+import { themeChecks, themesModule } from './themes.js';
 import {
   defaultHostnameLimit,
   defaultReservedLabels,
@@ -359,7 +382,7 @@ import {
   type HostnameSetup,
   wantsAutoAddress,
 } from './hostname-claims.js';
-import type { BinderTrust } from './binder-token.js';
+import type { WorkloadTrust } from './binder-token.js';
 import { InMemoryHostnameClaims, type HostnameClaimStore } from '@genai/kernel';
 import {
   blockRefProblems,
@@ -375,9 +398,11 @@ import { archivedPublishRefusal } from './archived-services.js';
 import {
   allowedEnvironments,
   chooseEnvironment,
+  productionEnvironment,
   serviceEnvironmentsModule,
   type EnvironmentChoice,
 } from './service-environments.js';
+import { environmentBlocksModule } from './environment-blocks.js';
 import { onboardingModule } from './onboarding.js';
 import { documentAccessRoutes } from './openapi/access.js';
 import { modelChoice } from './model-choice.js';
@@ -433,13 +458,22 @@ export const platformModules: PlatformModuleFactory[] = [
   blockReviewsModule,
   blockCatalogueModule,
   blockArchiveModule,
+  blockDraftsModule,
   blockImportModule,
+  assemblyModule,
+  lookStylesheetsModule,
+  blockCasesModule,
+  realAnswersModule,
+  liveDraftsModule,
+  themesModule,
   skillsModule,
   playgroundModule,
   engineSwitchesModule,
   knowledgeEndpointsModule,
   stateRegisterModule,
   demosModule,
+  demoDirectorModule,
+  demoCutModule,
   assistantModule,
   proposalsModule,
   connectorsModule,
@@ -471,6 +505,7 @@ export const platformModules: PlatformModuleFactory[] = [
   serviceLifecycleModule,
   stepFlowArchiveModule,
   serviceEnvironmentsModule,
+  environmentBlocksModule,
   operatorModelsModule,
   platformSecretsModule,
   operatorOperationsModule,
@@ -559,6 +594,9 @@ export interface PlatformInput {
   envFlags?: readonly FlagKey[];
   observe?: (log: EventLog) => EventLog;
   blobStore?: BlobStore;
+  /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
+  uploadConvert?: (job: UploadConvertJob) => Promise<void>;
+  blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
   catalogSkips?: string[];
@@ -569,6 +607,8 @@ export interface PlatformInput {
   appVersion?: string;
   demoRecorderKeyDigest?: string;
   demoRecorder?: 'scheduled';
+  demoRecorderTrust?: WorkloadTrust;
+  demoRecorderJob?: (recording: string) => Promise<void>;
   /** Tenants' Langfuse connections: Digdir's instance and whether it may receive content. */
   tracing?: TracingOptions;
   /** Every trace sent to a tenant's sink, until its delete is confirmed. */
@@ -589,8 +629,9 @@ export interface PlatformInput {
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
+  assembly?: Assembly | undefined;
   hostnames?: Omit<HostnameSetup, 'claims'> & { claims?: HostnameClaimStore };
-  binder?: BinderTrust;
+  binder?: WorkloadTrust;
   documentFileOrigins?: readonly string[];
   platformLogin?: { clientId: string; audience: string };
   webhookDeliveries?: WebhookDeliveryStore;
@@ -612,6 +653,10 @@ export interface PlatformInput {
   /** Labels brought back from tenants' trace sinks, pending until an operator accepts them. */
   sinkLabels?: SinkLabelStore;
   configurables?: ConfigurablesInput;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: DatasetDrops;
+  /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
+  knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -622,6 +667,14 @@ export interface PlatformInput {
   ingestWorkingDirectory?: string;
   ingestParquetMaxBytes?: number;
   changes?: ChangeFeed;
+  liveDrafts?: {
+    log?: DraftLog;
+    bus?: LiveBus;
+    onError?: (error: unknown) => void;
+    limits?: Partial<LiveLimits>;
+    streamMs?: number;
+    heartbeatMs?: number;
+  };
   modules?: PlatformModuleFactory[];
   hookSender?: HookSender;
   verifyPluginsOnBoot?: boolean;
@@ -1443,6 +1496,7 @@ export const createPlatform = async (input: PlatformInput) => {
     secrets: input.secrets,
     vault,
     configEntries,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
@@ -1489,13 +1543,21 @@ export const createPlatform = async (input: PlatformInput) => {
       }) as Strategy,
       createBuilderAssistant({ plugins, knowledge }) as Strategy,
       createOptimiser() as Strategy,
+      createDemoWriter() as Strategy,
+      createDemoDirector({ checkDemo: checkDirectorDemo }) as Strategy,
+      createDemoCut() as Strategy,
       enrichmentWork.strategy,
       datasetSearchWork.strategy,
     ],
-    extraStrategyConfigs: [builderStrategyId, optimiserStrategyId].map((id) => [
-      strategyKey(id, 1),
-      platformServiceConfig,
-    ]),
+    extraStrategyConfigs: [
+      ...[builderStrategyId, optimiserStrategyId, demoWriterStrategyId, demoDirectorStrategyId].map(
+        (id): [string, typeof platformServiceConfig | typeof demoCutConfig] => [
+          strategyKey(id, 1),
+          platformServiceConfig,
+        ],
+      ),
+      [strategyKey(demoCutStrategyId, 1), demoCutConfig],
+    ],
     platformCapabilities: [evalCapability, enrichmentWork.capability, datasetSearchWork.capability],
     ...(input.state ? { state: input.state } : {}),
     observe: (log: EventLog) =>
@@ -1571,6 +1633,11 @@ export const createPlatform = async (input: PlatformInput) => {
     sync,
     blobStore,
   } = runtime;
+  // The one intake for files a person sends with a question or in the playground (ADR 0077).
+  const uploads = runtimeDocumentStore(
+    blobStore,
+    input.uploadConvert ? { convert: input.uploadConvert } : {},
+  );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
     ...input.configurables,
@@ -1991,6 +2058,7 @@ export const createPlatform = async (input: PlatformInput) => {
       runtimeDocumentTypes(
         (await definitions.get('Service', compiled.service.tenant, compiled.service.id))?.definition
           .spec,
+        { converted: Boolean(input.uploadConvert) },
       ),
     media: async (compiled) =>
       runtimeMediaTypes(
@@ -2310,15 +2378,32 @@ export const createPlatform = async (input: PlatformInput) => {
     envOn: input.envFlags ?? [],
     ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
   });
+  const liveDraftLog = input.liveDrafts?.log;
+  const liveDrafts =
+    input.liveDrafts && liveDraftLog
+      ? createLiveDrafts({
+          bus: input.liveDrafts.bus ?? memoryLiveBus(),
+          log: liveDraftLog,
+          configEntries: configurables.store,
+          ...(input.now ? { now: input.now } : {}),
+          ...(input.liveDrafts.limits ? { limits: input.liveDrafts.limits } : {}),
+          ...(input.liveDrafts.streamMs ? { streamMs: input.liveDrafts.streamMs } : {}),
+          ...(input.liveDrafts.heartbeatMs ? { heartbeatMs: input.liveDrafts.heartbeatMs } : {}),
+          ...(input.liveDrafts.onError ? { onError: input.liveDrafts.onError } : {}),
+        })
+      : undefined;
   const moduleDeps: ModuleDeps = {
     platformTenant,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
+    ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
     catalog: config.catalog,
     definitions,
     plugins,
     settings,
     configEntries: configurables.store,
+    ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
+    blockDrafts: input.blockDrafts ?? new InMemoryBlockDrafts(),
     flags,
     models,
     knowledge,
@@ -2336,6 +2421,8 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.appVersion ? { appVersion: input.appVersion } : {}),
     ...(input.demoRecorderKeyDigest ? { demoRecorderKeyDigest: input.demoRecorderKeyDigest } : {}),
     ...(input.demoRecorder ? { demoRecorder: input.demoRecorder } : {}),
+    ...(input.demoRecorderTrust ? { demoRecorderTrust: input.demoRecorderTrust } : {}),
+    ...(input.demoRecorderJob ? { demoRecorderJob: input.demoRecorderJob } : {}),
     tenantSecrets,
     traceSinks,
     sinkLabels: sinkLabelService,
@@ -2344,6 +2431,7 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.tracing ? { tracing: input.tracing } : {}),
     connections,
     blobs: blobStore,
+    uploads,
     prices,
     quota,
     tenantOperations,
@@ -2381,6 +2469,7 @@ export const createPlatform = async (input: PlatformInput) => {
     webhooks,
     sync: resync,
     onChange: (topic, listener) => input.changes?.on(topic, listener) ?? (() => undefined),
+    ...(liveDrafts ? { liveDrafts } : {}),
     knowledgeAdapters,
     secrets: catalogSecrets,
     ...(input.tokenProviders ? { tokenProviders: input.tokenProviders } : {}),
@@ -2518,6 +2607,7 @@ export const createPlatform = async (input: PlatformInput) => {
       return outcome;
     };
 
+  const hostThemes = themeChecks(configEntries);
   const mount = <E extends Env, S extends Schema, B extends string>(
     app: Hono<E, S, B>,
     admin?: Admin,
@@ -2530,6 +2620,7 @@ export const createPlatform = async (input: PlatformInput) => {
       issuer: input.endpoints?.issuer,
       altinnResource: input.endpoints?.altinnResource,
       platformLogin: input.platformLogin,
+      theme: hostThemes.hostTheme,
     });
     app.use('*', clientCors(clients));
     for (const path of [
@@ -2630,6 +2721,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         traces: { enabled: Boolean(input.traces?.()), content: Boolean(input.traces?.()?.content) },
         drafts,
+        convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
@@ -2668,6 +2760,14 @@ export const createPlatform = async (input: PlatformInput) => {
       if (!principal) return problem(c, 401, 'Du er ikke logget inn');
       if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
       return c.json({ data: runtime.quarantined() });
+    });
+    // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+    // knowledge.check lists and nothing deletes (issue 250). It names datasets of every organisation.
+    app.get('/operator/knowledge/orphans', async (c) => {
+      const principal = (await callerOf(c.req.raw))?.principal;
+      if (!principal) return problem(c, 401, 'Du er ikke logget inn');
+      if (principal.kind !== 'operator') return problem(c, 403, 'Ikke tillatt');
+      return c.json({ data: (await input.knowledgeOrphans?.list()) ?? [] });
     });
     const caller = async (request: Request) => principalAuth.authenticate(request);
     documentDatasetRoutes(app, ['models']);
@@ -2762,7 +2862,7 @@ export const createPlatform = async (input: PlatformInput) => {
         overridePolicy,
         modelsOf,
         conversations: conversationTurns(conversations, callerOf, conversationId),
-        ...(blobStore ? { documents: runtimeDocumentStore(blobStore) } : {}),
+        ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
             const found = await blobStore.get({ tenant, path });
@@ -2790,7 +2890,22 @@ export const createPlatform = async (input: PlatformInput) => {
             async (publisher) =>
               (await directory.list()).find((t) => t.orgNumber === publisher)?.name,
           );
-          return { ...shown, blocks };
+          const looks = await interfaceLooksOf(
+            lookStylesheetsOf(configEntries),
+            await resolveInterfaceLooks(definitions, tenant, shown.layout),
+          );
+          const theme = await hostThemes.hostTheme(
+            tenant,
+            shown.theme,
+            entry.environment ?? productionEnvironment,
+          );
+          return {
+            ...shown,
+            theme,
+            blocks,
+            looks,
+            ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
+          };
         },
         serviceSchema: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
@@ -3020,7 +3135,10 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    themeProblems: async (d: Definition) =>
+      (await modules.find((m) => m.id === 'themes')?.checkPublish?.(d, d.metadata.tenant)) ?? [],
     liveSessions: runtime.liveSessions,
+    liveDrafts: moduleDeps.liveDrafts,
     ingestion: config.ingestion,
     gates: configurables.gates,
     guardrailRules: configurables.rules,

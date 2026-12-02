@@ -529,6 +529,7 @@ export interface UsageReport {
     title?: string;
     usage: UsageTotals;
     latency?: { p50Ms: number; p95Ms: number; runs: number } | null;
+    people?: number | null;
   }[];
   byModel: { model: string; source?: UsageSourceId; usage: UsageTotals }[];
   bySubject?: {

@@ -314,6 +314,7 @@ const Failed = ({
   const parsed = failure.command ? parseCommands(failure.command) : undefined;
   const command = parsed?.ok ? parsed.commands[0] : undefined;
   const shot = `failed-step-${failure.step}.png`;
+  const startPage = failure.step === 0 && failure.command !== undefined;
   return (
     <>
       <div className="page-header">
@@ -323,11 +324,13 @@ const Failed = ({
           </Tag>
         </div>
         <Heading level={1} data-size="md">
-          {failure.step === 0
-            ? t('demos.failedStartTitle')
-            : t('demos.failedTitle', { step: failure.step, steps: recording.steps })}
+          {failure.step > 0
+            ? t('demos.failedTitle', { step: failure.step, steps: recording.steps })
+            : startPage
+              ? t('demos.failedStartTitle')
+              : t('demos.failedBeforeStartTitle')}
         </Heading>
-        {failure.step === 0 && demo?.ready ? (
+        {startPage && demo?.ready ? (
           <p className="intro">{t('demos.failedStartText', { ready: demo.ready })}</p>
         ) : null}
       </div>
@@ -456,7 +459,9 @@ export const RecordingScreen = ({ api, id }: { api: ApiClient; id: string }) => 
         <Failed api={api} recording={found} demo={demo} />
       ) : found.status === 'cancelled' ? (
         <EmptyState title={t('demos.cancelledTitle')}>
-          <Paragraph>{t('demos.cancelledText', { who: actorName(found.cancelledBy) })}</Paragraph>
+          <Paragraph>
+            {t('demos.cancelledText', { who: actorName(found.cancelledBy, t) })}
+          </Paragraph>
           <Link href={demoHref(found.demo)}>{t('demos.toDemo')}</Link>
         </EmptyState>
       ) : (

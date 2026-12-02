@@ -4,13 +4,23 @@ import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   boardMarks,
+  cardEffects,
   colorSchemes,
   definitionIdPattern,
+  demoDensities,
   demoPagePattern,
+  demoVoiceOf,
   demoVoiceProviders,
+  densityProblem,
+  diagramText,
+  filmStyleProblem,
+  filmStyles,
   maxCostCapUsd,
   sceneProblem,
   secretPathIn,
+  sectionMusics,
+  stepEffects,
+  stepSoundProblem,
   type DemoVoiceProvider,
   type Principal,
 } from '@genai/contracts';
@@ -134,71 +144,103 @@ export const musicBeds = ['pulse'] as const;
 
 const sceneText = (max: number) => z.string().trim().min(1).max(max);
 
-const sceneItem = z.union([
-  sceneText(80),
-  z.strictObject({ text: sceneText(80), cue: sceneText(40).optional() }),
+const itemOf = (length: number) =>
+  z.union([
+    sceneText(length),
+    z.strictObject({ text: sceneText(length), cue: sceneText(40).optional() }),
+  ]);
+
+const sceneItem = itemOf(80);
+const diagramItem = itemOf(diagramText);
+
+const sceneShapes = z.discriminatedUnion('template', [
+  z.strictObject({
+    template: z.literal('title'),
+    title: sceneText(80).optional(),
+    logo: z.boolean().optional(),
+    subtitle: sceneText(120).optional(),
+    centre: sceneText(40).optional(),
+    items: z.array(sceneItem).min(1).max(6).optional(),
+    base: sceneText(120).optional(),
+    reveal: z.boolean().optional(),
+  }),
+  z.strictObject({
+    template: z.literal('screen'),
+    title: sceneText(80),
+    question: sceneText(80).optional(),
+    series: z.strictObject({ n: z.number(), of: z.number() }).optional(),
+  }),
+  z.strictObject({
+    template: z.literal('board'),
+    title: sceneText(80),
+    columns: z
+      .array(
+        z.strictObject({
+          title: sceneText(60),
+          mark: z.enum(boardMarks),
+          items: z.array(sceneItem).min(1).max(8),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  z.strictObject({
+    template: z.literal('code'),
+    eyebrow: sceneText(60).optional(),
+    title: sceneText(60),
+    text: sceneText(200).optional(),
+    definition: z.string().regex(definitionIdPattern),
+    lines: z.number().int().min(3).max(14).optional(),
+  }),
+  z.strictObject({
+    template: z.literal('close'),
+    question: sceneText(80).optional(),
+    action: sceneText(40).optional(),
+    address: sceneText(60),
+  }),
+  z.strictObject({
+    template: z.literal('diagram'),
+    title: sceneText(80).optional(),
+    centre: sceneText(diagramText),
+    parts: z.array(diagramItem).min(1).max(6),
+    groups: z.array(diagramItem).min(1).max(6).optional(),
+  }),
 ]);
 
-export const demoScene = z
-  .discriminatedUnion('template', [
-    z.strictObject({
-      template: z.literal('title'),
-      title: sceneText(80).optional(),
-      logo: z.boolean().optional(),
-      subtitle: sceneText(120).optional(),
-      centre: sceneText(40).optional(),
-      items: z.array(sceneItem).min(1).max(6).optional(),
-      base: sceneText(120).optional(),
-    }),
-    z.strictObject({
-      template: z.literal('screen'),
-      title: sceneText(80),
-      question: sceneText(80).optional(),
-    }),
-    z.strictObject({
-      template: z.literal('board'),
-      title: sceneText(80),
-      columns: z
-        .array(
-          z.strictObject({
-            title: sceneText(60),
-            mark: z.enum(boardMarks),
-            items: z.array(sceneItem).min(1).max(8),
-          }),
-        )
-        .min(1)
-        .max(3),
-    }),
-    z.strictObject({
-      template: z.literal('code'),
-      eyebrow: sceneText(60).optional(),
-      title: sceneText(60),
-      text: sceneText(200).optional(),
-      definition: z.string().regex(definitionIdPattern),
-      lines: z.number().int().min(3).max(14).optional(),
-    }),
-    z.strictObject({
-      template: z.literal('close'),
-      question: sceneText(80).optional(),
-      action: sceneText(40).optional(),
-      address: sceneText(60),
-    }),
-  ])
-  .superRefine((scene, ctx) => {
-    const problem = sceneProblem(scene);
+const sceneFor = (reader: 'api' | 'recorder') =>
+  sceneShapes.superRefine((scene, ctx) => {
+    const problem = sceneProblem(scene, reader);
     if (problem) ctx.addIssue({ code: 'custom', message: problem });
   });
 
-export const demoStep = z.strictObject({
-  say: z.string().trim().min(1).max(1000),
-  spoken: spoken.optional(),
-  do: z.array(command).max(20).optional(),
-  hold: z.number().min(0).max(10).optional(),
-  chapter: z.string().trim().min(1).max(60).optional(),
-  focus: focus.optional(),
-  scene: demoScene.optional(),
-  page: z.string().regex(demoPagePattern, 'page is a path on the demo app').optional(),
-});
+export const demoScene = sceneFor('api');
+export const filmScene = sceneFor('recorder');
+
+const soundOf = <T extends readonly [string, ...string[]]>(values: T, field: string) =>
+  z.enum(values, { error: (issue) => stepSoundProblem({ chapter: '', [field]: issue.input }) });
+
+export const sceneIdPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+export const demoStep = z
+  .strictObject({
+    id: z.string().regex(sceneIdPattern, 'a scene id is a short lowercase slug').optional(),
+    say: z.string().trim().min(1).max(1000),
+    spoken: spoken.optional(),
+    do: z.array(command).max(20).optional(),
+    hold: z.number().min(0).max(10).optional(),
+    chapter: z.string().trim().min(1).max(60).optional(),
+    focus: focus.optional(),
+    scene: filmScene.optional(),
+    page: z.string().regex(demoPagePattern, 'page is a path on the demo app').optional(),
+    still: z.literal(true, { error: 'still is true or left out' }).optional(),
+    music: soundOf(sectionMusics, 'music').optional(),
+    effect: soundOf(stepEffects, 'effect').optional(),
+    cardEffect: soundOf(cardEffects, 'cardEffect').optional(),
+  })
+  .superRefine((step, ctx) => {
+    const problem = stepSoundProblem(step);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
 
 export const demoFields = z.strictObject({
   title: z.string().trim().min(1).max(200),
@@ -225,10 +267,24 @@ export const demoFields = z.strictObject({
   exampleData: z.boolean().optional(),
   scrub: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   colorScheme: z.enum(colorSchemes).optional(),
+  style: z.enum(filmStyles, { error: (issue) => filmStyleProblem(issue.input) }).optional(),
+  density: z.enum(demoDensities, { error: (issue) => densityProblem(issue.input) }).optional(),
+  claims: z
+    .array(
+      z.strictObject({
+        text: z.string().trim().min(1).max(300),
+        source: z.string().trim().max(500).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   steps: z.array(demoStep).min(1).max(50),
 });
 
 export const demoSpec = demoFields.superRefine((spec, ctx) => {
+  const ids = spec.steps.flatMap((s) => (s.id ? [s.id] : []));
+  if (new Set(ids).size !== ids.length)
+    ctx.addIssue({ code: 'custom', path: ['steps'], message: 'each scene id is used once' });
   const path = secretPathIn(spec);
   if (path)
     ctx.addIssue({
@@ -259,6 +315,23 @@ export const recordingRequest = z
     editOf: z.uuid().optional(),
     instruction: z.string().trim().min(1).max(2000).optional(),
     costCapUsd: z.number().positive().max(maxCostCapUsd).optional(),
+    retakeOf: z.uuid().optional(),
+    retakeSteps: z
+      .array(z.number().int().min(1).max(50))
+      .min(1)
+      .max(50)
+      .refine((steps) => new Set(steps).size === steps.length, {
+        message: 'each step is retaken once',
+      })
+      .optional(),
+  })
+  .refine((r) => (r.retakeOf === undefined) === (r.retakeSteps === undefined), {
+    message: 'retakeOf and retakeSteps go together',
+    path: ['retakeSteps'],
+  })
+  .refine((r) => r.retakeOf === undefined || (r.upTo === undefined && r.editOf === undefined), {
+    message: 'a retake replaces steps of a whole film, without upTo or editOf',
+    path: ['retakeOf'],
   })
   .refine((r) => (r.editOf === undefined) === (r.instruction === undefined), {
     message: 'editOf and instruction go together',
@@ -357,15 +430,19 @@ export interface RecordingSpec {
   editOf?: string;
   instruction?: string;
   costCapUsd?: number;
+  requesterAdmitted?: boolean;
   costUsd?: number;
   lines?: z.infer<typeof lineScore>[];
   sound?: z.infer<typeof soundReport>;
+  retakeOf?: string;
+  retakeSteps?: number[];
 }
 
 export const recordingFileTypes: Record<string, { contentType: string; maxBytes: number }> = {
   'demo.mp4': { contentType: 'video/mp4', maxBytes: 100 * 1024 * 1024 },
   'demo.srt': { contentType: 'application/x-subrip', maxBytes: 256 * 1024 },
   'poster.jpg': { contentType: 'image/jpeg', maxBytes: 2 * 1024 * 1024 },
+  'contact.jpg': { contentType: 'image/jpeg', maxBytes: 2 * 1024 * 1024 },
   'sample.mp3': { contentType: 'audio/mpeg', maxBytes: 1024 * 1024 },
   'capture.mp4': { contentType: 'video/mp4', maxBytes: 100 * 1024 * 1024 },
   'events.json': { contentType: 'application/json', maxBytes: 2 * 1024 * 1024 },
@@ -387,6 +464,93 @@ export const recordingFileType = (name: string) =>
       : voiceClip.test(name)
         ? { contentType: 'audio/mpeg', maxBytes: 2 * 1024 * 1024 }
         : undefined);
+
+export const voiceSampleKind = 'demo-voice-sample';
+export const voiceSampleStatuses = ['queued', 'ready', 'failed'] as const;
+export const voiceSampleMaxBytes = 1024 * 1024;
+
+export interface VoiceSampleSpec {
+  voice: string;
+  status: (typeof voiceSampleStatuses)[number];
+  requestedBy?: string;
+  requestedAt?: string;
+  costCapUsd?: number;
+  costUsd?: number;
+  size?: number;
+  finishedAt?: string;
+  failure?: string;
+}
+
+export const voiceSampleRequest = z.strictObject({
+  costCapUsd: z.number().positive().max(maxCostCapUsd).optional(),
+});
+
+export const voiceSampleFailure = z.strictObject({ message: z.string().trim().min(1).max(2000) });
+
+export const voiceSampleCost = z.coerce.number().min(0).max(1000);
+
+export const voiceSampleBlobPath = (voice: string) => `demos/voices/${voice}/sample.mp3`;
+
+export const latestVoiceSample = async (store: ConfigEntryStore, voice: string) =>
+  (await store.history(voiceSampleKind, platformScope, voice)).at(-1) as
+    ConfigEntry<VoiceSampleSpec> | undefined;
+
+export const demoDraftRequest = z.strictObject({
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .refine(
+      (text) => !secretPathIn(text),
+      'this looks like a key or token; keys belong in Key Vault, never in a demo',
+    ),
+  app: z.enum(demoApps).optional(),
+  demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
+  minutes: z.number().int().min(1).max(5).optional(),
+});
+
+const listMark = /^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+/;
+
+export const draftLinesOf = (description: string) =>
+  description
+    .split(/\r?\n/)
+    .map((line) => line.replace(listMark, ''))
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 50)
+    .map((line) => line.slice(0, 1000));
+
+const titleOf = (line: string) => {
+  let end = line.length;
+  while (end > 0 && '.!?:'.includes(line[end - 1] ?? '')) end--;
+  const plain = line.slice(0, end) || line;
+  if (plain.length <= 80) return plain;
+  const cut = plain.slice(0, 80);
+  return cut.slice(0, Math.max(cut.lastIndexOf(' '), 40)).trim();
+};
+
+const consoleWords = /\b(?:konsoll(?:en|et|er|ene)?|console|operat(?:ø|o)r(?:en|er|ene)?)\b/i;
+
+export const draftDemo = (
+  request: z.infer<typeof demoDraftRequest>,
+  settings: Pick<DemoSettings, 'voice' | 'viewport'>,
+): DemoSpec => {
+  const lines = draftLinesOf(request.description);
+  const app = request.app ?? (consoleWords.test(request.description) ? 'console' : 'portal');
+  return {
+    title: titleOf(lines[0] ?? request.description),
+    description: request.description.slice(0, 1000),
+    audience: [],
+    language: demoVoiceOf(settings.voice)?.language ?? 'nb-NO',
+    voice: settings.voice,
+    viewport: settings.viewport,
+    app,
+    path: app === 'portal' ? '/#/' : '/',
+    steps: lines.map((say) => ({ say })),
+  };
+};
 
 export const isEditSource = (spec: Pick<RecordingSpec, 'status' | 'files' | 'upTo'>) =>
   spec.status === 'recorded' &&

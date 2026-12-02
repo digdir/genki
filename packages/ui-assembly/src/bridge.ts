@@ -67,7 +67,7 @@ export const frameGate = (options: { events: readonly BlockEvent[]; now?: () => 
     if (bytesOf(JSON.stringify(message)) > bridgeLimits.frameMessageBytes) return undefined;
     if (message.type !== 'event') return message;
     if (!allowed.has(message.name)) return undefined;
-    if (message.name === 'notify' || message.name === 'ask') {
+    if (message.name === 'notify' || message.name === 'ask' || message.name === 'copy') {
       if (at - (last.get(message.name) ?? Number.NEGATIVE_INFINITY) < bridgeLimits.notifyEveryMs)
         return undefined;
       last.set(message.name, at);

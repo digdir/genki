@@ -117,7 +117,13 @@ export interface TenantPerson {
   id: string;
   name: string;
   rights: string[];
-  lastLogin?: string | null;
+}
+
+export interface TenantPeople {
+  people: TenantPerson[];
+  at: string;
+  stale: boolean;
+  source: 'altinn' | 'test-data' | 'entra-groups';
 }
 
 export interface AuditFilter {

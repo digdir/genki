@@ -25,7 +25,7 @@ const enFormat = createFormat('en');
 describe('shared helpers in English', () => {
   it('words statuses, actors, rights and reasons in English', () => {
     expect(statusOf('failed', en)).toEqual({ text: 'Failed', color: 'danger' });
-    expect(actorLabel('operator:ola', en)).toBe('Digdir');
+    expect(actorLabel('operator:ola', en)).toBe('genki administrator');
     expect(actorLabel('user:kari', en)).toBe('Employee at the organisation');
     expect(rightLabel(en, 'manage-services')).toBe('Manage services');
     expect(needsRight('view-usage', en)).toBe('You need the right "See usage and cost".');
@@ -102,8 +102,11 @@ describe('screens in English', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'You do not have access yet' }),
     ).toBeTruthy();
-    expect(screen.getByRole('textbox').textContent).toContain('give me the right "Use services"');
+    expect(screen.getByRole('textbox').textContent).toContain(
+      'give me the right «Bruke tjenester» on the resource «Generativ KI-plattform» in Altinn',
+    );
     expect(screen.getByText('Manage document collections')).toBeTruthy();
+    expect(screen.getByText('Add to the catalogue')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(screen.getByRole('button', { name: 'Checking your access' })).toBeTruthy();
   });

@@ -31,6 +31,7 @@ export interface PlacedBlock {
   settings?: BlockSettings | undefined;
   /** The Block definition it pins, `<publisher>/<id>@<version>` (ADR 0067). */
   ref?: string | undefined;
+  slots?: Readonly<Record<string, readonly unknown[]>> | undefined;
 }
 
 /** What the builder edits, and what could be stored as a frontend definition (V2-0006). */

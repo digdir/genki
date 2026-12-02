@@ -7,6 +7,7 @@ export const codeMs = 60_000;
 export const retryMs = 30_000;
 export const accessMs = 15 * 60_000;
 export const grantMs = 8 * 3600_000;
+export const handoffMs = 8 * 3600_000;
 
 const hostname = 'design-connector';
 
@@ -19,6 +20,17 @@ export interface PendingRequest {
   scope: string;
   browserHash: string;
   startedAt: number;
+}
+
+export interface Handoff {
+  id: string;
+  element: string;
+  publisher?: string;
+  edition: number;
+  selection: string[];
+  text: string;
+  createdAt: number;
+  answered?: { edition: number; at: number };
 }
 
 export interface Grant {
@@ -55,6 +67,9 @@ export const personKey = (principal: Pick<Principal, 'issuer' | 'subject'>) =>
   hash('person', `${principal.issuer}\u0000${principal.subject}`);
 
 const opaque = /^[A-Za-z0-9_-]{43}$/;
+
+const handoffKey = (principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) =>
+  hash('handoff', `${personKey(principal)}\u0000${tenant}`);
 
 const parse = <T>(payload: string): T | undefined => {
   try {
@@ -273,6 +288,55 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
       await store.delete(partition, hash('access', token));
     },
 
+    async handoff(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
+      const found = await store.get(partition, handoffKey(principal, tenant));
+      if (!found || found.client !== 'handoff' || found.expiresAt <= now()) return undefined;
+      return parse<Handoff>(found.payload);
+    },
+    async putHandoff(
+      principal: Pick<Principal, 'issuer' | 'subject'>,
+      tenant: string,
+      handoff: Omit<Handoff, 'createdAt'>,
+    ) {
+      const key = handoffKey(principal, tenant);
+      const next = row('handoff', now() + handoffMs, { ...handoff, createdAt: now() }, [
+        personKey(principal),
+      ]);
+      if (!(await store.claim(partition, key, next)))
+        await store.update(partition, key, async () => next);
+    },
+    async answerHandoff(
+      principal: Pick<Principal, 'issuer' | 'subject'>,
+      tenant: string,
+      id: string,
+      edition: number,
+    ) {
+      await store.update(partition, handoffKey(principal, tenant), async (current) => {
+        const handoff = parse<Handoff>(current.payload);
+        if (current.client !== 'handoff' || handoff?.id !== id) return current;
+        return {
+          ...current,
+          payload: JSON.stringify({ ...handoff, answered: { edition, at: now() } }),
+        };
+      });
+    },
+    async dropHandoff(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
+      await store.delete(partition, handoffKey(principal, tenant));
+    },
+    async markUsed(grant: Grant) {
+      const key = hash('used', `${personKey(grant.principal)}\u0000${grant.tenant}`);
+      const next = row('used', grant.expiresAt, { at: now() }, [personKey(grant.principal)]);
+      if (!(await store.claim(partition, key, next)))
+        await store.update(partition, key, async () => next);
+    },
+    async lastUsed(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
+      const found = await store.get(
+        partition,
+        hash('used', `${personKey(principal)}\u0000${tenant}`),
+      );
+      if (!found || found.client !== 'used' || found.expiresAt <= now()) return undefined;
+      return parse<{ at: number }>(found.payload)?.at;
+    },
     async endFor(principal: Pick<Principal, 'issuer' | 'subject'>) {
       return store.endByLogoutKeys([personKey(principal)]);
     },

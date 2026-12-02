@@ -36,7 +36,7 @@ export interface Problem {
 
 export type Residency = 'norway' | 'eu' | 'global';
 
-export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning';
+export type Capability = 'stream' | 'tools' | 'json-schema' | 'reasoning' | 'vision';
 export type BuiltInOperation = 'chat' | 'decide';
 export type ModelOperation = string;
 
@@ -216,10 +216,12 @@ export interface AuditEntry {
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
   reason: string;
+  systemReason?: true;
   actorName?: string;
   actorOrg?: string;
   tenantName?: string;
@@ -1065,6 +1067,16 @@ export interface QuarantinedDefinition {
   version?: number | string;
   errors: (string | { path?: string; message: string })[];
   at: string;
+}
+
+/** Data on the knowledge server for a dataset the catalog has never known (issue 250). */
+export interface KnowledgeOrphan {
+  dataset: string;
+  generations: string[];
+  documents: number;
+  chunks: number;
+  lastChange?: string;
+  checkedAt: string;
 }
 
 export type ApiBindings = Record<ModelOperation, string>;

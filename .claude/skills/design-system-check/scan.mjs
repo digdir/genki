@@ -26,18 +26,23 @@ const ELEMENTS = [
   [/<input\b[^>]*type=["']file["']/, 'EXPERIMENTAL_FileUpload', doc('file-upload')],
   [
     /<input\b(?![^>]*type=["'](?:checkbox|radio|search|file|hidden)["'])/,
-    'Textfield (or Field + Input)',
+    'Field + Input (Textfield, if it is a text field)',
     doc('textfield'),
   ],
   [/<select\b/, 'Select', doc('select')],
   [/<textarea\b/, 'Textarea', doc('textarea')],
   [/<table\b/, 'Table', doc('table')],
-  [/<a\s/, 'Link (or Button asChild for a link that looks like a button)', doc('link')],
+  [
+    /<a(?:\s|>|$)/,
+    'Link (or Button asChild for a link that looks like a button)',
+    doc('link'),
+    true,
+  ],
   [/<dialog\b/, 'Dialog', doc('dialog')],
   [/<details\b/, 'Details', doc('details')],
   [/<hr\b/, 'Divider', doc('divider')],
-  [/<(?:ul|ol)\b/, 'List.Unordered / List.Ordered', doc('list')],
-  [/<h[1-6]\b/, 'Heading', doc('heading')],
+  [/<(?:ul|ol)\b/, 'List.Unordered / List.Ordered', doc('list'), true],
+  [/<h[1-6]\b/, 'Heading', doc('heading'), true],
   [/<p\b/, 'Paragraph', doc('paragraph')],
   [/<label\b/, 'Label (inside Field)', doc('label')],
   [/<fieldset\b/, 'Fieldset', doc('fieldset')],
@@ -100,7 +105,7 @@ const CSS_RULES = [
     'colour',
   ],
   [
-    /(?<![\w-])(?:padding|margin|gap|row-gap|column-gap|inset|top|right|bottom|left)(?:-[a-z]+)?\s*:[^;]*\b(?!0px)\d+(?:\.\d+)?(?:px|rem|em)\b/,
+    /(?<![\w-])(?:padding|margin|gap|row-gap|column-gap|inset|top|right|bottom|left)(?:-[a-z]+)*\s*:[^;]*\b(?!0px\b|1px\b)\d+(?:\.\d+)?(?:px|rem|em)\b/,
     'spacing token: --ds-size-*',
     TOKENS.size,
     'spacing',
@@ -155,6 +160,8 @@ const CSS_RULES = [
   ],
 ];
 
+const COMMENT_ONLY = /^\s*(?:\/\/|\/\*|\*|\{\s*\/\*)/;
+
 const SKIP_DIR = /(?:^|\/)(?:node_modules|dist|build|coverage|vendor|\.git|\.claude)(?:\/|$)/;
 const SKIP_FILE = /\.(?:test|spec|stories|test-utils)\.[jt]sx?$|\.d\.ts$/;
 const WANTED = /\.(?:tsx|jsx|css)$/;
@@ -167,60 +174,98 @@ const walk = (path) => {
   return readdirSync(path).flatMap((name) => walk(join(path, name)));
 };
 
+const fail = (message) => {
+  console.error(message);
+  process.exit(2);
+};
+
+const run = (...args) =>
+  execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    maxBuffer: 256 * 1024 * 1024,
+  });
 const git = (...args) =>
-  execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  run(...args)
     .split('\n')
     .filter(Boolean);
+const gitZ = (...args) =>
+  run(...args)
+    .split('\0')
+    .filter(Boolean);
 
-const root = git('rev-parse', '--show-toplevel')[0];
+const cwd = process.cwd();
+let root;
+try {
+  root = git('rev-parse', '--show-toplevel')[0];
+} catch {
+  fail('Not inside a git repository.');
+}
 process.chdir(root);
 
 const flags = new Set(['--all', '--summary']);
 const args = process.argv.slice(2);
+const unknown = args.find((a) => a.startsWith('--') && !flags.has(a));
+if (unknown) fail(`Unknown flag ${unknown}. Flags: ${[...flags].join(', ')}.`);
 const paths = args.filter((a) => !flags.has(a));
+const diffRun = !args.includes('--all') && paths.length === 0;
+
 let files;
+let base;
+let untracked = new Set();
 if (args.includes('--all')) {
   files = ['apps', 'packages'].flatMap((top) =>
     readdirSync(top).flatMap((name) => walk(join(top, name, 'src'))),
   );
 } else if (paths.length > 0) {
-  files = paths.flatMap(walk);
+  const missing = paths.find((p) => !statSync(resolve(cwd, p), { throwIfNoEntry: false }));
+  if (missing) fail(`No such file or folder: ${missing}`);
+  files = paths.map((p) => relative(root, resolve(cwd, p))).flatMap(walk);
 } else {
+  try {
+    base = git('merge-base', 'origin/main', 'HEAD')[0];
+  } catch {
+    fail('Cannot find origin/main to compare with. Run git fetch origin, or name paths to scan.');
+  }
+  untracked = new Set(gitZ('ls-files', '-z', '--others', '--exclude-standard'));
   const changed = new Set([
-    ...git('diff', '--name-only', '--diff-filter=ACMR', 'origin/main...HEAD'),
-    ...git('diff', '--name-only', '--diff-filter=ACMR', 'HEAD'),
-    ...git('ls-files', '--others', '--exclude-standard'),
+    ...gitZ('diff', '-z', '--name-only', '--diff-filter=ACMR', '-M', base),
+    ...untracked,
   ]);
   files = [...changed].flatMap(walk);
 }
 
 /** In a diff run, only lines the change touched; elsewhere every line. */
 const touched = new Map();
-if (!args.includes('--all') && paths.length === 0) {
+if (diffRun) {
+  const changedLines = new Map();
+  let current;
+  for (const row of run('diff', '-U0', '-M', base).split('\n')) {
+    const header = /^\+\+\+ b\/(.*?)\t?$/.exec(row);
+    if (header) {
+      current = new Set();
+      changedLines.set(header[1], current);
+      continue;
+    }
+    const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(row);
+    if (!hunk || !current) continue;
+    const start = Number(hunk[1]);
+    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+    for (let n = start; n < start + count; n += 1) current.add(n);
+  }
   for (const file of files) {
-    const lines = new Set();
-    let tracked = true;
-    try {
-      git('ls-files', '--error-unmatch', file);
-    } catch {
-      tracked = false;
-    }
-    if (!tracked) continue; // a new file: every line is the change's
-    const diff = execFileSync('git', ['diff', '-U0', 'origin/main', '--', file], {
-      encoding: 'utf8',
-    });
-    for (const hunk of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
-      const start = Number(hunk[1]);
-      const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      for (let n = start; n < start + count; n += 1) lines.add(n);
-    }
-    touched.set(file, lines);
+    if (!untracked.has(file)) touched.set(file, changedLines.get(file) ?? new Set());
   }
 }
 
 const findings = [];
 const add = (file, line, kind, instead, link, text) =>
   findings.push({ file, line, kind, instead, link, text: text.trim().slice(0, 140) });
+
+const declarations = (line) => {
+  if (line.includes('{')) return line.slice(line.indexOf('{') + 1);
+  return /^\s*[#.\w[*&>~+][^:()]*,\s*$/.test(line) ? '' : line;
+};
 
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
@@ -231,11 +276,8 @@ for (const file of files) {
 
   lines.forEach((text, index) => {
     const n = index + 1;
-    if (only && !only.has(n)) return;
-    if (/ds-ok:/.test(text) || /ds-ok:/.test(lines[index - 1] ?? '')) return;
-
+    let code = text;
     if (isCss) {
-      let code = text;
       if (inComment) {
         const end = code.indexOf('*/');
         if (end < 0) return;
@@ -248,6 +290,15 @@ for (const file of files) {
         code = code.slice(0, open);
         inComment = true;
       }
+    }
+    if (only && !only.has(n)) return;
+    if (
+      /ds-ok:/.test(text) ||
+      (COMMENT_ONLY.test(lines[index - 1] ?? '') && /ds-ok:/.test(lines[index - 1]))
+    )
+      return;
+
+    if (isCss) {
       // A value that falls back to a token, or sits inside var(), is themed already.
       let bare = code;
       for (let prev = ''; prev !== bare;) {
@@ -255,17 +306,17 @@ for (const file of files) {
         bare = bare.replace(/var\([^()]*\)/g, 'var()');
       }
       for (const [pattern, instead, link, kind] of CSS_RULES) {
-        if (pattern.test(kind === 'override' ? code : bare))
-          add(file, n, `css:${kind}`, instead, link, text);
+        const subject = kind === 'override' ? code : kind === 'colour' ? declarations(bare) : bare;
+        if (pattern.test(subject)) add(file, n, `css:${kind}`, instead, link, text);
       }
       return;
     }
 
     if (ICON_IMPORT.test(text))
       add(file, n, 'icons', 'Aksel icons: @navikt/aksel-icons', TOKENS.icons, text);
-    for (const [pattern, instead, link] of ELEMENTS) {
+    for (const [pattern, instead, link, consider] of ELEMENTS) {
       if (pattern.test(text) && !/ds-sr-only/.test(text)) {
-        add(file, n, 'element', instead, link, text);
+        add(file, n, consider ? 'element:consider' : 'element', instead, link, text);
         break;
       }
     }

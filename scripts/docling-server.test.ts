@@ -233,6 +233,18 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
       expect(read(`infra/env/${file}.bicepparam`), file).not.toContain('docling-api-key');
   });
 
+  it('the template keeps 2 Docling replicas from ingestion for uploads', () => {
+    const { env: worker } = workerDocling();
+    // One conversion a replica: ingestion takes all but 2, which files sent with a question use (ADR 0077).
+    expect(worker).toContain(
+      `{"name":"KNOWLEDGE_CONVERT_CONCURRENCY","value":"[string(sub(parameters('doclingMaxReplicas'), variables('uploadDoclingReplicas')))]"}`,
+    );
+    expect(worker).toContain(
+      `{"name":"UPLOAD_CONVERT_CONCURRENCY","value":"[string(variables('uploadDoclingReplicas'))]"}`,
+    );
+    expect(template().variables.uploadDoclingReplicas).toBe(2);
+  });
+
   it('reaches the Docling server only by internal TCP ingress, scaling from zero on open connections', () => {
     const { ingress } = docling().properties.configuration as { ingress: Record<string, unknown> };
     expect(ingress).toMatchObject({
@@ -254,12 +266,13 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     const { env: worker, url } = workerDocling();
     // The internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001 (issue 867).
     expect(worker).toContain(`{"name":"DOCLING_URL","value":"[variables('doclingUrl')]"}`);
-    expect(url).toBe("[format('http://{0}:5001', format('{0}-docling', parameters('name')))]");
+    expect(url).toBe("[format('http://{0}-docling:5001', parameters('name'))]");
     expect(read('infra/modules/containerapps.bicep')).toContain(`name: '\${name}-docling'`);
     // No switch: the same template gives both environments the server.
     for (const file of ['test', 'prod'])
       expect(read(`infra/env/${file}.bicepparam`), file).not.toMatch(/docling/i);
-    expect(docling().condition).toBeUndefined();
+    // Only the deploy's candidate step leaves it out, so it keeps the image and settings it runs (issue 947).
+    expect(docling().condition).toBe("[not(parameters('candidate'))]");
   });
 
   it("turns off the Docling server's docs, version, capabilities and metrics routes and logs at WARNING", () => {
@@ -305,13 +318,11 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect(terminationGracePeriodSeconds).toBe(600);
   });
 
-  it('the template gives the Docling server a 6-hour wait and the worker 24 conversions at once', () => {
+  it('the template gives the Docling server a 6-hour wait and 24 replicas, one conversion each', () => {
     // The worker's client waits a minute longer and asks Docling to stop after 5 h 50 min (issue 477).
     expect(env()).toContain('{"name":"DOCLING_SERVE_MAX_SYNC_WAIT","value":"21600"}');
-    // One conversion a replica, so as many at once as the server has replicas.
-    expect(workerDocling().env).toContain(
-      `{"name":"KNOWLEDGE_CONVERT_CONCURRENCY","value":"[string(parameters('doclingMaxReplicas'))]"}`,
-    );
+    // One conversion a replica: ingestion and uploads together as many at once as the server has replicas.
+    expect(workerDocling().env).toContain("parameters('doclingMaxReplicas')");
     expect(read('infra/modules/containerapps.bicep')).toMatch(/param doclingMaxReplicas int = 24/);
   });
 });

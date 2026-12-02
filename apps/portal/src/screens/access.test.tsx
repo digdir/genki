@@ -10,6 +10,7 @@ import {
   expectAccessible,
   failingFetch,
   heldFetch,
+  kari,
   renderAt,
 } from '../test-utils';
 
@@ -68,7 +69,7 @@ describe('Tilgang: personer', () => {
       name: /Kari Nordmann/,
     });
     expect(kari.textContent).toContain(
-      'Bruke tjenestene, Lage og endre tjenester, Forvalte dokumentsamlinger, Se forbruk og kostnad',
+      'Bruke tjenester, Administrere tjenester, Administrere dokumentsamlinger, Se forbruk og kostnad',
     );
     expect(
       screen.getByText(/Rettighetene gis i Altinn\. Her kan dere i tillegg begrense/),
@@ -165,7 +166,9 @@ describe('Tilgang: personer', () => {
   it('says Altinn is not connected, and shows your own rights, when no connection is configured', async () => {
     await renderAt('#/access', withAccess({ altinn: 'not-configured' }));
     expect(
-      await screen.findByRole('heading', { name: 'Altinn er ikke koblet til ennå.' }),
+      await screen.findByRole('heading', {
+        name: 'Kollegalisten fra Altinn er ikke koblet til ennå.',
+      }),
     ).toBeTruthy();
     expect(screen.queryByText('Vi fikk ikke kontakt med Altinn.')).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Kari Nordmann' })).toBeTruthy();
@@ -180,6 +183,28 @@ describe('Tilgang: personer', () => {
     expect(screen.queryByText(/Altinn/)).toBeNull();
     expect(screen.queryByRole('link', { name: /Altinn/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Gi en kollega tilgang' })).toBeNull();
+  });
+
+  it('tells a member to ask Kontakt Digdir to add colleagues when no one is named for the Entra ID group', async () => {
+    await renderAt('#/access', entraGroupsFetch(withAccess({ altinn: 'entra-groups' })));
+    const contact = await screen.findByRole('link', { name: 'Kontakt Digdir' });
+    expect(contact.getAttribute('href')).toBe('#/contact');
+  });
+
+  it('names who adds colleagues to the Entra ID group when the platform knows it', async () => {
+    const base = entraGroupsFetch(withAccess({ altinn: 'entra-groups' }));
+    const named: typeof fetch = async (input, init) => {
+      const response = await base(input, init);
+      if (!String(input).endsWith('/me')) return response;
+      return Response.json({
+        ...((await response.json()) as object),
+        accessContact: 'Plattformteamet i Digdir',
+      });
+    };
+    await renderAt('#/access', named);
+    expect(
+      await screen.findByText('Be Plattformteamet i Digdir om å legge kolleger til i gruppen.'),
+    ).toBeTruthy();
   });
 
   it('never blames Altinn when the people list fails and Entra groups give the rights', async () => {
@@ -257,7 +282,9 @@ describe('Tilgang: tjenester', () => {
     await renderAt('#/access/services', withAccess({ altinn: 'not-configured', limits: [] }));
     const mode = await openService('Postsortering');
     fireEvent.click(within(mode).getByRole('radio', { name: 'Bare utvalgte personer' }));
-    expect(screen.getByRole('heading', { name: 'Altinn er ikke koblet til ennå.' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Kollegalisten fra Altinn er ikke koblet til ennå.' }),
+    ).toBeTruthy();
     expect(
       screen.getByText(
         'Derfor er det ingen å velge blant her ennå. Når Altinn er koblet til, kan du velge hvem som får bruke tjenesten.',
@@ -303,7 +330,7 @@ describe('Tilgang: tjenester', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lagre endringene' }));
     expect(await screen.findByText(/Ingrid Berg kan nå bruke Postsortering\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Se endringen i Logg' }).getAttribute('href')).toBe(
-      '#/log/changes',
+      '#/log/changes?area=access',
     );
     expect(calls.writes()).toEqual([
       expect.objectContaining({
@@ -444,11 +471,11 @@ describe('Tilgang: gi en kollega tilgang', () => {
     fireEvent.change(screen.getByLabelText('Hvem skal få tilgang?'), {
       target: { value: 'Ola Nordmann' },
     });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Lage og endre tjenester/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Administrere tjenester/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Se forbruk og kostnad/ }));
     const message = screen.getByLabelText('Meldingen til tilgangsstyreren') as HTMLTextAreaElement;
     expect(message.value).toContain(
-      'Kan du gi Ola Nordmann rettighetene «Administrere tjenester» og «Se forbruk og kostnad» for genki i Altinn, på vegne av Testetaten (org.nr. 999 888 777)?',
+      'Kan du gi Ola Nordmann rettighetene «Administrere tjenester» og «Se forbruk og kostnad» på ressursen «Generativ KI-plattform» i Altinn, på vegne av Testetaten (org.nr. 999 888 777)?',
     );
     expect(message.value).toContain('Hilsen Kari Nordmann');
 
@@ -466,11 +493,45 @@ describe('Tilgang: gi en kollega tilgang', () => {
     expect(calls.writes()).toEqual([]);
   });
 
+  it('offers «Legge til i katalogen» with a warning about secrets and asks Altinn for «Registrere byggeklosser»', async () => {
+    await renderAt('#/access');
+    await peopleReady();
+    fireEvent.click(screen.getByRole('button', { name: 'Gi en kollega tilgang' }));
+    const catalogue = await screen.findByRole('checkbox', { name: /Legge til i katalogen/ });
+    expect(
+      screen.getByText(/gi den bare til noen dere ville betrodd alle hemmelighetene/),
+    ).toBeTruthy();
+    fireEvent.click(catalogue);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Administrere dokumentsamlinger/ }));
+    const message = screen.getByLabelText('Meldingen til tilgangsstyreren') as HTMLTextAreaElement;
+    expect(message.value).toContain(
+      'rettighetene «Administrere datasett» og «Registrere byggeklosser» på ressursen «Generativ KI-plattform» i Altinn',
+    );
+    expect(message.value).not.toContain('dokumentsamlinger');
+    expect(message.value).not.toContain('katalogen');
+  });
+
+  it('keeps the Altinn names and resource title in Norwegian when the portal is in English', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/access';
+    render(<App auth={auth} fetch={mockFetch()} languages={['en-GB']} />);
+    await screen.findByText('Showing 4 of 10');
+    fireEvent.click(screen.getByRole('button', { name: 'Give a colleague access' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Manage document collections/ }));
+    const message = screen.getByLabelText(
+      'The message to the access manager',
+    ) as HTMLTextAreaElement;
+    expect(message.value).toContain(
+      'the right «Administrere datasett» on the resource «Generativ KI-plattform» in Altinn',
+    );
+  });
+
   it('says so when the message could not be copied', async () => {
     await renderAt('#/access');
     await peopleReady();
     fireEvent.click(screen.getByRole('button', { name: 'Gi en kollega tilgang' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Bruke tjenestene/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Bruke tjenester/ }));
     Object.assign(navigator, {
       clipboard: { writeText: vi.fn(() => Promise.reject(new Error('denied'))) },
     });
@@ -534,8 +595,9 @@ describe('Uten tilgang', () => {
     const message = screen.getByLabelText(
       'Forslag til melding du kan sende',
     ) as HTMLTextAreaElement;
-    expect(message.value).toContain('Kan du gi meg rettigheten «Bruke tjenester»?');
-    expect(screen.queryByText(/Altinn/)).toBeNull();
+    expect(message.value).toContain(
+      'Kan du gi meg rettigheten «Bruke tjenester» på ressursen «Generativ KI-plattform» i Altinn?',
+    );
     expect(message.value).toContain('Hilsen Erik Strand');
 
     fireEvent.click(screen.getByRole('button', { name: 'Kopier meldingen' }));

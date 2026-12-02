@@ -1,10 +1,9 @@
-import type { Format } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
 import { Fragment, useId, useState } from 'react';
-import type { ApiClient } from '../../api';
+import { ApiError, type ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
-import { useT, type PlainKey, type T } from '../../i18n';
-import type { TenantHostname, TenantPerson } from '../../operator-types';
+import { useT, type PlainKey } from '../../i18n';
+import type { TenantHostname } from '../../operator-types';
 import { ErrorState, Loading } from '../../states';
 import type { TenantKey } from '../../types';
 import { Chip, shortDay, type Tone } from './parts';
@@ -17,12 +16,19 @@ const keyStatus = (k: TenantKey, now: Date): [PlainKey, Tone] =>
       ? ['org.keyExpired', 'neutral']
       : ['org.keyActive', 'success'];
 
-const roleOf = (p: TenantPerson): PlainKey =>
-  p.rights.includes('manage-services')
-    ? 'org.roleAdmin'
-    : p.rights.some((r) => r === 'manage-datasets' || r === 'register-building-blocks')
-      ? 'org.roleDeveloper'
-      : 'org.roleReader';
+export const rightKeys: Readonly<Record<string, PlainKey>> = {
+  'use-services': 'org.rightUseServices',
+  'manage-services': 'org.rightManageServices',
+  'manage-datasets': 'org.rightManageDatasets',
+  'register-building-blocks': 'org.rightRegisterBuildingBlocks',
+  'view-usage': 'org.rightViewUsage',
+};
+
+const peopleProblem = (error: unknown): PlainKey | undefined => {
+  if (!(error instanceof ApiError) || error.status !== 503) return undefined;
+  const code = (error.problem as { code?: string } | undefined)?.code;
+  return code === 'altinn_not_configured' ? 'org.peopleNotConnected' : 'org.peopleAltinnDown';
+};
 
 const hostStates: Record<TenantHostname['state'], [PlainKey, Tone]> = {
   active: ['org.hostActive', 'success'],
@@ -32,11 +38,6 @@ const hostStates: Record<TenantHostname['state'], [PlainKey, Tone]> = {
   lapsed: ['org.hostLapsed', 'neutral'],
   removing: ['org.hostRemoving', 'neutral'],
   removed: ['org.hostRemoving', 'neutral'],
-};
-
-const lastLogin = (iso: string | null | undefined, f: Format, t: T, now: Date) => {
-  if (!iso) return '';
-  return new Date(iso).toDateString() === now.toDateString() ? t('org.today') : shortDay(iso, f);
 };
 
 const Keys = ({ api, tenant }: { api: ApiClient; tenant: string }) => {
@@ -55,7 +56,7 @@ const Keys = ({ api, tenant }: { api: ApiClient; tenant: string }) => {
     <section aria-labelledby={`${id}-h`} className="org-section">
       <h2 id={`${id}-h`}>{t('org.keysTitle')}</h2>
       {state.status === 'loading' ? (
-        <Loading label={t('org.loading')} />
+        <Loading label={t('org.loading')} shape="table" onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : keys.length === 0 ? (
@@ -163,43 +164,51 @@ const People = ({ api, tenant }: { api: ApiClient; tenant: string }) => {
 const PeopleList = ({ api, tenant }: { api: ApiClient; tenant: string }) => {
   const t = useT();
   const f = useFormat();
-  const now = new Date();
   const [state, retry] = useAsync((signal) => api.tenantPeople(tenant, signal), [api, tenant]);
+  if (state.status === 'loading')
+    return <Loading label={t('org.loading')} shape="table" onRetry={retry} />;
+  if (state.status === 'error') {
+    const known = peopleProblem(state.error);
+    return known ? (
+      <p className="org-subtle">{t(known)}</p>
+    ) : (
+      <ErrorState error={state.error} onRetry={retry} />
+    );
+  }
+  const view = state.data;
+  if (view.source === 'entra-groups')
+    return <p className="org-subtle">{t('org.peopleFromGroups')}</p>;
+  if (view.people.length === 0) return <p className="org-subtle">{t('org.noPeople')}</p>;
   return (
     <>
-      {state.status === 'loading' ? (
-        <Loading label={t('org.loading')} />
-      ) : state.status === 'error' ? (
-        <ErrorState error={state.error} onRetry={retry} />
-      ) : state.data.length === 0 ? (
-        <p className="org-subtle">{t('org.noPeople')}</p>
-      ) : (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label={t('org.peopleTitle')}
-          className="org-table-wrap"
-        >
-          <table className="org-table">
-            <thead>
-              <tr>
-                <th scope="col">{t('org.colName')}</th>
-                <th scope="col">{t('org.colRole')}</th>
-                <th scope="col">{t('org.colLastLogin')}</th>
+      {view.stale ? (
+        <p className="org-subtle">{t('org.peopleStale', { at: f.dateTime(view.at) })}</p>
+      ) : null}
+      <div tabIndex={0} role="region" aria-label={t('org.peopleTitle')} className="org-table-wrap">
+        <table className="org-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('org.colName')}</th>
+              <th scope="col">{t('org.colRights')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.people.map((p) => (
+              <tr key={p.id}>
+                <td>{p.name}</td>
+                <td>
+                  {f.list(
+                    p.rights.flatMap((r) => {
+                      const key = rightKeys[r];
+                      return key ? [t(key)] : [];
+                    }),
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {state.data.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>{t(roleOf(p))}</td>
-                  <td>{lastLogin(p.lastLogin, f, t, now)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 };
@@ -224,7 +233,7 @@ const Addresses = ({ api, tenant }: { api: ApiClient; tenant: string }) => {
     <section aria-labelledby={`${id}-h`} className="org-section">
       <h2 id={`${id}-h`}>{t('org.networkTitle')}</h2>
       {state.status === 'loading' ? (
-        <Loading label={t('org.loading')} />
+        <Loading label={t('org.loading')} shape="list" onRetry={retry} />
       ) : state.status === 'error' ? (
         <ErrorState error={state.error} onRetry={retry} />
       ) : state.data.hosts.length + state.data.networks.length === 0 ? (

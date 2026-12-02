@@ -114,12 +114,17 @@ describe('Entra logins through Ansattporten', () => {
     ).rejects.toMatchObject({ code: 'invalid_token' });
   });
 
-  it('names a trusted Entra login by its name claim, or by its email when the token has none', async () => {
+  it('names a trusted Entra login by its name, else its given and family names, never by its email', async () => {
     const named = await verifier().verify(await sign(entraClaims({ name: 'Kari Tester' })));
+    const parts = await verifier().verify(
+      await sign(entraClaims({ given_name: 'Kari', family_name: 'Tester' })),
+    );
     const unnamed = await verifier().verify(await sign(entraClaims()));
 
     expect(named.principal.name).toBe('Kari Tester');
-    expect(unnamed.principal.name).toBe('Kari.Tester@Digdir.example');
+    expect(parts.principal.name).toBe('Kari Tester');
+    expect(unnamed.principal).not.toHaveProperty('name');
+    expect(unnamed.principal.email).toBe('kari.tester@digdir.example');
   });
 
   it('keeps the email claim of a trusted Entra login, in lower case', async () => {

@@ -169,6 +169,8 @@ export const problems = {
   shareOperatorOnlyTitle: 'Only operators change sharing',
   builtInBlockOperatorOnly:
     'Only platform operators publish built-in blocks. They belong to genki and are shared with everyone.',
+  lookShareOperatorOnly:
+    'Only platform operators share a look of a built-in block with everyone. Share it with your own organisation.',
   codeBlockShareOperatorOnly:
     'Only platform operators share a code block with everyone, after one of them has read its code. Share it with your own organisation.',
   blockNotPinned: 'The block is not in the service draft',
@@ -192,6 +194,12 @@ export const problems = {
   status409: 'Conflict',
   serviceArchivedTitle: 'The service is archived',
   serviceIdTakenTitle: 'The name is taken',
+  definitionStaleTitle: 'A newer version was published',
+  definitionStale: 'Someone published a newer version since version {expected}.',
+  handoffPublisher: 'must be an organisation number',
+  handoffEdition: 'must be an edition number',
+  handoffSelection: 'must be at most {max} JSON Pointers under /spec',
+  handoffText: 'must be text of at most {max} characters',
   newServiceIdTaken:
     'The service "{id}" already exists, possibly archived. Give the new service another name.',
   serviceNotArchivedTitle: 'The service is not archived',
@@ -222,6 +230,7 @@ export const problems = {
   status504: 'A service behind the platform did not answer in time',
   altinnNotConnected: 'Altinn is not connected',
   altinnUnavailable: 'Altinn did not answer',
+  noPlatformRight: 'You need a right in the organisation to see who has access',
   definitionOutdated:
     'Version {version} of {service} no longer fits the platform: {problem}. Use the newest version, {latest}.',
   definitionOutdatedNewest:
@@ -258,4 +267,26 @@ export const problems = {
   blockShareStale:
     'A newer edition of the block has been saved since this request; the organisation must ask again',
   requestTooLarge: 'The request is larger than {limit}',
+  realAnswersLimit: 'The limit is a whole number from 1 to {max}',
+  realAnswersServiceNotFound: 'No service of the organisation has this id',
+  blockCasePersonalData: 'The case seems to hold personal data. Replace it with made-up values.',
+  blockCaseId: 'The id can only have lowercase letters, digits and dashes',
+  blockCaseConflict: 'The case has changed since you read it. Read it again and retry.',
+  blockCaseLimit: 'A design element can have at most {max} saved cases',
+  blockCaseNotFound: 'No such case',
+  themeContrastBase:
+    'The colour {color} has contrast {ratio}:1 against the background in the {scheme} colour scheme, but needs at least {minimum}:1',
+  themeContrastText:
+    'Text on the colour {color} has contrast {ratio}:1 in the {scheme} colour scheme, but needs at least {minimum}:1',
+  themeSchemeLight: 'light',
+  themeSchemeDark: 'dark',
+  themeShellMain: 'The main column’s widest width cannot be less than its narrowest.',
+  themeContrastTitle: 'The theme has too little contrast',
+  themeInvalidTitle: 'The theme is invalid',
+  themeConflictTitle: 'Someone else changed the theme after you read it',
+  themeVersionNumber: 'Must be a whole number.',
+  themeVersionMissing: 'The theme has no such version',
+  themeConfigInvalid: 'The configuration is not a Designsystemet theme.',
+  themeConfigUnknown: 'Unknown colour: {names}. Use accent, neutral, brand1, brand2 and brand3.',
+  themeConfigFont: 'The font {font} cannot be used. Use Inter.',
 } satisfies Translation<typeof source>;

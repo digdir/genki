@@ -7,9 +7,17 @@ endpoints:
       openai: ''
       anthropic: ${FOUNDRY_CLAUDE_BASE_URL}
     discovery:
+      # The gpt-5 family takes images as input
       - source: azure-deployments
         idPrefix: foundry-openai
-        exclude: ['claude-*', 'text-embedding-*', '*-codex*', 'gpt-4.5-preview']
+        include: ['gpt-5*']
+        exclude: ['*-codex*']
+        capabilities: [stream, tools, json-schema, vision]
+        maker: OpenAI
+        apis: { chat: openai/chat-completions@1 }
+      - source: azure-deployments
+        idPrefix: foundry-openai
+        exclude: ['claude-*', 'text-embedding-*', '*-codex*', 'gpt-4.5-preview', 'gpt-5*']
         capabilities: [stream, tools, json-schema]
         maker: OpenAI
         apis: { chat: openai/chat-completions@1 }

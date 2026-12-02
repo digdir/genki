@@ -19,6 +19,39 @@ export interface ListedFile {
   converts?: boolean;
 }
 
+/**
+ * Where a document's own fetch got a file's bytes (issue 631): the URL the verified bytes came from,
+ * and whether that was the listed URL itself or a landing page's `citation_pdf_url`.
+ */
+export interface FetchedFrom {
+  url: string;
+  via: 'direct' | 'citation_pdf_url';
+}
+
+/** Query parameters whose value may be a credential: a signed or token URL is never stored. */
+const credentialParam =
+  /token|sig|signature|secret|password|passwd|pwd|auth|credential|session|key|code|ticket|jwt/i;
+
+/**
+ * The URL as it may be stored with a document's file, or undefined: never with a user or password
+ * or a fragment in it, and never when a query parameter looks like it carries a credential
+ * (issue 631). A citation adds its own fragment, such as `#page=N`.
+ */
+export const storableFetchUrl = (raw: string): string | undefined => {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  for (const name of url.searchParams.keys()) if (credentialParam.test(name)) return undefined;
+  url.username = '';
+  url.password = '';
+  url.hash = '';
+  return url.toString();
+};
+
 /** One document as its source lists it, before anything is fetched. */
 export interface ListedDocument {
   id: string;
@@ -48,13 +81,17 @@ export interface OwnedRecord {
   copied?: boolean;
 }
 
-/** A change to one record. `new`, `changed` and `delete` take the next number in the change sequence. */
+/**
+ * A change to one record. `new`, `changed` and `delete` take the next number in the change sequence.
+ * `read` is the record's change when the run read it, 0 when its pipeline owned no such record: a
+ * write whose record has changed since, such as by a push (issue 250), is left out.
+ */
 export type RecordWrite =
-  | { kind: 'new' | 'changed'; listed: ListedDocument; metadataHash: string }
+  | { kind: 'new' | 'changed'; listed: ListedDocument; metadataHash: string; read?: number }
   /** A listed record with no change; `earlierIds` replaces its earlier ids without a new change. */
   | { kind: 'seen'; id: string; earlierIds?: string[] }
   | { kind: 'missing'; id: string }
-  | { kind: 'delete'; id: string };
+  | { kind: 'delete'; id: string; read?: number };
 
 export interface RunCounts {
   new: number;
@@ -181,6 +218,18 @@ export interface DocumentRecords {
    * run, send-back or catch-up writes it.
    */
   fail(record: IndexRecord, reason: string): Promise<void>;
+  /**
+   * Keeps where this document's own fetch got the file with this sha256, on that document's file
+   * only, never on the stored conversion other documents share (issue 631). Stored through
+   * `storableFetchUrl`: a URL it refuses is not written, and the file keeps any URL an earlier
+   * fetch of the same bytes stored. A file the document no longer holds with this sha256 is left
+   * as it is.
+   */
+  fetched(
+    record: { dataset: string; id: string },
+    sha256: string,
+    from: FetchedFrom,
+  ): Promise<void>;
   /** New fields per document from `fill`, batch by batch, nothing embedded; see ADR 0042. */
   refreshFields(
     dataset: string,

@@ -148,7 +148,7 @@ describe('console menu', () => {
     await open('#/quality');
 
     const pages = await screen.findByRole('navigation', { name: 'Sider i Kvalitet' });
-    const heading = screen.getByRole('heading', { level: 1, name: 'Kvalitet' });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Kvalitet' });
     expect(heading.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

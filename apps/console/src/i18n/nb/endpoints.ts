@@ -29,6 +29,7 @@ export const endpoints = defineNamespace({
   capTools: 'Verktøy',
   capJsonSchema: 'Strukturert svar',
   capReasoning: 'Resonnering',
+  capVision: 'Bilder inn',
   reasonError: 'Skriv en begrunnelse på minst {min} tegn. Den vises i loggen.',
   idHint: 'Bruk små bokstaver, tall og bindestrek, for eksempel foundry-eu.',
   urlHint: 'Adressen må starte med https://',

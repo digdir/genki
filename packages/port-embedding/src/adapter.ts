@@ -17,7 +17,7 @@ export interface EmbeddingModelConfig<O = unknown> {
 }
 
 export interface EmbeddingCallOptions {
-  /** The SDK's retries for this call, in place of the connection's `maxRetries`. */
+  /** The provider client's retries for this call, in place of the connection's `maxRetries`. */
   maxRetries?: number;
 }
 
@@ -68,7 +68,7 @@ export const embeddingErrorFromStatus = (
       retryAfterMs === undefined ? {} : { retryAfterMs },
     );
   }
-  // A timeout or a conflict is worth another try, as the SDK treats them.
+  // A timeout or a conflict is worth another try, as the provider client treats them.
   if (status === 408 || status === 409)
     return new EmbeddingError('unavailable', 'the embedder is unavailable');
   if (status === 401 || status === 403)

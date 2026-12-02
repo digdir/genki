@@ -1,4 +1,5 @@
 import type { ProviderFailure, Usage } from '@genai/contracts';
+import { encodeBase64, isMediaInput, type InlineMedia, type MediaInput } from '@genai/kernel';
 import type { ParameterRules, TunableParameter } from './parameters.js';
 
 export const residencies = ['norway', 'eu', 'global'] as const;
@@ -13,8 +14,19 @@ export interface ToolCall {
   arguments: string;
 }
 
+export interface ChatImage {
+  /** Base64 from the caller; the gate hands the adapter the bytes it admitted. */
+  image: InlineMedia | MediaInput;
+  detail?: 'low' | 'high';
+}
+
+/** The image as a data URL, the one form the providers take inline. */
+export const imageDataUrl = ({ image }: ChatImage) =>
+  `data:${image.mediaType};base64,${isMediaInput(image) ? encodeBase64(image.body) : image.data}`;
+
 export type ChatMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string; images?: ChatImage[] }
   | { role: 'assistant'; content: string; toolCalls?: ToolCall[]; continuation?: unknown }
   | { role: 'tool'; content: string; toolCallId: string };
 
@@ -57,7 +69,7 @@ export interface ChatResult {
 
 export type ChatChunk = { kind: 'delta'; text: string } | { kind: 'done'; result: ChatResult };
 
-export const capabilities = ['stream', 'tools', 'json-schema', 'reasoning'] as const;
+export const capabilities = ['stream', 'tools', 'json-schema', 'reasoning', 'vision'] as const;
 export type Capability = (typeof capabilities)[number];
 
 export const builtInOperations = ['chat', 'decide'] as const;

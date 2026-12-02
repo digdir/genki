@@ -134,6 +134,7 @@ const capabilityWords: Record<string, string> = {
   tools: 'verktøybruk',
   stream: 'strømming',
   reasoning: 'resonnering',
+  vision: 'bildeforståelse',
 };
 
 const capabilityList = (list: string | undefined) =>

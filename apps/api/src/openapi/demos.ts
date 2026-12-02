@@ -1,5 +1,6 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import {
+  demoDraftRequest,
   demoFields,
   demoSettings,
   demoSpec,
@@ -10,6 +11,9 @@ import {
   recordingFinish,
   recordingStart,
   recordingStatuses,
+  voiceSampleFailure,
+  voiceSampleRequest,
+  voiceSampleStatuses,
 } from '../demos.js';
 import { changeReason, problemContent } from '../http.js';
 
@@ -25,11 +29,20 @@ const viewerOnly = {
 } as const;
 
 const recorderOnly = {
-  401: problem('urn:genai:problem:recorder-key: no valid recorder key in x-recorder-key'),
+  401: problem(
+    "urn:genai:problem:recorder-key: no valid recorder key in x-recorder-key and no Entra token of the recorder's workload identity",
+  ),
 } as const;
 
 const recorderKey = z.object({
-  'x-recorder-key': z.string().openapi({ description: "The recorder's key" }),
+  'x-recorder-key': z
+    .string()
+    .optional()
+    .openapi({ description: "The recorder's key, or instead an authorization header" }),
+  authorization: z.string().optional().openapi({
+    description:
+      "Bearer and an Entra application token of the recorder's workload identity for GENAI_DEMO_RECORDER_AUDIENCE",
+  }),
 });
 
 const idParam = z.object({
@@ -44,7 +57,7 @@ const fileParams = z.object({
     .string()
     .openapi({ param: { name: 'name', in: 'path' }, example: 'demo.mp4' })
     .describe(
-      'demo.mp4, demo.srt, poster.jpg, sample.mp3, step-{n}.png after each step, failed-step-{n}.png, capture.mp4, events.json, edl.json, edl-round-{0-3}.json, review-round-{1-3}.json, voice-{hash}.mp3 or voice-{hash}.words.json',
+      'demo.mp4, demo.srt, poster.jpg, contact.jpg, sample.mp3, step-{n}.png after each step, failed-step-{n}.png, capture.mp4, events.json, edl.json, edl-round-{0-3}.json, review-round-{1-3}.json, voice-{hash}.mp3 or voice-{hash}.words.json',
     ),
 });
 
@@ -84,6 +97,12 @@ const Recording = z
       .describe(
         'The most the recorder may spend on models for this recording, approved by the requester',
       ),
+    requesterAdmitted: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the requester could use models in lockdown when they approved costCapUsd; the director runs with model admission only then',
+      ),
     costUsd: z.number().optional().describe('What the recorder spent on models'),
     lines: z
       .array(lineScore)
@@ -96,8 +115,46 @@ const Recording = z
       .describe(
         'Integrated loudness in LUFS of the voice, the music and the mix, and the peak in dBFS',
       ),
+    retakeOf: z
+      .string()
+      .optional()
+      .describe('The film whose other steps this recording keeps, taking only retakeSteps again'),
+    retakeSteps: z
+      .array(z.number().int())
+      .optional()
+      .describe('The steps recorded again, by number from 1'),
   })
   .openapi('DemoRecording');
+
+const RecordingInDemo = Recording.extend({
+  changedSteps: z
+    .array(z.number().int())
+    .optional()
+    .describe(
+      'On a finished full recording: the steps whose text or spoken line differs from the demo as it is stored now',
+    ),
+});
+
+const voiceParam = z.object({
+  voice: z
+    .string()
+    .openapi({ param: { name: 'voice', in: 'path' }, example: 'nb-NO-PernilleNeural' }),
+});
+
+const VoiceSample = z
+  .object({
+    voice: z.string(),
+    status: z
+      .enum(['none', ...voiceSampleStatuses])
+      .describe('none: no sample yet; queued: asked for; ready: GET .../sample plays it'),
+    needsApproval: z
+      .boolean()
+      .describe('A model or ElevenLabs voice: asking for its sample needs costCapUsd'),
+    costCapUsd: z.number().optional(),
+    costUsd: z.number().optional(),
+    failure: z.string().optional(),
+  })
+  .openapi('DemoVoiceSample');
 
 const recorder = z
   .enum(['job', 'scheduled', 'workflow'])
@@ -118,6 +175,28 @@ const Settings = demoSettings
   })
   .openapi('DemoSettings');
 
+const Storyboard = z
+  .object({
+    approved: z
+      .boolean()
+      .describe(
+        'The stored storyboard is approved, by a person starting a silent recording of every step or by the approve route; a full recording needs this',
+      ),
+    ownDraft: z
+      .boolean()
+      .describe(
+        'The caller saved the latest version and every version since the approved one, so the console acts on it without asking for a reason',
+      ),
+    approvedVersion: z
+      .number()
+      .int()
+      .optional()
+      .describe('The newest approved version; a version saved by the seeding counts as approved'),
+    approvedBy: z.string().optional(),
+    approvedAt: z.string().optional(),
+  })
+  .openapi('DemoStoryboard');
+
 const Demo = demoFields
   .extend({
     id: z.string(),
@@ -128,6 +207,7 @@ const Demo = demoFields
   .openapi('Demo');
 
 const DemoInLibrary = Demo.extend({
+  storyboard: Storyboard,
   latest: Recording.optional().describe(
     'The newest full recording that ended, whatever its result',
   ),
@@ -138,6 +218,8 @@ const DemoInLibrary = Demo.extend({
     .int()
     .describe('How many full recordings finished as recorded, edits of a film included'),
 });
+
+const Problem = z.object({ path: z.string(), message: z.string() });
 
 const genkiVersion = z
   .string()
@@ -161,7 +243,17 @@ export const demoRoutes: RouteConfig[] = [
     request: { params: idParam },
     responses: {
       200: json(
-        Demo.extend({ genkiVersion, recorder, recordings: z.array(Recording) }),
+        Demo.extend({
+          genkiVersion,
+          recorder,
+          storyboard: Storyboard,
+          sceneTags: z
+            .record(z.string(), z.string())
+            .describe(
+              'The if-match tag of each scene by its id; every step carries an id here, s1, s2 and on for one stored without, and its tag as version, which a save drops',
+            ),
+          recordings: z.array(RecordingInDemo),
+        }),
         'The demo',
       ),
       ...viewerOnly,
@@ -199,9 +291,59 @@ export const demoRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'post',
+    path: '/operator/demos/validate',
+    summary:
+      'Check a full demo, as JSON or as the YAML of demos/*.yaml, without saving it (demo editors, not audited)',
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': { schema: demoSpec },
+          'application/yaml': { schema: z.string() },
+        },
+      },
+    },
+    responses: {
+      200: json(
+        z.object({
+          valid: z.boolean().describe('PUT /operator/demos/{id} would take it'),
+          spec: demoSpec.optional().describe('The demo as it would be stored'),
+          errors: z.array(Problem).optional().describe('Why PUT would refuse it'),
+          warnings: z
+            .array(Problem)
+            .describe(
+              'Allowed but likely wrong: a path or page outside the known screens, a cue word the step does not say, or a claim without a source',
+            ),
+        }),
+        'The result of the check',
+      ),
+      ...viewerOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/demos/{id}/storyboard',
+    summary:
+      'Approve the storyboard of a stored demo version, which a full recording needs (demo editors, audited as platform.demo.save)',
+    request: {
+      params: idParam,
+      headers: changeReason.extend({
+        'if-match': z.string().openapi({ description: 'The demo version you approve' }),
+      }),
+    },
+    responses: {
+      200: json(Storyboard, 'Approved'),
+      400: problem('No if-match or missing reason'),
+      ...viewerOnly,
+      404: problem('No such demo'),
+      409: problem('The demo moved past the version in if-match'),
+    },
+  }),
+  createRoute({
+    method: 'post',
     path: '/operator/demos/{id}/recordings',
     summary:
-      'Queue a recording of the demo as it is stored now, a silent trial of its first steps, or an edit of a recorded film by an instruction (demo editors, audited as platform.demo.recording.start)',
+      'Queue a recording of the demo as it is stored now, a silent trial of its first steps, an edit of a recorded film by an instruction, or a retake of some steps of a recorded film that keeps the others (demo editors, audited as platform.demo.recording.start)',
     request: {
       params: idParam,
       headers: changeReason,
@@ -210,11 +352,13 @@ export const demoRoutes: RouteConfig[] = [
     responses: {
       202: json(Recording, 'Queued for the recorder'),
       400: problem(
-        'Invalid body, upTo past the last step, editOf not a recorded recording of the demo with capture.mp4, events.json and edl.json, no costCapUsd for an edit or a voice read by a model, or missing reason',
+        'Invalid body, upTo or retakeSteps past the last step, editOf or retakeOf not a recorded recording of the demo with capture.mp4, events.json and edl.json, a retake of a film with another number of steps than the demo, no costCapUsd for an edit or a voice read by a model, or missing reason',
       ),
       ...viewerOnly,
       404: problem('No such demo'),
-      409: problem('urn:genai:problem:recording-open: the demo has a recording that has not ended'),
+      409: problem(
+        'urn:genai:problem:recording-open: the demo has a recording that has not ended; urn:genai:problem:storyboard-not-approved: a full recording (no upTo or editOf, and no retakeOf unless it retakes every step) of a version whose storyboard is not approved; urn:genai:problem:claim-without-source: a voiced recording of a demo with a claim that has no source',
+      ),
       503: problem(
         'urn:genai:problem:recorder-not-set-up: no recorder here; record with the demos workflow',
       ),
@@ -312,6 +456,8 @@ export const demoRoutes: RouteConfig[] = [
               demo: z.string(),
               editOf: z.string().optional(),
               instruction: z.string().optional(),
+              retakeOf: z.string().optional(),
+              retakeSteps: z.array(z.number().int()).optional(),
             }),
           ),
         }),
@@ -343,7 +489,7 @@ export const demoRoutes: RouteConfig[] = [
     method: 'get',
     path: '/recorder/recordings/{id}/files/{name}',
     summary:
-      'One file of a recorded recording that a queued or running edit points at with editOf (the recorder only)',
+      'One file of a recorded recording that a queued or running edit or retake points at with editOf or retakeOf (the recorder only)',
     request: { params: fileParams, headers: recorderKey },
     responses: {
       200: {
@@ -356,7 +502,7 @@ export const demoRoutes: RouteConfig[] = [
         },
       },
       ...recorderOnly,
-      404: problem('No such file, or no open edit of the recording'),
+      404: problem('No such file, or no open edit or retake of the recording'),
     },
   }),
   createRoute({
@@ -417,6 +563,160 @@ export const demoRoutes: RouteConfig[] = [
       ...recorderOnly,
       404: problem('No such recording'),
       409: problem('urn:genai:problem:recording-finished: the recording has finished'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/demo-drafts',
+    summary:
+      'Draft a demo from a description in plain language, or change the stored demo named in demo, with the demo writer model through the model gate (audited as platform.demo.draft), or by rules when no model is set up; nothing is saved (demo editors)',
+    request: {
+      body: { required: true, content: { 'application/json': { schema: demoDraftRequest } } },
+    },
+    responses: {
+      200: json(
+        z.object({
+          drafter: z
+            .enum(['model', 'rules'])
+            .describe('What drafted it: the demo writer model, or rules when no model is set up'),
+          model: z.string().optional().describe('The model that drafted it'),
+          spec: demoSpec,
+          usage: z
+            .object({
+              tokens: z.number().int(),
+              costNok: z.number(),
+              budgetLeftToday: z.number().int(),
+              dailyBudget: z.number().int(),
+            })
+            .optional()
+            .describe("The draft's tokens and cost, and what is left of writerDailyTokens today"),
+        }),
+        'A draft to edit and save with PUT /operator/demos/{id}',
+      ),
+      400: problem('No description, or a draft by rules that is not a valid demo'),
+      ...viewerOnly,
+      404: problem('No demo with the id in demo'),
+      429: problem(
+        'urn:genai:problem:demo-writer-budget: the demo writer has used its tokens today',
+      ),
+      502: problem(
+        'urn:genai:problem:demo-draft-invalid: the model answered something that is not a valid demo, refused whole; urn:genai:problem:demo-writer-failed: the model did not answer',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/demo-voices',
+    summary: 'Every listed demo voice with whether it has a sample to listen to',
+    responses: {
+      200: json(z.object({ recorder, data: z.array(VoiceSample) }), 'Voices'),
+      ...viewerOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/operator/demo-voices/{voice}/sample',
+    summary: 'The stored sample of a voice',
+    request: { params: voiceParam },
+    responses: {
+      200: {
+        description: 'The sample',
+        content: { 'audio/mpeg': { schema: z.string().openapi({ format: 'binary' }) } },
+      },
+      ...viewerOnly,
+      404: problem('No such voice, or no sample yet'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/demo-voices/{voice}/sample',
+    summary:
+      'Ask the recorder for a sample of a voice, made once; a model or ElevenLabs voice needs costCapUsd (demo editors, audited as platform.demo.recording.start)',
+    request: {
+      params: voiceParam,
+      headers: changeReason,
+      body: { required: false, content: { 'application/json': { schema: voiceSampleRequest } } },
+    },
+    responses: {
+      202: json(VoiceSample, 'Queued for the recorder'),
+      400: problem('Invalid body, no costCapUsd for a priced voice, or missing reason'),
+      ...viewerOnly,
+      404: problem('No such voice'),
+      409: problem(
+        'urn:genai:problem:voice-sample-exists: the voice has a sample or one is queued; urn:genai:problem:recording-open: the recorder job has a recording open',
+      ),
+      503: problem(
+        'urn:genai:problem:recorder-not-set-up: no recorder here, or the recorder job did not start',
+      ),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/recorder/voice-samples',
+    summary:
+      'Samples to make: queued ones, oldest first, or the Azure Speech voices with none (the recorder only)',
+    request: {
+      query: z.object({
+        status: z.enum(['queued', 'missing']).openapi({ param: { name: 'status', in: 'query' } }),
+      }),
+      headers: recorderKey,
+    },
+    responses: {
+      200: json(
+        z.object({
+          data: z.array(z.object({ voice: z.string(), costCapUsd: z.number().optional() })),
+        }),
+        'Voices',
+      ),
+      400: problem('status is not queued or missing'),
+      ...recorderOnly,
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/recorder/voice-samples/{voice}',
+    summary:
+      'Store the sample of a voice that was asked for, or of an Azure Speech voice without one (the recorder only, audited as platform.demo.recording.finish)',
+    request: {
+      params: voiceParam,
+      headers: recorderKey,
+      query: z.object({
+        costUsd: z
+          .string()
+          .optional()
+          .openapi({ param: { name: 'costUsd', in: 'query' }, description: 'What it cost' }),
+      }),
+      body: {
+        required: true,
+        content: { 'audio/mpeg': { schema: z.string().openapi({ format: 'binary' }) } },
+      },
+    },
+    responses: {
+      200: json(VoiceSample, 'Stored'),
+      400: problem('Empty file or invalid costUsd'),
+      ...recorderOnly,
+      404: problem('No such voice'),
+      409: problem(
+        'urn:genai:problem:voice-sample-not-requested: a priced voice whose sample nobody asked for, or a voice that has one',
+      ),
+      413: problem('urn:genai:problem:file-too-large: more than 1 MiB'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/recorder/voice-samples/{voice}/fail',
+    summary: 'Mark a queued sample as failed, so it can be asked for again (the recorder only)',
+    request: {
+      params: voiceParam,
+      headers: recorderKey,
+      body: { required: true, content: { 'application/json': { schema: voiceSampleFailure } } },
+    },
+    responses: {
+      200: json(VoiceSample, 'Failed'),
+      400: problem('Invalid body'),
+      ...recorderOnly,
+      404: problem('No such voice'),
+      409: problem('urn:genai:problem:recording-finished: no sample of the voice is queued'),
     },
   }),
 ];

@@ -23,6 +23,8 @@ import {
 import type { CallEnd, PortContext } from './spi.js';
 import { addUsage } from './usage-sum.js';
 
+export const notAdmittedMessage = 'this caller may not use models in this environment';
+
 export const residencies = ['norway', 'eu', 'global'] as const;
 export type Residency = (typeof residencies)[number];
 
@@ -281,7 +283,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
       throw new GateError(refusal, message);
     };
     if (target.admission === 'admitted' && options.admits && !options.admits(ctx.principal))
-      refuse('admission', 'this caller may not use models in this environment');
+      refuse('admission', notAdmittedMessage);
     if (target.enabled === false) refuse('disabled', `${name} is turned off`);
     if (target.tenants && !target.tenants.includes(target.tenant ?? ctx.tenant))
       refuse('not-shared', `${name} is not shared with this tenant`);

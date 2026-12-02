@@ -12,6 +12,7 @@ import { catalogPrice, priceSchemaLabels } from '@genai/composition';
 import {
   commonSchemaLabels,
   inputFieldSchemaLabels,
+  blockJsonSchema,
   jsonSchemaOf,
   outputSchemaLabels,
   serviceDefinition,
@@ -109,6 +110,9 @@ const strategyLabels: Record<string, SchemaLabels> = {
   'live-session': liveSessionSchemaLabels,
   'builder-assistant': platformServiceSchemaLabels,
   optimiser: platformServiceSchemaLabels,
+  'demo-writer': platformServiceSchemaLabels,
+  'demo-director': platformServiceSchemaLabels,
+  'demo-cut': platformServiceSchemaLabels,
 };
 
 const text = (nb: string, en: string): UiText => ({ nb, en });
@@ -245,6 +249,15 @@ export const schemaEntries = (sources: SchemaSources): SchemaEntry[] => {
       ),
     ),
     top('Skill', text('Ferdighet', 'Skill'), skillDefinition, [skillSchemaLabels], services),
+    {
+      kind: 'Block',
+      version: definitionVersion,
+      title: text('Designelement', 'Design element'),
+      labels: [commonSchemaLabels],
+      source: blockJsonSchema,
+      ...services,
+      listed: false,
+    },
     top(
       'Settings',
       text('Innstillinger', 'Settings'),
@@ -491,7 +504,7 @@ export const schemaRoutes: RouteConfig[] = [
       200: {
         content: { 'application/json': { schema: zo.record(zo.string(), zo.unknown()) } },
         description:
-          '`spec.interface`: the layout, the menu and the pages, and `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`',
+          "`spec.interface`: the layout, the menu and the pages; `theme`: the effective theme of that version in the environment, `{ css: \"/v1/themes/{hash}.css\", colorScheme, shell }`, or `null` for Digdir's default; `blocks`: the pinned edition of every `block: ref` in the layout, keyed by its ref, as `RefBlockPayload`; and `looks`, null when no built-in edition the layout pins has a look: `css`, the public stylesheet `/v1/looks/{sha256}.css` of their variables (null when they only change words), and `blocks`, the variables and own words keyed by the built-in block they draw, as `BuiltInLooks`; and `assembly`: this deploy's `version`, its `script` and its `styles`, each at `/v1/assembly/{sha256}.{js|css}`, for a frontend that draws the assistant with genki's own code",
       },
       401: { content: v1ErrorContent, description: 'Invalid or missing credentials' },
       404: {

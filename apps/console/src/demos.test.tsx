@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient, type Demo, type DemoRecording } from './api';
 import { Demos } from './screens/Demos';
+import { RecordingScreen } from './screens/demos/Recording';
 import { cuesOf } from './screens/demos/film';
 
 document.getAnimations ??= () => [];
@@ -94,6 +95,13 @@ const library = {
 const cards = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
 
 describe('the demo library', () => {
+  it('offers no connection for an outside AI, only the director in the studio', async () => {
+    render(<Demos api={apiFor({ '/operator/demos': library })} />);
+
+    await screen.findByRole('link', { name: 'Lag et testsett' });
+    expect(screen.queryByRole('link', { name: /Claude/ })).toBeNull();
+  });
+
   it('marks a demo recorded on another genki version as out of date, and a failed one as failed', async () => {
     render(<Demos api={apiFor({ '/operator/demos': library })} />);
 
@@ -147,12 +155,14 @@ describe('the demo library', () => {
 });
 
 describe('a demo', () => {
-  it('lists the script with the time each line starts in the film', async () => {
+  it('gives each scene card the length the scene has in the film', async () => {
     const detail = { ...demo(), genkiVersion: '0.43.0', recordings: [recording()] };
     render(<Demos api={apiFor({ '/operator/demos/playground': detail })} demo="playground" />);
 
-    expect(await screen.findByRole('textbox', { name: 'Vist tekst, replikk 2' })).toBeTruthy();
-    expect(await screen.findByText('1:05')).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: 'Replikk, scene 2' })).toBeTruthy();
+    const scene = (n: number) => screen.getByRole('article', { name: `Scene ${n}` });
+    expect(await within(scene(1)).findByText('1:05')).toBeTruthy();
+    expect(within(scene(2)).getByText('1:00')).toBeTruthy();
   });
 
   it('plays the last good recording and says the latest one failed', async () => {
@@ -166,7 +176,7 @@ describe('a demo', () => {
     };
     render(<Demos api={apiFor({ '/operator/demos/playground': detail })} demo="playground" />);
 
-    expect(await screen.findByText(/Siste opptak stoppet på steg 2 av 2/)).toBeTruthy();
+    expect((await screen.findAllByText('Opptaket stoppet i scene 2.')).length).toBeGreaterThan(0);
     expect(await screen.findByLabelText('Video: Prøv en tjeneste i prøveområdet')).toBeTruthy();
   });
 
@@ -174,6 +184,41 @@ describe('a demo', () => {
     render(<Demos api={apiFor({})} demo="borte" />);
 
     expect(await screen.findByText('Fant ikke demoen')).toBeTruthy();
+  });
+});
+
+describe('a failed recording', () => {
+  const show = (failure: NonNullable<DemoRecording['failure']>) =>
+    render(
+      <RecordingScreen
+        api={apiFor({
+          '/operator/recordings/r9': recording({ id: 'r9', status: 'failed', failure }),
+          '/operator/demos/playground': {
+            ...demo({ ready: 'Prøveområdet' }),
+            genkiVersion: null,
+            recordings: [],
+          },
+        })}
+        id="r9"
+      />,
+    );
+
+  it('says the start page never became ready only when the recorder waited for it', async () => {
+    show({ step: 0, command: '["wait","--text","Prøveområdet"]', message: 'timeout' });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Startsiden ble aldri klar' }),
+    ).toBeTruthy();
+  });
+
+  it('says a recording that stopped before the first step did so, with the reason it gave', async () => {
+    show({ step: 0, message: 'the recording could not be handed to the job' });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Opptaket stoppet før første steg' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Startsiden ble aldri klar')).toBeNull();
+    expect(screen.getByText('the recording could not be handed to the job')).toBeTruthy();
   });
 });
 

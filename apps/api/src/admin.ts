@@ -34,6 +34,7 @@ import {
 import { ModelError } from '@genai/port-model';
 import type { Context } from 'hono';
 import { osloDayEnd } from './content-reason.js';
+import { connectorCaller } from './design-connector/acting.js';
 import { t } from './i18n/index.js';
 import { blockRefProblems } from './interface-catalogue.js';
 import { isOperator, refusedAction, type RightProblem } from './rights.js';
@@ -64,12 +65,15 @@ export interface ContentReason {
   endedAt?: string;
 }
 
+export const auditVias = ['design-connector'] as const;
+
 export interface AuditEntry {
   task: string;
   tenant: string;
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: (typeof auditVias)[number];
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
@@ -204,6 +208,15 @@ export const actorOf = (principal: Principal) =>
     ? `platform:${principal.subject}`
     : `${principal.kind}:${principal.issuer}:${principal.subject}`;
 
+export const auditActorOf = (person: Principal, tenant: string) =>
+  actorOf(
+    person.kind === 'operator' && person.authorizedFor?.some((a) => a.org === tenant)
+      ? { ...person, kind: 'employee' }
+      : person,
+  );
+
+const samePerson = (a: Principal, b: Principal) => a.issuer === b.issuer && a.subject === b.subject;
+
 export const platformActor = (subject: string, tenant: string): Principal => ({
   kind: 'workload',
   issuer: 'platform',
@@ -212,6 +225,7 @@ export const platformActor = (subject: string, tenant: string): Principal => ({
 });
 
 export const shareOperatorOnlyType = 'urn:genai:problem:share-operator-only';
+export const definitionStaleType = 'urn:genai:problem:definition-stale';
 /** A new service was published under an id another service, archived ones too, already has. */
 export const serviceIdTakenType = 'urn:genai:problem:service-id-taken';
 export const operatorOnlySettingType = 'urn:genai:problem:operator-only-setting';
@@ -234,11 +248,18 @@ const sharingOf = (definition: unknown) => {
 export const blockPublisherProblems = (
   definition: unknown,
   principal: Principal,
+  platformTenant: string = defaultPlatformTenant,
 ): ValidationError[] => {
-  const d = definition as { kind?: unknown; spec?: { tier?: unknown; sharing?: unknown } };
+  const d = definition as {
+    kind?: unknown;
+    metadata?: { tenant?: unknown };
+    spec?: { tier?: unknown; sharing?: unknown };
+  };
   if (d.kind !== 'Block' || maySetSharing(principal)) return [];
-  if (d.spec?.tier === 'built-in')
+  if (d.spec?.tier === 'built-in' && d.metadata?.tenant === platformTenant)
     return [{ path: 'spec.tier', message: t('problems.builtInBlockOperatorOnly') }];
+  if (d.spec?.tier === 'built-in' && d.spec.sharing === 'everyone')
+    return [{ path: 'spec.sharing', message: t('problems.lookShareOperatorOnly') }];
   if (d.spec?.tier === 'code' && d.spec.sharing === 'everyone')
     return [{ path: 'spec.sharing', message: t('problems.codeBlockShareOperatorOnly') }];
   return [];
@@ -400,7 +421,7 @@ export const createAdmin = (options: AdminOptions) => {
     principal: Principal,
   ): Promise<ValidationError[]> => {
     const d = definition as { kind?: unknown; metadata?: { tenant?: unknown; id?: unknown } };
-    if (d?.kind === 'Block') return blockPublisherProblems(definition, principal);
+    if (d?.kind === 'Block') return blockPublisherProblems(definition, principal, platformTenant);
     if (d?.kind !== 'Service' || maySetSharing(principal)) return [];
     const current = await store.get('Service', String(d.metadata?.tenant), String(d.metadata?.id));
     return sharingOf(definition) === sharingOf(current?.definition)
@@ -485,15 +506,32 @@ export const createAdmin = (options: AdminOptions) => {
       const code = await codeProblems(input.definition, files, principal);
       if (code.length > 0) return { ok: false, errors: code, target: refusedTarget };
       const newService = input.newService === true;
+      const expectedLatest = newService
+        ? 0
+        : typeof input.expectedLatest === 'number'
+          ? input.expectedLatest
+          : undefined;
       const result = await store.publish(
         input.definition,
         actorOf(principal),
         input.reason,
         files,
-        { publisher: principal, ...(newService ? { expectedLatest: 0 } : {}) },
+        {
+          publisher: principal,
+          ...(expectedLatest === undefined ? {} : { expectedLatest }),
+          ...(input.author === 'claude' ? { author: 'claude' as const } : {}),
+        },
       );
       if (!result.ok && newService && result.stale)
         return { ok: false, errors: [], target: refusedTarget, type: serviceIdTakenType };
+      if (!result.ok && result.stale)
+        return {
+          ok: false,
+          errors: result.errors,
+          target: refusedTarget,
+          type: definitionStaleType,
+          conflict: true,
+        };
       if (!result.ok)
         return {
           ok: false,
@@ -852,12 +890,15 @@ export const createAdmin = (options: AdminOptions) => {
           target?: string;
         };
     const actor = principal.actor ?? principal;
+    const tenant = principal.tenant ?? platformTenant;
+    const connector = connectorCaller()?.principal;
     await records.appendAudit({
       task: started.task,
-      tenant: principal.tenant ?? platformTenant,
+      tenant,
       action,
-      actor: actorOf(actor),
+      actor: auditActorOf(actor, tenant),
       ...(principal.actor ? { onBehalfOf: principal.tenant } : {}),
+      ...(connector && samePerson(connector, actor) ? { via: 'design-connector' as const } : {}),
       at: now().toISOString(),
       outcome: result.ok ? 'applied' : 'rejected',
       target: result.target || action,
@@ -924,6 +965,7 @@ export const createAdmin = (options: AdminOptions) => {
   const auditReader: Principal = { kind: 'operator', issuer: 'platform', subject: 'audit-reader' };
 
   return {
+    platformTenant,
     kernel,
     perform: <T>(principal: Principal, action: string, data: ActionInput) =>
       run<T>(principal, action, data),
@@ -937,6 +979,8 @@ export const createAdmin = (options: AdminOptions) => {
         reason: string;
         /** Publish only as version 1: refused with serviceIdTakenType when the id has any version. */
         newService?: boolean;
+        expectedLatest?: number;
+        author?: 'claude';
       },
     ) =>
       run<PublishedVersion>(principal, 'platform.service.publish', {

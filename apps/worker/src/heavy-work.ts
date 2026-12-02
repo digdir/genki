@@ -7,6 +7,7 @@ import {
   knowledgeBuildQueue,
   knowledgeCheckQueue,
   knowledgeFillQueue,
+  knowledgeRederiveQueue,
   knowledgeKeys,
   nightlyCron,
   nightWindowEnd,
@@ -17,6 +18,7 @@ import {
 } from '@genai/jobs';
 import type { DatasetConfig } from '@genai/port-knowledge';
 import { executionScope, type IngestionExecution } from '@genai/providers-postgres';
+import { reportOrphans, type OrphanCheck } from './knowledge-orphans.js';
 
 /** The convert queue by its name, as the night window moves its waiting jobs. */
 const convertQueue = knowledgeConvertQueue(defaultMarkerTimeoutMs);
@@ -123,6 +125,8 @@ export interface HeavyDeps {
    * none outlives it holding a generation's lock (issue 948).
    */
   running?: HeavyRunning;
+  /** Reports data for datasets the catalog has never known (issue 250); without it, nothing is reported. */
+  orphans?: OrphanCheck;
 }
 
 /**
@@ -477,7 +481,8 @@ export const buildWork = (deps: HeavyDeps) =>
 
 /**
  * `knowledge.check`, nightly at the window start: sends `VACUUM (FREEZE)` for partitions past half
- * the freeze age, and a REINDEX for an active generation whose sampled recall dropped.
+ * the freeze age, replaces the list of data the catalog has never known (issue 250), and sends a
+ * REINDEX for an active generation whose sampled recall dropped.
  */
 export const checkWork = (deps: HeavyDeps) =>
   queueWork(knowledgeCheckQueue, async (job) => {
@@ -488,6 +493,14 @@ export const checkWork = (deps: HeavyDeps) =>
       if (!dataset) continue;
       await sendHeavy(deps, { tenant: tenantOf(dataset), generation, kind: 'freeze' });
     }
+    // Before the recall check, which may take the rest of its time; a failure here leaves the
+    // last list and lets the recall check run.
+    if (deps.orphans)
+      await reportOrphans(deps.orphans, nowOf(deps).toISOString(), deps.log).catch((error) =>
+        deps.log?.('knowledge orphan check failed', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
     // Smallest first, so a large generation takes only the time left.
     const active: { dataset: DatasetConfig; generation: string; chunks: number }[] = [];
     for (const dataset of deps.datasets())
@@ -542,8 +555,8 @@ export const checkWork = (deps: HeavyDeps) =>
 
 /**
  * The worker's side of the night window: works `knowledge.build` and `knowledge.fill` only inside
- * it and stops at its end, and when the window setting changes, moves waiting heavy jobs and
- * replacement runs' convert jobs to its next start and schedules the nightly checks at it (ADR
+ * it and stops at its end, and when the window setting changes, moves waiting heavy jobs,
+ * re-derive batches and replacement runs' convert jobs to its next start and schedules the nightly checks at it (ADR
  * 0042, "Jobs").
  */
 export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: QueueWork }) => {
@@ -565,13 +578,15 @@ export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: Que
         const conversions = await deps.queue.retime([convertQueue], start, {
           priority: convertPriority.replacement,
         });
+        // Re-derive batches are heavy work, sent for the window too (issue 1184).
+        const rederives = await deps.queue.retime([knowledgeRederiveQueue], start);
         await deps.queue.schedule(
           knowledgeCheckQueue,
           nightlyCron(window),
           {},
           { tz: nightWindowZone, key: knowledgeKeys.check() },
         );
-        deps.log?.('knowledge night window', { window, moved, conversions });
+        deps.log?.('knowledge night window', { window, moved, conversions, rederives });
         seen = window;
       }
       const inside = inNightWindow(window, now);
@@ -588,6 +603,22 @@ export const heavyWindow = (deps: HeavyDeps, work: { build: QueueWork; fill: Que
 
 export const buildFailedMessage = (generation: string) =>
   `the generation ${generation} was not built: its build job ended without attaching it; retry the switch`;
+
+export const nothingSearchableMessage =
+  'the run wrote nothing searchable: every document it indexed was skipped or failed';
+
+/**
+ * Whether a run wrote nothing anyone can find (issue 426): it had documents to index, stored none,
+ * and its generation holds no chunks, whether its documents were skipped or ended as dead letters.
+ * A run that skips one changed document of a dataset that still holds its earlier ones is not such
+ * a run, and neither is one that had nothing to index.
+ */
+const nothingSearchable = async (deps: HeavyDeps, run: IngestionExecution, generation: string) => {
+  const indexed = (run.report?.new ?? 0) + (run.report?.changed ?? 0) + (run.report?.skipped ?? 0);
+  return (
+    indexed > 0 && (run.report?.stored ?? 0) === 0 && (await deps.server.chunks(generation)) === 0
+  );
+};
 
 /**
  * The reconciler's last step of a run whose jobs have ended, on the generation the run wrote: its
@@ -610,6 +641,9 @@ export const finishRun =
     try {
       const state = await deps.server.state(generation);
       if (state === undefined) return true;
+      // An empty generation needs no build or VACUUM, and a switch that wrote it must not go on.
+      if (!run.cancelRequestedAt && (await nothingSearchable(deps, run, generation)))
+        return { error: nothingSearchableMessage };
       if (state === 'standalone') {
         // A cancelled switch's generation is dropped, not built; the catalog's own is still needed.
         if (run.cancelRequestedAt && run.generation) return true;

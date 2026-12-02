@@ -1,7 +1,7 @@
 import type { RunJobs } from '@genai/jobs';
 import type { IngestionExecution } from '@genai/providers-postgres';
 import { describe, expect, it } from 'vitest';
-import { finishRun, type HeavyDeps } from './heavy-work.js';
+import { finishRun, nothingSearchableMessage, type HeavyDeps } from './heavy-work.js';
 import { reconcileKnowledgeRuns, type ReconcilerRecords } from './reconciler.js';
 
 const run: IngestionExecution = {
@@ -79,6 +79,21 @@ describe('the knowledge reconciler', () => {
       },
     });
     expect(calls).toEqual(['vacuum r-1', 'end r-1']);
+  });
+
+  it('a push run ends without a build, a VACUUM or the nothing-searchable check', async () => {
+    const calls: string[] = [];
+    const push = { ...run, id: 'push-1', push: true as const };
+    await reconcileKnowledgeRuns({
+      records: { ...records(calls), open: async () => [push], find: async () => push },
+      servers: [server(async () => 0)],
+      lockdown: false,
+      finishing: async (r) => {
+        calls.push(`finishing ${r.id}`);
+        return { error: nothingSearchableMessage };
+      },
+    });
+    expect(calls).toEqual(['end push-1']);
   });
 
   it("a heavy run's VACUUM (ANALYZE) is a build job that keeps the run open until it ends", async () => {
@@ -178,5 +193,101 @@ describe('the knowledge reconciler', () => {
         error: expect.stringContaining('g-20261104-7f3c2a was not built'),
       },
     ]);
+  });
+
+  /** How a run ends through `finishRun`, on a generation holding `chunks`, with these dead letters. */
+  const endOf = async (
+    ended: IngestionExecution,
+    chunks: number,
+    dead: Record<string, number> = {},
+  ) => {
+    const vacuums: string[] = [];
+    const heavy = {
+      server: {
+        state: async () => 'attached',
+        chunks: async () => chunks,
+        vacuum: async (generation: string) => {
+          vacuums.push(generation);
+          return { rebuilt: false };
+        },
+      },
+      datasets: () => [],
+      threshold: () => 10_000,
+      window: () => '01:00-06:00',
+    } as unknown as HeavyDeps;
+    const outcomes: { status: string; error?: string }[] = [];
+    await reconcileKnowledgeRuns({
+      records: {
+        ...records([]),
+        open: async () => [ended],
+        find: async () => ended,
+        end: async (r, outcome) => {
+          outcomes.push({
+            status: outcome.status,
+            ...(outcome.error ? { error: outcome.error } : {}),
+          });
+          return { ended: r };
+        },
+      },
+      servers: [{ ...server(async () => 0), deadLetters: async () => dead }],
+      lockdown: false,
+      finishing: finishRun(heavy, async () => undefined),
+    });
+    return { outcomes, vacuums };
+  };
+
+  it('a run that skipped every document and left its generation without chunks is not a success', async () => {
+    const skipped = {
+      ...run,
+      generation: 'g-20261130-1a2b3c',
+      report: { new: 4, stored: 0, skipped: 4, failed: [] },
+    };
+    expect((await endOf(skipped, 0)).outcomes).toEqual([
+      {
+        status: 'failed',
+        error: 'the run wrote nothing searchable: every document it indexed was skipped or failed',
+      },
+    ]);
+  });
+
+  it('a run whose every document ended as a dead letter and left its generation without chunks is not a success', async () => {
+    const dead = {
+      ...run,
+      generation: 'g-20261130-7a8b9c',
+      report: { new: 3, stored: 0, skipped: 0, failed: [] },
+    };
+    expect((await endOf(dead, 0, { 'knowledge.index': 3 })).outcomes).toEqual([
+      { status: 'failed', error: nothingSearchableMessage },
+    ]);
+  });
+
+  it('a run with no document to index succeeds on a generation without chunks', async () => {
+    const nothing = {
+      ...run,
+      generation: 'g-20261130-0c1d2e',
+      report: { new: 0, changed: 0, deleted: 2, unchanged: 0, stored: 0, skipped: 0, failed: [] },
+    };
+    expect((await endOf(nothing, 0)).outcomes).toEqual([{ status: 'succeeded' }]);
+  });
+
+  it('a run that skipped its one changed document succeeds while its generation still holds chunks', async () => {
+    const update = {
+      ...run,
+      generation: 'g-20261130-4d5e6f',
+      report: { stored: 0, skipped: 1, failed: [], changed: 1 },
+    };
+    expect((await endOf(update, 120)).outcomes).toEqual([{ status: 'succeeded' }]);
+  });
+
+  it('a cancelled run that wrote nothing searchable still ends with its VACUUM', async () => {
+    const cancelled = {
+      ...run,
+      generation: 'g-20261130-3f4a5b',
+      cancelRequestedAt: '2026-11-30T10:00:00.000Z',
+      report: { new: 4, stored: 0, skipped: 4, failed: [] },
+    };
+    const { outcomes, vacuums } = await endOf(cancelled, 0);
+    expect(outcomes).toEqual([{ status: 'cancelled' }]);
+    expect(vacuums).toEqual(['g-20261130-3f4a5b']);
   });
 });

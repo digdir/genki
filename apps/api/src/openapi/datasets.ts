@@ -182,6 +182,7 @@ const SkippedDocument = z.object({
   document: z.string(),
   reason: z.enum([
     'no_text',
+    'no_chunks',
     'unsupported_type',
     'outside_access',
     'conversion_failed',
@@ -308,12 +309,17 @@ const DatasetDeleteResult = z
         .optional()
         .describe("The connection made for the dataset's endpoint source"),
       secret: z.string().optional().describe('The API key kept for that connection'),
+      knowledgeRecords: z
+        .boolean()
+        .describe(
+          'True for a dataset on the knowledge database: a knowledge.drop job removes its records and partitions shortly after, and its id can be used again once it has',
+        ),
     }),
     kept: z.object({
       knowledgeRecords: z
         .boolean()
         .describe(
-          'True for a dataset on the knowledge database: its records and partitions stay until the drop job exists (issue 250), and its id is held',
+          'Deprecated: the same as removed.knowledgeRecords, removed in a later release. True for a dataset on the knowledge database, whose records and partitions a knowledge.drop job removes',
         ),
       generations: z.array(z.string()).describe('Generations the engine refused to drop'),
     }),
@@ -322,7 +328,7 @@ const DatasetDeleteResult = z
 
 const PipelineSpec = pipelineSpec.extend({}).openapi('IngestionPipelineSpec', {
   description:
-    'Parquet sources accept url (one file), urls with a stable table name, or huggingface with dataset and file, or dataset, table and files (a glob or list). Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision) or url, key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.',
+    "Parquet sources accept url (one file), urls with a stable table name, huggingface with dataset and file, or dataset, table and files (a glob or list), or upload with the name of a .parquet file uploaded to the pipeline's own dataset (document ids from upload://{tenant}/{dataset}/{name}, so a file uploaded again under the same name updates its documents; a missing file fails the run). An upload pipeline leaves .parquet files out. On a dataset on the knowledge database, a run lists each row as a document whose record keeps the mapped row, indexes only new and changed rows, and deletes a row after two complete listings without it; a row over 1 MiB is skipped as too_large and a listing over 256 MiB fails. Such a run reports document counts only, not report.source.uploads or report.source.lookups. Shards are sorted and downloaded sequentially. mapping.maxRows caps rows across the table before filtering; maxBytes caps each file on disk (default 1 GiB, maximum 20 GiB), never above the platform ceiling. Pages and row groups have decompression limits. Duplicate row ids in sharded tables or any shard failure fail the run without promotion. Single-file document ids stay unchanged. mapping.lookups (at most 3) join fields from another Parquet file on a key: file (same Hugging Face dataset and revision), url or upload (a .parquet file uploaded to the same dataset), key (lookup column), on (source column) and fields (columns, optionally renamed with as). Each lookup file is read once per run, before the first shard; a row without a matching key gets no joined fields, the run report counts matches and misses, and a key repeated with different values, more than maxRows rows or more than maxMemoryBytes fails the run; the lookups of one mapping may set at most 256 MiB of maxMemoryBytes together. Document ids do not change.",
 });
 const Pipeline = z
   .object({
@@ -377,6 +383,12 @@ const Execution = z
         generation: z.string().optional(),
         promoted: z.boolean().optional(),
         previous: z.string().optional(),
+        joined: z
+          .string()
+          .optional()
+          .describe(
+            'A push run that ended at once: every file of it already waited in this earlier push run, which writes it',
+          ),
         usage: z
           .record(z.string(), z.record(z.string(), z.unknown()))
           .optional()
@@ -408,6 +420,12 @@ const Execution = z
       .optional()
       .describe("The generation an engine switch's run writes into, on the knowledge database"),
     engineSwitch: z.string().optional().describe('The engine switch that started the run'),
+    push: z
+      .literal(true)
+      .optional()
+      .describe(
+        "A push run: the files of one upload or one file delete in a dataset on the knowledge database, written beside the pipeline's other runs. It is never the dataset's latest run.",
+      ),
   })
   .openapi('IngestionExecution');
 const PipelineEstimate = z
@@ -695,6 +713,12 @@ const UploadResult = z
         reason: z.enum(['unsupported_type', 'too_large', 'empty', 'bad_name']),
       }),
     ),
+    run: z
+      .string()
+      .optional()
+      .describe(
+        "For a dataset on the knowledge database whose upload pipeline has had a full run that succeeded: the push run that writes the stored files, watched in the pipeline's executions. When the same file already waits in a push, the run is that earlier one. Without it, the files are only stored, and a run of the pipeline reads them.",
+      ),
   })
   .openapi('DatasetUploadResult');
 const UploadedFile = Upload.extend({ uploadedAt: z.string() }).openapi('DatasetUpload');
@@ -1524,6 +1548,28 @@ const knowledgeEndpointRoutes: RouteConfig[] = [
   }),
   createRoute({
     method: 'get',
+    path: '/operator/knowledge/orphans',
+    summary:
+      'Data on the knowledge server for datasets the catalog has never known, as the nightly check found it; nothing deletes it (operators)',
+    responses: {
+      200: json(
+        list(
+          z.object({
+            dataset: z.string(),
+            generations: z.array(z.string()),
+            documents: z.number().int(),
+            chunks: z.number().int(),
+            lastChange: z.string().optional(),
+            checkedAt: z.string(),
+          }),
+        ),
+        'Knowledge data without a catalog entry',
+      ),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'get',
     path: '/operator/knowledge/secrets',
     summary: 'Platform secret references endpoints may use; never the values (operators)',
     responses: {
@@ -1595,7 +1641,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'post',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
       summary:
-        'Upload files (PDF, Word, text, Markdown, HTML) to a dataset with an upload source (needs manage-datasets, audited when a file is stored)',
+        'Upload files (PDF, Word, text, Markdown, HTML, and Parquet for a parquet pipeline) to a dataset (needs manage-datasets, audited when a file is stored)',
       request: {
         params,
         headers: reasonHeader,
@@ -1604,10 +1650,14 @@ const uploadRoutes: RouteConfig[] = (() => {
           'multipart/form-data',
         ),
       },
+      description:
+        'In a dataset on the knowledge database, the stored files are pushed at once: one push run writes them beside any open run of the pipeline, and the answer names it under run. The upload is refused, and nothing stored, where a run start would be: 403 in lockdown, 409 while the dataset is being deleted or switched to another search engine.',
       responses: {
         201: json(UploadResult, 'What was stored and what was skipped'),
         400: problem('Not multipart/form-data, no files, or a missing reason'),
         ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
         413: problem('Too many files, or the request is too large'),
       },
     }),
@@ -1639,6 +1689,7 @@ const uploadRoutes: RouteConfig[] = (() => {
               'text/plain',
               'text/markdown',
               'text/html',
+              'application/vnd.apache.parquet',
               'application/octet-stream',
             ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
           ),
@@ -1658,11 +1709,19 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'delete',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary: 'Remove an uploaded file (needs manage-datasets, audited)',
+      description:
+        "In a dataset on the knowledge database, the file's document is removed at once by a push run of one, listed in the pipeline's executions; refused as an upload is.",
       request: {
         params: params.extend({ name: param('veileder.pdf') }),
         headers: reasonHeader,
       },
-      responses: { 204: empty('Removed'), 400: problem('A missing reason'), ...failures },
+      responses: {
+        204: empty('Removed'),
+        400: problem('A missing reason'),
+        ...failures,
+        403: problem('Missing the right manage-datasets, or the environment is locked'),
+        409: problem('The dataset is being deleted, or switched to another search engine'),
+      },
     }),
   ];
 })();

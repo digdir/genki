@@ -108,9 +108,12 @@
                 <a href="declarative.html"><code>Render</code></a
                 >: <code>ask</code> sends the question, <code>open-document</code> opens the source,
                 <code>set-filter</code> sets the filter, <code>open-page</code> opens a page of the
-                service, and <code>notify</code> stays in the block as a status line under it. An
-                event the block did not declare is dropped. A code edition, and a ref the interface
-                did not serve, is the placeholder.
+                service, and <code>notify</code> stays in the block as a status line under it, as
+                does the <code>done</code> text of <code>copy</code>, whose text goes to the
+                clipboard. The block gets its props' defaults under the placement's settings, and a
+                placement's slot fills in place of the slots' defaults. An event the block did not
+                declare is dropped. A code edition, and a ref the interface did not serve, is the
+                placeholder.
               </li>
               <li>
                 Each layout entry is looked up in the block registry (<code>registry.tsx</code>),
@@ -235,21 +238,22 @@
             <ul>
               <li>
                 <code>api</code>: the calls, from
-                <code>createGenkiApi({ baseUrl, tenant, profile, language, headers })</code>, or a
-                fake in tests. Its <code>profile</code> is the one the assistant is drawn with,
+                <code>createGenkiApi({ baseUrl, tenant, profile, language, headers, fetch })</code>,
+                or a fake in tests. Its <code>profile</code> is the one the assistant is drawn with,
                 below. A host reaches genki through a proxy that adds the key, or passes
                 <code>headers</code>, a callback that returns its credentials, such as
                 <code>{ authorization: 'Bearer …' }</code> with the person's token. It is called
                 before every request, the question's stream included, so a renewed token is used;
-                <code>Accept</code> and <code>Content-Type</code> stay the assembly's own. A
-                <code>401</code> fails the call with that status, as <code>HttpError</code> or
-                <code>@genai/client</code>'s <code>ApiError</code>, which the assembly shows as
-                access; a question stops at its new thread. A host's <code>ask</code> that throws
-                <code>NotAsked</code> before it yields anything was refused before it was asked: the
-                assembly takes the question out of its thread, with no failed answer, and puts a
-                question typed in the field back there while its thread is on screen and the field
-                is empty; the host says why. Thrown after it has yielded something, it is a failed
-                answer like any other error.
+                <code>Accept</code> and <code>Content-Type</code> stay the assembly's own. A host
+                that sends genki's calls itself passes <code>fetch</code>, used for every request in
+                place of the browser's. A <code>401</code> fails the call with that status, as
+                <code>HttpError</code> or <code>@genai/client</code>'s <code>ApiError</code>, which
+                the assembly shows as access; a question stops at its new thread. A host's
+                <code>ask</code> that throws <code>NotAsked</code> before it yields anything was
+                refused before it was asked: the assembly takes the question out of its thread, with
+                no failed answer, and puts a question typed in the field back there while its thread
+                is on screen and the field is empty; the host says why. Thrown after it has yielded
+                something, it is a failed answer like any other error.
               </li>
               <li>
                 <code>layout</code>: the builder's layout, zones and options, and its
@@ -354,6 +358,12 @@
                 <code>frameWidth</code>: the assistant is drawn in a host's preview of that width,
                 on the host's page, so it draws no <code>h1</code> of its own and passes the width
                 to the shell.
+              </li>
+              <li>
+                <code>shellSizes</code>: the theme's sizes for the shell (ADR 0063), the side
+                panels' widths and the main column's floor and reading width in CSS pixels. Each one
+                left out keeps the look's own; the points where the shell folds its panels follow
+                from them.
               </li>
             </ul>
             <h2>For a host that only tries it</h2>
@@ -539,6 +549,14 @@
           <div class="wide">
             <h2>What is built</h2>
             <ul>
+              <li>
+                Each deploy builds the assembly as one ES module, with React, Designsystemet's
+                components and the icons inside, and one stylesheet, served by genki at
+                <code>/v1/assembly/{sha256}.{js|css}</code> (ADR 0061). Its
+                <code>mountAssistant(element, options)</code> draws
+                <code>&lt;Assistant&gt;</code> as the host does, sends every call through the
+                frontend's <code>fetch</code>, and takes a menu entry's icon by name.
+              </li>
               <li>
                 Every word the reader sees is in a catalogue, bokmål with English held to it. The
                 blocks' words are read from theirs: the blocks' names, «Ny tråd», «Avgrenset til».

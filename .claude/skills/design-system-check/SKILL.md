@@ -26,9 +26,9 @@ node .claude/skills/design-system-check/scan.mjs --all      # every apps/*/src a
 node .claude/skills/design-system-check/scan.mjs --all --summary   # one line per file, most candidates first
 ```
 
-Default to the change. Use paths or `--all` only when the user asks for a folder or the whole repository. On `--all`, start with `--summary` and ask which area to go through, or take the area with most candidates first; do not read thousands of lines into the conversation.
+Default to the change. Use paths or `--all` only when the user asks for a folder or a survey of the whole repository. On `--all`, start with `--summary` and ask which area to go through, or take the area with most candidates first; do not read thousands of lines into the conversation.
 
-A line marked `ds-ok: <reason>` (on the line or the line above) is a deviation someone has already explained, and the scanner skips it.
+A line marked `ds-ok: <reason>` (on the line itself, or in a comment-only line directly above it) is a deviation someone has already explained, and the scanner skips it.
 
 ## 2. Judge each candidate
 
@@ -36,7 +36,7 @@ Open the code around each candidate and decide. Keep a finding only when Designs
 
 - the raw element is already inside a Designsystemet component on purpose: `<a>` under `<Link asChild>` or `<Button asChild>`, `<input>` under `<Field>` styled by `ds-input`, `<ul>` that is a `List` rendered with `asChild`;
 - the element has no visual role: a `<label>` that is visually hidden, a `<p>` inside text rendered from markdown, a `<table>` in rendered model output that gets Designsystemet's look from a parent class;
-- the value is not a design value: `0`, `1px` hairlines inside a component that uses border tokens for colour, layout widths and grid tracks (widths divisible by 8, not tokens), `100%`;
+- the value is not a design value: `0` and `1px` hairlines inside a component that uses border tokens for colour, layout widths and grid tracks, `100%`;
 - a class name only sounds like a component (`card` as a data word, `menu` in a route name).
 
 When you are unsure, look at how the same thing is done elsewhere: `git grep` the component name in `packages/ui-blocks/src` and `apps/portal/src`. A pattern the codebase already solves with a component is strong evidence.
@@ -50,7 +50,7 @@ Group by file. Each finding has:
 - `file:line` as a link;
 - what the code does now, in a few words;
 - what to use instead: the component (with the variant or prop, when it matters) or the token, and the docs link from the scanner, `https://designsystemet.no/no/components/docs/<component>/overview`, or the tokens page for a value;
-- how sure you are: **Bør byttes** (Designsystemet clearly covers it), **Vurder** (it probably fits, but the custom version may do something the component does not), or **Avvik uten begrunnelse** (a deliberate-looking deviation with no `ds-ok` or comment saying why).
+- how sure you are: **Should replace** (Designsystemet clearly covers it), **Consider** (it probably fits, but the custom version may do something the component does not; the scanner marks raw `<a>`, headings and lists `element:consider`), or **Deviation without reason** (a deliberate-looking deviation with no `ds-ok` or comment saying why).
 
 End with a count per kind and the two or three changes that would give most consistency for least work. Write the report in the language the user writes in.
 

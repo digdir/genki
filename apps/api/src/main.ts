@@ -7,7 +7,8 @@ import {
 } from './bff/index.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
-import { binderTrustFrom } from './binder-token.js';
+import { binderTrustFrom, recorderTrustFrom } from './binder-token.js';
+import { recorderJobFrom } from './demo-recorder-job.js';
 import { hostnameSetupFrom } from './hostname-claims.js';
 import {
   assistantHostnameFrom,
@@ -46,6 +47,7 @@ import { createTraceExporter, observedEventLog } from '@genai/providers-langfuse
 import {
   createPostgresStores,
   ingestSender,
+  pushSender,
   knowledgeReadSourceFromEnv,
   knowledgeSourceFromEnv,
   LocalKeyWrapper,
@@ -55,7 +57,13 @@ import {
   PostgresJobRuns,
   postgresSourceFromEnv,
 } from '@genai/providers-postgres';
-import { knowledgeDropQueue, knowledgeFieldsQueue, knowledgeKeys } from '@genai/jobs';
+import {
+  knowledgeDropQueue,
+  knowledgeFieldsQueue,
+  knowledgeKeys,
+  uploadConvertQueue,
+  type UploadConvertJob,
+} from '@genai/jobs';
 import { PgBossJobQueue } from '@genai/providers-pgboss';
 import { parse as parseYaml } from 'yaml';
 import { FileSystemBlobStore } from '@genai/port-blob';
@@ -63,7 +71,13 @@ import type { PolicyDecisionPoint } from '@genai/kernel';
 import { documentConverterFrom, phraseArchiveFrom } from './document-converter.js';
 import { evalSlotLimitsFromEnv, shutdownGraceFromEnv } from './eval-slots.js';
 import { drainBeforeExit } from './shutdown.js';
-import { blockOriginFrom, blockPortFrom, frameAncestorsFrom } from './block-origin.js';
+import {
+  blockOriginFrom,
+  blockOriginRouter,
+  blockPortFrom,
+  frameAncestorsFrom,
+} from './block-origin.js';
+import { assemblyVersion, defaultAssemblyDir, readAssembly } from './assembly.js';
 import { createBlockFrames } from './block-frames.js';
 import { createAdmin, platformActor, type AuditEntry } from './admin.js';
 import { createAccessPeopleModule, peopleSourceFrom, selectedPeople } from './access-people.js';
@@ -78,6 +92,7 @@ import {
   revokesTestIdEra,
 } from './testid-era.js';
 import { clientRegistry, notifyingClients, type ClientListener } from './frontends.js';
+import { auditTargetNames } from './audit-target-names.js';
 import { actorNames } from './actor-names.js';
 import {
   databaseHosts,
@@ -100,6 +115,7 @@ import type { OrganisationNameSources } from './organisation-names.js';
 import { defaultSlowRequestMs } from './request-timing.js';
 import { sharedLimiter } from './rate-limit.js';
 import { designConnectorModule } from './design-connector/consent.js';
+import { previewImagesFrom } from './design-connector/preview-images.js';
 import { createDesignConnector } from './design-connector/oauth.js';
 import { designConnectorFrom } from './design-connector/settings.js';
 import { kernelTaskReader } from './timeline.js';
@@ -157,12 +173,20 @@ const knowledgeJobRuns = (runtimePool: Parameters<typeof PgBossJobQueue.start>[0
   return {
     runs: new PostgresJobRuns(runtimePool, {
       send: async (run, transaction) => ingestSender(await started()).send(run, transaction),
+      // An upload's documents, pushed beside the open run (issue 250).
+      push: async (run, record, transaction) =>
+        pushSender(await started()).push(run, record, transaction),
     }),
-    // A generation an engine switch left on the knowledge server is dropped by the worker (ADR 0025).
-    drop: async (input: { tenant: string; dataset: string; generation: string }) => {
+    // A generation an engine switch left on the knowledge server (ADR 0025), or a deleted dataset
+    // (issue 250), is dropped by the worker.
+    drop: async (input: { tenant: string; dataset: string; generation?: string }) => {
       await (
         await started()
       ).send(knowledgeDropQueue, input, { key: knowledgeKeys.drop(input.dataset) });
+    },
+    // A PDF or Word file sent with a question, read by the worker while the question waits (ADR 0077).
+    uploadConvert: async (job: UploadConvertJob) => {
+      await (await started()).send(uploadConvertQueue, job);
     },
     // New fields on a dataset's stored documents, written by the worker (ADR 0042).
     refreshFields: async (input: { tenant: string; dataset: string; fill: string }) => {
@@ -263,6 +287,7 @@ const designConnector =
     store: db?.bffSessions ?? new InMemoryBffSessions(),
     partition: platformTenant,
     inner: (request) => app.fetch(request),
+    shoot: previewImagesFrom(process.env),
     ...(db
       ? {
           limiter: sharedLimiter(db.rateLimits, (error) =>
@@ -556,15 +581,39 @@ const hosting = {
 const blockOrigin = blockOriginFrom(process.env);
 const hostnames = hostnameSetupFrom(process.env, hostnameClaims, hosting);
 const binder = binderTrustFrom(process.env);
+const recorderTrust = recorderTrustFrom(process.env);
+const recorderJob = recorderJobFrom(
+  process.env,
+  managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
+);
+const startRecorderJob =
+  recorderJob &&
+  ((recording: string) =>
+    recorderJob(recording).catch((error: unknown) => {
+      log('demo recorder job did not start', { recording, error: String(error) });
+      throw error;
+    }));
+log('demo recorder', {
+  mode: process.env.GENAI_DEMO_RECORDER ?? null,
+  job: recorderJob !== undefined,
+  identity: recorderTrust !== undefined,
+});
 log('hostname claims', {
   zone: hostnames.zone ?? null,
   target: Object.keys(hostnames.target),
   binder: binder !== undefined,
 });
+const assembly = readAssembly(
+  defaultAssemblyDir,
+  assemblyVersion(version, buildTimeOf(process.env.APP_BUILT_AT)),
+);
+log('assistant assembly', { script: assembly?.script ?? null });
+const jobRuns = db ? knowledgeJobRuns(db.runtimePool) : undefined;
 const platform = await createPlatform({
   envFlags: envFlagsIn(process.env),
   platformTenant,
   blockOrigin,
+  ...(assembly ? { assembly } : {}),
   federatedTokens: federatedAppTokens({
     assertion: managedIdentityTokenSource(process.env.AZURE_CLIENT_ID),
   }),
@@ -575,6 +624,8 @@ const platform = await createPlatform({
   ...(process.env.GENAI_DEMO_RECORDER === 'scheduled'
     ? { demoRecorder: 'scheduled' as const }
     : {}),
+  ...(recorderTrust ? { demoRecorderTrust: recorderTrust } : {}),
+  ...(startRecorderJob ? { demoRecorderJob: startRecorderJob } : {}),
   tracing: {
     ...(process.env.LANGFUSE_BASE_URL ? { instance: process.env.LANGFUSE_BASE_URL } : {}),
     instanceReceivesContent: process.env.LANGFUSE_INSTANCE_RECEIVES_CONTENT === 'true',
@@ -604,6 +655,7 @@ const platform = await createPlatform({
   ...(platformLogin
     ? { platformLogin: { clientId: platformLogin.clientId, audience: platformLogin.audience } }
     : {}),
+  ...(db ? { datasetDrops: db.datasetDrops, knowledgeOrphans: db.knowledgeOrphans } : {}),
   ...(db ? { webhookDeliveries: db.webhookDeliveries } : {}),
   ...(db ? { traceDeliveries: db.traceDeliveries } : {}),
   ...(db ? { triggerRuns: db.triggerRuns } : {}),
@@ -626,7 +678,7 @@ const platform = await createPlatform({
     gateSeed: seedList('gates.yaml'),
     ruleSeed: seedList('guardrail-rules.yaml'),
     // The platform adds every dataset on `connection: knowledge` (createPlatform).
-    ...(db ? { jobRuns: { runsAsJobs: () => false, ...knowledgeJobRuns(db.runtimePool) } } : {}),
+    ...(jobRuns ? { jobRuns: { runsAsJobs: () => false, ...jobRuns } } : {}),
   },
   traces: () =>
     traces && process.env.TRACES_ENDPOINT
@@ -682,7 +734,14 @@ const platform = await createPlatform({
   log: baseLog,
   ...(traces ? { observe: (l: EventLog) => observedEventLog(l, traces) } : {}),
   tasks,
+  ...(db?.blockDrafts ? { blockDrafts: db.blockDrafts } : {}),
+  liveDrafts: {
+    ...(db ? { bus: db.broadcast } : {}),
+    onError: (error) => log('live drafts failed', { error: String(error) }),
+  },
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
+  // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
+  ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
@@ -843,9 +902,14 @@ const app = createApp(version, {
     drafts: platform.serviceDrafts,
     environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
     unmaskedInput: platform.unmaskedInput,
+    themeProblems: platform.themeProblems,
     names: actorNames(configEntries),
+    targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
     rightsFromEntraGroups: accessPeople.kind === 'entra-groups',
+    ...(process.env.ACCESS_CONTACT?.trim()
+      ? { accessContact: process.env.ACCESS_CONTACT.trim() }
+      : {}),
     loginRefusal: async (request) => {
       const checked = await authenticator.check(request);
       return checked.ok ? undefined : checked.code;
@@ -1025,28 +1089,43 @@ const bff = createBff({
   log,
 });
 
+const blockFrames =
+  blockOrigin &&
+  createBlockFrames({
+    origin: blockOrigin,
+    store: platform.definitions,
+    frameAncestors: frameAncestorsFrom(process.env, hosting),
+  });
+const apiFetch = (request: Request, env?: object) =>
+  designConnector?.handles(new URL(request.url))
+    ? designConnector.fetch(request, env)
+    : bff.handle(request, (r) => app.fetch(r, env));
 const server = serve(
   {
-    fetch: (request, env) =>
-      designConnector?.handles(new URL(request.url))
-        ? designConnector.fetch(request, env)
-        : bff.handle(request, (r) => app.fetch(r, env)),
+    fetch: blockOriginRouter(blockOrigin, blockFrames ? blockFrames.fetch : undefined, apiFetch),
     port,
   },
   (info) => {
     log('api listening', { port: info.port, version, mockLogin: Boolean(mock) });
   },
 );
-attachSessionUpgrade(server as unknown as Server, app, platform.liveSessions);
+const upgradeFetch = (request: Request) => app.fetch(request);
+attachSessionUpgrade(
+  server as unknown as Server,
+  {
+    fetch: blockOriginRouter(
+      blockOrigin,
+      blockFrames ? blockFrames.fetch : undefined,
+      upgradeFetch,
+    ),
+  },
+  platform.liveSessions,
+);
 const blockServer =
-  blockOrigin &&
+  blockFrames &&
   serve(
     {
-      fetch: createBlockFrames({
-        origin: blockOrigin,
-        store: platform.definitions,
-        frameAncestors: frameAncestorsFrom(process.env, hosting),
-      }).fetch,
+      fetch: blockFrames.fetch,
       port: blockPortFrom(process.env),
     },
     (info) => log('block origin listening', { port: info.port, origin: blockOrigin }),

@@ -69,7 +69,7 @@ const Form = ({
       <Paragraph data-size="sm" className="muted">
         {view.version > 0 && view.updatedAt
           ? t('demos.settingsChanged', {
-              who: actorName(view.updatedBy),
+              who: actorName(view.updatedBy, t),
               when: f.dateTime(new Date(view.updatedAt), 'medium'),
             })
           : t('demos.settingsDefaults')}{' '}
@@ -84,6 +84,7 @@ const Form = ({
           }}
         >
           <VoiceSelect
+            api={api}
             label={t('demos.settingsVoice')}
             description={t('demos.settingsVoiceHelp')}
             value={draft.voice}

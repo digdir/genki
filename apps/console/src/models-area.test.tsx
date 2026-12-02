@@ -633,6 +633,19 @@ describe('Modeller: one model', () => {
     ).toBeTruthy();
   });
 
+  it('shows a model that takes images, with vision among its capabilities', async () => {
+    const visionModel: OperatorModel = {
+      ...localModel,
+      id: 'gateway/pixtral',
+      endpoint: 'gateway',
+      deployment: 'pixtral',
+      capabilities: ['stream', 'vision'],
+    };
+    await signedIn('#/models?model=gateway/pixtral', mockFetch(undefined, [visionModel]));
+
+    expect(await screen.findByText(/Bilder inn/)).toBeTruthy();
+  });
+
   it("a model is offered only APIs in its connection's families", async () => {
     await signedIn(
       '#/models?model=local-model/echo',

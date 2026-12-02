@@ -3,10 +3,18 @@ import type { common as source } from '../nb/common';
 
 export const common = {
   allTenants: 'All organisations',
+  someoneAtDigdir: 'Someone at Digdir',
+  thePlatform: 'The platform',
+  unnamedPerson: 'A person in the organisation',
   orgNumberName: 'Org. no. {number}',
   reason: 'Reason',
   close: 'Close',
   cancel: 'Cancel',
+  loading: 'Loading …',
+  loadingLine: '{label} …',
+  slow: 'This is taking longer than usual. We are still fetching.',
+  tooSlowTitle: 'This took too long',
+  tooSlowText: 'We got no answer within 30 seconds.',
   retry: 'Try again',
   notDecided: 'Not decided',
   showApiCall: 'Show API call',

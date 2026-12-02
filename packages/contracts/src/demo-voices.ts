@@ -200,3 +200,14 @@ export const approvalUsd = (usd: number) => Math.min(maxCostCapUsd, Math.max(1, 
 
 export const filmCostUsd = (lines: readonly string[], voice: string) =>
   voiceCostUsd(lines, voice) + directorCostUsd(lines.length);
+
+export const retakeCostUsd = (lines: readonly string[], voice: string) =>
+  voiceCostUsd(lines, voice);
+
+export const demoSampleLine = (language: string) =>
+  language.startsWith('en-')
+    ? 'Hi! This is the voice that reads the demos in genki.'
+    : 'Hei! Det er denne stemmen som leser demoene i genki.';
+
+export const sampleCostUsd = (voice: string) =>
+  voiceCostUsd([demoSampleLine(demoVoiceOf(voice)?.language ?? 'nb-NO')], voice);

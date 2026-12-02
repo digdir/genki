@@ -172,6 +172,8 @@ export const problems = defineNamespace({
   shareOperatorOnlyTitle: 'Bare operatører endrer deling',
   builtInBlockOperatorOnly:
     'Bare plattformoperatører publiserer innebygde blokker. De er genkis egne og deles med alle.',
+  lookShareOperatorOnly:
+    'Bare plattformoperatører deler et utseende for en innebygd blokk med alle. Del det med egen virksomhet.',
   codeBlockShareOperatorOnly:
     'Bare plattformoperatører deler en kodeblokk med alle, etter at en av dem har lest koden. Del den med egen virksomhet.',
   blockNotPinned: 'Blokken er ikke i testutgaven',
@@ -194,6 +196,12 @@ export const problems = defineNamespace({
   status409: 'Konflikt',
   serviceArchivedTitle: 'Tjenesten er arkivert',
   serviceIdTakenTitle: 'Navnet er i bruk',
+  definitionStaleTitle: 'En nyere versjon er publisert',
+  definitionStale: 'Noen har publisert en nyere versjon siden versjon {expected}.',
+  handoffPublisher: 'må være et organisasjonsnummer',
+  handoffEdition: 'må være et utgavenummer',
+  handoffSelection: 'må være høyst {max} JSON-pekere under /spec',
+  handoffText: 'må være tekst på høyst {max} tegn',
   newServiceIdTaken:
     'Tjenesten «{id}» finnes allerede, eventuelt arkivert. Gi den nye tjenesten et annet navn.',
   serviceNotArchivedTitle: 'Tjenesten er ikke arkivert',
@@ -224,6 +232,7 @@ export const problems = defineNamespace({
   status504: 'En tjeneste bak plattformen svarte ikke i tide',
   altinnNotConnected: 'Altinn er ikke koblet til',
   altinnUnavailable: 'Altinn svarte ikke',
+  noPlatformRight: 'Du trenger en rettighet i organisasjonen for å se hvem som har tilgang',
   definitionOutdated:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Bruk den nyeste versjonen, {latest}.',
   definitionOutdatedNewest:
@@ -260,4 +269,27 @@ export const problems = defineNamespace({
   blockShareStale:
     'En nyere utgave av designelementet er lagret etter denne forespørselen, så virksomheten må spørre på nytt',
   requestTooLarge: 'Forespørselen er større enn {limit}',
+  realAnswersLimit: 'Antallet er et heltall fra 1 til {max}',
+  realAnswersServiceNotFound: 'Fant ingen tjeneste i virksomheten med denne id-en',
+  blockCasePersonalData:
+    'Tilfellet ser ut til å inneholde personopplysninger. Bytt dem ut med oppdiktede verdier.',
+  blockCaseId: 'Id-en kan bare ha små bokstaver, tall og bindestrek',
+  blockCaseConflict: 'Tilfellet er endret siden du hentet det. Hent det på nytt og prøv igjen.',
+  blockCaseLimit: 'Et designelement kan ha høyst {max} lagrede tilfeller',
+  blockCaseNotFound: 'Fant ikke tilfellet',
+  themeContrastBase:
+    'Fargen {color} har kontrast {ratio}:1 mot bakgrunnen i {scheme} fargemodus, men må ha minst {minimum}:1',
+  themeContrastText:
+    'Teksten på fargen {color} har kontrast {ratio}:1 i {scheme} fargemodus, men må ha minst {minimum}:1',
+  themeSchemeLight: 'lys',
+  themeSchemeDark: 'mørk',
+  themeShellMain: 'Hovedkolonnens største bredde kan ikke være mindre enn den minste.',
+  themeContrastTitle: 'Temaet har for lav kontrast',
+  themeInvalidTitle: 'Temaet er ugyldig',
+  themeConflictTitle: 'Temaet er endret av noen andre siden du hentet det',
+  themeVersionNumber: 'Må være et heltall.',
+  themeVersionMissing: 'Temaet har ingen slik versjon',
+  themeConfigInvalid: 'Konfigurasjonen er ikke et tema fra Designsystemet.',
+  themeConfigUnknown: 'Ukjent farge: {names}. Bruk accent, neutral, brand1, brand2 og brand3.',
+  themeConfigFont: 'Skriften {font} kan ikke brukes. Bruk Inter.',
 });

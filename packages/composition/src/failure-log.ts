@@ -132,7 +132,7 @@ const requestedModel = (body: unknown): string | undefined => {
   }
 };
 
-// Logs each 429 before the SDK waits and retries; the body is read only for its `model` field.
+// Logs each 429 before the provider client waits and retries; the body is read only for its `model` field.
 export const throttleLoggedFetch =
   (endpoint: string, inner: typeof fetch, log: ApiLog): typeof fetch =>
   async (input, init) => {

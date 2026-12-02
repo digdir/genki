@@ -2,10 +2,18 @@ import { defineNamespace } from '@genai/i18n';
 
 export const common = defineNamespace({
   allTenants: 'Alle virksomheter',
+  someoneAtDigdir: 'En i Digdir',
+  thePlatform: 'Plattformen',
+  unnamedPerson: 'En person i virksomheten',
   orgNumberName: 'Org.nr. {number}',
   reason: 'Begrunnelse',
   close: 'Lukk',
   cancel: 'Avbryt',
+  loading: 'Henter …',
+  loadingLine: '{label} …',
+  slow: 'Dette tar lengre tid enn vanlig. Vi henter fortsatt.',
+  tooSlowTitle: 'Det tok for lang tid',
+  tooSlowText: 'Vi fikk ikke svar innen 30 sekunder.',
   retry: 'Prøv igjen',
   notDecided: 'Ikke bestemt',
   showApiCall: 'Vis API-kall',

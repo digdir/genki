@@ -60,6 +60,11 @@ const review = async () => {
   await screen.findByRole('heading', { name: 'Figur, utgave 2' });
 };
 
+const reviewShown = async () => {
+  await review();
+  await screen.findByLabelText('Pakke');
+};
+
 const withReason = (text: string) =>
   fireEvent.change(screen.getByRole('textbox', { name: 'Begrunnelse' }), {
     target: { value: text },
@@ -91,7 +96,7 @@ describe('designelementer til gjennomgang', () => {
   it('approves with a reason', async () => {
     const { calls, fetch } = recording();
     await open(fetch);
-    await review();
+    await reviewShown();
     withReason('Kildekoden er gjennomgått');
     fireEvent.click(screen.getByRole('button', { name: 'Godkjenn' }));
 
@@ -107,7 +112,7 @@ describe('designelementer til gjennomgang', () => {
   it('declines with a reason', async () => {
     const { calls, fetch } = recording();
     await open(fetch);
-    await review();
+    await reviewShown();
     withReason('Leser felt den ikke trenger');
     fireEvent.click(screen.getByRole('button', { name: 'Avvis' }));
 
@@ -119,7 +124,7 @@ describe('designelementer til gjennomgang', () => {
 
   it('says so in one line when nothing waits', async () => {
     await open(mockFetch());
-    await review();
+    await reviewShown();
     withReason('Kildekoden er gjennomgått');
     fireEvent.click(screen.getByRole('button', { name: 'Godkjenn' }));
 

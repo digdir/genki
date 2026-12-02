@@ -27,9 +27,8 @@ param knowledgeServerStage = empty(knowledgeStage) ? 'none' : knowledgeStage
 param knowledgePostgresSkuName = 'Standard_E4ds_v5'
 param knowledgePostgresSkuTier = 'MemoryOptimized'
 param knowledgePostgresStorageSizeGB = 128
-// Raised to P30 by hand when the Kudos fill ran out of disk burst on 2026-11-14 (issue 599), and set here so infra
-// leaves it there. The tier test steps down to waits for a week of Kudos searches; see infra/README.md, "Disk tier".
-param knowledgePostgresPerformanceTier = 'P30'
+// P30 by hand for the Kudos fill on 2026-11-14 (issue 599), then P20 from measured load; see infra/README.md, "Disk tier".
+param knowledgePostgresPerformanceTier = 'P20'
 param knowledgePostgresVCores = 4
 param knowledgePostgresBackupRetentionDays = 7
 param knowledgePostgresGeoRedundantBackup = 'Disabled'
@@ -80,7 +79,7 @@ param appEnv = {
   // The sites whose cited PDFs the API serves in Dokumentvisning (ADR 0066, infra/README.md).
   GENAI_DOCUMENT_FILE_ORIGINS: 'https://kudos.dfo.no'
   // The demo-recorder workflow records what the console queues (ADR 0059).
-  GENAI_DEMO_RECORDER: 'scheduled'
+  GENAI_DEMO_RECORDER: readEnvironmentVariable('DEMO_RECORDER_MODE', '') == 'job' ? 'job' : 'scheduled'
   DEMO_RECORDER_KEY_SHA256: readEnvironmentVariable('DEMO_RECORDER_KEY_SHA256', '')
 }
 
@@ -135,13 +134,30 @@ param assistantBffEnabled = true
 param assistantHostnameStage = hostnamesStage
 param hostedHostnames = [
   { subdomain: 'kunnskap', tenant: platformOrg, stage: hostnamesStage }
+  // The assistant for the submissions to the new national AI strategy. Added after the move, so it has
+  // no name under genki-test.digdir.cloud and its own stage.
+  { subdomain: 'ki-strategi', tenant: platformOrg, stage: 'certificates', previousZone: false }
 ]
+var blockStage = readEnvironmentVariable('BLOCK_ORIGIN_STAGE', '')
+param blockOriginHostname = readEnvironmentVariable('BLOCK_ORIGIN_HOSTNAME', '')
+param blockOriginStage = empty(blockStage) ? 'none' : blockStage
+param blockOriginDnsZone = readEnvironmentVariable('BLOCK_ORIGIN_DNS_ZONE', '')
 // genki's platform login client for hosted Clients without oidc (infra/README.md, "Platform login").
 param platformLoginClientId = productionLogin ? 'c0e4a5af-b2e1-4bba-9324-4caf55be8db5' : 'dde98722-c952-4172-a5d6-10bdf721680f'
 param platformLoginSecretName = productionLogin ? 'platform-login-client-secret-prod' : 'platform-login-client-secret'
 param platformLoginStage = hostnamesStage
 param hostnameBinderEnabled = readEnvironmentVariable('HOSTNAME_BINDER_ENABLED', 'true') != 'false'
 param hostnameBinderAudience = readEnvironmentVariable('HOSTNAME_BINDER_AUDIENCE', '')
+
+var recorderAudience = readEnvironmentVariable('DEMO_RECORDER_AUDIENCE', '')
+param demoRecorderEnabled = readEnvironmentVariable('DEMO_RECORDER_JOB_ENABLED', '') == 'true'
+param demoRecorderAudience = empty(recorderAudience) ? hostnameBinderAudience : recorderAudience
+param demoRecorderSettings = {
+  speechEndpoint: readEnvironmentVariable('DEMO_SPEECH_ENDPOINT', '')
+  audioEndpoint: readEnvironmentVariable('DEMO_AUDIO_ENDPOINT', '')
+  elevenLabsKeySecret: readEnvironmentVariable('DEMO_ELEVENLABS_KEY_SECRET_NAME', '')
+  signInKeySecret: readEnvironmentVariable('DEMO_SIGN_IN_KEY_SECRET_NAME', '')
+}
 
 param alertsEnabled = true
 param alertEmails = readEnvironmentVariable('ALERT_EMAILS', '')

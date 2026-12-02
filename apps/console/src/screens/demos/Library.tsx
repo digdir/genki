@@ -15,7 +15,6 @@ import {
   demoState,
   hasFile,
   progressText,
-  recordingHref,
   RecordingTag,
   states,
   StateTag,
@@ -100,7 +99,7 @@ const Poster = ({
   return (
     <a
       className="film-poster"
-      href={open ? recordingHref(open.id) : demoHref(demo.id)}
+      href={demoHref(demo.id)}
       aria-label={open ? t('demos.followRecording') : t('studio.openFilm', { title })}
     >
       {poster.status === 'ready' ? (

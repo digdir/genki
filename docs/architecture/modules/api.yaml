@@ -29,15 +29,21 @@ responsibilities:
     move or withdraw them, audited (ADR 0047)
   - List the operations a step may call in a tenant, with their typed input and the models that offer each kind
   - List the interface blocks an organisation may use across publishers, preview one, pin an edition in a service draft, and serve each pinned edition with the interface (ADR 0067)
+  - Put one design element's edition into one service environment by publishing a version with only that pin moved, without dragging environments that follow publishes (ADR 0004)
   - Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)
+  - Give the studio a service's recent answers as block stage data, scrubbed, and keep saved cases with an organisation's own design element (ADR 0011)
   - Serve the design connector for Claude: an OAuth server whose consent runs in Block Studio, and an MCP endpoint whose tools import designs as drafts through the API's own routes (ADR 0073)
+  - Stream a block's working draft to everyone editing it, with presence and proposals from Claude, over server-sent events fanned out across replicas by Postgres NOTIFY (ADR 0075)
+  - Build theme layers (Digdir default, organisation, service) to CSS in process from a template of what the pinned Designsystemet library builds, with its colour scale ported and checked byte for byte against it, check their contrast at validation and publish, serve each stylesheet by its hash, and give the host the assistant shell's bounded sizes (ADR 0063)
 files:
+  - apps/api/src/block-drafts.ts
   - apps/api/src/main.ts
   - apps/api/src/composition.ts
   - apps/api/src/app.ts
   - apps/api/src/routes/portal-routes.ts
   - apps/api/src/routes/console-routes.ts
   - apps/api/src/batch-runs.ts
+  - apps/api/src/themes.ts
   - apps/api/src/session-upgrade.ts
   - apps/api/src/bff/bff.ts
   - apps/api/src/bff/acting.ts
@@ -51,7 +57,12 @@ files:
   - apps/api/src/block-frames.ts
   - apps/api/src/block-import-routes.ts
   - apps/api/src/block-reviews.ts
+  - apps/api/src/real-answers.ts
+  - apps/api/src/block-cases.ts
   - apps/api/src/design-connector/oauth.ts
+  - apps/api/src/design-connector/preview-page.ts
+  - apps/api/src/live-drafts/module.ts
+  - apps/api/src/live-drafts/hub.ts
 input: Environment and catalogs at boot; HTTP at runtime
 output: A running platform on :8080
 replaces:
@@ -60,6 +71,20 @@ replaces:
   - module: setup
     how: Bootstrap and wiring
 edges:
+  - to: ui-blocks
+    label: Draws a design element's preview page with the declarative renderer
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/design-connector/preview-page.ts
+      imports: '@genai/ui-blocks'
+  - to: block-ops
+    label: Working drafts of design elements, edited by op
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/block-drafts.ts
+      imports: '@genai/block-ops'
   - to: operations
     label: Try a descriptor in review (raw tier)
     kind: call
@@ -193,6 +218,13 @@ edges:
     witness:
       file: apps/api/src/block-import-routes.ts
       imports: '@genai/block-import'
+  - to: block-live
+    label: Streams draft revisions, presence and proposals
+    kind: call
+    target: call
+    witness:
+      file: apps/api/src/live-drafts/hub.ts
+      imports: '@genai/block-live'
   - to: definitions
     label: Composes Definitions & settings
     kind: call

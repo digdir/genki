@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { platformModules } from './composition.js';
 import { platformScope } from './config-store.js';
 import { createDemosModule, demosModule } from './demo-routes.js';
+import { storyboardContent } from './demo-storyboard.js';
 import { demoKind, readDemo, recorderKeyDigest, recordingBlobPath } from './demos.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { onboardingModule } from './onboarding.js';
@@ -81,6 +82,20 @@ const booted = async (
     );
   return { ...platform, blobs, record, start };
 };
+
+const approve = (
+  platform: { app: { request: (path: string, init: RequestInit) => Response | Promise<Response> } },
+  version: number,
+  who = 'operator',
+) =>
+  platform.app.request('/operator/demos/playground/storyboard', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${who}`,
+      'change-reason': reasonText,
+      'if-match': String(version),
+    },
+  });
 
 describe('the demo library', () => {
   it('shows the library to operators only', async () => {
@@ -316,6 +331,34 @@ describe('the recorder routes', () => {
       ['platform.demo.recording.start', 'platform:recorder', `demo-recording:${recording.id}`],
       ['platform.demo.recording.finish', 'platform:recorder', `demo-recording:${recording.id}`],
     ]);
+  });
+
+  it("gives the recorder's audit entries a system reason that says whether the recording failed", async () => {
+    const { admin, record, start } = await booted();
+    const failed = await start();
+    await record(`/recorder/recordings/${failed.id}/finish`, {
+      json: { status: 'failed', failure: { step: 1, message: 'tidsavbrudd' } },
+    });
+    const recorded = await start();
+    await record(`/recorder/recordings/${recorded.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await record(`/recorder/recordings/${recorded.id}/finish`, {
+      json: { status: 'recorded', seconds: 3 },
+    });
+
+    const reasons = (await admin.audit(digdir))
+      .filter((a) => a.actor === 'platform:recorder' && a.action.endsWith('.finish'))
+      .map((a) => [a.target, a.reason]);
+
+    expect(reasons).toEqual([
+      [`demo-recording:${failed.id}`, 'Opptaket feilet'],
+      [`demo-recording:${recorded.id}`, 'Opptaket er ferdig'],
+    ]);
+    expect(
+      (await admin.audit(digdir)).find((a) => a.action === 'platform.demo.recording.start')?.reason,
+    ).toBe('Gjort av demoopptakeren');
   });
 });
 
@@ -1139,6 +1182,7 @@ describe('approving the cost of a recording', () => {
       body: cedarYaml,
     });
     expect(saved.status).toBe(200);
+    expect((await approve(platform, 2)).status).toBe(200);
     const ask = (body: unknown) =>
       platform.send('/operator/demos/playground/recordings', 'operator', {
         body,
@@ -1166,6 +1210,25 @@ describe('approving the cost of a recording', () => {
 
     expect(queued).toMatchObject({ status: 'queued', costCapUsd: 5, voice: 'cedar' });
     expect(read).toMatchObject({ costCapUsd: 5 });
+  });
+
+  it('records on a capped recording whether the person who approved the cap could use models in lockdown', async () => {
+    for (const [who, admitted] of [
+      ['operator', false],
+      ['group-operator', true],
+    ] as const) {
+      const platform = await withCedar();
+      const queued = await readJson<Recording>(
+        await platform.send('/operator/demos/playground/recordings', who, {
+          body: { costCapUsd: 5 },
+          reason: reasonText,
+        }),
+      );
+      const read = await readJson(
+        await platform.record(`/recorder/recordings/${queued.id}`, { method: 'GET' }),
+      );
+      expect(read).toMatchObject({ requesterAdmitted: admitted });
+    }
   });
 
   it('lets a silent trial of a model voice run without a cap', async () => {
@@ -1334,5 +1397,806 @@ describe('how a film was voiced and mixed', () => {
       expect((await record(`/recorder/recordings/${recording.id}/finish`, { json })).status).toBe(
         400,
       );
+  });
+});
+
+describe('retaking steps of a film', () => {
+  const sourceFiles = ['capture.mp4', 'events.json', 'edl.json', 'demo.mp4'];
+
+  const withFilm = async (yaml = demoYaml) => {
+    const platform = await booted(async () => undefined);
+    const save = async (body: string) => {
+      const saved = await platform.app.request('/operator/demos/playground', {
+        method: 'PUT',
+        headers: {
+          authorization: 'Bearer operator',
+          'content-type': 'application/yaml',
+          'change-reason': reasonText,
+        },
+        body,
+      });
+      if (saved.ok)
+        await approve(platform, (await readJson<{ version: number }>(saved.clone())).version);
+      return saved;
+    };
+    if (yaml !== demoYaml) expect((await save(yaml)).status).toBe(200);
+    const film = await platform.start();
+    for (const name of sourceFiles)
+      await platform.record(`/recorder/recordings/${film.id}/files/${name}`, {
+        method: 'PUT',
+        body: name.endsWith('.json') ? '{"version":1}' : new Uint8Array([1, 2, 3]),
+      });
+    await platform.record(`/recorder/recordings/${film.id}/finish`, {
+      json: { status: 'recorded', seconds: 40 },
+    });
+    const retake = (body: unknown, who = 'operator') =>
+      platform.send('/operator/demos/playground/recordings', who, { body, reason: reasonText });
+    return { ...platform, film, retake, save };
+  };
+
+  it('queues a retake of chosen steps on top of a recorded film, with the demo as it is stored now, audited', async () => {
+    const { film, retake, save, record, admin } = await withFilm();
+    await save(demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const response = await retake({ retakeOf: film.id, retakeSteps: [2] });
+    const queued = await readJson<Recording & { retakeOf: string; retakeSteps: number[] }>(
+      response,
+    );
+
+    expect(response.status).toBe(202);
+    expect(queued).toMatchObject({
+      status: 'queued',
+      retakeOf: film.id,
+      retakeSteps: [2],
+      demoVersion: 2,
+      steps: 2,
+      narrated: true,
+      voice: 'nb-NO-PernilleNeural',
+    });
+    expect(
+      (await admin.audit(digdir))
+        .filter((a) => a.target === `demo-recording:${queued.id}`)
+        .map((a) => [a.action, a.reason]),
+    ).toEqual([['platform.demo.recording.start', reasonText]]);
+    expect(
+      await readJson(await record('/recorder/recordings?status=queued', { method: 'GET' })),
+    ).toEqual({
+      data: [{ id: queued.id, demo: 'playground', retakeOf: film.id, retakeSteps: [2] }],
+    });
+  });
+
+  it('keeps a changed step marked after a retake of another step', async () => {
+    const { film, retake, save, record, send } = await withFilm();
+    await save(
+      demoYaml.replace('Først velger vi', 'Nå velger vi').replace('Så stiller vi', 'Nå stiller vi'),
+    );
+    const queued = await readJson<Recording>(await retake({ retakeOf: film.id, retakeSteps: [2] }));
+    await record('/recorder/demos/playground/recordings', {
+      json: { genkiVersion: '0.44.0', narrated: true, recording: queued.id },
+    });
+    await record(`/recorder/recordings/${queued.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([9]),
+    });
+    await record(`/recorder/recordings/${queued.id}/finish`, { json: { status: 'recorded' } });
+
+    const detail = await readJson<{ recordings: (Recording & { changedSteps?: number[] })[] }>(
+      await send('/operator/demos/playground', 'operator'),
+    );
+
+    expect(detail.recordings.find((r) => r.id === queued.id)?.changedSteps).toEqual([1]);
+    expect(detail.recordings.find((r) => r.id === film.id)?.changedSteps).toEqual([1, 2]);
+  });
+
+  it('refuses a retake while another recording of the demo is open', async () => {
+    const { film, retake } = await withFilm();
+    expect((await retake({ retakeOf: film.id, retakeSteps: [1] })).status).toBe(202);
+
+    const second = await retake({ retakeOf: film.id, retakeSteps: [2] });
+
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ type: 'urn:genai:problem:recording-open' });
+  });
+
+  it('refuses a retake past the last step, of a film with another number of steps, and with upTo or an edit', async () => {
+    const { film, retake, save } = await withFilm();
+
+    const past = await retake({ retakeOf: film.id, retakeSteps: [3] });
+    const twice = await retake({ retakeOf: film.id, retakeSteps: [1, 1] });
+    const trial = await retake({ retakeOf: film.id, retakeSteps: [1], upTo: 1 });
+    const alone = await retake({ retakeSteps: [1] });
+    await save(`${demoYaml}  - say: Til slutt leser vi svaret.\n`);
+    const longer = await retake({ retakeOf: film.id, retakeSteps: [1] });
+
+    expect([past, twice, trial, alone, longer].map((r) => r.status)).toEqual([
+      400, 400, 400, 400, 400,
+    ]);
+    expect(await longer.json()).toMatchObject({ errors: [{ path: 'retakeOf' }] });
+  });
+
+  it('refuses a retake of a film without its capture and edit list', async () => {
+    const { retake, start, record } = await withFilm();
+    const bare = await start();
+    await record(`/recorder/recordings/${bare.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([1]),
+    });
+    await record(`/recorder/recordings/${bare.id}/finish`, { json: { status: 'recorded' } });
+
+    const response = await retake({ retakeOf: bare.id, retakeSteps: [1] });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ errors: [{ path: 'retakeOf' }] });
+  });
+
+  it('refuses a retake of a model voice without an approved cost', async () => {
+    const { film, retake } = await withFilm(
+      demoYaml.replace('voice: nb-NO-PernilleNeural', 'voice: cedar'),
+    );
+
+    const without = await retake({ retakeOf: film.id, retakeSteps: [1] });
+    const approved = await retake({ retakeOf: film.id, retakeSteps: [1], costCapUsd: 1 });
+
+    expect(without.status).toBe(400);
+    expect(await without.json()).toMatchObject({ errors: [{ path: 'costCapUsd' }] });
+    expect(approved.status).toBe(202);
+    expect(await approved.json()).toMatchObject({ costCapUsd: 1, voice: 'cedar' });
+  });
+
+  it('gives the recorder the files of the film only while a retake of it is open', async () => {
+    const { film, retake, record } = await withFilm();
+    const file = () =>
+      record(`/recorder/recordings/${film.id}/files/events.json`, { method: 'GET' });
+
+    const before = await file();
+    await retake({ retakeOf: film.id, retakeSteps: [1] });
+    const during = await file();
+
+    expect(before.status).toBe(404);
+    expect(during.status).toBe(200);
+  });
+
+  it('counts a finished retake as the next edition of the film', async () => {
+    const { film, retake, record, send } = await withFilm();
+    const queued = await readJson<Recording>(await retake({ retakeOf: film.id, retakeSteps: [1] }));
+    await record('/recorder/demos/playground/recordings', {
+      json: { genkiVersion: '0.44.0', narrated: true, recording: queued.id },
+    });
+    await record(`/recorder/recordings/${queued.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([9]),
+    });
+    await record(`/recorder/recordings/${queued.id}/finish`, { json: { status: 'recorded' } });
+
+    const library = await readJson<{ data: { editions: number; recorded?: Recording }[] }>(
+      await send('/operator/demos', 'operator'),
+    );
+
+    expect(library.data[0]).toMatchObject({ editions: 2, recorded: { id: queued.id } });
+  });
+
+  it('marks the steps whose text changed since a film was recorded', async () => {
+    const { film, save, send } = await withFilm();
+    await save(demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const detail = await readJson<{ recordings: (Recording & { changedSteps?: number[] })[] }>(
+      await send('/operator/demos/playground', 'operator'),
+    );
+
+    expect(detail.recordings.find((r) => r.id === film.id)?.changedSteps).toEqual([2]);
+  });
+});
+
+describe('drafting a demo from a description', () => {
+  const draft = async (body: unknown, who = 'operator') => {
+    const { send } = await booted();
+    return send('/operator/demo-drafts', who, { body });
+  };
+
+  it('drafts one step per sentence with the default voice, and saves nothing', async () => {
+    const { send, configEntries } = await booted();
+    const before = (await configEntries.latest({ kind: demoKind, scope: platformScope })).length;
+
+    const response = await send('/operator/demo-drafts', 'operator', {
+      body: {
+        description:
+          'Vis hvordan en kommune lager en tjeneste. Så prøver vi den i prøveområdet!\n- Til slutt publiserer vi den.',
+      },
+    });
+    const body = await readJson<{ drafter: string; spec: { title: string; app: string } }>(
+      response,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({
+      drafter: 'rules',
+      spec: {
+        title: 'Vis hvordan en kommune lager en tjeneste',
+        app: 'portal',
+        voice: 'nb-NO-PernilleNeural',
+        language: 'nb-NO',
+        steps: [
+          { say: 'Vis hvordan en kommune lager en tjeneste.' },
+          { say: 'Så prøver vi den i prøveområdet!' },
+          { say: 'Til slutt publiserer vi den.' },
+        ],
+      },
+    });
+    expect((await configEntries.latest({ kind: demoKind, scope: platformScope })).length).toBe(
+      before,
+    );
+  });
+
+  it('drafts a console demo when the description is about the console', async () => {
+    for (const description of [
+      'Vis operatøren innboksen i konsollen.',
+      'Vis konsollet.',
+      'Vis operatørene hva de kan gjøre.',
+    ]) {
+      const response = await draft({ description });
+
+      expect(await response.json()).toMatchObject({ spec: { app: 'console', path: '/' } });
+    }
+  });
+
+  it('refuses a draft from someone who is not a demo editor, and without a description', async () => {
+    expect((await draft({ description: 'Vis portalen.' }, 'kari')).status).toBe(403);
+    expect((await draft({ description: '  ' })).status).toBe(400);
+  });
+
+  it('refuses a description with a key-like value', async () => {
+    const response = await draft({
+      description: `Lim inn nøkkelen ${['sk', 'Q2x9Lm4Rt7Vb1Nz8Kp3W'].join('_')} i feltet.`,
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it('splits a long adversarial description in linear time', async () => {
+    const long = `${'. '.repeat(900)}x${'!'.repeat(150)}`;
+    const startedAt = performance.now();
+
+    const response = await draft({ description: long });
+
+    expect(response.status).toBe(200);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+});
+
+describe('voice samples', () => {
+  const ask = (
+    platform: Awaited<ReturnType<typeof booted>>,
+    voice: string,
+    body: unknown = {},
+    who = 'operator',
+  ) => platform.send(`/operator/demo-voices/${voice}/sample`, who, { body, reason: reasonText });
+
+  const scheduled = () => booted(undefined, { demoRecorder: 'scheduled' });
+
+  const statusOf = async (platform: Awaited<ReturnType<typeof booted>>, voice: string) =>
+    (
+      await readJson<{ data: { voice: string; status: string }[] }>(
+        await platform.send('/operator/demo-voices', 'operator'),
+      )
+    ).data.find((v) => v.voice === voice)?.status;
+
+  it('lists every voice as without a sample until one is made, and makes none when read', async () => {
+    const platform = await scheduled();
+
+    const listed = await readJson<{ data: { voice: string; status: string }[] }>(
+      await platform.send('/operator/demo-voices', 'operator'),
+    );
+    const queued = await readJson<{ data: unknown[] }>(
+      await platform.record('/recorder/voice-samples?status=queued', { method: 'GET' }),
+    );
+
+    expect(listed.data.every((v) => v.status === 'none')).toBe(true);
+    expect(queued.data).toEqual([]);
+  });
+
+  it('queues a sample of a priced voice only with an approved cost, audited as the person who asked', async () => {
+    const platform = await scheduled();
+
+    const without = await ask(platform, 'elevenlabs-film');
+    const approved = await ask(platform, 'elevenlabs-film', { costCapUsd: 1 });
+
+    expect(without.status).toBe(400);
+    expect(await without.json()).toMatchObject({ errors: [{ path: 'costCapUsd' }] });
+    expect(approved.status).toBe(202);
+    expect(
+      await readJson(
+        await platform.record('/recorder/voice-samples?status=queued', { method: 'GET' }),
+      ),
+    ).toEqual({ data: [{ voice: 'elevenlabs-film', costCapUsd: 1 }] });
+    expect(
+      (await platform.admin.audit(digdir))
+        .filter((a) => a.target === 'demo-voice-sample:elevenlabs-film')
+        .map((a) => [a.action, a.reason]),
+    ).toEqual([['platform.demo.recording.start', reasonText]]);
+  });
+
+  it('refuses the recorder a sample of a priced voice nobody asked for', async () => {
+    const platform = await scheduled();
+
+    const unasked = await platform.record('/recorder/voice-samples/elevenlabs-film', {
+      method: 'PUT',
+      body: new Uint8Array([1, 2]),
+    });
+
+    expect(unasked.status).toBe(409);
+    expect(await unasked.json()).toMatchObject({
+      type: 'urn:genai:problem:voice-sample-not-requested',
+    });
+    expect(await statusOf(platform, 'elevenlabs-film')).toBe('none');
+  });
+
+  it('takes a requested sample once, keeps what it cost and plays it to a viewer', async () => {
+    const platform = await scheduled();
+    await ask(platform, 'cedar', { costCapUsd: 1 });
+
+    const stored = await platform.record('/recorder/voice-samples/cedar?costUsd=0.02', {
+      method: 'PUT',
+      body: new Uint8Array([7, 7]),
+    });
+    const sample = await platform.send('/operator/demo-voices/cedar/sample', 'operator');
+    const again = await ask(platform, 'cedar', { costCapUsd: 1 });
+    const replaced = await platform.record('/recorder/voice-samples/cedar', {
+      method: 'PUT',
+      body: new Uint8Array([8]),
+    });
+
+    expect(stored.status).toBe(200);
+    expect(await stored.json()).toMatchObject({ status: 'ready', costUsd: 0.02, costCapUsd: 1 });
+    expect(sample.headers.get('content-type')).toBe('audio/mpeg');
+    expect(new Uint8Array(await sample.arrayBuffer())).toEqual(new Uint8Array([7, 7]));
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ type: 'urn:genai:problem:voice-sample-exists' });
+    expect(replaced.status).toBe(409);
+  });
+
+  it('lets the recorder make the sample of an Azure Speech voice that has none, unasked', async () => {
+    const platform = await scheduled();
+
+    const missing = await readJson<{ data: { voice: string }[] }>(
+      await platform.record('/recorder/voice-samples?status=missing', { method: 'GET' }),
+    );
+    const stored = await platform.record('/recorder/voice-samples/nb-NO-FinnNeural', {
+      method: 'PUT',
+      body: new Uint8Array([1]),
+    });
+
+    expect(missing.data.map((v) => v.voice)).toContain('nb-NO-FinnNeural');
+    expect(missing.data.map((v) => v.voice)).not.toContain('cedar');
+    expect(missing.data.map((v) => v.voice)).not.toContain('elevenlabs-film');
+    expect(stored.status).toBe(200);
+    expect(await statusOf(platform, 'nb-NO-FinnNeural')).toBe('ready');
+  });
+
+  it('lets a failed sample be asked for again', async () => {
+    const platform = await scheduled();
+    await ask(platform, 'nb-NO-IselinNeural');
+
+    const failed = await platform.record('/recorder/voice-samples/nb-NO-IselinNeural/fail', {
+      json: { message: 'Azure Speech svarte 503' },
+    });
+    const again = await ask(platform, 'nb-NO-IselinNeural');
+
+    expect(failed.status).toBe(200);
+    expect(again.status).toBe(202);
+  });
+
+  it('refuses a sample of a voice that is not listed, from someone who is not a demo editor, and where no recorder is set up', async () => {
+    const platform = await scheduled();
+    const workflow = await booted();
+
+    expect((await ask(platform, 'de-DE-KatjaNeural')).status).toBe(404);
+    expect((await ask(platform, 'nb-NO-FinnNeural', {}, 'kari')).status).toBe(403);
+    expect((await ask(workflow, 'nb-NO-FinnNeural')).status).toBe(503);
+  });
+
+  it('refuses the recorder routes for samples without the recorder key', async () => {
+    const platform = await scheduled();
+
+    const list = await platform.app.request('/recorder/voice-samples?status=queued');
+    const upload = await platform.send('/recorder/voice-samples/nb-NO-FinnNeural', 'operator', {
+      method: 'PUT',
+      body: {},
+      reason: reasonText,
+    });
+
+    expect([list.status, upload.status]).toEqual([401, 401]);
+  });
+});
+
+describe('the storyboard gate', () => {
+  const save = (platform: Awaited<ReturnType<typeof booted>>, yaml: string, who = 'operator') =>
+    platform.app.request('/operator/demos/playground', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${who}`,
+        'content-type': 'application/yaml',
+        'change-reason': reasonText,
+      },
+      body: yaml,
+    });
+  const full = (platform: Awaited<ReturnType<typeof booted>>) =>
+    platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: {},
+      reason: reasonText,
+    });
+  const storyboardOf = async (platform: Awaited<ReturnType<typeof booted>>, who = 'operator') =>
+    (
+      await readJson<{ storyboard: Record<string, unknown> }>(
+        await platform.send('/operator/demos/playground', who),
+      )
+    ).storyboard;
+
+  it('counts a version from the seeding as an approved storyboard', async () => {
+    const platform = await booted(async () => undefined);
+
+    expect(await storyboardOf(platform)).toEqual({
+      approved: true,
+      ownDraft: false,
+      approvedVersion: 1,
+    });
+    expect((await full(platform)).status).toBe(202);
+  });
+
+  it('refuses a full recording of a version whose storyboard nobody approved, and records it once approved', async () => {
+    const platform = await booted(async () => undefined);
+    await save(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const refused = await full(platform);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      type: 'urn:genai:problem:storyboard-not-approved',
+      errors: [{ path: 'storyboard' }],
+    });
+
+    expect((await approve(platform, 2)).status).toBe(200);
+    expect(await storyboardOf(platform)).toMatchObject({
+      approved: true,
+      approvedVersion: 2,
+      approvedBy: 'operator:test:drift',
+    });
+    expect((await full(platform)).status).toBe(202);
+  });
+
+  it('keeps the storyboard approved when only the voice, music or clicks change', async () => {
+    const platform = await booted(async () => undefined);
+    await save(
+      platform,
+      demoYaml
+        .replace('voice: nb-NO-PernilleNeural', 'voice: nb-NO-FinnNeural\nmusic: pulse')
+        .replace(
+          '  - say: Så stiller vi et spørsmål.',
+          "  - say: Så stiller vi et spørsmål.\n    do: [[click, 'text=Spør']]",
+        ),
+    );
+
+    expect(await storyboardOf(platform)).toMatchObject({ approved: true, approvedVersion: 1 });
+    expect((await full(platform)).status).toBe(202);
+  });
+
+  it('keeps the storyboard approved when only the style, density, held pictures or sounds change', async () => {
+    const platform = await booted(async () => undefined);
+    await save(
+      platform,
+      demoYaml
+        .replace(
+          'voice: nb-NO-PernilleNeural',
+          'voice: nb-NO-PernilleNeural\nstyle: walkthrough\ndensity: large',
+        )
+        .replace(
+          '  - say: Så stiller vi et spørsmål.',
+          '  - say: Så stiller vi et spørsmål.\n    still: true\n    effect: pop',
+        ),
+    );
+
+    expect(await storyboardOf(platform)).toMatchObject({ approved: true, approvedVersion: 1 });
+    const chapter = (extra: string) => {
+      const read = readDemo(
+        demoYaml.replace('vil prøve.', `vil prøve.\n    chapter: Del 1${extra}`),
+      );
+      if (!read.ok) throw new Error('fixture is invalid');
+      return storyboardContent(read.spec);
+    };
+    expect(chapter('\n    music: lift\n    cardEffect: none')).toEqual(chapter(''));
+  });
+
+  it('asks for a new approval when the words to hide change', async () => {
+    const platform = await booted(async () => undefined);
+    await save(
+      platform,
+      demoYaml.replace('voice: nb-NO-PernilleNeural', 'voice: nb-NO-PernilleNeural\nscrub: [Kari]'),
+    );
+
+    expect(await storyboardOf(platform)).toMatchObject({ approved: false });
+    expect((await full(platform)).status).toBe(409);
+  });
+
+  it('lets a silent trial of part of an unapproved storyboard run without approving it', async () => {
+    const platform = await booted(async () => undefined);
+    await save(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const trial = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { upTo: 1 },
+      reason: reasonText,
+    });
+
+    expect(trial.status).toBe(202);
+    expect(await storyboardOf(platform)).toMatchObject({ approved: false });
+  });
+
+  it('approves the storyboard when a silent draft of every step starts, with its reason and who started it', async () => {
+    const platform = await booted(async () => undefined);
+    await save(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const draft = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { upTo: 2 },
+      reason: reasonText,
+    });
+
+    expect(draft.status).toBe(202);
+    expect(await storyboardOf(platform)).toMatchObject({
+      approved: true,
+      approvedVersion: 2,
+      approvedBy: 'operator:test:drift',
+    });
+    expect(
+      (await platform.admin.audit(digdir))
+        .filter((a) => a.action === 'platform.demo.recording.start')
+        .map((a) => a.reason),
+    ).toContain(reasonText);
+  });
+
+  it('approves only the version named in if-match, and audits the approval with its reason', async () => {
+    const platform = await booted(async () => undefined);
+    await save(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    expect((await approve(platform, 1)).status).toBe(409);
+    expect(
+      (
+        await platform.app.request('/operator/demos/playground/storyboard', {
+          method: 'POST',
+          headers: { authorization: 'Bearer operator', 'change-reason': reasonText },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await approve(platform, 2, 'kari')).status).toBe(403);
+    expect((await approve(platform, 2)).status).toBe(200);
+    expect(
+      (await platform.admin.audit(digdir))
+        .filter((a) => a.target === 'demo-storyboard:playground')
+        .map((a) => [a.action, a.reason]),
+    ).toEqual([['platform.demo.save', reasonText]]);
+  });
+
+  it('says a demo is your own while you saved its latest version and every version since the approved one', async () => {
+    const platform = await booted(async () => undefined);
+    expect(await storyboardOf(platform)).toMatchObject({ ownDraft: false });
+    await save(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    expect(await storyboardOf(platform)).toMatchObject({ approved: false, ownDraft: true });
+    expect(await storyboardOf(platform, 'other-operator')).toMatchObject({ ownDraft: false });
+
+    await save(platform, demoYaml.replace('Så stiller vi', 'Da stiller vi'), 'other-operator');
+    expect(await storyboardOf(platform)).toMatchObject({ ownDraft: false });
+
+    await approve(platform, 3);
+    expect(await storyboardOf(platform, 'other-operator')).toMatchObject({
+      approved: true,
+      ownDraft: true,
+    });
+    expect(await storyboardOf(platform)).toMatchObject({ ownDraft: false });
+  });
+});
+
+describe('claims and the storyboard gate', () => {
+  const put = (platform: Awaited<ReturnType<typeof booted>>, yaml: string) =>
+    platform.app.request('/operator/demos/playground', {
+      method: 'PUT',
+      headers: {
+        authorization: 'Bearer operator',
+        'content-type': 'application/yaml',
+        'change-reason': reasonText,
+      },
+      body: yaml,
+    });
+  const withClaim = (source?: string) =>
+    `${demoYaml}claims:\n  - text: Tjenesten svarer på under ett sekund.\n${
+      source ? `    source: ${source}\n` : ''
+    }`;
+
+  it('refuses a voiced recording while a claim has no source, and lets a silent one run', async () => {
+    const platform = await booted(async () => undefined);
+    expect((await put(platform, withClaim())).status).toBe(200);
+
+    const voiced = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: {},
+      reason: reasonText,
+    });
+    expect(voiced.status).toBe(409);
+    expect(await voiced.json()).toMatchObject({
+      type: 'urn:genai:problem:claim-without-source',
+      errors: [{ path: 'claims.0.source' }],
+    });
+    const silent = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { upTo: 1 },
+      reason: reasonText,
+    });
+    expect(silent.status).toBe(202);
+  });
+
+  it('records a voiced film once every claim has a source', async () => {
+    const platform = await booted(async () => undefined);
+    await put(platform, withClaim('https://www.digdir.no/maling'));
+    await platform.app.request('/operator/demos/playground/storyboard', {
+      method: 'POST',
+      headers: { authorization: 'Bearer operator', 'change-reason': reasonText, 'if-match': '2' },
+    });
+
+    const voiced = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: {},
+      reason: reasonText,
+    });
+    expect(voiced.status).toBe(202);
+  });
+
+  it('warns about a claim without a source when a demo is checked', async () => {
+    const platform = await booted(async () => undefined);
+    const checked = await platform.app.request('/operator/demos/validate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer operator', 'content-type': 'application/yaml' },
+      body: withClaim(),
+    });
+
+    expect(await checked.json()).toMatchObject({
+      valid: true,
+      warnings: [{ path: 'claims.0.source', message: 'a claim needs a source' }],
+    });
+  });
+
+  it('leaves the storyboard unapproved when the silent recording could not be handed to the recorder', async () => {
+    const platform = await booted(async () => {
+      throw new Error('no job');
+    });
+    await put(platform, demoYaml.replace('Så stiller vi', 'Nå stiller vi'));
+
+    const queued = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { upTo: 2 },
+      reason: reasonText,
+    });
+
+    expect(queued.status).toBe(503);
+    const detail = await readJson<{ storyboard: { approved: boolean } }>(
+      await platform.send('/operator/demos/playground', 'operator'),
+    );
+    expect(detail.storyboard.approved).toBe(false);
+  });
+});
+
+describe('checking a demo without saving it', () => {
+  const check = (platform: Awaited<ReturnType<typeof booted>>, body: unknown, who = 'operator') =>
+    platform.send('/operator/demos/validate', who, { body });
+
+  it('answers whether a full demo would be saved, with the paths of its problems, and saves nothing', async () => {
+    const platform = await booted();
+    const before = await platform.configEntries.latest({ kind: demoKind, scope: platformScope });
+    const read = readDemo(demoYaml);
+    if (!read.ok) throw new Error('fixture is invalid');
+
+    const good = await readJson<{ valid: boolean; warnings: unknown[] }>(
+      await check(platform, read.spec),
+    );
+    const bad = await readJson<{ valid: boolean; errors: { path: string }[] }>(
+      await check(platform, {
+        ...read.spec,
+        steps: [{ say: 'Se.', do: [['click', '--force', 'x']], scene: { template: 'screen' } }],
+      }),
+    );
+
+    expect(good).toMatchObject({ valid: true, warnings: [] });
+    expect(bad.valid).toBe(false);
+    expect(bad.errors.map((e) => e.path)).toEqual(['steps.0.do.0', 'steps.0.scene.title']);
+    expect(await platform.configEntries.latest({ kind: demoKind, scope: platformScope })).toEqual(
+      before,
+    );
+  });
+
+  it('takes the YAML of a demo file and refuses a key-like value', async () => {
+    const platform = await booted();
+    const key = ['sk', 'Q2x9Lm4Rt7Vb1Nz8Kp3W'].join('_');
+
+    const response = await platform.app.request('/operator/demos/validate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer operator', 'content-type': 'application/yaml' },
+      body: demoYaml.replace('Så stiller vi et spørsmål.', `Lim inn ${key}.`),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ valid: false });
+  });
+
+  it('warns about a page outside the known screens and a cue word the step does not say', async () => {
+    const platform = await booted();
+    const read = readDemo(demoYaml);
+    if (!read.ok) throw new Error('fixture is invalid');
+
+    const checked = await readJson<{ valid: boolean; warnings: { path: string }[] }>(
+      await check(platform, {
+        ...read.spec,
+        steps: [
+          {
+            say: 'Først innlogging.',
+            page: '/#/somewhere',
+            scene: { template: 'title', title: 'T', items: [{ text: 'Drift', cue: 'drift' }] },
+          },
+        ],
+      }),
+    );
+
+    expect(checked.valid).toBe(true);
+    expect(checked.warnings.map((w) => w.path)).toEqual([
+      'steps.0.page',
+      'steps.0.scene.items.0.cue',
+    ]);
+  });
+
+  it('lets only demo editors check a demo', async () => {
+    const platform = await booted();
+
+    expect((await check(platform, {}, 'kari')).status).toBe(403);
+  });
+});
+
+describe('the storyboard gate and retakes', () => {
+  it('lets a retake of some steps record a changed line without a new approval, but not a retake of every step', async () => {
+    const platform = await booted(async () => undefined);
+    const film = await platform.start();
+    for (const name of ['capture.mp4', 'events.json', 'edl.json', 'demo.mp4'])
+      await platform.record(`/recorder/recordings/${film.id}/files/${name}`, {
+        method: 'PUT',
+        body: name.endsWith('.json') ? '{"version":1}' : new Uint8Array([1]),
+      });
+    await platform.record(`/recorder/recordings/${film.id}/finish`, {
+      json: { status: 'recorded', seconds: 20 },
+    });
+    await platform.app.request('/operator/demos/playground', {
+      method: 'PUT',
+      headers: {
+        authorization: 'Bearer operator',
+        'content-type': 'application/yaml',
+        'change-reason': reasonText,
+      },
+      body: demoYaml.replace('Så stiller vi', 'Nå stiller vi'),
+    });
+
+    const retake = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { retakeOf: film.id, retakeSteps: [2] },
+      reason: reasonText,
+    });
+    const library = await readJson<{ data: { storyboard: { approved: boolean } }[] }>(
+      await platform.send('/operator/demos', 'operator'),
+    );
+
+    expect(retake.status).toBe(202);
+    expect(library.data[0]?.storyboard).toMatchObject({ approved: false, ownDraft: true });
+
+    await platform.record(
+      `/recorder/recordings/${(await readJson<{ id: string }>(retake)).id}/finish`,
+      {
+        json: { status: 'failed', reason: 'stopped' },
+      },
+    );
+    const whole = await platform.send('/operator/demos/playground/recordings', 'operator', {
+      body: { retakeOf: film.id, retakeSteps: [1, 2] },
+      reason: reasonText,
+    });
+
+    expect(whole.status).toBe(409);
+    expect((await readJson<{ type: string }>(whole)).type).toBe(
+      'urn:genai:problem:storyboard-not-approved',
+    );
   });
 });

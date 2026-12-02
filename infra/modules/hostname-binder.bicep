@@ -10,8 +10,6 @@ param apiUrl string
 param audience string
 param dnsZoneName string
 param reservedHostnames array
-param actionGroupId string = ''
-param mailWrites bool = true
 
 var acrPull = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 
@@ -78,47 +76,6 @@ resource job 'Microsoft.App/jobs@2025-02-02-preview' = {
         }
       ]
     }
-  }
-}
-
-resource writes 'Microsoft.Insights/activityLogAlerts@2023-01-01-preview' = if (!empty(actionGroupId)) {
-  name: '${name}-hostname-binder-writes'
-  location: 'global'
-  tags: tags
-  properties: {
-    description: 'The hostname binder wrote to Azure: a binding, a certificate or a DNS record. Check it against the claims (docs/runbook.md, "Hostname binder").'
-    enabled: true
-    scopes: [resourceGroup().id]
-    condition: {
-      allOf: [
-        { field: 'category', equals: 'Administrative' }
-        {
-          anyOf: [
-            { field: 'caller', equals: identityClientId }
-            { field: 'caller', equals: identityPrincipalId }
-          ]
-        }
-      ]
-    }
-    actions: { actionGroups: mailWrites ? [{ actionGroupId: actionGroupId }] : [] }
-  }
-}
-
-resource denied 'Microsoft.Insights/activityLogAlerts@2023-01-01-preview' = if (!empty(actionGroupId)) {
-  name: '${name}-hostname-fence'
-  location: 'global'
-  tags: tags
-  properties: {
-    description: 'Azure Policy refused a write in this resource group, such as one outside the assistant host\'s fence (docs/runbook.md, "Hostname binder").'
-    enabled: true
-    scopes: [resourceGroup().id]
-    condition: {
-      allOf: [
-        { field: 'category', equals: 'Policy' }
-        { field: 'operationName', equals: 'Microsoft.Authorization/policies/deny/action' }
-      ]
-    }
-    actions: { actionGroups: [{ actionGroupId: actionGroupId }] }
   }
 }
 
