@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  demoBriefMaxChars,
   demoVoiceOf,
   demoVoices,
   maxCostCapUsd,
@@ -111,7 +112,7 @@ export const directorRequest = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(2000)
+    .max(demoBriefMaxChars)
     .refine(
       (text) => !secretPathIn(text),
       'this looks like a key or token; keys belong in Key Vault, never in a demo',

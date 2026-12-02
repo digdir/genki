@@ -7,7 +7,9 @@ import {
   cardEffects,
   colorSchemes,
   definitionIdPattern,
+  demoBriefMaxChars,
   demoDensities,
+  demoMaxMinutes,
   demoPagePattern,
   demoVoiceOf,
   demoVoiceProviders,
@@ -500,14 +502,14 @@ export const demoDraftRequest = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(2000)
+    .max(demoBriefMaxChars)
     .refine(
       (text) => !secretPathIn(text),
       'this looks like a key or token; keys belong in Key Vault, never in a demo',
     ),
   app: z.enum(demoApps).optional(),
   demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
-  minutes: z.number().int().min(1).max(5).optional(),
+  minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
 });
 
 const listMark = /^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+/;

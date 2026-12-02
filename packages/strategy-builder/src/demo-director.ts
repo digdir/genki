@@ -1,5 +1,6 @@
 import {
   approvalUsd,
+  demoBriefMaxChars,
   demoDensities,
   filmCostUsd,
   filmStyles,
@@ -20,7 +21,7 @@ export const directorMaxCalls = 20;
 export const directorLastCallNote =
   'Dette er siste svar i denne runden, uten verktøy. Si kort hva du endret og hva som gjenstår, så operatøren kan be deg fortsette.';
 export const directorHistory = 20;
-export const directorMessageMaxChars = 8000;
+export const directorMessageMaxChars = demoBriefMaxChars;
 
 export const sceneFields = [
   'say',
@@ -56,7 +57,7 @@ export type FilmField = (typeof filmFields)[number];
 const scene = z.looseObject({ id: z.string().min(1), say: z.string() });
 
 export const demoDirectorInput = z.object({
-  message: z.string().trim().min(1).max(2000),
+  message: z.string().trim().min(1).max(demoBriefMaxChars),
   sceneId: z.string().optional(),
   history: z
     .array(

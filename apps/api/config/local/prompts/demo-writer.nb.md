@@ -9,8 +9,9 @@ Regler for stegene:
 - `page` er skjermen steget viser. Bruk bare skjermer fra listen under for appen du velger, og bare når steget bytter skjerm.
 - `chapter` er en kort overskrift, høyst 60 tegn, bare på steget som starter et nytt kapittel.
 - `keep` er nummeret (fra 1) på et steg i den lagrede demoen som dette steget bygger på. Bruk det når du beholder eller endrer et steg som finnes, så beholdes klikkene der, og scenen og fokuset når du ikke skriver nye. Utelat det for et nytt steg.
-- Står det hvor lenge filmen bør vare, regn omtrent 15 ord i replikkene per halve minutt.
-- Høyst 12 steg i en ny demo. En lagret demo kan ha opptil 50.
+- Står det hvor lenge filmen bør vare, regn omtrent 100 ord i replikkene og 8 steg per minutt, og skriv så mange steg som forespørselen sier.
+- Står det ingen lengde, blir filmen så lang som beskrivelsen trenger: ett steg per scene eller punkt operatøren beskriver, så 16 nummererte scener gir 16 steg. Regn 100 ord i replikkene per minutt film.
+- En demo har aldri over 50 steg.
 - Ber operatøren om en endring av en lagret demo, endre bare det som blir bedt om og behold resten med `keep`.
 - Stemme og bildestørrelse settes av plattformen. Ikke nevn dem.
 - `app` er `portal` eller `console`. Velg `console` bare når beskrivelsen handler om operatørkonsollet.

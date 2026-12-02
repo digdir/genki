@@ -116,6 +116,7 @@ export const steps = {
   detectedFilter: '{field}: {values}, used as a filter',
   topHits: 'Top hits',
   searchOne: '"{query}" · {hits}',
+  searchReranked: 'ranked again in {seconds} s',
   searchMany: '{searches}: {queries} · {hits}',
   filterFellBack: 'No hits with the filter, so it searched without it.',
   warnFellBack: 'The search found nothing with the filter and ran without it.',
