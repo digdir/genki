@@ -132,6 +132,51 @@ describe('applying ops to the YAML of a design element', () => {
     expect(after[18]).toContain('# tail 28');
   });
 
+  it("a set on the last of several nodes in a slot's default list keeps the keys after it", () => {
+    const source = [
+      'apiVersion: genai/v1 # tail 0',
+      'kind: Block # tail 1',
+      'metadata: # tail 2',
+      '  tenant: "991825827" # tail 3',
+      '  id: element # tail 4',
+      '  name: Element # tail 5',
+      'spec: # tail 6',
+      '  tier: declarative # tail 7',
+      '  title: # tail 8',
+      '    nb: kilder # tail 9',
+      '  template: # tail 10',
+      '    version: 1 # tail 11',
+      '    slots: # tail 12',
+      '      footer: # tail 13',
+      '        default: # tail 14',
+      '          - id: paragraph-1 # tail 15',
+      '            type: paragraph # tail 16',
+      '            text: neste # tail 17',
+      '            size: sm # tail 18',
+      '          - id: paragraph-2 # tail 19',
+      '            type: paragraph # tail 20',
+      '            text: mer # tail 21',
+      '            size: md # tail 22',
+      '    states: # tail 23',
+      '      empty: # tail 24',
+      '        id: heading-1 # tail 25',
+      '        type: heading # tail 26',
+      '        level: 2 # tail 27',
+      '        text: lukk # tail 28',
+      '    root: # tail 29',
+      '      id: stack-1 # tail 30',
+      '      type: stack # tail 31',
+      '      children: [] # tail 32',
+      '',
+    ].join('\n');
+    const { state } = applyOps(stateOf(source), [{ op: 'set', node: 'paragraph-2', attr: 'size' }]);
+    const before = source.split('\n');
+    const after = state.source.split('\n');
+    expect(after.slice(0, 22)).toEqual(before.slice(0, 22));
+    expect(after.slice(23)).toEqual(before.slice(23));
+    expect(after[22]).toContain('# tail 22');
+  });
+
   it('moves a node with its comment', () => {
     const { state } = applyOps(fixtureState(), [
       { op: 'move', node: 'open', to: { parent: 'list', slot: 'children', after: 'title' } },
