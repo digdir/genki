@@ -1,6 +1,6 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { assembleChanges, changesFolder, readChangeEntries } from './api-changes.ts';
 import { announcedOperations, withChangeEntries } from './openapi-compat.ts';
@@ -53,5 +53,18 @@ describe('api changes', () => {
     for (const { file, text } of readChangeEntries(root))
       expect(text.split('\n')[0], file).toMatch(new RegExp(`^### ${file.slice(0, 10)}: .+`));
     expect(readFileSync(join(root, 'docs/api/README.md'), 'utf8')).not.toMatch(/^### \d{4}-/m);
+  });
+
+  it('every relative link in an API change entry points to a file that exists', () => {
+    const root = join(import.meta.dirname, '..');
+    for (const { file, text } of readChangeEntries(root))
+      for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(target)) continue;
+        const path = target.split('#')[0];
+        expect(
+          existsSync(join(root, changesFolder, dirname(file), path)),
+          `${file}: ${target}`,
+        ).toBe(true);
+      }
   });
 });

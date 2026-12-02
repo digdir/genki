@@ -28,7 +28,7 @@ Lists
 Other
 
 - Service eval runs no longer show the lease fields `owner` and `heartbeatAt`.
-- `GET /tenants/{tenant}/eval-runs/{runId}` finds both kinds of run and tells them apart with `kind` (`service` or `kernel`); see [work.md](work.md).
+- `GET /tenants/{tenant}/eval-runs/{runId}` finds both kinds of run and tells them apart with `kind` (`service` or `kernel`); see [work.md](../work.md).
 - `GET /eval-tasks/{task}` answers the same from every instance, except `waiting-for-scores`, which only the instance running the eval knows.
 - `GET /operator/tasks?status=` filters on every task status; an unknown status answers `400`.
 - `GET /operator/tracing` no longer has the always-empty `tenants` member.
