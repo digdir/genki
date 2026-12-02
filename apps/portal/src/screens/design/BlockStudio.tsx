@@ -203,10 +203,11 @@ const Editor = ({
   const [selection, setSelection] = useState<Selection | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [claude, setClaude] = useState<Claude | null>(null);
-  const { connection, refresh: refreshConnection, ended: connectionEnded } = useConnection(
-    api,
-    tenant,
-  );
+  const {
+    connection,
+    refresh: refreshConnection,
+    ended: connectionEnded,
+  } = useConnection(api, tenant);
   const [compare, setCompare] = useState<StudioContext['compare']>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [madeNow, setMadeNow] = useState(false);

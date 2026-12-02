@@ -120,7 +120,9 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
 
   const linked = async (principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) => {
     const found = await store.get(partition, linkKey(principal, tenant));
-    return found?.client === 'link' ? (parse<{ grants: string[] }>(found.payload)?.grants ?? []) : [];
+    return found?.client === 'link'
+      ? (parse<{ grants: string[] }>(found.payload)?.grants ?? [])
+      : [];
   };
 
   const liveGrant = async (grantId: string) => {
@@ -368,7 +370,8 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
       const readAt = now();
       await store.update(partition, handoffKey(principal, tenant), async (current) => {
         const handoff = parse<Handoff>(current.payload);
-        if (current.client !== 'handoff' || handoff?.id !== found.id || handoff.readAt) return current;
+        if (current.client !== 'handoff' || handoff?.id !== found.id || handoff.readAt)
+          return current;
         return { ...current, payload: JSON.stringify({ ...handoff, readAt }) };
       });
       return { ...found, readAt };

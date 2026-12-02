@@ -768,12 +768,7 @@ export const Stage = ({
           </>
         ) : null}
         {ctx.editable ? (
-          <AskBar
-            prompt={prompt}
-            onPrompt={onPrompt}
-            onSend={onSend}
-            onClaudeView={onClaudeView}
-          />
+          <AskBar prompt={prompt} onPrompt={onPrompt} onSend={onSend} onClaudeView={onClaudeView} />
         ) : null}
       </div>
     </section>
