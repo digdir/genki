@@ -193,6 +193,7 @@ import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
 import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
+  agentStepSettings,
   answerLanguageFor,
   houseStyleFor,
   withSettings,
@@ -796,6 +797,7 @@ export const createRuntime = async (input: RuntimeInput) => {
       retrieval: async (ctx, config) =>
         createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig)),
       agent: agentLoop as Strategy<unknown>,
+      agentSettings: agentStepSettings(settings),
       describedOperations: true,
     }),
   );

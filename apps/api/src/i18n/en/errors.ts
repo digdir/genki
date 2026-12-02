@@ -584,6 +584,9 @@ export const qualityErrors = {
   onlyOperatorsShareRecipes: 'only operators share recipes',
   noRecipeToShare: 'no published recipe {flow} to share',
   noPendingShare: 'no pending share of {skill}',
+  noSuchVariant: 'No such variant',
+  recipeStepReadsReference: 'a recipe step would read {{ }} in the agent settings as a reference',
+  cannotSaveAsRecipe: 'a {id} service cannot be saved as a recipe',
 } satisfies Translation<typeof source.qualityErrors>;
 
 export const operationErrors = {

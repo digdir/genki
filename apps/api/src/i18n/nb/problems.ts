@@ -12,6 +12,7 @@ export const problems = defineNamespace({
   toolNotFound: 'Tilkoblingen har ikke et slikt verktøy å ta stilling til',
   invalidRequest: 'Ugyldig forespørsel',
   notFound: 'Fant ikke',
+  notRecipe: 'Ikke en oppskrift',
   unauthorized: 'Ikke logget inn',
   notAuthenticated: 'Ikke autentisert',
   notAllowedForTenant: 'Ikke tillatt for denne virksomheten',
