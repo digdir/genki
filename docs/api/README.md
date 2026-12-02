@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-01: how many people ran a service
+
+- `GET /tenants/{tenant}/usage` adds `people` to each service in `byService`: how many different people ran it in the period, or `null` when fewer than 5. API keys and other systems are not counted.
+
 ### 2026-11-30: the demo director in a conversation, scene edits and line previews
 
 - New: `POST /operator/demos/{id}/director` and `GET /operator/demos/{id}/director` (demo editors; an optional change reason, never the message, goes to the audit): a message to the demo director, which edits the scenes with its tools through the model gate and saves what it changed, and the conversation. The answer has `threadId`, `reply`, `changes` (each with an `id` to undo), `skipped`, `proposals` (runs to approve; the director starts none), `runId`, `usage`, `costUsd` (null without a USD/NOK rate), `costNok`, `demoVersion` and `refused` when the API's check refused the edited demo and saved nothing. `502` `urn:genai:problem:demo-director-failed` when the model did not answer, `429` `urn:genai:problem:demo-writer-budget` once the shared `writerDailyTokens` are used, `503` `urn:genai:problem:demo-director-unavailable` without the service or a model with tools.

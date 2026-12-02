@@ -655,6 +655,10 @@ export const osloMidnight = (at: Date) => {
   return new Date(Date.UTC(parts.year ?? 0, (parts.month ?? 1) - 1, parts.day ?? 1) - offset);
 };
 
+export const minPeopleShown = 5;
+
+const shownPeople = (count: number) => (count >= minPeopleShown ? count : null);
+
 const percentile = (sorted: number[], share: number) =>
   sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)] ?? 0;
 
@@ -1244,6 +1248,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       nested.set(date, inner);
       bump(inner, key, tally);
     };
+    const people = new Map<string, Set<string>>();
     const durations = new Map<string, number[]>();
     const dailyDurations = new Map<string, number[]>();
     const failedRuns = new Map<string, number>();
@@ -1277,6 +1282,11 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       const title = found?.serviceName ?? found?.capability.descriptor.title;
       if (title && !titles.has(service)) titles.set(service, title);
       bump(byService, service, tally);
+      if (t.principal.kind === 'employee') {
+        const seen = people.get(service) ?? new Set<string>();
+        seen.add(JSON.stringify([t.principal.tenant ?? '', t.principal.id]));
+        people.set(service, seen);
+      }
       const took = t.endedAt ? Date.parse(t.endedAt) - Date.parse(t.createdAt) : Number.NaN;
       if (Number.isFinite(took) && took >= 0) {
         durations.set(service, [...(durations.get(service) ?? []), took]);
@@ -1456,6 +1466,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
         ...r,
         usage: { ...r.usage, ...tallied(`service|${r.service}`) },
         latency: latencyOf(durations.get(r.service) ?? []),
+        people: shownPeople(people.get(r.service)?.size ?? 0),
         ...(titles.has(r.service) ? { title: titles.get(r.service) } : {}),
       })),
       byModel: withGateway

@@ -2858,6 +2858,12 @@ const TenantUsage = z
         latency: Latency.nullable().describe(
           "Milliseconds from a run's start to its end in the period, by nearest rank; null when no run ended",
         ),
+        people: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe('Different people who ran the service in the period; null when fewer than 5'),
         title: z.string().optional(),
       }),
     ),
