@@ -176,6 +176,8 @@ const metadataRoutes = new Set([
   'POST /tenants/:tenant/definitions/complete',
   'POST /tenants/:tenant/hooks/:id/test',
   'POST /tenants/:tenant/import',
+  // Deletes one person's kept documents without reading them (ADR 0077).
+  'POST /tenants/:tenant/kept-documents/erase',
   'POST /tenants/:tenant/projects',
   'POST /tenants/:tenant/projects/:project/runs/:run/cancel',
   'POST /tenants/:tenant/projects/:project/subscriptions/:selection/check',
