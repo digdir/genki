@@ -235,6 +235,7 @@ export const serviceSpec = z.strictObject({
         synthesis: z.string().min(1).optional(),
         planner: z.string().min(1).optional(),
         judge: z.string().min(1).optional(),
+        verifier: z.string().min(1).optional(),
       })
       .optional(),
     operations: z

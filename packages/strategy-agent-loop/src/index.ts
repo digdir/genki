@@ -33,6 +33,7 @@ import {
   exhaustionDefaults,
   exhaustionNudge,
   honestMisses,
+  isFallbackText,
   modelRefusals,
   questionLanguage,
   remainingBudgetNote,
@@ -64,6 +65,20 @@ import {
   stripPageMarkers,
   validateCitations,
 } from './citations.js';
+import {
+  gapNote,
+  parseVerdict,
+  partialPolicies,
+  runEvidence,
+  segmentAnswer,
+  verificationModes,
+  verifiedAnswer,
+  verifierRequest,
+  type Evidence,
+  type Verification,
+  type VerifierOutcome,
+} from './verifier.js';
+import { verifierText } from './verifier-text.js';
 import { citeGaps } from './citation-gaps.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
 import { sourcesPart, type SourceRecord } from './sources.js';
@@ -127,6 +142,7 @@ export * from './sources.js';
 export * from './structured.js';
 export * from './sufficiency.js';
 export * from './tools.js';
+export * from './verifier.js';
 export * from './workspace.js';
 
 export const ablatableStages = [
@@ -140,6 +156,7 @@ export const modelRoles = z.looseObject({
   synthesis: z.string().min(1).optional(),
   planner: z.string().min(1).optional(),
   judge: z.string().min(1).optional(),
+  verifier: z.string().min(1).optional(),
 });
 
 interface Refusal {
@@ -162,7 +179,7 @@ const refusedNotice = (refusal: Refusal, iteration: number): Emitted => ({
 export const sessionFor = (
   ctx: InvocationContext,
   model: AgentLoopRuntimeConfig['model'],
-  role: 'synthesis' | 'planner' | 'judge',
+  role: 'synthesis' | 'planner' | 'judge' | 'verifier',
   shared?: ModelSession,
 ) => {
   const id = model.roles?.[role];
@@ -206,6 +223,8 @@ export const agentLoopConfig = z.strictObject({
     })
     .optional(),
   ablate: z.array(z.enum(ablatableStages)).optional(),
+  verification: z.enum(verificationModes).optional(),
+  abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -568,6 +587,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const session = new ModelSession(ctx, config.model);
     const synthesisSession = sessionFor(ctx, config.model, 'synthesis', session);
     const judgeSession = sessionFor(ctx, config.model, 'judge', session);
+    const verifierSession = config.model.roles?.verifier
+      ? sessionFor(ctx, config.model, 'verifier', session)
+      : judgeSession;
+    const finalCheck = settings.verification === 'final';
     const maxIterations = settings.maxIterations ?? 10;
     const toolRounds = Math.max(1, maxIterations - 1);
     const clock = options.now ?? (() => new Date());
@@ -648,6 +671,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     ];
     let messages = [...initialMessages];
     const extraSources: SourceRecord[] = [];
+    const toolEvidence: Evidence[] = [];
     const evaluator: Evaluator = async (system, user) =>
       (
         await judgeSession.chat({
@@ -911,6 +935,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         };
         const started = Date.now();
         let content: string;
+        let evidence = false;
         if (!args.ok) content = `Error: ${args.error}`;
         else if (searchable && isBuiltinTool(call.name)) {
           const outcome: ToolOutcome = yield* withDeltas((push) =>
@@ -945,6 +970,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         } else if (sourceFactsOn && call.name === sourceFactsTool.name) {
           const facts = await runSourceFacts(retrieval, args.value, ctx.signal);
           content = facts.content;
+          evidence = facts.ok;
           if (facts.ok) workspace.sourceFactsRead = true;
         } else if (serviceFactsLookup && serviceFactsOn && call.name === serviceFactsTool.name) {
           const facts = await runServiceFacts(ctx, serviceFactsLookup, {
@@ -952,6 +978,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             languages: Array.isArray(config.languages) ? (config.languages as string[]) : [],
           });
           content = facts.content;
+          evidence = facts.ok;
           if (facts.ok) workspace.serviceFactsRead = true;
         } else if (skills.length && call.name === useSkillTool.name) {
           content = useSkill(skills, args.value, workspace.loadedSkills);
@@ -964,6 +991,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             content = result.parts.some((part) => part.meta?.untrusted === true)
               ? untrustedData(`tool:${call.name}`, textOf(result))
               : textOf(result);
+            evidence = true;
             for (const s of result.sources ?? [])
               extraSources.push({
                 chunkId: s.id,
@@ -976,6 +1004,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           }
         }
         results.push({ name: call.name, callId: call.id, content });
+        if (finalCheck && evidence)
+          toolEvidence.push({
+            id: `tool-${toolEvidence.length + 1}`,
+            title: call.name,
+            text: content,
+            markers: [],
+          });
         toolCalls.push({
           tool: call.name,
           args: args.ok ? args.value : call.arguments,
@@ -993,7 +1028,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         break;
       }
 
-      const spent = judgesOff();
+      const spent = finalCheck || judgesOff();
       if (!ablated.has('read-signal-eval') && !spent) startReadCheck();
       // An answer is judged on all its reads; the turn before the last has no judged turn after.
       const checkedNow =
@@ -1065,7 +1100,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       }
       const draftRead = generated && sufficiency !== undefined && sufficiency !== shadow;
       const grounding =
-        generated && !ablated.has('grounding-gate') ? groundingDecision(workspace) : undefined;
+        generated && !finalCheck && !ablated.has('grounding-gate')
+          ? groundingDecision(workspace)
+          : undefined;
       const effective = grounding ?? sufficiency;
       const hint = effective
         ? gateSystemHint(query, effective, summary ?? buildEvidenceSummary(workspace, query))
@@ -1354,11 +1391,99 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         };
     }
 
-    const foundNothing =
+    let verifiedOutcome: VerifierOutcome | undefined;
+    if (
+      finalCheck &&
       !clarification &&
-      workspace.citations.length === 0 &&
-      (soundsLikeRefusal(answer ?? '') ||
-        (settings.noAnswerText !== undefined && answer === settings.noAnswerText));
+      answer !== undefined &&
+      !(refusal && answer === modelRefusals[language])
+    ) {
+      const t = verifierText(language === 'en' ? 'en' : 'nb');
+      const called = !(blank(answer) || isFallbackText(answer) || answer === settings.noAnswerText);
+      let degraded = false;
+      let verification: Verification = {
+        outcome: 'not-covered',
+        text: answer,
+        gaps: [],
+        claims: 0,
+        removed: 0,
+      };
+      if (called) {
+        const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
+        try {
+          const verdict = await verifierSession.chat(
+            verifierRequest(
+              query,
+              segmentAnswer(answer),
+              evidence,
+              settings.evaluatorTemperature ?? 0,
+            ),
+          );
+          verification = verifiedAnswer(answer, parseVerdict(verdict.content), rules);
+        } catch (error) {
+          if (ctx.signal.aborted) throw error;
+          degraded = true;
+          verification = { outcome: 'partial', text: answer, gaps: [], claims: 0, removed: 0 };
+        }
+      }
+      verifiedOutcome =
+        verification.outcome === 'partial' && settings.abstain?.partial === 'not-covered'
+          ? 'not-covered'
+          : verification.outcome;
+      const note = degraded
+        ? t('verifier.unchecked')
+        : gapNote(
+            t('verifier.partialLead'),
+            verification.gaps,
+            verification.removed
+              ? t('verifier.removedClaims', { count: verification.removed })
+              : undefined,
+          );
+      const shown =
+        verifiedOutcome === 'not-covered'
+          ? called
+            ? (settings.noAnswerText ?? t('verifier.notCovered'))
+            : answer
+          : verifiedOutcome === 'partial' && note
+            ? `${verification.text}\n\n${note}`
+            : verification.text;
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'verifier',
+          outcome: verifiedOutcome,
+          verdict: verification.outcome,
+          called,
+          claims: verification.claims,
+          removed: verification.removed,
+          gaps: verification.gaps,
+          ...(degraded ? { degraded } : {}),
+        },
+      };
+      if (shown !== answer) {
+        if (shown.startsWith(answer))
+          yield { type: 'kernel.part.delta', data: { text: shown.slice(answer.length) } };
+        else {
+          yield {
+            type: 'kernel.notice',
+            data: {
+              stage: 'answer-discarded',
+              reason: verifiedOutcome === 'not-covered' ? 'not-covered' : 'unsupported-claims',
+            },
+          };
+          yield { type: 'kernel.part.delta', data: { text: shown } };
+        }
+        answer = shown;
+      }
+      workspace.citations = citationsFor(answer, workspace);
+    }
+
+    const foundNothing =
+      verifiedOutcome === 'not-covered' ||
+      (!clarification &&
+        workspace.citations.length === 0 &&
+        (soundsLikeRefusal(answer ?? '') ||
+          (settings.noAnswerText !== undefined && answer === settings.noAnswerText)));
     // Only a plain miss in the sources gets the service's own words.
     if (
       foundNothing &&
@@ -1448,15 +1573,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             ...(foundNothing ? { noAnswer: true } : {}),
           },
         },
-        sourcesPart([...published, ...extraSources], clarification, {
-          filtersApplied: filtersApplied(workspace.searches),
-          insufficient: judgedInsufficient(workspace),
-          executionMetadata: executionMetadata({
-            setup: reactStarted - runStarted,
-            react: finalizeStarted - reactStarted,
-            finalize: Date.now() - finalizeStarted,
-          }),
-        }),
+        sourcesPart(
+          verifiedOutcome === 'not-covered' ? [] : [...published, ...extraSources],
+          clarification,
+          {
+            filtersApplied: filtersApplied(workspace.searches),
+            insufficient: judgedInsufficient(workspace),
+            executionMetadata: executionMetadata({
+              setup: reactStarted - runStarted,
+              react: finalizeStarted - reactStarted,
+              finalize: Date.now() - finalizeStarted,
+            }),
+          },
+        ),
       ],
     };
   },
