@@ -833,7 +833,7 @@ export const createGenkiApi = ({
         if (response.ok) {
           const body = (await response.json()) as { conversation?: { id?: string } };
           conversationId = body.conversation?.id;
-          // Moved in before it shows; a failed move deletes it and asks nothing (ADR 0078).
+          // Moved in before it shows; a failed move deletes it and asks nothing (ADR 0081).
           if (conversationId && params.projectId) {
             const made = conversationId;
             await moveThread(made, params.projectId).catch(async (error: unknown) => {

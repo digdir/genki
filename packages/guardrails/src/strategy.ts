@@ -253,7 +253,7 @@ export const guardStrategy = <C>(
     const rules: CustomRule[] = options.rules
       ? await options.rules.resolve(ctx, entries)
       : entries.flatMap((e) => inlineRule(e) ?? []);
-    // The gate masks before the guard adds the goal, so the goal is masked here (ADR 0078).
+    // The gate masks before the guard adds the goal, so the goal is masked here (ADR 0081).
     const masked = (text: string) => (vault ? vault.mask(text) : text);
     return { guardrails, provenance, guarded, primaryModel, decider, rules, masked };
   };
@@ -435,7 +435,7 @@ export const guardStrategy = <C>(
       config,
     );
     const question = questionOf(input);
-    // Input checks read the project's goal with the question (ADR 0078).
+    // Input checks read the project's goal with the question (ADR 0081).
     const goal = ctx.userInstructions?.trim();
     const checkedText = goal ? `${goal}\n\n${question}` : question;
     const pii = guardrails.piiBeforeModel;
@@ -485,7 +485,7 @@ export const guardStrategy = <C>(
       return;
     }
 
-    // The goal goes after the service's instructions, before house style (ADR 0078).
+    // The goal goes after the service's instructions, before house style (ADR 0081).
     const scoped = guarded(
       [goal ? projectGoalInstruction(masked(goal)) : undefined, assembled.instruction]
         .filter((text): text is string => Boolean(text))
