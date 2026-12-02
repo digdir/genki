@@ -114,6 +114,8 @@ const datasets = {
   uploadDone: 'Uploaded',
   uploadSkipped: 'Not uploaded',
   fileDeleted: '{name} is deleted. It leaves the search when the ingestion is done.',
+  changedNotIngested:
+    'Saved, but not ingested, so the search is as before. The document collection has no ingestion yet.',
   fileDeleteFailed: 'Could not delete {name}. {problem}',
   files: 'Files',
   uploadFiles: 'Upload files',
@@ -165,14 +167,14 @@ const datasets = {
     'The document collection is shared with you. You can search it, but not change the source.',
   deleteTitle: 'Delete the document collection',
   deleteIntro:
-    'The sources and the uploaded files are deleted, and no service can search the document collection afterwards. What was ingested can stay on the knowledge server for now.',
+    'Deleting removes the document collection from the catalogue with its sources, the uploaded files and the content in the search engine. The ingestion history and the audit log are kept.',
   deleteDataset: 'Delete the document collection',
   deleteFailed: 'The document collection was not deleted. {problem}',
   deletedTitle: '{name} is deleted',
   deletedRemoved:
     'The catalogue entry, {pipelines} sources, {uploads} uploaded files and {generations} generations in the search engine are removed.',
-  deletedKeptRecords:
-    'What was ingested is still on the knowledge server, but no service can search it. The name cannot be used again until it is removed.',
+  deletedDroppingRecords:
+    'A drop job removes the documents and partitions on the knowledge server shortly after. The name can be used again once it has finished.',
   deletedKeptGenerations:
     'The search engine refused to remove {count} generations: {list}. Tell the platform team.',
   deletedNothingKept: 'Nothing was left in the search engine.',
@@ -259,7 +261,7 @@ const datasets = {
     'The document collection is ingested again every week, on the night before Monday.',
   scheduleLineManual: 'The document collection is ingested only when someone asks for it.',
   scheduleLineUpload:
-    'The document collection is ingested when someone asks for it, for example after you have uploaded files.',
+    'The document collection is ingested when someone asks for it, for example after you have uploaded files. On the knowledge server, once it has been ingested, uploaded files are ingested at once.',
   nextRunAt: 'Next ingestion: {when}.',
   showDetails: 'Show details',
   hideDetails: 'Hide',
@@ -267,6 +269,7 @@ const datasets = {
   storedSoFar: '{amount} ingested so far',
   startedBy: 'Started by',
   startedBySchedule: 'Scheduled ingestion',
+  pushRun: 'Upload',
   durationLabel: 'Duration',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',
@@ -320,8 +323,7 @@ const datasets = {
   deleteBlockedBy:
     'The document collection cannot be deleted while services use it: {names}. Remove it from the services first.',
   deleteQuestion: 'Delete {name}?',
-  deleteForGood:
-    'The sources and files are deleted for good. What was ingested can stay on the knowledge server for now, and the name cannot be used again until it is removed. This cannot be undone.',
+  deleteForGood: 'The files and the search index are deleted for good. This cannot be undone.',
   typeNameToConfirm: 'Type the name of the document collection to confirm',
   typeNameProblem: 'Type the name exactly as it appears in the heading.',
   leaveQuestion: 'Leave the page without saving?',

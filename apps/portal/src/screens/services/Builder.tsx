@@ -170,8 +170,6 @@ import {
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
 import '../service/service.css';
 
-const addedDatasets = new Set<string>();
-
 const setupSections: SectionId[] = [
   'purpose',
   'io',
@@ -1136,19 +1134,19 @@ export const Builder = ({
   const lifecycleKnown = isNew || !!lifecycle;
   const datasetKnown =
     datasetOptions.status === 'ready' && datasetOptions.data.some((x) => x.id === addedDataset);
+  const datasetAdded = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!addedDataset || readOnly || !lifecycleKnown || !datasetKnown) return;
-    const key = `${tenant}/${id}/${addedDataset}`;
-    if (addedDatasets.has(key)) return;
-    addedDatasets.add(key);
     const [path = '', query = ''] = window.location.hash.split('?');
     const kept = new URLSearchParams(query);
     kept.delete(addDatasetParam);
     const rest = kept.toString();
     window.history.replaceState(window.history.state, '', rest ? `${path}?${rest}` : path);
+    if (datasetAdded.current === addedDataset) return;
+    datasetAdded.current = addedDataset;
     if (!datasetsOf(serviceRef.current.spec).some((x) => x.dataset === addedDataset))
       patch((cur) => withDatasets(cur.spec, [...datasetsOf(cur.spec), { dataset: addedDataset }]));
-  }, [addedDataset, readOnly, lifecycleKnown, datasetKnown, tenant, id, patch]);
+  }, [addedDataset, readOnly, lifecycleKnown, datasetKnown, patch]);
 
   const autoSent = useRef(false);
   useEffect(() => {

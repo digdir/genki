@@ -86,7 +86,7 @@ describe('pipelines into a dataset on the knowledge database', () => {
     expect(again.ok).toBe(false);
   });
 
-  it('a database, Episerver or Parquet source into a dataset on the knowledge database is refused', async () => {
+  it('a database or Episerver source into a dataset on the knowledge database is refused, and a Parquet source is taken', async () => {
     const { save } = boot();
     const episerver = await save(onKnowledge, 'cms', {
       source: { kind: 'episerver', path: 'export.json', language: 'no' },
@@ -94,14 +94,20 @@ describe('pipelines into a dataset on the knowledge database', () => {
     expect(messages(episerver)).toEqual([
       'a source of kind episerver cannot fill a dataset on the knowledge database yet',
     ]);
-    for (const kind of ['upload', 'website', 'kudos']) {
+    for (const kind of ['upload', 'website', 'kudos', 'parquet']) {
       const { save: fresh } = boot();
       const source =
         kind === 'website'
           ? { kind, sitemap: 'https://www.example.no/sitemap.xml' }
           : kind === 'kudos'
             ? { kind, types: ['Årsrapport'] }
-            : { kind };
+            : kind === 'parquet'
+              ? {
+                  kind,
+                  upload: { name: 'innspill.parquet' },
+                  mapping: { fields: { id: 'id', title: 'title', text: ['body'] } },
+                }
+              : { kind };
       expect((await fresh(onKnowledge, kind, { source })).ok).toBe(true);
     }
   });

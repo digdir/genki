@@ -32,3 +32,5 @@ export const serviceSourcesPath = (service: string, add?: string) =>
   `/services/${encodeURIComponent(service)}/setup/sources${
     add ? `?${addDatasetParam}=${encodeURIComponent(add)}` : ''
   }`;
+
+export type PushedBy = { run: string | undefined } | 'find';

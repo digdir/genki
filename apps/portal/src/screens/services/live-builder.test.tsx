@@ -201,7 +201,7 @@ describe('the live builder', () => {
     expect(lastValidated(calls).knowledge.datasets).toEqual([{ dataset: 'digdir/kudos' }]);
   });
 
-  it('adds the document collection a person chose elsewhere to the draft once, and drops it from the address', async () => {
+  const addFromElsewhere = async () => {
     const calls: Call[] = [];
     const base = mockFetch(exampleServices, logTimelines, liveModels, exampleDatasets);
     const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -233,6 +233,16 @@ describe('the live builder', () => {
       { timeout: 3000 },
     );
     expect(window.location.hash).toBe('#/services/rapportassistenten/setup/sources');
+  };
+
+  it('adds the document collection a person chose elsewhere to the draft once, and drops it from the address', async () => {
+    await addFromElsewhere();
+  });
+
+  it('adds the same collection again on a later visit after it left the draft', async () => {
+    await addFromElsewhere();
+    cleanup();
+    await addFromElsewhere();
   });
 
   it('adds tools from the connected tool servers with their versioned reference', async () => {

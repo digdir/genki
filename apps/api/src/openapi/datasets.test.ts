@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteConfig, z } from '@hono/zod-openapi';
 import type { Principal } from '@genai/contracts';
+import { InMemoryKnowledgeOrphans } from '@genai/composition';
 import { InMemoryConfigEntryStore } from '../config-store.js';
 import { bootPlatform, digdir, type BootOptions } from '../testkit.js';
 import { datasetDocRoutes } from './datasets.js';
@@ -316,6 +317,26 @@ describe('dataset, knowledge and catalogue API reference', () => {
       await send('/operator/knowledge/endpoints/search', 'drift', { method: 'DELETE' }),
       'delete',
       '/operator/knowledge/endpoints/{id}',
+    );
+  });
+
+  it('documents knowledge data without a catalog entry as it answers', async () => {
+    const knowledgeOrphans = new InMemoryKnowledgeOrphans();
+    await knowledgeOrphans.replace([
+      {
+        dataset: `${digdir}/gammel`,
+        generations: ['g-20261120-cccccc'],
+        documents: 2,
+        chunks: 4,
+        lastChange: '2026-11-20T08:30:00.000Z',
+        checkedAt: '2026-12-01T01:00:00.000Z',
+      },
+    ]);
+    const { send } = await boot({ knowledgeOrphans });
+    await conforms(
+      await send('/operator/knowledge/orphans', 'drift'),
+      'get',
+      '/operator/knowledge/orphans',
     );
   });
 

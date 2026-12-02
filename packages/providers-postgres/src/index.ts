@@ -33,6 +33,8 @@ import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
 import { PostgresChangeFeed } from './change-feed.js';
+import { PostgresDatasetDrops } from './dataset-drops.js';
+import { PostgresKnowledgeOrphans } from './knowledge-orphans.js';
 import { PostgresIngestionExecutions } from './executions.js';
 import { PostgresUsageBuckets } from './usage.js';
 import { PostgresRateLimiter } from './rate-limits.js';
@@ -86,6 +88,8 @@ export {
 } from './retention.js';
 export { PostgresConfigEntries, type PostgresConfigEntry } from './config-entries.js';
 export { PostgresConnections } from './connections.js';
+export { PostgresDatasetDrops, type DatasetDropRow } from './dataset-drops.js';
+export { PostgresKnowledgeOrphans, type KnowledgeOrphanRow } from './knowledge-orphans.js';
 export {
   PostgresCandidateStore,
   PostgresEvalRunStore,
@@ -156,13 +160,17 @@ export {
 export {
   ingestSender,
   ingestStillEndingMessage,
+  noPushQueueMessage,
   PostgresJobRunRecords,
   PostgresJobRuns,
+  pushSender,
   queuedRunExistsMessage,
   sentBackMessage,
   type IngestSender,
   type JobRunRequest,
   type JobRunResult,
+  type PushRunResult,
+  type PushSender,
   type QueuedRunRules,
   type RunOutcome,
 } from './job-runs.js';
@@ -244,6 +252,8 @@ export const createPostgresStores = async (
     providerObjects: new PostgresProviderObjects(pool),
     configEntries: new PostgresConfigEntries(pool),
     ingestionExecutions: new PostgresIngestionExecutions(pool),
+    datasetDrops: new PostgresDatasetDrops(pool),
+    knowledgeOrphans: new PostgresKnowledgeOrphans(pool),
     rateLimits: new PostgresRateLimiter(pool),
     usageBuckets: new PostgresUsageBuckets(pool),
     retention: new PostgresRetentionStore(pool),

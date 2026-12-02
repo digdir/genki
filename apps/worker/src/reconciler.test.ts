@@ -81,6 +81,21 @@ describe('the knowledge reconciler', () => {
     expect(calls).toEqual(['vacuum r-1', 'end r-1']);
   });
 
+  it('a push run ends without a build, a VACUUM or the nothing-searchable check', async () => {
+    const calls: string[] = [];
+    const push = { ...run, id: 'push-1', push: true as const };
+    await reconcileKnowledgeRuns({
+      records: { ...records(calls), open: async () => [push], find: async () => push },
+      servers: [server(async () => 0)],
+      lockdown: false,
+      finishing: async (r) => {
+        calls.push(`finishing ${r.id}`);
+        return { error: nothingSearchableMessage };
+      },
+    });
+    expect(calls).toEqual(['end push-1']);
+  });
+
   it("a heavy run's VACUUM (ANALYZE) is a build job that keeps the run open until it ends", async () => {
     const calls: string[] = [];
     // The first pass sends the build job; the second sees it open; the third finds it ended.

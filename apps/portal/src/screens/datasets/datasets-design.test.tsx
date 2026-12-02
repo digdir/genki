@@ -86,6 +86,16 @@ const nettsider = `#/datasets/${encodeURIComponent('999888777/nettsider')}`;
 const writes = (calls: Call[]) =>
   calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url.replace(/^\/api/, '')}`);
 
+const removeAll = async () => {
+  const table = await docsTable();
+  fireEvent.click(
+    within(table).getByRole('checkbox', { name: 'Velg alle opplastede filer på siden' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Fjern fra dokumentsamlingen' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Fjern \d+ fil/ }));
+};
+
 const problem = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify({ title: 'Feil', status, ...body }), {
     status,
@@ -484,6 +494,43 @@ describe('dataset Innhold tab', () => {
     expect(screen.queryByRole('region', { name: 'Valgte dokumenter' })).toBeNull();
   });
 
+  it('says a removed file is not ingested when the collection has no ingestion', async () => {
+    const { calls, fetch } = recorded({ pipelines: { '999888777/veiledere': [] } });
+    await renderLive(veiledere, fetch);
+    await removeAll();
+
+    expect(
+      await screen.findByText(
+        'Lagret, men ikke lest inn, så søket er som før. Dokumentsamlingen har ingen innlesing ennå.',
+      ),
+    ).toBeTruthy();
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
+  it('ingests after a removal once the ingestion setup has loaded', async () => {
+    const { calls, fetch: recordedFetch } = recorded();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if ((init?.method ?? 'GET') === 'GET' && /\/veiledere\/pipelines$/.test(urlOf(input)))
+        await held;
+      return recordedFetch(input, init);
+    };
+    await renderLive(veiledere, fetch);
+    await removeAll();
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+
+    release();
+    await waitFor(() =>
+      expect(writes(calls)).toContain(
+        'POST /tenants/999888777/datasets/veiledere/pipelines/upload/execute',
+      ),
+    );
+  });
+
   it('names the files it could not remove and keeps them chosen', async () => {
     const { fetch } = recorded();
     await renderLive(veiledere, fetch);
@@ -691,6 +738,101 @@ describe('dataset header', () => {
       ]),
     );
     expect(calls.every((c) => c.method === 'GET' || c.reason)).toBe(true);
+  });
+
+  it('the portal starts no run after an upload into a dataset on the knowledge database', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
+    fireEvent.change(screen.getByLabelText('Velg filer å laste opp'), {
+      target: { files: [new File(['a'], 'Ny veileder.pdf', { type: 'application/pdf' })] },
+    });
+    // The push run it watches is listed as an upload.
+    expect((await screen.findAllByText('Opplasting')).length).toBeGreaterThan(0);
+    expect(writes(calls)).toEqual(['POST /tenants/999888777/datasets/veiledere/uploads']);
+  });
+
+  it('an upload or file delete under Innstillinger in a dataset on the knowledge database starts no full run', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(`${veiledere}/source`, fetch);
+    const files = await screen.findByRole('list', { name: 'Opplastede filer' });
+    const zone = screen.getByLabelText('Last opp filer').closest('.drop-zone') as HTMLElement;
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(['a'], 'Ny veileder.pdf')] } });
+    expect(await screen.findByText('Filene er lastet opp og leses inn nå.')).toBeTruthy();
+
+    fireEvent.click(within(files).getAllByRole('button', { name: /^Slett / })[0] as HTMLElement);
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Fjern 1 fil' }),
+    );
+    expect(await screen.findByText(/er slettet\. Den forsvinner fra søket/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.includes('/pipelines/upload/executions')).length,
+      ).toBeGreaterThan(2),
+    );
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
+  it('removing files in Innhold from a dataset on the knowledge database follows their push run', async () => {
+    const { calls, fetch } = recorded({ pushes: ['999888777/veiledere'] });
+    await renderLive(veiledere, fetch);
+    await removeAll();
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url.includes('/pipelines/upload/executions')).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(writes(calls).some((w) => w.endsWith('/execute'))).toBe(false);
+  });
+
+  it('after an upload the portal watches the push run the upload names, not the newest run', async () => {
+    const mine: ExecutionView = {
+      id: 'push-mine',
+      status: 'running',
+      startedAt: '2026-12-01T10:00:00Z',
+      push: true,
+    };
+    // A later upload's push run has already ended: it is the newest run in the list.
+    const other: ExecutionView = {
+      id: 'push-other',
+      status: 'succeeded',
+      startedAt: '2026-12-01T10:00:05Z',
+      endedAt: '2026-12-01T10:00:06Z',
+      push: true,
+      report: { stored: 1, skipped: 0, failed: [] },
+    };
+    const { fetch: base } = recorded();
+    let listed = 0;
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = urlOf(input);
+      const method = init?.method ?? 'GET';
+      if (method === 'POST' && url.endsWith('/datasets/veiledere/uploads'))
+        return new Response(
+          JSON.stringify({
+            uploaded: [{ name: 'Ny veileder.pdf', size: 1, uploadedAt: '2026-12-01T10:00:00Z' }],
+            skipped: [],
+            run: mine.id,
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      if (method === 'GET' && url.includes('/pipelines/upload/executions')) {
+        listed += 1;
+        return new Response(JSON.stringify({ data: listed > 1 ? [other, mine] : [] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return base(input, init);
+    };
+    await renderLive(`${veiledere}/ingestions`, fetch);
+    await screen.findByRole('heading', { level: 1, name: 'Veiledere og rundskriv' });
+    fireEvent.change(screen.getByLabelText('Velg filer å laste opp'), {
+      target: { files: [new File(['a'], 'Ny veileder.pdf', { type: 'application/pdf' })] },
+    });
+    await waitFor(() => expect(listed).toBeGreaterThan(1));
+    // Its own run is still open, so nothing says the upload is read in, and the page polls on.
+    await waitFor(() => expect(listed).toBeGreaterThan(2), { timeout: 4000 });
+    expect(screen.queryByText('Innlesingen er ferdig')).toBeNull();
   });
 
   it('fetches the uploaded files as the dataset opens, before Innstillinger is chosen', async () => {

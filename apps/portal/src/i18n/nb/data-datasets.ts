@@ -113,6 +113,8 @@ export const datasets = defineNamespace({
   uploadDone: 'Lastet opp',
   uploadSkipped: 'Ikke lastet opp',
   fileDeleted: '{name} er slettet. Den forsvinner fra søket når innlesingen er ferdig.',
+  changedNotIngested:
+    'Lagret, men ikke lest inn, så søket er som før. Dokumentsamlingen har ingen innlesing ennå.',
   fileDeleteFailed: 'Kunne ikke slette {name}. {problem}',
   files: 'Filer',
   uploadFiles: 'Last opp filer',
@@ -165,14 +167,14 @@ export const datasets = defineNamespace({
   filesUploaded: 'Filene er lastet opp og leses inn nå.',
   deleteTitle: 'Slett dokumentsamlingen',
   deleteIntro:
-    'Kildene og de opplastede filene slettes, og ingen tjeneste kan søke i dokumentsamlingen etterpå. Det som er lest inn, kan bli liggende på kunnskapsserveren inntil videre.',
+    'Sletting fjerner dokumentsamlingen fra katalogen med kildene, de opplastede filene og innholdet i søkemotoren. Innlesingshistorikken og revisjonssporet beholdes.',
   deleteDataset: 'Slett dokumentsamlingen',
   deleteFailed: 'Dokumentsamlingen ble ikke slettet. {problem}',
   deletedTitle: '{name} er slettet',
   deletedRemoved:
     'Katalogoppføringen, {pipelines} kilder, {uploads} opplastede filer og {generations} generasjoner i søkemotoren er fjernet.',
-  deletedKeptRecords:
-    'Det som er lest inn, ligger fortsatt på kunnskapsserveren, men ingen tjeneste kan søke i det. Navnet kan ikke brukes på nytt før det er fjernet.',
+  deletedDroppingRecords:
+    'Dokumentene og partisjonene på kunnskapsserveren fjernes av en slettejobb like etter. Navnet kan brukes på nytt når jobben er ferdig.',
   deletedKeptGenerations:
     'Søkemotoren nektet å fjerne {count} generasjoner: {list}. Si fra til plattformteamet.',
   deletedNothingKept: 'Ingenting ble igjen i søkemotoren.',
@@ -256,7 +258,7 @@ export const datasets = defineNamespace({
   scheduleLineWeekly: 'Dokumentsamlingen leses inn på nytt hver uke, natt til mandag.',
   scheduleLineManual: 'Dokumentsamlingen leses bare inn når noen ber om det.',
   scheduleLineUpload:
-    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer.',
+    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer. Ligger den på kunnskapsserveren og er lest inn én gang, leses opplastede filer inn med en gang.',
   nextRunAt: 'Neste innlesing: {when}.',
   showDetails: 'Vis detaljer',
   hideDetails: 'Skjul',
@@ -264,6 +266,7 @@ export const datasets = defineNamespace({
   storedSoFar: '{amount} lest inn så langt',
   startedBy: 'Startet av',
   startedBySchedule: 'Fast innlesing',
+  pushRun: 'Opplasting',
   durationLabel: 'Varighet',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',
@@ -316,8 +319,7 @@ export const datasets = defineNamespace({
   deleteBlockedBy:
     'Dokumentsamlingen kan ikke slettes mens tjenester bruker den: {names}. Ta den ut av tjenestene først.',
   deleteQuestion: 'Slette {name}?',
-  deleteForGood:
-    'Kildene og filene slettes for godt. Det som er lest inn, kan bli liggende på kunnskapsserveren inntil videre, og navnet kan ikke brukes på nytt før det er fjernet. Det kan ikke angres.',
+  deleteForGood: 'Filene og søkeindeksen slettes for godt. Det kan ikke angres.',
   typeNameToConfirm: 'Skriv navnet på dokumentsamlingen for å bekrefte',
   typeNameProblem: 'Skriv navnet nøyaktig slik det står i overskriften.',
   leaveQuestion: 'Forlate siden uten å lagre?',

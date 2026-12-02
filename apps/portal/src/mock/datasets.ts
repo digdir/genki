@@ -27,6 +27,8 @@ export interface DatasetsMockOptions {
   documents?: Record<string, DatasetDocumentDetail[]>;
   documentsFound?: Record<string, number | undefined>;
   listing?: Record<string, DocumentListing>;
+  /** Datasets on the knowledge database: an upload answers with a push run of its upload pipeline. */
+  pushes?: string[];
 }
 
 const day = 86_400_000;
@@ -309,6 +311,23 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
   const documents = structuredClone(options.documents ?? exampleDocuments);
   const found = options.documentsFound ?? exampleFound;
   const listings = options.listing ?? exampleListing;
+
+  const push = (fullId: string) => {
+    const pushing = options.pushes?.includes(fullId)
+      ? (pipelines.get(fullId) ?? []).find((p) => p.spec.source.kind === 'upload')
+      : undefined;
+    if (!pushing) return undefined;
+    const key = `${fullId}/${pushing.id}`;
+    const pushed: ExecutionView = {
+      id: `push-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      push: true,
+    };
+    executions.set(key, [pushed, ...(executions.get(key) ?? [])]);
+    polls.set(pushed.id, until);
+    return pushed.id;
+  };
 
   const find = (tenant: string, id: string) =>
     datasets.find((d) => d.fullId === id || d.fullId === `${tenant}/${id}`);
@@ -719,6 +738,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
                   ...(keyed.has(dataset.fullId) ? { secret: `endpoint-${dataset.id}-key` } : {}),
                 }
               : {}),
+            knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg',
           },
           kept: { knowledgeRecords: dataset.index?.endpoint === 'knowledge-pg', generations: [] },
         };
@@ -772,7 +792,8 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           ...files.filter((f) => !result.uploaded.some((u) => u.name === f.name)),
           ...result.uploaded,
         ]);
-        return json(result, 201);
+        const pushed = result.uploaded.length > 0 ? push(dataset.fullId) : undefined;
+        return json(pushed ? { ...result, run: pushed } : result, 201);
       }
       if (item && method === 'DELETE') {
         if (!files.some((f) => f.name === item)) return notFound();
@@ -780,6 +801,7 @@ export const datasetsMock = (options: DatasetsMockOptions = {}): MockHandler => 
           dataset.fullId,
           files.filter((f) => f.name !== item),
         );
+        push(dataset.fullId);
         return json({ deleted: item });
       }
       return undefined;

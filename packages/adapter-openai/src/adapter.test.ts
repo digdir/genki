@@ -2,7 +2,13 @@ import { citedOf } from './sources.js';
 import { describe, expect, it } from 'vitest';
 import { TABLE_MIME, tableMarker } from './table.js';
 import { textPart, type CapabilityDescriptor, type Part, type Principal } from '@genai/contracts';
-import { createKernel, type Capability, type Emitted, type Strategy } from '@genai/kernel';
+import {
+  createKernel,
+  KernelError,
+  type Capability,
+  type Emitted,
+  type Strategy,
+} from '@genai/kernel';
 import {
   SOURCES_MIME,
   citationBundle,
@@ -14,6 +20,7 @@ import {
   documentLimits,
   type CapabilityResolver,
   type OpenAiAdapterOptions,
+  type RuntimeDocumentStore,
   type ModelEntry,
   type SourceRecord,
 } from './index.js';
@@ -182,6 +189,7 @@ const unlisted: ModelEntry[] = [
     datasets: ['digdir/kudos', 'public-sector-knowledge/default'],
   },
   { id: 'kunnskapsassistenten__uncited', capability: 'uncited' },
+  { id: 'kunnskapsassistenten__files', capability: 'answer', documents: ['application/pdf'] },
 ];
 
 const resolver: CapabilityResolver = {
@@ -1327,8 +1335,72 @@ describe('request body limits', () => {
     expect(await res.json()).toMatchObject({ status: 413, code: 'request_too_large' });
   });
 
-  it('leaves room for the largest set of documents a chat request may carry', () => {
-    const encoded = Math.ceil((documentLimits.maxBytes * documentLimits.maxCount * 4) / 3);
-    expect(bodyLimits.chat).toBeGreaterThan(encoded);
+  it('a chat request carries two files of the largest size, and the body limit stays at 32 MiB', () => {
+    // Base64 adds a third; a larger body held while the worker reads a PDF takes too much of an
+    // API replica's memory (ADR 0077).
+    const twoFiles = Math.ceil((documentLimits.maxBytes * 2 * 4) / 3);
+    expect(bodyLimits.chat).toBeGreaterThan(twoFiles);
+    expect(bodyLimits.chat).toBe(32 * 1024 * 1024);
+  });
+});
+
+describe('a streamed question with files', () => {
+  /** A store whose files are still being read when the stream starts, then read as `parts`. */
+  const reading = (parts: () => Promise<{ parts: Part[]; skipped: [] }>): RuntimeDocumentStore => ({
+    store: async () => ({ reading: ['brev.pdf'], parts: parts(), discard: async () => {} }),
+  });
+  const ask = {
+    model: 'kunnskapsassistenten__files',
+    stream: true,
+    messages: [{ role: 'user', content: 'Hva er fristen?' }],
+    genai_documents: [
+      {
+        name: 'brev.pdf',
+        media_type: 'application/pdf',
+        data: Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64'),
+      },
+    ],
+  };
+
+  it('refused for quota, says in its error chunk when to try again', async () => {
+    const kernel = createKernel({
+      strategies: behaviours.map(strategy),
+      capabilities: behaviours.map(capability),
+      ports: {},
+      policy: { decide: async () => ({ allow: true }) },
+    });
+    const { post } = setup({
+      kernel: {
+        ...kernel,
+        invoke: async () => {
+          throw new KernelError('quota_exhausted', 'used up');
+        },
+      },
+      documents: reading(async () => ({ parts: [], skipped: [] })),
+    });
+
+    const chunks = (await sse(await post('/v1/chat/completions', ask)))
+      .filter((f) => f.startsWith('{'))
+      .map((f) => JSON.parse(f) as Record<string, unknown>);
+
+    expect(chunks.at(-1)).toMatchObject({
+      status: 429,
+      retry_after: expect.any(Number) as number,
+      choices: [{ finish_reason: 'error' }],
+    });
+  });
+
+  it('that fails inside sends a general error, not the internal message', async () => {
+    const { post } = setup({
+      documents: reading(() =>
+        Promise.reject(new Error('blob store at /srv/blobs/991825827 failed')),
+      ),
+    });
+
+    const text = await (await post('/v1/chat/completions', ask)).text();
+
+    expect(text).toContain('"code":"internal_error"');
+    expect(text).not.toContain('/srv/blobs');
+    expect(text.trim().endsWith('data: [DONE]')).toBe(true);
   });
 });

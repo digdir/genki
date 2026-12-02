@@ -5,13 +5,18 @@ import { InMemoryBlobStore } from '@genai/port-blob';
 import { describe, expect, it } from 'vitest';
 import { onePage } from './converter.js';
 import { documentId } from './ids.js';
-import { PageGone, type ListedDocument, type Listing } from './document-records.js';
 import { toIndexDocument } from './index-writer.js';
+import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
+import { parquetSource } from './parquet.js';
 import {
   knowledgeListingOf,
+  knowledgeSourceRefusal,
+  parquetListingMaxBytes,
+  parquetRecordMaxBytes,
   pipelineSpec,
   type IngestSourceOptions,
   type PipelineSpec,
+  uploadPrefix,
 } from './pipeline-sources.js';
 
 const signal = new AbortController().signal;
@@ -175,6 +180,28 @@ describe('knowledge listings', () => {
     expect(whole.complete()).toBe(true);
   });
 
+  it('an upload listing leaves an uploaded Parquet file out', async () => {
+    const blobs = new InMemoryBlobStore();
+    const prefix = uploadPrefix(scope.dataset, scope.tenant);
+    await blobs.put(
+      { tenant: scope.tenant, path: `${prefix}veileder.md` },
+      new TextEncoder().encode('# Veileder\n\nInnhold.'),
+      'text/markdown',
+    );
+    await blobs.put(
+      { tenant: scope.tenant, path: `${prefix}innspill.parquet` },
+      new TextEncoder().encode('PAR1'),
+      'application/vnd.apache.parquet',
+    );
+    const listing = await knowledgeListingOf(
+      spec({ kind: 'upload' }),
+      { uploads: blobs },
+      scope,
+      signal,
+    );
+    expect((await all(listing)).map((d) => d.metadata.path)).toEqual(['veileder.md']);
+  });
+
   it('a folder listing hashes each file and loads one document from its record', async () => {
     const root = await mkdtemp(join(tmpdir(), 'listing-'));
     await mkdir(join(root, 'docs'));
@@ -299,5 +326,159 @@ describe('knowledge listings', () => {
     expect(reads).toEqual([]);
     expect(docs[0]?.files).toEqual([{ name: 'notat.md', sha256: expect.any(String) }]);
     expect((await listing.load(first(docs).record)).texts.join('')).toContain('Opplastet.');
+  });
+});
+
+describe('a Parquet listing on the knowledge database', () => {
+  const rows = (extra: Record<string, unknown>[] = []) => [
+    { id: 'a', title: 'Innspill A', body: 'Tekst A.', themes: ['data', 'helse'], sector: 'stat' },
+    { id: 'b', title: 'Innspill B', body: 'Tekst B.', themes: ['skole'], sector: 'kommune' },
+    ...extra,
+  ];
+  const parquetSpec = spec({
+    kind: 'parquet',
+    upload: { name: 'innspill.parquet' },
+    mapping: {
+      fields: { id: 'id', title: 'title', text: ['body'], metadata: ['themes', 'sector'] },
+    },
+  });
+  /** A Parquet hook over rows in memory, counting how often the table is read. */
+  const table = (source: () => Iterable<Record<string, unknown>>) => {
+    const reads = { count: 0 };
+    const options: IngestSourceOptions = {
+      uploads: new InMemoryBlobStore(),
+      parquet: {
+        source: (s) =>
+          parquetSource({
+            rows: (function* () {
+              reads.count += 1;
+              yield* source();
+            })(),
+            mapping: s.mapping,
+            origin: 'upload://991825827/docs/innspill.parquet',
+          }),
+      },
+    };
+    return { options, reads };
+  };
+  const listingFor = (source: () => Iterable<Record<string, unknown>>) => {
+    const t = table(source);
+    return {
+      reads: t.reads,
+      listing: () => knowledgeListingOf(parquetSpec, t.options, scope, signal),
+    };
+  };
+
+  it('lists each row by its document id and loads the document from its record without reading the file again', async () => {
+    const { reads, listing } = listingFor(() => rows());
+    const listed = await listing();
+    const docs = await all(listed);
+
+    expect(listed.deletes).toBe('listed');
+    expect(listed.complete()).toBe(true);
+    expect(docs.map((d) => d.id)).toEqual([
+      documentId('upload://991825827/docs/innspill.parquet#a'),
+      documentId('upload://991825827/docs/innspill.parquet#b'),
+    ]);
+    expect(docs.every((d) => d.files.length === 0)).toBe(true);
+    expect(reads.count).toBe(1);
+
+    const loaded = await listed.load(first(docs).record);
+    expect(reads.count).toBe(1);
+    expect(loaded.texts.join('')).toContain('Tekst A.');
+    expect(loaded.stored([])).toMatchObject({
+      id: first(docs).id,
+      title: 'Innspill A',
+      themes: ['data', 'helse'],
+      sector: 'stat',
+      type: 'parquet',
+      source_id: 'a',
+    });
+  });
+
+  it('keeps lists as lists in the fields an index job stores, so a multiselect filter reads each value', async () => {
+    const { listing } = listingFor(() => rows());
+    const listed = await listing();
+    const loaded = await listed.load(first(await all(listed)).record);
+
+    const indexed = toIndexDocument(loaded.docNum, loaded.stored([]), [], []);
+    expect(indexed.fields.themes).toEqual(['data', 'helse']);
+  });
+
+  it('hashes the whole mapped row, so an unchanged row compares equal and a changed text or field does not', async () => {
+    const hashes = async (source: () => Iterable<Record<string, unknown>>) =>
+      (await all(await listingFor(source).listing())).map((d) => metadataHash(d.metadata));
+    const before = await hashes(() => rows());
+
+    expect(await hashes(() => rows())).toEqual(before);
+    const changedText = await hashes(() =>
+      rows().map((r) => (r.id === 'a' ? { ...r, body: 'Ny tekst A.' } : r)),
+    );
+    expect(changedText[0]).not.toBe(before[0]);
+    expect(changedText[1]).toBe(before[1]);
+    const changedField = await hashes(() =>
+      rows().map((r) => (r.id === 'b' ? { ...r, themes: ['skole', 'data'] } : r)),
+    );
+    expect(changedField[0]).toBe(before[0]);
+    expect(changedField[1]).not.toBe(before[1]);
+  });
+
+  it('keeps a row over the record limit without its text, and its index job skips it as too_large', async () => {
+    const big = 'x'.repeat(parquetRecordMaxBytes);
+    const { listing } = listingFor(() =>
+      rows([
+        { id: 'c', title: 'Stor', body: big, themes: [] },
+        { id: big, title: 'Lang id', body: 'Kort.', themes: [] },
+      ]),
+    );
+    const docs = await all(await listing());
+    const large = docs[2];
+
+    expect(JSON.stringify(large?.record).length).toBeLessThan(1000);
+    expect(JSON.stringify(docs[3]?.record).length).toBeLessThan(4000);
+    expect(docs[3]?.record).toMatchObject({ skip: 'too_large' });
+    const loaded = await (await listing()).load(first([large]).record);
+    expect(loaded.skip).toBe('too_large');
+  });
+
+  it('fails a listing whose records hold more than the listing limit, so it deletes nothing', async () => {
+    const body = 'x'.repeat(parquetRecordMaxBytes - 500);
+    const count = Math.ceil(parquetListingMaxBytes / parquetRecordMaxBytes) + 1;
+    const { listing } = listingFor(function* () {
+      for (let i = 0; i < count; i++) yield { id: `r${i}`, title: `Rad ${i}`, body };
+    });
+    const listed = await listing();
+
+    await expect(all(listed)).rejects.toThrow(
+      `the Parquet listing holds more than ${parquetListingMaxBytes} bytes of records`,
+    );
+    expect(listed.complete()).toBe(false);
+  });
+
+  it('a table that cannot be read leaves the listing incomplete, so it deletes nothing', async () => {
+    const { listing } = listingFor(function* () {
+      yield* rows();
+      throw new Error('the uploaded Parquet file innspill.parquet is not in the dataset');
+    });
+    const listed = await listing();
+
+    await expect(all(listed)).rejects.toThrow('is not in the dataset');
+    expect(listed.complete()).toBe(false);
+  });
+
+  it('refuses to load a record that is not a Parquet row', async () => {
+    const listed = await listingFor(() => rows()).listing();
+
+    await expect(listed.load({ id: 'x', path: 'a.md' })).rejects.toThrow(
+      'the record is not a Parquet row',
+    );
+  });
+
+  it('takes a parquet source on the knowledge database, and still refuses database and episerver', () => {
+    expect(knowledgeSourceRefusal('parquet')).toBeUndefined();
+    expect(knowledgeSourceRefusal('database')).toBe(
+      'a source of kind database cannot fill a dataset on the knowledge database yet',
+    );
+    expect(knowledgeSourceRefusal('episerver')).toBeDefined();
   });
 });

@@ -69,6 +69,39 @@ describe('agent-loop strategy', () => {
     expect(out.sources[0]).toMatchObject({ chunkId: 'attached:abc:0', title: 'brev.txt' });
   });
 
+  it('a PDF sent with a question is cited with its page', async () => {
+    const page = (n: number, text: string) => ({
+      mime: 'text/markdown',
+      body: { kind: 'text' as const, text },
+      meta: { attached: true, name: 'rapport.pdf', sha256: 'pdf1', page: n },
+    });
+    const out = await run({
+      parts: [page(2, 'Innledning.'), page(3, 'Fristen er 1. mars.')],
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('generate_response', { query: 'frist' })])],
+          synth: [
+            (request) =>
+              String(request.messages.at(-1)?.content).includes(
+                '--- page=3 ---\nFristen er 1. mars.',
+              )
+                ? 'Fristen er 1. mars [1].'
+                : 'Fant ikke dokumentet.',
+          ],
+        },
+      },
+    });
+
+    expect(out.text).toBe('Fristen er 1. mars [1].');
+    expect(out.sources.find((s) => s.page === 3)).toMatchObject({
+      chunkId: 'attached:pdf1:3:0',
+      document: 'attached:pdf1',
+      title: 'rapport.pdf',
+      page: 3,
+      position: 1,
+    });
+  });
+
   it('finalizes by synthesis as soon as read signals cover every claim, numbering markers by the cited sources', async () => {
     const out = await run({
       scripts: {

@@ -48,7 +48,7 @@ import {
   lastSucceeded,
   uploadAccept,
 } from './live-model';
-import { datasetTabPath, type DetailTab } from './model';
+import { datasetTabPath, type DetailTab, type PushedBy } from './model';
 import { SearchEngine } from './SearchEngine';
 import { UsedBy } from './UsedBy';
 import { Uploads } from './Uploads';
@@ -71,14 +71,15 @@ const Deleted = ({ name, result }: { name: string; result: DatasetDeleteResult }
         endpoint: result.removed.endpoint,
       })
     : '';
-  const kept = result.kept.knowledgeRecords
-    ? t('datasets.deletedKeptRecords')
-    : result.kept.generations.length
-      ? t('datasets.deletedKeptGenerations', {
-          count: result.kept.generations.length,
-          list: result.kept.generations.join(', '),
-        })
-      : t('datasets.deletedNothingKept');
+  const kept =
+    (result.removed.knowledgeRecords ?? result.kept.knowledgeRecords)
+      ? t('datasets.deletedDroppingRecords')
+      : result.kept.generations.length
+        ? t('datasets.deletedKeptGenerations', {
+            count: result.kept.generations.length,
+            list: result.kept.generations.join(', '),
+          })
+        : t('datasets.deletedNothingKept');
   return (
     <div className="stack dataset-page">
       <BackLink label={t('datasets.title')} href="#/datasets" />
@@ -250,6 +251,8 @@ const Loaded = ({
   const [formKey, setFormKey] = useState(0);
   const onDirty = useCallback((next: boolean) => setDirty(next), []);
   const watching = useRef(isOpen(initial.lastExecution));
+  /** The run this page started or an upload named: watched by id, since a push run may end first. */
+  const watched = useRef<string | undefined>(undefined);
   const rights = useRights();
   const editable = view.editable !== false;
   const canEdit = editable && rights.has('manage-datasets');
@@ -298,14 +301,17 @@ const Loaded = ({
     if (!pipeline) return;
     const next = await api.datasets.executions(tenant, view.id, pipeline.id);
     setRuns(next);
-    const latest = next.data[0];
+    const id = watched.current;
+    // A watched run not listed yet is still starting.
+    const latest = id === undefined ? next.data[0] : next.data.find((r) => r.id === id);
     if (latest && !isOpen(latest) && watching.current) {
       watching.current = false;
+      watched.current = undefined;
       setFinished(latest);
       setOpenRun(latest.id);
       setView(await api.datasets.get(tenant, view.id));
     }
-    if (isOpen(latest)) watching.current = true;
+    if (isOpen(latest) || (id !== undefined && !latest)) watching.current = true;
   }, [api, tenant, view.id, pipeline]);
 
   const load = useCallback(async () => {
@@ -324,21 +330,33 @@ const Loaded = ({
   }, [load]);
 
   const running = isOpen(runs?.data[0]);
-  const polling = running || (runsError !== undefined && watching.current);
+  const polling =
+    running || (watching.current && (runsError !== undefined || watched.current !== undefined));
   useEffect(() => {
     if (!polling) return;
     const timer = setTimeout(() => void load(), backoffDelay(pollMs, pollFailures));
     return () => clearTimeout(timer);
   }, [polling, load, pollFailures, runs]);
 
-  const run = async (before?: () => Promise<unknown>) => {
+  /** Starts a run after `before`, unless `before` started a push run to watch instead. */
+  const run = async (before?: () => Promise<{ pushed?: string }>) => {
     if (!pipeline || running) return;
     setFailure('');
     setFlash('');
     setFinished(undefined);
     try {
-      await before?.();
-      await api.datasets.execute(tenant, view.id, pipeline.id, tRef.current('datasets.runReason'));
+      const pushed = (await before?.())?.pushed;
+      const started =
+        pushed ??
+        (
+          await api.datasets.execute(
+            tenant,
+            view.id,
+            pipeline.id,
+            tRef.current('datasets.runReason'),
+          )
+        ).id;
+      watched.current = started;
       watching.current = true;
       await load();
     } catch (error) {
@@ -352,14 +370,39 @@ const Loaded = ({
     }
   };
 
-  const ingestChanged = async (done: string) => {
+  const pushedSince = async (pipelineId: string, before: ReadonlySet<string>) =>
+    (await api.datasets.executions(tenant, view.id, pipelineId)).data.find(
+      (r) => r.push && !before.has(r.id),
+    )?.id;
+
+  const awaitingPipeline = useRef<Parameters<typeof ingestChanged> | undefined>(undefined);
+  const ingestChanged = async (
+    done: string,
+    push: PushedBy,
+    before: ReadonlySet<string> = new Set(runs?.data.map((r) => r.id)),
+  ) => {
+    if (pipelines.status === 'loading') {
+      awaitingPipeline.current = [done, push, before];
+      return;
+    }
     if (!pipeline) {
-      setFlash(done);
+      if (pipelines.status === 'error') setFailure(failureText(tRef.current, pipelines.error));
+      else setFlash(tRef.current('datasets.changedNotIngested'));
       return;
     }
     setFailure('');
     try {
-      await api.datasets.execute(tenant, view.id, pipeline.id, tRef.current('datasets.runReason'));
+      const started =
+        (push === 'find' ? await pushedSince(pipeline.id, before) : push.run) ??
+        (
+          await api.datasets.execute(
+            tenant,
+            view.id,
+            pipeline.id,
+            tRef.current('datasets.runReason'),
+          )
+        ).id;
+      watched.current = started;
       watching.current = true;
       setFlash(done);
       await load();
@@ -368,6 +411,13 @@ const Loaded = ({
       else setFailure(failureText(tRef.current, error));
     }
   };
+
+  useEffect(() => {
+    const waiting = awaitingPipeline.current;
+    if (waiting === undefined || pipelines.status === 'loading') return;
+    awaitingPipeline.current = undefined;
+    void ingestChanged(...waiting);
+  }, [pipelines.status]);
 
   const [redriving, setRedriving] = useState(false);
   const [redriveFailure, setRedriveFailure] = useState('');
@@ -412,6 +462,8 @@ const Loaded = ({
           tRef.current('datasets.uploadReason', { name: view.name }),
         );
         if (result.uploaded.length === 0) throw new Error(tRef.current('datasets.noneUploaded'));
+        // A dataset on the knowledge database writes the files in a push run of their own.
+        return result.run === undefined ? {} : { pushed: result.run };
       });
     } finally {
       setUploading(false);
@@ -677,7 +729,7 @@ const Loaded = ({
               canUpload={canEdit && view.source === 'upload' && !!pipeline}
               canManage={canEdit}
               onUpload={() => uploadInput.current?.click()}
-              onRemoved={() => void ingestChanged('')}
+              onRemoved={() => void ingestChanged('', 'find')}
             />
           ) : null}
         </Tabs.Panel>
@@ -793,7 +845,7 @@ const Loaded = ({
                   dataset={view.id}
                   datasetName={view.name}
                   canEdit={canEdit}
-                  onChanged={(text) => void ingestChanged(text)}
+                  onChanged={(text, push) => void ingestChanged(text, push)}
                 />
               ) : null}
             </SourceSettings>

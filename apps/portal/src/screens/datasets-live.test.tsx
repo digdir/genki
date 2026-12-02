@@ -1308,21 +1308,6 @@ describe('saving dataset settings', () => {
   });
 });
 
-describe('the honest dataset delete', () => {
-  it('says before a delete that what was ingested can stay on the knowledge server', async () => {
-    const { fetch } = recorded();
-    await renderLive(`${veiledere}/source`, fetch);
-    const card = await screen.findByRole('region', { name: 'Slett dokumentsamlingen' });
-    expect(
-      within(card).getByText(/kan bli liggende på kunnskapsserveren inntil videre/),
-    ).toBeTruthy();
-    fireEvent.click(within(card).getByRole('button', { name: 'Slett dokumentsamlingen' }));
-    const dialog = screen.getByRole('dialog', { name: 'Slette Veiledere og rundskriv?' });
-    expect(dialog.textContent).toMatch(/kan bli liggende på kunnskapsserveren/);
-    expect(dialog.textContent).not.toMatch(/søkeindeksen slettes|sak \d+/);
-  });
-});
-
 describe('sending failed documents back', () => {
   it('sends back the dead letters of an ended run with failed documents, with a reason', async () => {
     const { calls, fetch } = recorded({

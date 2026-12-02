@@ -53,6 +53,7 @@ const tenantTables = [
   'sink_label_keys',
   'ingestion_executions',
   'knowledge_job_requests',
+  'dataset_drops',
   'trigger_runs',
   'api_key_policies',
   'provider_objects',
@@ -113,6 +114,9 @@ const definerFunctions = [
   'hostname_claim_holder(text)',
   'end_bff_sessions_by_logout_keys(text[])',
   'unadmitted_api_keys()',
+  'replace_knowledge_orphans(jsonb)',
+  'platform_knowledge_orphans()',
+  'platform_dataset_drops()',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -1050,17 +1054,22 @@ const migrations: string[] = [
   // A replacement run converts its sender's text-layer files again with Docling (ADR 0042,
   // "Conversion"). It is not its pipeline's open run, and a pipeline has one at a time.
   `alter table ingestion_executions add column if not exists replaces text`,
+  // A push run writes the documents of one upload request beside its pipeline's open run (issue
+  // 250); like a replacement run, it is not that open run.
+  `alter table ingestion_executions add column if not exists push boolean`,
+  // The documents a push run sent jobs for, so a later push of one of them names the run it joins.
+  `alter table ingestion_executions add column if not exists push_records text[] collate "C"`,
   // Under its old name, so a release before this one, whose migration creates the name if it does
-  // not exist, still starts beside a running replacement run.
+  // not exist, still starts beside a running replacement run or push run.
   `do $$ begin
      if exists (select from pg_indexes where indexname = 'ingestion_executions_one_open'
-                  and indexdef not like '%replaces%') then
+                  and (indexdef not like '%replaces%' or indexdef not like '%push%')) then
        drop index ingestion_executions_one_open;
      end if;
    end $$`,
   `create unique index if not exists ingestion_executions_one_open
      on ingestion_executions (dataset, pipeline)
-     where status = 'running' and runs_as_jobs and replaces is null`,
+     where status = 'running' and runs_as_jobs and replaces is null and push is null`,
   `create unique index if not exists ingestion_executions_one_replacement
      on ingestion_executions (dataset, pipeline) where status = 'running' and replaces is not null`,
   `create or replace function refuse_worker_admission() returns trigger
@@ -1107,7 +1116,7 @@ const migrations: string[] = [
          select p_id, s.scope, s.dataset, s.pipeline, s.pipeline_version, s.backend, 'running',
                 'replacement', p_at, true, s.admitted_at, s.generation, s.engine_switch, s.id
            from ingestion_executions s
-          where s.id = p_sender and s.runs_as_jobs and s.replaces is null
+          where s.id = p_sender and s.runs_as_jobs and s.replaces is null and s.push is null
             and s.status in ('succeeded', 'failed') and s.admitted_at is not null
          on conflict do nothing
          returning *;
@@ -1128,6 +1137,55 @@ const migrations: string[] = [
   `create index if not exists knowledge_job_requests_pending
      on knowledge_job_requests (requested_at) where applied_at is null`,
   ...tenantIsolation('knowledge_job_requests', 'scope'),
+  // A finished drop of a deleted dataset on the knowledge database, which frees its id (issue 250).
+  `create table if not exists dataset_drops (
+     scope text not null,
+     dataset text not null,
+     version integer not null,
+     dropped_at text collate "C" not null,
+     primary key (scope, dataset, version)
+   )`,
+  ...tenantIsolation('dataset_drops', 'scope'),
+  // The API's drop sweep reads every organisation's finished drops; a direct read under platform
+  // access sees none as genai_runtime, so through this function.
+  `create or replace function platform_dataset_drops() returns setof dataset_drops
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from dataset_drops order by scope, dataset, version;
+     end $$`,
+  // Data on the knowledge server for a dataset the catalog has never known, which the nightly
+  // knowledge.check replaces as a whole (issue 250). Platform access only, like usage_unassigned.
+  `create table if not exists knowledge_orphans (
+     dataset text primary key,
+     generations text[] not null,
+     documents integer not null,
+     chunks bigint not null,
+     last_change text collate "C",
+     checked_at text collate "C" not null
+   )`,
+  `alter table knowledge_orphans enable row level security`,
+  `alter table knowledge_orphans force row level security`,
+  `drop policy if exists platform_access on knowledge_orphans`,
+  `create policy platform_access on knowledge_orphans to current_user
+     using (${platformAccess}) with check (${platformAccess})`,
+  // The roles reach it only through these, under an explicit platform access purpose.
+  `create or replace function replace_knowledge_orphans(p_rows jsonb) returns void
+     language plpgsql volatile security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       delete from knowledge_orphans where true;
+       insert into knowledge_orphans (dataset, generations, documents, chunks, last_change, checked_at)
+         select r.dataset, r.generations, r.documents, r.chunks, r.last_change, r.checked_at
+           from jsonb_to_recordset(p_rows) as r(dataset text, generations text[], documents integer,
+                                                chunks bigint, last_change text, checked_at text);
+     end $$`,
+  `create or replace function platform_knowledge_orphans() returns setof knowledge_orphans
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from knowledge_orphans order by dataset;
+     end $$`,
   `create or replace function job_ingestion_executions() returns setof ingestion_executions
      language plpgsql stable security definer set search_path = public
      as $$ begin
@@ -1202,7 +1260,7 @@ const migrations: string[] = [
        perform require_platform_access();
        if exists (select from ingestion_executions where dataset = p_dataset
                     and pipeline = p_pipeline and status = 'running' and runs_as_jobs
-                    and replaces is null) then
+                    and replaces is null and push is null) then
          return;
        end if;
        update ingestion_executions set status = 'failed', ended_at = p_now, error = p_expired

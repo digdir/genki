@@ -106,6 +106,8 @@ export interface DatasetDeleteResult {
     generations: string[];
     endpoint?: string;
     secret?: string;
+    /** A dataset on the knowledge database, whose records a drop job removes; absent from an older API. */
+    knowledgeRecords?: boolean;
   };
   kept: { knowledgeRecords: boolean; generations: string[] };
 }
@@ -145,6 +147,8 @@ export interface ExecutionView {
   admissionRunsOutAt?: string;
   /** Set once someone asked to cancel the run; it ends with its jobs. */
   cancelRequestedAt?: string;
+  /** A push run: the files of one upload or delete, written beside the pipeline's runs. */
+  push?: boolean;
   report?: {
     stored: number;
     skipped: number | SkippedDocument[];
@@ -169,6 +173,8 @@ export interface UploadedFile {
 export interface UploadResult {
   uploaded: UploadedFile[];
   skipped: { name: string; reason: SkipReason }[];
+  /** The push run that writes the files, for a dataset on the knowledge database. */
+  run?: string;
 }
 
 export type EndpointAuth = { kind: 'api-key'; apiKey: string; header?: string } | { kind: 'none' };
