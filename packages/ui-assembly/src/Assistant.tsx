@@ -995,6 +995,7 @@ const AssistantBody = ({
             data-color="neutral"
             data-size="md"
             icon
+            className="uib-projects-rail"
             aria-label={t('projects.heading')}
             aria-current={projectsCurrent}
             onClick={() => a.showProjects()}

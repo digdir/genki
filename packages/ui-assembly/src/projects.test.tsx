@@ -261,9 +261,9 @@ describe('projects in the hosted assistant', () => {
     ).toEqual(['Ny tråd']);
     fireEvent.click(within(rail).getByRole('button', { name: 'Prosjekter' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Prosjekter' })).toBeTruthy();
-    expect(
-      within(rail).getByRole('button', { name: 'Prosjekter' }).getAttribute('aria-current'),
-    ).toBe('page');
+    const icon = within(rail).getByRole('button', { name: 'Prosjekter' });
+    expect(icon.getAttribute('aria-current')).toBe('page');
+    expect(icon.classList.contains('uib-projects-rail')).toBe(true);
   });
 
   it('draws no «Prosjekter» when the layout does not place it', async () => {
