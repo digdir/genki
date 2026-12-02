@@ -27,7 +27,12 @@ const principals: Record<string, Principal> = {
     confinedTo: { tenant: digdir, service: 'assistent' },
   },
   // An organisation key with no confinement: it reaches tenant routes, but is no person's login.
-  'admin-key': { kind: 'agency-system', issuer: 'genai-legacy-key', subject: 'key-2', tenant: digdir },
+  'admin-key': {
+    kind: 'agency-system',
+    issuer: 'genai-legacy-key',
+    subject: 'key-2',
+    tenant: digdir,
+  },
   maskinporten: {
     kind: 'vendor-system',
     issuer: 'https://maskinporten.no/',

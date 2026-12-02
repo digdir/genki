@@ -54,7 +54,9 @@ const setup = async () => {
             await store.remove(t, d);
           };
         const value = Reflect.get(target, property) as unknown;
-        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        return typeof value === 'function'
+          ? (value as (...a: unknown[]) => unknown).bind(target)
+          : value;
       },
     }),
     chunks: {

@@ -8,7 +8,11 @@ import {
 } from '@genai/kernel';
 import type { BlobStore } from '@genai/port-blob';
 import { retentionFor, tenantAuditDays } from './retention-policy.js';
-import { keptIdleDaysDefault, purgeKeptDocuments, type KeptRetentionDeps } from './kept-documents.js';
+import {
+  keptIdleDaysDefault,
+  purgeKeptDocuments,
+  type KeptRetentionDeps,
+} from './kept-documents.js';
 import { purgeRunDocuments } from './run-documents.js';
 import type { TraceDeliveryStore } from './trace-deliveries.js';
 import { schedule, type Clock, type ScheduledJob } from './scheduler.js';

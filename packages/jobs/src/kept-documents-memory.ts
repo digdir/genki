@@ -131,6 +131,8 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   }
 
   keptTurns(tenant: string, tasks: string[]) {
-    return Promise.resolve(new Set(tasks.filter((t) => this.turns.has(JSON.stringify([tenant, t])))));
+    return Promise.resolve(
+      new Set(tasks.filter((t) => this.turns.has(JSON.stringify([tenant, t])))),
+    );
   }
 }

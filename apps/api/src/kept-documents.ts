@@ -206,7 +206,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const g = await own(c, false);
         if ('response' in g) return g.response;
         const found = g.user
-          ? await g.kept.store.get(g.login.tenant, g.user, (c.req.param('id') ?? ''))
+          ? await g.kept.store.get(g.login.tenant, g.user, c.req.param('id') ?? '')
           : undefined;
         if (!found) return problem(c, 404, 'Not found');
         return c.json(keptView(found, now()));
@@ -216,7 +216,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
       app.get('/api/kept-documents/:id/file', async (c) => {
         const g = await own(c, false);
         if ('response' in g) return g.response;
-        const id = (c.req.param('id') ?? '');
+        const id = c.req.param('id') ?? '';
         const found = g.user ? await g.kept.store.get(g.login.tenant, g.user, id) : undefined;
         if (!found || !g.user) return problem(c, 404, 'Not found');
         const folder = `${keptFolder(g.user, found.id)}/`;
@@ -240,7 +240,7 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
       app.delete('/api/kept-documents/:id', async (c) => {
         const g = await own(c, false);
         if ('response' in g) return g.response;
-        const id = (c.req.param('id') ?? '');
+        const id = c.req.param('id') ?? '';
         const marked =
           g.user !== undefined &&
           (await g.kept.store.get(g.login.tenant, g.user, id)) !== undefined &&

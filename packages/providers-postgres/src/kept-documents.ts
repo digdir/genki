@@ -213,10 +213,10 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
 
   async markTurn(tenant: string, task: string) {
     await withTenant(this.pool, tenant, (client) =>
-      client.query(
-        'insert into kept_turns (tenant, task) values ($1, $2) on conflict do nothing',
-        [tenant, task],
-      ),
+      client.query('insert into kept_turns (tenant, task) values ($1, $2) on conflict do nothing', [
+        tenant,
+        task,
+      ]),
     );
   }
 

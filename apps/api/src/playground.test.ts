@@ -883,14 +883,21 @@ describe('the playground', () => {
     const { blobs, model, run } = await boot();
     const secret = new TextEncoder().encode('Kari sin lønnsavtale');
     await blobs.put({ tenant, path: 'users/u-1/d-1/lonn.txt' }, secret, 'text/plain');
-    await blobs.put({ tenant, path: 'playground/p-1/svar.txt' }, new TextEncoder().encode('Lagret i lekeplassen'), 'text/plain');
+    await blobs.put(
+      { tenant, path: 'playground/p-1/svar.txt' },
+      new TextEncoder().encode('Lagret i lekeplassen'),
+      'text/plain',
+    );
 
     for (const file of ['users/u-1/d-1/lonn.txt', 'playground/../users/u-1/d-1/lonn.txt']) {
       const refused = await run({ setup: own('Svar på bokmål.'), input: { file } });
       expect(refused.status, file).toBe(422);
     }
     expect(JSON.stringify(model.seen)).not.toContain('lønnsavtale');
-    const ok = await run({ setup: own('Svar på bokmål.'), input: { file: 'playground/p-1/svar.txt' } });
+    const ok = await run({
+      setup: own('Svar på bokmål.'),
+      input: { file: 'playground/p-1/svar.txt' },
+    });
     expect(ok.status).toBe(200);
     expect(JSON.stringify(model.seen.at(-1))).toContain('Lagret i lekeplassen');
   });

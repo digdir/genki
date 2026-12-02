@@ -123,7 +123,8 @@ export const problems = {
   keptOneFile: 'Send one document in the field file as multipart/form-data',
   keptUnsupportedType: 'genki reads PDF, Word, text and Markdown',
   keptEmpty: 'The document is empty',
-  keptEncrypted: 'The document is protected by a password. Remove the password and upload it again.',
+  keptEncrypted:
+    'The document is protected by a password. Remove the password and upload it again.',
   keptLockdown: 'You cannot upload your own documents while genki is locked down',
   keptErasePerson: "Give the person's login as issuer and subject",
   datasetDocumentNotFound: 'The dataset has no such document',

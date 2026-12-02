@@ -35,11 +35,16 @@ describe('kept documents in Postgres', () => {
     // The same person in another organisation is another user.
     const inNav = await stores.keptDocuments.userOf({ ...kari, tenant: nav }, true);
     expect(inNav).not.toBe(ids[0]);
-    expect(await stores.keptDocuments.userOf({ ...kari, subject: 'nobody' }, false)).toBeUndefined();
+    expect(
+      await stores.keptDocuments.userOf({ ...kari, subject: 'nobody' }, false),
+    ).toBeUndefined();
   });
 
   it('seals the file name, and erases its content key when the document is deleted', async () => {
-    const user = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k2' }, true))!;
+    const user = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'k2' },
+      true,
+    ))!;
     const id = randomUUID();
     await stores.keptDocuments.add(digdir, {
       id,
@@ -48,11 +53,19 @@ describe('kept documents in Postgres', () => {
       mediaType: 'application/pdf',
       size: 42,
     });
-    const raw = await owner.query<{ name: Buffer }>('select name from kept_documents where id = $1', [id]);
+    const raw = await owner.query<{ name: Buffer }>(
+      'select name from kept_documents where id = $1',
+      [id],
+    );
     expect(raw.rows[0]!.name.toString('latin1')).not.toContain('Kari');
-    expect((await stores.keptDocuments.get(digdir, user, id))?.name).toBe('Lønnsavtale Kari Nordmann.pdf');
+    expect((await stores.keptDocuments.get(digdir, user, id))?.name).toBe(
+      'Lønnsavtale Kari Nordmann.pdf',
+    );
     const keys = () =>
-      owner.query('select 1 from content_keys where tenant = $1 and scope = $2', [digdir, keptDocumentScope(id)]);
+      owner.query('select 1 from content_keys where tenant = $1 and scope = $2', [
+        digdir,
+        keptDocumentScope(id),
+      ]);
     expect((await keys()).rowCount).toBe(1);
     await stores.keptDocuments.markDeleting(digdir, user, id);
     await stores.keptDocuments.remove(digdir, id);
@@ -60,10 +73,19 @@ describe('kept documents in Postgres', () => {
     expect(await stores.keptDocuments.find(digdir, id)).toBeUndefined();
   });
 
-  it('erases a kept document\'s content key when it is deleted', async () => {
-    const user = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k3' }, true))!;
+  it("erases a kept document's content key when it is deleted", async () => {
+    const user = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'k3' },
+      true,
+    ))!;
     const id = randomUUID();
-    await stores.keptDocuments.add(digdir, { id, user, name: 'a.pdf', mediaType: 'application/pdf', size: 1 });
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'a.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
     await stores.keptDocuments.remove(digdir, id);
     const erased = await owner.query(
       'select reason from erased_scopes where tenant = $1 and scope = $2',
@@ -83,10 +105,22 @@ describe('kept documents in Postgres', () => {
   });
 
   it('answers only the owner, never another user in the same organisation', async () => {
-    const kari = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k4' }, true))!;
-    const ingrid = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'i4' }, true))!;
+    const kari = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'k4' },
+      true,
+    ))!;
+    const ingrid = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'i4' },
+      true,
+    ))!;
     const id = randomUUID();
-    await stores.keptDocuments.add(digdir, { id, user: kari, name: 'k.pdf', mediaType: 'application/pdf', size: 1 });
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user: kari,
+      name: 'k.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
     expect(await stores.keptDocuments.get(digdir, ingrid, id)).toBeUndefined();
     expect(await stores.keptDocuments.list(digdir, ingrid)).toEqual([]);
     expect(await stores.keptDocuments.markDeleting(digdir, ingrid, id)).toBe(false);
@@ -95,10 +129,24 @@ describe('kept documents in Postgres', () => {
   });
 
   it('settles a reading once, and lists a document being deleted no more', async () => {
-    const user = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k5' }, true))!;
+    const user = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'k5' },
+      true,
+    ))!;
     const id = randomUUID();
-    await stores.keptDocuments.add(digdir, { id, user, name: 'b.pdf', mediaType: 'application/pdf', size: 1 });
-    expect(await stores.keptDocuments.settle(digdir, id, { status: 'refused', reason: 'document_encrypted' })).toBe(true);
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'b.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    expect(
+      await stores.keptDocuments.settle(digdir, id, {
+        status: 'refused',
+        reason: 'document_encrypted',
+      }),
+    ).toBe(true);
     expect(await stores.keptDocuments.settle(digdir, id, { status: 'ready' })).toBe(false);
     expect(await stores.keptDocuments.get(digdir, user, id)).toMatchObject({
       status: 'refused',
@@ -110,10 +158,19 @@ describe('kept documents in Postgres', () => {
   });
 
   it('marks idle documents deleting, and touching restarts the clock', async () => {
-    const user = (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k6' }, true))!;
+    const user = (await stores.keptDocuments.userOf(
+      { tenant: digdir, issuer, subject: 'k6' },
+      true,
+    ))!;
     const [a, b] = [randomUUID(), randomUUID()];
     for (const id of [a, b])
-      await stores.keptDocuments.add(digdir, { id, user, name: 'c.pdf', mediaType: 'application/pdf', size: 1 });
+      await stores.keptDocuments.add(digdir, {
+        id,
+        user,
+        name: 'c.pdf',
+        mediaType: 'application/pdf',
+        size: 1,
+      });
     const future = new Date(Date.now() + 10 * 86_400_000).toISOString();
     await stores.keptDocuments.touch(digdir, user, [a], future);
     const marked = await stores.keptDocuments.markIdleDeleting(
@@ -122,6 +179,8 @@ describe('kept documents in Postgres', () => {
     );
     expect(marked).toContain(b);
     expect(marked).not.toContain(a);
-    expect(await stores.keptDocuments.markUserDeleting(digdir, user)).toEqual(expect.arrayContaining([a, b]));
+    expect(await stores.keptDocuments.markUserDeleting(digdir, user)).toEqual(
+      expect.arrayContaining([a, b]),
+    );
   });
 });

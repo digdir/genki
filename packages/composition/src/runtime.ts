@@ -119,11 +119,7 @@ import {
   openAiModels,
 } from '@genai/providers-openai';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
-import {
-  pgvectorEngine,
-  privateSpaceReads,
-  type KnowledgePools,
-} from '@genai/providers-pgvector';
+import { pgvectorEngine, privateSpaceReads, type KnowledgePools } from '@genai/providers-pgvector';
 import {
   createAgentRetrieval,
   createRagRetrieval,
@@ -580,9 +576,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     : embedders;
   const embeddingModels = new Set(embedders.describe().map((e) => e.id));
   const smallestEmbedder = () =>
-    embedders
-      .describe()
-      .sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
+    embedders.describe().sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
   const embeddingResidency = (model: string) =>
     embedders.describe().find((e) => e.id === model)?.residency;
   const residencyOf = (dataset: string) => knowledge.datasets().get(dataset)?.residency;
@@ -783,14 +777,17 @@ export const createRuntime = async (input: RuntimeInput) => {
             // The same embedder the worker embeds kept documents with; a vector of another is not compared.
             const model = smallestEmbedder()?.id;
             if (!model) return undefined;
-            const port = loggedEmbedderRouter.open({ kind: 'embedder', id: model }, {
-              tenant: ctx.tenant,
-              principal: ctx.principal,
-              task: ctx.task,
-              capability: ctx.capability.id,
-              signal: ctx.signal,
-              meter: async () => undefined,
-            });
+            const port = loggedEmbedderRouter.open(
+              { kind: 'embedder', id: model },
+              {
+                tenant: ctx.tenant,
+                principal: ctx.principal,
+                task: ctx.task,
+                capability: ctx.capability.id,
+                signal: ctx.signal,
+                meter: async () => undefined,
+              },
+            );
             const [vector] = (await port.embed([text]).catch(() => ({ vectors: [] }))).vectors;
             return vector ? { model, vector } : undefined;
           },
@@ -837,9 +834,7 @@ export const createRuntime = async (input: RuntimeInput) => {
         );
       },
       retrieval: async (ctx, config) =>
-        createRagRetrieval(
-          await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch),
-        ),
+        createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch)),
       agent: agentLoop as Strategy<unknown>,
       agentSettings: agentStepSettings(settings),
       describedOperations: true,
