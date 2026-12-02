@@ -40,6 +40,7 @@ export interface SessionPayload {
   organisation?: string;
   organisations: Organisation[];
   operator?: boolean;
+  person?: string;
   logoutKeys?: string[];
 }
 

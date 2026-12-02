@@ -62,6 +62,7 @@ import {
   FilterTooLarge,
   HttpError,
   NotAsked,
+  signedOutError,
   sourceFromWire,
   type AnswerData,
   type AssistantApi,
@@ -73,7 +74,7 @@ import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
 import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
 import { blockRegistry } from './registry.js';
-import { useStoredValue, type AssistantStorage } from './storage.js';
+import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { currentYear, withinYears } from './years.js';
 
 export interface AssistantFeedback {
@@ -118,6 +119,10 @@ export interface AssistantOptions {
   allThreads?: boolean | undefined;
   /** Where the reader's choices are kept; nothing past the page without it. */
   storage?: AssistantStorage | undefined;
+  /** The host's sign-in has ended: the unsent question is kept in the tab for `draftOwner`. */
+  signedOut?: boolean | undefined;
+  /** Who is signed in: a kept question comes back only to them, and a signed-out question waits unasked. */
+  draftOwner?: string | undefined;
   /** Something the reader should hear about, such as a new thread after a new collection. */
   onNotice?: ((text: string) => void) | undefined;
   /** The reader's colour scheme, kept by the host, which «Innstillinger» changes. */
@@ -267,6 +272,8 @@ export const useAssistant = ({
   paths,
   allThreads = false,
   storage,
+  signedOut = false,
+  draftOwner,
   onNotice,
   colorScheme = 'auto',
   onColorSchemeChange,
@@ -913,7 +920,11 @@ export const useAssistant = ({
   );
 
   // ── Asking ──
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => signedOutDraft.read(service, draftOwner));
+  useEffect(() => signedOutDraft.remove(service), [service]);
+  useEffect(() => {
+    if (signedOut && draftOwner) signedOutDraft.write(service, draftOwner, draft);
+  }, [signedOut, draftOwner, draft, service]);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [focusField, setFocusField] = useState(0);
   useEffect(() => {
@@ -987,6 +998,7 @@ export const useAssistant = ({
     let frames = 0;
     let opened = false;
     let heard = false;
+    let answered = false;
     setWorking(true);
     // Only a question sent from the field empties it, and only of what was sent.
     if (fromField) setDraft((draft) => (draft.trim() === typed.trim() ? '' : draft));
@@ -1048,6 +1060,7 @@ export const useAssistant = ({
         if (!alive.current) break;
         if (!heard && startedIn) failedHere.current.delete(startedIn);
         heard = true;
+        if (event.type !== 'conversation') answered = true;
         // genki names a new thread twice (POST, then stream): only the first opens it.
         if (event.type === 'conversation' && !startedIn && !opened) {
           opened = true;
@@ -1095,7 +1108,10 @@ export const useAssistant = ({
       }
     } catch (error) {
       const aborted = controller.signal.aborted;
-      if (error instanceof NotAsked && !heard) {
+      if (
+        (error instanceof NotAsked && !heard) ||
+        (draftOwner && signedOutError(error) && !answered)
+      ) {
         // Never asked: its thread's turns are as they were, and a typed question is back.
         run.turns = turns;
         if (shown.current === run) {

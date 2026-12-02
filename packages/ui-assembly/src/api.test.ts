@@ -1113,3 +1113,54 @@ describe('a cited document’s file through genki', () => {
     await expect(files().documentFile('kudos:d1', signal)).rejects.toBeInstanceOf(HttpError);
   });
 });
+
+describe('a sign-in that has ended', () => {
+  const refusing = (body: unknown) =>
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 401,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+    );
+  const ended = { type: 'urn:genai:problem:signed-out', code: 'signed-out', status: 401 };
+  const api = (fetch: typeof globalThis.fetch, onSignedOut: () => void) =>
+    createGenkiApi({
+      baseUrl: '/api',
+      tenant: 'digdir',
+      profile: { corpora: { kudos: {} } },
+      fetch,
+      onSignedOut,
+    });
+  const asking = (genki: ReturnType<typeof api>) =>
+    (async () => {
+      for await (const _ of genki.ask({ question: 'Hva?', model: 'ka__default' })) void _;
+    })();
+
+  it('is told to the host from a question, a document’s file and the thread list, and fails them', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing(ended), onSignedOut);
+    const question = await asking(genki).catch((error: unknown) => error);
+    const file = await genki
+      .documentFile('kudos::d1', new AbortController().signal)
+      .catch((error: unknown) => error);
+    const threads = await genki.loadThreads().catch((error: unknown) => error);
+    expect(onSignedOut).toHaveBeenCalledTimes(3);
+    for (const error of [question, file, threads])
+      expect(error).toMatchObject({ status: 401, code: 'signed-out' });
+  });
+
+  it('is told for a 401 with no reason, as the API answers once the session is gone', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing({ type: 'about:blank', status: 401 }), onSignedOut);
+    await expect(genki.loadThreads()).rejects.toBeInstanceOf(HttpError);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not told for a 401 that gives another reason', async () => {
+    const onSignedOut = vi.fn();
+    const genki = api(refusing({ code: 'invalid-token', status: 401 }), onSignedOut);
+    await expect(genki.loadThreads()).rejects.toBeInstanceOf(HttpError);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
