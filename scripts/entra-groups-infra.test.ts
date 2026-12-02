@@ -11,6 +11,7 @@ const groupSettings = [
   'SERVICE_ENTRA_GROUPS',
   'SERVICE_ENTRA_CLIENT_IDS',
   'ENTRA_EMAIL_DOMAIN',
+  'ACCESS_CONTACT',
 ];
 
 const hasAz = (() => {
@@ -58,6 +59,7 @@ const noGroups = {
   SERVICE_ENTRA_GROUPS: '',
   SERVICE_ENTRA_CLIENT_IDS: '',
   ENTRA_EMAIL_DOMAIN: 'digdir.no',
+  ACCESS_CONTACT: '',
 };
 
 describe.skipIf(!hasAz && !process.env.CI)(
@@ -82,6 +84,7 @@ describe.skipIf(!hasAz && !process.env.CI)(
           SERVICE_ENTRA_GROUPS: 'employees',
           SERVICE_ENTRA_CLIENT_IDS: 'ka-backend',
           ENTRA_EMAIL_DOMAIN: 'example.no',
+          ACCESS_CONTACT: 'Platform team',
         }),
       ).toEqual({
         OPERATOR_ENTRA_GROUPS: 'operators',
@@ -89,6 +92,7 @@ describe.skipIf(!hasAz && !process.env.CI)(
         SERVICE_ENTRA_GROUPS: 'employees',
         SERVICE_ENTRA_CLIENT_IDS: 'ka-backend',
         ENTRA_EMAIL_DOMAIN: 'example.no',
+        ACCESS_CONTACT: 'Platform team',
       });
     }, 240_000);
 
