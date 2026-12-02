@@ -114,6 +114,30 @@ describe('catalog in the console', () => {
 });
 
 describe('quality gates and guardrail rules', () => {
+  it('describes a gate that fails on any decrease and only reports as such', async () => {
+    const { api } = platform({
+      'GET /operator/gates': () => [
+        200,
+        {
+          data: [
+            {
+              id: 'claim-support-no-decrease',
+              scope: 'platform',
+              version: 1,
+              builtin: true,
+              spec: { metric: 'judge.claim-support', kind: 'no-decrease', mode: 'report' },
+            },
+          ],
+        },
+      ],
+    });
+    render(<Policies api={api} tab="gates" />);
+
+    expect(
+      await screen.findByText('judge.claim-support · ingen nedgang · bare til rapport'),
+    ).toBeTruthy();
+  });
+
   it('creates a mandatory guardrail rule for all tenants', async () => {
     const { api, calls } = platform({
       'GET /operator/guardrail-rules': () => [200, { data: [] }],

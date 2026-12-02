@@ -1585,6 +1585,29 @@ describe('test set write API', () => {
 describe('gates', () => {
   const gate = { metric: 'judge.helpfulness', kind: 'threshold', threshold: 0.7 };
 
+  it('saves a tenant gate that fails on any decrease and only reports', async () => {
+    const { call } = await boot();
+    const reporting = {
+      metric: 'judge.claim-support',
+      kind: 'no-decrease',
+      maxRegression: 0,
+      mode: 'report',
+    };
+
+    expect(
+      (
+        await call(`/tenants/${digdir}/gates/belegg`, 'kari', {
+          method: 'PUT',
+          body: reporting,
+        })
+      ).status,
+    ).toBe(200);
+    const listed = await json<{ data: { id: string; spec: unknown }[] }>(
+      await call(`/tenants/${digdir}/gates`, 'kari'),
+    );
+    expect(listed.data.find((g) => g.id === 'belegg')?.spec).toMatchObject(reporting);
+  });
+
   it('lets a tenant define its own gate, keeps built-ins fixed and refuses unknown gates at publish', async () => {
     const { call, platform } = await boot();
     expect(

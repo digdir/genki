@@ -470,6 +470,8 @@ A recording the job could not start is failed by the API ("the recording could n
 
 ## Hostname claims
 
+Where the binder is on (`hostnameBinderEnabled`), a new app gets its address by being published with an interface; the binder does the rest, with no entry in `hostedHostnames`.
+
 A service owner's address is a claim (ADR 0062). Read it with `GET /tenants/{tenant}/services/{service}/hostnames`; every change is in the audit log under `platform.client.hostnames.*` and `platform.service.address`.
 
 - **Stuck in `pending-dns`:** the `dns_check` column of the claim's row in `hostname_claims` shows which of the challenge, `asuid` and target records the worker saw at `checkedAt`. The worker asks the zone's own name servers, so a record the owner has just made counts at the next run (every 5 minutes). After 7 days the claim fails with `expired`, and the owner claims again.
@@ -477,17 +479,19 @@ A service owner's address is a claim (ADR 0062). Read it with `GET /tenants/{ten
 - **Stuck in `removing`:** the name stays held until the unbind succeeds, however long that takes; the `message` column holds the status and code of the last failure.
 - **`failed` with `not_verified`:** another claim holds the name. An operator finds the holder in the `hostname_claims` table.
 - **`lapsed`:** the owner's records have been gone 7 days in a row, so the name is no longer served. Putting the records back does not reopen it; the owner claims it again, with new records. 30 days after it lapsed it is unbound.
-- **No address at first publish:** `GENAI_DNS_ZONE` is unset, the production version has no `interface.layout`, the service had an assigned name before, a hosted Client of the service has a hostname from the parameter file already, or, in lockdown, the publisher was not an operator (a platform operator holding every right in the platform's own organisation counts). `POST /tenants/{tenant}/services/{service}/address` gives one on request, under the same conditions except the first.
+- **No address after a publish, promote or rollback:** the answer's `address` says why (`reason`). `GENAI_DNS_ZONE` is unset, the production version has no `interface.layout`, the service had an assigned name before, a hosted Client of the service has a hostname from the parameter file already, or, in lockdown, the publisher was not an operator (a platform operator holding every right in the platform's own organisation counts). `POST /tenants/{tenant}/services/{service}/address` gives one on request, under the same conditions except the first.
 
 ## Moving a team's domain to genki
 
-How a service that runs its own frontend today moves its existing hostname to genki's assistant host (ADR 0061), with Kunnskapsassistenten's `qa.kunnskap.digdir.cloud` as the worked example. How hosted hostnames work in the template is in [infra/README.md](../infra/README.md#hosted-hostnames).
+Only for a team that already runs its own frontend on its own domain. A new service needs none of this: it gets its address when it is first published with an interface (ADR 0062).
 
-The example as it stood on 2026-11-19: the container app `ka-app` in `ka-app-env` (resource group `rg-ka-test-weu`, subscription `Altinn-AI-Assistant`) has `qa.kunnskap.digdir.cloud` bound with a managed certificate. The zone `kunnskap.digdir.cloud` is an Azure DNS zone in the same resource group, delegated from `digdir.cloud`, with `CNAME qa` (TTL 300) to `ka-app`'s generated host name and `TXT asuid.qa` (TTL 3600).
+Not done yet for Kunnskapsassistenten: its move is planned, and `qa.kunnskap.digdir.cloud` is still served by `ka-app`. The procedure below uses it as the worked example. How hosted hostnames work in the template is in [infra/README.md](../infra/README.md#hosted-hostnames).
+
+The example, as found on 2026-11-19: the container app `ka-app` in `ka-app-env` (resource group `rg-ka-test-weu`, subscription `Altinn-AI-Assistant`) has `qa.kunnskap.digdir.cloud` bound with a managed certificate. The zone `kunnskap.digdir.cloud` is an Azure DNS zone in the same resource group, delegated from `digdir.cloud`, with `CNAME qa` (TTL 300) to `ka-app`'s generated host name and `TXT asuid.qa` (TTL 3600).
 
 ### First, a name in genki's zone
 
-A service can be drawn on a name genki assigns before its own domain moves, and keep it after. For the example, `kunnskap.apps.genki-test.digdir.cloud`:
+A service can be drawn on a name genki assigns before its own domain moves, and keep it after. Where the binder is on, publishing the service with an interface gives it that name, and steps 1 to 3 are not needed. The manual route, as used for `kunnskap.apps.genki-test.digdir.cloud`:
 
 1. A pull request adds `{ subdomain: 'kunnskap', tenant: '<organisation number>', stage: 'none' }` to `hostedHostnames` in `infra/env/test.bicepparam`. The deploy that follows applies the whole template (the parameter file changed), which writes `CNAME kunnskap.apps` and `TXT asuid.kunnskap.apps` in genki's zone (in the zone `apps.<zone>`, as `kunnskap` and `asuid.kunnskap`, while the binder is on).
 2. Add `kunnskap.apps.genki-test.digdir.cloud` to the service's hosted Client (`spec.hostnames`).
@@ -585,7 +589,7 @@ Found read-only on 2026-11-19, subscription `Altinn-AI-Assistant`:
 | AcrPull for `ka-app-id`                   | Role assignment            | registry `sharedregistryswc`                   | Yes, before the identity                                               |
 | `ka-app` (16 tags)                        | Image repository           | `sharedregistryswc` (`rg-shared-registry-swc`) | Yes                                                                    |
 | `ka-app` (5 tags, last pushed 2026-10-16) | Image repository           | `altinnaicontainers` (`altinn-ai-assistant`)   | Yes, older deploys; the registry's other repositories are not KA's     |
-| `kunnskap.digdir.cloud`                   | DNS zone                   | `rg-ka-test-weu`                               | **No**: keep until moved                                               |
+| `kunnskap.digdir.cloud`                   | DNS zone                   | `rg-ka-test-weu`                               | **No**: keep, KA's domain has not moved                                |
 | The Ansattporten client                   | Samarbeidsportalen         | not Azure                                      | **No**: genki's BFF uses it                                            |
 
 `rg-ka-test-weu` has no other resources and no role assignments of its own. Because the zone stays, the resource group stays too, until the zone has moved.

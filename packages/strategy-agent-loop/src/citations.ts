@@ -1,5 +1,4 @@
-import { untrustedData } from '@genai/port-model';
-import { numberSentences, quoteOf, type TextQuote } from './sentences.js';
+import { numberSentences, quoteOf, untrustedData, type TextQuote } from '@genai/port-model';
 
 export interface Citation {
   index: number;

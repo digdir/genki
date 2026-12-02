@@ -54,7 +54,11 @@ import {
 } from './workspace.js';
 
 /** Writes a draft; undefined when the model refused to write one. */
-export type Synthesize = (systemPrompt: string, userPrompt: string) => Promise<string | undefined>;
+export type Synthesize = (
+  systemPrompt: string,
+  userPrompt: string,
+  writesAnswer?: boolean,
+) => Promise<string | undefined>;
 
 export interface SearchSettings {
   titleOverlapWeight: number;
@@ -1146,6 +1150,7 @@ const generate = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome
         args.data.query,
         env.citeBy,
       ),
+      true,
     );
     // A refused draft leaves the earlier draft and its citations as they were.
     if (written === undefined) return { content: 'The model refused to write this draft.' };

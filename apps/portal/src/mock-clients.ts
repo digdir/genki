@@ -154,13 +154,36 @@ export const exampleKeyAudit: AuditRow[] = [
 
 const example = import.meta.env.MODE !== 'test';
 
+const exampleHostedClient: ClientView = {
+  definition: {
+    apiVersion: 'genai/v1',
+    kind: 'Client',
+    metadata: { tenant: '999888777', id: 'rapportassistenten-host' },
+    spec: {
+      service: 'rapportassistenten',
+      kind: 'browser',
+      channels: ['openai'],
+      allowedOrigins: [],
+      hosted: true,
+      hostnames: [],
+    },
+  },
+  version: 1,
+  updatedAt: '2026-10-01T13:40:00Z',
+  updatedBy: 'platform:hostnames',
+  deliveries: [],
+};
+
 export const clientMock = (
-  initial: ClientView[] = example ? [...exampleClients, exampleTeamsBot()] : exampleClients,
+  initial: ClientView[] = example
+    ? [...exampleClients, exampleTeamsBot(), exampleHostedClient]
+    : exampleClients,
   initialKeys: ServiceKeyView[] = example ? exampleServiceKeys() : [],
+  extra: { clients?: ClientView[]; hostnames?: HostnameView[]; keys?: ServiceKeyView[] } = {},
 ) => {
-  let clients = structuredClone(initial);
-  let keys: ServiceKeyView[] = structuredClone(initialKeys);
-  let hostnames: HostnameView[] = [];
+  let clients = structuredClone([...initial, ...(extra.clients ?? [])]);
+  let keys: ServiceKeyView[] = structuredClone([...initialKeys, ...(extra.keys ?? [])]);
+  let hostnames: HostnameView[] = structuredClone(extra.hostnames ?? []);
   const hostnameOf = (
     client: string,
     hostname: string,
@@ -181,6 +204,13 @@ export const clientMock = (
     createdAt: '2026-10-07T12:00:00Z',
     ...fields,
   });
+  if (example)
+    hostnames.push(
+      hostnameOf('rapportassistenten-host', 'rapportassistenten.apps.genki-test.digdir.cloud', {
+        assigned: true,
+        state: 'active',
+      }),
+    );
 
   return (path: string, url: URL, init: RequestInit | undefined, needsReason: () => boolean) => {
     const method = init?.method ?? 'GET';

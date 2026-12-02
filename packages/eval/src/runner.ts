@@ -451,6 +451,7 @@ export const runEval = async (options: RunEvalOptions): Promise<EvalRun> => {
     const observation: Observation = {
       ...observe(outcome.parts, outcome.events),
       parts: outcome.parts,
+      events: outcome.events,
     };
     const ctx: EvalContext = {
       ...(options.id ? { run: options.id } : {}),

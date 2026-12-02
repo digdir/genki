@@ -10,6 +10,7 @@ import {
   prePushDecision,
   stopDecision,
   stopFromInput,
+  verifyRun,
 } from './agent-hook.ts';
 import { hooksPathArgs, hooksPathWanted, repoRoot } from './setup.ts';
 
@@ -152,6 +153,18 @@ describe('the Bash hook', () => {
 });
 
 describe('the pre-push hook', () => {
+  it('runs verify in the repository without the git variables the push gave the hook', () => {
+    const run = verifyRun('/repo', {
+      GIT_DIR: '/repo/.git/worktrees/x',
+      GIT_INDEX_FILE: '/repo/.git/worktrees/x/index',
+      GIT_WORK_TREE: '/repo',
+      PATH: '/usr/bin',
+    });
+    expect(run.args).toContain('verify');
+    expect(run.options.cwd).toBe('/repo');
+    expect(run.options.env).toEqual({ PATH: '/usr/bin' });
+  });
+
   it('reads the pushed refs and skips deletions and tags', () => {
     const zero = '0'.repeat(40);
     expect(

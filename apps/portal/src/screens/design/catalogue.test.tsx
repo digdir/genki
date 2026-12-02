@@ -74,7 +74,7 @@ describe('Block Studio’s catalogue at Utforming', () => {
     await studioAt('#/design');
     await screen.findByRole('link', { name: /Samtale/ });
     const search = screen.getByRole('searchbox', { name: 'Søk i designelementene' });
-    fireEvent.change(search, { target: { value: 'høyre panel' } });
+    fireEvent.change(search, { target: { value: 'venstre panel' } });
     expect(cardNames()).not.toContain('Samtale');
     expect(cardNames().length).toBeGreaterThan(0);
     fireEvent.change(search, { target: { value: 'finnes ikke' } });
