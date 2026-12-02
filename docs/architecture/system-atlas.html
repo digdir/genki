@@ -3980,6 +3980,18 @@
                           },
                           additionalProperties: false,
                         },
+                        uploads: {
+                          type: 'object',
+                          properties: {
+                            kept: { default: false, type: 'boolean' },
+                            keptTurns: {
+                              default: 'hidden',
+                              type: 'string',
+                              enum: ['hidden', 'visible'],
+                            },
+                          },
+                          additionalProperties: false,
+                        },
                         tools: {
                           default: [],
                           type: 'array',

@@ -40,6 +40,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Facet values to build filters               | `GET /api/facets?tenant=&dataset-config-key=&fields=a,b&filter=<json>`                                          |
 | Feedback                                    | `POST /api/feedback` with `{ "task": "<genai-task header>", "rating": "up" or "down", "comment"?, "reasons"? }` |
 | Media an answer returned                    | `GET /v1/tasks/{task}/media/{id}`, the `url` of an item in `attachments` (see Media in an answer)               |
+| The person's own kept documents             | `GET/POST /api/kept-documents`, `GET/DELETE /api/kept-documents/{id}`, `GET /api/kept-documents/{id}/file`      |
 
 OpenAPI: the platform document is served at `/openapi.json`; the per-key tool document is at `/api/tools/openapi.json`. The `/v1` routes follow OpenAI's own schema, and the extensions are the fields listed here.
 
@@ -257,6 +258,23 @@ Shapes:
 - Every strategy that answers from sources uses them: the RAG strategies and the agent loop give an attached document to the model as the first numbered sources, before the search results, and they are cited like other sources (`title` is the file name, `document_id` and chunk ids start with `attached:`). Such a source has no `url` and no entry in `citations`, since there is nothing to open. Plain chat gets the text in the prompt.
 - With a conversation, the user turn stores the file names, and `GET /api/conversations/{id}` returns them as `attachments` on that message. The `task` id for feedback is on the assistant message that answers it. The file content is not repeated in later turns; attach it again to ask about it again.
 - The files, and the text read from a PDF or Word file, are kept in tenant blob storage. Files sent with a conversation are deleted right away when the conversation is deleted (`DELETE /api/conversations/{id}`); otherwise the nightly retention job deletes them when the service's retention period has passed.
+
+### Kept documents («Dine dokumenter»)
+
+A person signed in with their own login keeps documents of their own in the organisation they act for, and a service with `uploads.kept` on searches them in that person's own chat turns, beside its datasets (ADR 0077). Nobody else gets them: not a colleague, not an API key (also one that names a user in `x-user-id`), not a Maskinporten client and not an operator, who all get `403` with type `urn:genai:problem:kept-documents-logins-only`. Another user's document answers the same `404` as one that does not exist.
+
+| Call                                | Send                                    | Get                                                                     |
+| ----------------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /api/kept-documents`           |                                         | `{ data: [KeptDocument] }`, newest first                                |
+| `POST /api/kept-documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading`                               |
+| `GET /api/kept-documents/{id}`      |                                         | `KeptDocument`                                                          |
+| `GET /api/kept-documents/{id}/file` |                                         | the file as uploaded, inline; open a PDF at a cited page with `#page=N` |
+| `DELETE /api/kept-documents/{id}`   |                                         | `202`; it leaves the list at once                                       |
+
+- A `KeptDocument` is `{ id, name, mediaType, size, status, reason?, createdAt, lastUsed }`. `status` is `reading` while the worker reads it, `ready` once it is searched, or `refused` with a `reason`: `document_encrypted`, `document_no_text`, `unsupported_document_type` or `document_conversion_timeout` (still reading after 15 minutes). Poll the list while one is `reading`.
+- PDF, Word (`.docx`), text and Markdown, up to 10 MiB, checked by their content. Over the limit is `413` with code `document_too_large`, another type `415`, a Word file with a password `422` with type `urn:genai:problem:upload-encrypted`. In lockdown a person who may not use models gets `403` with code `model_use_refused`.
+- Reading a document into an answer or opening its file restarts its clock: the nightly retention deletes one unused for `uploads.keptIdleDays` (365 days by default).
+- In an answer, a kept document is cited as «Eget dokument» with its page, never by its name. Its question and answer are shown to colleagues only when the service sets `uploads.keptTurns: visible`, and never to operators.
 
 ### Datasets and filters
 
