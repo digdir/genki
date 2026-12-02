@@ -1,0 +1,238 @@
+[
+  {
+    "id": "approach",
+    "name": "Fremgangsmåte",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "approach",
+      "title": {
+        "nb": "Fremgangsmåte",
+        "en": "Approach"
+      },
+      "summary": {
+        "nb": "Hvordan assistenten jobbet",
+        "en": "How the assistant worked"
+      },
+      "zones": ["main", "secondary"],
+      "sharing": "everyone",
+      "props": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": ["standard", "detailed"],
+            "default": "standard",
+            "x-label": "builder.approachLevel",
+            "x-widget": "radio"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "chat",
+    "name": "Samtale",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "chat",
+      "title": {
+        "nb": "Samtale",
+        "en": "Chat"
+      },
+      "summary": {
+        "nb": "Spørsmålsfeltet og samtalen",
+        "en": "The question field and the conversation"
+      },
+      "zones": ["main", "secondary"],
+      "sharing": "everyone",
+      "props": {
+        "type": "object",
+        "properties": {
+          "footnotes": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatFootnotes",
+            "x-widget": "switch"
+          },
+          "suggestions": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatSuggestions",
+            "x-widget": "switch"
+          },
+          "followUps": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatFollowUps",
+            "x-widget": "switch"
+          },
+          "disclaimer": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatDisclaimer",
+            "x-widget": "switch"
+          },
+          "copy": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatCopy",
+            "x-widget": "switch"
+          },
+          "feedback": {
+            "type": "boolean",
+            "default": false,
+            "x-label": "builder.chatFeedback",
+            "x-widget": "switch"
+          },
+          "variantPicker": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.chatVariantPicker",
+            "x-widget": "switch"
+          },
+          "attachments": {
+            "type": "boolean",
+            "default": false,
+            "x-label": "builder.chatAttachments",
+            "x-widget": "switch"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "document-view",
+    "name": "Dokumentvisning",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "document-view",
+      "title": {
+        "nb": "Dokumentvisning",
+        "en": "Document view"
+      },
+      "summary": {
+        "nb": "Dokumentet åpnet på utdraget svaret bygger på",
+        "en": "The document opened at the excerpt the answer builds on"
+      },
+      "zones": ["secondary", "main"],
+      "sharing": "everyone",
+      "props": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.documentViewFile",
+            "x-widget": "switch"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "filter",
+    "name": "Filter",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "filter",
+      "title": {
+        "nb": "Filter",
+        "en": "Filter"
+      },
+      "summary": {
+        "nb": "Hvilke dokumenter samtalen leser fra",
+        "en": "Which documents the conversation reads from"
+      },
+      "zones": ["primary", "main"],
+      "sharing": "everyone",
+      "props": {
+        "type": "object",
+        "properties": {
+          "corpus": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.filterCorpus",
+            "x-widget": "switch"
+          },
+          "documents": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.filterDocuments",
+            "x-widget": "switch"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "settings",
+    "name": "Innstillinger",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "settings",
+      "title": {
+        "nb": "Innstillinger",
+        "en": "Settings"
+      },
+      "summary": {
+        "nb": "Fargetema, detaljnivå og eksperimenter. Nederst i panelet.",
+        "en": "Colour scheme, level of detail and experiments. At the bottom of the panel."
+      },
+      "zones": ["primary"],
+      "sharing": "everyone"
+    }
+  },
+  {
+    "id": "sources",
+    "name": "Kilder",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "sources",
+      "title": {
+        "nb": "Kilder",
+        "en": "Sources"
+      },
+      "summary": {
+        "nb": "Utdragene svaret bygger på",
+        "en": "The excerpts the answer builds on"
+      },
+      "zones": ["secondary"],
+      "sharing": "everyone",
+      "props": {
+        "type": "object",
+        "properties": {
+          "disclaimer": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.sourcesDisclaimer",
+            "x-widget": "switch"
+          },
+          "search": {
+            "type": "boolean",
+            "default": true,
+            "x-label": "builder.sourcesSearch",
+            "x-widget": "switch"
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "threads",
+    "name": "Tidligere samtaler",
+    "spec": {
+      "tier": "built-in",
+      "builtIn": "threads",
+      "title": {
+        "nb": "Tidligere samtaler",
+        "en": "Previous chats"
+      },
+      "summary": {
+        "nb": "Samtalene, gruppert etter dato",
+        "en": "The conversations, grouped by date"
+      },
+      "zones": ["primary"],
+      "sharing": "everyone"
+    }
+  }
+]
