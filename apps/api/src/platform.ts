@@ -94,6 +94,7 @@ export interface PlatformApiOptions {
   now?: () => Date;
   lockdown?: boolean;
   rightsFromEntraGroups?: boolean;
+  accessContact?: string;
 }
 
 const tenantParam = z
@@ -445,6 +446,10 @@ const routes = {
           rightsFrom: z.literal('entra-groups').optional().openapi({
             description:
               'Present when Entra ID groups give the rights instead of Altinn, so apps name the right place to change them',
+          }),
+          accessContact: z.string().optional().openapi({
+            description:
+              'Who adds people to the Entra ID groups, from ACCESS_CONTACT; present only with rightsFrom',
           }),
         }),
         'Organisations',
@@ -1102,6 +1107,9 @@ export const registerPlatformRoutes = (app: OpenAPIHono, options: PlatformApiOpt
         ...(principal.email ? { email: principal.email } : {}),
         ...(options.lockdown && readOnlyInLockdown(principal) ? { lockdownReadOnly: true } : {}),
         ...(options.rightsFromEntraGroups ? { rightsFrom: 'entra-groups' as const } : {}),
+        ...(options.rightsFromEntraGroups && options.accessContact
+          ? { accessContact: options.accessContact }
+          : {}),
       },
       200,
     );

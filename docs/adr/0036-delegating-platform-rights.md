@@ -1,6 +1,6 @@
 # 0036 Delegating platform rights
 
-Status: proposed, 2026-10-16
+Status: proposed, 2026-10-16 (amended with the model #42 closed on, the mock aligned and a right needed to read colleagues' rights, 2026-12-01)
 
 ## Context
 
@@ -10,12 +10,16 @@ ADR 0027's mapping turns `read` into Bruke tjenester and Se forbruk og kostnad, 
 
 ## Decision
 
+- **The resource.** genki's Altinn resource is `urn:altinn:resource:digdir-genai-platform`, titled «Generativ KI-plattform» in Altinn. Digdir has registered and delegated it (#42). tt02 has the test resource `urn:altinn:resource:digdir-genai-platform-test`.
+- **Who decides, per kind of organisation.** Digdir's own people get their rights from Entra ID groups (ADR 0033), not from Altinn. Every other organisation gets them through Altinn, from its general manager, main administrator or access managers. An operator approves a new organisation in the console queue before its people can use genki; that approval gives no person a right.
 - **The general manager gets the five rights by default.** The policy gives DAGL all five actions directly, so an organisation can start without any delegation.
 - **Everyone else gets single rights by delegation.** The organisation's access manager delegates one or more of the five actions on genki's resource to a person in Altinn's access management. No other role gets anything by default, not even LEDE or the chair: an agency decides who runs AI services.
 - **`read` and `write` are DAGL-only and not delegable.** Delegating `write` would give four rights at once. They stay in the policy only until no token or client depends on them, then they and ADR 0027's mapping are removed.
 - **`register-building-blocks` is high-risk.** Registering a building block lets the holder configure outbound calls that use the tenant's secrets. The guide tells organisations to delegate it only to people they would trust with every tenant secret. A tenant secret is used only for the hosts it is set for, and changing those hosts needs `manage-services` (ADR 0015).
 - **Access packages come later.** When Altinn offers a fitting package, or one is created with the Altinn team, the policy grants the five actions to it as well. Until then genki depends on no package.
-- **The mock follows the real policy.** `identity.yaml` gives DAGL the five actions, gives delegated test persons their rights through `party.resources`, keeps one LEDE test person with no rights, and drops the invented packages. The mock PDP stops mapping `read` and `write` itself.
+- **The mock follows the real policy.** `apps/api/config/local/identity.yaml` gives DAGL the five actions (and `read` and `write`), gives delegated test persons their rights through `party.resources`, keeps one LEDE test person with no rights, and has no access packages. The mock PDP still maps `read` and `write` as ADR 0027 does; no test person depends on that.
+- **One name per right, and Altinn's names when asking.** The portal, the console and the API show one label per right, from `rightLabelsByLanguage` in `packages/contracts/src/right-names.ts`. A message to an access manager, from «Gi en kollega tilgang» or a person without access, names the actions as Altinn does (`altinnActionNames`, for example «Administrere datasett» and «Registrere byggeklosser») and the resource title, in Norwegian whatever the UI language, because that is what the access manager finds in Altinn.
+- **Reading colleagues' rights needs a right.** `GET /tenants/{tenant}/access/people` and `GET /tenants/{tenant}/access/services` answer 403 `no_platform_right` to a member with none of the five rights. Such a member sees, on Tilgang, what to ask for and whom to ask instead. Tests: "refuses a member who holds no platform right to see who has access" and its neighbours in `apps/api/src/access-people.test.ts`.
 
 ## Why
 
@@ -28,6 +32,6 @@ Rejected: roles for everything (too coarse, and roles differ between organisatio
 - The tt02 policy is updated to grant the five actions to DAGL and make them delegable, with `read` and `write` DAGL-only; the production resource is created the same way.
 - A new or revoked right takes effect within about four minutes: the rights lookup and the per-action decision each cache for two minutes. The tt02 test for #42 measures both grant and revoke. PDP errors fail closed: the person gets no rights for that organisation.
 - Delegation governs people logging in through Ansattporten only. Trusted Entra logins (ADR 0033) and machine clients and API keys bound to a tenant keep full access in their tenant and are controlled by who may create those credentials.
-- A person Ansattporten lists for an organisation without any of the five rights can open the tenant and see what routes without a right requirement show. Before production, those routes are listed, or entering a tenant requires at least one right.
-- `docs/` gets a short guide for organisations: who has access from the start, how to give an employee one of the five rights, and why `register-building-blocks` needs care.
-- To be confirmed with Digdir's Altinn team before this is accepted: that the five actions can be delegated one by one on this resource, and the plan for access packages.
+- A person Ansattporten lists for an organisation without any of the five rights can open the tenant and see what routes without a right requirement show. The people and limit lists are no longer among them; the remaining routes are still to be listed, or entering a tenant made to require at least one right, before production.
+- [docs/giving-access.md](../giving-access.md) is the short guide for organisations: who has access from the start, how to give an employee one of the five rights, and why «Legge til i katalogen» needs care.
+- To be confirmed with Digdir's Altinn team before this is accepted: that the five actions can be delegated one by one on this resource, and the plan for access packages. Checking rights against the live PDP (fixtures for deny, behaviour when Altinn is slow or down) continues in #43.

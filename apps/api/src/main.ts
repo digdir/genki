@@ -907,6 +907,9 @@ const app = createApp(version, {
     targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
     rightsFromEntraGroups: accessPeople.kind === 'entra-groups',
+    ...(process.env.ACCESS_CONTACT?.trim()
+      ? { accessContact: process.env.ACCESS_CONTACT.trim() }
+      : {}),
     loginRefusal: async (request) => {
       const checked = await authenticator.check(request);
       return checked.ok ? undefined : checked.code;

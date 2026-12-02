@@ -376,7 +376,7 @@ export const createApiClient = ({
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
     me: (signal?: AbortSignal) =>
-      get<{ email?: string; rightsFrom?: 'entra-groups' }>('/me', signal),
+      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
     ...featureClients({
       get,
       request,
