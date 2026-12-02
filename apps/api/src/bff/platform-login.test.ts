@@ -697,6 +697,18 @@ describe('the subject of a platform login', () => {
     expect(again.subject).toBe(first.subject);
   });
 
+  it('a person gets a different `person` at /auth/me on each hosted Client of the platform login', async () => {
+    const personOn = async (host: string) => {
+      const { id } = await s.signIn(host);
+      const me = await s.via('/bff/auth/me', host, `${sessionCookie}=${id}`);
+      return ((await me.json()) as { person?: string }).person;
+    };
+    const onKa = await personOn('ka.example.no');
+    expect(onKa).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(await personOn('nynorsk.example.no')).not.toBe(onKa);
+    expect(await personOn('ka.example.no')).toBe(onKa);
+  });
+
   it('a remote backend never receives the Ansattporten subject of a platform login', async () => {
     const principal = await principalOn('ka.example.no');
     const raw = await ansattportenSubject();
