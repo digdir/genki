@@ -201,6 +201,12 @@ describe('the address of a service', () => {
     );
   });
 
+  it('offers to get the address again in Kanaler when the assigned one failed', async () => {
+    setup([view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true, state: 'failed' })]);
+
+    expect(await screen.findByRole('button', { name: 'Få en adresse' })).toBeTruthy();
+  });
+
   it('offers no changes without manage-services', async () => {
     setup([view('ka.example.no')], { rights: ['use-services'] });
 
@@ -286,6 +292,24 @@ describe('the own web page of a service, in Kanaler and on Oversikt', () => {
       await screen.findByText('Failed: The DNS records were not in place within 7 days.'),
     ).toBeTruthy();
   });
+
+  it.each(['failed', 'lapsed'] as const)(
+    'offers to get the address again when it %s, as the note after a publish says',
+    async (state) => {
+      const { calls } = setup(
+        [view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true, state })],
+        { page: true },
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Få en adresse' }));
+
+      await waitFor(() =>
+        expect(calls.find((c) => c.method === 'POST')?.path).toBe(
+          '/api/tenants/991825827/services/klarsprak/address',
+        ),
+      );
+    },
+  );
 
   it('shows nothing and asks nothing for a service without an interface', async () => {
     const { calls } = setup([view('klarsprak.apps.genki-test.digdir.cloud', { assigned: true })], {

@@ -58,6 +58,8 @@ export const addressNote = (address: AddressOutcome | undefined, t: T) => {
   return undefined;
 };
 
+const retryable = (h: HostnameView) => h.state === 'failed' || h.state === 'lapsed';
+
 export const activeAddress = (hostnames: readonly HostnameView[]) => {
   const active = hostnames.filter((h) => h.state === 'active' && !h.redirectTo);
   const name =
@@ -207,7 +209,7 @@ export const ServiceWebPage = ({
           </Tag>
         </span>
       ) : null}
-      {!main || (!main.assigned && main.state !== 'active' && canManage) ? (
+      {!main || (canManage && (retryable(main) || (!main.assigned && main.state !== 'active'))) ? (
         <NoAddress assigns={data.assigns} canManage={canManage} busy={busy} onGive={give} />
       ) : null}
     </div>
@@ -248,7 +250,7 @@ export const ServiceAddress = ({
   const { client, hostnames = [], assigns } = state.data;
   const shown = hostnames.filter((h) => h.state !== 'removed');
   const open = activeAddress(shown);
-  const hasAssigned = shown.some((h) => h.assigned || h.managed);
+  const hasAssigned = shown.some((h) => (h.assigned || h.managed) && !retryable(h));
   if (!hasApp && shown.length === 0) return null;
 
   const add = async () => {
