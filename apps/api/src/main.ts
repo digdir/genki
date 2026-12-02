@@ -73,7 +73,7 @@ import {
 import { assemblyVersion, defaultAssemblyDir, readAssembly } from './assembly.js';
 import { createBlockFrames } from './block-frames.js';
 import { createAdmin, platformActor, type AuditEntry } from './admin.js';
-import { createAccessPeopleModule, peopleSourceFrom, selectedPeople } from './access-people.js';
+import { createAccessPeopleModule, peopleSourceFrom, serviceSelection } from './access-people.js';
 import { draftServices } from './access-draft-services.js';
 import { InMemoryTenantApiKeys, type TenantApiKeys } from './routes/portal-routes.js';
 import type { PriceSpec, Principal } from '@genai/contracts';
@@ -756,7 +756,7 @@ const platform = await createPlatform({
         requirementFor: () => serviceRequirement(resource),
       }),
       {
-        selectedFor: selectedPeople(configEntries),
+        selectedFor: serviceSelection(configEntries),
         identities,
         key: accessPeople.key,
         draftServiceOf: draftServices.of,

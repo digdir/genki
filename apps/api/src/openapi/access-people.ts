@@ -28,11 +28,21 @@ const personId = z
 
 const Member = z.object({ id: personId, name: z.string() }).openapi('AccessMember');
 
+const entraGroupId = z
+  .string()
+  .describe('An Entra ID group object id (a GUID), stored in lower case.')
+  .openapi({ example: '0f0e0d0c-0b0a-4908-8706-050403020100' });
+
 const ServiceAccess = z
   .object({
     id: z.string(),
     mode: z.enum(['all', 'selected']),
     members: z.array(Member),
+    entraGroups: z
+      .array(entraGroupId)
+      .describe(
+        'Entra ID groups whose members may use the service, on an Entra ID login genki already lets in (ADR 0060). Empty when the limit names people only, and always with `all`.',
+      ),
     by: z.string().optional(),
     byName: z.string().optional(),
     at: z.string().optional(),
@@ -96,9 +106,9 @@ export const accessPeopleRoutes: RouteConfig[] = [
     method: 'put',
     path: '/tenants/{tenant}/access/services/{service}',
     summary:
-      'Limit who may use a service to selected people, or open it to everyone with use-services again (manage-services, audited)',
+      'Limit who may use a service to selected people or Entra ID groups, or open it to everyone with use-services again (manage-services, audited)',
     description:
-      'People and machine clients are told apart: the limit applies to people signing in, never to API keys or Maskinporten clients. A chosen person also needs use-services in Altinn.',
+      'People and machine clients are told apart: the limit applies to people signing in, never to API keys or Maskinporten clients. A chosen person also needs use-services in Altinn. A chosen Entra ID group lets in the members of that group who log in with Entra ID; it only narrows, since the login must already be one genki lets in (ADR 0033), such as a member of `SERVICE_ENTRA_GROUPS` through a hosted Client.',
     request: {
       params: z.object({ tenant, service }),
       headers: reason,
@@ -111,7 +121,16 @@ export const accessPeopleRoutes: RouteConfig[] = [
               members: z
                 .array(personId)
                 .optional()
-                .describe('With `selected`: at least one person from `/access/people`.'),
+                .describe(
+                  'With `selected`: people from `/access/people`. At least one person or one Entra group.',
+                ),
+              entraGroups: z
+                .array(entraGroupId)
+                .max(20)
+                .optional()
+                .describe(
+                  'With `selected`: at most 20 Entra ID group object ids, matched without regard to case.',
+                ),
             }),
           },
         },
@@ -120,7 +139,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
     responses: {
       200: json(ServiceAccess, 'Saved'),
       400: problem(
-        'No reason, an unknown mode, nobody chosen, or a person outside the organisation',
+        'No reason, an unknown mode, nobody chosen, a person outside the organisation, or a group that is not an object id or one too many',
       ),
       401: problem('Not signed in'),
       403: problem('Missing the right to manage services'),

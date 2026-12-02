@@ -707,8 +707,11 @@ export const routeErrors = {
   quotaRequestRejected: 'the quota request is already rejected',
   onlyTenantLimitsServiceAccess: 'only the tenant limits who may use its services',
   serviceAccessModeValues: 'mode must be all or selected',
-  chooseAtLeastOnePerson: 'choose at least one person',
+  chooseAtLeastOnePersonOrGroup: 'choose at least one person or Entra group',
   onlyPeopleInOrganisation: 'only people in the organisation can be chosen',
+  entraGroupsList: 'entraGroups must be a list of group object ids',
+  entraGroupByObjectId: 'an Entra group is named by its object id, not "{notIds}"',
+  entraGroupsAtMost: 'at most {maxServiceEntraGroups} Entra groups on one service',
 } satisfies Translation<typeof source.routeErrors>;
 
 export const demoErrors = {

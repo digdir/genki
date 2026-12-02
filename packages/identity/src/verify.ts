@@ -238,6 +238,8 @@ const trustedEntraLogin = (
         },
       ],
       scopes: [scopeOf[grant]],
+      // A service's access list may name Entra groups (ADR 0060); only this login carries them.
+      ...(claimed.size > 0 ? { entraGroups: [...claimed] } : {}),
       ...expiresAt(payload),
     },
   };
