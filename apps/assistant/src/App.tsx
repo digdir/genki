@@ -13,6 +13,7 @@ import {
   Assistant,
   browserStorage,
   createGenkiApi,
+  isSignedOut,
   profileOf,
   useNotice,
   useStoredColorScheme,
@@ -54,6 +55,7 @@ export interface AppProps {
 interface Session {
   name: string;
   organisation?: string | undefined;
+  person?: string | undefined;
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
@@ -157,6 +159,7 @@ const AssistantPane = ({
   session,
   signOut,
   onSignOut,
+  onSignInAgain,
   files,
 }: {
   fetcher: typeof fetch;
@@ -164,15 +167,22 @@ const AssistantPane = ({
   session: Session;
   signOut: { href: string; onSignOut?: () => void };
   onSignOut: () => void;
+  onSignInAgain: (() => void) | undefined;
   files: boolean;
 }) => {
   const t = useT();
   const { locale, setPreference } = useLocale();
   const [colorScheme, setColorScheme] = useStoredColorScheme('assistant.colorScheme');
-  const layout = useLoaded<ShownInterface>(
-    () => loadLayout(fetcher, host.service, session.headers),
-    [host.service, session],
-  );
+  const [signedOut, setSignedOut] = useState(false);
+  const watching = onSignInAgain !== undefined;
+  const layout = useLoaded<ShownInterface>(() => {
+    const watched: typeof fetch = async (input, init) => {
+      const response = await fetcher(input, init);
+      if (watching && (await isSignedOut(response))) setSignedOut(true);
+      return response;
+    };
+    return loadLayout(watched, host.service, session.headers);
+  }, [host.service, session]);
   const shown = useMemo(
     () => (layout.kind === 'ok' ? inLanguage(layout.value.layout, locale) : undefined),
     [layout, locale],
@@ -188,8 +198,9 @@ const AssistantPane = ({
         profile: profileOf(shown, undefined, locale),
         language: locale,
         headers: () => session.headers,
+        ...(watching ? { onSignedOut: () => setSignedOut(true) } : {}),
       }),
-    [shown, host.tenant, locale, session],
+    [shown, host.tenant, locale, session, watching],
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
@@ -211,6 +222,15 @@ const AssistantPane = ({
       </main>
     </>
   );
+  const signedOutPage = onSignInAgain && signedOut && (
+    <div className="ah-signin-page">
+      <ServiceName host={host} />
+      <main className="ah-main ah-signin-main" id="main">
+        <SignIn host={host} onSignIn={onSignInAgain} failed={false} signedOut />
+      </main>
+    </div>
+  );
+  if (signedOutPage && layout.kind !== 'ok') return signedOutPage;
   if (layout.kind === 'loading') return alone(<Spinner aria-label={t('host.loading')} />);
   // The one way out when the assistant cannot load, since its own «Logg ut» is in it.
   if (layout.kind === 'failed')
@@ -244,16 +264,19 @@ const AssistantPane = ({
       onFeedback={api.sendFeedback}
       onRename={api.renameThread}
       onDelete={api.deleteThread}
-      mainId="main"
+      mainId={signedOutPage ? undefined : 'main'}
+      signedOut={!!signedOutPage}
+      draftOwner={session.person}
       threadInUrl
       paths={{ home: '/', settings: '/innstillinger' }}
     />
   );
   return (
     <>
-      <div className="ah-assistant">
+      <div className="ah-assistant" hidden={!!signedOutPage}>
         {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
       </div>
+      {signedOutPage}
       {notice}
     </>
   );
@@ -264,10 +287,12 @@ const SignIn = ({
   host,
   onSignIn,
   failed,
+  signedOut = false,
 }: {
   host: HostView;
   onSignIn: (() => void) | undefined;
   failed: boolean;
+  signedOut?: boolean;
 }) => {
   const t = useT();
   const { locale } = useLocale();
@@ -276,9 +301,13 @@ const SignIn = ({
       <Card className="ah-signin-card" data-color="neutral">
         <img className="ah-signin-mascot" src="/genki-mascot.png" alt="" width={96} height={88} />
         <Heading level={1} data-size="md">
-          {t('host.signInTitle')}
+          {t(signedOut ? 'host.signedOutTitle' : 'host.signInTitle')}
         </Heading>
-        {onSignIn ? (
+        {signedOut && onSignIn ? (
+          <Button className="ah-signin-button" data-color="accent" onClick={onSignIn}>
+            {t('host.signInAgain')}
+          </Button>
+        ) : onSignIn ? (
           <>
             <Paragraph>{t('host.signInLead', { name: textIn(host.name, locale) })}</Paragraph>
             {failed ? <Alert data-color="danger">{t('host.signInFailed')}</Alert> : null}
@@ -370,6 +399,7 @@ export const App = ({
         ? {
             name: hostSession.value.who.name ?? '',
             organisation: organisationOf(hostSession.value.who),
+            person: hostSession.value.who.person,
             headers: bff.headers(),
           }
         : undefined,
@@ -470,6 +500,14 @@ export const App = ({
       session={session}
       signOut={signOutLink}
       onSignOut={signOut}
+      onSignInAgain={
+        viaBff
+          ? () =>
+              navigate(
+                bff.signInUrl(`${window.location.pathname}${window.location.search}`, locale),
+              )
+          : undefined
+      }
       files={viaBff}
     />
   ) : (

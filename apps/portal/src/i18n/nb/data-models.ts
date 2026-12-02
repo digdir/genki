@@ -16,6 +16,7 @@ export const modelWords = defineNamespace({
   requestAccess: 'Be om tilgang til {name}',
   requestAccessShort: 'Be om tilgang',
   recommended: 'Anbefalt',
+  notReleased: 'Ikke sluppet',
   unknownMaker: 'Ukjent',
   byLine: '{maker} · {operator}',
   byOperator: 'Drives av {operator}',

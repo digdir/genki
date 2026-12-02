@@ -79,6 +79,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 - `GET /tenants/{tenant}/feedback` lists every feedback with the question that was asked, day (`YYYY-MM-DD`, never the time), comment and reasons, never the run id or who gave it, also for a rating given fewer than five times. The `task` field is gone: nothing in the list leads back to the run, and a run's timeline, its raw events and a task export no longer carry the feedback given on it (new feedback is no longer written to the run at all). Names are removed from comments and reasons when they are given and again when they are listed. The rule of at least five now applies only to counts that could point to a person, such as `people` in `GET /tenants/{tenant}/usage`.
 
+### 2026-12-02: models that are not released yet
+
+- `GET /models` lists a model that is not released yet to an operator only, with `candidate: true`; other callers do not see it, also with `?all=true`.
+
 ### 2026-12-02: longer demo briefs
 
 - `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.

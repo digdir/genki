@@ -17,6 +17,8 @@ import {
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
+import { useChristmas } from '../christmas';
+import { ChristmasTree } from '../components/ChristmasDecor';
 import { isOpen, type DatasetView } from '../api/datasets';
 import { Icon } from '../components/Icon';
 import { isTrialService } from '../format';
@@ -536,6 +538,7 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   }, [anyRunning, retryDatasets]);
   const followUp = datasets.status === 'ready' ? datasets.data.filter(needsFollowUp) : [];
 
+  const christmas = useChristmas();
   const checkedAt = useMemo(
     () => (datasets.status === 'ready' || usage.status === 'ready' ? new Date() : undefined),
     [datasets, usage],
@@ -547,7 +550,18 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
         <Heading level={1} data-size="lg">
           {t('overview.title')}
         </Heading>
-        <p className="lead">{t('overview.lead', { name: tenantName, month })}</p>
+        <p className="lead">
+          {t('overview.lead', { name: tenantName, month })}
+          {christmas ? (
+            <>
+              {' · '}
+              <span className="christmas-greeting">
+                <ChristmasTree />
+                {t('overview.christmasGreeting')}
+              </span>
+            </>
+          ) : null}
+        </p>
       </div>
       {canCreate ? (
         <a className="ds-button" data-variant="primary" href="#/services/new">

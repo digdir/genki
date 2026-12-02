@@ -2219,8 +2219,11 @@ const diagnosticsRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/diagnostics/tasks/{task}/attribution',
-    summary: 'Which chunks a run found, showed and read, per search',
-    description: described('Operators', notAudited),
+    summary: 'Which chunks a run found, showed, read and cited, per search',
+    description: described(
+      'manage-services in the organisation that owns the run, or an operator',
+      notAudited,
+    ),
     request: { params: z.object({ tenant, task }) },
     responses: {
       200: json(
@@ -2238,10 +2241,16 @@ const diagnosticsRoutes: RouteConfig[] = [
           pool: z.array(Hit),
           displayed: z.array(Hit),
           read: z.array(Hit),
+          cited: z
+            .array(Hit)
+            .optional()
+            .describe('The chunks the answer cites, in the order it first cites them'),
         }),
         'Attribution',
       ),
       ...diagnosticsProblems,
+      403: problem('Lacks manage-services in the organisation'),
+      404: problem('Not found, or the run belongs to another organisation'),
     },
   }),
 ];

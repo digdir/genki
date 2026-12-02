@@ -174,6 +174,8 @@ interface ModelOption {
   id: string;
   dataLocation: string | null;
   status: string;
+  candidate?: boolean;
+  price?: { inputPerThousand: number; outputPerThousand: number } | null;
 }
 
 interface CatalogModel {
@@ -503,8 +505,9 @@ const listModels = tool({
       return {
         id: m.id,
         status: m.status,
+        ...(m.candidate ? { candidate: true } : {}),
         dataLocation: m.dataLocation,
-        price: known?.price ?? null,
+        price: known?.price ?? m.price ?? null,
         capabilities: known?.capabilities ?? [],
         operations: known?.operations ?? ['chat'],
         available: known?.available ?? true,
@@ -515,7 +518,7 @@ const listModels = tool({
       text: models
         .map(
           (m) =>
-            `- ${m.id}: ${m.status.replace('_', ' ')}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
+            `- ${m.id}: ${m.status.replace('_', ' ')}${m.candidate ? ' (candidate, not released: only operators see it, in the playground, until it is released on the quality page)' : ''}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
         )
         .join('\n'),
       data: { models },
