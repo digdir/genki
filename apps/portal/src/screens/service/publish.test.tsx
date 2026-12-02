@@ -258,7 +258,7 @@ describe('publishing the draft in live mode', () => {
     expect(posts.some((p) => p.url.endsWith('/definitions'))).toBe(false);
   });
 
-  it('explains when the quality gates refuse the publish', async () => {
+  it('explains in plain words which quality requirements stopped the publish, never the raw gate error', async () => {
     const { fetch } = platform({
       publish: [{ path: 'spec.evaluation', message: 'refused by evaluation gates (sourceHit)' }],
     });
@@ -267,7 +267,10 @@ describe('publishing the draft in live mode', () => {
     expect(
       await within(page).findByText(/Kravene til kvalitet stoppet publiseringen/),
     ).toBeTruthy();
-    expect(within(page).getByText(/refused by evaluation gates/)).toBeTruthy();
+    expect(
+      within(page).getByText(/Kravene «sourceHit» er ikke oppfylt\. Kjør testsettene/),
+    ).toBeTruthy();
+    expect(within(page).queryByText(/refused by evaluation gates/)).toBeNull();
     expect(screen.queryByText('Utgave 2 er publisert.')).toBeNull();
   });
 

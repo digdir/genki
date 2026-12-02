@@ -153,7 +153,7 @@ export const areas = {
   ],
   contact: [],
   dataHandling: [],
-  design: ['designUi', 'themeUi'],
+  design: ['serviceUi', 'designUi', 'themeUi'],
   datasets: ['serviceUi', 'playgroundUi', 'configLane'],
   developerTools: [
     'serviceUi',

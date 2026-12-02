@@ -556,7 +556,15 @@ export const blocksLane = {
     searchType: 'Search {type}',
     showLabel: 'Show',
     showInUse: 'In use {count}',
-    showCatalogue: 'All {count}',
+    showCatalogue: 'Not in use {count}',
+    otherHitsInUse: {
+      one: 'Show {count} match among those in use',
+      other: 'Show {count} matches among those in use',
+    },
+    otherHitsCatalogue: {
+      one: 'Show {count} match among those not in use',
+      other: 'Show {count} matches among those not in use',
+    },
     emptyInUseTitle: 'None of this type is in use yet',
     emptyInUseBody: 'See what is in the catalogue, and take into use what the services need.',
     emptyCatalogueTitle: 'No more of this type in the catalogue',

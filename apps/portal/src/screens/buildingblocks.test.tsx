@@ -197,7 +197,7 @@ describe('Katalog: koblingsforslag', () => {
 });
 
 describe('Katalog: én type', () => {
-  it('lists the blocks of a type in use, with I bruk and Alle as filters instead of tabs', async () => {
+  it('lists the blocks of a type in use, with I bruk and Ikke i bruk as filters instead of tabs', async () => {
     await open('#/building-blocks/tool', { proposals: [] });
     expect(await screen.findByRole('heading', { level: 1, name: 'Verktøy' })).toBeTruthy();
     expect(
@@ -209,7 +209,7 @@ describe('Katalog: én type', () => {
     expect(screen.getByRole('link', { name: 'Lovdata' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Skatteveilederen' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Borealis-27B' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Alle 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ikke i bruk 1' }));
     await waitFor(() => expect(window.location.hash).toBe('#/building-blocks/tool?show=catalogue'));
     expect(await screen.findByRole('link', { name: 'Skatteveilederen' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Lovdata' })).toBeNull();
@@ -226,10 +226,21 @@ describe('Katalog: én type', () => {
     cleanup();
     await open('#/building-blocks/tool?show=catalogue&q=zzz', { proposals: [] });
     expect(
-      (await screen.findByRole('button', { name: 'Alle 1' })).getAttribute('aria-pressed'),
+      (await screen.findByRole('button', { name: 'Ikke i bruk 1' })).getAttribute('aria-pressed'),
     ).toBe('true');
     expect((screen.getByLabelText('Søk i verktøy') as HTMLInputElement).value).toBe('zzz');
     expect(screen.getByText('Viser 0 av 1 i katalogen')).toBeTruthy();
+  });
+
+  it('a search with no hits under the chosen filter offers the hits under the other one', async () => {
+    await open('#/building-blocks/tool?show=catalogue&q=lovdata', { proposals: [] });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Vis 1 treff blant dem som er i bruk' }),
+    );
+    expect(await screen.findByRole('link', { name: 'Lovdata' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'I bruk 2' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
   });
 
   it('lists step types as their own type and opens them as building blocks', async () => {
@@ -459,7 +470,7 @@ describe('Katalog: forslag fra byggeassistenten', () => {
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Oppslag i Enhetsregisteret' })).toBeNull(),
     );
-    fireEvent.click(screen.getByRole('button', { name: /^Alle/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Ikke i bruk/ }));
     expect(await screen.findByRole('link', { name: 'Skatteveilederen' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Oppslag i Enhetsregisteret' })).toBeNull();
   });

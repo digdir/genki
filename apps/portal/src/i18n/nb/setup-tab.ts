@@ -362,7 +362,6 @@ export const setupList = defineNamespace({
   limitsDefault: 'Standard',
   limitsOwn: { one: '{count} egen innstilling', other: '{count} egne innstillinger' },
   riskConfirmedSummary: '{level}, bekreftet',
-  askImprove: 'Forbedre instruksjonene',
   languagesFact: 'Språk: {languages}',
   examplesFact: 'Eksempler på godt resultat: {count}',
   builtInFact: 'Innebygde instruksjoner: {count}',

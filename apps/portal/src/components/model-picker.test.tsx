@@ -111,6 +111,26 @@ describe('the model picker', () => {
     );
   });
 
+  it('names the same model from two providers apart in the list, by provider', () => {
+    render(
+      <Harness
+        models={[
+          model('alpha'),
+          model('aivar/borealis-27b', { name: 'Borealis 27B', operator: { name: 'AIVAR' } }),
+          model('ai-gateway/borealis-27b', {
+            name: 'Borealis 27B',
+            operator: { name: 'AI-gatewayen' },
+          }),
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bytt modell' }));
+    const list = screen.getByRole('dialog');
+    expect(within(list).getAllByText('Borealis 27B (AIVAR)').length).toBeGreaterThan(0);
+    expect(within(list).getAllByText('Borealis 27B (AI-gatewayen)').length).toBeGreaterThan(0);
+    expect(within(list).queryByText('Borealis 27B')).toBeNull();
+  });
+
   it('shows a short trigger label when given one and keeps "Bytt modell" as its name', () => {
     render(
       <ModelPicker

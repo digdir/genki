@@ -58,6 +58,27 @@ export const entriesOf = (models: CatalogModel[], blocks: ModelBlockFacts[] = []
 
 export const displayName = (m: Pick<CatalogModel, 'id' | 'name'>) => m.name || modelLabel(m.id);
 
+const tailOf = (id: string) => id.slice(id.lastIndexOf('/') + 1).toLocaleLowerCase('nb');
+const providerOf = (m: Pick<CatalogModel, 'id' | 'operator'>) =>
+  m.operator?.name ?? m.id.slice(0, Math.max(m.id.indexOf('/'), 0));
+const sameName = (name: string) => name.toLocaleLowerCase('nb').replace(/[\s_-]+/g, '');
+
+export const distinctNames = (models: Pick<CatalogModel, 'id' | 'name' | 'operator'>[]) => {
+  const named = new Map<string, string>();
+  for (const m of models) if (m.name && !named.has(tailOf(m.id))) named.set(tailOf(m.id), m.name);
+  const base = models.map((m) => ({
+    m,
+    name: m.name || named.get(tailOf(m.id)) || modelLabel(m.id),
+  }));
+  return new Map(
+    base.map(({ m, name }) => {
+      const twins = base.filter((b) => sameName(b.name) === sameName(name));
+      const provider = providerOf(m);
+      return [m.id, twins.length > 1 && provider ? `${name} (${provider})` : name];
+    }),
+  );
+};
+
 export const fitsOperation = (m: Pick<CatalogModel, 'operations'>, operation: string) =>
   !m.operations?.length || m.operations.includes(operation);
 
