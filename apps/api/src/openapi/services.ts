@@ -9,6 +9,7 @@ import { changeReason, problemContent } from '../http.js';
 import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
 import { blockReviewRoutes } from './block-reviews.js';
+import { serviceRequestRoutes } from './service-requests.js';
 import { blockRoutes } from './blocks.js';
 import { realAnswerRoutes } from './real-answers.js';
 import { liveDraftRoutes } from './live-drafts.js';
@@ -3384,6 +3385,7 @@ export const documentServiceRoutes = (app: unknown) => {
     ...blockDraftRoutes,
     ...liveDraftRoutes,
     ...blockReviewRoutes,
+    ...serviceRequestRoutes,
     ...realAnswerRoutes,
     ...designConnectorRoutes,
   ])

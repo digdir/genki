@@ -1,13 +1,5 @@
 import { ExternalLinkIcon } from '@navikt/aksel-icons';
-import {
-  Alert,
-  Button,
-  Heading,
-  Link,
-  Paragraph,
-  Tag,
-  Textfield,
-} from '@digdir/designsystemet-react';
+import { Alert, Button, Heading, Link, Paragraph, Tag } from '@digdir/designsystemet-react';
 import { useState } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
@@ -15,6 +7,8 @@ import { Icon } from '../../components/Icon';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
 import type { AddressOutcome, HostnameState, HostnameView } from '../../types';
+import { GiveOrAskAddress } from './AddressRequest';
+import { CustomDomainForm } from './CustomDomainForm';
 import { problemText } from './ServiceKeys';
 import './service-address.css';
 
@@ -134,11 +128,17 @@ const stateLabel = (h: HostnameView, t: T) => {
 };
 
 const NoAddress = ({
+  api,
+  tenant,
+  service,
   assigns,
   canManage,
   busy,
   onGive,
 }: {
+  api: ApiClient;
+  tenant: string;
+  service: string;
   assigns: boolean;
   canManage: boolean;
   busy: boolean;
@@ -158,11 +158,7 @@ const NoAddress = ({
       </Paragraph>
     );
   return (
-    <div>
-      <Button variant="secondary" data-size="sm" aria-disabled={busy || undefined} onClick={onGive}>
-        {t('serviceAddress.give')}
-      </Button>
-    </div>
+    <GiveOrAskAddress api={api} tenant={tenant} service={service} busy={busy} onGive={onGive} />
   );
 };
 
@@ -210,7 +206,15 @@ export const ServiceWebPage = ({
         </span>
       ) : null}
       {!main || (canManage && (retryable(main) || (!main.assigned && main.state !== 'active'))) ? (
-        <NoAddress assigns={data.assigns} canManage={canManage} busy={busy} onGive={give} />
+        <NoAddress
+          api={api}
+          tenant={tenant}
+          service={service}
+          assigns={data.assigns}
+          canManage={canManage}
+          busy={busy}
+          onGive={give}
+        />
       ) : null}
     </div>
   );
@@ -244,28 +248,12 @@ export const ServiceAddress = ({
 }) => {
   const t = useT();
   const { state, error, busy, act, give } = useHostnames(api, tenant, service);
-  const [domain, setDomain] = useState('');
-
   if (state.status !== 'ready' || !state.data) return null;
   const { client, hostnames = [], assigns } = state.data;
   const shown = hostnames.filter((h) => h.state !== 'removed');
   const open = activeAddress(shown);
   const hasAssigned = shown.some((h) => (h.assigned || h.managed) && !retryable(h));
   if (!hasApp && shown.length === 0) return null;
-
-  const add = async () => {
-    const hostname = domain.trim().toLowerCase();
-    if (!client || !hostname || busy) return;
-    const done = await act(() =>
-      api.addHostname(
-        tenant,
-        client,
-        { hostname, environment: 'prod' },
-        t('serviceAddress.reasonAdd', { hostname }),
-      ),
-    );
-    if (done) setDomain('');
-  };
 
   return (
     <section aria-labelledby="fe-address-h" className="stack-sm dv-panel fe-address">
@@ -379,33 +367,26 @@ export const ServiceAddress = ({
         </ul>
       )}
       {shown.length === 0 || (canManage && assigns && hasApp && !hasAssigned) ? (
-        <NoAddress assigns={assigns} canManage={canManage} busy={busy} onGive={give} />
+        <NoAddress
+          api={api}
+          tenant={tenant}
+          service={service}
+          assigns={assigns}
+          canManage={canManage}
+          busy={busy}
+          onGive={give}
+        />
       ) : null}
       {canManage && client ? (
-        <form
-          className="fe-address-add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
-          <Textfield
-            label={t('serviceAddress.customDomain')}
-            data-size="sm"
-            value={domain}
-            onChange={(e) => setDomain(e.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <Button
-            type="submit"
-            variant="secondary"
-            data-size="sm"
-            aria-disabled={busy || !domain.trim() || undefined}
-          >
-            {t('serviceAddress.add')}
-          </Button>
-        </form>
+        <CustomDomainForm
+          api={api}
+          tenant={tenant}
+          service={service}
+          client={client}
+          hostnames={shown}
+          busy={busy}
+          act={act}
+        />
       ) : null}
     </section>
   );

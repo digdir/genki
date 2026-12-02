@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { z } from '@hono/zod-openapi';
 import type { Principal } from '@genai/contracts';
 import { bootPlatform, digdir, testService } from '../testkit.js';
+import { ShareRequestBody } from '../service-requests.js';
+import { serviceRequestRoutes } from './service-requests.js';
 import { serviceRoutes } from './services.js';
 
 type Operation = {
@@ -31,6 +33,7 @@ const withoutBody = new Set([
   'delete /tenants/{tenant}/step-flows/{id}',
   'delete /tenants/{tenant}/services/{id}',
   'delete /operator/recipes/shares/{flow}',
+  'post /tenants/{tenant}/services/{service}/address-requests',
 ]);
 
 const unaudited = new Set([
@@ -64,7 +67,9 @@ const documented = async () => {
 };
 
 const schemaFor = (method: string, path: string, status: number, type: string) => {
-  const route = serviceRoutes.find((r) => r.method === method && r.path === path);
+  const route = [...serviceRoutes, ...serviceRequestRoutes].find(
+    (r) => r.method === method && r.path === path,
+  );
   const responses = route?.responses as
     Record<number, { content?: Record<string, { schema: z.ZodType }> }> | undefined;
   const schema = responses?.[status]?.content?.[type]?.schema;
@@ -73,6 +78,22 @@ const schemaFor = (method: string, path: string, status: number, type: string) =
 };
 
 describe('services and definitions in the API reference', () => {
+  it('documents the share request body the route checks, with its limits', () => {
+    const route = serviceRequestRoutes.find(
+      (r) =>
+        r.method === 'post' && r.path === '/tenants/{tenant}/services/{service}/share-requests',
+    );
+    const body = route?.request?.body as
+      { content: Record<string, { schema: unknown }> } | undefined;
+
+    expect(body?.content['application/json']?.schema).toBe(ShareRequestBody);
+    expect(ShareRequestBody.safeParse({ availableTo: [] }).success).toBe(false);
+    expect(
+      ShareRequestBody.safeParse({ availableTo: Array.from({ length: 51 }, () => '889640782') })
+        .success,
+    ).toBe(false);
+  });
+
   it('documents every status the environment routes answer', () => {
     const base = '/tenants/{tenant}/services/{id}/environments';
     const documentedStatuses = (method: string, path: string) =>
@@ -209,6 +230,25 @@ describe('services and definitions in the API reference', () => {
         method: 'get',
         path: '/tenants/{tenant}/services/{id}/risk-confirmations',
         url: `${t}/services/klarsprak/risk-confirmations`,
+        status: 200,
+      },
+      {
+        method: 'post',
+        path: '/tenants/{tenant}/services/{service}/share-requests',
+        url: `${t}/services/klarsprak/share-requests`,
+        body: { availableTo: '*' },
+        status: 201,
+      },
+      {
+        method: 'get',
+        path: '/tenants/{tenant}/services/{service}/share-requests',
+        url: `${t}/services/klarsprak/share-requests`,
+        status: 200,
+      },
+      {
+        method: 'get',
+        path: '/tenants/{tenant}/services/{service}/address-requests',
+        url: `${t}/services/klarsprak/address-requests`,
         status: 200,
       },
       {
