@@ -63,6 +63,7 @@ const agentParams = z.strictObject({
   variant: z.enum(['bundled', 'faithful']).default('bundled'),
   agent: z.record(z.string(), z.unknown()).default({}),
   retrieval: z.record(z.string(), z.unknown()).optional(),
+  serviceSettings: z.boolean().default(false),
 });
 
 const textOf = (parts: Part[]) =>
@@ -87,13 +88,17 @@ export const agentBlock: Block<z.infer<typeof agentInput>, z.infer<typeof agentP
     if (!agent)
       throw new Error(`step ${ctx.step} needs the agent strategy, and none is configured`);
     const base = ctx.config.knowledge ?? {};
-    const config = {
+    const own = {
       ...ctx.config,
       strategy: params.agent,
       ...(params.retrieval
         ? { knowledge: { ...base, retrieval: { ...(base.retrieval ?? {}), ...params.retrieval } } }
         : {}),
     };
+    const config =
+      params.serviceSettings && ctx.services.agentSettings
+        ? ctx.services.agentSettings(ctx.invocation, own)
+        : own;
     yield {
       type: 'kernel.notice',
       data: { kind: 'step', step: ctx.step, stage: 'agent', variant: params.variant },

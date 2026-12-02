@@ -61,8 +61,14 @@ export type FlowRetrievalFactory = (
   config: FlowRuntimeConfig,
 ) => FlowRetrieval | Promise<FlowRetrieval>;
 
+export type AgentSettings = (
+  ctx: InvocationContext,
+  config: Record<string, unknown>,
+) => Record<string, unknown>;
+
 export interface FlowServices {
   retrieval?: FlowRetrievalFactory;
   agent?: Strategy<unknown>;
+  agentSettings?: AgentSettings;
   now: () => Date;
 }

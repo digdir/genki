@@ -2551,8 +2551,16 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/step-flows/recipes',
     summary:
-      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata. Any member",
-    request: { params: z.object({ tenant }) },
+      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in ways of working as Digdir recipes. Any member",
+    request: {
+      params: z.object({ tenant }),
+      query: z.object({
+        builtin: z
+          .enum(['true', 'false'])
+          .optional()
+          .openapi({ description: 'true adds the built-in ways of working, read-only' }),
+      }),
+    },
     responses: {
       200: json(
         z.object({
@@ -2566,6 +2574,15 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
               summary: z.object({ nb: z.string(), en: z.string() }),
               origin: z.enum(['own', 'shared']),
               shared: z.boolean().optional(),
+              from: z.literal('digdir').optional(),
+              readOnly: z.literal(true).optional(),
+              builtin: z
+                .object({ strategy: z.string(), version: z.number(), config: record })
+                .optional()
+                .openapi({
+                  description:
+                    'A built-in way of working: a service uses it as its strategy with this config',
+                }),
               purpose: z.string(),
               settings: record,
               steps: z.array(record),
@@ -2576,6 +2593,34 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ),
       ...signedIn,
       404: problem('Not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/services/{id}/recipe-source',
+    summary:
+      "A published service's way of working as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
+    request: {
+      params: z.object({ tenant, id: z.string() }),
+      query: z.object({
+        version: z.string().optional().openapi({ description: 'Defaults to the latest' }),
+        variant: z.string().optional().openapi({ description: 'Defaults to default' }),
+      }),
+    },
+    responses: {
+      200: json(
+        z.object({
+          service: z.object({ id: z.string(), version: z.number(), variant: z.string() }),
+          strategy: z.object({ id: z.string(), version: z.number() }),
+          steps: z.array(record),
+          settings: record.optional(),
+        }),
+        'Recipe source',
+      ),
+      ...signedIn,
+      403: problem('Needs manage-services'),
+      404: problem('No such service, version or variant in the tenant'),
+      422: problem('The way of working cannot be saved as a recipe'),
     },
   }),
   createRoute({
