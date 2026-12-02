@@ -1642,11 +1642,10 @@ export const mockFetch = (
       return json(found);
     }
     if (area === 'tasks' && kind) {
+      if (taskRows.some((r) => r.id === kind && !ofTenant(tenant)(r))) return notFound();
       const found =
         timelines.find((t) => t.id === kind) ??
-        (worldRuns?.rows.some((r) => r.id === kind && ofTenant(tenant)(r))
-          ? worldRuns.timeline(kind)
-          : undefined) ??
+        worldRuns?.timeline(kind) ??
         (/^tp\d+$/.test(kind) ? playgroundTimeline(kind) : undefined);
       return found ? json(found) : notFound();
     }

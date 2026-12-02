@@ -74,7 +74,7 @@ const entries: Entry[] = [
     '11:30',
     'ola',
     'platform.apikeys.rotate',
-    'api-key:999888777/saksbehandling',
+    'api-key:999888777/key-statistikk',
     'Fast rotasjon hver 90. dag',
   ],
   [

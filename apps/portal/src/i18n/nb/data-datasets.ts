@@ -170,8 +170,8 @@ export const datasets = defineNamespace({
   deletedTitle: '{name} er slettet',
   deletedRemoved:
     'Katalogoppføringen, {pipelines} kilder, {uploads} opplastede filer og {generations} generasjoner i søkemotoren er fjernet.',
-  deletedKeptRecords:
-    'Dokumentene og partisjonene på kunnskapsserveren blir liggende til slettejobben er bygd (sak 250). Navnet kan ikke brukes på nytt før det.',
+  deletedDroppingRecords:
+    'Dokumentene og partisjonene på kunnskapsserveren fjernes av en slettejobb like etter. Navnet kan brukes på nytt når jobben er ferdig.',
   deletedKeptGenerations:
     'Søkemotoren nektet å fjerne {count} generasjoner: {list}. Si fra til plattformteamet.',
   deletedNothingKept: 'Ingenting ble igjen i søkemotoren.',
@@ -255,7 +255,7 @@ export const datasets = defineNamespace({
   scheduleLineWeekly: 'Dokumentsamlingen leses inn på nytt hver uke, natt til mandag.',
   scheduleLineManual: 'Dokumentsamlingen leses bare inn når noen ber om det.',
   scheduleLineUpload:
-    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer.',
+    'Dokumentsamlingen leses inn når noen ber om det, for eksempel etter at dere har lastet opp filer. Ligger den på kunnskapsserveren og er lest inn én gang, leses opplastede filer inn med en gang.',
   nextRunAt: 'Neste innlesing: {when}.',
   showDetails: 'Vis detaljer',
   hideDetails: 'Skjul',
@@ -263,6 +263,7 @@ export const datasets = defineNamespace({
   storedSoFar: '{amount} lest inn så langt',
   startedBy: 'Startet av',
   startedBySchedule: 'Fast innlesing',
+  pushRun: 'Opplasting',
   durationLabel: 'Varighet',
   durationMinutes: '{minutes} min {seconds} s',
   durationSeconds: '{seconds} s',

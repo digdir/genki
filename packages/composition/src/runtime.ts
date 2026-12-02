@@ -148,6 +148,7 @@ import {
   type ConfigEntry,
   type ConfigEntryStore,
 } from './config-store.js';
+import type { DatasetDrops } from './dataset-drops.js';
 import { withDocumentScope } from './document-scope.js';
 import { mayUseModels, withModelAdmission } from './lockdown.js';
 import { outsideRun } from './outside-run.js';
@@ -311,6 +312,8 @@ export interface RuntimeInput {
   secrets: SecretResolver;
   vault: TenantSecretVault;
   configEntries?: ConfigEntryStore;
+  /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
+  datasetDrops?: Pick<DatasetDrops, 'dropped'>;
   settings?: SettingsRegistry;
   definitions: (
     plugins: PluginSchemas,
@@ -1059,6 +1062,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     localEngines: () =>
       new Set(knowledgeAdapters.filter((a) => a.requiresBaseURL === false).map((a) => a.engine)),
     ...(input.derivedCatalog ? { derive: input.derivedCatalog } : {}),
+    ...(input.datasetDrops ? { drops: input.datasetDrops } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
     priceKinds: kindsOf,
     priceUnits: (id, kind) => {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -7,7 +8,10 @@ import {
   copyOwner,
   documentId,
   knowledgeListingOf,
+  parquetSourcesOf,
   pipelineSpec,
+  uploadDocumentId,
+  uploadPrefix,
   type CopyListingOptions,
   type CopySource,
   type IngestSourceOptions,
@@ -17,13 +21,16 @@ import {
   knowledgeFillQueue,
   knowledgeIndexQueue,
   knowledgeIngestQueue,
+  knowledgePlatformQueues,
+  knowledgePush2Queue,
   knowledgeServerQueues,
   type Job,
   type JobData,
   type QueueWork,
 } from '@genai/jobs';
+import { InMemoryBlobStore } from '@genai/port-blob';
 import { EmbeddingError, type EmbeddingPort } from '@genai/port-embedding';
-import type { DatasetConfig, IndexDocument } from '@genai/port-knowledge';
+import type { DatasetConfig, IndexDocument, KnowledgeConnection } from '@genai/port-knowledge';
 import {
   attachGeneration,
   generationLockSpace,
@@ -31,16 +38,22 @@ import {
   migrateKnowledgeServer,
   openKnowledgePools,
   partitionOf,
+  pgvectorEngine,
   prepareGeneration,
   setUpKnowledgeServer,
+  type PgvectorDatasetOptions,
 } from '@genai/providers-pgvector';
 import { installJobQueue, PgBossJobQueue } from '@genai/providers-pgboss';
+import { parquetReader } from '@genai/providers-parquet';
 import {
   createPool,
   createPostgresStores,
   ingestSender,
   LocalKeyWrapper,
   PostgresJobRunRecords,
+  PostgresJobRuns,
+  pushSender,
+  runtimeRole,
   workerRole,
 } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
@@ -160,12 +173,16 @@ const scenario = async (
     /** Collects the worker's log lines. */
     logged?: { msg: string; fields: Record<string, unknown> }[];
     progress?: RunProgress;
+    /** The filters the dataset declares, which its generation indexes. */
+    filters?: DatasetConfig['filters'];
+    /** Whether the catalog's latest version of the dataset is a deletion. */
+    deleted?: () => boolean;
   } = {},
 ) => {
   datasets += 1;
   const dataset: DatasetConfig = {
     id: extra.platform ? `digdir/docs-${datasets}` : `${ORG}/docs-${datasets}`,
-    filters: {},
+    filters: extra.filters ?? {},
     options: {},
     generation: `g-handlers-${datasets}`,
     ...(extra.catalogEmbedding ? { embedding: extra.catalogEmbedding } : {}),
@@ -252,6 +269,9 @@ const scenario = async (
       } as unknown as EmbeddingPort;
     },
     ...(extra.bound ? { bound: extra.bound } : {}),
+    ...(extra.deleted
+      ? { deletedFromCatalog: async () => (extra.deleted as () => boolean)() }
+      : {}),
     ...(extra.progress ? { progress: extra.progress } : {}),
     ...(extra.logged
       ? {
@@ -1004,5 +1024,439 @@ describe('copying a dataset into the knowledge database', () => {
     expect(await docsIn(s.generation)).toHaveLength(3);
     expect(await reportOf(run)).toMatchObject({ stored: 3 });
     expect((await reportOf(run))?.failed ?? []).toEqual([]);
+  }, 60_000);
+});
+
+describe('a Parquet pipeline on the knowledge database', () => {
+  const fixture = (name: string) =>
+    new Uint8Array(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../../packages/providers-parquet/src/fixtures',
+          `${name}.parquet`,
+        ),
+      ),
+    );
+  /** A dataset whose Parquet pipeline reads files uploaded to it. */
+  const parquetScenario = async (
+    mapping: Record<string, unknown>,
+    filters: DatasetConfig['filters'] = {},
+  ) => {
+    const blobs = new InMemoryBlobStore();
+    const scratch = await mkdtemp(join(tmpdir(), 'knowledge-parquet-'));
+    const options: IngestSourceOptions = {
+      uploads: blobs,
+      parquet: parquetSourcesOf({ reader: parquetReader(), workingDirectory: scratch }, blobs),
+    };
+    const s = await scenario(
+      { kind: 'parquet', upload: { name: 'innspill.parquet' }, mapping },
+      options,
+      { filters },
+    );
+    const upload = (name: string, file: string) =>
+      blobs.put(
+        { tenant: ORG, path: `${uploadPrefix(s.dataset.id, ORG)}${name}` },
+        fixture(file),
+        'application/vnd.apache.parquet',
+      );
+    return { ...s, blobs, scratch, upload };
+  };
+  /** The API's read pools, as `/api/facets` and a filtered document list read the dataset. */
+  const reader = () =>
+    openKnowledgePools(
+      {
+        host: knowledgeContainer.getHost(),
+        port: knowledgeContainer.getPort(),
+        database: knowledgeContainer.getDatabase(),
+        user: 'knowledge_api',
+        password: 'login-pw',
+      },
+      'api',
+    );
+  const shards = { fields: { id: 'id', title: 'title', text: ['body'] } };
+
+  it('indexes each row once, and its list fields filter and facet like any multiselect field', async () => {
+    const s = await parquetScenario(
+      {
+        fields: {
+          id: 'id',
+          title: 'term',
+          text: ['definition', 'english'],
+          metadata: ['record_id'],
+        },
+        lookups: [
+          {
+            upload: { name: 'records.parquet' },
+            key: 'id',
+            on: 'record_id',
+            fields: ['jurisdiction', { column: 'safety_topics', as: 'topics' }],
+          },
+        ],
+      },
+      { topics: 'multiselect', jurisdiction: 'multiselect' },
+    );
+    await s.upload('innspill.parquet', 'definitions');
+    await s.upload('records.parquet', 'lookup-records');
+
+    const first = await runOnce(s);
+    expect(await reportOf(first.run)).toMatchObject({ new: 26, stored: 26, failed: [] });
+    expect(await docsIn(s.generation)).toHaveLength(26);
+    expect(await readdir(s.scratch)).toEqual([]);
+
+    const api = reader();
+    const connection = pgvectorEngine({ knowledge: api.pools }).adapter.connect({
+      options: { connection: 'knowledge' },
+      timeoutMs: 5000,
+    } as never) as KnowledgeConnection<PgvectorDatasetOptions>;
+    const config: DatasetConfig<PgvectorDatasetOptions> = {
+      ...s.dataset,
+      options: {},
+      allowed: [s.dataset.id],
+    };
+    const facets = await connection.facets(config, ['topics'], {}, signal);
+    const [topic] = facets.topics ?? [];
+    if (!topic) throw new Error('expected a topic facet');
+    expect(topic.count).toBeGreaterThan(0);
+    const page = await connection.documents?.(
+      config,
+      { filters: { topics: [topic.value] }, limit: 100 },
+      signal,
+    );
+    expect(page?.documents.length).toBe(topic.count);
+    for (const doc of page?.documents ?? [])
+      expect(doc.fields.topics as unknown[]).toContain(topic.value);
+    await api.close();
+
+    const second = await runOnce(s);
+    expect(second.sent).toEqual([]);
+    expect(await reportOf(second.run)).toMatchObject({ new: 0, changed: 0, unchanged: 26 });
+  }, 90_000);
+
+  it('a re-upload indexes only the new rows, and a row gone from the file is deleted after two complete listings', async () => {
+    const s = await parquetScenario(shards);
+    await s.upload('innspill.parquet', 'shard-a');
+    await runOnce(s);
+    const ids = async () => (await docsIn(s.generation)).map((d) => d.title).sort();
+    expect(await ids()).toEqual(['Title a', 'Title b']);
+
+    await s.upload('innspill.parquet', 'reshard-a');
+    const second = await runOnce(s);
+    expect(second.sent).toHaveLength(1);
+    expect(await reportOf(second.run)).toMatchObject({ new: 1, unchanged: 1, deleted: 0 });
+    expect(await ids()).toEqual(['Title a', 'Title b', 'Title d']);
+
+    const third = await runOnce(s);
+    expect(await reportOf(third.run)).toMatchObject({ deleted: 1, unchanged: 2 });
+    expect(await ids()).toEqual(['Title b', 'Title d']);
+  }, 90_000);
+
+  it('a missing file fails the listing and deletes nothing, however many runs miss it', async () => {
+    const s = await parquetScenario(shards);
+    const stored = await s.upload('innspill.parquet', 'shard-a');
+    await runOnce(s);
+    await s.blobs.delete(stored);
+
+    for (let i = 0; i < 3; i++) {
+      const run = await startRun(s.dataset.id);
+      await expect(
+        handler(
+          s.work.platform,
+          knowledgeIngestQueue.name,
+        )(job(knowledgeIngestQueue.name, { run, tenant: ORG })),
+      ).rejects.toThrow('the uploaded Parquet file innspill.parquet is not in the dataset');
+      const failed = await runRecords.find(run);
+      if (failed)
+        await runRecords.end(failed, { status: 'failed' }, new Date().toISOString(), {
+          expiredError: 'expired',
+        });
+    }
+    const { rows } = await admin.query<{ missing: number; state: string }>(
+      `select missing, state from src_documents where dataset = $1`,
+      [s.dataset.id],
+    );
+    expect(rows).toEqual([
+      { missing: 0, state: 'stored' },
+      { missing: 0, state: 'stored' },
+    ]);
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['Title a', 'Title b']);
+    expect(await readdir(s.scratch)).toEqual([]);
+  }, 90_000);
+});
+
+describe('knowledge.push-2', () => {
+  /** The API's side on the platform server: push runs and their jobs, as genai_runtime. */
+  let apiQueue: PgBossJobQueue;
+  let apiRuns: PostgresJobRuns;
+
+  beforeAll(async () => {
+    await installJobQueue(platform.pool, knowledgePlatformQueues, {
+      worker: workerRole,
+      readers: [runtimeRole],
+      senders: [runtimeRole],
+    });
+    apiQueue = await PgBossJobQueue.start(platform.runtimePool, { works: false });
+    apiRuns = new PostgresJobRuns(platform.runtimePool, {
+      ...ingestSender(apiQueue),
+      ...pushSender(apiQueue),
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await apiQueue?.stop();
+  });
+
+  /** An upload store that runs `during` once, as a full run's listing has just been read. */
+  class ListingBlobStore extends InMemoryBlobStore {
+    during: (() => Promise<void>) | undefined;
+    override async list(tenant: string, prefix?: string) {
+      const listed = await super.list(tenant, prefix);
+      const during = this.during;
+      this.during = undefined;
+      await during?.();
+      return listed;
+    }
+  }
+
+  /** An upload dataset on the knowledge database, with the API's upload and delete of one file. */
+  const uploads = async (extra: Parameters<typeof scenario>[2] = {}) => {
+    const blobs = new ListingBlobStore();
+    const s = await scenario({ kind: 'upload' }, { uploads: blobs }, extra);
+    const prefix = uploadPrefix(s.dataset.id, ORG);
+    const record = (name: string) => uploadDocumentId(ORG, `${prefix}${name}`);
+    const put = (name: string, text: string) =>
+      blobs.put(
+        { tenant: ORG, path: `${prefix}${name}` },
+        new TextEncoder().encode(text),
+        'text/markdown',
+      );
+    const remove = (name: string) => blobs.delete({ tenant: ORG, path: `${prefix}${name}` });
+    /** The API's push run of these files, as an upload or a delete starts it. */
+    const pushed = async (...names: string[]) => {
+      const now = new Date().toISOString();
+      const started = await apiRuns.push({
+        id: crypto.randomUUID(),
+        dataset: s.dataset.id,
+        pipeline: 'docs',
+        pipelineVersion: 1,
+        backend: 'index-writer',
+        startedBy: 'employee:test:kari',
+        startedAt: now,
+        admittedAt: now,
+        records: names.map(record),
+      });
+      if (!started.ok) throw new Error(started.message);
+      return started;
+    };
+    const pushJob = (run: string, name: string) =>
+      job(knowledgePush2Queue.name, {
+        run,
+        tenant: ORG,
+        dataset: s.dataset.id,
+        record: record(name),
+      });
+    /** The worker's push job of one file, then each index job it sent. */
+    const pushAndIndex = async (run: string, name: string) => {
+      // As pg-boss would once the job is done, which frees its file's key for the next push.
+      await platform.pool.query(
+        `update pgboss.job set state = 'completed', completed_on = now()
+          where name = 'knowledge.push-2' and data ->> 'run' = $1 and data ->> 'record' = $2`,
+        [run, record(name)],
+      );
+      const before = s.sent.length;
+      await handler(s.work.platform, knowledgePush2Queue.name)(pushJob(run, name));
+      for (const data of s.sent.slice(before))
+        await handler(
+          s.work.knowledge,
+          knowledgeIndexQueue.name,
+        )(job(knowledgeIndexQueue.name, data));
+      return s.sent.slice(before);
+    };
+    return { ...s, blobs, put, remove, pushed, pushJob, pushAndIndex, record };
+  };
+
+  const filesOf = async (dataset: string, document: string) =>
+    (
+      await admin.query<{ sha256: string }>(
+        `select f.sha256 from src_files f join src_documents d
+            on d.dataset = f.dataset and d.id = f.document
+          where f.dataset = $1 and f.document = $2 and d.state is distinct from 'deleted'`,
+        [dataset, document],
+      )
+    ).rows.map((r) => r.sha256);
+
+  const pushJobsOf = async (run: string) =>
+    (
+      await platform.pool.query<{ state: string; singleton_key: string }>(
+        `select state, singleton_key from pgboss.job where name = 'knowledge.push-2'
+          and data ->> 'run' = $1`,
+        [run],
+      )
+    ).rows;
+
+  it('a file sent again while its push job runs reaches search with the newer file', async () => {
+    const s = await uploads();
+    await s.put('veileder.md', '# Veileder\n\nFørste utgave.');
+    const first = await s.pushed('veileder.md');
+    // The first push job is taken: it runs, and reads the file as it is now.
+    await platform.pool.query(
+      `update pgboss.job set state = 'active', started_on = now()
+        where name = 'knowledge.push-2' and data ->> 'run' = $1`,
+      [first.value.id],
+    );
+    await handler(
+      s.work.platform,
+      knowledgePush2Queue.name,
+    )(s.pushJob(first.value.id, 'veileder.md'));
+
+    // Sent again while it runs: a queue that kept one job per file would refuse this one.
+    await s.put('veileder.md', '# Veileder\n\nAndre utgave.');
+    const second = await s.pushed('veileder.md');
+    expect(second.joined).toBeUndefined();
+    expect(await pushJobsOf(second.value.id)).toEqual([
+      { state: 'created', singleton_key: `${s.dataset.id}#${s.record('veileder.md')}` },
+    ]);
+
+    await s.pushAndIndex(second.value.id, 'veileder.md');
+    for (const data of s.sent)
+      await handler(
+        s.work.knowledge,
+        knowledgeIndexQueue.name,
+      )(job(knowledgeIndexQueue.name, data));
+    const texts = (await chunkTexts(s.generation)).join(' ');
+    expect(texts).toContain('Andre utgave.');
+    expect(texts).not.toContain('Første utgave.');
+  }, 60_000);
+
+  it('a file deleted and uploaded again before its push runs stays searchable', async () => {
+    const s = await uploads();
+    await s.put('veileder.md', '# Veileder\n\nSlik søker du.');
+    const first = await s.pushed('veileder.md');
+    await s.pushAndIndex(first.value.id, 'veileder.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['veileder']);
+    // Its jobs have ended, so the reconciler ends it.
+    await runRecords.end(first.value, { status: 'succeeded' }, new Date().toISOString(), {
+      expiredError: 'expired',
+    });
+
+    await s.remove('veileder.md');
+    const deleted = await s.pushed('veileder.md');
+    await s.put('veileder.md', '# Veileder\n\nSlik søker du.');
+    // Its push is already queued and reads the file when it runs, so this one joins it.
+    const again = await s.pushed('veileder.md');
+    expect(again).toMatchObject({ joined: deleted.value.id, value: { status: 'succeeded' } });
+    expect(await pushJobsOf(again.value.id)).toEqual([]);
+
+    await s.pushAndIndex(deleted.value.id, 'veileder.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['veileder']);
+    expect((await chunkTexts(s.generation)).join(' ')).toContain('Slik søker du.');
+  }, 60_000);
+
+  it('a push that joins names the run whose job is queued', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    await s.put('b.md', '# B\n\nInnhold i b.');
+    const first = await s.pushed('a.md');
+    const second = await s.pushed('b.md');
+    const third = await s.pushed('a.md');
+    expect(third.joined).toBe(first.value.id);
+    expect(second.joined).toBeUndefined();
+  }, 60_000);
+
+  it('deleting an uploaded file removes its document at once, without a run', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    await s.put('b.md', '# B\n\nInnhold i b.');
+    const added = await s.pushed('a.md', 'b.md');
+    await s.pushAndIndex(added.value.id, 'a.md');
+    await s.pushAndIndex(added.value.id, 'b.md');
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['a', 'b']);
+
+    await s.remove('a.md');
+    const removed = await s.pushed('a.md');
+    await s.pushAndIndex(removed.value.id, 'a.md');
+    expect((await docsIn(s.generation)).map((d) => d.title)).toEqual(['b']);
+    expect(await reportOf(removed.value.id)).toMatchObject({ deleted: 1 });
+  }, 60_000);
+
+  it('a handler run twice leaves the same result (knowledge.push-2)', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    const push = handler(s.work.platform, knowledgePush2Queue.name);
+    await push(s.pushJob(value.id, 'a.md'));
+    await push(s.pushJob(value.id, 'a.md'));
+    const { rows: queued } = await admin.query(
+      `select id from pgboss.job where name = 'knowledge.index' and data ->> 'run' = $1`,
+      [value.id],
+    );
+    expect(queued).toHaveLength(1);
+    const index = handler(s.work.knowledge, knowledgeIndexQueue.name);
+    const data = s.sent.at(-1) as Record<string, string>;
+    await index(job(knowledgeIndexQueue.name, data));
+    const once = { docs: await docsIn(s.generation), chunks: await chunkTexts(s.generation) };
+    await push(s.pushJob(value.id, 'a.md'));
+    await index(job(knowledgeIndexQueue.name, data));
+    expect({ docs: await docsIn(s.generation), chunks: await chunkTexts(s.generation) }).toEqual(
+      once,
+    );
+    const v = await versions(s.dataset.id, s.generation);
+    expect(v?.data_version).toBe('1');
+    expect(v?.last_change).toBe('1');
+  }, 60_000);
+
+  it('a full run keeps a file pushed while it listed the folder', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const first = await s.pushed('a.md');
+    await s.pushAndIndex(first.value.id, 'a.md');
+    // The full run has listed only a.md when b.md is uploaded and pushed.
+    s.blobs.during = async () => {
+      await s.put('b.md', '# B\n\nInnhold i b.');
+      const pushed = await s.pushed('b.md');
+      await s.pushAndIndex(pushed.value.id, 'b.md');
+    };
+    await runOnce(s);
+    expect((await docsIn(s.generation)).map((d) => d.title).sort()).toEqual(['a', 'b']);
+  }, 60_000);
+
+  it('a full run leaves a file pushed again while it ran at its newer version', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nFørste utgave.');
+    const first = await s.pushed('a.md');
+    await s.pushAndIndex(first.value.id, 'a.md');
+    // The full run lists the second version, and the third is pushed before it writes its plan.
+    await s.put('a.md', '# A\n\nAndre utgave.');
+    s.blobs.during = async () => {
+      const third = await s.put('a.md', '# A\n\nTredje utgave.');
+      const pushed = await s.pushed('a.md');
+      await s.pushAndIndex(pushed.value.id, 'a.md');
+      expect(await filesOf(s.dataset.id, s.record('a.md'))).toEqual([third.sha256]);
+    };
+    await runOnce(s);
+    const newest = await s.blobs.head({
+      tenant: ORG,
+      path: `${uploadPrefix(s.dataset.id, ORG)}a.md`,
+    });
+    expect(await filesOf(s.dataset.id, s.record('a.md'))).toEqual([newest?.sha256]);
+    expect((await chunkTexts(s.generation)).join(' ')).toContain('Tredje utgave.');
+  }, 60_000);
+
+  it('a push job delivered again counts its document once', async () => {
+    const s = await uploads();
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    const push = handler(s.work.platform, knowledgePush2Queue.name);
+    await push(s.pushJob(value.id, 'a.md'));
+    await push({ ...s.pushJob(value.id, 'a.md'), retryCount: 1 });
+    expect(await reportOf(value.id)).toMatchObject({ new: 1, unchanged: 0 });
+  }, 60_000);
+
+  it('a push into a dataset the catalog has deleted writes nothing', async () => {
+    const s = await uploads({ deleted: () => true });
+    await s.put('a.md', '# A\n\nInnhold i a.');
+    const { value } = await s.pushed('a.md');
+    expect(await s.pushAndIndex(value.id, 'a.md')).toEqual([]);
+    expect(await docsIn(s.generation)).toEqual([]);
   }, 60_000);
 });

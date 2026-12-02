@@ -377,6 +377,27 @@ describe('upload source', () => {
     expect(chunks.join('\n')).not.toContain('Nei');
   });
 
+  it('leaves an uploaded Parquet file out: it is a table for a parquet pipeline, not a document', async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant, path: `${prefix}veileder.md` },
+      encoder.encode('# Veileder\n\nSlik søker du.'),
+      'text/markdown',
+    );
+    await blobs.put(
+      { tenant, path: `${prefix}innspill.parquet` },
+      encoder.encode('PAR1'),
+      'application/vnd.apache.parquet',
+    );
+
+    const { docs, result } = await ingest(uploadSource({ blobs, tenant, prefix }));
+
+    expect(result.stored).toBe(1);
+    expect(result.skipped).toBe(0);
+    expect(result.skippedDocuments ?? []).toEqual([]);
+    expect(docs.map((d) => d.path)).toEqual(['veileder.md']);
+  });
+
   it('a re-upload updates the same document and a removed file is gone after the next run', async () => {
     const engine = memoryEngine({ vectors: false });
     const dataset = { id: 'veiledning', filters: {}, options: {} };
