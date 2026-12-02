@@ -356,6 +356,20 @@ describe('numbered excerpts, linked both ways', () => {
     expect(screen.queryByText(/^Utdrag \d/)).toBeNull();
   });
 
+  it('reads as an answer without footnotes when no footnote pairs, its passages in view', () => {
+    const plain = draw();
+    const without = document.body.textContent;
+    plain.unmount();
+    for (const citations of [[], cite('kudos::gone-1'), [{ index: 99 }]]) {
+      const { unmount } = draw({ citations });
+      expect(screen.queryByText('Ikke vist til i svaret')).toBeNull();
+      expect(screen.queryByText(/^Utdrag \d/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Vis utdrag fra dokumentet/ })).toBeNull();
+      expect(document.body.textContent).toBe(without);
+      unmount();
+    }
+  });
+
   it('numbers nothing and links nothing back without the answer’s footnotes', () => {
     draw({ onShowUse: () => {} });
     expect(screen.queryByText(/^Utdrag \d/)).toBeNull();

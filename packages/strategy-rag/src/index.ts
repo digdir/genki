@@ -13,6 +13,7 @@ import {
   citedExcerpts,
   defaultGenerationPrompt,
   documentKey,
+  dropUnknownMarkers,
   generationPromptFor,
   modelRoles,
   sessionFor,
@@ -265,12 +266,17 @@ export const createRagSingleShot = (options: RagOptions): Strategy<RagRuntimeCon
       citeBy === 'excerpt'
         ? locateSentences(written, numbered.index, numbered.chunks)
         : unlocated(written, numbered.index);
-    const text = located.text;
+    // In excerpt mode, a [N] that names no excerpt leads nowhere, so it is dropped, as agent-loop does.
+    const text =
+      citeBy === 'excerpt' ? dropUnknownMarkers(located.text, located.index) : located.text;
     const citations = parseCitations(text, located.index);
     const byId = new Map(numbered.chunks.map((c) => [c.chunkId, c]));
-    // Resolving sentence ids renumbers the footnotes, so the streamed text is replaced.
-    if (citeBy === 'excerpt' && text !== withoutSentenceIds(written)) {
-      yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'renumbered' } };
+    // Resolving sentence ids renumbers the footnotes, and dropping a marker changes the text,
+    // so the streamed text is replaced once.
+    const streamed = withoutSentenceIds(written);
+    if (citeBy === 'excerpt' && text !== streamed) {
+      const reason = located.text !== streamed ? 'renumbered' : 'unknown-markers';
+      yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason } };
       yield { type: 'kernel.part.delta', data: { text } };
     }
     yield {

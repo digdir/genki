@@ -14,6 +14,7 @@ import {
   type ModelPort,
 } from '@genai/port-model';
 import {
+  excerptCitationInstruction,
   SOURCES_MIME,
   type Chunk,
   type SearchDetection,
@@ -630,6 +631,62 @@ describe('rag-single-shot citing by excerpt', () => {
       .join('');
     expect(streamed).not.toMatch(/\[\d+:/);
     expect(JSON.stringify(out.text?.body)).not.toMatch(/\[\d+:/);
+  });
+
+  it('replaces the streamed answer once with the renumbered text after a renumbered notice', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [3:2] og [1:1-2].', { stream: true }),
+    );
+
+    const at = out.events.findIndex(
+      (e) =>
+        e.type === 'kernel.notice' && (e.data as { stage?: string }).stage === 'answer-discarded',
+    );
+    expect(out.events[at]?.data).toEqual({ stage: 'answer-discarded', reason: 'renumbered' });
+    const after = out.events
+      .slice(at + 1)
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text);
+    expect(after).toEqual(['Svar [1] og [2].']);
+  });
+
+  it('drops a marker that names no excerpt in an excerpt answer', async () => {
+    const out = await run(
+      excerptConfig,
+      sameDocument(),
+      model('Svar [2] og [7].', { stream: true }),
+    );
+
+    expect(out.text?.body).toEqual({ kind: 'text', text: 'Svar [2] og.' });
+    expect(
+      (out.text?.meta as { citations: { index: number }[] }).citations.map((c) => c.index),
+    ).toEqual([2]);
+    const at = out.events.findIndex(
+      (e) =>
+        e.type === 'kernel.notice' && (e.data as { stage?: string }).stage === 'answer-discarded',
+    );
+    expect(out.events[at]?.data).toEqual({ stage: 'answer-discarded', reason: 'unknown-markers' });
+    const after = out.events
+      .slice(at + 1)
+      .filter((e) => e.type === 'kernel.part.delta')
+      .map((e) => (e.data as { text: string }).text);
+    expect(after).toEqual(['Svar [2] og.']);
+  });
+
+  it('asks the model to cite excerpts by sentence only when the service cites excerpts', async () => {
+    const byExcerpt = await run(excerptConfig, sameDocument(), model('Svar [2].'));
+    const byDocument = await run(
+      { strategy: { generate: true }, model: { primary: 'primary', tenant: '991825827' } },
+      sameDocument(),
+      model('Svar [2].'),
+    );
+
+    const promptOf = (out: { seen: ChatRequest[] }) =>
+      (out.seen[0]?.messages ?? []).map((m) => String(m.content)).join('\n');
+    expect(promptOf(byExcerpt)).toContain(excerptCitationInstruction);
+    expect(promptOf(byDocument)).not.toContain(excerptCitationInstruction);
   });
 
   it('sends only the cited excerpts as sources in excerpt mode, and every excerpt read when the answer cites nothing', async () => {

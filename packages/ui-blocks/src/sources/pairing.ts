@@ -1,6 +1,9 @@
 import type { SourceDocument, SourceExcerpt, TextQuote } from './types.js';
 
-/** What the footnotes name: `excerpt` when every one names its excerpt, else `document`. */
+/**
+ * What the footnotes name: `excerpt` when every one names its excerpt and at least one pairs
+ * with a shown excerpt, else `document`.
+ */
 export type CitationMode = 'excerpt' | 'document';
 
 /** One footnote in the answer, in the answer's order: what it cites. */
