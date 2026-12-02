@@ -1436,7 +1436,7 @@ export const answeredTurn = (
 export const chatTurn = (draft: Record<string, unknown>, message: string): AssistantTurn => {
   const t = message.toLowerCase();
   const spec = (draft as Partial<ServiceDefinition>).spec;
-  const m = modelFor(spec?.model?.primary ?? '', spec?.model?.residency);
+  const m = modelFor(spec?.model?.primary ?? '');
   if (/kost|pris|koste|dyr/.test(t)) {
     const agent = spec?.strategy?.id === 'agent-loop';
     const ore = m.ore * (agent ? 3 : 1);
