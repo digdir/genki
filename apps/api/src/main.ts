@@ -85,6 +85,7 @@ import {
   revokesTestIdEra,
 } from './testid-era.js';
 import { clientRegistry, notifyingClients, type ClientListener } from './frontends.js';
+import { auditTargetNames } from './audit-target-names.js';
 import { actorNames } from './actor-names.js';
 import {
   databaseHosts,
@@ -884,6 +885,7 @@ const app = createApp(version, {
     unmaskedInput: platform.unmaskedInput,
     themeProblems: platform.themeProblems,
     names: actorNames(configEntries),
+    targetNames: auditTargetNames(configEntries, platformTenant),
     lockdown,
     rightsFromEntraGroups: accessPeople.kind === 'entra-groups',
     loginRefusal: async (request) => {

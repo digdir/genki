@@ -452,6 +452,7 @@ const migrations: string[] = [
      reason text not null
    )`,
   `create index if not exists admin_audit_tenant on admin_audit (tenant, seq)`,
+  `alter table admin_audit add column if not exists via text`,
   ...tenantIsolation('admin_audit'),
   `create or replace trigger admin_audit_append_only before update or delete on admin_audit
      for each row execute function refuse_change()`,

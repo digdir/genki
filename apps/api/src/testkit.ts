@@ -192,6 +192,7 @@ export const setup = (
     lifecycle?: PlatformOptions['lifecycle'];
     organisationName?: PlatformOptions['organisationName'];
     registeredName?: PlatformOptions['registeredName'];
+    targetNames?: PlatformOptions['targetNames'];
     settings?: SettingDefinition[];
   } = {},
 ) => {
@@ -225,6 +226,7 @@ export const setup = (
       ...(options.lifecycle ? { lifecycle: options.lifecycle } : {}),
       ...(options.organisationName ? { organisationName: options.organisationName } : {}),
       ...(options.registeredName ? { registeredName: options.registeredName } : {}),
+      ...(options.targetNames ? { targetNames: options.targetNames } : {}),
     },
   });
   const send = (path: string, who: string | undefined, init: SendInit = {}) =>

@@ -17,6 +17,7 @@ import {
   showOperatorNamesToOperators,
   type ActorNames,
 } from './actor-names.js';
+import type { AuditTargetNames } from './audit-target-names.js';
 import { createAdmin, type Admin, type AdminOptions, type ModelAdmin } from './admin.js';
 import { acceptDecodedIds } from './decoded-ids.js';
 import { registerDefinitionRoutes, type DefinitionsApiOptions } from './definitions.js';
@@ -161,6 +162,7 @@ export type PlatformOptions = Authentication & {
   unmaskedInput?: DefinitionsApiOptions['unmaskedInput'];
   themeProblems?: DefinitionsApiOptions['themeProblems'];
   names?: ActorNames;
+  targetNames?: AuditTargetNames;
   now?: () => Date;
   lockdown?: boolean;
   rightsFromEntraGroups?: boolean;
@@ -357,6 +359,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
         : {}),
       ...(options.platform.lifecycle ? { lifecycle: options.platform.lifecycle } : {}),
       ...(options.platform.names ? { names: options.platform.names } : {}),
+      ...(options.platform.targetNames ? { targetNames: options.platform.targetNames } : {}),
       ...(options.platform.drafts ? { drafts: options.platform.drafts } : {}),
       ...(options.platform.now ? { now: options.platform.now } : {}),
       lockdown,

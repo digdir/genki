@@ -216,6 +216,7 @@ export interface AuditEntry {
   action: string;
   actor: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
