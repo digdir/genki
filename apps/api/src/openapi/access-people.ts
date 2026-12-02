@@ -45,7 +45,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/access/people',
     summary:
-      "The people in the tenant's organisation who hold a platform right in Altinn, with those rights. Any member",
+      "The people in the tenant's organisation who hold a platform right in Altinn, with those rights. Any member who holds at least one platform right",
     description:
       "Read from Altinn access management through the organisation's system user, and kept for two minutes. When Altinn fails, the last list read is served with `stale: true`. When Entra groups give the rights (no `ALTINN_PEOPLE_URL` or `ALTINN_PDP_URL`, an Entra group setting, and mock rights not asked for), `people` is empty and `source` is `entra-groups`. Reads are not audited.",
     request: { params: z.object({ tenant }) },
@@ -66,6 +66,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
         'People and rights',
       ),
       401: problem('Not signed in'),
+      403: problem('`no_platform_right`: a member without any platform right in this tenant'),
       404: problem('Not a member of this tenant'),
       503: problem(
         '`altinn_not_configured`: no Altinn connection; `altinn_unavailable`: Altinn did not answer and no earlier list is kept',
@@ -75,7 +76,8 @@ export const accessPeopleRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/access/services',
-    summary: "The tenant's services that are limited to selected people. Any member",
+    summary:
+      "The tenant's services that are limited to selected people. Any member who holds at least one platform right",
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(
@@ -89,6 +91,7 @@ export const accessPeopleRoutes: RouteConfig[] = [
         'Limited services',
       ),
       401: problem('Not signed in'),
+      403: problem('`no_platform_right`: a member without any platform right in this tenant'),
       404: problem('Not a member of this tenant'),
     },
   }),

@@ -230,6 +230,7 @@ export const problems = {
   status504: 'A service behind the platform did not answer in time',
   altinnNotConnected: 'Altinn is not connected',
   altinnUnavailable: 'Altinn did not answer',
+  noPlatformRight: 'You need a right in the organisation to see who has access',
   definitionOutdated:
     'Version {version} of {service} no longer fits the platform: {problem}. Use the newest version, {latest}.',
   definitionOutdatedNewest:

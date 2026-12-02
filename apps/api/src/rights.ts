@@ -1,4 +1,4 @@
-import type { Principal } from '@genai/contracts';
+import { rightLabelsByLanguage, type Principal } from '@genai/contracts';
 import {
   carriesAltinnActions,
   isTestRunnerKey,
@@ -19,13 +19,7 @@ export type Right =
 
 export const rights: readonly Right[] = PLATFORM_RIGHTS;
 
-export const rightLabels: Readonly<Record<Right, string>> = {
-  'use-services': 'Bruke tjenester',
-  'manage-services': 'Administrere tjenester',
-  'manage-datasets': 'Administrere dokumentsamlinger',
-  'register-building-blocks': 'Legge til i katalogen',
-  'view-usage': 'Se forbruk og kostnad',
-};
+export const rightLabels: Readonly<Record<Right, string>> = rightLabelsByLanguage.nb;
 
 export interface RightProblem {
   type: 'about:blank';
@@ -253,6 +247,8 @@ export const adminActionRights: Readonly<
   'platform.task.review.edit': 'use-services',
   'platform.task.review.approve': 'use-services',
   'platform.run.cancel': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.run.approve': (input) => (input.own === true ? 'use-services' : 'manage-services'),
+  'platform.run.reject': (input) => (input.own === true ? 'use-services' : 'manage-services'),
   'platform.eval-run.cancel': (input) => (input.own === true ? 'use-services' : 'manage-services'),
   'platform.quota.request': 'manage-services',
   'platform.quota.decide': 'operator',

@@ -84,6 +84,7 @@ export const demos = defineNamespace({
   recordedText: 'Videoen ligger nå på demosiden.',
   toDemo: 'Gå til demoen',
   failedTitle: 'Opptaket feilet på steg {step} av {steps}',
+  failedBeforeStartTitle: 'Opptaket stoppet før første steg',
   failedStartTitle: 'Startsiden ble aldri klar',
   failedStartText:
     'Opptakeren ventet på at startsiden skulle vise «{ready}», men det skjedde ikke innen 30 sekunder.',

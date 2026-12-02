@@ -751,7 +751,9 @@ export const SetupTab = ({
 }: Props) => {
   const t = useT();
   const userName = useUserName();
-  const canManage = useRights().has('manage-services');
+  const rights = useRights();
+  const canManage = rights.has('manage-services');
+  const canCreateDataset = rights.has('manage-datasets');
   const modelList = modelCatalog ?? models;
   const [liveModels, retryModels] = useAsync(
     (signal) =>
@@ -2127,13 +2129,13 @@ export const SetupTab = ({
           return live ? (
             <div className="stack area-stack">
               {sourcesArea}
-              <MoreSources service={keptKey} readOnly={readOnly} />
+              <MoreSources service={serviceId} canCreate={!readOnly && canCreateDataset} />
             </div>
           ) : (
             <>
               {askButton('setupList.askSources')}
               {knowledgeBody}
-              <MoreSources service={keptKey} readOnly={readOnly} />
+              <MoreSources service={serviceId} canCreate={false} />
             </>
           );
         case 'input':
