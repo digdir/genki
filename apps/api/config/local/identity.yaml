@@ -11,25 +11,13 @@ organisations:
   - { orgno: '897069651', name: DDG Fitness Oslo, unitType: BEDR, partyId: 500001 }
 
 resourceNames:
-  urn:altinn:resource:digdir-genai-platform: Digdirs plattform for generativ KI
+  urn:altinn:resource:digdir-genai-platform: Generativ KI-plattform
 
-# Rights are listed in apps/api/src/rights.ts; read stays because invoking a service asks for it.
+# As ADR 0036: DAGL gets every action, everyone else gets single rights delegated in party.resources.
 resourcePolicies:
   urn:altinn:resource:digdir-genai-platform:
     rules:
-      - roles: [DAGL, LEDE]
-        actions:
-          [
-            read,
-            write,
-            use-services,
-            manage-services,
-            manage-datasets,
-            register-building-blocks,
-            view-usage,
-          ]
-      - { accessPackages: ['urn:altinn:accesspackage:ki-tjenester'], actions: [read, use-services] }
-      - accessPackages: ['urn:altinn:accesspackage:ki-administrasjon']
+      - roles: [DAGL]
         actions:
           [
             read,
@@ -48,8 +36,9 @@ persons:
     description: Fagansvarlig i Digdir med alle rettigheter, også Registrere byggeklosser
     parties:
       - orgno: '991825827'
-        accessPackages:
-          ['urn:altinn:accesspackage:ki-tjenester', 'urn:altinn:accesspackage:ki-administrasjon']
+        resources:
+          urn:altinn:resource:digdir-genai-platform:
+            [use-services, manage-services, manage-datasets, register-building-blocks, view-usage]
 
   - pid: '02027012345'
     name: Ola Drift
@@ -67,17 +56,18 @@ persons:
       - { orgno: '405003309', roles: [DAGL] }
       - orgno: '991825827'
         resources:
-          urn:altinn:resource:digdir-genai-platform:
-            [read, use-services, manage-datasets, view-usage]
+          urn:altinn:resource:digdir-genai-platform: [use-services, manage-datasets, view-usage]
 
   - pid: '04047012345'
     name: Erik Larsen
     userId: 20004
-    description: Leder i NAV, regnskapsfører uten tilgang i DDG Fitness AS, bare Bruke tjenester i underenheten i Oslo
+    description: Styreleder uten rettigheter i NAV, regnskapsfører uten tilgang i DDG Fitness AS, bare Bruke tjenester i underenheten i Oslo
     parties:
       - { orgno: '889640782', roles: [LEDE] }
       - { orgno: '897069650', roles: [REGNA] }
-      - { orgno: '897069651', accessPackages: ['urn:altinn:accesspackage:ki-tjenester'] }
+      - orgno: '897069651'
+        resources:
+          urn:altinn:resource:digdir-genai-platform: [use-services]
 
   - pid: '05057012345'
     name: Hensynsløs Måke

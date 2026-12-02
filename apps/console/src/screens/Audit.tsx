@@ -380,10 +380,13 @@ export const Audit = ({ api, now = () => new Date() }: { api: ApiClient; now?: (
       ? t('auditLog.actionWithTarget', { action: label, target })
       : label;
   };
-  const whoOf = (e: AuditEntry) =>
-    e.actorName && orgOf(e) === 'Digdir'
-      ? t('auditLog.digdirPerson', { name: e.actorName })
-      : personOf(e);
+  const whoOf = (e: AuditEntry) => {
+    const who =
+      e.actorName && orgOf(e) === 'Digdir'
+        ? t('auditLog.digdirPerson', { name: e.actorName })
+        : personOf(e);
+    return e.via === 'design-connector' ? t('auditLog.viaClaude', { who }) : who;
+  };
   const exportCsv = async () => {
     if (exporting || blocked) return;
     setExporting(true);

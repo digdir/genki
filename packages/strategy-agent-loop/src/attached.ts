@@ -5,25 +5,33 @@ import type { Chunk } from './workspace.js';
 export const attachedMeta = 'attached';
 
 const chunkChars = 3000;
-const totalChars = 24000;
+/** The attached text a question may carry, all files together; the intake refuses more (ADR 0077). */
+export const attachedTextLimit = 100_000;
 
 export const attachedChunks = (input: Input): Chunk[] => {
-  let left = totalChars;
+  let left = attachedTextLimit;
+  // A PDF comes as one part a page, all with the file's sha256: positions run on across its pages.
+  const positions = new Map<string, number>();
   return (input.parts ?? []).flatMap((part, n) => {
     if (part.meta?.[attachedMeta] !== true || part.body.kind !== 'text') return [];
     const name = typeof part.meta.name === 'string' ? part.meta.name : `document-${n + 1}`;
     const id = typeof part.meta.sha256 === 'string' ? part.meta.sha256 : String(n);
+    const page = typeof part.meta.page === 'number' ? part.meta.page : undefined;
     const text = part.body.text.slice(0, Math.max(left, 0));
     left -= text.length;
     const pieces: Chunk[] = [];
-    for (let i = 0; i * chunkChars < text.length; i += 1)
+    for (let i = 0; i * chunkChars < text.length; i += 1) {
+      const position = positions.get(id) ?? 0;
+      positions.set(id, position + 1);
       pieces.push({
-        chunkId: `attached:${id}:${i}`,
+        chunkId: page === undefined ? `attached:${id}:${i}` : `attached:${id}:${page}:${i}`,
         document: `attached:${id}`,
-        position: i,
+        position,
         title: name,
+        ...(page === undefined ? {} : { page }),
         content: text.slice(i * chunkChars, (i + 1) * chunkChars),
       });
+    }
     return pieces;
   });
 };

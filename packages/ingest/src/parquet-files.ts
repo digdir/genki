@@ -1,10 +1,8 @@
 import { mkdir, mkdtemp, open, rm, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob } from 'node:path';
+import type { BlobStore } from '@genai/port-blob';
 import {
-  defaultFetchPolicy,
-  guardedFetchBytes,
-  guardedFetchStream,
   huggingFaceFile,
   huggingFaceFileUrl,
   huggingFaceOrigin,
@@ -13,17 +11,44 @@ import {
   parquetColumns,
   parquetLookupTable,
   parquetSource,
-  type GuardedFetchOptions,
+  parquetUploadName,
+  parquetUploadOrigin,
   type HuggingFaceSource,
   type ParquetFile,
   type ParquetLookup,
   type ParquetLookupTable,
+  type ParquetReader,
+} from './parquet.js';
+import {
+  readsParquetUpload,
+  uploadPrefix,
+  type ParquetSources,
   type ParquetSourceSpec as ParquetSpec,
-} from '@genai/ingest';
-import type { ParquetAccess } from './index-ingestion.js';
+  type SourceScope,
+} from './pipeline-sources.js';
+import {
+  defaultFetchPolicy,
+  guardedFetchBytes,
+  guardedFetchStream,
+  type GuardedFetchOptions,
+} from './website.js';
+
+/** How the platform reads Parquet files: its reader, scratch directory and limits. */
+export interface ParquetAccess {
+  reader: ParquetReader;
+  workingDirectory?: string;
+  maxBytes?: number;
+  fetch?: typeof fetch;
+  readTimeoutMs?: number;
+}
 export const parquetReadTimeoutMs = 120_000;
 export const defaultParquetMaxBytes = 1024 * 1024 * 1024;
 const maxShards = 1000;
+
+/** Where a run reads uploaded files: its tenant and the pipeline's own dataset, nothing wider. */
+export interface ParquetUploads extends SourceScope {
+  blobs?: Pick<BlobStore, 'get'>;
+}
 
 const hfUrl = (source: HuggingFaceSource, file: string) =>
   huggingFaceFileUrl({ dataset: source.dataset, revision: source.revision, file });
@@ -37,8 +62,17 @@ export const lookupUrl = (source: Pick<ParquetSpec, 'huggingface'>, lookup: Parq
 };
 
 export const parquetLocation = (
-  source: Pick<ParquetSpec, 'url' | 'urls' | 'huggingface' | 'table'>,
+  source: Pick<ParquetSpec, 'url' | 'urls' | 'huggingface' | 'table'> &
+    Partial<Pick<ParquetSpec, 'upload'>>,
+  scope?: SourceScope,
 ) => {
+  if (source.upload) {
+    if (!scope) throw new Error('an uploaded Parquet file needs its dataset');
+    return {
+      url: '',
+      origin: parquetUploadOrigin(scope.tenant, scope.dataset, source.upload.name),
+    };
+  }
   const hf = source.huggingface;
   if (hf && 'file' in hf) return { url: huggingFaceFileUrl(hf), origin: huggingFaceOrigin(hf) };
   if (hf) return { url: '', origin: `hf://datasets/${hf.dataset}?table=${hf.table}` };
@@ -53,6 +87,7 @@ const policyFor = (access: ParquetAccess) => ({
 });
 
 const shardUrls = async (source: ParquetSpec, access: ParquetAccess, web: GuardedFetchOptions) => {
+  if (source.upload) return [];
   const hf = source.huggingface;
   if (!hf || 'file' in hf) return [...new Set(source.urls ?? [parquetLocation(source).url])].sort();
   if (Array.isArray(hf.files)) return [...new Set(hf.files)].sort().map((file) => hfUrl(hf, file));
@@ -125,6 +160,7 @@ export const parquetSourceOf = (
   access: ParquetAccess,
   source: ParquetSpec,
   web: GuardedFetchOptions = {},
+  uploads?: ParquetUploads,
 ) => {
   const fetchOptions = { ...web, ...(access.fetch ? { fetch: access.fetch } : {}) };
   const scratch = async () => {
@@ -132,9 +168,11 @@ export const parquetSourceOf = (
     await mkdir(root, { recursive: true });
     return root;
   };
-  // Downloads one file into a private scratch directory. dispose() closes the file and removes
-  // the directory; a failed download disposes before it rethrows.
-  const download = async (url: string, maxBytes: number, name: string) => {
+  // One private scratch file; dispose() removes it, and a failed fill disposes before rethrowing.
+  const scratchFile = async (
+    name: string,
+    fill: (write: (chunk: Uint8Array) => Promise<void>) => Promise<void>,
+  ) => {
     const directory = await mkdtemp(join(await scratch(), 'genki-parquet-'));
     let handle: FileHandle | undefined;
     const dispose = async () => {
@@ -148,29 +186,22 @@ export const parquetSourceOf = (
       const opened = await open(join(directory, name), 'wx+', 0o600);
       handle = opened;
       let size = 0;
-      await guardedFetchStream(
-        url,
-        policyFor(access),
-        Math.min(maxBytes, access.maxBytes ?? defaultParquetMaxBytes),
-        async (chunk) => {
-          // FileHandle.write may make a short write.
-          let offset = 0;
-          while (offset < chunk.byteLength) {
-            fetchOptions.signal?.throwIfAborted();
-            const { bytesWritten } = await opened.write(
-              chunk,
-              offset,
-              chunk.byteLength - offset,
-              size,
-            );
-            if (bytesWritten === 0)
-              throw new Error('Parquet temporary file write made no progress');
-            offset += bytesWritten;
-            size += bytesWritten;
-          }
-        },
-        fetchOptions,
-      );
+      await fill(async (chunk) => {
+        // FileHandle.write may make a short write.
+        let offset = 0;
+        while (offset < chunk.byteLength) {
+          fetchOptions.signal?.throwIfAborted();
+          const { bytesWritten } = await opened.write(
+            chunk,
+            offset,
+            chunk.byteLength - offset,
+            size,
+          );
+          if (bytesWritten === 0) throw new Error('Parquet temporary file write made no progress');
+          offset += bytesWritten;
+          size += bytesWritten;
+        }
+      });
       const file: ParquetFile = {
         byteLength: size,
         slice: async (start, end = size) => {
@@ -198,13 +229,45 @@ export const parquetSourceOf = (
       throw error;
     }
   };
+  const limitOf = (maxBytes: number) =>
+    Math.min(maxBytes, access.maxBytes ?? defaultParquetMaxBytes);
+  const download = (url: string, maxBytes: number, name: string) =>
+    scratchFile(name, async (write) => {
+      await guardedFetchStream(url, policyFor(access), limitOf(maxBytes), write, fetchOptions);
+    });
+  // The files read from the dataset's uploads, for the run report.
+  const read: { name: string; size: number; sha256: string; uploadedAt: string }[] = [];
+  // Reads only the run's tenant's upload folder of the pipeline's own dataset, capped as a download.
+  const fromUpload = (upload: string, maxBytes: number, name: string) =>
+    scratchFile(name, async (write) => {
+      if (!parquetUploadName.safeParse(upload).success)
+        throw new Error(`the uploaded Parquet file ${upload} is not in the dataset`);
+      if (!uploads?.blobs) throw new Error('uploads are turned off on this platform');
+      const found = await uploads.blobs.get({
+        tenant: uploads.tenant,
+        path: `${uploadPrefix(uploads.dataset, uploads.tenant)}${upload}`,
+      });
+      if (!found) throw new Error(`the uploaded Parquet file ${upload} is not in the dataset`);
+      const limit = limitOf(maxBytes);
+      if (found.body.byteLength > limit)
+        throw new Error(`the uploaded Parquet file ${upload} is larger than ${limit} bytes`);
+      await write(found.body);
+      read.push({
+        name: upload,
+        size: found.info.size,
+        sha256: found.info.sha256,
+        uploadedAt: found.info.createdAt,
+      });
+    });
   // Lookup files are read one at a time before the first shard, so only one file is on disk.
   const lookups = async () => {
     const tables: ParquetLookupTable[] = [];
     for (const lookup of source.mapping.lookups ?? []) {
       fetchOptions.signal?.throwIfAborted();
-      const label = lookup.url ?? lookup.file ?? '';
-      const temp = await download(lookupUrl(source, lookup), lookup.maxBytes, 'lookup.parquet');
+      const label = lookup.url ?? lookup.file ?? lookup.upload?.name ?? '';
+      const temp = lookup.upload
+        ? await fromUpload(lookup.upload.name, lookup.maxBytes, 'lookup.parquet')
+        : await download(lookupUrl(source, lookup), lookup.maxBytes, 'lookup.parquet');
       try {
         const known = new Set(await access.reader.columns(temp.file));
         const missing = lookupColumns(lookup).filter((c) => !known.has(c));
@@ -224,12 +287,15 @@ export const parquetSourceOf = (
     return tables;
   };
   const rows = async function* () {
-    const urls = await shardUrls(source, access, fetchOptions);
+    const upload = source.upload?.name;
+    const files = upload ? [upload] : await shardUrls(source, access, fetchOptions);
     let remaining = source.mapping.maxRows;
-    for (const url of urls) {
+    for (const file of files) {
       if (remaining === 0) break;
       fetchOptions.signal?.throwIfAborted();
-      const temp = await download(url, source.maxBytes, 'shard.parquet');
+      const temp = upload
+        ? await fromUpload(upload, source.maxBytes, 'shard.parquet')
+        : await download(file, source.maxBytes, 'shard.parquet');
       try {
         const missing = missingColumns(source.mapping, await access.reader.columns(temp.file));
         if (missing.length > 0)
@@ -252,9 +318,19 @@ export const parquetSourceOf = (
   return parquetSource({
     rows: rows(),
     mapping: source.mapping,
-    origin: parquetLocation(source).origin,
+    origin: parquetLocation(source, uploads).origin,
     rejectDuplicates:
       source.urls !== undefined || !!(source.huggingface && 'files' in source.huggingface),
     ...(source.mapping.lookups?.length ? { lookups } : {}),
+    ...(readsParquetUpload(source) ? { summary: () => ({ uploads: read }) } : {}),
   });
 };
+
+/** The Parquet hook of the ingest source options, reading uploads from the run's own dataset. */
+export const parquetSourcesOf = (
+  access: ParquetAccess,
+  blobs?: Pick<BlobStore, 'get'>,
+): ParquetSources => ({
+  source: (spec, web, scope) =>
+    parquetSourceOf(access, spec, web, { ...scope, ...(blobs ? { blobs } : {}) }),
+});

@@ -2858,6 +2858,12 @@ const TenantUsage = z
         latency: Latency.nullable().describe(
           "Milliseconds from a run's start to its end in the period, by nearest rank; null when no run ended",
         ),
+        people: z
+          .number()
+          .int()
+          .nullable()
+          .optional()
+          .describe('Different people who ran the service in the period; null when fewer than 5'),
         title: z.string().optional(),
       }),
     ),
@@ -2922,6 +2928,10 @@ const AuditRecord = z
     actor: z.string(),
     actorName: z.string().optional(),
     onBehalfOf: z.string().optional(),
+    via: z
+      .enum(['design-connector'])
+      .optional()
+      .describe('Set when the person acted through a connector, such as Claude in Utforming'),
     at: z.string(),
     outcome: z.enum(['applied', 'rejected']),
     target: z.string(),

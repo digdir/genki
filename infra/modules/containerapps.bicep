@@ -500,11 +500,16 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candida
 // By the app's name: the internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001, so no
 // connection ever reached Docling by it, awake or not (issue 867).
 var doclingUrl = 'http://${name}-docling:5001'
+// Replicas kept for files sent with a question, so a question never waits behind ingestion (ADR 0077).
+// Set without measuring the wait for a replica.
+var uploadDoclingReplicas = 2
 var doclingEnv = [
   { name: 'DOCLING_URL', value: doclingUrl }
   { name: 'DOCLING_API_KEY', secretRef: doclingKeySecret.name }
-  // One conversion a replica, so the worker converts as many files at once as the server has replicas.
-  { name: 'KNOWLEDGE_CONVERT_CONCURRENCY', value: string(doclingMaxReplicas) }
+  // One conversion a replica, so the worker converts as many files at once as the server has replicas:
+  // ingestion all but the upload replicas, uploads the rest.
+  { name: 'KNOWLEDGE_CONVERT_CONCURRENCY', value: string(doclingMaxReplicas - uploadDoclingReplicas) }
+  { name: 'UPLOAD_CONVERT_CONCURRENCY', value: string(uploadDoclingReplicas) }
 ]
 
 // The principals job (ADR 0042): run by hand, inside the environment's network, the only place the

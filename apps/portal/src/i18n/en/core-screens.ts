@@ -386,7 +386,7 @@ export const noAccess = {
   product: 'Generative AI platform',
   yourOrg: 'your organisation',
   request:
-    'Hi!\n\nI need access to {product} for {organisation}. Can you give me the right "Use services"?\n\nBest regards, {name}',
+    'Hi!\n\nI need access to {product} for {organisation}. Can you give me the right «{right}» on the resource «{resource}» in Altinn?\n\nBest regards, {name}',
   mailSubject: 'Access to {product}',
   checkAgain: 'You still have no rights. Try again in a little while.',
   title: 'You do not have access yet',
@@ -395,6 +395,9 @@ export const noAccess = {
   whoHeading: 'These people can give you access',
   whoLive: 'Ask the person who manages access for {organisation}.',
   whoMock: 'They manage access for {organisation}.',
+  whoGroups: 'You get access when you are added to a group in Entra ID. Ask {contact} to add you.',
+  whoGroupsDigdir:
+    'You get access when you are added to a group in Entra ID. Ask your contact person at Digdir through <link>Contact Digdir</link>.',
   askHeading: 'What you can ask for',
   askMost: 'Most people only need "Use services".',
   useDesc:
@@ -402,6 +405,8 @@ export const noAccess = {
   servicesDesc: 'Can create, change, test and publish services, and control access to them.',
   datasetsDesc: 'Can add document collections, change sources and control who can search them.',
   usageDesc: 'Can see token usage, cost and quota for the organisation.',
+  blocksDesc:
+    "Can add tools and connections to the catalogue. They can use the organisation's secrets, so it is given only to someone the organisation trusts with every secret.",
   sendHeading: 'Send a message',
   suggested: 'Suggested message you can send',
   copyMessage: 'Copy the message',

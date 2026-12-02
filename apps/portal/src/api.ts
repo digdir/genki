@@ -75,9 +75,11 @@ export interface AuditRow {
   actor: string;
   actorName?: string;
   onBehalfOf?: string;
+  via?: 'design-connector';
   at: string;
   outcome: 'applied' | 'rejected';
   target: string;
+  targetName?: string;
   reason: string;
   flag?: { key: string; on?: boolean | null; person?: { self: boolean; name?: string } };
 }
@@ -374,7 +376,7 @@ export const createApiClient = ({
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
     me: (signal?: AbortSignal) =>
-      get<{ email?: string; rightsFrom?: 'entra-groups' }>('/me', signal),
+      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
     ...featureClients({
       get,
       request,

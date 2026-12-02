@@ -35,6 +35,7 @@ export interface Problem {
 export type Claude =
   | {
       phase: 'waiting';
+      id: string;
       text: string;
       prompt: string;
       element: string;

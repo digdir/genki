@@ -3,6 +3,7 @@ import type {
   BlockApprovalRequest,
   PlatformProposal,
   QuarantinedDefinition,
+  KnowledgeOrphan,
   SkillShareRequest,
 } from '../../types';
 
@@ -133,6 +134,17 @@ export const exampleQuarantine: QuarantinedDefinition[] = [
   },
 ];
 
+export const exampleKnowledgeOrphans: KnowledgeOrphan[] = [
+  {
+    dataset: '999888777/gamle-vedtak',
+    generations: ['g-20261020-a1b2c3'],
+    documents: 1240,
+    chunks: 18600,
+    lastChange: '2026-10-21T14:12:00Z',
+    checkedAt: '2026-12-01T01:00:00Z',
+  },
+];
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -172,6 +184,7 @@ export const queueMock = (
       if (path === '/operator/proposals') return json({ data: proposals });
       if (path === '/operator/onboarding/requests') return json({ data: access });
       if (path === '/operator/definitions/quarantine') return json({ data: quarantine });
+      if (path === '/operator/knowledge/orphans') return json({ data: exampleKnowledgeOrphans });
       return undefined;
     }
     const review = /^\/operator\/proposals\/([^/]+)\/status$/.exec(path);

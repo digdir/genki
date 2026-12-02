@@ -1,4 +1,5 @@
 import { blockFixtures } from '@genai/contracts/block-fixtures';
+import { builtInLooks } from '@genai/contracts/block-look-manifests';
 import type {
   BlockDetail,
   BlockOrigin,
@@ -72,7 +73,7 @@ const sourcesManifest = {
   },
 } as const;
 
-const manifests: Record<string, typeof sourcesManifest> = { sources: sourcesManifest };
+const manifests: Record<string, unknown> = { ...builtInLooks, sources: sourcesManifest };
 
 const sourcesLook = (
   look: Record<string, string>,
@@ -728,6 +729,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
   };
 
   let handoff: OpenHandoff | undefined;
+  let handoffReads = 0;
 
   const answer = (tenant: string, open: OpenHandoff) => {
     const block = find(tenant, open.element) ?? find(open.publisher ?? tenant, open.element);
@@ -768,6 +770,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     if (req.method === 'PUT') {
       const body = req.body<OpenHandoff>();
       handoff = { ...body, id: `h-${Date.now()}`, createdAt: new Date().toISOString() };
+      handoffReads = 0;
       return req.json({
         id: handoff.id,
         prompt: `Hent forespørsel ${handoff.id} fra genki med get_request, og lag en ny utgave av ${body.element}.`,
@@ -778,7 +781,8 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
       return new Response(null, { status: 204 });
     }
     if (!handoff) return req.notFound();
-    if (!handoff.answered) {
+    handoffReads += 1;
+    if (!handoff.answered && handoffReads > 1) {
       const version = answer(tenant, handoff);
       if (version) handoff.answered = { edition: version, at: new Date().toISOString() };
     }
