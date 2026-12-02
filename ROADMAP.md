@@ -6,19 +6,19 @@ The maintainers keep this file current ([who maintains genki](CONTRIBUTING.md#wh
 
 ## Where it stands
 
-genki is under development and not in production. A locked test environment runs in Azure against Ansattporten TEST and Altinn tt02 ([ADR 0033](docs/adr/0033-locked-test-environment.md)). Only `main` is supported, and there are no releases yet.
+genki is under development and not in production. One genki environment runs in Azure on production Ansattporten, with rights from Entra groups and no Altinn yet ([ADR 0033](docs/adr/0033-locked-test-environment.md)). Only `main` is supported, and there are no releases yet.
 
 ## What the next year intends
 
 ### 1. Run for real
 
-The goal is a production environment that agencies can use with real people and real data ([#38](https://github.com/digdir/genki/issues/38)).
+The goal is that agencies can use genki with real people and real data ([#38](https://github.com/digdir/genki/issues/38)).
 
-- Real Ansattporten login in the portal and console, rights from the real Altinn authorisation API, and genki's resource registered in Altinn ([#41](https://github.com/digdir/genki/issues/41), [#42](https://github.com/digdir/genki/issues/42), [#43](https://github.com/digdir/genki/issues/43)).
+- Rights from the real Altinn authorisation API, and genki's resource registered in Altinn ([#41](https://github.com/digdir/genki/issues/41), [#42](https://github.com/digdir/genki/issues/42), [#43](https://github.com/digdir/genki/issues/43)).
 - A backend-for-frontend, so tokens stay out of the browser before real people log in ([ADR 0034](docs/adr/0034-tokens-in-the-browser.md)).
 - Operators recognised by an Entra group, with break-glass access audited ([ADR 0035](docs/adr/0035-operator-login.md)), and a model for how agencies delegate platform rights ([ADR 0036](docs/adr/0036-delegating-platform-rights.md)).
 - Monitoring, backups, scaling and a cost frame before production ([#44](https://github.com/digdir/genki/issues/44)), budget limits in money, and rate limits shared across API instances ([#24](https://github.com/digdir/genki/issues/24)).
-- Everything genki stores kept in the EU/EEA, with production in the same region as test ([ADR 0045](docs/adr/0045-data-stays-in-the-eu-eea.md)).
+- Everything genki stores kept in the EU/EEA ([ADR 0045](docs/adr/0045-data-stays-in-the-eu-eea.md)).
 
 ### 2. Replace digdir-headless-rag for Kunnskapsassistenten
 

@@ -400,7 +400,7 @@ export const integrationsArea = {
     moreHeading: 'Videre',
     moreReference: 'API-referanse: alle endepunktene, med «Prøv» som kjører som deg',
     moreKeys: 'API-nøkler: lag en API-nøkkel for systemer uten Maskinporten',
-    moreLimits: 'genki-test og grenser: forbruk og kvote i Statistikk',
+    moreLimits: 'Grenser: forbruk og kvote i Statistikk',
     moreIdporten: 'Ansattporten og ID-porten for egne løsninger (åpnes i ny fane)',
     apiStep2Approval:
       'Tjenesten har et godkjenningssteg. Følg kjøringen i Logg til saksbehandleren har godkjent utkastet.',
@@ -428,7 +428,7 @@ export const integrationsArea = {
       'Systemet henter et token fra Maskinporten med tillatelsen digdir:ki.tjenester.kall. Fra en egen løsning bruker dere i stedet tokenet fra Ansattporten-innloggingen. Bruk et ferdig bibliotek for Maskinporten, så slipper dere å lage signeringen selv.',
     fetching: 'Henter eksempelet',
     exampleDone: 'Eksempel på svar. Ingen kall er sendt.',
-    lead: 'Velg tjeneste, kanal og språk. Eksemplene bruker genki-test og kan kopieres rett inn i koden deres.',
+    lead: 'Velg tjeneste, kanal og språk. Eksemplene bruker genki og kan kopieres rett inn i koden deres.',
     service: 'Tjeneste',
     channel: 'Kanal',
     openaiCompatible: 'OpenAI-kompatibel',

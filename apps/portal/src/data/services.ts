@@ -1436,7 +1436,7 @@ export const answeredTurn = (
 export const chatTurn = (draft: Record<string, unknown>, message: string): AssistantTurn => {
   const t = message.toLowerCase();
   const spec = (draft as Partial<ServiceDefinition>).spec;
-  const m = modelFor(spec?.model?.primary ?? '', spec?.model?.residency);
+  const m = modelFor(spec?.model?.primary ?? '');
   if (/kost|pris|koste|dyr/.test(t)) {
     const agent = spec?.strategy?.id === 'agent-loop';
     const ore = m.ore * (agent ? 3 : 1);
@@ -1469,20 +1469,8 @@ export const chatTurn = (draft: Record<string, unknown>, message: string): Assis
       },
     );
   }
-  const text = message.trim();
   return turn(
     'trn_c4',
-    'Notert. Jeg har lagt det til i instruksjonene. Vil du at jeg tester det?',
-    {
-      proposals: [
-        instructionLine(
-          draft,
-          'prp_c4',
-          'Oppdaterte instruksjonene',
-          `La til: «${text.slice(0, 90)}${text.length > 90 ? '…' : ''}»`,
-          text,
-        ),
-      ],
-    },
+    'Jeg endrer ikke instruksjonene ut fra en melding i chatten. Trykk «Forbedre instruksjonene», så ser du forslaget mitt ved siden av teksten dere har nå før noe endres.',
   );
 };

@@ -18,7 +18,7 @@ const Harness = () => {
 const notInForce = 'Fotnoter: Trenger Kilder eller Dokumentvisning.';
 const turnOffInRight = (name: string) =>
   fireEvent.click(
-    within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', { name }),
+    within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', { name }),
   );
 
 describe('the footnotes on Chat', () => {

@@ -211,7 +211,23 @@ describe('task 3: ask Claude through the connector and take part of the answer',
   });
 
   it('says how Claude picks the request up, shows it waiting, then done when Claude’s edit lands', async () => {
-    await open('999888777/kildeliste');
+    const base = mockFetch();
+    const held: (() => void)[] = [];
+    let allowed = 0;
+    const nextRead = () => {
+      const read = held.shift();
+      if (read) read();
+      else allowed += 1;
+    };
+    await open('999888777/kildeliste', async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const read =
+        (init?.method ?? 'GET') === 'GET' &&
+        new URL(url, 'http://mock').pathname.endsWith('/design-connector/request');
+      if (read && allowed > 0) allowed -= 1;
+      else if (read) await new Promise<void>((resolve) => held.push(resolve));
+      return base(input, init);
+    });
     fireEvent.change(screen.getByRole('textbox', { name: 'Be Claude om en endring' }), {
       target: { value: 'Mer luft' },
     });
@@ -219,11 +235,11 @@ describe('task 3: ask Claude through the connector and take part of the answer',
     await within(panel()).findByRole('heading', { name: 'Forespørsel til Claude' });
     expect(within(panel()).getByText('Venter')).toBeTruthy();
     expect(within(panel()).getByText('Svar på Utforming-forespørselen min')).toBeTruthy();
-    expect(
-      await within(panel()).findByText('Claude har hentet den', undefined, { timeout: 6000 }),
-    ).toBeTruthy();
+    nextRead();
+    expect(await within(panel()).findByText('Claude har hentet den')).toBeTruthy();
     expect(within(panel()).getByRole('button', { name: /Kopier/ })).toBeTruthy();
-    await within(panel()).findByRole('heading', { name: 'Nytt fra Claude' }, { timeout: 6000 });
+    nextRead();
+    await within(panel()).findByRole('heading', { name: 'Nytt fra Claude' });
     expect(within(panel()).getByText('Ferdig')).toBeTruthy();
   });
 

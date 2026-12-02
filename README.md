@@ -22,7 +22,7 @@
 </div>
 
 > [!NOTE]
-> **An exploration (proof of concept), not in production.** It is intended as a joint national solution for stat and kommune, together with KS and KS Digital, not only from Digdir. There is one test environment in Azure; locally, login and rights are mocked. See [Status](#status) before you rely on it.
+> **An exploration (proof of concept), not in production.** It is intended as a joint national solution for stat and kommune, together with KS and KS Digital, not only from Digdir. genki runs as one environment in Azure; locally, login and rights are mocked. See [Status](#status) before you rely on it.
 
 This repository explores shared building blocks for generative AI in the Norwegian public sector. An organisation describes a service in a short definition: what it is for, which documents it may search, which model answers, and where people can reach it. The platform runs it, with sources, access control, cost tracking and quality checks.
 
@@ -91,7 +91,7 @@ Open the portal at <http://localhost:5173>, log in as **Kari Testansatt**, open 
 - **`apps/api/config/local/`**: the definitions the API publishes at startup: services, flows, models, prices, datasets, test persons. Services in `dev-services/` are published only in development mode
 - **`packages/`**: the kernel, definitions, ports, providers, strategies, channel adapters and platform services, each behind a contract ([layout](docs/development.md#repository-layout))
 - **`docs/`**: the API guides, frontend contract, ADRs and the System Atlas
-- **`infra/`**: the Azure setup for the test environment
+- **`infra/`**: the Azure setup for genki's one environment
 - **`scripts/`**: setup, running everything locally, and building the atlas
 
 ---
@@ -322,7 +322,7 @@ Definitions live in the database once published. The files in `apps/api/config/l
 
 ### Deployment
 
-The test environment in Azure is deployed from `main` by running the `deploy` workflow by hand (`gh workflow run deploy.yml`), using [`infra/`](infra/README.md). There is no production environment.
+genki's one environment in Azure is deployed from `main` by running the `deploy` workflow by hand (`gh workflow run deploy.yml`), using [`infra/`](infra/README.md). There is no separate test or production environment.
 
 ### Troubleshooting
 
@@ -340,8 +340,8 @@ An exploration (proof of concept), not a production service.
 
 | Area                       | Where it stands                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Running**                | One test environment in Azure, on `genki.digdir.cloud` (`portal.`, `console.` and `api.`), deployed from `main` by hand. No production environment.                                                                                                                                                                                                                                                                             |
-| **Login and rights**       | The test environment signs in through Ansattporten with an Entra ID login, and rights come from Entra groups in Digdir (991825827). Altinn rights are off there for now. Locally, login and rights are mocked in development mode.                                                                                                                                                                                              |
+| **Running**                | One environment in Azure, on `genki.digdir.cloud` (`portal.`, `console.` and `api.`), deployed from `main` by hand.                                                                                                                                                                                                                                                                                                             |
+| **Login and rights**       | genki signs in through production Ansattporten with an Entra ID login, and rights come from Entra groups in Digdir (991825827). Altinn rights are off there for now. Locally, login and rights are mocked in development mode.                                                                                                                                                                                                  |
 | **Hosted assistants**      | A service published with an interface gets its own address, `<service>.apps.<zone>` ([ADR 0061](docs/adr/0061-genki-hosts-a-services-assistant.md), [ADR 0062](docs/adr/0062-a-service-owner-adds-a-hostname.md)). Kunnskapsassistenten's move here is planned.                                                                                                                                                                 |
 | **Search**                 | Datasets such as Kudos are on genki's own knowledge server, Postgres with pgvector ([ADR 0042](docs/adr/0042-the-knowledge-database.md), proposed).                                                                                                                                                                                                                                                                             |
 | **Replacing headless-rag** | Every capability of [digdir-headless-rag](https://github.com/digdir/digdir-headless-rag) is covered or a written difference in [ADR 0017](docs/adr/0017-parity-scope-and-intentional-divergences.md). On a draft test set nobody has reviewed yet, the judge score shows no significant difference (platform minus headless-rag: -0.03, 95% CI -0.09 to 0.03; [report](apps/parity/reports/rerun-citations/quality-report.md)). |

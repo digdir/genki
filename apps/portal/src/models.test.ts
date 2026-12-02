@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogModel } from './api/models';
-import { entriesOf, pageOf, priceBandOf, sortEntries } from './models';
+import { distinctNames, entriesOf, pageOf, priceBandOf, sortEntries } from './models';
 
 const model = (id: string, extra: Partial<CatalogModel> = {}): CatalogModel => ({
   id,
@@ -11,6 +11,19 @@ const model = (id: string, extra: Partial<CatalogModel> = {}): CatalogModel => (
   price: null,
   available: true,
   ...extra,
+});
+
+describe('model names in the picker', () => {
+  it('gives the same model from two providers one name, told apart by provider', () => {
+    const names = distinctNames([
+      { id: 'aivar/borealis-27b' },
+      { id: 'ai-gateway/borealis-27b', name: 'Borealis 27B' },
+      { id: 'foundry-openai/gpt-4.1', name: 'GPT-4.1' },
+    ]);
+    expect(names.get('aivar/borealis-27b')).toBe('Borealis 27B (aivar)');
+    expect(names.get('ai-gateway/borealis-27b')).toBe('Borealis 27B (ai-gateway)');
+    expect(names.get('foundry-openai/gpt-4.1')).toBe('GPT-4.1');
+  });
 });
 
 describe('model entries', () => {

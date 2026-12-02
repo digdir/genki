@@ -1,6 +1,6 @@
 # Run your own frontend
 
-Status: preview. The template in `examples/team-frontend` has been run end to end against a local genki with the mock Ansattporten login and the local test model: a registered frontend, a login, an answer with sources and a reopened thread. It has not run against genki-test or real Ansattporten.
+Status: preview. The template in `examples/team-frontend` has been run end to end against a local genki with the mock Ansattporten login and the local test model: a registered frontend, a login, an answer with sources and a reopened thread. It has not run against genki or real Ansattporten.
 
 A service's end users can reach it in two ways ([ADR 0061](adr/0061-genki-hosts-a-services-assistant.md)):
 
@@ -11,13 +11,13 @@ Start from the template: [`examples/team-frontend`](../examples/team-frontend/RE
 
 ## Who owns what
 
-| Your team owns                                                              | genki owns                                                                       |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| The frontend's code, image, container, Azure resources and deploys          | The API, the service's runs, models, datasets and sources                        |
-| The Ansattporten client: its registration, redirect URIs and any secret     | The frontend registration (a `Client`), and the check of every token against it  |
-| The domain, DNS records and certificate of the frontend                     | Threads, feedback and the audit log of every run                                 |
-| Where tokens live in the browser or on your server, and your page's CSP     | Rights: who may use the service, through which channels, from which origins      |
-| Support for your users, and anything the page shows besides genki's answers | Uptime of the API on genki-test, and changes to the contract, which are additive |
+| Your team owns                                                              | genki owns                                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| The frontend's code, image, container, Azure resources and deploys          | The API, the service's runs, models, datasets and sources                       |
+| The Ansattporten client: its registration, redirect URIs and any secret     | The frontend registration (a `Client`), and the check of every token against it |
+| The domain, DNS records and certificate of the frontend                     | Threads, feedback and the audit log of every run                                |
+| Where tokens live in the browser or on your server, and your page's CSP     | Rights: who may use the service, through which channels, from which origins     |
+| Support for your users, and anything the page shows besides genki's answers | Uptime of the API on genki, and changes to the contract, which are additive     |
 
 The service owner, who may be your team too, owns the service definition. genki runs no team's container in its own Container Apps environment, and calls nothing in your frontend.
 
@@ -68,7 +68,7 @@ authorization_details=[{"type":"ansattporten:altinn:resource","resource":"urn:al
 
 On the callback, check `state`, exchange the code with the verifier, and check the ID token's `nonce`. Send the access token as `Authorization: Bearer <token>`. The ID token grants nothing in genki; use it for the name and for logout.
 
-What genki checks on every call with that token: the issuer and signature, that the token's `client_id` is a registered frontend, that the login carries a right in the organisation that owns the service, the frontend's channels and origins, and `use-services`. The person is then confined to that one service. In genki-test the login is an Entra login, as above.
+What genki checks on every call with that token: the issuer and signature, that the token's `client_id` is a registered frontend, that the login carries a right in the organisation that owns the service, the frontend's channels and origins, and `use-services`. The person is then confined to that one service. In genki the login is an Entra login, as above.
 
 Locally, the API runs a mock Ansattporten at `http://localhost:8080/mock/ansattporten` with test persons ([development](development.md)). Saving a `browser` client registers its client id and redirect URIs with the mock, and any loopback port works. The mock's discovery and token endpoints answer no CORS, so a page on another origin reaches them through its own proxy; the template sends every call under `/genki/` through its nginx.
 
@@ -101,12 +101,12 @@ The page's CSP allows scripts and styles from its own origin only and connection
 - One client id, one service. A thread belongs to the organisation and the person's `issuer|sub`, and Ansattporten's `sub` is per client id, so a new client id or issuer gives every person an empty thread list.
 - Ansattporten TEST gives a public client 5-minute access tokens and no refresh token. When the token runs out, the template asks the person to log in again; a frontend can renew it with `prompt=none` in a hidden frame of its own origin, or use a server of its own.
 - Rate limits, budgets and the service's guardrails apply to your frontend's calls as to every other caller's. A call on a channel the registration does not list, or from an origin it does not list, answers `401`, as a missing token does, so check the registration before you ask the person to log in again. A `403` names an environment the frontend may not use or a right the person lacks.
-- genki-test is one environment with synthetic data. Real people do not log in there.
+- genki is one environment. Today only Digdir staff in its Entra groups log in there.
 
-## Moving to production later
+## On production Ansattporten
 
-Production login is decided in #464, and genki's production environment does not exist yet. What is known now:
+genki signs in through production Ansattporten since 2026-11-26 (#464). What that means for your frontend:
 
-- You register a client in Ansattporten's production environment and register its client id in genki's production, as in step 1. The issuer and client id change, so threads from test do not follow (ADR 0061, Consequences).
-- Before real people log in, keep tokens off the browser: run a small server of your own as a confidential client that keeps the tokens and gives the page an `HttpOnly`, `Secure`, `__Host-` session cookie, the rule genki follows for its own apps ([ADR 0034](adr/0034-tokens-in-the-browser.md)). Or move to the genki host once its BFF, proposed in ADR 0061 and not built yet, is in place.
+- You register a client in Ansattporten's production environment and register its client id in genki, as in step 1. A client from Ansattporten TEST works only against a local genki. The issuer and client id differ, so threads from a local genki do not follow (ADR 0061, Consequences).
+- Before real people log in, keep tokens off the browser: run a small server of your own as a confidential client that keeps the tokens and gives the page an `HttpOnly`, `Secure`, `__Host-` session cookie, the rule genki follows for its own apps ([ADR 0034](adr/0034-tokens-in-the-browser.md)), or let genki host the service's assistant behind its BFF (ADR 0061).
 - `SERVICE_ENTRA_CLIENT_IDS` belongs to the Entra group rule; once genki has Altinn, it can check the person's Altinn rights for the service instead.

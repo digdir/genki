@@ -2,7 +2,7 @@
 
 Status: accepted, 2026-10-12 (partly built; hosting region left to operations, 2026-10-30; one environment, 2026-11-19). Proposed 2026-10-06
 
-Not built yet: production logins and rights. There is one genki environment (decided 2026-11-11): genki-test becomes production when issue #464 moves it to production Ansattporten and Altinn. `infra/env/prod.bicepparam` and the `deploy-prod` job exist, gated on `PROD_READY`. A test environment in Azure is deployed from `main` with the workflows in `.github/workflows`.
+Not built yet: rights from production Altinn. There is one genki environment (decided 2026-11-11), on production Ansattporten with rights from Entra groups since 2026-11-26 (issue #464). It is deployed from `main` with the workflows in `.github/workflows`.
 
 ## Decision
 

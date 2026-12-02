@@ -207,10 +207,10 @@ describe('the release per deploy', () => {
     expect(releaseName(log)).toBe('Bare operatører kan endre Digdirs grenser · 13. november 2026');
   });
 
-  it('names the release Nytt i genki-test when there is no model title', () => {
-    expect(releaseName(changelog())).toBe('Nytt i genki-test · 12. november 2026');
+  it('names the release Nytt i genki when there is no model title', () => {
+    expect(releaseName(changelog())).toBe('Nytt i genki · 12. november 2026');
     expect(releaseName(changelog({ summary: { title: '', summary: 'x', highlights: [] } }))).toBe(
-      'Nytt i genki-test · 12. november 2026',
+      'Nytt i genki · 12. november 2026',
     );
   });
 
@@ -244,6 +244,8 @@ describe('the release per deploy', () => {
   it('tells the model to describe changes and not to write instructions or internal names', () => {
     const { system } = summaryPrompt({ prs: [], commits: [] });
     expect(system).toContain('"title"');
+    for (const prompt of [summaryPrompt({ prs: [], commits: [] }), weeklyPrompt([])])
+      expect(JSON.stringify(prompt)).not.toMatch(/testmilj|genki-test/i);
     expect(system).toContain('"highlights"');
     expect(system).not.toContain('"check"');
     expect(system).toContain('Ikke skriv instruksjoner');
@@ -306,7 +308,7 @@ describe('the release per deploy', () => {
       },
     });
     expect(asked).toBe(false);
-    expect(releaseName(log)).toBe('Nytt i genki-test · 12. november 2026');
+    expect(releaseName(log)).toBe('Nytt i genki · 12. november 2026');
     expect(releaseBody(log)).toBe(
       'Denne deployen har bare interne endringer.\n\n<!-- delivery-prs: 12 -->',
     );
@@ -527,7 +529,7 @@ describe('the weekly window', () => {
 
   it('gives a short count instead of a list when there is no model text', () => {
     const text = weeklyText(week({ more: 7 })) ?? '';
-    expect(text).toContain('genki-test fikk 9 endringer denne uka.');
+    expect(text).toContain('genki fikk 9 endringer denne uka.');
     expect(text).not.toContain('/pull/');
     expect(text.split('\n')).toHaveLength(5);
   });
@@ -697,7 +699,7 @@ describe('the weekly window', () => {
         ],
       }),
     );
-    expect(text).toContain('genki-test fikk ingen nye endringer denne uka.');
+    expect(text).toContain('genki fikk ingen nye endringer denne uka.');
     expect(text).toContain('• KA-punkt.');
   });
 

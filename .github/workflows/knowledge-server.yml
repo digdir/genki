@@ -6,11 +6,6 @@ name: knowledge-server
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target environment
-        type: choice
-        options: [test, prod]
-        default: test
       action:
         description: 'check: server, settings, admins, peering, job and apps. restart: only if a setting waits for it. setup: run the principals job and show its log. restore-drill: restore to a new server, time it, delete it.'
         type: choice
@@ -22,20 +17,20 @@ permissions:
 
 # The same group as infra and deploy, so none of these runs while the template changes the server.
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-test
   cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: ${{ inputs.environment }}
+    environment: test
     permissions:
       contents: read
       id-token: write
     env:
       RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-      BASE: genai-${{ inputs.environment }}
+      BASE: genai-test
     steps:
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:

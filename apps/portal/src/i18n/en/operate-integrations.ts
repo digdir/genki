@@ -401,7 +401,7 @@ export const integrationsArea = {
     moreHeading: 'Next',
     moreReference: 'API reference: every endpoint, with "Try" that runs as you',
     moreKeys: 'API keys: create an API key for systems without Maskinporten',
-    moreLimits: 'genki-test and limits: usage and quota in Statistics',
+    moreLimits: 'Limits: usage and quota in Statistics',
     moreIdporten: 'Ansattporten and ID-porten for own frontends (opens in a new tab)',
     apiStep2Approval:
       'The service has an approval step. Follow the run in the Log until the caseworker has approved the draft.',
@@ -429,7 +429,7 @@ export const integrationsArea = {
       'The system fetches a token from Maskinporten with the permission digdir:ki.tjenester.kall. From an own frontend you use the token from the Ansattporten sign-in instead. Use a ready-made library for Maskinporten, so you do not have to build the signing yourself.',
     fetching: 'Fetching the example',
     exampleDone: 'Example response. No call has been sent.',
-    lead: 'Choose service, channel and language. The examples use genki-test and can be copied straight into your code.',
+    lead: 'Choose service, channel and language. The examples use genki and can be copied straight into your code.',
     service: 'Service',
     channel: 'Channel',
     openaiCompatible: 'OpenAI-compatible',

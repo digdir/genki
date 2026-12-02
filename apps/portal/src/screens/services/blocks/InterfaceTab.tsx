@@ -10,9 +10,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../../api';
 import { useT } from '../../../i18n';
-import { useServiceAddress } from '../../service/service-address';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
+import { usePreviewTheme } from './previewTheme';
 import { useDatasetFilters } from './datasetFilters';
 import {
   draftLayoutOf,
@@ -47,7 +47,6 @@ export const InterfaceTab = ({
   onFullscreen,
   onExitFullscreen,
   pins,
-  published = false,
 }: {
   api: ApiClient;
   tenant: string;
@@ -68,8 +67,6 @@ export const InterfaceTab = ({
   onFullscreen: () => void;
   onExitFullscreen: () => void;
   pins?: PinActions | undefined;
-  /** Published once, so it may have an address to look up. */
-  published?: boolean;
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
@@ -93,13 +90,12 @@ export const InterfaceTab = ({
   }, [storedJson, studio]);
   const refBlocks = usePinnedBlocks(api, tenant, pinned);
   const looks = usePinnedLooks(api, tenant, stored);
+  const theme = usePreviewTheme(api, tenant, service, studio);
   const run = useMemo(
-    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks }),
-    [api, tenant, definition, files, pinned, refBlocks, looks],
+    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme }),
+    [api, tenant, definition, files, pinned, refBlocks, looks, theme],
   );
-  // The address Åpne tjenesten opens; a service never published has none to look up yet.
-  const { address: serviceUrl } = useServiceAddress(api, tenant, service, published);
-  const address = serviceUrl ? new URL(serviceUrl).host : t('builderBlocks.noAddress');
+  const address = t('builderBlocks.noAddress');
 
   const written = useRef(storedJson);
   const [generation, setGeneration] = useState(0);

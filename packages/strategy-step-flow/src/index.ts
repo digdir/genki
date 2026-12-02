@@ -1,6 +1,7 @@
 export * from './blocks.js';
 export * from './builtins.js';
 export * from './expressions.js';
+export * from './phases.js';
 export * from './prompts.js';
 export * from './runtime.js';
 export * from './services.js';
