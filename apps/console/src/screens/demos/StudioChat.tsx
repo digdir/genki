@@ -1,4 +1,5 @@
 import { Button, Textarea } from '@digdir/designsystemet-react';
+import { demoBriefMaxChars } from '@genai/contracts';
 import { useFormat } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import { useT, type PlainKey } from '../../i18n';
@@ -161,6 +162,7 @@ export const StudioChat = ({
   busy,
   actionsDisabled = false,
   allowEmpty = false,
+  maxChars = demoBriefMaxChars,
   onSend,
   onChip,
   onSelect,
@@ -174,6 +176,7 @@ export const StudioChat = ({
   busy: boolean;
   actionsDisabled?: boolean;
   allowEmpty?: boolean;
+  maxChars?: number;
   onSend: (text: string) => void;
   onChip: (chip: Chip) => void;
   onSelect: (n: number) => void;
@@ -181,15 +184,18 @@ export const StudioChat = ({
   onUndo?: (runId: string) => void;
 }) => {
   const t = useT();
+  const f = useFormat();
   const [text, setText] = useState('');
   const log = useRef<HTMLDivElement>(null);
+  const tooLong = text.trim().length > maxChars;
+  const nearLimit = text.length >= maxChars * 0.8;
   useEffect(() => {
     const box = log.current;
     if (box) box.scrollTop = box.scrollHeight;
   }, [items.length]);
   const send = () => {
     const message = text.trim();
-    if (busy || (!message && !allowEmpty)) return;
+    if (busy || tooLong || (!message && !allowEmpty)) return;
     setText('');
     onSend(message);
   };
@@ -262,8 +268,9 @@ export const StudioChat = ({
             aria-label={t('studio.messageToDirector')}
             placeholder={placeholder}
             rows={2}
-            maxLength={2000}
             value={text}
+            aria-invalid={tooLong || undefined}
+            aria-describedby={nearLimit ? 'dchat-count' : undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -276,11 +283,19 @@ export const StudioChat = ({
             type="submit"
             data-size="sm"
             loading={busy}
-            disabled={!allowEmpty && !text.trim()}
+            disabled={tooLong || (!allowEmpty && !text.trim())}
           >
             {t('studio.send')}
           </Button>
         </div>
+        {nearLimit ? (
+          <span id="dchat-count" className={tooLong ? 'dchat-count is-over' : 'dchat-count'}>
+            {t(tooLong ? 'studio.briefOver' : 'studio.briefCount', {
+              used: f.number(text.trim().length),
+              max: f.number(maxChars),
+            })}
+          </span>
+        ) : null}
       </form>
     </section>
   );

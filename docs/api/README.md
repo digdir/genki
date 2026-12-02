@@ -75,6 +75,10 @@ To announce one, add a line to a new dated entry below that names the operation 
 
 `npm run definitions:compat` checks every YAML or JSON file in the repository that is a service, step flow, skill or block definition (seeds, examples and fixtures) against the current schema, including the strategy, tool and guardrail settings. Models, datasets, rerankers, tools and blocks are not looked up, since each environment has its own. Give it the path to a tenant export (`GET /tenants/{tenant}/export`) or a folder of definitions to check those instead.
 
+### 2026-12-02: longer demo briefs
+
+- `POST /operator/demo-drafts` takes a `description` of up to 12,000 characters, and `POST /operator/demos/{id}/director` a `message` of up to 12,000 (2,000 before for both). A longer one is still `400` naming the field. With `minutes`, the writer is asked for about 8 steps a minute; without it, for one step per scene the brief numbers. At most 50 either way.
+
 ### 2026-12-02: cited sentences in eval runs, and strict answers as an opt-in
 
 - A service's test-set run scores `claim-coverage` on every case that expects sources and an answer: `claims-cited` is the share of the answer's sentences, list items and table rows that state something and carry a `[N]` the run mapped to a source, with `claims` and `cited` in its details. It calls no model and only counts markers, where `judge.claim-coverage` from `judge:claim-support` asks a judge which units are claims (see [work.md](work.md#two-kinds-of-evaluation-run)). An answer the run marks as no answer is skipped.
