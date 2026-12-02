@@ -334,10 +334,14 @@ export const clientMock = (
     const claims = /^\/tenants\/([^/]+)\/clients\/([^/]+)\/hostnames(?:\/([^/]+))?$/.exec(path);
     if (claims && method === 'POST') {
       if (needsReason()) return invalid('change-reason', 'a reason is required');
-      const hostname = String(body().hostname ?? '').toLowerCase();
+      const input = body();
+      const hostname = String(input.hostname ?? '').toLowerCase();
       if (hostname.endsWith('digdir.cloud'))
         return invalid('hostname', `hostname_not_allowed: ${hostname} is under a reserved domain`);
       const claim = hostnameOf(claims[2] ?? '', hostname, {
+        environment:
+          typeof input.redirectTo === 'string' ? null : String(input.environment ?? 'prod'),
+        redirectTo: typeof input.redirectTo === 'string' ? input.redirectTo : null,
         records: [
           { type: 'TXT', name: `_genki-challenge.${hostname}`, value: 'eksempel-token' },
           { type: 'TXT', name: `asuid.${hostname}`, value: 'EKSEMPEL0123456789' },

@@ -12,6 +12,7 @@ export const problems = defineNamespace({
   toolNotFound: 'Tilkoblingen har ikke et slikt verktøy å ta stilling til',
   invalidRequest: 'Ugyldig forespørsel',
   notFound: 'Fant ikke',
+  notRecipe: 'Ikke en oppskrift',
   unauthorized: 'Ikke logget inn',
   notAuthenticated: 'Ikke autentisert',
   notAllowedForTenant: 'Ikke tillatt for denne virksomheten',
@@ -40,21 +41,23 @@ export const problems = defineNamespace({
   modelsLocked:
     'Miljøet er låst: bare registrerte klienter og Entra ID-innlogging kan bruke modeller her',
   modelsLockedDetail:
-    'I dette testmiljøet når bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, en modell. Andre kan lese, men ikke kjøre.',
+    'Når miljøet er låst, når bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, en modell. Andre kan lese, men ikke kjøre.',
   ingestionLocked:
     'Miljøet er låst: bare registrerte klienter og Entra ID-innlogging kan kjøre innlesing her',
   ingestionLockedDetail:
-    'I dette testmiljøet er det bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, som henter dokumenter og lager nye vektorer. Andre kan lese og søke, men ikke lese inn.',
+    'Når miljøet er låst, er det bare klienter fra konfigurasjonen, Digdir-ansatte som logger inn med Entra ID, og nøkler og klienter disse har laget, som henter dokumenter og lager nye vektorer. Andre kan lese og søke, men ikke lese inn.',
   changesLocked: 'Miljøet er låst: endringer krever innlogging med Entra ID',
   changesLockedDetail:
-    'I dette testmiljøet kan alle som logger inn med TestID, lese, men bare Digdir-ansatte som logger inn med Entra ID, kan endre.',
+    'Når miljøet er låst, kan alle som logger inn, lese, men bare Digdir-ansatte som logger inn med Entra ID, kan endre.',
   secretChecksLocked:
     'Miljøet er låst: tester som bruker lagrede hemmeligheter, krever innlogging med Entra ID',
   secretChecksLockedDetail:
-    'I dette testmiljøet kan bare Digdir-ansatte som logger inn med Entra ID, kjøre tester som sender en lagret hemmelighet til en adresse.',
+    'Når miljøet er låst, kan bare Digdir-ansatte som logger inn med Entra ID, kjøre tester som sender en lagret hemmelighet til en adresse.',
   entraNotTrusted: 'Innloggingen din gir ikke tilgang til genki',
   entraNotTrustedDetail:
     'genki slipper bare inn Digdir-kontoer (Entra ID) i gruppene som er gitt tilgang. Be dem som forvalter genki om tilgang.',
+  useEntraLogin:
+    'Logg inn med Microsoft-kontoen din i stedet. Logg inn på nytt og velg Microsoft Entra ID blant innloggingsvalgene i Ansattporten, ikke BankID eller MinID.',
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',

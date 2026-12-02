@@ -54,7 +54,7 @@ export const demos = {
   recordAgain: 'Record again',
   recordAgainTitle: 'Record «{title}» again',
   recordAgainText:
-    'The recorder runs the whole demo against genki-test and reads the narration. The last good recording is shown until the new one is done.',
+    'The recorder runs the whole demo against genki and reads the narration. The last good recording is shown until the new one is done.',
   recordAgainConfirm: 'Start recording',
   recordingBusy: 'The demo has a recording that has not finished.',
   recordingNotSetUp:
@@ -179,7 +179,7 @@ export const demos = {
   settingsHeight: 'Height (pixels)',
   settingsTenant: 'Test organisation',
   settingsTenantHelp:
-    'The org. no. of the demo organisation in genki-test. Empty means the smoke test organisation.',
+    'The org. no. of the demo organisation in genki. Empty means the smoke test organisation.',
   settingsLogin: 'Login for recording',
   settingsLoginHelp: 'Who the recorder signs in as. The key lives in the key vault, never here.',
   settingsRetention: 'Kept for (days)',

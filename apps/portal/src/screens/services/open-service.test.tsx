@@ -113,7 +113,7 @@ describe('the service address', () => {
   });
 });
 
-describe('Åpne tjenesten in the service header', () => {
+describe('Åpne tjenesten i bruk in the service header', () => {
   it('opens the hosted address of a published service in a new tab', async () => {
     const auth = mockAnsattporten(kari);
     await auth.login();
@@ -128,7 +128,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.apps.genki-test.digdir.cloud/');
@@ -164,7 +164,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.example.no/');
@@ -187,7 +187,7 @@ describe('Åpne tjenesten in the service header', () => {
     );
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.apps.genki-test.digdir.cloud/');
@@ -202,7 +202,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 8000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 20000);
 
   it('is not shown for an archived service', async () => {
@@ -223,7 +223,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Arkivert/), { timeout: 15000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 30000);
 
   it('is not shown for a new service that has never been published', async () => {
@@ -240,7 +240,7 @@ describe('Åpne tjenesten in the service header', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ny tjeneste' }, { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(answered.clients).toBe(false);
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 20000);
 });
 
@@ -261,26 +261,29 @@ const openInterface = async (fetch: typeof globalThis.fetch) => {
 };
 
 describe('the address in the Prøv pane', () => {
-  it("shows the header's address in the Prøv pane's address bar", async () => {
+  it('never shows a hostname in the preview, which shows the test edition that no hostname serves', async () => {
     await openInterface(hosted().fetch);
-    await screen.findByRole('link', { name: /Åpne tjenesten/ }, { timeout: 5000 });
+    await screen.findByRole('link', { name: /Åpne tjenesten i bruk/ }, { timeout: 5000 });
     expect(
-      await screen.findByText('rapport.apps.genki-test.digdir.cloud', {}, { timeout: 5000 }),
+      await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 }),
     ).toBeTruthy();
+    expect(screen.queryByText('rapport.apps.genki-test.digdir.cloud')).toBeNull();
   }, 30000);
 
-  it('shows Forhåndsvisning in the Prøv pane when the service has no address', async () => {
+  it('labels the Prøv pane as the test edition’s preview when the service has no address', async () => {
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
     await openInterface(fetch);
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
-    expect(await screen.findByText('Forhåndsvisning', {}, { timeout: 5000 })).toBeTruthy();
+    expect(
+      await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 }),
+    ).toBeTruthy();
   }, 30000);
 
   it('never shows an address made from the service id in the Prøv pane', async () => {
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
     await openInterface(fetch);
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
-    await screen.findByText('Forhåndsvisning', {}, { timeout: 5000 });
+    await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 });
     expect(screen.queryByText(/\.genki\.no$/)).toBeNull();
   }, 30000);
 });
@@ -360,13 +363,13 @@ describe('the no-address note in the service header', () => {
     expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
   }, 20000);
 
-  it('shows Åpne tjenesten and no note when the service has an active address', async () => {
+  it('shows Åpne tjenesten i bruk and no note when the service has an active address', async () => {
     const auth = mockAnsattporten(kari);
     await auth.login();
     window.location.hash = '#/services/rapportassistenten';
     render(<App auth={auth} fetch={hosted().fetch} live />);
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
-    await screen.findByRole('link', { name: /Åpne tjenesten/ }, { timeout: 5000 });
+    await screen.findByRole('link', { name: /Åpne tjenesten i bruk/ }, { timeout: 5000 });
     expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
   }, 30000);
 });

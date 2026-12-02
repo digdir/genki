@@ -29,7 +29,7 @@ const recording = () => {
 };
 
 describe('«Tema» under Utforming', () => {
-  it('shows Digdir, the organisation and each app as layers, the organisation first', async () => {
+  it('shows Digdir, the organisation and each service as layers, the organisation first', async () => {
     await studioAt('#/design/theme');
     expect(await screen.findByRole('heading', { level: 1, name: 'Tema' })).toBeTruthy();
     const layers = screen.getByRole('navigation', { name: 'Lag' });
@@ -72,6 +72,31 @@ describe('«Tema» under Utforming', () => {
     expect(decodeURIComponent(put?.reason ?? '')).toBe('Tema for virksomheten endret: Merke 1');
   });
 
+  it('a failed save after a successful one no longer shows the earlier success', async () => {
+    const { fetch } = recording();
+    let failPut = false;
+    const flaky: typeof globalThis.fetch = async (input, init) => {
+      if (failPut && init?.method === 'PUT')
+        return new Response(JSON.stringify({ title: 'Failed', detail: 'Lagring feilet' }), {
+          status: 500,
+          headers: { 'content-type': 'application/problem+json' },
+        });
+      return fetch(input, init);
+    };
+    await studioAt('#/design/theme', flaky);
+    const brand = await screen.findByRole('textbox', { name: 'Merke 1' });
+    fireEvent.change(brand, { target: { value: '#7A2E8E' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
+    expect(await screen.findByText('Lagret i testutgaven')).toBeTruthy();
+    failPut = true;
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Merke 1' }), {
+      target: { value: '#112233' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
+    expect(await screen.findByText('Lagring feilet')).toBeTruthy();
+    expect(screen.queryByText('Lagret i testutgaven')).toBeNull();
+  });
+
   it('saves an app’s layer into its service draft, inheriting what it no longer sets', async () => {
     const base = mockFetch();
     let saved: { definition: { spec: { interface: Record<string, unknown> } } } | undefined;
@@ -95,11 +120,46 @@ describe('«Tema» under Utforming', () => {
       target: { value: '#2B5B84' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
-    expect(await screen.findByText('Lagret i utkastet til tjenesten')).toBeTruthy();
+    expect(await screen.findByText(/Lagret i utkastet til tjenesten/)).toBeTruthy();
     expect(saved?.definition.spec.interface).toEqual({
       layout: { version: 1 },
       theme: { colors: { brand3: '#2B5B84' } },
     });
+  });
+
+  it('after saving a service’s theme, points on to publishing the service', async () => {
+    const base = mockFetch();
+    const definition = {
+      kind: 'Service',
+      metadata: { tenant: '999888777', id: 'rapport' },
+      spec: { interface: { layout: { version: 1 } } },
+    };
+    await studioAt('#/design/theme?service=rapport', async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (new URL(url, 'http://mock').pathname.endsWith('/services/rapport/draft'))
+        return Response.json({ definition, files: {}, revision: 3 });
+      return base(input, init);
+    });
+    const layers = await screen.findByRole('navigation', { name: 'Lag' });
+    expect(within(layers).getByRole('link', { current: 'page' }).textContent).toMatch(
+      /Rapportassistenten/,
+    );
+    expect(within(layers).getByText('Tjenester')).toBeTruthy();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Merke 3' }), {
+      target: { value: '#2B5B84' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre tema' }));
+    const next = await screen.findByRole('link', {
+      name: 'Publiser Rapportassistenten når dere er klare',
+    });
+    expect(next.getAttribute('href')).toBe('#/services/rapport/setup/publish');
+  });
+
+  it('says so when a service has no theme of its own yet, rather than passing the organisation’s off as it', async () => {
+    await studioAt('#/design/theme?service=uten-oppsett', mockFetch());
+    expect(
+      await screen.findByText(/Tjenesten får sitt eget tema når den er publisert med et oppsett/),
+    ).toBeTruthy();
   });
 
   it('saves a shell size into the layer, and nothing for a field left empty', async () => {

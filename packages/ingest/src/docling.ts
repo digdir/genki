@@ -29,13 +29,13 @@ export const doclingIdentity: ConverterIdentity = {
 export const doclingDocumentTimeoutSeconds = 21_000;
 
 /**
- * How long one request may take: a submit waits for a replica to start (74 s in genki-test) and
+ * How long one request may take: a submit waits for a replica to start (74 s in Azure) and
  * uploads the file, and a result can be large. A poll is answered at once.
  */
 export const doclingHeadersTimeoutMs = 15 * 60_000;
 
 /**
- * How often the client asks for its task's status. genki-test closes a TCP connection that sends
+ * How often the client asks for its task's status. Azure closes a TCP connection that sends
  * nothing for 300 s (issue 906), and docling-serve closes an idle keep-alive connection after
  * 60 s; `local`, the server's engine, ignores the poll route's `wait`, so the client waits here.
  */
@@ -285,7 +285,7 @@ const endedEarly = (error: unknown) => earlyEnds.has(causeCode(error) ?? '');
 
 /**
  * A connection the ingress did not open in time: it holds one while every replica is taken and
- * the next starts (about 75 s in genki-test), longer than undici's 10 s to connect (issue 922).
+ * the next starts (about 75 s in Azure), longer than undici's 10 s to connect (issue 922).
  */
 const notConnected = (error: unknown) => causeCode(error) === 'UND_ERR_CONNECT_TIMEOUT';
 

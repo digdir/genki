@@ -117,7 +117,14 @@ export const FromLibrary = ({
   const headingId = useId();
   const [list] = useAsync((signal) => api.design.list(tenant, signal), [api, tenant]);
   const blocks = list.status === 'ready' ? list.data.filter((b) => b.tier !== 'built-in') : [];
-  if (blocks.length === 0) return null;
+  const theme = (
+    <Paragraph data-size="sm">
+      <a href={`#/design/theme?service=${encodeURIComponent(service)}`}>
+        {t('design.serviceTheme')}
+      </a>
+    </Paragraph>
+  );
+  if (blocks.length === 0) return theme;
   return (
     <section className="ref-blocks" aria-labelledby={headingId}>
       <Heading level={2} data-size="2xs" id={headingId}>
@@ -139,6 +146,7 @@ export const FromLibrary = ({
           />
         ))}
       </div>
+      {theme}
       {actions.done ? (
         <Paragraph role="status" data-size="sm" className="ref-blocks-done">
           {t('design.pinned')}

@@ -311,7 +311,7 @@ On every chat, streamed chat, embedding and rerank call through a gateway connec
 - `genki-task`, the task a call belongs to, is not sent yet.
 - The value is a key, not content: no title, prompt or person is in it.
 
-## Operator steps for genki-test
+## Operator steps for genki
 
 genki signs in as its multi-tenant app `genki-test-ai-gateway` (client id `334f8fa1-437e-4b84-bceb-f320fb60f3ed`). The app's federated credential trusts the managed identity `genai-test-api-id`, whose client id is `AZURE_CLIENT_ID` in the API and the worker. The token comes from the gateway's tenant `008e560f-08af-4cec-a056-b35447503991` for the scope `api://3eca282e-8b4d-49d6-991f-79849dffd652/.default`. The gateway gives the app its roles; genki never reads them, since their names may change.
 
@@ -371,7 +371,7 @@ genki needs these before it runs against a gateway outside the lab:
 - **A subject filter within one organisation.** `subject=service:<id>` matches that id in every organisation; it needs `org`.
 - **A cursor that holds.** Its cursor is an offset, so rows shift between pages while an open bucket grows.
 - **Residency on every model.** The lab's model has none, and `residency` is free text.
-- **A test gateway per genki environment**, or at least a credential per environment, so genki-test never reads production usage or makes production keys.
+- **A gateway environment for genki alone**, or at least a credential of its own, so genki never reads another environment's usage or makes keys there.
 - **Keys handed out by hand get a subject**, or genki cannot tie their usage to an organisation.
 - **Contract checks for the rules above** in `gateway/contract`: scope refusals, genki attribution, the reserved consumer and a closed bucket that stays the same.
 

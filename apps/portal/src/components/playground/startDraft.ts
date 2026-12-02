@@ -103,7 +103,7 @@ export const withPlaygroundChanges = (
               i === index ? { ...own, model: setup.model } : v,
             ) as typeof service.spec.variants,
           })
-        : applySpec(service, (d) => withModel(d.spec, setup.model, d.spec.model.residency));
+        : applySpec(service, (d) => withModel(d.spec, setup.model));
   }
   const datasetChanges = changes.flatMap((c) => (c.kind === 'dataset' ? [c] : []));
   if (datasetChanges.length) {

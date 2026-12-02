@@ -3,11 +3,6 @@ name: infra
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target environment
-        type: choice
-        options: [test, prod]
-        default: test
       what-if:
         description: Only show what would change
         type: boolean
@@ -17,14 +12,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-test
   cancel-in-progress: false
 
 jobs:
   apply:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment: ${{ inputs.environment }}
+    environment: test
     permissions:
       contents: read
       id-token: write
@@ -118,8 +113,7 @@ jobs:
       - id: fingerprint
         env:
           RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-          ENVIRONMENT: ${{ inputs.environment }}
-        run: scripts/infra-state.sh "infra/env/$ENVIRONMENT.bicepparam" "$RG" true | grep -E '^(fingerprint|databaseFingerprint)=' >> "$GITHUB_OUTPUT"
+        run: scripts/infra-state.sh infra/env/test.bicepparam "$RG" true | grep -E '^(fingerprint|databaseFingerprint)=' >> "$GITHUB_OUTPUT"
       - name: stop the worker before its new revision starts
         if: ${{ !inputs.what-if }}
         env:
@@ -129,7 +123,7 @@ jobs:
           az deployment group ${{ inputs.what-if && 'what-if' || 'create' }} \
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --name "infra-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --parameters infra/env/${{ inputs.environment }}.bicepparam \
+            --parameters infra/env/test.bicepparam \
             --parameters apiImage="${{ steps.current.outputs.api }}" workerImage="${{ steps.current.outputs.worker }}" appsImage="${{ steps.current.outputs.apps }}" doclingImage="${{ steps.current.outputs.docling }}" recorderImage="${{ steps.current.outputs.recorder }}" appVersion="${{ steps.current.outputs.version }}" workerVersion="${{ steps.current.outputs.worker_version }}" apiRevisionSuffix="${{ steps.current.outputs.suffix }}" apiLiveRevision="${{ steps.current.outputs.live }}" apiPreviousRevision="${{ steps.current.outputs.previous }}" infraFingerprint="${{ steps.fingerprint.outputs.fingerprint }}" databaseFingerprint="${{ steps.fingerprint.outputs.databaseFingerprint }}"
       - name: start the worker's newest revision
         if: ${{ always() && !inputs.what-if }}

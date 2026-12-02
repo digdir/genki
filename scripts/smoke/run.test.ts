@@ -29,18 +29,18 @@ describe('the model review', () => {
     expect(reviewDecision({ ...asked, runsToday: undefined }).review).toBe(false);
   });
 
-  it('is skipped when genki-test runs another version, or when not asked', () => {
+  it('is skipped when genki runs another version, or when not asked', () => {
     expect(reviewDecision({ ...asked, healthy: false }).review).toBe(false);
     expect(reviewDecision({ ...asked, asked: false }).review).toBe(false);
   });
 });
 
 describe('the outcome', () => {
-  it('is partial when genki-test went down during a run that passed', () => {
+  it('is partial when genki went down during a run that passed', () => {
     expect(finalOutcome('pass', true, false)).toBe('partial');
   });
 
-  it('keeps a failure, and a pass when genki-test stayed up', () => {
+  it('keeps a failure, and a pass when genki stayed up', () => {
     expect(finalOutcome('fail', true, false)).toBe('fail');
     expect(finalOutcome('pass', true, true)).toBe('pass');
   });
@@ -176,7 +176,7 @@ interface FakeRun {
   rows: ReturnType<typeof main> extends Promise<infer R> ? R['checks'] : never;
 }
 
-// A fake genki-test whose model runs take a moment and are refused, so no check retries.
+// A fake genki whose model runs take a moment and are refused, so no check retries.
 type Handler = (req: IncomingMessage, res: ServerResponse) => boolean;
 
 const runAgainstFake = async (
