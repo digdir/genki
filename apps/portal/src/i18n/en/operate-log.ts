@@ -126,6 +126,10 @@ export const logArea = {
     refused: 'You do not have access to do this.',
     assigned: 'The approval is assigned to someone else.',
     peopleOnly: 'Only a person in the organisation, signed in as themselves, can answer.',
+    notAnApproval: 'The run waits for an answer other than an approval.',
+    waitingApproval: 'The answer waits for approval before it is sent.',
+    waitingReview: 'The question must be checked against the purpose of the service.',
+    waiting: 'The run waits for approval.',
     failed: 'That did not work. Try again.',
   },
   logRun: {

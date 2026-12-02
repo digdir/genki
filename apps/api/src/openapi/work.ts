@@ -26,6 +26,7 @@ import {
   approvalAssignedType,
   approvalExpiredType,
   approvalPeopleOnlyType,
+  notAnApprovalType,
   runNotWaitingType,
 } from '../tenant-run-approval.js';
 import { runFinishedType, runNotCancellableType } from '../tenant-run-cancel.js';
@@ -1178,7 +1179,7 @@ const taskRoutes: RouteConfig[] = [
         'Answered',
       ),
       409: problem(
-        `${runNotWaitingType}: the run is not waiting on this approval; ${approvalAnsweredType}: it was answered the other way; ${approvalExpiredType}: the approval has expired`,
+        `${runNotWaitingType}: the run is not waiting on this approval; ${approvalAnsweredType}: it was answered the other way; ${approvalExpiredType}: the approval has expired; ${notAnApprovalType}: the run waits for an answer other than an approval, such as a purpose review`,
       ),
       ...memberWrite,
       403: problem(

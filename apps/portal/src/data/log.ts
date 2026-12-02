@@ -873,7 +873,7 @@ const taskRowOf = (t: TaskTimeline, service: string, capability: string): TaskRo
       ? {
           interrupt: {
             id: `${t.id}-approval`,
-            reason: t.steps.find((s) => s.type === 'approval')?.summary ?? '',
+            reason: 'approval',
           },
         }
       : {}),

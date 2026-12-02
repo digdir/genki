@@ -1,4 +1,4 @@
-import type { Principal, Task } from '@genai/contracts';
+import type { Interrupt, Principal, Task } from '@genai/contracts';
 import type { ValidationError } from '@genai/definitions';
 import { KernelError } from '@genai/kernel';
 import type { Context, Env, Hono, Schema } from 'hono';
@@ -17,6 +17,13 @@ export const approvalAnsweredType = 'urn:genai:problem:approval-answered';
 export const approvalExpiredType = 'urn:genai:problem:approval-expired';
 export const approvalAssignedType = 'urn:genai:problem:approval-assigned';
 export const approvalPeopleOnlyType = 'urn:genai:problem:approval-people-only';
+export const notAnApprovalType = 'urn:genai:problem:not-an-approval';
+
+export const answersApproval = (interrupt: Interrupt): boolean => {
+  const schema = interrupt.responseSchema as
+    { properties?: Record<string, { type?: unknown }> } | undefined;
+  return schema === undefined || schema.properties?.approved?.type === 'boolean';
+};
 
 export const tenantRunApprovalActions = ['platform.run.approve', 'platform.run.reject'] as const;
 
@@ -147,6 +154,14 @@ export const createTenantRunApprovalModule: PlatformModuleFactory = (deps) => ({
           'Conflict',
           [{ path: 'interrupt', message: 'the approval has expired' }],
           approvalExpiredType,
+        );
+      if (!answersApproval(pending))
+        return problem(
+          c,
+          409,
+          'Conflict',
+          [{ path: 'interrupt', message: 'the run waits for an answer other than an approval' }],
+          notAnApprovalType,
         );
 
       try {

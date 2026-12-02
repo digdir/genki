@@ -540,7 +540,7 @@ describe('opening a run', () => {
     });
     await steps();
 
-    expect(await screen.findAllByText('Venter på saksbehandler')).toHaveLength(2);
+    expect(await screen.findByText('Svaret venter på godkjenning før det sendes.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Godkjenn' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Begrunnelse'), {
@@ -605,6 +605,23 @@ describe('opening a run', () => {
 
     expect(screen.queryByRole('button', { name: 'Godkjenn' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Avvis' })).toBeNull();
+  });
+
+  it.each([
+    ['review', 'Spørsmålet må vurderes mot formålet med tjenesten.'],
+    ['Svaret sendes ut', 'Kjøringen venter på godkjenning.'],
+    ['constructor', 'Kjøringen venter på godkjenning.'],
+  ])('t2: says what a waiting run waits for in words, never its code %s', async (reason, text) => {
+    const coded = logTasks.map((t) =>
+      t.interrupt ? { ...t, interrupt: { ...t.interrupt, reason } } : t,
+    );
+    await renderAt(
+      '#/log/t2',
+      mockFetch(undefined, undefined, undefined, undefined, { tasks: coded }),
+    );
+
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByText(reason)).toBeNull();
   });
 
   it('t5: a batch run offers no stop, since the cancel route does not stop it', async () => {

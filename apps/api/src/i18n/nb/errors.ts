@@ -705,6 +705,7 @@ export const routeErrors = defineNamespace({
   approvalAnswered: 'godkjenningen er allerede besvart',
   runNotWaiting: 'kjøringen venter ikke på denne godkjenningen',
   approvalExpired: 'fristen for godkjenningen har gått ut',
+  notAnApproval: 'kjøringen venter på et annet svar enn en godkjenning',
   evalRunEndedAs: 'kjøringen er allerede avsluttet som {state}',
   actorFilter: 'actor er me eller en aktør-id fra en kjøring i listen',
   frontendFilter: 'frontend er id-en til en registrert brukerflate',

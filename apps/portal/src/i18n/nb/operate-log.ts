@@ -125,6 +125,10 @@ export const logArea = {
     refused: 'Du har ikke tilgang til å gjøre dette.',
     assigned: 'Godkjenningen er tildelt en annen.',
     peopleOnly: 'Bare en person i virksomheten, innlogget som seg selv, kan svare.',
+    notAnApproval: 'Kjøringen venter på et annet svar enn en godkjenning.',
+    waitingApproval: 'Svaret venter på godkjenning før det sendes.',
+    waitingReview: 'Spørsmålet må vurderes mot formålet med tjenesten.',
+    waiting: 'Kjøringen venter på godkjenning.',
     failed: 'Det gikk ikke. Prøv igjen.',
   }),
   logRun: defineNamespace({

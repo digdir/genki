@@ -29,7 +29,16 @@ const problems: Record<string, PlainKey> = {
   'urn:genai:problem:approval-expired': 'runActions.expired',
   'urn:genai:problem:approval-assigned': 'runActions.assigned',
   'urn:genai:problem:approval-people-only': 'runActions.peopleOnly',
+  'urn:genai:problem:not-an-approval': 'runActions.notAnApproval',
 };
+
+const waitingFor: Record<string, PlainKey> = {
+  approval: 'runActions.waitingApproval',
+  review: 'runActions.waitingReview',
+};
+
+const waitingText = (reason = ''): PlainKey =>
+  Object.hasOwn(waitingFor, reason) ? (waitingFor[reason] as PlainKey) : 'runActions.waiting';
 
 const failureOf = (error: unknown): PlainKey => {
   if (!(error instanceof ApiError)) return 'runActions.failed';
@@ -108,9 +117,7 @@ export const RunActions = ({
     <>
       {waiting ? (
         <Alert data-color="warning" data-size="sm" className="log-run-waiting">
-          {row.interrupt?.reason ? (
-            <Paragraph data-size="sm">{row.interrupt.reason}</Paragraph>
-          ) : null}
+          <Paragraph data-size="sm">{t(waitingText(row.interrupt?.reason))}</Paragraph>
           <div className="actions">
             <Button data-size="sm" onClick={() => open('approve')}>
               {t('runActions.approve')}

@@ -172,6 +172,17 @@ const boot = async () => {
         },
       });
   };
+  const ask = async (task: string, responseSchema: Record<string, unknown>) => {
+    const stored = await tasks.get(task);
+    if (stored?.task.pendingInterrupt)
+      await tasks.put({
+        ...stored,
+        task: {
+          ...stored.task,
+          pendingInterrupt: { ...stored.task.pendingInterrupt, responseSchema },
+        },
+      });
+  };
   const answer = (
     tenant: string,
     run: { task: string; interrupt: string },
@@ -212,7 +223,7 @@ const boot = async () => {
         })
       ).json()) as { data: Record<string, unknown>[] }
     ).data;
-  return { waiting, answer, audit, statusOf, result, assign, expire, resolved, rows };
+  return { waiting, answer, audit, statusOf, result, assign, expire, ask, resolved, rows };
 };
 
 describe('answering a run that waits for approval', () => {
@@ -379,6 +390,21 @@ describe('answering a run that waits for approval', () => {
     expect(await resolved(run.task)).toHaveLength(1);
   });
 
+  it('answers a guardrail human approval, which asks for approved', async () => {
+    const { waiting, answer, ask, resolved, statusOf } = await boot();
+    const run = await waiting('kari');
+    await ask(run.task, {
+      type: 'object',
+      properties: { approved: { type: 'boolean' }, approver: { type: 'string' } },
+      required: ['approved'],
+    });
+
+    expect((await answer(digdir, run, 'kari', 'reject')).status).toBe(200);
+    await expect.poll(() => statusOf(run.task)).toBe('completed');
+
+    expect(await resolved(run.task)).toMatchObject([{ response: { data: { approved: false } } }]);
+  });
+
   it('names the approval a waiting run needs, and that it can be stopped, on its run row', async () => {
     const { waiting, rows } = await boot();
     const run = await waiting('kari');
@@ -416,5 +442,23 @@ describe('answering a run that waits for approval', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ type: 'urn:genai:problem:approval-people-only' });
     expect(await statusOf(run.task)).toBe('interrupted');
+  });
+
+  it('refuses an answer to a purpose review, which asks whether the question is within the purpose, and leaves it off the run row', async () => {
+    const { waiting, answer, ask, audit, statusOf, rows } = await boot();
+    const run = await waiting('kari');
+    await ask(run.task, {
+      type: 'object',
+      properties: { within: { type: 'boolean' }, reviewer: { type: 'string' } },
+      required: ['within'],
+    });
+
+    const res = await answer(digdir, run, 'kari', 'approve');
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ type: 'urn:genai:problem:not-an-approval' });
+    expect(await statusOf(run.task)).toBe('interrupted');
+    expect(await audit()).toEqual([]);
+    expect((await rows('kari'))[0]).not.toHaveProperty('interrupt');
   });
 });

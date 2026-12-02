@@ -65,6 +65,7 @@ import {
 } from '../internal-services.js';
 import { rightBeyondHolder } from '../key-policies.js';
 import { timedStep } from '../request-timing.js';
+import { answersApproval } from '../tenant-run-approval.js';
 
 export type TaskChannel = 'api-key' | 'interface' | 'api' | 'playground' | 'batch';
 
@@ -1109,7 +1110,10 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
                 !['completed', 'failed', 'cancelled'].includes(t.status),
             }
           : {}),
-        ...(t.tenant === tenant && t.status === 'interrupted' && t.pendingInterrupt
+        ...(t.tenant === tenant &&
+        t.status === 'interrupted' &&
+        t.pendingInterrupt &&
+        answersApproval(t.pendingInterrupt)
           ? {
               interrupt: {
                 id: t.pendingInterrupt.id,

@@ -699,6 +699,7 @@ export const routeErrors = {
   approvalAnswered: 'the approval has already been answered',
   runNotWaiting: 'the run is not waiting on this approval',
   approvalExpired: 'the approval has expired',
+  notAnApproval: 'the run waits for an answer other than an approval',
   evalRunEndedAs: 'the run has already ended as {state}',
   actorFilter: 'actor is me, or an actor id from a run row',
   frontendFilter: 'frontend is the id of a registered frontend',
