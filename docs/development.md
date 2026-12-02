@@ -8,6 +8,8 @@ mise install       # Node 24.21.0
 npm start          # setup, then the API, the worker and the apps; stop all with Ctrl-C
 ```
 
+The pre-push hook runs `npm run verify` through `mise exec` when mise is installed, so a push from a tool with another Node on `PATH` still uses the pinned Node.
+
 `npm start` is `npm run setup` followed by `npm run dev:all`; run them separately when you only need one.
 
 `npm run setup` is safe to run again: it starts `docker compose up -d postgres knowledge` (pgvector on `127.0.0.1:55432`, and the knowledge server, `pgvector/pgvector:0.8.7-pg17`, on `127.0.0.1:55433`), waits until both answer, and creates `.env.local` from `.env.example` only when it does not exist. The new file gets the local `DATABASE_URL`, a generated `CONTENT_MASTER_KEY`, `DEV_API_KEY` and `DEV_SERVICE_API_KEY`, the local test model, and the knowledge settings below. In an existing `.env.local` setup only adds the knowledge settings that are absent (an empty one stays empty, which leaves the knowledge server out) and names the other settings it lacks. Then it runs `npm run knowledge:setup -- --local`; with `--skip-docker` it writes the settings but skips this, so run it yourself once the knowledge server answers.
