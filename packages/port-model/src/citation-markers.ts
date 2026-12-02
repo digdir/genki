@@ -27,3 +27,14 @@ export const normaliseCitationMarkers = (
     }
     return cited.join('; ');
   });
+
+const footnoteMarks = /(^|[.,;:!?»"']|(?<=\p{L}) )([¹²³⁰⁴-⁹]+(?:[ ,]{1,2}[¹²³⁰⁴-⁹]+)*)/gu;
+
+export const dropFootnoteMarks = (text: string): { text: string; dropped: number } => {
+  let dropped = 0;
+  const out = text.replace(footnoteMarks, (_whole, before: string, marks: string) => {
+    dropped += marks.split(/[ ,]+/).filter(Boolean).length;
+    return before === ' ' ? '' : before;
+  });
+  return { text: out, dropped };
+};

@@ -62,6 +62,7 @@ import {
   type SkillFinder,
 } from '@genai/definitions';
 import {
+  claimCoverageMetric,
   contractAssertions,
   evalRunStrategy,
   InMemoryCandidateStore,
@@ -1412,6 +1413,7 @@ export const createPlatform = async (input: PlatformInput) => {
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
+      ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
     ]);
