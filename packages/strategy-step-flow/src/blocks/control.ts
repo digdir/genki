@@ -78,6 +78,7 @@ const sourcesOf = (parts: Part[]) =>
 export const agentBlock: Block<z.infer<typeof agentInput>, z.infer<typeof agentParams>> = {
   name: 'agent',
   version: '1',
+  modelRole: 'answering',
   description: 'Run the agent loop (search, read, answer) as one step',
   input: agentInput,
   params: agentParams,

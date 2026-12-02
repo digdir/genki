@@ -252,6 +252,8 @@ export const synthesizeBlock: Block<
 > = {
   name: 'synthesize',
   version: '1',
+  modelRole: 'answering',
+  instructionsParam: 'generationPrompt',
   description: 'Answer from numbered context with [N] citations, as headless-rag synthesis does',
   input: synthesizeInput,
   params: synthesizeParams,

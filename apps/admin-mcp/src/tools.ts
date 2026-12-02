@@ -167,8 +167,31 @@ interface Strategy {
   takes: { instructions: string; examples: string };
   newConfig: Record<string, unknown>;
   defaultInstructions?: { text: { en: string }; layered?: boolean };
+  phases?: StrategyPhase[];
   schema: string;
 }
+
+interface StrategyPhase {
+  id: string;
+  title: { en: string };
+  description: { en: string };
+  repeats?: boolean;
+  settings: string[];
+  instructions?: string;
+  modelRole?: string;
+  tools: string[];
+}
+
+const phaseLine = (p: StrategyPhase, i: number) =>
+  [
+    `${i + 1}. ${p.title.en} (${p.id}${p.repeats ? ', repeats' : ''}): ${p.description.en}`,
+    p.settings.length ? `settings ${p.settings.join(', ')}` : '',
+    p.instructions ? `instructions in ${p.instructions}` : '',
+    p.modelRole ? `model role ${p.modelRole}` : '',
+    p.tools.length ? `tools ${p.tools.join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 
 interface ModelOption {
   id: string;
@@ -432,7 +455,7 @@ const describeStrategy = tool({
   name: 'describe_strategy',
   title: 'Describe a way of working',
   description:
-    'Without an id, list the strategies a service can use. With an id, give the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
+    'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, model role and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).optional().describe('A strategy id, e.g. rag-single-shot'),
@@ -472,8 +495,11 @@ const describeStrategy = tool({
     const builtInLead = found.defaultInstructions?.layered
       ? "Built-in sections, always used; the service's instructions are added after them, and promptSections edits one section:"
       : 'Built-in instructions, used when the service has none:';
+    const phases = found.phases?.length
+      ? `Phases, with the config keys under spec.strategy.config that tune each:\n${found.phases.map(phaseLine).join('\n')}\n`
+      : '';
     return {
-      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\nStarting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
+      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\n${phases}Starting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
       data: { ...found, config },
     };
   },

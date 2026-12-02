@@ -1,4 +1,5 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
+import { phaseModelRoles } from '@genai/contracts';
 import { definitionKinds } from '@genai/definitions';
 import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
@@ -195,6 +196,34 @@ const UiText = z
   .object({ nb: z.string(), en: z.string() })
   .openapi('UiText', { description: 'A text in bokmål and English' });
 
+const StrategyPhase = z
+  .object({
+    id: z.string(),
+    title: UiText,
+    description: UiText,
+    repeats: z
+      .literal(true)
+      .optional()
+      .openapi({ description: 'The phase can run more than once' }),
+    settings: z.array(z.string()).openapi({
+      description:
+        'Dotted paths in spec.strategy.config that tune the phase, such as budget.searches; for a recipe, settings.<name> for each recipe setting its step reads',
+    }),
+    instructions: z.string().optional().openapi({
+      description:
+        "Where the phase's instructions are edited: a path in spec.strategy.config such as promptSections.workflow, or for a recipe step the param path such as params.generationPrompt",
+    }),
+    modelRole: z.enum(phaseModelRoles).optional().openapi({
+      description:
+        'What the model does in the phase. In agent-loop planning runs on spec.model.primary, judging on spec.model.roles.judge and answering on spec.model.roles.synthesis, each falling back to the primary model; other strategies and steps use the primary model',
+    }),
+    tools: z.array(z.string()).openapi({ description: 'The tools the phase may call' }),
+  })
+  .openapi('StrategyPhase', {
+    description:
+      'One phase of a way of working, with the settings, instructions, model and tools that belong to it',
+  });
+
 const StrategyCatalogueEntry = z
   .object({
     id: z.string(),
@@ -207,9 +236,12 @@ const StrategyCatalogueEntry = z
     }),
     title: UiText,
     description: UiText,
-    pipeline: z.array(
-      z.object({ title: UiText, description: UiText, repeats: z.literal(true).optional() }),
-    ),
+    pipeline: z
+      .array(z.object({ title: UiText, description: UiText, repeats: z.literal(true).optional() }))
+      .openapi({ description: 'The phases as display text only, read from phases' }),
+    phases: z.array(StrategyPhase).openapi({
+      description: 'The phases of the strategy, empty for a step flow whose phases are its steps',
+    }),
     newConfig: record.openapi({
       description: 'Starting values for spec.strategy.config when a service switches to it',
     }),
@@ -2569,6 +2601,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
               purpose: z.string(),
               settings: record,
               steps: z.array(record),
+              phases: z.array(StrategyPhase).openapi({ description: 'One phase per step' }),
             }),
           ),
         }),
@@ -3177,6 +3210,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
             purpose: z.string(),
             settings: record,
             steps: z.array(record),
+            phases: z.array(StrategyPhase).openapi({ description: 'One phase per step' }),
           }),
         }),
         'Recipe',

@@ -341,6 +341,19 @@ describe('the admin MCP tools against the API', () => {
     );
   });
 
+  it('shows the phases of agent-loop with the settings, instructions, model role and tools of each', async () => {
+    const { call } = await boot();
+
+    const agent = await call('describe_strategy', { id: 'agent-loop' });
+
+    expect(agent.text).toContain('Phases, with the config keys under spec.strategy.config');
+    expect(agent.text).toMatch(/2\. Search and read \(search-read, repeats\):.*budget\.searches/);
+    expect(agent.text).toMatch(
+      /Assess the basis.*instructions in promptSections\.gate; model role judging/,
+    );
+    expect(agent.text).toMatch(/Answer \(answer\).*tools generate_response/);
+  });
+
   it('lists playground runs separately, and refuses a service filter on them', async () => {
     const { call } = await boot();
 
