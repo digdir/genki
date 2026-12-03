@@ -150,15 +150,23 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return Promise.resolve(ids);
   }
 
-  markIdleDeleting(tenant: string, before: string) {
-    const ids = this.#of(tenant)
-      .filter((d) => d.status !== 'deleting' && d.lastUsed < before)
-      .map((d) => {
-        d.deletedBy = 'retention';
-        d.status = 'deleting';
-        return d.id;
-      });
-    return Promise.resolve(ids);
+  async markIdleDeleting(tenant: string, before: string) {
+    const ids: string[] = [];
+    for (const d of this.#of(tenant)) {
+      if (d.status === 'deleting') continue;
+      if (d.lastUsed < before) d.deletedBy = 'retention';
+      // A project delete stopped before it marked them: deleted as the user asked, as in Postgres.
+      else if (
+        d.project !== undefined &&
+        this.projectExists &&
+        !(await this.projectExists(tenant, d.project))
+      )
+        d.deletedBy = 'user';
+      else continue;
+      d.status = 'deleting';
+      ids.push(d.id);
+    }
+    return ids;
   }
 
   deleting(tenant: string) {

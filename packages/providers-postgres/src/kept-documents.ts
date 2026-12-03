@@ -267,6 +267,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     });
   }
 
+  // A project document carries its project owner's user_id, so citing it touches it too; a project
+  // shared with others would need its own touch here, or its documents would expire while in use.
   touch(tenant: string, user: string, ids: string[], at: string) {
     if (ids.length === 0) return Promise.resolve();
     return withTenant(this.pool, tenant, async (client) => {

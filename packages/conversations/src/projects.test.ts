@@ -5,6 +5,7 @@ import {
   conversationTurns,
   InMemoryConversationStore,
   InMemoryUserProjectStore,
+  ownerOf,
   UserProjectNotFoundError,
   userProjectRoutes,
   type ConversationCaller,
@@ -380,5 +381,19 @@ describe('user projects', () => {
     expect(opened.ok && opened.project).toBe(id);
     expect(other.ok && other.project).toBeFalsy();
     expect(stranger).toMatchObject({ ok: false, code: 'conversation_not_found' });
+  });
+
+  it("a thread that names another person's project opens with neither its id nor its goal", async () => {
+    const { project, thread, turns, asking, conversations } = setup();
+    const olas = await project('ola', 'Hemmelig', 'Svar som Ola.');
+    const karis = await thread('kari');
+    const kari = ownerOf(callers.kari as ConversationCaller, asking('kari')).owner;
+    await conversations.update(kari, karis, { project: olas });
+
+    const opened = await turns.open(asking('kari'), { conversationId: karis, agentId: AGENT });
+
+    expect(opened.ok).toBe(true);
+    expect(opened.ok && opened.project).toBeFalsy();
+    expect(opened.ok && opened.instructions).toBeFalsy();
   });
 });

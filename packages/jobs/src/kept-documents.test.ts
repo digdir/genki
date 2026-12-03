@@ -317,4 +317,40 @@ describe("a project's documents (#1188)", () => {
     expect(await s.store.listProject(tenant, s.user, 'annet')).toEqual([]);
     expect(await s.store.countProjects(tenant, s.user)).toEqual({ [project]: 1 });
   });
+
+  it('the memory store marks at night the documents of a project that is gone, as Postgres does', async () => {
+    const gone = new Set(['borte']);
+    const store = new MemoryKeptDocuments(
+      () => now,
+      async (_tenant, p) => !gone.has(p),
+    );
+    const user =
+      (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+      '';
+    const add = async (p?: string) => {
+      const id = randomUUID();
+      gone.delete('borte');
+      await store.add(tenant, {
+        id,
+        user,
+        ...(p === undefined ? {} : { project: p }),
+        name: 'Notat.txt',
+        mediaType: 'text/plain',
+        size: 3,
+      });
+      gone.add('borte');
+      return id;
+    };
+    const left = await add('borte');
+    await add('her');
+    await add();
+
+    const marked = await store.markIdleDeleting(
+      tenant,
+      new Date(now.getTime() - 86_400_000).toISOString(),
+    );
+
+    expect(marked).toEqual([left]);
+    expect((await store.find(tenant, left))?.deletedBy).toBe('user');
+  });
 });
