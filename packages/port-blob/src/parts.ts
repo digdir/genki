@@ -61,10 +61,15 @@ export const markdownArtifact = (store: BlobStore, key: BlobKey, markdown: strin
 const xmlEscape = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const docxBytes = (paragraphs: string[]): Uint8Array => {
-  const body = paragraphs
-    .map((p) => `<w:p><w:r><w:t xml:space="preserve">${xmlEscape(p)}</w:t></w:r></w:p>`)
-    .join('');
+export const docxBytes = (paragraphs: string[]): Uint8Array =>
+  docxBodyBytes(
+    paragraphs
+      .map((p) => `<w:p><w:r><w:t xml:space="preserve">${xmlEscape(p)}</w:t></w:r></w:p>`)
+      .join(''),
+  );
+
+/** A Word file whose body is the given WordprocessingML, such as a table (`w:tbl`). */
+export const docxBodyBytes = (body: string): Uint8Array => {
   const files: [string, string][] = [
     [
       '[Content_Types].xml',

@@ -84,12 +84,14 @@ const parseHtml = (html: string): HtmlElement => {
 
 const attrPattern = /([^\s"'=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
 
-const attr = (element: HtmlElement, name: string) => {
-  for (const m of element.attrs.matchAll(attrPattern))
+const attrIn = (attrs: string, name: string) => {
+  for (const m of attrs.matchAll(attrPattern))
     if ((m[1] as string).toLowerCase() === name)
       return m[2] === undefined ? '' : m[2].replace(/^["']|["']$/g, '');
   return undefined;
 };
+
+const attr = (element: HtmlElement, name: string) => attrIn(element.attrs, name);
 
 const textOf = (node: HtmlNode): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
@@ -217,11 +219,147 @@ const plainText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// A heading's text is decoded and escaped again, so the outer pass decodes it once.
+/** Marks a list item's line in a cell until the empty ones are dropped. */
+const listItem = '\u0001';
+
+/** A cell's text: its paragraphs, line breaks and list items on one line, joined by `<br>`. */
+const cellText = (html: string) =>
+  decodeEntities(
+    withoutTags(
+      html
+        .replaceAll(listItem, '')
+        .replace(/<li\b[^>]*>/gi, `\n${listItem}`)
+        .replace(
+          /<(br|\/p|\/div|\/li|\/ul|\/ol|\/h[1-6]|\/blockquote|\/pre|\/dd|\/dt)\b[^>]*>/gi,
+          '\n',
+        ),
+    ),
+  )
+    .split('\n')
+    .flatMap((line) => {
+      const item = line.startsWith(listItem);
+      const text = oneLine(item ? line.slice(listItem.length) : line);
+      return text === '' ? [] : [item ? `- ${text}` : text];
+    })
+    .map((line) => line.replace(/\\/g, '\\\\').replace(/\|/g, '\\|'))
+    .join('<br>');
+
+const spanOf = (attrs: string, name: string, max: number) => {
+  const value = Number.parseInt(attrIn(attrs, name) ?? '1', 10);
+  return Math.min(Math.max(Number.isNaN(value) ? 1 : value, 1), max);
+};
+
+/** HTML's own limit on colspan. */
+const maxColspan = 1000;
+
+/** The most slots a table's grid may have, rows times columns; a larger table keeps its flat text. */
+const maxSlots = 100_000;
+
+/**
+ * A tag's attributes up to its `>`, where a quoted `>` is part of a value, as in `tagPattern`, or,
+ * when a quoted value holds a `<`, up to the first `>`.
+ */
+const tagRest = `(?:((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>|([^>]*)>)`;
+const rowOpen = new RegExp(`<tr\\b${tagRest}`, 'i');
+const cellOpen = new RegExp(`^t[dh]\\b${tagRest}`, 'i');
+const tableTag = new RegExp(`<(\\/?)table\\b${tagRest}`, 'gi');
+
+/**
+ * A table without a table or a heading inside it as a Markdown table: the first row is the header,
+ * a merged cell's text goes in its first slot and the slots it spans stay empty, text between or
+ * after its rows goes below it, and text before its first row, such as a caption, above it.
+ * Undefined for a table of one cell or none, of empty cells only, or of more than `maxSlots` slots,
+ * which keeps today's text.
+ */
+const markdownTable = (inner: string) => {
+  const [before = '', ...rowParts] = inner.split(rowOpen).filter((_, i) => i % 3 === 0);
+  const outside: string[] = [];
+  const rows = rowParts
+    .map((part) => {
+      const [row = '', ...after] = part.split(/<\/tr\b[^>]*>/i);
+      const [lead = '', ...cells] = row.split(/<(?=t[dh]\b)/i);
+      outside.push(lead);
+      const parsed = cells.map((cell) => {
+        const open = cellOpen.exec(cell);
+        const [body = '', ...rest] = cell.slice(open?.[0].length ?? 0).split(/<\/t[dh]\b[^>]*>/i);
+        outside.push(...rest);
+        return { attrs: open?.[1] ?? open?.[2] ?? '', text: cellText(body) };
+      });
+      outside.push(...after);
+      return parsed;
+    })
+    .filter((row) => row.length > 0);
+  if (rows.reduce((n, row) => n + row.length, 0) < 2) return undefined;
+  if (rows.every((row) => row.every((cell) => cell.text === ''))) return undefined;
+
+  const grid: (string | undefined)[][] = rows.map(() => []);
+  let slots = 0;
+  for (const [r, row] of rows.entries()) {
+    let col = 0;
+    for (const cell of row) {
+      while (grid[r]?.[col] !== undefined) col += 1;
+      const colspan = spanOf(cell.attrs, 'colspan', maxColspan);
+      const rowspan = spanOf(cell.attrs, 'rowspan', rows.length - r);
+      slots += colspan * rowspan;
+      if (slots > maxSlots) return undefined;
+      for (const [dr, cells] of grid.slice(r, r + rowspan).entries())
+        for (let dc = 0; dc < colspan; dc += 1)
+          cells[col + dc] = dr === 0 && dc === 0 ? cell.text : '';
+      col += colspan;
+    }
+  }
+  const width = grid.reduce((most, row) => Math.max(most, row.length), 0);
+  if (width * grid.length > maxSlots) return undefined;
+  const line = (row: (string | undefined)[]) =>
+    `| ${Array.from({ length: width }, (_, i) => row[i] ?? '').join(' | ')} |`;
+  const [header = [], ...body] = grid;
+  const caption = plainText(before);
+  const below = outside.map(plainText).filter((text) => text !== '');
+  return [
+    ...(caption ? [caption, ''] : []),
+    line(header),
+    line(Array<string>(width).fill('---')),
+    ...body.map(line),
+    ...(below.length > 0 ? ['', below.join(' ')] : []),
+  ].join('\n');
+};
+
+/**
+ * Each table with no table inside it, and inside none, as a Markdown table. Its text is escaped
+ * again, so the outer pass decodes it once. A nested table keeps today's text, and so does one
+ * whose cells hold a heading, such as a web page laid out in a table, so its sections stay.
+ */
+const tablesToMarkdown = (html: string) => {
+  const tags = new RegExp(tableTag);
+  let out = '';
+  let from = 0;
+  for (let open = tags.exec(html); open; open = tags.exec(html)) {
+    if (open[1]) continue;
+    const at = open.index;
+    let depth = 1;
+    let nested = false;
+    let close = tags.exec(html);
+    for (; close; close = tags.exec(html)) {
+      if (close[1]) depth -= 1;
+      else [depth, nested] = [depth + 1, true];
+      if (depth === 0) break;
+    }
+    if (!close) break;
+    const end = close.index + close[0].length;
+    const inner = html.slice(at + open[0].length, close.index);
+    const markdown = nested || /<h[1-6]\b/i.test(inner) ? undefined : markdownTable(inner);
+    out += html.slice(from, at);
+    out += markdown === undefined ? html.slice(at, end) : `\n\n${escapeHtml(markdown)}\n\n`;
+    from = end;
+  }
+  return out + html.slice(from);
+};
+
+// A heading's or a table's text is decoded and escaped again, so the outer pass decodes it once.
 const contentToMarkdown = (html: string) =>
   decodeEntities(
     withoutTags(
-      collapseWhitespace(html)
+      tablesToMarkdown(collapseWhitespace(html))
         .replace(
           /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
           (_, level: string, text: string) =>

@@ -144,6 +144,151 @@ describe('web content', () => {
     );
   });
 
+  it("a web page's table is stored as a Markdown table", () => {
+    expect(
+      htmlToMarkdown(
+        '<main><p>Satser</p><table><tbody><tr><td>År</td><td>Sats</td></tr><tr><td>2025</td><td>1 &amp; 2</td></tr><tr><td>2026</td><td><a href="/s">3</a></td></tr></tbody></table><p>Slutt</p></main>',
+      ),
+    ).toBe('Satser\n\n| År | Sats |\n| --- | --- |\n| 2025 | 1 & 2 |\n| 2026 | 3 |\n\nSlutt');
+  });
+
+  it("a table's th row is its header row", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><thead><tr><th>Etat</th><th>Beløp</th></tr></thead><tbody><tr><td>Digdir</td><td>10</td></tr></tbody></table>',
+      ),
+    ).toBe('| Etat | Beløp |\n| --- | --- |\n| Digdir | 10 |');
+  });
+
+  it('a table without th cells takes its first row as the header', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>Mål</td><td>Frist</td></tr><tr><td>A</td><td>B</td></tr></table>',
+      ),
+    ).toBe('| Mål | Frist |\n| --- | --- |\n| A | B |');
+  });
+
+  it('a cell with several paragraphs stays one cell', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>Tiltak</td><td>Merknad</td></tr><tr><td><p>Første</p><p>Andre &lt;x&gt;</p></td><td>Linje<br />to</td></tr></table>',
+      ),
+    ).toBe('| Tiltak | Merknad |\n| --- | --- |\n| Første<br>Andre <x> | Linje<br>to |');
+  });
+
+  it('a list in a cell keeps each item on its own line with its dash', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>Krav</td></tr><tr><td><p>Disse:</p><ul><li>én</li><li>to</li></ul></td></tr></table>',
+      ),
+    ).toBe('| Krav |\n| --- |\n| Disse:<br>- én<br>- to |');
+  });
+
+  it('a pipe in a cell is escaped', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>a|b</td><td>c\\d</td></tr><tr><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| a\\|b | c\\\\d |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it("a merged cell's text appears once", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td colspan="2">Kommunens KOSTRA</td><td>Sum</td></tr><tr><td rowspan="2">Oslo</td><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| Kommunens KOSTRA | | Sum |\n| --- | --- | --- |\n| Oslo | a | 1 |\n| | b | 2 |');
+  });
+
+  it("a table's caption stays above it as text", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><caption>Tabell 1 | Midler</caption><tr><td>a</td><td>b</td></tr></table>',
+      ),
+    ).toBe('Tabell 1 | Midler\n\n| a | b |\n| --- | --- |');
+  });
+
+  it('a table inside a cell loses no text', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>Ytre</td><td><table><tr><td>Indre 1</td><td>Indre 2</td></tr></table></td></tr></table><table><tr><td>Neste</td><td>tabell</td></tr></table>',
+      ),
+    ).toBe('Ytre Indre 1 Indre 2\n\n| Neste | tabell |\n| --- | --- |');
+  });
+
+  it('a table with one cell keeps its paragraphs as text', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td><p>Faktaboks</p><p>Mer tekst.</p><ul><li>punkt</li></ul></td></tr></table>',
+      ),
+    ).toBe('Faktaboks\n\nMer tekst.\n\n- punkt');
+  });
+
+  it('a table too large for a grid keeps its flat text', () => {
+    const wide = `<tr>${'<td>k</td>'.repeat(400)}</tr>`;
+    const markdown = htmlToMarkdown(`<table>${wide}${'<tr><td>r</td></tr>'.repeat(399)}</table>`);
+    expect(markdown).not.toContain('|');
+    expect(markdown.split('\n').filter((line) => line === 'r')).toHaveLength(399);
+  });
+
+  it('a cell of only a dash keeps it, and an empty list item adds no line', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><th>Post</th><th>2025</th></tr><tr><td>Tilskudd</td><td>-</td></tr><tr><td><ul><li>a</li><li></li></ul></td><td> - </td></tr></table>',
+      ),
+    ).toBe('| Post | 2025 |\n| --- | --- |\n| Tilskudd | - |\n| - a | - |');
+  });
+
+  it("a colspan or rowspan inside another attribute's name or value is no span", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td data-colspan="3">A</td><td title="rowspan=2">B</td></tr><tr><td aria-colspan="3">1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it('a table of empty cells writes no table', () => {
+    expect(
+      htmlToMarkdown('<table><tr><td><img src=""></td><td><img src=""></td></tr></table>'),
+    ).toBe('');
+  });
+
+  it("a quoted > in a cell's or row's attributes stays out of its text", () => {
+    expect(
+      htmlToMarkdown(
+        '<table title="x > y"><tr title="a > b"><td title="a > b">A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it("a < in a cell's or row's quoted attribute stays out of its text", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td title="a<b">A</td><td>B</td></tr><tr title="x<y"><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it('text in a table outside its cells is kept below it', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>A</td><td>B</td></tr>mellom<tr>før<td>1</td>inni<td>2</td></tr><tfoot>Fotnote</tfoot></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |\n\nmellom før inni Fotnote');
+    expect(htmlToMarkdown('<main><table><tr><td>a</td><td>b</td></tr><p>etter</p></main>')).toBe(
+      '| a | b |\n| --- | --- |\n\netter',
+    );
+  });
+
+  it('a table whose cells hold headings keeps its flat text, so its sections stay', () => {
+    const markdown = htmlToMarkdown(
+      '<table><tr><td><h2>Om oss</h2><p>Tekst en.</p></td><td><h2>Kontakt</h2><p>Tekst to.</p></td></tr></table>',
+    );
+    expect(markdown).toContain('## Om oss');
+    expect(markdown).toContain('## Kontakt');
+    expect(markdown).not.toContain('|');
+  });
+
   it('a website source yields the article text only and the page title instead of the URL tail', async () => {
     const html = await digdirPage();
     const { docs, chunks, result } = await ingest(

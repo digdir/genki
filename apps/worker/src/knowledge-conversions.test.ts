@@ -1535,6 +1535,35 @@ describe('stored conversions', () => {
     expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain('Fra versjon 1.');
   }, 60_000);
 
+  it('a text-layer conversion stored by version 2 is read as it is and not converted again', async () => {
+    await clearConvertJobs();
+    const s = await scenario();
+    const pdf = pdfBytes([['Tabellen i den nye versjonen.']]);
+    await conversions.store(
+      {
+        sha256: await sha(pdf),
+        converter: 'text-layer',
+        version: '2',
+        settings: {},
+        derivation: textLayerDerivation,
+        pages: ['Flat tabell fra versjon 2.'],
+      },
+      async () => null,
+    );
+    expect(textLayerIdentity.version).toBe('3');
+    await s.file('tabell.pdf', pdf);
+
+    const { sent } = await ingest(s);
+    await drain(s);
+
+    expect(sent.filter((j) => j.queue === 'knowledge.convert')).toEqual([]);
+    expect(s.converted).toEqual([]);
+    expect((await stored(await sha(pdf))).map((r) => r.version)).toEqual(['2']);
+    expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain(
+      'Flat tabell fra versjon 2.',
+    );
+  }, 60_000);
+
   it('a first run makes 20,000 records wait in one transaction', async () => {
     const client = await writer().connect();
     try {
