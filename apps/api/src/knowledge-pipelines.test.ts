@@ -125,6 +125,24 @@ describe('pipelines into a dataset on the knowledge database', () => {
     expect(kudos.ok).toBe(true);
   });
 
+  it('a parts-section pipeline is saved with splitMaxLength', async () => {
+    const { service, save } = boot();
+    const strategy = { kind: 'parts-section', splitMaxLength: 4000 };
+    const saved = await save(onKnowledge, 'kudos', {
+      source: { kind: 'kudos', types: ['Årsrapport'] },
+      chunking: { strategy },
+    });
+    expect(saved.ok).toBe(true);
+    expect((await service.get(tenant, onKnowledge, 'kudos'))?.spec.chunking.strategy).toEqual(
+      strategy,
+    );
+    const unnamed = await boot().save(onKnowledge, 'kudos', {
+      source: { kind: 'kudos', types: ['Årsrapport'] },
+      chunking: { strategy: { kind: 'parts-section', maxLength: 4000 } },
+    });
+    expect(unnamed.ok).toBe(false);
+  });
+
   it('a parts strategy is refused for a dataset off the knowledge database', async () => {
     const parts = { chunking: { strategy: { kind: 'parts-unit', splitMaxLength: 4000 } } };
     const elsewhere = await boot().save(onPlatform, 'kudos', {

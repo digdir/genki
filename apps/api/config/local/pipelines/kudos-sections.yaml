@@ -1,0 +1,18 @@
+dataset: digdir/kudos-sections
+id: kudos-sections
+spec:
+  name: Kudos fra deler, kapittel for kapittel
+  description: Kudos fra 1. oktober 2026, delt opp ved hver overskrift på nivå 1 til 3 fra konverteringens deler, med dokumenttittel og overskriftssti i det som søkes, med samme størrelser som kudos, så de kan sammenlignes med sidene
+  source:
+    kind: kudos
+    profile: prod
+    since: '2026-10-01'
+  chunking:
+    strategy:
+      kind: parts-section
+      splitMaxLength: 4000
+    minimumLength: 1
+    maximumLength: 4000
+  maxDocumentFailures: 5000
+  schedule: none
+  enabled: true

@@ -44,6 +44,22 @@ datasets:
       doc_num: multiselect
       title: text
     valueTypes: { concerned_years: integer }
+  - id: digdir/kudos-sections
+    name: Kudos fra deler, kapittel for kapittel
+    description: Et utvalg av Kudos delt opp ved hver overskrift på nivå 1 til 3 fra konverteringens deler, søkt med dokumenttittel og overskriftssti, til sammenligning med sidene i digdir/kudos (issue 636)
+    endpoint: kunnskapsserveren
+    # The generation it is read by; the kudos-sections pipeline fills it at its first run.
+    generation: g-20261203-5c3e7d
+    residency: global
+    embedding: { model: foundry/text-embedding-3-small, dimensions: 1536 }
+    filters:
+      type: multiselect
+      concerned_years: multiselect
+      orgs_short: multiselect
+      orgs_long: multiselect
+      doc_num: multiselect
+      title: text
+    valueTypes: { concerned_years: integer }
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
     description: Dokumentasjonen til GenKI selv, lest inn fra filene i koden som kjører
