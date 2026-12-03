@@ -42,6 +42,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Feedback                                    | `POST /api/feedback` with `{ "task": "<genai-task header>", "rating": "up" or "down", "comment"?, "reasons"? }` |
 | Media an answer returned                    | `GET /v1/tasks/{task}/media/{id}`, the `url` of an item in `attachments` (see Media in an answer)               |
 | The person's own kept documents             | `GET/POST /api/kept-documents`, `GET/DELETE /api/kept-documents/{id}`, `GET /api/kept-documents/{id}/file`      |
+| A project's own documents                   | `GET/POST /api/projects/{project}/documents`, `GET/DELETE /api/projects/{project}/documents/{id}`, `…/file`     |
 
 OpenAPI: the platform document is served at `/openapi.json`; the per-key tool document is at `/api/tools/openapi.json`. The `/v1` routes follow OpenAI's own schema, and the extensions are the fields listed here.
 
@@ -247,9 +248,26 @@ A project groups the caller's own conversations under a name and a goal. On each
 | `DELETE /api/projects/{id}`           |                                   | `{ success: true, threads }`                |
 | `PUT /api/conversations/{id}/project` | `{ "projectId": string \| null }` | `{ conversation: Conversation }`            |
 
-- `UserProject` is `{ id, name, goal, created, updated }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
+- `UserProject` is `{ id, name, goal, created, updated, documents? }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
 - A conversation is in at most one project. `PUT /api/conversations/{id}/project` moves it into one of the caller's projects, or out with `null`; it gets the goal from its next question, and earlier answers do not change.
-- Deleting a project puts its conversations back in no project, and `threads` says how many. They answer without the goal from their next question.
+- Deleting a project puts its conversations back in no project, and `threads` says how many. They answer without the goal from their next question. It also deletes the project's own documents.
+
+#### A project's own documents («Egne dokumenter»)
+
+A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.kept` on, and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
+
+| Call                                              | Body                                    | Answer                                    |
+| ------------------------------------------------- | --------------------------------------- | ----------------------------------------- |
+| `GET /api/projects/{project}/documents`           |                                         | `{ data: [KeptDocument] }`, newest first  |
+| `POST /api/projects/{project}/documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading` |
+| `GET /api/projects/{project}/documents/{id}`      |                                         | `KeptDocument`                            |
+| `GET /api/projects/{project}/documents/{id}/file` |                                         | the file as uploaded, inline              |
+| `DELETE /api/projects/{project}/documents/{id}`   |                                         | `202`; it leaves the list at once         |
+
+- Only the caller's own project reaches them: another person's project answers `404 project_not_found`, as one that does not exist does, and so does one deleted while the upload ran. An API key, also one with `X-User-Id`, gets `403` as for kept documents.
+- The limits, refusals, `KeptDocument` and idle clock are those of kept documents (below). `GET /api/kept-documents` never lists a project's documents.
+- `GET /api/projects` gives each `UserProject` a `documents` count where this genki keeps documents; a card can show «2 dokumenter».
+- `GET /v1/models/{id}/interface` answers `ownDocuments: { maxBytes }` when the service has `uploads.kept` on and this genki keeps documents. Show «Egne dokumenter» only then.
 
 ### Who owns a conversation
 

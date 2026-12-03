@@ -2305,7 +2305,7 @@
               'Store interface with in-memory implementation',
               'Ownership by tenant and principal',
               'Messages keep a parent id; the active branch is the default list',
-              "A login's own projects, and the goal of a thread's project on each turn",
+              "A login's own projects, and the goal and id of a thread's project on each turn; the API counts and deletes a project's own documents through a hook",
             ],
             files: [
               'packages/conversations/src/routes.ts',
@@ -3034,7 +3034,7 @@
               'One runtime builder that both composition roots call. It builds the model, knowledge, rerank, embedding and tool routers, wraps every service strategy in settings, guardrails, hooks and document scope, applies the catalogs stored as config entries, compiles published services into capabilities with the platform cost limits and quarantines the ones that fail. The API adds HTTP, admin modules and platform strategies on top; the worker runs triggers on the same kernel.',
             responsibilities: [
               'Build routers, ports, strategies, registry and kernel from catalogs, secrets and stores',
-              "Search a person's own kept documents beside the service's datasets, only in their own chat turns, and mark a turn that read one and its conversation (ADR 0077)",
+              "Search a person's own kept documents beside the service's datasets, only in their own chat turns, and in a thread of their project its documents too, and mark a turn that read one and its conversation (ADR 0077)",
               'Create the one model gate, with lockdown admission, plug-in egress guards and the log for calls outside a run (outside-run:\u003ctenant>:\u003cday>)',
               'Wrap every service strategy in settings, guardrails, hooks and document scope',
               "Run the raw tier, an operator's descriptor call as a kernel task of its own, in test only, on synthetic data with every PII category masked (ADR 0047)",
@@ -7294,7 +7294,7 @@
               'Trigger bindings from definitions',
               'Batch fan-out and scoring',
               'Nightly purge of expired task content and envelopes (ADR 0011)',
-              'Kept documents (ADR 0077) - the kept.read and kept.delete queues, one delete order for every delete, and the nightly step that deletes documents idle for uploads.keptIdleDays',
+              "Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone",
             ],
             files: [
               'packages/jobs/src/triggers.ts',
@@ -11417,7 +11417,7 @@
             packages: ['@genai/providers-pgvector'],
             summary: 'Built-in search engine and index writer on the knowledge server.',
             description:
-              "Hybrid search with Norwegian full text and pgvector, as two statements fused with RRF in TypeScript, so a slow text half keeps the vector hits. Datasets are kept apart by id, filters and facets are parameterised SQL, and new generations stay invisible until promoted. It runs only on the knowledge server, through the API's reader pool or the worker's writer and owner pools, never the platform database (ADR 0042); the platform database's shared kn_ tables went with issue 151. Its setup creates the three knowledge roles, stores the platform server's id there and lets only its two logins connect to the database. On the knowledge server each generation is its own partition with its own HNSW and filter indexes, built standalone and attached; the catalog names the active one. There the API reads only through seven SECURITY DEFINER read functions that refuse a dataset the router did not allow, on a read pool that falls back to the primary when a server lacks the generation or does not answer. Each organisation also has a private space for people's kept documents (kn_private_chunks, one partition per organisation, each chunk scoped user:\u003crandom id>), read only through three more SECURITY DEFINER functions (kn_private_search, kn_private_fetch and kn_private_range) that refuse any scope the read transaction did not set in app.scopes from the verified login (ADR 0077).",
+              "Hybrid search with Norwegian full text and pgvector, as two statements fused with RRF in TypeScript, so a slow text half keeps the vector hits. Datasets are kept apart by id, filters and facets are parameterised SQL, and new generations stay invisible until promoted. It runs only on the knowledge server, through the API's reader pool or the worker's writer and owner pools, never the platform database (ADR 0042); the platform database's shared kn_ tables went with issue 151. Its setup creates the three knowledge roles, stores the platform server's id there and lets only its two logins connect to the database. On the knowledge server each generation is its own partition with its own HNSW and filter indexes, built standalone and attached; the catalog names the active one. There the API reads only through seven SECURITY DEFINER read functions that refuse a dataset the router did not allow, on a read pool that falls back to the primary when a server lacks the generation or does not answer. Each organisation also has a private space for people's kept documents (kn_private_chunks, one partition per organisation, each chunk scoped user:\u003crandom id> or project:\u003cproject id>), read only through three more SECURITY DEFINER functions (kn_private_search, kn_private_fetch and kn_private_range) that refuse any scope the read transaction did not set in app.scopes from the verified login (ADR 0077).",
             responsibilities: [
               'Text, vector and hybrid search',
               'Filters, facets, fetch and range',

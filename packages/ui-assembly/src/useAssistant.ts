@@ -24,6 +24,7 @@ import {
   needMet,
   optionInForce,
   sameSelection,
+  fileType,
   serviceOf,
   settingsOf,
   lookOf,
@@ -47,6 +48,7 @@ import {
   type FilterSelection,
   type ModelRow,
   type Need,
+  type OwnDocument,
   type ProjectDraft,
   type ProjectItem,
   type ShellLayout,
@@ -62,6 +64,7 @@ import {
   FILTER_VALUES_LIMIT,
   filterSet,
   FilterTooLarge,
+  DocumentUploadError,
   HttpError,
   NotAsked,
   signedOutError,
@@ -522,6 +525,101 @@ export const useAssistant = ({
   }, [projectsApi, projectsOn]);
   useEffect(reloadProjects, [reloadProjects]);
   const [projectView, setProjectView] = useState<ProjectView>();
+
+  // ── A project's own documents (#1188), only where the service keeps them ──
+  const documentsApi = projectsOn ? projectsApi?.documents : undefined;
+  // genki's rows per project, and the uploads still on their way or refused before genki kept them.
+  const [keptDocuments, setKeptDocuments] = useState<ReadonlyMap<string, readonly OwnDocument[]>>(
+    new Map(),
+  );
+  const [sentDocuments, setSentDocuments] = useState<ReadonlyMap<string, readonly OwnDocument[]>>(
+    new Map(),
+  );
+  const nextSent = useRef(0);
+  // Rows removed while their file was still on its way: genki's copy is deleted once it lands.
+  const removedSent = useRef(new Set<string>());
+  // Each project's last change to its rows here: a list asked before it answers too late to count.
+  const documentsChanged = useRef(new Map<string, number>());
+  const changeDocuments = useCallback((project: string) => {
+    const next = (documentsChanged.current.get(project) ?? 0) + 1;
+    documentsChanged.current.set(project, next);
+    return next;
+  }, []);
+  // A list that failed while a row is read: the reading rows stay, and the next ask is armed again.
+  const [listFailed, setListFailed] = useState(0);
+  const keepRows = useCallback((project: string, rows: readonly OwnDocument[]) => {
+    setKeptDocuments((all) => new Map(all).set(project, rows));
+    setProjectList((all) =>
+      all?.map((p) => (p.id === project ? { ...p, documents: rows.length } : p)),
+    );
+  }, []);
+  const loadDocuments = useCallback(
+    (project: string) => {
+      if (!documentsApi) return;
+      const asked = changeDocuments(project);
+      const current = () => documentsChanged.current.get(project) === asked;
+      documentsApi.list(project).then(
+        (rows) => {
+          if (current()) keepRows(project, rows);
+        },
+        (error: Error) => {
+          console.error('[assistant] project documents', error.message);
+          if (current()) setListFailed((n) => n + 1);
+        },
+      );
+    },
+    [documentsApi, keepRows, changeDocuments],
+  );
+  const sentRow = useCallback(
+    (project: string, id: string, row: OwnDocument | undefined) =>
+      setSentDocuments((all) => {
+        const rows = (all.get(project) ?? []).filter((r) => r.id !== id);
+        return new Map(all).set(project, row ? [row, ...rows] : rows);
+      }),
+    [],
+  );
+  /** One file to the project: a row while it goes, then genki's row, or the reason it was refused. */
+  const uploadDocument = useCallback(
+    async (project: string, file: File) => {
+      if (!documentsApi) return;
+      nextSent.current += 1;
+      const id = `sent-${nextSent.current}`;
+      const row: OwnDocument = {
+        id,
+        name: file.name,
+        type: fileType(file.type, file.name),
+        size: file.size,
+        status: 'uploading',
+      };
+      sentRow(project, id, row);
+      try {
+        const kept = await documentsApi.upload(project, file);
+        sentRow(project, id, undefined);
+        if (removedSent.current.delete(id)) {
+          await documentsApi.remove(project, kept.id).catch((error: Error) => {
+            console.error('[assistant] remove project document', error.message);
+          });
+          return;
+        }
+        changeDocuments(project);
+        setKeptDocuments((all) =>
+          new Map(all).set(project, [
+            kept,
+            ...(all.get(project) ?? []).filter((r) => r.id !== kept.id),
+          ]),
+        );
+        setProjectList((all) =>
+          all?.map((p) => (p.id === project ? { ...p, documents: (p.documents ?? 0) + 1 } : p)),
+        );
+      } catch (error) {
+        console.error('[assistant] project document', (error as Error).message);
+        if (removedSent.current.delete(id)) return;
+        const reason = error instanceof DocumentUploadError ? error.reason : 'failed';
+        sentRow(project, id, { ...row, status: 'failed', error: reason });
+      }
+    },
+    [documentsApi, sentRow, changeDocuments],
+  );
   // «Start en tråd i prosjektet»: the next new thread is made in it, before its first question.
   const startsIn = useRef<string>(undefined);
   const threads = useMemo(
@@ -574,6 +672,18 @@ export const useAssistant = ({
       : settingsOn
         ? pageShown
         : 'chat';
+  const documentsShown =
+    documentsApi && page === 'project' && projectView?.kind === 'page' ? projectView.id : undefined;
+  useEffect(() => {
+    if (documentsShown) loadDocuments(documentsShown);
+  }, [documentsShown, loadDocuments]);
+  // Asked again while a row is being read, every few seconds, until none is.
+  const shownKept = documentsShown ? keptDocuments.get(documentsShown) : undefined;
+  useEffect(() => {
+    if (!documentsShown || !shownKept?.some((row) => row.status === 'reading')) return;
+    const timer = setTimeout(() => loadDocuments(documentsShown), documentsApi?.pollMs ?? 3000);
+    return () => clearTimeout(timer);
+  }, [documentsShown, shownKept, loadDocuments, documentsApi, listFailed]);
   const [currentId, setCurrentId] = useState<string | undefined>(() =>
     urlThreads ? threadInAddress() : undefined,
   );
@@ -1532,6 +1642,11 @@ export const useAssistant = ({
       const made = await projectsApi.create({ name: draft.name, goal: draft.goal });
       // Listed and opened once it exists: a thread that will not move is told, not saved again.
       setProjectList((all) => [made, ...(all ?? [])]);
+      // One at a time, as «Last opp» on its page sends them, while the page opens: each is a row
+      // there until genki has it, and a refused one says why.
+      void (async () => {
+        for (const file of draft.files) await uploadDocument(made.id, file);
+      })();
       const moving = [
         ...draft.threads,
         ...(projectView.kind === 'new' && projectView.thread ? [projectView.thread] : []),
@@ -1579,6 +1694,42 @@ export const useAssistant = ({
       onNotice?.(name ? t('projects.moved', { name }) : t('projects.movedOut'));
       reloadThreads();
     },
+    /** «Egne dokumenter» on a project's page and in «Nytt prosjekt»; only where genki keeps them. */
+    projectDocuments: documentsApi
+      ? {
+          maxBytes: documentsApi.maxBytes,
+          rowsOf: (project: string): readonly OwnDocument[] => [
+            ...(sentDocuments.get(project) ?? []),
+            ...(keptDocuments.get(project) ?? []),
+          ],
+          /** genki's documents, as the card counts them: not those on their way or refused before. */
+          countOf: (project: string) => keptDocuments.get(project)?.length ?? 0,
+          upload: (project: string, file: File) => uploadDocument(project, file),
+          /** A row still on its way or refused goes at once; genki's row goes, and comes back if it stays. */
+          remove: async (project: string, id: string) => {
+            const sent = sentDocuments.get(project)?.find((row) => row.id === id);
+            if (sent) {
+              if (sent.status === 'uploading') removedSent.current.add(id);
+              sentRow(project, id, undefined);
+              return;
+            }
+            changeDocuments(project);
+            const rows = keptDocuments.get(project) ?? [];
+            const name = rows.find((row) => row.id === id)?.name ?? '';
+            keepRows(
+              project,
+              rows.filter((row) => row.id !== id),
+            );
+            try {
+              await documentsApi.remove(project, id);
+            } catch (error) {
+              console.error('[assistant] remove project document', (error as Error).message);
+              onNotice?.(t('projects.documentRemoveFailed', { name }));
+              loadDocuments(project);
+            }
+          },
+        }
+      : undefined,
     /** A question from the project's page, asked in a new thread made in the project. */
     askInProject: (id: string, question: string) => {
       setSelection({});

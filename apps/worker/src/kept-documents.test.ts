@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentConverter } from '@genai/ingest';
-import { keptFolder, keptReadingMs, MemoryKeptDocuments } from '@genai/jobs';
+import { keptFolder, keptFolderOf, keptReadingMs, MemoryKeptDocuments } from '@genai/jobs';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import {
   migrateKnowledgeServer,
@@ -46,7 +46,13 @@ const converter = (pages: string[], calls: string[] = []): DocumentConverter => 
 });
 
 const setup = async (
-  options: { pages?: string[]; needsPassword?: boolean; now?: () => number; calls?: string[] } = {},
+  options: {
+    pages?: string[];
+    needsPassword?: boolean;
+    now?: () => number;
+    calls?: string[];
+    project?: string;
+  } = {},
 ) => {
   const store = new MemoryKeptDocuments(() => new Date(start));
   const blobs = new InMemoryBlobStore();
@@ -60,12 +66,12 @@ const setup = async (
     name: 'Budsjett 2027.pdf',
     mediaType: 'application/pdf',
     size: pdfBytes.length,
+    ...(options.project ? { project: options.project } : {}),
   });
-  await blobs.put(
-    { tenant, path: `${keptFolder(user, id)}/Budsjett-2027.pdf` },
-    pdfBytes,
-    'application/pdf',
-  );
+  const folder = options.project
+    ? keptFolderOf({ user, id, project: options.project })
+    : keptFolder(user, id);
+  await blobs.put({ tenant, path: `${folder}/Budsjett-2027.pdf` }, pdfBytes, 'application/pdf');
   const writer = privateSpaceWriter(worker.pools.writer as Pool, worker.pools.owner as Pool);
   const embedded: string[][] = [];
   const now = options.now ?? (() => start + 1000);
@@ -121,9 +127,9 @@ afterAll(async () => {
   await stopPostgres(container);
 });
 
-const search = (user: string, query: string) =>
+const search = (user: string, query: string, scopes = [`user:${user}`]) =>
   privateSpaceReads(api.pools.reader as Pool).search(
-    { tenant, scopes: [`user:${user}`] },
+    { tenant, scopes },
     { query, vector: embedText(query), model },
   );
 
@@ -141,6 +147,15 @@ describe('reading a kept document', () => {
     const hits = await search(s.user, 'budsjettet 2027');
     expect(hits[0]).toMatchObject({ document: s.id, page: 2, scope: `user:${s.user}` });
     expect(hits[0]?.text).toContain('14 millioner');
+  });
+
+  it("reads a project document into the project's scope, not its owner's own", async () => {
+    const s = await setup({ project: 'pRoSjEkT1' });
+    await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('ready');
+    const hits = await search(s.user, 'budsjettet 2027', ['project:pRoSjEkT1']);
+    expect(hits[0]).toMatchObject({ document: s.id, page: 2, scope: 'project:pRoSjEkT1' });
+    expect(await search(s.user, 'budsjettet 2027')).toEqual([]);
   });
 
   it('a kept upload that needs a password is refused with document_encrypted in the list', async () => {

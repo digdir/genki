@@ -382,6 +382,13 @@ const UserProject = z
       ),
     created: z.number().int(),
     updated: z.number().int(),
+    documents: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        "In the list only: how many of the project's own documents there are, without those being deleted. Absent where own documents are not switched on in the environment.",
+      ),
   })
   .openapi('UserProject');
 

@@ -18,7 +18,7 @@ responsibilities:
   - Store interface with in-memory implementation
   - Ownership by tenant and principal
   - Messages keep a parent id; the active branch is the default list
-  - A login's own projects, and the goal of a thread's project on each turn
+  - A login's own projects, and the goal and id of a thread's project on each turn; the API counts and deletes a project's own documents through a hook
 files:
   - packages/conversations/src/routes.ts
   - packages/conversations/src/store.ts

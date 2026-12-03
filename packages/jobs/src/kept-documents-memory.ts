@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  KeptDocument,
-  KeptDocumentStore,
-  KeptLogin,
-  KeptRefusal,
-  KeptTurn,
-  NewKeptDocument,
+import {
+  KeptProjectGoneError,
+  type KeptDocument,
+  type KeptDocumentStore,
+  type KeptLogin,
+  type KeptRefusal,
+  type KeptTurn,
+  type NewKeptDocument,
 } from './kept-documents.js';
 
 /** Kept documents in memory, for dev mode without a database and for tests. */
@@ -15,7 +16,14 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   readonly threads = new Set<string>();
   readonly documents = new Map<string, KeptDocument>();
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /**
+   * `projectExists` stands in for the database's check that a project document's project is still
+   * there when its row is added; without it every project is.
+   */
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    private readonly projectExists?: (tenant: string, project: string) => Promise<boolean>,
+  ) {}
 
   #key = (tenant: string, id: string) => `${tenant}\u0000${id}`;
 
@@ -28,7 +36,13 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return Promise.resolve(id);
   }
 
-  add(tenant: string, document: NewKeptDocument) {
+  async add(tenant: string, document: NewKeptDocument) {
+    if (
+      document.project !== undefined &&
+      this.projectExists &&
+      !(await this.projectExists(tenant, document.project))
+    )
+      throw new KeptProjectGoneError();
     const at = this.now().toISOString();
     const row: KeptDocument = {
       tenant,
@@ -38,7 +52,7 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
       lastUsed: at,
     };
     this.documents.set(this.#key(tenant, document.id), row);
-    return Promise.resolve({ ...row });
+    return { ...row };
   }
 
   #of(tenant: string) {
@@ -48,7 +62,7 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   list(tenant: string, user: string) {
     return Promise.resolve(
       this.#of(tenant)
-        .filter((d) => d.user === user && d.status !== 'deleting')
+        .filter((d) => d.user === user && d.project === undefined && d.status !== 'deleting')
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
         .map((d) => ({ ...d })),
     );
@@ -56,7 +70,48 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
 
   get(tenant: string, user: string, id: string) {
     const d = this.documents.get(this.#key(tenant, id));
-    return Promise.resolve(d && d.user === user && d.status !== 'deleting' ? { ...d } : undefined);
+    return Promise.resolve(
+      d && d.user === user && d.project === undefined && d.status !== 'deleting'
+        ? { ...d }
+        : undefined,
+    );
+  }
+
+  listProject(tenant: string, user: string, project: string) {
+    return Promise.resolve(
+      this.#of(tenant)
+        .filter((d) => d.user === user && d.project === project && d.status !== 'deleting')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+        .map((d) => ({ ...d })),
+    );
+  }
+
+  getProject(tenant: string, user: string, project: string, id: string) {
+    const d = this.documents.get(this.#key(tenant, id));
+    return Promise.resolve(
+      d && d.user === user && d.project === project && d.status !== 'deleting'
+        ? { ...d }
+        : undefined,
+    );
+  }
+
+  countProjects(tenant: string, user: string) {
+    const counts: Record<string, number> = {};
+    for (const d of this.#of(tenant))
+      if (d.user === user && d.project !== undefined && d.status !== 'deleting')
+        counts[d.project] = (counts[d.project] ?? 0) + 1;
+    return Promise.resolve(counts);
+  }
+
+  markProjectDeleting(tenant: string, user: string, project: string) {
+    const ids = this.#of(tenant)
+      .filter((d) => d.user === user && d.project === project)
+      .map((d) => {
+        if (d.status !== 'deleting') d.deletedBy = 'user';
+        d.status = 'deleting';
+        return d.id;
+      });
+    return Promise.resolve(ids);
   }
 
   find(tenant: string, id: string) {
@@ -95,15 +150,23 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return Promise.resolve(ids);
   }
 
-  markIdleDeleting(tenant: string, before: string) {
-    const ids = this.#of(tenant)
-      .filter((d) => d.status !== 'deleting' && d.lastUsed < before)
-      .map((d) => {
-        d.deletedBy = 'retention';
-        d.status = 'deleting';
-        return d.id;
-      });
-    return Promise.resolve(ids);
+  async markIdleDeleting(tenant: string, before: string) {
+    const ids: string[] = [];
+    for (const d of this.#of(tenant)) {
+      if (d.status === 'deleting') continue;
+      if (d.lastUsed < before) d.deletedBy = 'retention';
+      // A project delete stopped before it marked them: deleted as the user asked, as in Postgres.
+      else if (
+        d.project !== undefined &&
+        this.projectExists &&
+        !(await this.projectExists(tenant, d.project))
+      )
+        d.deletedBy = 'user';
+      else continue;
+      d.status = 'deleting';
+      ids.push(d.id);
+    }
+    return ids;
   }
 
   deleting(tenant: string) {

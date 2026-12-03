@@ -45,6 +45,7 @@
               <dt>Issue</dt>
               <dd>
                 <a href="https://github.com/digdir/genki/issues/1172">genki#1172</a>,
+                <a href="https://github.com/digdir/genki/issues/1188">genki#1188</a>,
                 <a href="https://github.com/digdir/kunnskapsassistenten/issues/180"
                   >kunnskapsassistenten#180</a
                 >
@@ -173,6 +174,36 @@
                 form and a project's page load on the first click, as the settings pages do, so the
                 assistant's first load stays within its size budget.
               </li>
+              <li>
+                «Egne dokumenter» (genki#1188): a project's own documents, «Dokumentene blir kilder
+                i alle trådene i prosjektet. Bare du ser dem.» They are added with «Velg filer» or a
+                drop on the form, uploaded once the project is made while its page opens, and with
+                «Last opp» on the project's page, where each shows «Leses», «Klar», or the intake's
+                reason it was refused. A file removed while it uploads is deleted once genki has it.
+                The note on a new project, «Legg i prosjekt» and the delete warning name the
+                documents too. PDF, Word, text and Markdown of at most 10 MB, the intake's own
+                limit.
+              </li>
+              <li>
+                Every turn in a thread of the project searches its documents beside the service's
+                datasets and cites them as «Eget dokument» at the page, never whole in the prompt
+                and never by the file name. A thread outside the project, another person's turn and
+                an API key never reach them: the server gives a turn the project only after it found
+                the thread's project owned by the caller.
+              </li>
+              <li>
+                They are kept documents with the project (ADR 0077): stored at
+                <code>projects/p-&lt;project-id&gt;/&lt;document-id&gt;/</code>, their chunks tagged
+                <code>project:&lt;project-id&gt;</code>, deleted in the kept documents' order, and
+                deleted once <code>uploads.keptIdleDays</code> (365 by default) pass unused, as
+                «Dine dokumenter» are, which never lists them. Deleting the project deletes them. A
+                card counts them, «2 tråder · 2 dokumenter».
+              </li>
+              <li>
+                «Egne dokumenter» shows only where the service has <code>uploads.kept</code> on and
+                the environment keeps documents: the service's interface then says
+                <code>ownDocuments</code> with the size limit.
+              </li>
             </ul>
           </div>
           <div>
@@ -180,9 +211,12 @@
             <ul>
               <li>
                 <code>ProjectItem</code>: <code>id</code>, <code>name</code>, <code>goal</code>, and
-                <code>updatedAt</code>, when the name or the goal last changed.
+                <code>updatedAt</code>, when the name or the goal last changed, and
+                <code>documents</code>, how many own documents it has, for the card.
                 <code>ProjectDraft</code>, what the form gives: <code>name</code>,
-                <code>goal</code> and the <code>threads</code> picked to move in.
+                <code>goal</code>, the <code>threads</code> picked to move in, and the
+                <code>files</code> picked under «Egne dokumenter», which the host uploads once the
+                project is made.
               </li>
               <li>
                 <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page;
@@ -201,34 +235,40 @@
               <li>
                 <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
                 <code>threads</code> in no project and how many of the newest to offer,
-                <code>latest</code> (5); <code>onSubmit</code>, a promise whose rejection keeps the
-                form with «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
+                <code>latest</code> (5); <code>documents</code> with <code>maxBytes</code>, which
+                shows «Egne dokumenter» on a new project, left out where the service has no own
+                documents; <code>onSubmit</code>, a promise whose rejection keeps the form with
+                «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
                 <code>now</code>, which «I dag» and «I går» are reckoned from.
               </li>
               <li>
                 <code>ProjectPage</code>: <code>project</code>, its <code>threads</code>,
                 <code>created</code> for the note that it was just made, <code>threadHref</code> and
                 <code>onOpenThread</code>, <code>onAsk</code> with the question from the field,
-                <code>onEdit</code>, <code>onDelete</code>, <code>assistantName</code> for the line
-                under the field, <code>showTitle</code>, false when the host shows the name as the
-                page's title, <code>headingLevel</code> and <code>now</code>.
-                <code>DeleteProjectDialog</code>: <code>name</code>, undefined while nothing is
-                asked, <code>threads</code>, <code>onConfirm</code> and <code>onCancel</code>.
+                <code>onEdit</code>, <code>onDelete</code>, <code>documents</code> for «Egne
+                dokumenter» (<code>items</code>, <code>count</code> for the heading, the documents
+                genki keeps, <code>maxBytes</code>, <code>onUpload</code> and
+                <code>onRemove</code>), left out where the service has none,
+                <code>assistantName</code> for the line under the field, <code>showTitle</code>,
+                false when the host shows the name as the page's title,
+                <code>headingLevel</code> and <code>now</code>. <code>DeleteProjectDialog</code>:
+                <code>name</code>, undefined while nothing is asked, <code>threads</code>,
+                <code>documents</code>, how many are deleted with it, <code>onConfirm</code> and
+                <code>onCancel</code>.
               </li>
               <li>
                 <code>MoveThread</code>: <code>projects</code>, <code>currentProjectId</code>,
                 <code>onMove</code> with a project's id or <code>null</code> for «Ingen prosjekt»,
-                and <code>onNewProject</code>.
+                <code>onNewProject</code>, and <code>documents</code> where projects have documents,
+                so its note names them.
               </li>
             </ul>
             <h2>Related</h2>
             <ul>
               <li><a href="threads.html">Threads</a>: a thread can sit in one project</li>
               <li>
-                <a href="documents.html">Documents</a>: a project's own documents come later (<a
-                  href="https://github.com/digdir/genki/issues/1188"
-                  >genki#1188</a
-                >)
+                <a href="documents.html">Documents</a>: «Egne dokumenter» on the form and a
+                project's page is the documents' own upload box
               </li>
               <li><a href="settings.html">Settings</a>: «Om deg»</li>
             </ul>
@@ -519,6 +559,11 @@
                 one click away and the goals are on the cards. It replaces the left panel board's
                 single link (V1, V3).
               </li>
+              <li>
+                A chunk carries one scope, so a project's documents are kept documents of their own,
+                uploaded to the project, not links to «Dine dokumenter»: linking one needs a
+                document filter in the read functions first.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -556,10 +601,37 @@
                 when retention has deleted its threads.
               </li>
               <li>
-                Own documents in a project (<a href="https://github.com/digdir/genki/issues/1188"
-                  >genki#1188</a
-                >), and sharing a project with colleagues. The board's «Egne dokumenter», «Last
-                opp», the field's «+» and a card's count of documents wait for them.
+                Sharing a project with colleagues (<a
+                  href="https://github.com/digdir/genki/issues/35"
+                  >genki#35</a
+                >).
+              </li>
+              <li>
+                The board's «+» in a project's question field stays «Kommer snart», and adding a
+                document from «Dine dokumenter» to a project waits for «Dine dokumenter» in the
+                hosted assistant (<a href="https://github.com/digdir/genki/issues/1171"
+                  >genki#1171</a
+                >). It needs a document filter in the private read functions, since a chunk has one
+                scope.
+              </li>
+              <li>
+                An MCP thread in a project gets the goal but not the project's documents: kept
+                search runs only for chat turns through <code>/v1</code> and the hosted assistant.
+              </li>
+              <li>
+                Can a document be taken out of one thread only? Not built: every thread of the
+                project searches all its documents.
+              </li>
+              <li>
+                A run resumed after an interrupt searches no project documents, as it answers
+                without the goal: the project is read when a question is asked and is not kept with
+                the run.
+              </li>
+              <li>
+                The project is read when a question is asked, so a thread moved out of it, or a
+                project deleted, while an answer is being written still searches its documents until
+                that answer ends, as a deleted kept document does until the worker removes its
+                chunks.
               </li>
               <li>
                 The board heads the threads in the side panel «Siste tråder» with no line above. The

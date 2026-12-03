@@ -749,6 +749,37 @@ describe('a thread in a project', () => {
     expect(invoked.map((i) => i.options?.userInstructions)).toEqual(['Svar i punkter.', undefined]);
     expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/Svar i punkter|Fra klienten/);
   });
+
+  it('the project a run searches is the thread\u2019s own, never one the request names', async () => {
+    const { kernel, invoked } = spied();
+    const { post } = setup({
+      kernel,
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'ny',
+          history: [],
+          ...(input.conversationId === 'i-prosjekt' ? { project: 'p1' } : {}),
+        }),
+        append: async () => {},
+      },
+    });
+    for (const conversation_id of ['i-prosjekt', 'uten-prosjekt'])
+      expect(
+        (
+          await post('/v1/chat/completions', {
+            model: 'kunnskapsassistenten__default',
+            messages: [{ role: 'user', content: 'Hva er fristen?' }],
+            conversation_id,
+            project: 'p-fra-klienten',
+            metadata: { project: 'p-fra-klienten' },
+          })
+        ).status,
+      ).toBe(200);
+
+    expect(invoked.map((i) => i.options?.project)).toEqual(['p1', undefined]);
+    expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/p-fra-klienten/);
+  });
 });
 
 describe('/api/tools', () => {

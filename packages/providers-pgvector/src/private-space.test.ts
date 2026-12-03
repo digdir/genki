@@ -18,6 +18,8 @@ const digdir = '991825827';
 const nav = '889640782';
 const kari = 'user:0b6c7a52-4a7e-4c9b-9a51-2f7d3c1e8a10';
 const ingrid = 'user:5d1f0e2a-8c3b-4e6f-b7a9-1c2d3e4f5a6b';
+/** Kari's project (#1188): its documents' chunks carry the project's scope. */
+const project = 'project:pRoSjEkT1';
 const model = 'text-embedding-3-small';
 
 let container: StartedPostgreSqlContainer;
@@ -93,6 +95,13 @@ beforeAll(async () => {
     chunks: chunks('ingrid-notat', ['Budsjettet for 2027 er hemmelig hos Ingrid'], 1),
   });
   await writer.replace({
+    tenant: digdir,
+    scope: project,
+    document: 'kari-mandat',
+    model,
+    chunks: chunks('kari-mandat', ['Mandatet for utredningen om budsjettet'], 2),
+  });
+  await writer.replace({
     tenant: nav,
     scope: kari,
     document: 'nav-notat',
@@ -147,6 +156,44 @@ describe('the private space on the knowledge server', () => {
         ),
       ),
     ).toBe('42501');
+  });
+
+  it('the read function refuses a project scope its connection did not set', async () => {
+    const calls: [string, unknown[]][] = [
+      [`select * from kn_private_search($1, $2, 'mandatet', null, null, 10)`, [digdir, [project]]],
+      [
+        `select * from kn_private_search($1, $2, 'mandatet', null, null, 10)`,
+        [digdir, [kari, project]],
+      ],
+      [`select * from kn_private_fetch($1, $2, array['kari-mandat#0'])`, [digdir, [project]]],
+      [`select * from kn_private_range($1, $2, 'kari-mandat', 0, 5)`, [digdir, [project]]],
+    ];
+    // A turn outside the project: the connection set Kari's own scope only.
+    for (const [sql, values] of calls)
+      expect(
+        await refusal(() =>
+          asReader(sql, values, { 'app.tenant': digdir, 'app.scopes': JSON.stringify([kari]) }),
+        ),
+        sql,
+      ).toBe('42501');
+    // A turn in another project of hers: that project's scope is not this one.
+    expect(
+      await refusal(() =>
+        asReader(
+          `select * from kn_private_search($1, $2, 'mandatet', null, null, 10)`,
+          [digdir, [project]],
+          { 'app.tenant': digdir, 'app.scopes': JSON.stringify([kari, 'project:annet']) },
+        ),
+      ),
+    ).toBe('42501');
+    // In the project's thread both are set, and the project's chunk is found.
+    const inProject = await reads.search(
+      { tenant: digdir, scopes: [kari, project] },
+      { query: 'mandatet utredningen' },
+    );
+    expect(inProject.map((h) => [h.document, h.scope])).toEqual([['kari-mandat', project]]);
+    const outside = await reads.search({ tenant: digdir, scopes: [kari] }, { query: 'mandatet' });
+    expect(outside).toEqual([]);
   });
 
   it('another user in the same organisation never gets my documents in a search', async () => {
@@ -227,7 +274,8 @@ describe('the private space on the knowledge server', () => {
     await owner.query(`analyze kn_private_chunks`);
     const { rows } = await owner.query<{ sql: string }>(
       `select kn_private_search_sql($1, $2, 'budsjett', $3::halfvec, $4, 10) as sql`,
-      [digdir, [kari], `[${vector(1).join(',')}]`, model],
+      // A turn in a project's thread reads two scopes: the person's own and the project's.
+      [digdir, [kari, project], `[${vector(1).join(',')}]`, model],
     );
     const client = await owner.connect();
     let plan: string;

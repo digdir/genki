@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  KeptDeleter,
-  KeptDocument,
-  KeptDocumentStore,
-  KeptLogin,
-  KeptRefusal,
-  KeptStatus,
-  KeptTurn,
-  NewKeptDocument,
+import {
+  KeptProjectGoneError,
+  type KeptDeleter,
+  type KeptDocument,
+  type KeptDocumentStore,
+  type KeptLogin,
+  type KeptRefusal,
+  type KeptStatus,
+  type KeptTurn,
+  type NewKeptDocument,
 } from '@genai/jobs';
 import type { Pool, PoolClient } from 'pg';
 import { open, seal } from './crypto.js';
@@ -21,6 +22,7 @@ interface Row {
   tenant: string;
   id: string;
   user_id: string;
+  project_id: string | null;
   name: Buffer;
   media_type: string;
   size: string;
@@ -32,7 +34,7 @@ interface Row {
 }
 
 const columns =
-  'tenant, id, user_id, name, media_type, size, status, reason, deleted_by, created_at, last_used';
+  'tenant, id, user_id, project_id, name, media_type, size, status, reason, deleted_by, created_at, last_used';
 
 const aad = (tenant: string, id: string) => `kept-document:${tenant}\u0000${id}`;
 
@@ -58,6 +60,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
       tenant: row.tenant,
       id: row.id,
       user: row.user_id,
+      ...(row.project_id === null ? {} : { project: row.project_id }),
       name,
       mediaType: row.media_type,
       size: Number(row.size),
@@ -88,15 +91,24 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
 
   add(tenant: string, document: NewKeptDocument) {
     return withTenant(this.pool, tenant, async (client) => {
+      if (document.project !== undefined) {
+        // Held until the row is in: a project delete waits for it, and then marks it with the rest.
+        const { rowCount } = await client.query(
+          'select 1 from user_projects where tenant = $1 and id = $2 for key share',
+          [tenant, document.project],
+        );
+        if (!rowCount) throw new KeptProjectGoneError();
+      }
       const key = await this.keys.get(tenant, keptDocumentScope(document.id), true, client);
       if (!key) throw new Error('no content key');
       const { rows } = await client.query<Row>(
-        `insert into kept_documents (tenant, id, user_id, name, media_type, size, status)
-         values ($1, $2, $3, $4, $5, $6, 'reading') returning ${columns}`,
+        `insert into kept_documents (tenant, id, user_id, project_id, name, media_type, size, status)
+         values ($1, $2, $3, $4, $5, $6, $7, 'reading') returning ${columns}`,
         [
           tenant,
           document.id,
           document.user,
+          document.project ?? null,
           seal(key, Buffer.from(document.name), aad(tenant, document.id)),
           document.mediaType,
           document.size,
@@ -112,11 +124,58 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<Row>(
         `select ${columns} from kept_documents
-         where tenant = $1 and user_id = $2 and status <> 'deleting'
+         where tenant = $1 and user_id = $2 and project_id is null and status <> 'deleting'
          order by created_at desc, id`,
         [tenant, user],
       );
       return Promise.all(rows.map((row) => this.#document(row, client)));
+    });
+  }
+
+  listProject(tenant: string, user: string, project: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents
+         where tenant = $1 and user_id = $2 and project_id = $3 and status <> 'deleting'
+         order by created_at desc, id`,
+        [tenant, user, project],
+      );
+      return Promise.all(rows.map((row) => this.#document(row, client)));
+    });
+  }
+
+  getProject(tenant: string, user: string, project: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(undefined);
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents
+         where tenant = $1 and user_id = $2 and project_id = $3 and id = $4 and status <> 'deleting'`,
+        [tenant, user, project, id],
+      );
+      return rows[0] ? this.#document(rows[0], client) : undefined;
+    });
+  }
+
+  countProjects(tenant: string, user: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ project_id: string; n: string }>(
+        `select project_id, count(*) as n from kept_documents
+         where tenant = $1 and user_id = $2 and project_id is not null and status <> 'deleting'
+         group by project_id`,
+        [tenant, user],
+      );
+      return Object.fromEntries(rows.map((r) => [r.project_id, Number(r.n)]));
+    });
+  }
+
+  markProjectDeleting(tenant: string, user: string, project: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'user')
+         where tenant = $1 and user_id = $2 and project_id = $3 returning id`,
+        [tenant, user, project],
+      );
+      return rows.map((r) => r.id);
     });
   }
 
@@ -125,7 +184,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<Row>(
         `select ${columns} from kept_documents
-         where tenant = $1 and user_id = $2 and id = $3 and status <> 'deleting'`,
+         where tenant = $1 and user_id = $2 and id = $3 and project_id is null
+           and status <> 'deleting'`,
         [tenant, user, id],
       );
       return rows[0] ? this.#document(rows[0], client) : undefined;
@@ -184,8 +244,13 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   markIdleDeleting(tenant: string, before: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<{ id: string }>(
-        `update kept_documents set status = 'deleting', deleted_by = 'retention'
-         where tenant = $1 and status <> 'deleting' and last_used < $2 returning id`,
+        `update kept_documents k
+           set status = 'deleting',
+               deleted_by = case when k.last_used < $2 then 'retention' else 'user' end
+         where k.tenant = $1 and k.status <> 'deleting'
+           and (k.last_used < $2 or (k.project_id is not null and not exists (
+             select 1 from user_projects p where p.tenant = k.tenant and p.id = k.project_id)))
+         returning k.id`,
         [tenant, before],
       );
       return rows.map((r) => r.id);
@@ -202,6 +267,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     });
   }
 
+  // A project document carries its project owner's user_id, so citing it touches it too; a project
+  // shared with others would need its own touch here, or its documents would expire while in use.
   touch(tenant: string, user: string, ids: string[], at: string) {
     if (ids.length === 0) return Promise.resolve();
     return withTenant(this.pool, tenant, async (client) => {

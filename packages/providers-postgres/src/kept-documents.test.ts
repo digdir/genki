@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { KeptProjectGoneError } from '@genai/jobs';
 import { createPostgresStores, keptDocumentScope, LocalKeyWrapper } from './index.js';
 import { stopPostgres } from './testing/index.js';
 
@@ -228,5 +229,87 @@ describe('kept documents in Postgres', () => {
     expect(await stores.keptDocuments.markUserDeleting(digdir, user)).toEqual(
       expect.arrayContaining([a, b]),
     );
+  });
+});
+
+describe("a project's documents in Postgres (#1188)", () => {
+  const ownerOf = (subject: string) => ({ tenant: digdir, user: `${issuer}|${subject}` });
+  const setup = async (subject: string) => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject }, true)) ?? '';
+    const project = await stores.userProjects.create(ownerOf(subject), {
+      name: 'Utredning',
+      goal: 'Svar kort.',
+    });
+    const add = (projectId?: string) =>
+      stores.keptDocuments.add(digdir, {
+        id: randomUUID(),
+        user,
+        ...(projectId === undefined ? {} : { project: projectId }),
+        name: 'Mandat.pdf',
+        mediaType: 'application/pdf',
+        size: 1,
+      });
+    return { user, project: project.id, add };
+  };
+
+  it("keeps a project's documents out of «Dine dokumenter», counted and deleted per project", async () => {
+    const s = await setup('p1');
+    const inProject = await s.add(s.project);
+    const own = await s.add();
+    expect(inProject.project).toBe(s.project);
+
+    expect((await stores.keptDocuments.list(digdir, s.user)).map((d) => d.id)).toEqual([own.id]);
+    expect(await stores.keptDocuments.get(digdir, s.user, inProject.id)).toBeUndefined();
+    expect(
+      (await stores.keptDocuments.listProject(digdir, s.user, s.project)).map((d) => d.id),
+    ).toEqual([inProject.id]);
+    expect(
+      await stores.keptDocuments.getProject(digdir, s.user, s.project, own.id),
+    ).toBeUndefined();
+    expect(await stores.keptDocuments.countProjects(digdir, s.user)).toEqual({ [s.project]: 1 });
+
+    expect(await stores.keptDocuments.markProjectDeleting(digdir, s.user, s.project)).toEqual([
+      inProject.id,
+    ]);
+    expect(await stores.keptDocuments.listProject(digdir, s.user, s.project)).toEqual([]);
+    expect(await stores.keptDocuments.countProjects(digdir, s.user)).toEqual({});
+    expect((await stores.keptDocuments.find(digdir, inProject.id))?.project).toBe(s.project);
+  });
+
+  it('refuses a project document whose project is deleted while its row is added', async () => {
+    const s = await setup('p2');
+    const client = await owner.connect();
+    try {
+      // A project delete holds its row; the upload waits for it, and then finds it gone.
+      await client.query('begin');
+      await client.query('select 1 from user_projects where id = $1 for update', [s.project]);
+      const adding = s.add(s.project);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await client.query('delete from user_projects where id = $1', [s.project]);
+      await client.query('commit');
+      await expect(adding).rejects.toBeInstanceOf(KeptProjectGoneError);
+    } finally {
+      client.release();
+    }
+    expect(await stores.keptDocuments.listProject(digdir, s.user, s.project)).toEqual([]);
+    await expect(s.add('no-such-project')).rejects.toBeInstanceOf(KeptProjectGoneError);
+  });
+
+  it('marks at night the documents of a project that is gone, as a project delete stopped halfway leaves them', async () => {
+    const s = await setup('p3');
+    const left = await s.add(s.project);
+    const kept = await s.add();
+    // The project went, and the delete stopped before it marked the document.
+    await owner.query('delete from user_projects where id = $1', [s.project]);
+
+    const marked = await stores.keptDocuments.markIdleDeleting(
+      digdir,
+      new Date(Date.now() - 86_400_000).toISOString(),
+    );
+
+    expect(marked).toContain(left.id);
+    expect(marked).not.toContain(kept.id);
+    expect((await stores.keptDocuments.find(digdir, left.id))?.deletedBy).toBe('user');
   });
 });

@@ -11,7 +11,7 @@ import {
   type OwnDocumentsProps,
 } from './Documents.js';
 import { en, nb } from './i18n.js';
-import { fileSize, limitText } from './uploadText.js';
+import { fileSize, fileType, limitText } from './uploadText.js';
 
 // Ported from KA's DocumentsList, DocumentsList.corpus, OwnDocuments and uploadText tests.
 
@@ -282,6 +282,69 @@ describe('the reader’s own documents', () => {
   });
 });
 
+describe('the reader’s own documents, as a project page draws them', () => {
+  const project = (props: Partial<OwnDocumentsProps> = {}) =>
+    own({
+      heading: 'Egne dokumenter, 1',
+      lead: 'Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.',
+      hint: 'PDF, Word eller tekst. Inntil 10 MB per fil.',
+      label: 'Last opp',
+      tag: false,
+      showReady: true,
+      onUpload: vi.fn(async () => {}),
+      ...props,
+    });
+
+  it('takes the heading, the lead, the label and the hint it is given, with no «Ny» or «Kommer snart»', () => {
+    render(project());
+    expect(screen.getByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(
+      screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Last opp')).toBeTruthy();
+    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.queryByText(/Slipp filer her/u)).toBeNull();
+    expect(screen.queryByText('Ny')).toBeNull();
+    expect(screen.queryByText('Kommer snart')).toBeNull();
+  });
+
+  it('says a document is being read, then «Klar», and why the intake refused one', () => {
+    const { rerender } = render(project({ documents: [doc({ status: 'reading' })] }));
+    expect(screen.getByText('PDF · 2,4 MB · Leses')).toBeTruthy();
+    rerender(project({ documents: [doc({ status: 'ready' })] }));
+    expect(screen.getByText('PDF · 2,4 MB · Klar')).toBeTruthy();
+    rerender(project({ documents: [doc({ status: 'failed', error: 'encrypted' })] }));
+    expect(screen.getByText('Filen er beskyttet med passord.')).toBeTruthy();
+    rerender(project({ documents: [doc({ status: 'failed', error: 'no-text' })] }));
+    expect(screen.getByText('Fant ingen tekst i filen.')).toBeTruthy();
+    rerender(project({ documents: [doc({ status: 'failed', error: 'timeout' })] }));
+    expect(screen.getByText('Det tok for lang tid å lese filen.')).toBeTruthy();
+  });
+
+  it('tells a live region that a file is being read and then ready, and that a picked one is picked', () => {
+    const { container, rerender } = render(project());
+    const region = container.querySelector('output') as HTMLElement;
+    rerender(project({ documents: [doc({ status: 'reading' })] }));
+    expect(region.textContent).toBe('Årsrapport 2025.pdf er lastet opp og leses');
+    rerender(project({ documents: [doc({ status: 'ready' })] }));
+    expect(region.textContent).toBe('Årsrapport 2025.pdf er klar');
+    rerender(project({ documents: [doc({ id: 'b', name: 'Notat.docx', status: 'picked' })] }));
+    expect(region.textContent).toBe('Notat.docx er valgt');
+  });
+
+  it('says it is uploading without a number when the host cannot tell how far it has come', () => {
+    render(project({ documents: [doc({ status: 'uploading', progress: undefined })] }));
+    expect(screen.getByText('PDF · 2,4 MB · Laster opp …')).toBeTruthy();
+  });
+
+  it('leaves «Klar» out of a ready row unless asked, as «Dine dokumenter» draws it', () => {
+    render(own({ documents: [doc({ status: 'ready' })] }));
+    expect(screen.getByText('PDF · 2,4 MB')).toBeTruthy();
+    expect(screen.queryByText(/Klar/u)).toBeNull();
+  });
+});
+
 describe('sizes in words', () => {
   it('writes a size as a file manager does, in the largest unit under a thousand', () => {
     expect(fileSize(512, 'nb')).toBe('512 B');
@@ -295,6 +358,17 @@ describe('sizes in words', () => {
     expect(fileSize(Number.NaN, 'nb')).toBe('');
     expect(fileSize(-1, 'nb')).toBe('');
     expect(limitText(20 * 1024 * 1024)).toBe('20 MB');
+  });
+
+  it('names a file’s type from its media type, else from the ending of its name', () => {
+    expect(fileType('application/pdf', 'x')).toBe('PDF');
+    expect(
+      fileType('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'x'),
+    ).toBe('Word');
+    expect(fileType('text/plain; charset=utf-8', 'x')).toBe('TXT');
+    expect(fileType('', 'Notat.docx')).toBe('Word');
+    expect(fileType('', 'Tall.CSV')).toBe('CSV');
+    expect(fileType('', 'uten-ending')).toBe('');
   });
 });
 

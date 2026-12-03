@@ -60,7 +60,116 @@ const notFound = problem(
   "No such document of yours: another user's document answers the same 404 as one that does not exist",
 );
 
+const projectParam = z.object({ project: z.string() });
+const projectDocumentParam = z.object({ project: z.string(), id: z.uuid() });
+const projectNotFound = problem(
+  "`project_not_found`: no such project of yours: another user's project answers the same 404 as one that does not exist, also one deleted while the upload ran",
+);
+
+/** A project's own documents (#1188): kept documents with the caller's own project as their scope. */
+const projectDocumentRoutes: RouteConfig[] = [
+  createRoute({
+    method: 'get',
+    path: '/api/projects/{project}/documents',
+    summary: "List the documents of one of your projects («Egne dokumenter» on the project's page)",
+    description:
+      'The project must be your own, found from your verified login. Its documents are searched in every thread of the project where the service has `uploads.kept`, and never listed in «Dine dokumenter».',
+    request: { params: projectParam },
+    responses: {
+      200: json(z.object({ data: z.array(KeptDocument) }), 'Newest first'),
+      401: problem('Invalid or missing credentials'),
+      403: noLogin,
+      404: projectNotFound,
+      503: unavailable,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/api/projects/{project}/documents',
+    summary:
+      'Add a document to one of your projects: one PDF, Word, text or Markdown file of at most 10 MiB',
+    description:
+      "As `POST /api/kept-documents`, with the project as its scope: the file is stored at `projects/p-<project>/<document>/` and its chunks carry `project:<project>`. Audited with the project's scope, never the file name.",
+    request: {
+      params: projectParam,
+      body: {
+        content: {
+          'multipart/form-data': {
+            schema: z.object({ file: z.string().openapi({ format: 'binary' }) }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: json(KeptDocument, 'Stored, and being read'),
+      400: problem('`invalid_documents`: no file in the field `file`; or an empty file'),
+      401: problem('Invalid or missing credentials'),
+      403: problem(
+        `${keptLoginsOnlyType}: not your own login; or \`model_use_refused\` in lockdown`,
+      ),
+      404: projectNotFound,
+      413: problem('`document_too_large`: over 10 MiB'),
+      415: problem('`unsupported_document_type`: not PDF, Word, text or Markdown by its content'),
+      422: problem(`${uploadEncryptedType}: \`document_encrypted\`, a Word file with a password`),
+      503: unavailable,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/api/projects/{project}/documents/{id}',
+    summary: 'Read one document of one of your projects',
+    request: { params: projectDocumentParam },
+    responses: {
+      200: json(KeptDocument, 'The document'),
+      401: problem('Invalid or missing credentials'),
+      403: noLogin,
+      404: notFound,
+      503: unavailable,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/api/projects/{project}/documents/{id}/file',
+    summary: "Open a project's document as it was uploaded, to show a cited page",
+    description: 'As `GET /api/kept-documents/{id}/file`. Opening restarts the idle clock.',
+    request: { params: projectDocumentParam },
+    responses: {
+      200: {
+        description: 'The file',
+        content: Object.fromEntries(
+          [
+            'application/pdf',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'text/plain',
+            'text/markdown',
+          ].map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
+        ),
+      },
+      401: problem('Invalid or missing credentials'),
+      403: noLogin,
+      404: notFound,
+      503: unavailable,
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/api/projects/{project}/documents/{id}',
+    summary: 'Delete one document of one of your projects',
+    description:
+      'It leaves the list at once, and is deleted in the same order as a kept document. Deleting the project deletes all its documents this way.',
+    request: { params: projectDocumentParam },
+    responses: {
+      202: { description: 'Being deleted' },
+      401: problem('Invalid or missing credentials'),
+      403: noLogin,
+      404: notFound,
+      503: unavailable,
+    },
+  }),
+];
+
 export const keptDocumentRoutes: RouteConfig[] = [
+  ...projectDocumentRoutes,
   createRoute({
     method: 'get',
     path: '/api/kept-documents',

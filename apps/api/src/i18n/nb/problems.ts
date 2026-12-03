@@ -126,6 +126,7 @@ export const problems = defineNamespace({
   keptEncrypted: 'Dokumentet er beskyttet med passord. Fjern passordet og last det opp igjen.',
   keptLockdown: 'Du kan ikke laste opp egne dokumenter mens genki er låst',
   keptErasePerson: 'Oppgi personens innlogging som issuer og subject',
+  keptProjectNotFound: 'Fant ikke prosjektet',
   datasetDocumentNotFound: 'Dokumentsamlingen har ikke dette dokumentet',
   datasetDocumentsFiltersNotObject: 'filters må være et JSON-objekt',
   datasetDocumentsPeopleOnly: 'Bare personer kan liste dokumentene i en dokumentsamling',

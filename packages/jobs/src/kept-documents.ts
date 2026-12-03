@@ -56,6 +56,8 @@ export interface KeptDocument {
   /** The random user id the login was given; never a name, a subject or an identity number. */
   user: string;
   name: string;
+  /** The login's own project the document belongs to; without one it is in «Dine dokumenter». */
+  project?: string;
   mediaType: string;
   size: number;
   status: KeptStatus;
@@ -69,6 +71,8 @@ export interface KeptDocument {
 export interface NewKeptDocument {
   id: string;
   user: string;
+  /** The caller's own project, found by the route; `add` refuses one deleted meanwhile. */
+  project?: string;
   name: string;
   mediaType: string;
   size: number;
@@ -78,11 +82,25 @@ export interface NewKeptDocument {
 export interface KeptDocumentStore {
   /** The login's random user id; with `create`, one is made the first time, also when two replicas race. */
   userOf(login: KeptLogin, create: boolean): Promise<string | undefined>;
+  /** Adds a row; throws `KeptProjectGoneError` when its project is gone, also when deleted meanwhile. */
   add(tenant: string, document: NewKeptDocument): Promise<KeptDocument>;
-  /** The user's documents, without those being deleted. */
+  /** The user's documents in «Dine dokumenter», without those being deleted or in a project. */
   list(tenant: string, user: string): Promise<KeptDocument[]>;
-  /** One of the user's documents, unless it is another user's or being deleted. */
+  /** One of the user's documents in «Dine dokumenter», unless it is another user's, in a project or being deleted. */
   get(tenant: string, user: string, id: string): Promise<KeptDocument | undefined>;
+  /** The user's documents in one of their projects, without those being deleted. */
+  listProject(tenant: string, user: string, project: string): Promise<KeptDocument[]>;
+  /** One of the user's documents in one of their projects, unless it is being deleted. */
+  getProject(
+    tenant: string,
+    user: string,
+    project: string,
+    id: string,
+  ): Promise<KeptDocument | undefined>;
+  /** How many documents each of the user's projects has, without those being deleted. */
+  countProjects(tenant: string, user: string): Promise<Record<string, number>>;
+  /** Marks every document of one of the user's projects `deleting`, and gives their ids. */
+  markProjectDeleting(tenant: string, user: string, project: string): Promise<string[]>;
   /** Any document of the tenant, for the worker; `deleting` ones too. */
   find(tenant: string, id: string): Promise<KeptDocument | undefined>;
   /** Ends a reading; false when the document is no longer `reading`. */
@@ -95,7 +113,10 @@ export interface KeptDocumentStore {
   markDeleting(tenant: string, user: string, id: string): Promise<boolean>;
   /** Marks every document of one user `deleting`, and gives their ids. */
   markUserDeleting(tenant: string, user: string): Promise<string[]>;
-  /** Marks the tenant's documents unused since `before` `deleting`, and gives their ids. */
+  /**
+   * Marks the tenant's documents unused since `before` `deleting`, and those of a project that is
+   * gone (a project delete stopped before its documents were marked), and gives their ids.
+   */
   markIdleDeleting(tenant: string, before: string): Promise<string[]>;
   /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
   deleting(tenant: string): Promise<string[]>;
@@ -148,8 +169,29 @@ export const keptDeleteQueue = defineQueue({
   deadLetter: false,
 });
 
+/** A project document's upload or row names a project that is gone, also one deleted meanwhile. */
+export class KeptProjectGoneError extends Error {
+  constructor() {
+    super('Project not found');
+  }
+}
+
 /** The folder of a kept document's files in the organisation's blob root: genki's ids only. */
 export const keptFolder = (user: string, document: string) => `users/${user}/${document}`;
+
+/**
+ * The folder of a document's files: its project's when it has one (ADR 0077), else its user's. A
+ * project id can start with `-` or `_`, which a blob path segment may not, so its segment is
+ * `p-<id>`.
+ */
+export const keptFolderOf = (document: { user: string; id: string; project?: string }) =>
+  document.project === undefined
+    ? keptFolder(document.user, document.id)
+    : `projects/p-${document.project}/${document.id}`;
+
+/** The scope a document's chunks carry in the private space: `project:<id>` or `user:<id>`. */
+export const keptScopeOf = (document: { user: string; project?: string }) =>
+  document.project === undefined ? `user:${document.user}` : `project:${document.project}`;
 
 /** Who deleted a kept document, as the audit log names it. */
 export type KeptDeleter = 'user' | 'admin' | 'retention';
@@ -187,13 +229,13 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   const document = await deps.store.find(job.tenant, job.document);
   if (!document || document.status !== 'deleting') return false;
   await deps.chunks.remove(job.tenant, job.document);
-  const folder = `${keptFolder(document.user, document.id)}/`;
+  const folder = `${keptFolderOf(document)}/`;
   for (const blob of await deps.blobs.list(job.tenant, folder))
     await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
   await deps.audit.deleted({
     tenant: job.tenant,
     document: document.id,
-    scope: `user:${document.user}`,
+    scope: keptScopeOf(document),
     mediaType: document.mediaType,
     size: document.size,
     by: document.deletedBy ?? 'user',

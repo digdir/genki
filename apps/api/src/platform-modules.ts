@@ -90,6 +90,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   uploads: RuntimeDocumentStore;
   /** A person's kept documents («Dine dokumenter», ADR 0077); absent without a database and a worker. */
   kept?: KeptDocumentsService;
+  /** Whether the caller owns this project of theirs (#1172): its documents are reached only then. */
+  ownProject?: (principal: Principal, project: string) => Promise<boolean>;
   prices: Record<string, ModelPrice>;
   quota?(
     tenant: string,

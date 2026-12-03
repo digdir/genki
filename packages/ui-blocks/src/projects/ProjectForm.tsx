@@ -9,9 +9,12 @@ import {
   Tag,
   Textfield,
 } from '@digdir/designsystemet-react';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import type { OwnDocument } from '../documents/Documents.js';
+import { fileType } from '../documents/uploadText.js';
 import type { ThreadItem } from '../threads/types.js';
 import { useT } from './i18n.js';
+import { ProjectDocuments } from './ProjectDocuments.js';
 import { projectLimits, type ProjectDraft } from './types.js';
 import { useWhen } from './when.js';
 
@@ -22,6 +25,8 @@ export interface ProjectFormProps {
   threads?: readonly ThreadItem[] | undefined;
   /** How many of `threads` to offer: the newest. */
   latest?: number | undefined;
+  /** «Egne dokumenter», with the largest file taken. Only for a new project; left out, not shown. */
+  documents?: { maxBytes: number } | undefined;
   /** Saves; a rejection keeps the form with «Klarte ikke å lagre». */
   onSubmit: (draft: ProjectDraft) => Promise<unknown>;
   onCancel: () => void;
@@ -41,6 +46,7 @@ export const ProjectForm = ({
   project,
   threads = [],
   latest = 5,
+  documents,
   onSubmit,
   onCancel,
   headingLevel = 1,
@@ -53,6 +59,21 @@ export const ProjectForm = ({
   const [name, setName] = useState(project?.name ?? '');
   const [goal, setGoal] = useState(project?.goal ?? '');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  // Kept here until the project is made; one over the limit is a row that says so, never sent.
+  const [files, setFiles] = useState<readonly { row: OwnDocument; file: File }[]>([]);
+  const nextFile = useRef(0);
+  const pick = (file: File) => {
+    const tooLarge = documents !== undefined && file.size > documents.maxBytes;
+    nextFile.current += 1;
+    const row: OwnDocument = {
+      id: `picked-${nextFile.current}`,
+      name: file.name,
+      type: fileType(file.type, file.name),
+      size: file.size,
+      ...(tooLarge ? { status: 'failed', error: 'too-large' } : { status: 'picked' }),
+    };
+    setFiles((all) => [...all, { row, file }]);
+  };
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -85,7 +106,14 @@ export const ProjectForm = ({
     setSaving(true);
     setFailed(false);
     try {
-      await onSubmit({ name: name.trim(), goal: goal.trim(), threads: [...picked] });
+      await onSubmit({
+        name: name.trim(),
+        goal: goal.trim(),
+        threads: [...picked],
+        files: project
+          ? []
+          : files.filter(({ row }) => row.status === 'picked').map(({ file }) => file),
+      });
     } catch {
       setFailed(true);
     } finally {
@@ -159,6 +187,15 @@ export const ProjectForm = ({
                   : null}
           </Paragraph>
         </Fieldset>
+      ) : null}
+      {!project && documents ? (
+        <ProjectDocuments
+          items={files.map(({ row }) => row)}
+          maxBytes={documents.maxBytes}
+          onUpload={pick}
+          onRemove={(id) => setFiles((all) => all.filter(({ row }) => row.id !== id))}
+          headingLevel={headingLevel === 1 ? 2 : 3}
+        />
       ) : null}
       {failed ? (
         <Alert data-color="danger" role="alert">

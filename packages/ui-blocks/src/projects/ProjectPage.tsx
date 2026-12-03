@@ -2,9 +2,11 @@ import { Alert, Button, Dialog, Heading, Paragraph } from '@digdir/designsysteme
 import { PencilIcon, TrashIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Composer } from '../composer/Composer.js';
+import type { OwnDocument } from '../documents/Documents.js';
 import { plainClick } from '../dom.js';
 import type { ThreadItem } from '../threads/types.js';
 import { useT } from './i18n.js';
+import { ProjectDocuments } from './ProjectDocuments.js';
 import type { ProjectItem } from './types.js';
 import { useWhen } from './when.js';
 
@@ -12,6 +14,20 @@ export interface ProjectPageProps {
   project: ProjectItem;
   /** «Tråder i prosjektet», newest first. */
   threads: readonly ThreadItem[];
+  /**
+   * «Egne dokumenter» between the goal and the threads: the project's documents, the largest file
+   * taken, and what «Last opp» and a row's «Fjern» do. Left out, not shown.
+   */
+  documents?:
+    | {
+        items: readonly OwnDocument[];
+        /** The heading's count: the documents genki keeps, as the card counts them. All rows by default. */
+        count?: number | undefined;
+        maxBytes: number;
+        onUpload: (file: File) => unknown;
+        onRemove: (id: string) => void;
+      }
+    | undefined;
   /** Just made: says so, over the goal. */
   created?: boolean | undefined;
   threadHref: (thread: ThreadItem) => string;
@@ -36,6 +52,7 @@ export interface ProjectPageProps {
 export const ProjectPage = ({
   project,
   threads,
+  documents,
   created,
   threadHref,
   onOpenThread,
@@ -65,7 +82,7 @@ export const ProjectPage = ({
         ) : null}
         {created ? (
           <Alert data-color="success" data-size="sm">
-            {t('projects.created')}
+            {t(documents ? 'projects.createdWithDocuments' : 'projects.created')}
           </Alert>
         ) : null}
         <section className="uib-project-goal">
@@ -82,6 +99,16 @@ export const ProjectPage = ({
             {project.goal}
           </Paragraph>
         </section>
+        {documents ? (
+          <ProjectDocuments
+            items={documents.items}
+            maxBytes={documents.maxBytes}
+            onUpload={documents.onUpload}
+            onRemove={documents.onRemove}
+            count={documents.count ?? documents.items.length}
+            headingLevel={sub}
+          />
+        ) : null}
         <section className="uib-project-threads">
           <Heading level={sub} data-size="2xs" id={threadsId}>
             {t('projects.threadsHeading', { count: threads.length })}
@@ -143,6 +170,7 @@ export const ProjectPage = ({
       <DeleteProjectDialog
         name={asking ? project.name : undefined}
         threads={threads.length}
+        documents={documents ? (documents.count ?? documents.items.length) : 0}
         onCancel={() => setAsking(false)}
         onConfirm={() => {
           setAsking(false);
@@ -159,6 +187,8 @@ export interface DeleteProjectDialogProps {
   name: string | undefined;
   /** How many threads go back to «Tråder». */
   threads: number;
+  /** How many documents are deleted with the project. */
+  documents?: number | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -167,6 +197,7 @@ export interface DeleteProjectDialogProps {
 export const DeleteProjectDialog = ({
   name,
   threads,
+  documents = 0,
   onConfirm,
   onCancel,
 }: DeleteProjectDialogProps) => {
@@ -197,6 +228,7 @@ export const DeleteProjectDialog = ({
           {threads === 0
             ? t('projects.deleteWarningEmpty', { name: name ?? '' })
             : t('projects.deleteWarning', { name: name ?? '', count: threads })}
+          {documents > 0 ? ` ${t('projects.deleteDocumentsWarning', { count: documents })}` : null}
         </Paragraph>
       </Dialog.Block>
       <Dialog.Block className="uib-project-actions">

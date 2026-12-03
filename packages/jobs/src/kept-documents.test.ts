@@ -3,7 +3,7 @@ import { InMemoryBlobStore } from '@genai/port-blob';
 import { describe, expect, it } from 'vitest';
 import {
   finishKeptDelete,
-  keptFolder,
+  keptFolderOf,
   purgeKeptDocuments,
   type KeptDeleteDeps,
   type KeptJob,
@@ -13,7 +13,7 @@ import { MemoryKeptDocuments } from './kept-documents-memory.js';
 const tenant = '991825827';
 const now = new Date('2026-12-02T10:00:00Z');
 
-const setup = async () => {
+const setup = async (project?: string) => {
   const steps: string[] = [];
   const store = new MemoryKeptDocuments(() => now);
   const blobs = new InMemoryBlobStore();
@@ -26,11 +26,12 @@ const setup = async () => {
   await store.add(tenant, {
     id,
     user,
+    ...(project === undefined ? {} : { project }),
     name: 'Kari sin lønnsavtale.pdf',
     mediaType: 'application/pdf',
     size: 1234,
   });
-  const folder = keptFolder(user, id);
+  const folder = keptFolderOf({ user, id, ...(project === undefined ? {} : { project }) });
   await blobs.put(
     { tenant, path: `${folder}/Kari-sin-lnnsavtale.pdf` },
     new Uint8Array([1]),
@@ -220,5 +221,136 @@ describe('the idle clock', () => {
       )) ?? '';
     await s.store.touch(tenant, other, [s.id], '2027-06-01T00:00:00.000Z');
     expect((await s.store.find(tenant, s.id))?.lastUsed).toBe(now.toISOString());
+  });
+});
+
+describe("a project's documents (#1188)", () => {
+  const project = 'pRoSjEkT1';
+
+  it('keeps the files of a project whose id starts with - or _ in a folder the blob store takes', async () => {
+    const blobs = new InMemoryBlobStore();
+    for (const id of ['-starts-with-dash', '_starts_with_underscore']) {
+      const folder = keptFolderOf({ user: 'u1', id: randomUUID(), project: id });
+      await blobs.put(
+        { tenant, path: `${folder}/Budsjett.pdf` },
+        new Uint8Array([1]),
+        'application/pdf',
+      );
+      expect(await blobs.list(tenant, `${folder}/`)).toHaveLength(1);
+    }
+  });
+
+  it('deleting a project document removes its chunks, then its file, then its row', async () => {
+    const s = await setup(project);
+    expect(s.folder).toBe(`projects/p-${project}/${s.id}`);
+    expect(await s.store.markProjectDeleting(tenant, s.user, project)).toEqual([s.id]);
+    expect(await s.store.listProject(tenant, s.user, project)).toEqual([]);
+
+    await finishKeptDelete(s.deps, { tenant, document: s.id });
+
+    expect(s.steps).toEqual([
+      'chunks:2',
+      'file:chunks-gone',
+      'file:chunks-gone',
+      'audit:row-left',
+      'row:chunks-gone:0',
+    ]);
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
+    expect(s.audited).toEqual([
+      {
+        tenant,
+        document: s.id,
+        scope: `project:${project}`,
+        mediaType: 'application/pdf',
+        size: 1234,
+        by: 'user',
+      },
+    ]);
+    expect(JSON.stringify(s.audited)).not.toMatch(/lønn|lnn|Kari/);
+  });
+
+  it('a handler run twice leaves the same result', async () => {
+    const s = await setup(project);
+    await s.store.markProjectDeleting(tenant, s.user, project);
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(true);
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(false);
+    expect(s.audited).toHaveLength(1);
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
+  });
+
+  it('a project document unused for 365 days is deleted by the nightly retention', async () => {
+    const s = await setup(project);
+    const later = (days: number) => new Date(now.getTime() + days * 86_400_000);
+    const sent: KeptJob[] = [];
+    const run = (at: Date) =>
+      purgeKeptDocuments({
+        store: s.store,
+        tenants: async () => [tenant],
+        idleDays: () => 365,
+        sendDelete: async (job) => sent.push(job),
+        now: () => at,
+      });
+
+    expect(await run(later(364))).toEqual({ expired: 0, resent: 0 });
+    expect(await run(later(366))).toEqual({ expired: 1, resent: 1 });
+    expect(sent).toEqual([{ tenant, document: s.id }]);
+    await finishKeptDelete(s.deps, sent[0] as KeptJob);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
+  });
+
+  it('«Dine dokumenter» never lists a project document, and a project lists only its own', async () => {
+    const s = await setup(project);
+    const own = randomUUID();
+    await s.store.add(tenant, {
+      id: own,
+      user: s.user,
+      name: 'Eget notat.txt',
+      mediaType: 'text/plain',
+      size: 3,
+    });
+
+    expect((await s.store.list(tenant, s.user)).map((d) => d.id)).toEqual([own]);
+    expect(await s.store.get(tenant, s.user, s.id)).toBeUndefined();
+    expect((await s.store.listProject(tenant, s.user, project)).map((d) => d.id)).toEqual([s.id]);
+    expect(await s.store.getProject(tenant, s.user, project, own)).toBeUndefined();
+    expect(await s.store.listProject(tenant, s.user, 'annet')).toEqual([]);
+    expect(await s.store.countProjects(tenant, s.user)).toEqual({ [project]: 1 });
+  });
+
+  it('the memory store marks at night the documents of a project that is gone, as Postgres does', async () => {
+    const gone = new Set(['borte']);
+    const store = new MemoryKeptDocuments(
+      () => now,
+      async (_tenant, p) => !gone.has(p),
+    );
+    const user =
+      (await store.userOf({ tenant, issuer: 'https://ansattporten.no', subject: 'kari' }, true)) ??
+      '';
+    const add = async (p?: string) => {
+      const id = randomUUID();
+      gone.delete('borte');
+      await store.add(tenant, {
+        id,
+        user,
+        ...(p === undefined ? {} : { project: p }),
+        name: 'Notat.txt',
+        mediaType: 'text/plain',
+        size: 3,
+      });
+      gone.add('borte');
+      return id;
+    };
+    const left = await add('borte');
+    await add('her');
+    await add();
+
+    const marked = await store.markIdleDeleting(
+      tenant,
+      new Date(now.getTime() - 86_400_000).toISOString(),
+    );
+
+    expect(marked).toEqual([left]);
+    expect((await store.find(tenant, left))?.deletedBy).toBe('user');
   });
 });

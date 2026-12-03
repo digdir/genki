@@ -49,6 +49,8 @@ export const ProjectList = ({
       : t('projects.usedOn', { date: f.date(at, 'short') });
   const threads = (count: number) =>
     count === 0 ? t('projects.noThreadsCount') : t('projects.threadCount', { count });
+  const documents = (count: number | undefined) =>
+    count ? ` · ${t('projects.documentCount', { count })}` : '';
 
   return (
     <article className="uib-project-list">
@@ -97,6 +99,7 @@ export const ProjectList = ({
                 </Paragraph>
                 <Paragraph data-size="xs" className="uib-project-card-meta">
                   {threads(count)}
+                  {documents(project.documents)}
                   {changedAt > 0 ? (
                     <>
                       <br />

@@ -15,6 +15,8 @@ export type OpenedTurns =
       history: PriorTurn[];
       /** The goal of the thread's project, read here from the caller's own project. */
       instructions?: string;
+      /** The id of the thread's project, set only once the caller's own project was found. */
+      project?: string;
     }
   | { ok: false; code: string; message: string };
 
@@ -55,10 +57,11 @@ export const conversationTurns = (
     const caller = await callerOf(request);
     return caller && turnOwner(caller, request);
   };
-  const goalOf = async (owner: Owner, conversationId: string) => {
+  /** The caller's own project of the thread: never one from the request or another owner's. */
+  const projectOf = async (owner: Owner, conversationId: string) => {
     if (!projects) return undefined;
     const project = (await store.get(owner, conversationId))?.project;
-    return project ? (await projects.get(owner, project))?.goal : undefined;
+    return project ? projects.get(owner, project) : undefined;
   };
   return {
     open: async (request, { conversationId, agentId }) => {
@@ -75,11 +78,12 @@ export const conversationTurns = (
           code: 'conversation_not_found',
           message: `Conversation not found: ${conversationId}`,
         };
-      const instructions = await goalOf(found.owner, conversationId);
+      const project = await projectOf(found.owner, conversationId);
       return {
         ok: true,
         id: conversationId,
-        ...(instructions ? { instructions } : {}),
+        ...(project?.goal ? { instructions: project.goal } : {}),
+        ...(project ? { project: project.id } : {}),
         history: activeBranch(messages).flatMap((m): PriorTurn[] =>
           (m.role === 'user' || m.role === 'assistant') && m.text.trim() !== '' && !m.stopped
             ? [{ role: m.role, text: m.text }]
