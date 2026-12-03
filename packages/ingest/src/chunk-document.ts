@@ -22,6 +22,12 @@ export interface ChunkDocumentConfig {
   minimumLength: number;
   maximumLength: number;
   metadataStyle: MetadataStyle;
+  /**
+   * How a parts chunking chunks a file with no stored parts (issue 1275): with the heading split,
+   * at the strategy's `splitMaxLength`, or `maximumLength` when that is smaller. Absent in a recipe kept before it, whose parts chunking
+   * reads no file without parts.
+   */
+  fallback?: 'header-based';
 }
 
 export interface Chunk {

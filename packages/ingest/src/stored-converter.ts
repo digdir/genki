@@ -41,16 +41,23 @@ const filledPages = async (
 /**
  * The converter an index job reads with (ADR 0042, "Ingestion runs"): it never converts, but reads
  * the stored conversion of each file by its sha256, and throws `ConversionPending` for a file with
- * none, so the job makes its record wait and sends the convert job instead.
+ * none, so the job makes its record wait and sends the convert job instead. With `fallback`, a file
+ * whose accepted conversion is a refusal, such as a Word file's parts, is read from the first of
+ * those converters it has pages from (issue 1275); a file with no conversion still waits.
  */
 export const storedConverter = (
   inner: Pick<DocumentConverter, 'extensions'>,
   conversions: Pick<StoredConversions, 'find'>,
   accepted: readonly AcceptedConverter[],
+  fallback?: readonly AcceptedConverter[],
 ): DocumentConverter => {
   const stored: NonNullable<DocumentConverter['stored']> = async (file) => {
-    const found = await conversions.find(file.sha256, accepted);
-    if (!found) throw new ConversionPending([file]);
+    const first = await conversions.find(file.sha256, accepted);
+    if (!first) throw new ConversionPending([file]);
+    const instead =
+      first.failure && fallback ? await conversions.find(file.sha256, fallback) : undefined;
+    const found = instead && !instead.failure ? instead : first;
+    const reading = found === instead && fallback ? fallback : accepted;
     if (found.failure)
       throw new ConversionRefused(
         file.name,
@@ -70,7 +77,7 @@ export const storedConverter = (
         parts: { conversion: found.id, derivation: found.derivation.name, units: found.units },
       };
     }
-    return { pages: await filledPages(found, conversions, accepted), converter };
+    return { pages: await filledPages(found, conversions, reading), converter };
   };
   return {
     ...(inner.extensions ? { extensions: inner.extensions } : {}),

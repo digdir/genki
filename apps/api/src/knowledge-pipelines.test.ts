@@ -112,17 +112,51 @@ describe('pipelines into a dataset on the knowledge database', () => {
     }
   });
 
-  it('a parts strategy is refused for a source other than kudos', async () => {
-    const parts = { chunking: { strategy: { kind: 'parts-unit', splitMaxLength: 4000 } } };
-    const folder = await boot().save(onKnowledge, 'docs', parts);
-    expect(messages(folder)).toEqual([
-      'a parts chunking reads stored conversion parts, which only a kudos source has yet',
-    ]);
-    const kudos = await boot().save(onKnowledge, 'kudos', {
-      ...parts,
-      source: { kind: 'kudos', types: ['Årsrapport'] },
+  it('a parts chunking is accepted for upload, folder and website sources', async () => {
+    const parts = { chunking: { strategy: { kind: 'parts-section', splitMaxLength: 4000 } } };
+    for (const source of [
+      { kind: 'upload' },
+      { kind: 'folder', path: 'docs' },
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+      { kind: 'kudos', types: ['Årsrapport'] },
+    ]) {
+      const saved = await boot().save(onKnowledge, source.kind, { ...parts, source });
+      expect(messages(saved)).toEqual([]);
+    }
+  });
+
+  it('a new pipeline on the knowledge database that names no strategy is saved with parts-section', async () => {
+    const { service, save } = boot();
+    expect((await save(onKnowledge, 'docs', { source: { kind: 'upload' } })).ok).toBe(true);
+    expect((await service.get(tenant, onKnowledge, 'docs'))?.spec.chunking.strategy).toEqual({
+      kind: 'parts-section',
+      splitMaxLength: 4000,
     });
-    expect(kudos.ok).toBe(true);
+  });
+
+  it('a new pipeline on another engine that names no strategy is saved with the heading split', async () => {
+    const { service, save } = boot();
+    expect((await save(onPlatform, 'docs', { source: { kind: 'upload' } })).ok).toBe(true);
+    expect((await service.get(tenant, onPlatform, 'docs'))?.spec.chunking.strategy).toEqual({
+      kind: 'header-based',
+    });
+  });
+
+  it('a pipeline with a null chunking is refused, not saved with a default strategy', async () => {
+    const saved = await boot().save(onKnowledge, 'docs', { chunking: null });
+    expect(saved.ok).toBe(false);
+  });
+
+  it('a saved pipeline keeps the strategy it was saved with', async () => {
+    const { service, save } = boot();
+    const headings = { chunking: { strategy: { kind: 'header-based' } } };
+    expect((await save(onKnowledge, 'docs', headings)).ok).toBe(true);
+    // Saved again with no strategy, as a client that leaves chunking out sends it.
+    const again = await save(onKnowledge, 'docs', { description: 'endret' });
+    expect(messages(again)).toEqual([]);
+    expect((await service.get(tenant, onKnowledge, 'docs'))?.spec.chunking.strategy).toEqual({
+      kind: 'header-based',
+    });
   });
 
   it('a parts-section pipeline is saved with splitMaxLength', async () => {

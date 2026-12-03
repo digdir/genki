@@ -103,17 +103,19 @@ interface Place {
  * Gives each chunk of a document its file, the pages it spans, its heading path and its id in the
  * knowledge database. Chunks are cut from each file's joined pages as before; a chunk is found in
  * its text by all its lines in order, so a running header on every page does not place it on an
- * earlier page, and one that cannot be found takes the place of the chunk before it.
+ * earlier page, and one that cannot be found takes the place of the chunk before it, or the start of
+ * text `firstText` when it is the first.
  */
 export const placeChunks = (
   doc: IndexDocument,
   source: Pick<SourceDocument, 'texts' | 'files'>,
+  firstText = 0,
 ): IndexDocument => {
   const texts = source.texts;
   const starts = texts.map((text, i) => pageStarts(source.files?.[i]?.pages ?? [text]));
   const sourceLines = texts.map(linesAt);
-  let cursor = { text: 0, line: 0 };
-  let last: Place = { text: 0, from: 1, to: 1 };
+  let cursor = { text: firstText, line: 0 };
+  let last: Place = { text: firstText, from: 1, to: 1 };
   const place = (chunk: IndexChunk): Place => {
     const own = lines(chunk.text);
     const first = own[0];

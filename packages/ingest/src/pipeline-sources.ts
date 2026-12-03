@@ -471,33 +471,39 @@ const strategyOf = (spec: PipelineSpec['chunking']['strategy']): ChunkStrategy =
           };
 
 /**
- * Why a pipeline cannot use its parts chunking: parts are stored only on the knowledge database, and
- * only for files a source lists by sha256, which today is only Kudos (issue 635).
+ * Why a pipeline cannot use its parts chunking: parts are stored only on the knowledge database
+ * (ADR 0055). Any source may use one there: a file without parts is chunked with the heading split
+ * (issue 1275).
  */
 export const partsChunkingRefusal = (
-  spec: Pick<PipelineSpec, 'source' | 'chunking'>,
+  spec: Pick<PipelineSpec, 'chunking'>,
   onKnowledge: boolean,
-): { path: string; message: string } | undefined => {
-  if (!isPartsStrategy(spec.chunking.strategy)) return undefined;
-  if (spec.source.kind !== 'kudos')
-    return {
-      path: 'spec.chunking.strategy.kind',
-      message: 'a parts chunking reads stored conversion parts, which only a kudos source has yet',
-    };
-  if (!onKnowledge)
-    return {
-      path: 'spec.chunking.strategy.kind',
-      message:
-        'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
-    };
-  return undefined;
-};
+): { path: string; message: string } | undefined =>
+  isPartsStrategy(spec.chunking.strategy) && !onKnowledge
+    ? {
+        path: 'spec.chunking.strategy.kind',
+        message:
+          'a parts chunking needs a dataset on the knowledge database, where conversion parts are stored',
+      }
+    : undefined;
 
+/**
+ * The strategy of a pipeline saved naming none (issue 1275): section chunks from conversion parts
+ * on the knowledge database, where parts are stored, and the heading split on any other engine.
+ */
+export const defaultStrategy = (onKnowledge: boolean): PipelineSpec['chunking']['strategy'] =>
+  onKnowledge ? { kind: 'parts-section', splitMaxLength: 4000 } : { kind: 'header-based' };
+
+/**
+ * A pipeline's chunking. A parts chunking chunks a file without parts with the heading split
+ * (issue 1275); a generation keeps the chunking of its first run, so one filled before keeps none.
+ */
 export const chunkingOf = (spec: PipelineSpec['chunking']): ChunkDocumentConfig => ({
   strategy: strategyOf(spec.strategy),
   minimumLength: spec.minimumLength,
   maximumLength: spec.maximumLength,
   metadataStyle: metadataStyles[spec.metadataStyle],
+  ...(isPartsStrategy(spec.strategy) ? { fallback: 'header-based' as const } : {}),
 });
 
 const patterns = new Map<string, RegExp>();

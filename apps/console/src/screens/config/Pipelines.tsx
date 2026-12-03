@@ -10,7 +10,6 @@ import { Registry } from './Registry';
 export const pipelineTemplate = {
   name: '',
   source: { kind: 'website', sitemap: 'https://', include: [], exclude: [] },
-  chunking: { strategy: { kind: 'header-based' } },
   parallelism: 2,
   enabled: true,
 };

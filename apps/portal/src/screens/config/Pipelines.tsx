@@ -11,7 +11,6 @@ export const writeKeyNotice = 'Krever egen skrivenøkkel og en beslutning';
 export const pipelineTemplate = {
   name: '',
   source: { kind: 'website', sitemap: 'https://', include: [], exclude: [] },
-  chunking: { strategy: { kind: 'header-based' } },
   parallelism: 2,
   enabled: true,
 };

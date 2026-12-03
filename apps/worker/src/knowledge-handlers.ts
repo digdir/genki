@@ -215,7 +215,9 @@ const listingFor = async (
   deps: KnowledgeHandlerDeps,
   run: IngestionExecution,
   signal: AbortSignal,
-  converterFor?: (chunking: ChunkDocumentConfig) => DocumentConverter | undefined,
+  converterFor?: (
+    chunking: ChunkDocumentConfig,
+  ) => Promise<DocumentConverter | undefined> | DocumentConverter | undefined,
 ) => {
   if (run.pipeline === copyOwner) {
     if (!run.engineSwitch || !deps.copyListingOf)
@@ -224,7 +226,7 @@ const listingFor = async (
   }
   const spec = await specOf(deps, run);
   const chunking = chunkingOf(spec.chunking);
-  const converter = converterFor?.(chunking);
+  const converter = await converterFor?.(chunking);
   return {
     listing: await deps.listingOf(
       spec,
@@ -247,6 +249,20 @@ const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
 
 const readsParts = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
   acceptedFor(chunking) === acceptedPartsConverters;
+
+/**
+ * The converters a generation's parts chunking reads a file from when its parts are refused, such
+ * as a Word file's: pages, for the heading split, when its kept recipe names that fallback (issue
+ * 1275). A recipe kept before the fallback names none, so its generation skips such a file as before.
+ */
+const fallbackFor = (kept: unknown) =>
+  typeof kept === 'object' &&
+  kept !== null &&
+  (kept as { fallback?: unknown }).fallback === 'header-based' &&
+  'strategy' in kept &&
+  isPartsStrategy((kept as ChunkDocumentConfig).strategy)
+    ? acceptedConverters
+    : undefined;
 
 /**
  * The chunking a generation's recipe records for a pipeline: a parts chunking with the derivations
@@ -714,14 +730,26 @@ export const knowledgeWork = (
           const { dataset } = await datasetOf(deps, run, signal);
           const tenant = tenantOf(run, deps.admission.platformTenant);
           const conversions = deps.conversions;
-          // With stored conversions, the listing reads them instead of converting (ADR 0042).
+          // With stored conversions, the listing reads them instead of converting (ADR 0042), as
+          // the generation's kept recipe says, which names whether a file without parts falls back.
           const found = await listingFor(
             deps,
             run,
             signal,
             conversions
-              ? (chunking) =>
-                  storedConverter(deps.converter ?? {}, conversions, acceptedFor(chunking))
+              ? async (chunking) =>
+                  storedConverter(
+                    deps.converter ?? {},
+                    conversions,
+                    acceptedFor(chunking),
+                    fallbackFor(
+                      await deps.records.chunking(
+                        job.data.generation,
+                        run.pipeline,
+                        recipeChunking(chunking),
+                      ),
+                    ),
+                  )
               : undefined,
           );
           const listing = found.listing;
@@ -766,6 +794,7 @@ export const knowledgeWork = (
             });
           let chunks = 0;
           let partsFrom: string[] = [];
+          let fellBack = 0;
           let outcome: Awaited<ReturnType<typeof indexRecord>>;
           try {
             outcome = await indexRecord({
@@ -777,9 +806,10 @@ export const knowledgeWork = (
               generation: job.data.generation,
               // A copied document keeps its engine's chunks, so a copy's chunking is never applied.
               chunking: chunking as ChunkDocumentConfig,
-              onStored: (n, from) => {
+              onStored: (n, from, fallback) => {
                 chunks = n;
                 partsFrom = from ?? [];
+                fellBack = fallback ?? 0;
               },
               ...(embedder ? { embedder } : {}),
               ...(conversions
@@ -824,10 +854,12 @@ export const knowledgeWork = (
             return;
           }
           if (outcome === 'stored') {
-            // The files chunked from each parts derivation, as `parts.<derivation>` (issue 635).
+            // The files chunked from each parts derivation, as `parts.<derivation>` (issue 635),
+            // and those a parts chunking chunked with the heading split (issue 1275).
             const from: Record<string, number> = {};
             for (const derivation of partsFrom)
               from[`parts.${derivation}`] = (from[`parts.${derivation}`] ?? 0) + 1;
+            if (fellBack > 0) from['fallback.header-based'] = fellBack;
             await deps.runs.report(run.id, { stored: 1, chunks, ...from }, 'add');
             deps.progress?.stored(run.id, chunks);
           }
@@ -1017,9 +1049,21 @@ export const knowledgeWork = (
     outputPath?: string,
     jobKey?: string,
   ) {
-    let units: ConversionUnit[] | undefined;
+    const derived = deriveParts(target, derivation, derive);
+    return derived && storeDerived(conversions, target, derivation, derived, outputPath, jobKey);
+  }
+
+  /**
+   * A file's parts as derived: its units, a refusal for output that is not a `DoclingDocument`, or
+   * nothing for a bug in the derivation, which is logged.
+   */
+  function deriveParts(
+    target: ConversionTarget,
+    derivation: Derivation,
+    derive: () => ConversionUnit[],
+  ): { units: ConversionUnit[] } | { failure: 'conversion_failed' } | undefined {
     try {
-      units = derive();
+      return { units: derive() };
     } catch (error) {
       // Its name only: a parse error's message quotes the output.
       deps.log?.('parts could not be derived', {
@@ -1027,16 +1071,21 @@ export const knowledgeWork = (
         derivation: derivation.name,
         error: (error as Error).name,
       });
-      if (!(error instanceof NotDoclingDocument)) return undefined;
+      return error instanceof NotDoclingDocument ? { failure: 'conversion_failed' } : undefined;
     }
+  }
+
+  /** Stores parts as derived, or their refusal, which ends the waits on parts as parts do. */
+  function storeDerived(
+    conversions: StoredConversions,
+    target: ConversionTarget,
+    derivation: Derivation,
+    derived: { units: ConversionUnit[] } | { failure: string },
+    outputPath?: string,
+    jobKey?: string,
+  ) {
     return conversions.store(
-      {
-        ...target,
-        derivation,
-        pages: [],
-        ...(units ? { units } : { failure: 'conversion_failed' }),
-        ...(outputPath ? { outputPath } : {}),
-      },
+      { ...target, derivation, pages: [], ...derived, ...(outputPath ? { outputPath } : {}) },
       sendIndex,
       jobKey,
     );
@@ -1184,30 +1233,42 @@ export const knowledgeWork = (
         ? await deps.nativeOutputs.put(key, stored.output, stored.pages.length)
         : undefined;
     const outputPath = output?.path ?? stored.outputPath;
-    const madeParts = parts
-      ? await storeParts(conversions, key, parts.derivation, parts.derive, outputPath, partsKey)
-      : partsKey
-        ? // No parts come from this file: a refusal, or a file the text layer reads that is no
-          // PDF, such as a Word file. Stored as a parts refusal, which ends the waits on parts
-          // and which documents skip the file with (issue 635).
-          await conversions.store(
+    const derived = parts ? deriveParts(key, parts.derivation, parts.derive) : undefined;
+    // Parts are stored before the pages, so an index job their pages send finds both. A refusal of
+    // parts is stored after them (below): it ends the waits on parts, and the index job it sends
+    // reads a file without parts from its pages when its recipe names the fallback (issue 1275).
+    const refusal =
+      parts && derived && 'failure' in derived
+        ? { derivation: parts.derivation, failure: derived.failure, jobKey: partsKey }
+        : !parts && partsKey
+          ? // No parts come from this file: a refusal, or a file the text layer reads that is no
+            // PDF, such as a Word file. Stored as a parts refusal, which ends the waits on parts
+            // and which documents skip the file with unless they fall back (issues 635 and 1275).
             {
-              ...key,
               derivation:
                 key.converter === doclingIdentity.name
                   ? doclingPartsDerivation
                   : textLayerPartsDerivation,
-              pages: [],
               failure: stored.failure ?? 'unsupported_type',
-              ...(outputPath ? { outputPath } : {}),
-            },
-            sendIndex,
-            partsKey,
-          )
+              jobKey: partsKey,
+            }
+          : undefined;
+    let madeParts =
+      parts && derived && 'units' in derived
+        ? await storeDerived(conversions, key, parts.derivation, derived, outputPath, partsKey)
         : undefined;
     // After the parts that end the waits, so an index job never reads the version beside them first.
-    if (madeParts && parts?.beside)
-      await storeParts(conversions, key, parts.beside.derivation, parts.beside.derive, outputPath);
+    const storeBeside = async () => {
+      if (madeParts && parts?.beside)
+        await storeParts(
+          conversions,
+          key,
+          parts.beside.derivation,
+          parts.beside.derive,
+          outputPath,
+        );
+    };
+    await storeBeside();
     // A parts job ends the waits on pages only under the conversion's own key, and stores its pages
     // before it fails on its parts, so a Docling job's retry derives its parts from Blob and does
     // not call Docling again.
@@ -1222,6 +1283,11 @@ export const knowledgeWork = (
       sendIndex,
       partsKey ? undefined : jobKeyOf(job),
     );
+    if (refusal) {
+      const { derivation, failure, jobKey } = refusal;
+      madeParts = await storeDerived(conversions, key, derivation, { failure }, outputPath, jobKey);
+      await storeBeside();
+    }
     if (partsKey) endParts(madeParts);
     // A replacement run's text-layer fill sends its records on to Docling (issue 749).
     if (run.replaces && key.converter === textLayer.name && deps.docling) {
