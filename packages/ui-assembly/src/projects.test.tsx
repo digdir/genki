@@ -629,7 +629,103 @@ describe("a project's own documents in the hosted assistant", () => {
     expect(within(card()).queryByText(/dokument/u)).toBeNull();
   });
 
-  it('makes a project with the files picked in «Nytt prosjekt», uploads each, then opens its page', async () => {
+  /** An answer the test gives later, as a slow network would. */
+  const later = <T,>() => {
+    let give!: (value: T) => void;
+    let refuse!: (error: Error) => void;
+    const promise = new Promise<T>((resolve, reject) => {
+      give = resolve;
+      refuse = reject;
+    });
+    return { promise, give, refuse };
+  };
+  const card = () =>
+    within(mainArea()).getByRole('button', { name: utredning.name }).closest('li') as HTMLElement;
+
+  it('a file removed while it uploads is not kept: genki deletes it and the page does not show it again', async () => {
+    const given = withDocuments();
+    const sent = later<OwnDocument>();
+    vi.mocked(given.documents.upload).mockReturnValueOnce(sent.promise);
+    draw(given);
+    await openProject();
+    await screen.findByRole('heading', { name: 'Egne dokumenter, 1' });
+    pick(new File(['a'], 'Sein.pdf', { type: 'application/pdf' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fjern Sein.pdf' }));
+    expect(screen.queryByText('Sein.pdf')).toBeNull();
+    sent.give({ id: 'n9', name: 'Sein.pdf', type: 'PDF', size: 1, status: 'reading' });
+    await waitFor(() => expect(given.documents.remove).toHaveBeenCalledWith('p1', 'n9'));
+    expect(screen.queryByText('Sein.pdf')).toBeNull();
+    await openProjects();
+    expect(within(card()).getByText(/^1 tråd · 1 dokument(?!er)/u)).toBeTruthy();
+  });
+
+  it('a list that answers after a remove does not bring the removed document back', async () => {
+    const given = withDocuments({ p1: [{ ...notat, status: 'reading' }] });
+    const stale = later<OwnDocument[]>();
+    draw(given);
+    await openProject();
+    await screen.findByText('PDF · 400 kB · Leses');
+    // The next ask, while the document is still being read, answers only after the remove.
+    const asked = vi.mocked(given.documents.list).mock.calls.length;
+    vi.mocked(given.documents.list).mockReturnValueOnce(stale.promise);
+    await waitFor(() => expect(given.documents.list).toHaveBeenCalledTimes(asked + 1));
+    // No later ask mends the screen within the test.
+    given.documents.pollMs = 60_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Notat.pdf' }));
+    await waitFor(() => expect(given.documents.remove).toHaveBeenCalledWith('p1', 'd1'));
+    stale.give([{ ...notat, status: 'reading' }]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText('Notat.pdf')).toBeNull();
+  });
+
+  it('asks again after a list that failed while a document is being read', async () => {
+    const given = withDocuments({ p1: [{ ...notat, status: 'reading' }] });
+    vi.mocked(given.documents.list)
+      .mockResolvedValueOnce([{ ...notat, status: 'reading' }])
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValue([notat]);
+    draw(given);
+    await openProject();
+    await screen.findByText('PDF · 400 kB · Leses');
+    expect(await screen.findByText('PDF · 400 kB · Klar')).toBeTruthy();
+  });
+
+  it('the page’s heading counts only the documents genki keeps, as the card does', async () => {
+    const given = withDocuments();
+    vi.mocked(given.documents.upload).mockRejectedValueOnce(new DocumentUploadError('too-large'));
+    draw(given);
+    await openProject();
+    await screen.findByRole('heading', { name: 'Egne dokumenter, 1' });
+    pick(new File(['a'], 'Stor.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText('Filen er større enn 10 MB.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
+  });
+
+  it('opens a new project’s page while its files are still uploading', async () => {
+    const given = withDocuments();
+    const sent = later<OwnDocument>();
+    vi.mocked(given.documents.upload).mockReturnValueOnce(sent.promise);
+    draw(given);
+    await openProjects();
+    fireEvent.click(within(mainArea()).getByRole('button', { name: 'Nytt prosjekt' }));
+    fireEvent.change(await screen.findByLabelText('Navn på prosjektet'), {
+      target: { value: 'Tildelingsbrev 2025' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
+      target: { value: 'Svar kort.' },
+    });
+    pick(new File(['a'], 'Stor.pdf', { type: 'application/pdf' }));
+    await screen.findByText('Stor.pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Tildelingsbrev 2025' }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/Laster opp/u)).toBeTruthy();
+    sent.give({ id: 'n9', name: 'Stor.pdf', type: 'PDF', size: 1, status: 'reading' });
+    expect(await screen.findByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
+  });
+
+  it('makes a project with the files picked in «Nytt prosjekt» and uploads each to it', async () => {
     const given = withDocuments();
     draw(given);
     await openProjects();

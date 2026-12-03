@@ -21,6 +21,8 @@ export interface ProjectPageProps {
   documents?:
     | {
         items: readonly OwnDocument[];
+        /** The heading's count: the documents genki keeps, as the card counts them. All rows by default. */
+        count?: number | undefined;
         maxBytes: number;
         onUpload: (file: File) => unknown;
         onRemove: (id: string) => void;
@@ -80,7 +82,7 @@ export const ProjectPage = ({
         ) : null}
         {created ? (
           <Alert data-color="success" data-size="sm">
-            {t('projects.created')}
+            {t(documents ? 'projects.createdWithDocuments' : 'projects.created')}
           </Alert>
         ) : null}
         <section className="uib-project-goal">
@@ -103,7 +105,7 @@ export const ProjectPage = ({
             maxBytes={documents.maxBytes}
             onUpload={documents.onUpload}
             onRemove={documents.onRemove}
-            count={documents.items.length}
+            count={documents.count ?? documents.items.length}
             headingLevel={sub}
           />
         ) : null}
@@ -168,6 +170,7 @@ export const ProjectPage = ({
       <DeleteProjectDialog
         name={asking ? project.name : undefined}
         threads={threads.length}
+        documents={documents ? (documents.count ?? documents.items.length) : 0}
         onCancel={() => setAsking(false)}
         onConfirm={() => {
           setAsking(false);
@@ -184,6 +187,8 @@ export interface DeleteProjectDialogProps {
   name: string | undefined;
   /** How many threads go back to «Tråder». */
   threads: number;
+  /** How many documents are deleted with the project. */
+  documents?: number | undefined;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -192,6 +197,7 @@ export interface DeleteProjectDialogProps {
 export const DeleteProjectDialog = ({
   name,
   threads,
+  documents = 0,
   onConfirm,
   onCancel,
 }: DeleteProjectDialogProps) => {
@@ -222,6 +228,7 @@ export const DeleteProjectDialog = ({
           {threads === 0
             ? t('projects.deleteWarningEmpty', { name: name ?? '' })
             : t('projects.deleteWarning', { name: name ?? '', count: threads })}
+          {documents > 0 ? ` ${t('projects.deleteDocumentsWarning', { count: documents })}` : null}
         </Paragraph>
       </Dialog.Block>
       <Dialog.Block className="uib-project-actions">

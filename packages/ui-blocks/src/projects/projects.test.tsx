@@ -584,6 +584,34 @@ describe('the project page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Slett prosjektet' }));
     expect(onDelete).toHaveBeenCalled();
   });
+  it('says new threads get the goal and the documents, and that a delete takes the documents too, where the project has documents', async () => {
+    const rows: OwnDocument[] = [
+      { id: 'd1', name: 'Notat.pdf', type: 'PDF', size: 400_000, status: 'ready' },
+      { id: 'd2', name: 'Tall.docx', type: 'Word', size: 1_200_000, status: 'ready' },
+    ];
+    render(
+      <ProjectPage
+        project={utredning}
+        threads={[thread('t1', 'En')]}
+        documents={{ items: rows, maxBytes: 1, onUpload: () => {}, onRemove: () => {} }}
+        created
+        threadHref={(t) => `/?t=${t.id}`}
+        onOpenThread={() => {}}
+        onAsk={() => {}}
+        onEdit={() => {}}
+        onDelete={async () => {}}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Prosjektet er opprettet. Nye tråder du starter her, får med seg målet og dokumentene.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Slett prosjektet' }));
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'De 2 dokumentene i prosjektet blir slettet.',
+    );
+  });
 });
 
 describe('«Legg i prosjekt»', () => {
@@ -599,6 +627,16 @@ describe('«Legg i prosjekt»', () => {
     expect(screen.queryByRole('button', { name: 'Ingen prosjekt', hidden: true })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: tildeling.name, hidden: true }));
     expect(onMove).toHaveBeenCalledWith('p2');
+  });
+
+  it('says the thread gets the project’s documents too, where projects have documents', () => {
+    render(
+      <MoveThread projects={[utredning]} documents onMove={() => {}} onNewProject={() => {}} />,
+    );
+    open();
+    expect(
+      screen.getByText('Tråden får målet og dokumentene i prosjektet fra neste spørsmål.'),
+    ).toBeTruthy();
   });
 
   it('offers «Ingen prosjekt» for a thread in a project, and leaves that project out', () => {

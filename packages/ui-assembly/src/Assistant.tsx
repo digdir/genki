@@ -1482,6 +1482,7 @@ const AssistantBody = ({
               ? {
                   documents: {
                     items: a.projectDocuments.rowsOf(shown.id),
+                    count: a.projectDocuments.countOf(shown.id),
                     maxBytes: a.projectDocuments.maxBytes,
                     onUpload: (file: File) => a.projectDocuments?.upload(shown.id, file),
                     onRemove: (id: string) => void a.projectDocuments?.remove(shown.id, id),
@@ -1648,6 +1649,7 @@ const AssistantBody = ({
       <MoveThread
         projects={a.projectList ?? []}
         currentProjectId={thread.projectId}
+        documents={a.projectDocuments !== undefined}
         onMove={(project) => void a.moveThread(thread.id, project)}
         onNewProject={() => a.newProject(thread.id)}
       />

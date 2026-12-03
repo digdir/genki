@@ -51,6 +51,8 @@ export const nbProjects = defineNamespace({
   cancel: 'Avbryt',
   saveFailed: 'Klarte ikke å lagre prosjektet. Prøv igjen.',
   created: 'Prosjektet er opprettet. Nye tråder du starter her, får med seg målet.',
+  createdWithDocuments:
+    'Prosjektet er opprettet. Nye tråder du starter her, får med seg målet og dokumentene.',
   goalHeading: 'Målet med prosjektet',
   edit: 'Endre',
   threadsHeading: { one: 'Tråder i prosjektet, {count}', other: 'Tråder i prosjektet, {count}' },
@@ -64,6 +66,10 @@ export const nbProjects = defineNamespace({
       '«{name}» blir borte. De {count} trådene i prosjektet går tilbake til «Tråder» og svarer uten målet fra neste spørsmål.',
   },
   deleteWarningEmpty: '«{name}» blir borte. Det er ingen tråder i prosjektet.',
+  deleteDocumentsWarning: {
+    one: 'Dokumentet i prosjektet blir slettet.',
+    other: 'De {count} dokumentene i prosjektet blir slettet.',
+  },
   deleteConfirm: 'Slett prosjektet',
   deleteFailed: 'Klarte ikke å slette «{name}». Prosjektet er fortsatt her.',
   close: 'Lukk',
@@ -71,6 +77,7 @@ export const nbProjects = defineNamespace({
   moveHeading: 'Flytt tråden til',
   moveNone: 'Ingen prosjekt',
   moveNote: 'Tråden får målet i prosjektet fra neste spørsmål.',
+  moveNoteWithDocuments: 'Tråden får målet og dokumentene i prosjektet fra neste spørsmål.',
   moved: 'Tråden ligger nå i «{name}».',
   movedOut: 'Tråden ligger ikke lenger i et prosjekt.',
   moveFailed: 'Klarte ikke å flytte tråden.',
@@ -138,6 +145,8 @@ export const enProjects = {
   cancel: 'Cancel',
   saveFailed: 'Could not save the project. Try again.',
   created: 'The project is created. New threads you start here take the goal with them.',
+  createdWithDocuments:
+    'The project is created. New threads you start here take the goal and the documents with them.',
   goalHeading: 'The goal of the project',
   edit: 'Edit',
   threadsHeading: {
@@ -154,6 +163,10 @@ export const enProjects = {
       '“{name}” will be gone. The {count} threads in the project go back to “Threads” and answer without the goal from their next question.',
   },
   deleteWarningEmpty: '“{name}” will be gone. There are no threads in the project.',
+  deleteDocumentsWarning: {
+    one: 'The document in the project is deleted.',
+    other: 'The {count} documents in the project are deleted.',
+  },
   deleteConfirm: 'Delete the project',
   deleteFailed: 'Could not delete “{name}”. The project is still here.',
   close: 'Close',
@@ -161,6 +174,7 @@ export const enProjects = {
   moveHeading: 'Move the thread to',
   moveNone: 'No project',
   moveNote: 'The thread gets the project’s goal from its next question.',
+  moveNoteWithDocuments: 'The thread gets the project’s goal and documents from its next question.',
   moved: 'The thread is now in “{name}”.',
   movedOut: 'The thread is no longer in a project.',
   moveFailed: 'Could not move the thread.',

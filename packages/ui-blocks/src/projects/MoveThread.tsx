@@ -12,6 +12,8 @@ export interface MoveThreadProps {
   onMove: (projectId: string | null) => void;
   /** «Nytt prosjekt», which opens the form and moves the thread into what it makes. */
   onNewProject: () => void;
+  /** Projects have documents here: the note says the thread gets them too. */
+  documents?: boolean | undefined;
 }
 
 /** P3: «Legg i prosjekt» › «Flytt tråden til», on the line of the thread's title. */
@@ -20,6 +22,7 @@ export const MoveThread = ({
   currentProjectId,
   onMove,
   onNewProject,
+  documents = false,
 }: MoveThreadProps) => {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -71,7 +74,9 @@ export const MoveThread = ({
               </Dropdown.Item>
             ) : null}
           </Dropdown.List>
-          <p className="uib-move-thread-note">{t('projects.moveNote')}</p>
+          <p className="uib-move-thread-note">
+            {t(documents ? 'projects.moveNoteWithDocuments' : 'projects.moveNote')}
+          </p>
         </Dropdown>
       </Dropdown.TriggerContext>
     </div>
