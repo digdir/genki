@@ -13,6 +13,7 @@ export const problems = {
   toolNotFound: 'The connection has no such tool to decide on',
   invalidRequest: 'Invalid request',
   notFound: 'Not found',
+  notRecipe: 'Not a recipe',
   unauthorized: 'Unauthorized',
   notAuthenticated: 'Not authenticated',
   notAllowedForTenant: 'Not allowed for this tenant',
@@ -41,21 +42,23 @@ export const problems = {
   modelsLocked:
     'The environment is locked: only registered clients and Entra ID logins may use models here',
   modelsLockedDetail:
-    'In this test environment only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created reach a model. Others can read, but not run.',
+    'While the environment is locked, only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created reach a model. Others can read, but not run.',
   ingestionLocked:
     'The environment is locked: only registered clients and Entra ID logins may run ingestion here',
   ingestionLockedDetail:
-    'In this test environment only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created fetch documents and write new embeddings. Others can read and search, but not ingest.',
+    'While the environment is locked, only clients from the configuration, Digdir staff who log in with Entra ID, and keys and clients those staff created fetch documents and write new embeddings. Others can read and search, but not ingest.',
   changesLocked: 'The environment is locked: changes need an Entra ID login',
   changesLockedDetail:
-    'In this test environment anyone who logs in with TestID can read, but only Digdir staff who log in with Entra ID can make changes.',
+    'While the environment is locked, anyone who logs in can read, but only Digdir staff who log in with Entra ID can make changes.',
   secretChecksLocked:
     'The environment is locked: tests that use stored secrets need an Entra ID login',
   secretChecksLockedDetail:
-    'In this test environment only Digdir staff who log in with Entra ID can run tests that send a stored secret to an address.',
+    'While the environment is locked, only Digdir staff who log in with Entra ID can run tests that send a stored secret to an address.',
   entraNotTrusted: 'Your login gives no access to genki',
   entraNotTrustedDetail:
     'genki only lets in Digdir accounts (Entra ID) in the groups given access. Ask the people who run genki for access.',
+  useEntraLogin:
+    'Log in with your Microsoft account instead. Log in again and choose Microsoft Entra ID among the login options in Ansattporten, not BankID or MinID.',
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',

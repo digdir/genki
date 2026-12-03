@@ -4,6 +4,7 @@ export interface PublishBlocker {
   key: string;
   text: string;
   href?: string | undefined;
+  gate?: boolean | undefined;
 }
 
 export interface PublishSetup {

@@ -167,16 +167,18 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
   };
   const host = () => module('assistant-host').properties.template?.resources ?? [];
 
-  it.each(['test', 'prod'])(
-    'every hosted hostname in %s is one the API opens to its tenant',
-    (file) => {
-      const values = paramValues(file, { PLATFORM_TENANT: '312521172' });
-      const entries = values.hostedHostnames?.value;
-      expect(Array.isArray(entries)).toBe(true);
-      expect(problems(entries as Entry[], String(values.dnsZoneName?.value))).toEqual([]);
-    },
-    120_000,
-  );
+  it('every hosted hostname in the parameter file is one the API opens to its tenant', () => {
+    const values = paramValues('test', { PLATFORM_TENANT: '312521172' });
+    const entries = values.hostedHostnames?.value;
+    expect(Array.isArray(entries)).toBe(true);
+    expect(problems(entries as Entry[], String(values.dnsZoneName?.value))).toEqual([]);
+  }, 120_000);
+
+  it('adds no hosted hostname beyond kunnskap and ki-strategi, since hostname claims replace the list', () => {
+    const entries = paramValues('test').hostedHostnames?.value as Entry[];
+    const names = entries.map((e) => String(e.subdomain ?? e.hostname));
+    expect(names.filter((n) => !['kunnskap', 'ki-strategi'].includes(n))).toEqual([]);
+  }, 120_000);
 
   it('gives kunnskap in test the platform tenant, Digdir when PLATFORM_TENANT is empty, so a tenant move changes only PLATFORM_TENANT', () => {
     for (const [set, tenant] of [
@@ -225,16 +227,12 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     );
   });
 
-  it.each(['test', 'prod'])(
-    'keeps the apps. level of %s’s zone for assigned names alone',
-    (file) => {
-      const values = paramValues(file);
-      const zone = String(values.dnsZoneName?.value);
-      const apps = Object.values(values.hostnames?.value as Record<string, string>);
-      expect(apps.filter((h) => h.endsWith(`.apps.${zone}`) || h === `apps.${zone}`)).toEqual([]);
-    },
-    120_000,
-  );
+  it('keeps the apps. level of the zone for assigned names alone', () => {
+    const values = paramValues('test');
+    const zone = String(values.dnsZoneName?.value);
+    const apps = Object.values(values.hostnames?.value as Record<string, string>);
+    expect(apps.filter((h) => h.endsWith(`.apps.${zone}`) || h === `apps.${zone}`)).toEqual([]);
+  }, 120_000);
 
   it('gives the API the param file’s hostnames as host=tenant', () => {
     const env = module('containerapps').properties.parameters?.identityEnv?.value as Record<
@@ -243,6 +241,16 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
     >;
     expect(env.GENAI_HOSTED_HOSTNAMES).toBe(
       "[join(map(variables('allServedNames'), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').tenant))), ',')]",
+    );
+  });
+
+  it('gives the API each served hostname’s stage as host=stage, so the portal shows how far it is bound', () => {
+    const env = module('containerapps').properties.parameters?.identityEnv?.value as Record<
+      string,
+      string
+    >;
+    expect(env.GENAI_HOSTED_HOSTNAME_STAGES).toBe(
+      "[join(map(concat(variables('servedNames'), variables('previousHosted')), lambda('h', format('{0}={1}', lambdaVariables('h').hostname, lambdaVariables('h').stage))), ',')]",
     );
   });
 
@@ -291,7 +299,7 @@ describe.skipIf(!hasAz && !process.env.CI)('hosted hostnames in the template', (
 
   it('turns the platform login on in test with its client id at a known stage', () => {
     const values = paramValues('test');
-    expect(values.platformLoginClientId?.value).toBe('dde98722-c952-4172-a5d6-10bdf721680f');
+    expect(values.platformLoginClientId?.value).toBe('c0e4a5af-b2e1-4bba-9324-4caf55be8db5');
     expect(['none', 'hostnames', 'certificates']).toContain(values.platformLoginStage?.value);
   }, 120_000);
 

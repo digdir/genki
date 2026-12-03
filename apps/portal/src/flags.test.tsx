@@ -100,9 +100,9 @@ describe('feature flags in the portal', () => {
   it('offers the new service page and Katalog under Nye funksjoner with its own name', async () => {
     await renderAt('#/profile', withFlags({ tenant: { serviceV3: true } }));
     const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    const item = (await within(region).findByRole('heading', { name: 'Ny tjenesteside og Katalog' })).closest(
-      'li',
-    ) as HTMLElement;
+    const item = (
+      await within(region).findByRole('heading', { name: 'Ny tjenesteside og Katalog' })
+    ).closest('li') as HTMLElement;
     expect(await within(item).findByText('På for hele virksomheten')).toBeTruthy();
     expect(region.textContent).not.toMatch(/serviceV3/);
   });

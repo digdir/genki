@@ -13,6 +13,7 @@ import {
 import {
   agreementMap,
   anonymousFeedback,
+  nameRedactor,
   basicPiiRedactor,
   cli,
   cohensKappa,
@@ -501,7 +502,7 @@ describe('publish gate', () => {
 });
 
 describe('feedback', () => {
-  it('records a thumbs rating as a feedback event on the task and keeps it for the tenant', async () => {
+  it('keeps a thumbs rating for the tenant without writing it to the run, so the run never shows who rated it', async () => {
     const { kernel } = await boot();
     const run = await kernel.invoke(kari, 'answer', {
       parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'broker' } }],
@@ -517,11 +518,7 @@ describe('feedback', () => {
 
     const audit: Event[] = [];
     for await (const e of await kernel.events(kari, run.task, { audience: 'audit' })) audit.push(e);
-    expect(audit.find((e) => e.type === 'kernel.feedback')?.data).toMatchObject({
-      rating: 'down',
-      comment: 'Mangler kilde',
-      by: { kind: 'employee', id: 'test:kari' },
-    });
+    expect(audit.some((e) => e.type === 'kernel.feedback')).toBe(false);
     expect(record.tenant).toBe(tenant);
     expect(await store.list(tenant, { rating: 'down' })).toHaveLength(1);
   });
@@ -548,28 +545,41 @@ describe('feedback', () => {
     expect(JSON.stringify(audit)).not.toContain('912 34 567');
   });
 
-  it('shows comments only for ratings given at least five times, and never who gave them', () => {
-    const record = (i: number, rating: 'up' | 'down'): FeedbackRecord => ({
+  it('shows every comment whatever the count, without names and never who gave them', () => {
+    const records: FeedbackRecord[] = [1, 2].map((i) => ({
       task: `t${i}`,
-      rating,
-      comment: `kommentar ${i}`,
+      rating: 'down',
+      comment: `Kari Nordmann fikk feil svar ${i}`,
+      reasons: ['Mvh Per Hansen'],
       by: { kind: 'employee', id: `test:ansatt-${i}` },
       at: '2026-10-07T08:15:00.000Z',
       tenant,
-    });
-    const records = [...[1, 2, 3, 4, 5].map((i) => record(i, 'up')), record(6, 'down')];
+    }));
 
     const shown = anonymousFeedback(records);
 
-    expect(shown.filter((f) => f.rating === 'up')).toHaveLength(5);
-    expect(shown[0]).toEqual({
-      task: 't1',
-      rating: 'up',
-      at: '2026-10-07T08:15:00.000Z',
-      comment: 'kommentar 1',
-    });
-    expect(shown[5]).toEqual({ rating: 'down', at: '2026-10-07' });
+    expect(shown).toEqual(
+      [1, 2].map((i) => ({
+        rating: 'down',
+        at: '2026-10-07',
+        comment: `[name] fikk feil svar ${i}`,
+        reasons: ['Mvh [name]'],
+      })),
+    );
     expect(JSON.stringify(shown)).not.toContain('ansatt');
+  });
+
+  it('removes full names and a name after a greeting, signature or introduction', () => {
+    const redact = (text: string) => nameRedactor.redact(text).text;
+
+    expect(redact('Hei, jeg heter Kari og svaret var feil')).toBe(
+      'Hei, jeg heter [name] og svaret var feil',
+    );
+    expect(redact('Spurte om Anne-Lise Berg i går')).toBe('Spurte om [name] i går');
+    expect(redact('Mvh Per')).toBe('Mvh [name]');
+    expect(redact('Svaret om Altinn og NAV Oslo var feil')).toBe(
+      'Svaret om Altinn og NAV Oslo var feil',
+    );
   });
 
   it('refuses feedback on a task the caller cannot see', async () => {

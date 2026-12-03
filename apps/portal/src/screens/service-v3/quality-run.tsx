@@ -3,9 +3,20 @@ import type { ServiceTestSet } from '../../api/quality';
 import { usePortalFormat } from '../../format';
 import type { QualityStore } from './compare-store';
 import { useServiceV3 } from './context';
-import { useKr, useRunEstimate } from './money';
+import { useEditionCosts, useKr } from './money';
 
-/** Starts a test set, with its price on the button: every edition that must run is counted. */
+/** What starting a test set costs: every edition the run starts, each priced on its own model. */
+export const useRunPrice = (store: QualityStore) => {
+  const costOf = useEditionCosts();
+  const { changes, inUse } = useServiceV3();
+  return (set: ServiceTestSet | undefined, cases = set?.cases ?? 0) => {
+    const first = costOf(changes.length > 0 || !inUse ? 'draft' : 'inUse');
+    const second = store.sidesFor(set) === 2 ? costOf('inUse') : undefined;
+    if (!first || cases === 0 || (store.sidesFor(set) === 2 && !second)) return undefined;
+    return (first.perCase + (second?.perCase ?? 0)) * cases;
+  };
+};
+
 export const RunButton = ({
   store,
   set = store.testSet,
@@ -18,9 +29,9 @@ export const RunButton = ({
   const { t } = usePortalFormat();
   const { readOnly } = useServiceV3();
   const kr = useKr();
-  const estimateFor = useRunEstimate();
+  const priceOf = useRunPrice(store);
   if (readOnly || !set || store.running) return null;
-  const estimate = estimateFor(set.cases * store.sidesFor(set));
+  const estimate = priceOf(set);
   return (
     <Button
       variant={variant}

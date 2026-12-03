@@ -55,6 +55,12 @@ export const listCostPerAnswer = (
 ): number =>
   (price.inputPerThousand * tokens.input + price.outputPerThousand * tokens.output) / 1000;
 
+/** An eval case's two judge calls: claim support reads what the answer read, the criteria judge a little more. */
+export const judgeTokensFor = (answer: AnswerTokens = typicalAnswerTokens): AnswerTokens => ({
+  input: answer.input + answerTokens.direct,
+  output: 2 * answerTokens.answer,
+});
+
 export const roundKr = (value: number) => Math.round(value * 100) / 100;
 
 export const estimatePerAnswer = (price: ModelPrice, definition?: ServiceDefinition) =>

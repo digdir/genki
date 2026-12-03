@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { exampleStepFlow, mockFetch } from '../../mock';
 import { platformStepBlocks } from '../../mock/step-blocks';
 import { expectAccessible, renderAt } from '../../test-utils';
+import { translator } from '../../i18n';
+import { loadAllTexts } from '../../i18n/areas';
+import type { ServiceSpec } from '../../data/service-definition';
 import { helpText } from './options';
+import { undoProposal } from './test-edition';
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -266,10 +270,12 @@ describe('what you can do from a Katalog page', () => {
     }
   });
 
-  it('has a one-line explanation for every option of every built-in step', () => {
+  it('has a one-line explanation for every option of every built-in step', async () => {
+    await loadAllTexts();
+    const [nb, en] = [translator('nb'), translator('en')];
     const missing = platformStepBlocks.flatMap((b) =>
       Object.entries(b.params.properties ?? {})
-        .filter(([key, schema]) => !helpText(key, schema, 'nb') || !helpText(key, schema, 'en'))
+        .filter(([key, schema]) => !helpText(nb, key, schema) || !helpText(en, key, schema))
         .map(([key]) => `${b.ref}.${key}`),
     );
     expect(missing).toEqual([]);
@@ -404,7 +410,7 @@ describe('recipes', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
-  it('saves a recipe for our own organisation and says sharing with everyone is asked of Digdir, not sent', async () => {
+  it('saves a recipe for our own organisation only under an id still free, and says sharing with everyone is asked of Digdir, not sent', async () => {
     const { calls } = await open('#/building-blocks/recipe/compare-documents');
     fireEvent.click(
       (await screen.findAllByRole('button', { name: 'Bruk i en tjeneste' }))[0] as HTMLElement,
@@ -428,6 +434,7 @@ describe('recipes', () => {
     expect(screen.getByText(/Det kan ikke bestilles her ennå/)).toBeTruthy();
     const published = calls.find((c) => c.method === 'POST' && c.url.endsWith('/definitions'));
     expect(published?.body).toMatchObject({
+      expectedLatest: 0,
       definition: {
         kind: 'StepFlow',
         metadata: { id: 'sammenlign-og-svar' },
@@ -440,5 +447,37 @@ describe('recipes', () => {
       .getByRole('link', { name: 'Sammenlign og svar' })
       .closest('li') as HTMLElement;
     expect(within(card).getByText('Fra oss')).toBeTruthy();
+  });
+});
+
+describe('Angre in Katalog', () => {
+  const spec = (over: Partial<ServiceSpec>): ServiceSpec =>
+    ({
+      purpose: 'Svar',
+      strategy: { id: 'rag', version: 1, config: {} },
+      model: { primary: 'aivar/borealis-27b' },
+      ...over,
+    }) as ServiceSpec;
+
+  it('removes only the tool it added and keeps one a colleague added since', () => {
+    const before = spec({ tools: ['a@1'] });
+    const undo = undoProposal(before, { kind: 'tools', refs: ['x@1'], labels: ['X'] });
+    expect(undo(spec({ tools: ['a@1', 'x@1', 'y@1'] }))).toEqual({ tools: ['a@1', 'y@1'] });
+  });
+
+  it('puts the model back only while the model is still the one it chose', () => {
+    const undo = undoProposal(spec({}), { kind: 'model', to: 'aivar/nora-70b' });
+    expect(undo(spec({ model: { primary: 'aivar/nora-70b' } }))).toEqual({
+      model: { primary: 'aivar/borealis-27b' },
+    });
+    expect(undo(spec({ model: { primary: 'openai/gpt-4.1' } }))).toEqual({});
+  });
+
+  it('removes only the source it added and keeps the rest of the knowledge settings', () => {
+    const undo = undoProposal(spec({}), { kind: 'dataset', dataset: 'kudos' });
+    const now = spec({
+      knowledge: { datasets: [{ dataset: 'kudos' }, { dataset: 'lovdata' }], reranker: 'r' },
+    });
+    expect(undo(now)).toEqual({ knowledge: { datasets: [{ dataset: 'lovdata' }], reranker: 'r' } });
   });
 });

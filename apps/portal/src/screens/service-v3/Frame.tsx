@@ -236,6 +236,7 @@ export const ServiceV3Tabs = ({
     <LinkTabs
       label={t('v3Frame.tabsLabel', { name })}
       className="v3-tabs"
+      focusFirstWhenNone
       current={current ?? ''}
       tabs={v3Tabs.map((tab) => ({
         key: tab,

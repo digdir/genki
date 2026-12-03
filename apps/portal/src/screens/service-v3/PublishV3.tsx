@@ -17,7 +17,8 @@ import { useQualityStore } from './compare-store';
 import { BasisLine, changedAreas, CompareCells, whenOf } from './compare-summary';
 import { measuredAt } from './compare';
 import { useServiceV3 } from './context';
-import { useKr, useRunEstimate } from './money';
+import { useKr } from './money';
+import { useRunPrice } from './quality-run';
 import { PublishChanges } from './publish-changes';
 import { suggestedReason } from './publish-reason';
 import type { PublishSetup } from './publish-setup';
@@ -37,7 +38,8 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const { definition, routeId, changes, changeNames, id } = useServiceV3();
   const store = useQualityStore();
   const kr = useKr();
-  const estimate = useRunEstimate()(store.testSet?.cases ?? 0) || undefined;
+  const priceOf = useRunPrice(store);
+  const estimate = (store.testSet && priceOf(store.testSet)) || undefined;
   const suggested = suggestedReason(t, changes, changeNames);
   const [written, setWritten] = useState<string>();
   const reason = written ?? suggested;
@@ -93,11 +95,9 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
         ]
       : []),
   ];
-  const gateRefusal = t('service.gateRefused');
   const measured = store.runs.filter((r) => r.endedAt).length;
   const refusalKey =
-    setup.refusedGates?.join(',') ??
-    (setup.blockers.some((b) => b.text.includes(gateRefusal)) ? '' : undefined);
+    setup.refusedGates?.join(',') ?? (setup.blockers.some((b) => b.gate) ? '' : undefined);
   const [refusal, setRefusal] = useState<{
     key?: string | undefined;
     measured: number;
@@ -137,7 +137,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const blockers: Blocker[] = [
     ...qualityBlockers,
     ...setup.blockers
-      .filter((b) => !b.text.includes(gateRefusal))
+      .filter((b) => !b.gate)
       .map((b) => ({
         key: b.key,
         text: b.text,

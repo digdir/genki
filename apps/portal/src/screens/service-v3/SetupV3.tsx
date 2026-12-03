@@ -47,6 +47,7 @@ const sectionOf: Record<SetupArea, string> = {
 const noRuns: EvalRun[] = [];
 
 const keptNotices = new Map<string, SetupNotice>();
+export const forgetSetupNotices = () => keptNotices.clear();
 
 const changedSection = (c: DraftChange): string | undefined => {
   const tag = tagOf(c);

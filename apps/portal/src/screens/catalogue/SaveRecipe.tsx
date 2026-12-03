@@ -75,6 +75,9 @@ export const SaveRecipeForm = ({
         recipeDefinition({ tenant, id, name: name.trim(), fits: fits.trim(), source }),
         {},
         t('catalogue.saveRecipeReason', { name: name.trim() }),
+        undefined,
+        false,
+        0,
       );
       onSaved({ id, name: name.trim(), askedAll: all });
     } catch (error) {

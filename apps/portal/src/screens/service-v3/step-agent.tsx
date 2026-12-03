@@ -58,6 +58,7 @@ export const SettingsForm = ({
       fetchJson={api.getJson}
       routeParams={{ tenant }}
       showErrors
+      hints
       summary={false}
       disabled={disabled}
       idPrefix={idPrefix}

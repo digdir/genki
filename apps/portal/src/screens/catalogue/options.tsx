@@ -1,127 +1,9 @@
 import { Details, Paragraph, Table } from '@digdir/designsystemet-react';
 import { useLocale } from '@genai/i18n/react';
 import type { JsonSchema } from '../../data/step-blocks';
-import { useT, type T } from '../../i18n';
+import { useT, type PlainKey, type T } from '../../i18n';
 
 type Localized = { nb: string; en: string };
-
-const fallbackHelp: Record<string, Localized> = {
-  agent: {
-    nb: 'Hvordan agenten søker, leser og svarer.',
-    en: 'How the agent searches, reads and answers.',
-  },
-  retrieval: {
-    nb: 'Overstyrer søkeinnstillingene for dette steget.',
-    en: 'Overrides the search settings for this step.',
-  },
-  reason: { nb: 'Hvorfor saken må godkjennes.', en: 'Why the case needs approval.' },
-  prompt: { nb: 'Teksten den som godkjenner, ser.', en: 'The text the approver sees.' },
-  stream: { nb: 'Viser svaret mens det skrives.', en: 'Shows the answer while it is written.' },
-  system: {
-    nb: 'Instruksjonen modellen får før alt annet.',
-    en: 'The instruction the model gets before anything else.',
-  },
-  systemPrompt: {
-    nb: 'Instruksjonen modellen får før alt annet.',
-    en: 'The instruction the model gets before anything else.',
-  },
-  temperature: {
-    nb: 'Lavt gir like svar hver gang, høyt gir mer variasjon.',
-    en: 'Low gives the same answer each time, high gives more variety.',
-  },
-  maxTokens: {
-    nb: 'Hvor langt svaret fra modellen kan bli.',
-    en: "How long the model's answer can be.",
-  },
-  labels: {
-    nb: 'Kategoriene teksten kan sorteres i.',
-    en: 'The categories the text can be sorted into.',
-  },
-  filters: {
-    nb: 'Tar bare med dokumenter med disse feltverdiene.',
-    en: 'Only includes documents with these field values.',
-  },
-  limit: { nb: 'Hvor mange dokumenter steget henter.', en: 'How many documents the step fetches.' },
-  minContextDocs: {
-    nb: 'Svarer ikke hvis færre dokumenter er funnet.',
-    en: 'Does not answer if fewer documents are found.',
-  },
-  minSupportingChunks: {
-    nb: 'Svarer ikke hvis færre tekstbiter støtter svaret.',
-    en: 'Does not answer if fewer text chunks support the answer.',
-  },
-  supportScoreRatio: {
-    nb: 'Hvor nær beste treff en tekstbit må være for å telle som støtte.',
-    en: 'How close to the best hit a chunk must be to count as support.',
-  },
-  minDistinctDocuments: {
-    nb: 'Svarer ikke hvis grunnlaget kommer fra færre dokumenter.',
-    en: 'Does not answer if the basis comes from fewer documents.',
-  },
-  minTopScore: {
-    nb: 'Svarer ikke hvis beste treff scorer lavere.',
-    en: 'Does not answer if the best hit scores lower.',
-  },
-  name: { nb: 'Navnet på det som hentes ut.', en: 'The name of what is extracted.' },
-  schema: { nb: 'Feltene som hentes ut av teksten.', en: 'The fields extracted from the text.' },
-  maxContextLength: {
-    nb: 'Hvor mye tekst modellen får lese.',
-    en: 'How much text the model gets to read.',
-  },
-  maxWindows: {
-    nb: 'Hvor mange deler lange dokumenter deles i.',
-    en: 'How many parts long documents are split into.',
-  },
-  reasoning: {
-    nb: 'Mer resonnering gir grundigere svar, men tar lengre tid.',
-    en: 'More reasoning gives more thorough answers but takes longer.',
-  },
-  maxChunks: {
-    nb: 'Hvor mange tekstbiter som leses fra dokumentet.',
-    en: 'How many chunks are read from the document.',
-  },
-  topK: { nb: 'Hvor mange treff som hentes.', en: 'How many hits are fetched.' },
-  contextTopK: {
-    nb: 'Hvor mange av de beste treffene modellen får.',
-    en: 'How many of the best hits the model gets.',
-  },
-  keepOrder: {
-    nb: 'Beholder rekkefølgen fra søket i stedet for å rangere på nytt.',
-    en: 'Keeps the search order instead of ranking again.',
-  },
-  plan: {
-    nb: 'Lar modellen lage søkeord før søket.',
-    en: 'Lets the model write search queries before searching.',
-  },
-  inOrder: {
-    nb: 'Søker én verdi om gangen, i den rekkefølgen du gir.',
-    en: 'Searches one value at a time, in the order you give.',
-  },
-  queue: { nb: 'Køen saken sendes til.', en: 'The queue the case is sent to.' },
-  generationPrompt: {
-    nb: 'Instruksjonen for hvordan svaret skrives.',
-    en: 'The instruction for how the answer is written.',
-  },
-  maxDocs: {
-    nb: 'Hvor mange dokumenter svaret kan bygge på.',
-    en: 'How many documents the answer can draw on.',
-  },
-  answerLength: { nb: 'Hvor langt svaret blir.', en: 'How long the answer is.' },
-  title: { nb: 'Overskriften på tabellen.', en: "The table's heading." },
-  rows: { nb: 'Radene i tabellen.', en: "The table's rows." },
-  pair: { nb: 'Kobler rader fra to kilder.', en: 'Matches rows from two sources.' },
-  columns: {
-    nb: 'Kolonnene i tabellen og hvor de hentes fra.',
-    en: "The table's columns and where they come from.",
-  },
-  source: { nb: 'Koblingen verktøyet kommer fra.', en: 'The connection the tool comes from.' },
-  tool: { nb: 'Verktøyet steget kaller.', en: 'The tool the step calls.' },
-  arguments: { nb: 'Verdiene verktøyet får.', en: 'The values passed to the tool.' },
-  timeoutMs: {
-    nb: 'Hvor lenge steget venter på verktøyet.',
-    en: 'How long the step waits for the tool.',
-  },
-};
 
 type Schema = JsonSchema & {
   'x-label'?: Partial<Localized>;
@@ -180,8 +62,12 @@ export const defaultText = (t: T, s: Schema, locale: 'nb' | 'en') => {
   return t('catalogue.notSet');
 };
 
-export const helpText = (key: string, schema: JsonSchema, locale: 'nb' | 'en') =>
-  (schema as Schema)['x-help']?.[locale] ?? fallbackHelp[key]?.[locale];
+export const helpText = (t: T, key: string, schema: JsonSchema) => {
+  const own = (schema as Schema)['x-help']?.[t.locale];
+  if (own) return own;
+  const fallback = `catalogueOptionHelp.${key}`;
+  return t.has(fallback) ? t(fallback as PlainKey) : undefined;
+};
 
 export interface OptionRow {
   key: string;
@@ -198,7 +84,7 @@ export const optionRows = (t: T, schema: JsonSchema | undefined, locale: 'nb' | 
     return {
       key,
       label: s['x-label']?.[locale] ?? key,
-      help: helpText(key, s, locale),
+      help: helpText(t, key, s),
       fallback: defaultText(t, s, locale),
       allowed: allowedText(t, s, locale),
       advanced: s['x-advanced'] === true,

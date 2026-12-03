@@ -1,6 +1,6 @@
 targetScope = 'resourceGroup'
 
-@allowed(['test', 'prod'])
+@allowed(['test'])
 param environmentName string
 param namePrefix string = 'genai'
 param location string = resourceGroup().location
@@ -25,6 +25,10 @@ param apiPreviousRevision string = ''
 
 @description('false: deploy the identities and the container apps only, and read the network, registry, vault, storage and servers as they are. deploy.yml passes false when infraFingerprint matches the last full deploy.')
 param deployInfrastructure bool = true
+
+@description('Apply the Postgres servers and administrators. Deploys skip them when their template, settings and dependencies match the last successful database apply; manual infra applies them by default.')
+param deployDatabases bool = true
+param databaseFingerprint string = ''
 
 @description('A hash of the compiled template and this environment\'s settings (deploy.yml, infra.yml), kept in the outputs to tell whether the infrastructure changed since.')
 param infraFingerprint string = ''
@@ -467,7 +471,7 @@ module vault 'modules/keyvault.bicep' = if (infra) {
   }
 }
 
-module postgres 'modules/postgres.bicep' = if (infra) {
+module postgres 'modules/postgres.bicep' = if (infra && deployDatabases) {
   name: 'postgres'
   params: {
     name: postgresServerName
@@ -543,7 +547,7 @@ module knowledgePeering 'modules/peering.bicep' = if (knowledgeOn && infra) {
   }
 }
 
-module knowledgePostgres 'modules/postgres.bicep' = if (knowledgeOn && infra) {
+module knowledgePostgres 'modules/postgres.bicep' = if (knowledgeOn && infra && deployDatabases) {
   name: 'knowledge-postgres'
   params: {
     name: knowledgeServerName
@@ -576,7 +580,7 @@ resource existingKnowledgePostgres 'Microsoft.DBforPostgreSQL/flexibleServers@20
 
 var knowledgeHost = !knowledgeOn
   ? ''
-  : infra ? knowledgePostgres!.outputs.fqdn : existingKnowledgePostgres.properties.fullyQualifiedDomainName
+  : infra && deployDatabases ? knowledgePostgres!.outputs.fqdn : existingKnowledgePostgres.properties.fullyQualifiedDomainName
 
 // The principals job: makes the two logins by object id and sets up the database, as the knowledge admin.
 var knowledgeSetup = knowledgeOn
@@ -694,6 +698,7 @@ module apps 'modules/containerapps.bicep' = {
       OPERATOR_SUBJECTS: operatorSubjects
       PLATFORM_TENANT: platformTenant
       GENAI_HOSTED_HOSTNAMES: join(map(allServedNames, h => '${h.hostname}=${h.tenant}'), ',')
+      GENAI_HOSTED_HOSTNAME_STAGES: join(map(concat(servedNames, previousHosted), h => '${h.hostname}=${h.stage}'), ',')
       GENAI_ASSISTANT_HOSTNAME: assistantHostEnabled ? (liveHostnames.?assistant ?? '') : ''
       PLATFORM_LOGIN_CLIENT_ID: platformLoginOn ? platformLoginClientId : ''
       PLATFORM_LOGIN_HOSTNAME: liveLoginHostname
@@ -726,7 +731,7 @@ module apps 'modules/containerapps.bicep' = {
     blockOriginHostname: blockOriginName
     blockOriginStage: blockOriginStage
     existingCertificates: existingCertificates
-    postgresHost: infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
+    postgresHost: infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
     postgresDatabase: platformDatabase
     knowledge: knowledgeServerStage == 'apps'
       ? {
@@ -896,7 +901,7 @@ module alerts 'modules/alerts.bicep' = if (alertsEnabled && infra) {
     emails: alertEmails
     healthCheckFrequencySeconds: healthCheckFrequencySeconds
     thresholds: alertThresholds
-    postgresServerId: infra ? postgres!.outputs.id : ''
+    postgresServerId: existingPostgres.id
     postgresUserConnections: postgresConnections.maxConnections[postgresSkuName] - postgresConnections.reservedConnections
     backupJobName: apps.outputs.platformBackupJobName
     serviceHealthAlert: serviceHealthAlertEnabled
@@ -1032,7 +1037,7 @@ output doclingAppName string = apps.outputs.doclingName
 output registryName string = registryName
 output registryLoginServer string = infra ? registry!.outputs.loginServer : existingRegistry.properties.loginServer
 output keyVaultName string = vaultName
-output postgresHost string = infra ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
+output postgresHost string = infra && deployDatabases ? postgres!.outputs.fqdn : existingPostgres.properties.fullyQualifiedDomainName
 output appIdentityClientId string = appIdentity.properties.clientId
 output appIdentityName string = appIdentity.name
 output knowledgePostgresHost string = knowledgeOn ? knowledgeHost : ''
@@ -1084,3 +1089,5 @@ output blockOrigin object = empty(blockOriginName)
 @description('Whether this deploy applied the infrastructure, and the fingerprint it applied: deploy.yml compares the last full deploy\'s fingerprint with its own.')
 output infrastructureDeployed bool = infra
 output infraFingerprint string = infraFingerprint
+output databasesDeployed bool = infra && deployDatabases
+output databaseFingerprint string = databaseFingerprint

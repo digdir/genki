@@ -33,8 +33,7 @@ export const startsWithoutChoices = (recipe: Recipe) => requiredWithoutDefault(r
 export const searchesDocuments = (recipe: Recipe) =>
   recipe.steps.some((step) => String(step.block ?? '').startsWith('retrieve@'));
 
-export const recommendedRecipe = (recipes: Recipe[]): Recipe | undefined =>
-  recipes.find((r) => r.recommended) ??
+export const firstReadyRecipe = (recipes: Recipe[]): Recipe | undefined =>
   recipes.find((r) => r.origin === 'shared' && startsWithoutChoices(r)) ??
   recipes.find(startsWithoutChoices) ??
   recipes[0];
@@ -65,7 +64,7 @@ export const recommendationFor = (
   return {
     recipe,
     recommended: recipe
-      ? recipe.id === recommendedRecipe(recipes)?.id
+      ? recipe.id === firstReadyRecipe(recipes)?.id
       : s.strategy.id === template.spec.strategy.id,
     model: { primary: template.spec.model.primary, residency: template.spec.model.residency },
     requireSources: recipe ? citesSources(recipe.steps) : (s.knowledge?.datasets?.length ?? 0) > 0,
@@ -107,7 +106,7 @@ export const resetTo =
     const s = d.spec;
     const recipe = rec.recipe;
     return {
-      ...(rec.recommended ? withModel(s, rec.model.primary, rec.model.residency) : {}),
+      ...(rec.recommended ? withModel(s, rec.model.primary) : {}),
       ...(recipe ? { strategy: recipeDefaultsKeepingChoices(recipe, s.strategy) } : {}),
       ...(s.output.kind === 'fields' ? {} : withGuard(s, 'require-sources', rec.requireSources)),
       settings: undefined,
@@ -159,8 +158,7 @@ export const resetArea =
   (rec: Recommendation, area: SetupArea): SpecEdit =>
   (d): SpecPatch => {
     const s = d.spec;
-    if (area === 'model')
-      return rec.model.primary ? withModel(s, rec.model.primary, rec.model.residency) : {};
+    if (area === 'model') return rec.model.primary ? withModel(s, rec.model.primary) : {};
     if (area === 'rules')
       return s.output.kind === 'fields' ? {} : withGuard(s, 'require-sources', rec.requireSources);
     return rec.recipe ? { strategy: recipeDefaultsKeepingChoices(rec.recipe, s.strategy) } : {};

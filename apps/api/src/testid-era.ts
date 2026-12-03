@@ -53,7 +53,7 @@ export interface TestIdEraRevoked {
   triggers: number;
 }
 
-/** Only genki-test's switch from test to production Ansattporten, never prod's first start. */
+/** Only the test tier's switch from test to production Ansattporten. */
 export const revokesTestIdEra = (env: Env, entraOnly: boolean) =>
   isTestOnProductionAnsattporten(env) && entraOnly;
 

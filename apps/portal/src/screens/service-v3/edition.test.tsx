@@ -141,7 +141,7 @@ describe('changes named in the words the page uses', () => {
       definitionWith(moved(block, 'secondary', 'main')),
     ).map((c) => changeText(t, c, names));
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toMatch(/ flyttet fra Høyre til Midten$/);
+    expect(texts[0]).toMatch(/ flyttet fra Høyre panel til Midten$/);
     expect(texts.join()).not.toContain('Plassering endret');
   });
 
@@ -152,7 +152,7 @@ describe('changes named in the words the page uses', () => {
     const texts = designChanges(inUse, definitionWith(moved(block, 'secondary', 'main'))).map((c) =>
       changeText(t, c, names),
     );
-    expect(texts[0]).toMatch(/ flyttet fra Høyre til Midten$/);
+    expect(texts[0]).toMatch(/ flyttet fra Høyre panel til Midten$/);
   });
 
   it('says which area an element was turned on in when it already shows elsewhere', () => {
@@ -164,7 +164,7 @@ describe('changes named in the words the page uses', () => {
     const texts = designChanges(definitionWith(full), definitionWith(both)).map((c) =>
       changeText(t, c, names),
     );
-    expect(texts[0]).toMatch(/ slått på i Høyre$/);
+    expect(texts[0]).toMatch(/ slått på i Høyre panel$/);
   });
 
   it('names the source requirement as Oppsett does, with before and after', () => {
@@ -212,7 +212,7 @@ describe('the edition on the v3 service page', () => {
       )) as HTMLInputElement;
       fireEvent.click(blocks);
       const filter = within(
-        await screen.findByRole('group', { name: 'Venstre' }, { timeout: 12000 }),
+        await screen.findByRole('group', { name: 'Venstre panel' }, { timeout: 12000 }),
       ).getByRole('switch', { name: 'Filter' });
       fireEvent.click(filter);
       await waitFor(

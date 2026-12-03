@@ -150,7 +150,7 @@ describe('buttons the person has no right for', () => {
     calls.push(...(await renderAs('#/integrations?tab=systems', useOnly)));
     await screen.findByRole('region', { name: 'Koblinger' });
     cleanup();
-    calls.push(...(await renderAs('#/settings/all', useOnly)));
+    calls.push(...(await renderAs('#/developer/settings', useOnly)));
     await screen.findAllByText(reason);
     expect(calls.filter((c) => /\/(audit|maskinporten-clients|export)(\?|$)/.test(c))).toEqual([]);
   });

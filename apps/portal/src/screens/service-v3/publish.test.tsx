@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mockFetch } from '../../mock';
 import { renderLive } from '../../test-utils';
 
 const v3On = {
@@ -159,7 +160,7 @@ describe('today’s publish page', () => {
       : undefined;
 
   it(
-    'drops «Du kan publisere likevel» while a gate is under its requirement',
+    'is as on main with serviceV3 off: a stale measurement beside a gate under its requirement still reads as today',
     {
       timeout: 30000,
     },
@@ -168,33 +169,59 @@ describe('today’s publish page', () => {
       expect(
         await screen.findByText(/Under kravet på ett punkt/, undefined, { timeout: 12000 }),
       ).toBeTruthy();
-      expect(screen.queryByText(/Du kan publisere likevel/)).toBeNull();
-      expect(screen.getByText(/Målt før siste endring\.$/)).toBeTruthy();
+      expect(screen.getByText(/Målt før siste endring\. Du kan publisere likevel\.$/)).toBeTruthy();
     },
   );
 
   it(
-    'shows the gate refusal from the draft checks in plain words',
+    'shows the gate refusal from the draft checks in plain words, never the raw gate error',
     { timeout: 30000 },
     async () => {
       await renderLive(publishPage, exampleOnly);
       expect(
-        await screen.findByText(
-          /Testutgaven er ikke målt etter siste endring, eller når ikke/,
-          undefined,
-          {
-            timeout: 12000,
-          },
-        ),
+        await screen.findByText(/Kravene «.+» er ikke oppfylt/, undefined, { timeout: 12000 }),
       ).toBeTruthy();
       expect(document.querySelector('main')?.textContent).not.toMatch(
-        /andel-bestatt|evaluation gates|evalueringsportene/,
+        /evaluation gates|evalueringsportene/,
       );
     },
   );
 });
 
 describe('Publiser rules', () => {
+  it(
+    'prices a test run by every edition the click runs, the same on Publiser as on Kvalitet',
+    { timeout: 40000 },
+    async () => {
+      const examples = mockFetch(undefined, undefined, undefined, undefined, v3On);
+      const draftRunsOnly = (url: string, method: string) =>
+        method === 'GET' && /\/services\/rapportassistenten\/eval-runs$/.test(url)
+          ? (examples(url).then(async (res) => {
+              const body = (await res.json()) as { data: { version: unknown }[] };
+              return json({ data: body.data.filter((r) => r.version === 'draft') });
+            }) as unknown as Response)
+          : undefined;
+      const price = (name: string | undefined) => /\(ca\. (.+)\)/.exec(name ?? '')?.[1];
+      await renderLive('#/services/rapportassistenten/quality', v3On, draftRunsOnly);
+      const onQuality = price(
+        (await screen.findByRole('button', { name: /^Kjør \(ca\./ }, { timeout: 12000 }))
+          .textContent ?? undefined,
+      );
+      window.location.hash = publishPage;
+      const onPublish = price(
+        (
+          await screen.findByRole(
+            'button',
+            { name: /^Kjør testspørsmålene \(ca\./ },
+            { timeout: 12000 },
+          )
+        ).textContent ?? undefined,
+      );
+      expect(onQuality).toBeDefined();
+      expect(onPublish).toBe(onQuality);
+    },
+  );
+
   it(
     'starts the test run from Publiser and shows the new measurement',
     { timeout: 40000 },

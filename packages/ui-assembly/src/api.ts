@@ -104,10 +104,28 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
   }
 }
+
+const endedCode = (code: unknown) => code === undefined || code === 'signed-out';
+
+/** A page that holds no token gets a 401 with no other reason only once its session is gone. */
+export const isSignedOut = async (response: Response) => {
+  if (response.status !== 401) return false;
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => undefined)) as { code?: unknown } | undefined;
+  return endedCode(body?.code);
+};
+
+export const signedOutError = (error: unknown) =>
+  (error instanceof ApiError || error instanceof HttpError) &&
+  error.status === 401 &&
+  endedCode(error.code);
 
 /** Thrown by `ask`, before it yields anything, for a question the service would not take. */
 export class NotAsked extends Error {}
@@ -424,6 +442,8 @@ export interface GenkiApiOptions {
   headers?: (() => Record<string, string> | Promise<Record<string, string>>) | undefined;
   /** Sends every request, the stream's too; the global `fetch` without it. */
   fetch?: typeof fetch | undefined;
+  /** Called when any request finds the host's sign-in ended. */
+  onSignedOut?: (() => void) | undefined;
 }
 
 export interface GenkiApi extends AssistantApi {
@@ -447,13 +467,20 @@ const pdfType = (mediaType: string | null | undefined) =>
 
 const httpError = async (response: Response) => {
   let detail = response.statusText;
+  let code: string | undefined;
   try {
-    const body = (await response.json()) as { title?: string; error?: string; detail?: string };
+    const body = (await response.json()) as {
+      title?: string;
+      error?: string;
+      detail?: string;
+      code?: unknown;
+    };
     detail = body.detail ?? body.title ?? body.error ?? detail;
+    if (typeof body.code === 'string') code = body.code;
   } catch {
     // Not JSON; the status says enough.
   }
-  return new HttpError(response.status, `${response.status} ${detail}`);
+  return new HttpError(response.status, `${response.status} ${detail}`, code);
 };
 
 export const createGenkiApi = ({
@@ -463,8 +490,13 @@ export const createGenkiApi = ({
   language = 'nb',
   headers,
   fetch: given,
+  onSignedOut,
 }: GenkiApiOptions): GenkiApi => {
-  const request: typeof fetch = (input, init) => (given ?? fetch)(input, init);
+  const request: typeof fetch = async (input, init) => {
+    const response = await (given ?? fetch)(input, init);
+    if (onSignedOut && (await isSignedOut(response))) onSignedOut();
+    return response;
+  };
   // Every request, the stream's too: the host's headers, with the request's own over them.
   const send: typeof fetch = async (input, init) => {
     if (!headers) return request(input, init);

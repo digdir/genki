@@ -874,7 +874,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
     expect(within(dialog).queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
   });
 
-  it('refuses to connect a published flow whose steps have errors', async () => {
+  it('with serviceV3 on, refuses to connect a published flow whose steps have errors', async () => {
     const definition = {
       ...exampleStepFlow.latest.definition,
       metadata: { id: 'sf-hoering', name: 'Høringsoppsummering', version: 3 },
@@ -884,6 +884,7 @@ describe('Arbeidsflyter in Integrasjoner', () => {
       '#/developer/step-flows/sf-hoering',
       mockFetch(undefined, undefined, undefined, undefined, {
         features: {
+          flags: { tenant: { serviceV3: true } },
           blocks: {
             flowDefinitions: {
               'sf-hoering': {

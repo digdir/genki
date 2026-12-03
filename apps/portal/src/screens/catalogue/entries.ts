@@ -2,7 +2,7 @@ import type { BlockKind, CatalogItem } from '../../api/building-blocks';
 import type { Recipe } from '../../api/recipes';
 import type { StepBlockSchema } from '../../data/step-blocks';
 import type { PlainKey } from '../../i18n';
-import { recommendedRecipe } from '../service-v3/recommended';
+import { firstReadyRecipe } from '../service-v3/recommended';
 
 export const groups = ['recipe', 'model', 'tool', 'knowledge', 'skill', 'step', 'rule'] as const;
 export type Group = (typeof groups)[number];
@@ -150,7 +150,7 @@ export const toEntries = ({
   locale: 'nb' | 'en';
   tenantName: string;
 }): Entry[] => {
-  const recommended = recommendedRecipe(recipes)?.id;
+  const recommended = firstReadyRecipe(recipes)?.id;
   return [
     ...recipes.map((r) => recipeEntry(r, items, steps, locale, tenantName, r.id === recommended)),
     ...items.flatMap((i) => itemEntry(i) ?? []),

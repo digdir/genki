@@ -586,6 +586,10 @@ export const qualityErrors = defineNamespace({
   onlyOperatorsShareRecipes: 'bare operatører deler oppskrifter',
   noRecipeToShare: 'ingen publisert oppskrift {flow} å dele',
   noPendingShare: 'ingen ventende deling av {skill}',
+  noSuchVariant: 'Fant ikke varianten',
+  recipeStepReadsReference:
+    'et oppskriftstrinn ville lest {{ }} i agentinnstillingene som en henvisning',
+  cannotSaveAsRecipe: 'en {id}-tjeneste kan ikke lagres som oppskrift',
 });
 
 export const operationErrors = defineNamespace({
@@ -871,6 +875,22 @@ export const hostnameErrors = defineNamespace({
   binderStepMismatch: 'step_mismatch: kravet er på et annet steg',
 });
 
+export const serviceRequestErrors = defineNamespace({
+  serviceRequestWaiting: 'en forespørsel venter allerede på svar',
+  serviceRequestNotNeeded: 'gi adressen direkte i stedet',
+  serviceRequestOwnServices: 'virksomheten har egne tjenester allerede',
+  serviceRequestAlreadyShared: 'tjenesten er allerede delt',
+  serviceRequestServiceGone: 'tjenesten finnes ikke lenger',
+});
+
+export const memberNameErrors = defineNamespace({
+  memberNameOperatorsOnly: 'bare driftsansvarlige endrer navnelisten',
+  memberNameNoList: 'det finnes ingen navneliste',
+  memberNameNotFullName: 'et fullt navn, minst to ord',
+  memberNameAlreadyListed: 'navnet står allerede på listen',
+  memberNameNotFound: 'navnet finnes ikke på listen',
+});
+
 export const errors = {
   hostnameErrors,
   catalogErrors,
@@ -883,4 +903,6 @@ export const errors = {
   definitionErrors,
   routeErrors,
   demoErrors,
+  serviceRequestErrors,
+  memberNameErrors,
 };

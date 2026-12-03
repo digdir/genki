@@ -2,6 +2,7 @@ import type { BlockCase } from '../../api/design';
 import type { BlockData } from '@genai/contracts/block-fields';
 import type { BlockDetail, BlockState } from '@genai/contracts/blocks';
 import { createContext, useContext } from 'react';
+import type { Connection } from './ConnectorStatus';
 import type { ApiClient } from '../../api';
 import type { LookManifest } from './look';
 import type { Doc, Hunk, Op, Origin } from './studio-model';
@@ -43,6 +44,7 @@ export type Claude =
       selection: string;
       ids: string[];
       fresh?: Doc;
+      picked?: boolean;
     }
   | {
       phase: 'review';
@@ -89,6 +91,8 @@ export interface StudioContext {
   editing: Editing | null;
   problems: Problem[];
   claude: Claude | null;
+  connection: Connection | undefined;
+  connectionEnded: () => void;
   compare: { version: number; definition: Doc; picture: boolean } | null;
   set: (patch: Partial<StudioUi>) => void;
   apply: (ops: Op[], label: string, origin: Origin) => void;

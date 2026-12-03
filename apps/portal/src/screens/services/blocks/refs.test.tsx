@@ -112,8 +112,17 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     const pin = writes.find((w) => w.url.includes('/draft/blocks/999888777/kildeliste-kompakt'));
     expect(pin).toMatchObject({ method: 'PUT', body: { version: 2, zone: 'main' } });
     expect(await waitFor(() => rowOf(group, 'Kildeliste kompakt').textContent)).toContain(
-      'v2 · Innhold',
+      'v2 · Midten',
     );
+  });
+
+  it('links to the service’s own theme in Tema', async () => {
+    const group = await openInterface(chatOnly);
+    expect(
+      group
+        .getByRole('link', { name: 'Farger og panelbredder for tjenesten' })
+        .getAttribute('href'),
+    ).toBe('#/design/theme?service=rapportassistenten');
   });
 
   it('stays on Designelementer after a pin, so the person sees what happened', async () => {
@@ -153,7 +162,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
       expect(found.textContent).toContain('Nyere: v3');
       return within(found);
     });
-    expect(row.getByText('v2 · Innhold')).toBeTruthy();
+    expect(row.getByText('v2 · Midten')).toBeTruthy();
     expect(row.getByRole('button', { name: 'Bruk den, Kildeliste kompakt' })).toBeTruthy();
     expect(writes).toEqual([]);
     fireEvent.click(row.getByRole('button', { name: 'Bruk den, Kildeliste kompakt' }));
@@ -208,10 +217,12 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={fetch} live />);
-    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    await screen.findByRole('status', { name: 'Henter tjenesten' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     release();
+    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     await openBlocks();
     expect(await screen.findByRole('region', { name: 'Fra Utforming' })).toBeTruthy();
   });
@@ -220,7 +231,9 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     await openInterface(chatOnly, true);
     await screen.findByRole('group', { name: 'Designelementer og maler' });
     fireEvent.click(
-      within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', { name: 'Kilder' }),
+      within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
+        name: 'Kilder',
+      }),
     );
     const group = within(screen.getByRole('region', { name: 'Fra Utforming' }));
     const row = within(rowOf(group, 'Kildeliste kompakt'));
@@ -229,7 +242,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     expect(writes).toEqual([]);
     expect(
       (
-        within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', {
+        within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
           name: 'Kilder',
         }) as HTMLInputElement
       ).checked,
@@ -240,7 +253,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     const layout = pinnedAt('999888777/kildeliste-kompakt@3');
     await openInterface(layout);
     await screen.findByRole('group', { name: 'Designelementer og maler' });
-    const right = within(screen.getByRole('group', { name: 'Høyre' }));
+    const right = within(screen.getByRole('group', { name: 'Høyre panel' }));
     fireEvent.click(right.getByRole('switch', { name: 'Kilder' }));
     await waitFor(
       () => expect(writes.some((w) => w.method === 'PUT' && w.url.endsWith('/draft'))).toBe(true),
@@ -307,7 +320,7 @@ describe('the service’s Utforming tab with blockStudio off', () => {
     render(<App auth={auth} fetch={recording(chatOnly)} live />);
     await screen.findByRole('group', { name: 'Designelementer og maler' });
     await openBlocks();
-    await screen.findByRole('group', { name: 'Høyre' });
+    await screen.findByRole('group', { name: 'Høyre panel' });
     expect(screen.queryByRole('region', { name: 'Fra Utforming' })).toBeNull();
   });
 });

@@ -8,9 +8,11 @@ import { App } from './App';
 import { mockAnsattporten } from './auth';
 import { bffLogin } from './bff-login';
 import { setting } from './runtime-config';
+import { applyChristmas } from './christmas';
 import { applyTheme, storedTheme } from './theme';
 
 applyTheme(storedTheme());
+applyChristmas();
 
 const reloadedFor = 'genki:reloaded-for';
 window.addEventListener('vite:preloadError', (event) => {

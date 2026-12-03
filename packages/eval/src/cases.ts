@@ -1,4 +1,5 @@
 import { untrustedDataNotes } from '@genai/port-model';
+import { claimSupportJudgeId, claimSupportPromptRef } from './claim-support.js';
 import { splitFor } from './drafting.js';
 import {
   answerText,
@@ -144,6 +145,7 @@ export const criteriaJudgeId = 'judge:criteria';
 
 export const currentJudgeVersions: Readonly<Record<string, string>> = {
   [criteriaJudgeId]: criteriaPromptRef.version,
+  [claimSupportJudgeId]: claimSupportPromptRef.version,
 };
 
 /** The judges a run recorded at another version than the platform's judge of that name has now. */

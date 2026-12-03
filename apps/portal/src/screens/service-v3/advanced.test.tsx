@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, type ApiClient } from '../../api';
-import { mockFetch } from '../../mock';
+import { exampleServices, mockFetch } from '../../mock';
+import { FlagsOn } from '../../flags';
 import { RightsProvider } from '../../Shell';
 import { renderLive } from '../../test-utils';
 import type { DefinitionWithHistory } from '../../types';
@@ -105,6 +106,14 @@ describe('Avansert', () => {
     expect(window.location.hash).toBe('#/services/rapportassistenten/advanced');
   });
 
+  it('names the model each phase calls under Arbeidsmåte instead of one model for the service', async () => {
+    await renderLive('#/services/rapportassistenten/advanced', { features: flags });
+    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });
+    const phases = await screen.findAllByText(/^Modell: /, undefined, { timeout: 12000 });
+    expect(phases.length).toBeGreaterThan(1);
+    expect(screen.queryByText(/^Som tjenesten/)).toBeNull();
+  });
+
   it('shows the other items as links in the submenu', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', { features: flags });
     await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });
@@ -191,6 +200,62 @@ describe('Avansert', () => {
     });
   });
 
+  it('a step edit made right before leaving goes to the service on the address, never to the id inside its definition', async () => {
+    const found = exampleServices.find((d) => d.id === 'postsortering') as DefinitionWithHistory;
+    const latest = found.latest.definition as { metadata: Record<string, unknown> };
+    const misnamed = {
+      ...found,
+      latest: {
+        ...found.latest,
+        definition: { ...latest, metadata: { ...latest.metadata, id: 'ny-tjeneste' } },
+      },
+    };
+    const writes: string[] = [];
+    const urls = await renderLive(
+      '#/services/postsortering/advanced/how',
+      withFlow,
+      (url, method) => {
+        if (method !== 'GET') writes.push(url);
+        return method === 'GET' && /\/definitions\/services\/postsortering$/.test(url)
+          ? new Response(JSON.stringify(misnamed), {
+              headers: { 'content-type': 'application/json' },
+            })
+          : undefined;
+      },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /^Søk selv/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Trinnvis' }));
+    window.location.hash = '#/services';
+    await screen.findByRole('heading', { name: 'Tjenester', level: 1 }, { timeout: 12000 });
+    await waitFor(
+      () => expect(writes.some((u) => /\/services\/postsortering\/draft$/.test(u))).toBe(true),
+      { timeout: 12000 },
+    );
+    expect(urls.some((u) => /ny-tjeneste/.test(u))).toBe(false);
+  });
+
+  it('an edit to an old pinned version of a shared flow goes to a flow of its own and leaves the shared latest alone', async () => {
+    const third = {
+      ...flowVersion,
+      version: 3,
+      definition: {
+        ...flowVersion.definition,
+        metadata: { ...flowVersion.definition.metadata, version: 3 },
+      },
+    };
+    await renderLive('#/services/postsortering/advanced/how', {
+      stepFlows: [{ ...postFlow, latest: third, versions: [flowVersion, third] }],
+      features: flags,
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Søk selv/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Trinnvis' }));
+    expect(await screen.findByText(/Lagret som versjon 1 av/)).toBeTruthy();
+    fireEvent.click(within(menu()).getByRole('link', { name: 'Effektiv konfigurasjon' }));
+    const yaml = await screen.findByLabelText('Konfigurasjonen som kjører i testutgaven');
+    expect(yaml.textContent).toContain('postsortering-flow@1');
+    expect(yaml.textContent).not.toContain('postsortering-flyt@4');
+  });
+
   it('offers no way to change, add, move or remove a step in the I bruk view', async () => {
     await renderLive('#/services/postsortering/advanced/how?edition=in-use', withFlow);
     fireEvent.click(await screen.findByRole('button', { name: /^Søk selv/ }));
@@ -233,7 +298,11 @@ describe('Avansert', () => {
     fireEvent.click(within(menu()).getByRole('link', { name: 'Effektiv konfigurasjon' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Vis endring mot I bruk' }));
     await waitFor(() => {
-      const added = [...document.querySelectorAll('.v3-adv-yaml ins')].map((n) => n.textContent);
+      const added = [...document.querySelectorAll('.v3-adv-yaml ins')].map((n) => {
+        const line = n.parentElement?.cloneNode(true) as HTMLElement | undefined;
+        line?.querySelectorAll('del').forEach((d) => d.remove());
+        return line?.textContent;
+      });
       expect(added.join(' ')).toContain('maxIterations: 9');
     });
     expect(document.querySelector('[data-op="change"], [data-op="add"]')).toBeTruthy();
@@ -311,6 +380,30 @@ describe('Lagre som oppskrift', () => {
     expect(within(card).getByText(/^Fra oss/)).toBeTruthy();
   });
 
+  it('never saves a recipe under the id of a shared recipe', async () => {
+    const published: string[] = [];
+    await renderLive(
+      '#/services/rapportassistenten/advanced/how',
+      { features: flags },
+      (url, method, init) => {
+        if (method === 'POST' && /\/definitions$/.test(url))
+          published.push(
+            (JSON.parse(String(init?.body)) as { definition: { metadata: { id: string } } })
+              .definition.metadata.id,
+          );
+        return undefined;
+      },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Lagre som oppskrift' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Compare documents' } });
+    fireEvent.change(screen.getByLabelText('Passer når'), { target: { value: 'Sammenligning' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre oppskrift' }));
+    await screen.findByRole('link', { name: 'Se den under Ny tjeneste' });
+    expect(published).toHaveLength(1);
+    expect(published[0]).not.toBe('compare-documents');
+  });
+
   it('keeps the setting values the service has now as the recipe defaults', () => {
     const saved = recipeDefinition({
       tenant,
@@ -356,18 +449,46 @@ describe('Bruk i en tjeneste', () => {
       }),
     };
   };
-  const useIn = (api: ApiClient, service: string) =>
+  const useIn = (
+    api: ApiClient,
+    service: string,
+    flow: Parameters<typeof UseInService>[0]['flow'] = {
+      id: 'postruting',
+      version: 2,
+      name: 'Postruting',
+    },
+    v3 = true,
+  ) =>
     render(
-      <RightsProvider value={['manage-services']}>
-        <UseInService
-          api={api}
-          tenant={tenant}
-          flow={{ id: 'postruting', version: 2, name: 'Postruting' }}
-          service={service}
-          onClose={() => undefined}
-        />
-      </RightsProvider>,
+      <FlagsOn flags={v3 ? ['serviceV3'] : []}>
+        <RightsProvider value={['manage-services']}>
+          <UseInService
+            api={api}
+            tenant={tenant}
+            flow={flow}
+            service={service}
+            onClose={() => undefined}
+          />
+        </RightsProvider>
+      </FlagsOn>,
     );
+  const brokenFlow = {
+    id: 'postruting',
+    version: 2,
+    name: 'Postruting',
+    input: [],
+    steps: [
+      {
+        kind: 'block' as const,
+        id: 'a',
+        label: 'A',
+        block: '',
+        in: {},
+        p: {},
+        err: 'stop' as const,
+      },
+    ],
+  };
   const strategyOf = (definition: Record<string, unknown>, id: string) => {
     const d = definition as { spec: { strategy: Record<string, unknown> } };
     return { ...d, spec: { ...d.spec, strategy: { ...d.spec.strategy, id } } };
@@ -479,23 +600,10 @@ describe('Bruk i en tjeneste', () => {
       if (init?.method && init.method !== 'GET') writes.push(`${init.method} ${String(input)}`);
       return base(input, init);
     };
-    const api = createApiClient({ baseUrl: '', fetch, token: () => 'kari' });
-    render(
-      <RightsProvider value={['manage-services']}>
-        <UseInService
-          api={api}
-          tenant={tenant}
-          flow={{
-            id: 'postruting',
-            version: 2,
-            name: 'Postruting',
-            input: [],
-            steps: [{ kind: 'block', id: 'a', label: 'A', block: '', in: {}, p: {}, err: 'stop' }],
-          }}
-          service="rapportassistenten"
-          onClose={() => undefined}
-        />
-      </RightsProvider>,
+    useIn(
+      createApiClient({ baseUrl: '', fetch, token: () => 'kari' }),
+      'rapportassistenten',
+      brokenFlow,
     );
     expect(await screen.findByText(/Arbeidsflyten har \d+ feil/)).toBeTruthy();
     const connect = screen.getByRole('button', { name: 'Koble til tjenesten' });
@@ -503,5 +611,19 @@ describe('Bruk i en tjeneste', () => {
     fireEvent.click(connect);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(writes).toEqual([]);
+  });
+
+  it('with serviceV3 off, works as before: published services only, no way-of-working or error check', async () => {
+    const getDraft = vi.fn();
+    const base = withDraft();
+    const api = { ...base, quality: { ...base.quality, draft: getDraft } } as unknown as ApiClient;
+    useIn(api, 'rapportassistenten', brokenFlow, false);
+    const connect = await screen.findByRole('button', { name: 'Koble til tjenesten' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText(/Utkasttjeneste/)).toBeNull();
+    expect(screen.queryByText(/Arbeidsmåten endres/)).toBeNull();
+    expect(screen.queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
+    expect(connect.getAttribute('aria-disabled')).toBeNull();
+    expect(getDraft).not.toHaveBeenCalled();
   });
 });

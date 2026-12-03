@@ -13,6 +13,7 @@ import { useT } from '../../../i18n';
 import { useServiceAddress } from '../../service/service-address';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
+import { usePreviewTheme } from './previewTheme';
 import { useDatasetFilters } from './datasetFilters';
 import {
   draftLayoutOf,
@@ -97,14 +98,19 @@ export const InterfaceTab = ({
   }, [storedJson, studio]);
   const refBlocks = usePinnedBlocks(api, tenant, pinned);
   const looks = usePinnedLooks(api, tenant, stored);
+  const theme = usePreviewTheme(api, tenant, service, studio);
   const run = useMemo(
-    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks }),
-    [api, tenant, definition, files, pinned, refBlocks, looks],
+    () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme }),
+    [api, tenant, definition, files, pinned, refBlocks, looks, theme],
   );
-  // The address Åpne tjenesten opens; a service never published has none to look up yet.
-  const { address: serviceUrl } = useServiceAddress(api, tenant, service, published);
+  const { address: serviceUrl } = useServiceAddress(
+    api,
+    tenant,
+    service,
+    published && previewAddress !== undefined,
+  );
   const host = serviceUrl ? new URL(serviceUrl).host : undefined;
-  const address = previewAddress ? previewAddress(host) : (host ?? t('builderBlocks.noAddress'));
+  const address = previewAddress ? previewAddress(host) : t('builderBlocks.noAddress');
 
   const written = useRef(storedJson);
   const [generation, setGeneration] = useState(0);

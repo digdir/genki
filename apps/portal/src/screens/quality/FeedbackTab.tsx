@@ -32,7 +32,7 @@ import {
   type FeedbackType,
   type SplitLabel,
 } from '../../data/quality';
-import { formatDate, formatDateTime, usePortalFormat } from '../../format';
+import { formatDate, usePortalFormat } from '../../format';
 import type { Format, PlainKey } from '../../i18n';
 import type { FeedbackItem } from '../../types';
 import { langOf, type NewCase, type SetFlash } from './shared';
@@ -77,8 +77,6 @@ const typeKeys: Record<FeedbackType, PlainKey> = {
   Flagget: 'qualityFeedback.typeFlagged',
 };
 
-export const MIN_CLUSTER = 5;
-
 const proposed = 'forslag';
 
 export const feedbackFrom = (
@@ -87,19 +85,17 @@ export const feedbackFrom = (
   f: Format = createFormat('nb'),
 ): FeedbackDetail[] =>
   items.map((item, i) => {
-    const known = live || !item.task ? undefined : qualityFeedback.find((f) => f.run === item.task);
+    const known =
+      live || !item.question ? undefined : qualityFeedback.find((f) => f.q === item.question);
     if (known) return { ...known, c: item.comment ?? '' };
     const type: FeedbackType = item.rating === 'up' ? 'Tommel opp' : 'Tommel ned';
     return {
       id: `api-${i}`,
       group: type,
       type,
-      when: /^\d{4}-\d{2}-\d{2}$/.test(item.at)
-        ? formatDate(item.at, f)
-        : formatDateTime(item.at, f),
-      q: '',
+      when: formatDate(item.at.slice(0, 10), f),
+      q: item.question ?? '',
       c: item.comment ?? '',
-      ...(item.task ? { run: item.task } : {}),
     };
   });
 
@@ -126,7 +122,6 @@ export const FeedbackTab = ({
   added,
   onAdded,
   onAddCase,
-  onShowProposal,
   onPropose,
   setFlash,
 }: {
@@ -134,7 +129,6 @@ export const FeedbackTab = ({
   added: Record<string, string>;
   onAdded: (feedbackId: string, caseId: string) => void;
   onAddCase: (c: NewCase) => string;
-  onShowProposal: (id: string) => void;
   onPropose?: (feedback: FeedbackDetail, input: string, expected: string) => Promise<boolean>;
   setFlash: SetFlash;
 }) => {
@@ -143,7 +137,6 @@ export const FeedbackTab = ({
   const [grouped, setGrouped] = useState(true);
   const [wiz, setWiz] = useState<Wizard>();
   const filtered = feedback.filter((x) => type === 'alle' || x.type === type);
-  const size = (group: string) => feedback.filter((x) => x.group === group).length;
   const wset = (p: Partial<Wizard>) => setWiz((w) => (w ? { ...w, ...p } : w));
 
   const start = (x: FeedbackDetail) =>
@@ -371,10 +364,7 @@ export const FeedbackTab = ({
             <Icon icon={typeIcon[x.type]} size={14} />
             {t(typeKeys[x.type])}
           </Tag>
-          <span className="meta">
-            {x.when}
-            {x.run ? ` · ${t('qualityFeedback.run', { id: x.run })}` : ''}
-          </span>
+          <span className="meta">{x.when}</span>
           {added[x.id] ? (
             <Tag data-size="sm" data-color="success">
               {added[x.id] === proposed
@@ -427,28 +417,16 @@ export const FeedbackTab = ({
     );
   };
 
-  const tooFewNote = (
-    <li className="too-few">
-      {t.rich('qualityFeedback.tooFew', { strong: (c) => <strong>{c}</strong> })}
-    </li>
-  );
-
   const groups = grouped
-    ? [...new Set(filtered.map((x) => x.group))].map((name) => {
-        const items = filtered.filter((x) => x.group === name);
-        const few = size(name) < MIN_CLUSTER;
-        return { name, items, few };
-      })
+    ? [...new Set(filtered.map((x) => x.group))].map((name) => ({
+        name,
+        items: filtered.filter((x) => x.group === name),
+      }))
     : [];
-  const hiddenUngrouped = filtered.filter((x) => size(x.group) < MIN_CLUSTER).length;
 
   return (
     <div className="stack">
-      <Alert data-color="info">
-        <Paragraph>
-          {t.rich('qualityFeedback.anonymousNote', { strong: (c) => <strong>{c}</strong> })}
-        </Paragraph>
-      </Alert>
+      <Paragraph data-size="sm">{t('qualityFeedback.anonymous')}</Paragraph>
       <div className="filter-row align-end">
         <Fieldset>
           <Fieldset.Legend>{t('qualityFeedback.type')}</Fieldset.Legend>
@@ -491,31 +469,15 @@ export const FeedbackTab = ({
           >
             <div className="row-wrap">
               <Heading level={2} data-size="2xs" id={`fb-${g.name.replace(/\W+/g, '-')}`}>
-                {g.name}
+                {g.name in typeKeys ? t(typeKeys[g.name as FeedbackType]) : g.name}
               </Heading>
-              <span className="meta">
-                {g.few
-                  ? t('qualityFeedback.fewerThan')
-                  : t('qualityFeedback.count', { count: g.items.length })}
-              </span>
-              {g.name === 'Bruker gamle tall' ? (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => onShowProposal('F-12')}
-                >
-                  {t('qualityFeedback.seeProposal')}
-                </button>
-              ) : null}
+              <span className="meta">{t('qualityFeedback.count', { count: g.items.length })}</span>
             </div>
-            <ul className="feedback-list">{g.few ? tooFewNote : g.items.map(renderItem)}</ul>
+            <ul className="feedback-list">{g.items.map(renderItem)}</ul>
           </section>
         ))
       ) : (
-        <ul className="feedback-list">
-          {hiddenUngrouped > 0 ? tooFewNote : null}
-          {filtered.filter((x) => size(x.group) >= MIN_CLUSTER).map(renderItem)}
-        </ul>
+        <ul className="feedback-list">{filtered.map(renderItem)}</ul>
       )}
     </div>
   );

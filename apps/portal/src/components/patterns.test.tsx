@@ -314,8 +314,8 @@ describe('LinkTabs', () => {
     expect(tab('Innhold').tabIndex).toBe(-1);
   });
 
-  it('keeps the first tab reachable with Tab when no tab is current', () => {
-    render(<LinkTabs label="Tilsynsrapporter" tabs={tabs} current="" />);
+  it('keeps the first tab reachable with Tab when no tab is current, where asked', () => {
+    render(<LinkTabs label="Tilsynsrapporter" tabs={tabs} current="" focusFirstWhenNone />);
 
     expect(tab('Innhold').tabIndex).toBe(0);
     expect(tab('Innlesinger').tabIndex).toBe(-1);

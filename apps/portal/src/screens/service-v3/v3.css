@@ -145,6 +145,7 @@
   border-bottom: none;
   flex-wrap: nowrap;
   overflow-x: auto;
+  position: relative;
   scrollbar-width: thin;
 }
 

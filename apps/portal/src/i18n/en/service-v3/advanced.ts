@@ -99,6 +99,7 @@ export const v3Advanced = defineNamespace({
   recipeNoSteps: 'The workflow is not loaded yet, so there is nothing to save.',
   recipeReason: 'Saved the way of working of {service} as a recipe',
   phaseRepeats: 'Repeats',
+  phaseModel: 'Model: {models}',
   otherSettings: 'Other settings',
   showAdvanced: 'Show advanced settings',
 });

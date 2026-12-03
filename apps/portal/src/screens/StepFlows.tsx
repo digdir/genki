@@ -5,6 +5,7 @@ import { BackLink } from '../components/BackLink';
 import { HeadingSkeleton } from '../components/Skeleton';
 import { LinkTabs } from '../components/LinkTabs';
 import { NotAvailable } from '../components/NotAvailable';
+import { useFlag } from '../flags';
 import { useAsync } from '../hooks';
 import { useT } from '../i18n';
 import type { ScreenProps } from '../screen';
@@ -50,9 +51,10 @@ const PublishedFlow = ({
   const [using, setUsing] = useState(false);
   const version = Number(item.latestVersion ?? item.version);
   const suffix = service ? `?service=${encodeURIComponent(service.id)}` : '';
+  const v3 = useFlag('serviceV3');
   const [steps] = useAsync(
     async (signal) => {
-      if (!using) return undefined;
+      if (!using || !v3) return undefined;
       const [catalog, found] = await Promise.all([
         api.listStepBlocks(tenant, signal).catch(() => undefined),
         api.blocks.flowDefinition(tenant, item.id, signal),
@@ -62,7 +64,7 @@ const PublishedFlow = ({
       const { input, steps } = fromDefinition(found.definition, { version }, t);
       return { input, steps };
     },
-    [api, tenant, item.id, version, using, t],
+    [api, tenant, item.id, version, using, v3, t],
   );
   return (
     <div className="stack">

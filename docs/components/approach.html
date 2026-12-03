@@ -565,6 +565,15 @@
             <h2>What we have learned</h2>
             <ul>
               <li>
+                In eight Kunnskapsassistenten runs from 26 and 30 November 2026, the step
+                «Kontrollerte kildehenvisningene» carried the time and tokens of the call that wrote
+                the answer, and the sentence check showed as «Ukjent hendelse». The sentence check
+                is now «Kontrollerte kildehenvisningene per setning». With
+                <code>strictAnswers</code>
+                an answer the strategy writes after the gate has its own step, «Skrev svaret», and a
+                cut answer is a warning step, «Svaret ble kuttet».
+              </li>
+              <li>
                 Hypothesis: A4 works best. It allows for the filter changing, and the placement
                 feels natural.
               </li>
@@ -629,6 +638,13 @@
                 Frames a person cannot read are left out, a tool called again in a row stays one
                 step, and there is no card without steps.
               </li>
+              <li>
+                The service owner's view is in the portal's v3 service page, behind the
+                <code>serviceV3</code> flag. A run opened from the page shows the same steps grouped
+                under the phase they belong to, or under the round for an agent loop. Avansert ›
+                Arbeidsmåte lists the phases of the service's way of working with their settings
+                and, from the strategy's phase map, the model each phase calls.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -682,8 +698,10 @@
               <li>
                 <strong>Relevant later: «Det jeg ikke fant» has no data.</strong> The step and its
                 link «Utdyp hva som mangler» need the platform to say what it looked for and did not
-                find, and where it looked. No strategy sends this today, so only the example data
-                shows the step. Built when the platform can send it.
+                find, and where it looked. An agent service with
+                <code>verification: final</code> now names what is missing in its
+                <code>verifier</code> notice (ADR 0078), and the run timeline shows it, but no step
+                frame carries it to the card yet, so only the example data shows the step.
               </li>
             </ul>
           </div>

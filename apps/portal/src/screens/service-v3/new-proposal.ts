@@ -7,7 +7,7 @@ import { modelLabel, usable } from '../../models';
 import type { Residency } from '../../types';
 import { estimatePerAnswer } from '../../model-cost';
 import { catalogModelName, modelKey } from './setup-models';
-import { recommendedRecipe } from './recommended';
+import { firstReadyRecipe } from './recommended';
 import { citesSources } from './step-flow';
 
 export const fillSelfHref = '#/services/new?fill=self';
@@ -223,7 +223,7 @@ export const proposeService = ({
   chosen: string[];
   t: T;
 }): NewProposal | undefined => {
-  const recipe = recommendedRecipe(recipes);
+  const recipe = firstReadyRecipe(recipes);
   const plain = clean(text);
   if (!recipe || !plain) return undefined;
   const draft = draftFor(plain, t);

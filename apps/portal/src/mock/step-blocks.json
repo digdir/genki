@@ -91,6 +91,15 @@
           },
           "x-widget": "code",
           "x-advanced": true
+        },
+        "serviceSettings": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Bruk tjenestens innstillinger for agenten",
+            "en": "Use the service's settings for the agent"
+          },
+          "x-widget": "toggle"
         }
       },
       "additionalProperties": false

@@ -176,13 +176,14 @@ const publishFromHeader = async (fetch: typeof globalThis.fetch) => {
 };
 
 describe('a quality requirement refusing the publish', () => {
-  it('is told in plain words when the API refuses in bokmål', () => {
+  it('names the requirements in plain words when the API refuses in bokmål', () => {
     const { message } = describeProblem({
       path: 'spec.evaluation',
       message: 'avvist av evalueringsportene (andel-bestatt); kjør testsettene først',
     });
-    expect(message).toMatch(/Kjør testsettene under Kvalitet\.$/);
-    expect(message).not.toMatch(/avvist|andel-bestatt/);
+    expect(message).toBe(
+      'Kravene «andel-bestatt» er ikke oppfylt. Kjør testsettene på testutgaven først.',
+    );
   });
 });
 
@@ -270,21 +271,24 @@ describe('publishing the draft in live mode', () => {
     expect(posts.some((p) => p.url.endsWith('/definitions'))).toBe(false);
   });
 
-  it('says in plain words that a quality requirement stops the publish, never the gate ids or subject', async () => {
+  it('explains in plain words which quality requirements stopped the publish, never the raw gate error', async () => {
     const { fetch } = platform({
       publish: [
         {
           path: 'spec.evaluation',
-          message:
-            'refused by evaluation gates (andel-bestatt, ingen-tilbakegang); run the test sets with subject draft-rapport-3 first',
+          message: 'refused by evaluation gates (sourceHit)',
         },
       ],
     });
     const page = await publishFromHeader(fetch);
 
-    expect(await within(page).findByText('Et kvalitetskrav stopper publisering.')).toBeTruthy();
-    expect(within(page).getByText(/Kjør testsettene under Kvalitet/)).toBeTruthy();
-    expect(page.textContent).not.toMatch(/andel-bestatt|refused by|draft-rapport-3/);
+    expect(
+      await within(page).findByText(/Kravene til kvalitet stoppet publiseringen/),
+    ).toBeTruthy();
+    expect(
+      within(page).getByText(/Kravene «sourceHit» er ikke oppfylt\. Kjør testsettene/),
+    ).toBeTruthy();
+    expect(within(page).queryByText(/refused by evaluation gates/)).toBeNull();
     expect(screen.queryByText('Utgave 2 er publisert.')).toBeNull();
   });
 

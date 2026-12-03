@@ -547,7 +547,15 @@ export const blockTypes = defineNamespace({
   searchType: 'Søk i {type}',
   showLabel: 'Vis',
   showInUse: 'I bruk {count}',
-  showCatalogue: 'Alle {count}',
+  showCatalogue: 'Ikke i bruk {count}',
+  otherHitsInUse: {
+    one: 'Vis {count} treff blant dem som er i bruk',
+    other: 'Vis {count} treff blant dem som er i bruk',
+  },
+  otherHitsCatalogue: {
+    one: 'Vis {count} treff blant dem som ikke er i bruk',
+    other: 'Vis {count} treff blant dem som ikke er i bruk',
+  },
   emptyInUseTitle: 'Ingen av denne typen er i bruk ennå',
   emptyInUseBody: 'Se hva som finnes i katalogen, og ta i bruk det tjenestene trenger.',
   emptyCatalogueTitle: 'Ingen flere av denne typen i katalogen',

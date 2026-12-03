@@ -76,7 +76,11 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
     if (saving || readOnly || !source || !name.trim() || !fits.trim()) return;
     setSaving(true);
     try {
-      const taken = new Set((await api.listDefinitions(tenant)).map((d) => d.id));
+      const [own, recipes] = await Promise.all([
+        api.listDefinitions(tenant),
+        api.recipes.list(tenant),
+      ]);
+      const taken = new Set([...own.map((d) => d.id), ...recipes.map((r) => r.id)]);
       const id = freeId(slug(name) || 'oppskrift', taken);
       const recipe = recipeDefinition({
         tenant,
@@ -96,6 +100,9 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
         recipe,
         {},
         t('v3Advanced.recipeReason', { service: definition.metadata.name || routeId }),
+        undefined,
+        false,
+        0,
       );
       setOutcome({ name: name.trim() });
     } catch (error) {

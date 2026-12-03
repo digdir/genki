@@ -3,8 +3,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
-import { mockFetch } from '../../mock';
-import { kari } from '../../test-utils';
+import { exampleServices, mockFetch } from '../../mock';
+import { kari, withInterface } from '../../test-utils';
 import type { ClientSpec, ClientView, HostnameView } from '../../types';
 import { serviceAddress } from '../service/service-address';
 
@@ -29,8 +29,11 @@ const client = (id: string, spec: Partial<ClientSpec>): ClientView => ({
   deliveries: [],
 });
 
-const withClients = (clients: ClientView[], claimed: HostnameView[] = []) => {
-  const base = mockFetch();
+const withClients = (
+  clients: ClientView[],
+  claimed: HostnameView[] = [],
+  base: typeof globalThis.fetch = mockFetch(),
+) => {
   const answered = { clients: false };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -110,7 +113,7 @@ describe('the service address', () => {
   });
 });
 
-describe('Åpne tjenesten in the service header', () => {
+describe('Åpne tjenesten i bruk in the service header', () => {
   it('opens the hosted address of a published service in a new tab', async () => {
     const auth = mockAnsattporten(kari);
     await auth.login();
@@ -125,7 +128,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.apps.genki-test.digdir.cloud/');
@@ -161,7 +164,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.example.no/');
@@ -184,7 +187,7 @@ describe('Åpne tjenesten in the service header', () => {
     );
     const link = await screen.findByRole(
       'link',
-      { name: /^Åpne tjenesten ?\(åpnes i ny fane\)$/ },
+      { name: /^Åpne tjenesten i bruk ?\(åpnes i ny fane\)$/ },
       { timeout: 5000 },
     );
     expect(link.getAttribute('href')).toBe('https://rapport.apps.genki-test.digdir.cloud/');
@@ -199,7 +202,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 8000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 20000);
 
   it('is not shown for an archived service', async () => {
@@ -220,7 +223,7 @@ describe('Åpne tjenesten in the service header', () => {
     await waitFor(() => expect(header()?.textContent).toMatch(/Arkivert/), { timeout: 15000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 30000);
 
   it('is not shown for a new service that has never been published', async () => {
@@ -237,7 +240,7 @@ describe('Åpne tjenesten in the service header', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ny tjeneste' }, { timeout: 8000 });
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(answered.clients).toBe(false);
-    expect(screen.queryByRole('link', { name: /Åpne tjenesten/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Åpne tjenesten i bruk/ })).toBeNull();
   }, 20000);
 });
 
@@ -258,26 +261,29 @@ const openInterface = async (fetch: typeof globalThis.fetch) => {
 };
 
 describe('the address in the Prøv pane', () => {
-  it("shows the header's address in the Prøv pane's address bar", async () => {
+  it('never shows a hostname in the preview, which shows the test edition that no hostname serves', async () => {
     await openInterface(hosted().fetch);
-    await screen.findByRole('link', { name: /Åpne tjenesten/ }, { timeout: 5000 });
+    await screen.findByRole('link', { name: /Åpne tjenesten i bruk/ }, { timeout: 5000 });
     expect(
-      await screen.findByText('rapport.apps.genki-test.digdir.cloud', {}, { timeout: 5000 }),
+      await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 }),
     ).toBeTruthy();
+    expect(screen.queryByText('rapport.apps.genki-test.digdir.cloud')).toBeNull();
   }, 30000);
 
-  it('shows Forhåndsvisning in the Prøv pane when the service has no address', async () => {
+  it('labels the Prøv pane as the test edition’s preview when the service has no address', async () => {
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
     await openInterface(fetch);
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
-    expect(await screen.findByText('Forhåndsvisning', {}, { timeout: 5000 })).toBeTruthy();
+    expect(
+      await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 }),
+    ).toBeTruthy();
   }, 30000);
 
   it('never shows an address made from the service id in the Prøv pane', async () => {
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
     await openInterface(fetch);
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
-    await screen.findByText('Forhåndsvisning', {}, { timeout: 5000 });
+    await screen.findByText('Testutgaven, forhåndsvisning', {}, { timeout: 5000 });
     expect(screen.queryByText(/\.genki\.no$/)).toBeNull();
   }, 30000);
 });
@@ -288,10 +294,51 @@ describe('the no-address note in the service header', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten';
     const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
-    render(<App auth={auth} fetch={fetch} live />);
+    render(
+      <App
+        auth={auth}
+        fetch={withInterface(/\/definitions\/services\/rapportassistenten/, fetch)}
+        live
+      />,
+    );
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
     await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
   };
+
+  it('says a design in the draft gets its address when it is published', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten';
+    const published = exampleServices.find((s) => s.id === 'rapportassistenten')?.latest
+      .definition as { spec: Record<string, unknown> };
+    const draft = { ...published, spec: { ...published.spec, interface: { layout: {} } } };
+    const { fetch, answered } = withClients(
+      [client('api', { kind: 'server' })],
+      [],
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: { drafts: { rapportassistenten: { definition: draft } } } },
+      }),
+    );
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
+    await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
+    expect(
+      await screen.findByText('Får adresse når du publiserer', {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
+  }, 30000);
+
+  it('shows no address note on a published service without an interface', async () => {
+    const auth = mockAnsattporten(kari);
+    await auth.login();
+    window.location.hash = '#/services/rapportassistenten';
+    const { fetch, answered } = withClients([client('api', { kind: 'server' })]);
+    render(<App auth={auth} fetch={fetch} live />);
+    await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
+    await waitFor(() => expect(answered.clients).toBe(true), { timeout: 8000 });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
+  }, 30000);
 
   it('says Ingen adresse ennå in the header of a published service without an address', async () => {
     await openWithout();
@@ -316,13 +363,13 @@ describe('the no-address note in the service header', () => {
     expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
   }, 20000);
 
-  it('shows Åpne tjenesten and no note when the service has an active address', async () => {
+  it('shows Åpne tjenesten i bruk and no note when the service has an active address', async () => {
     const auth = mockAnsattporten(kari);
     await auth.login();
     window.location.hash = '#/services/rapportassistenten';
     render(<App auth={auth} fetch={hosted().fetch} live />);
     await waitFor(() => expect(header()?.textContent).toMatch(/Publiser/), { timeout: 15000 });
-    await screen.findByRole('link', { name: /Åpne tjenesten/ }, { timeout: 5000 });
+    await screen.findByRole('link', { name: /Åpne tjenesten i bruk/ }, { timeout: 5000 });
     expect(screen.queryByText(/Ingen adresse ennå/)).toBeNull();
   }, 30000);
 });

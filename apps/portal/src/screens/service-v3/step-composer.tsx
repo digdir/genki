@@ -8,7 +8,7 @@ import { withFlow } from '../../data/service-form';
 import type { StepBlockSchema } from '../../data/step-blocks';
 import type { BlockStep, Flow, Step } from '../../data/stepflows';
 import { useAsync } from '../../hooks';
-import { strategyFor } from '../../data/strategies';
+import { phaseModelIds, strategyEntry, strategyFor } from '../../data/strategies';
 import { useT, type T } from '../../i18n';
 import { fromDefinition, nextStepId, toDefinition } from '../stepflows/model';
 import { writeServiceDraft } from '../stepflows/UseInService';
@@ -55,7 +55,14 @@ export const StrategyWay = () => {
   const sid = definition.spec.strategy.id;
   const strategy = strategyFor(sid, t);
   const { schema, loading, uncoveredOnSetup } = useSettingsSchema(sid);
-  const model = useModelName()(definition.spec.model.primary);
+  const modelName = useModelName();
+  const model = modelName(definition.spec.model.primary);
+  const phaseModels = strategyEntry(sid)?.phases?.map((phase) =>
+    phase.models?.length
+      ? phaseModelIds(phase.models, definition.spec.model).map(modelName).join(', ')
+      : undefined,
+  );
+  const perPhase = Boolean(phaseModels?.some(Boolean));
   const config = definition.spec.strategy.config;
   const setConfig = (next: Raw) =>
     patch((cur) => ({ strategy: { ...cur.spec.strategy, config: next } }));
@@ -71,18 +78,21 @@ export const StrategyWay = () => {
           <dt>{t('v3Advanced.out')}</dt>
           <dd>{outputText(t, definition.spec.output.kind, definition.spec.output.withSources)}</dd>
         </div>
-        <div>
-          <dt>{t('v3Advanced.model')}</dt>
-          <dd>{t('v3Advanced.modelService', { model })}</dd>
-        </div>
+        {perPhase ? null : (
+          <div>
+            <dt>{t('v3Advanced.model')}</dt>
+            <dd>{t('v3Advanced.modelService', { model })}</dd>
+          </div>
+        )}
       </dl>
       {schema && pipeline.length ? (
         <PhaseSettings
           title={t('v3Advanced.phases')}
           lead={t('v3Advanced.notSteps')}
-          strategy={sid}
+          phaseMap={strategyEntry(sid)?.phases}
           schema={schema}
           phases={pipeline}
+          {...(perPhase ? { models: phaseModels } : {})}
           value={config}
           disabled={readOnly}
           onChange={setConfig}
@@ -343,7 +353,7 @@ type SaveState =
 
 export const FlowWay = ({ loaded }: { loaded: LoadedFlow }) => {
   const t = useT();
-  const { api, tenant, routeId, readOnly, patch, isOpen, definition } = useServiceV3();
+  const { api, tenant, id, routeId, readOnly, patch, isOpen, definition } = useServiceV3();
   const blocks = useBlocks();
   const [flow, setFlow] = useState(loaded.flow);
   const [open, setOpen] = useState<string>();
@@ -357,8 +367,9 @@ export const FlowWay = ({ loaded }: { loaded: LoadedFlow }) => {
   const [focusAfter, setFocusAfter] = useState<string>();
   const editable = !readOnly && loaded.own;
   const serviceName = definition.metadata.name || routeId;
-  const serviceId = definition.metadata.id || routeId;
-  const ownId = useRef(loaded.flow.recipe ? undefined : loaded.flow.id);
+  const ownId = useRef(
+    loaded.flow.recipe || loaded.flow.version !== loaded.latest ? undefined : loaded.flow.id,
+  );
 
   useEffect(() => {
     if (!pending.current) setFlow(loaded.flow);
@@ -377,7 +388,7 @@ export const FlowWay = ({ loaded }: { loaded: LoadedFlow }) => {
     try {
       const target =
         ownId.current ??
-        freeId(`${serviceId}-flow`, new Set((await api.listDefinitions(tenant)).map((d) => d.id)));
+        freeId(`${id}-flow`, new Set((await api.listDefinitions(tenant)).map((d) => d.id)));
       const latest =
         target === ownId.current
           ? (await api.getDefinition(tenant, 'StepFlow', target)).latest.version
@@ -399,12 +410,12 @@ export const FlowWay = ({ loaded }: { loaded: LoadedFlow }) => {
       if (pending.current === next) pending.current = undefined;
       const pin = (cur: ServiceDefinition) => withFlow(cur.spec, `${target}@${saved.version}`);
       if (isOpen()) patch(pin);
-      else await writeServiceDraft(api, tenant, serviceId, pin, reason);
+      else await writeServiceDraft(api, tenant, id, pin, reason);
       setSave({ state: 'saved', version: saved.version });
     } catch (error) {
       setSave({ state: 'failed', error: error instanceof Error ? error.message : String(error) });
     }
-  }, [api, tenant, patch, isOpen, serviceName, serviceId, t]);
+  }, [api, tenant, id, patch, isOpen, serviceName, t]);
   const queue = useRef(oneAtATime());
   const publish = useCallback(() => queue.current(publishNow), [publishNow]);
 

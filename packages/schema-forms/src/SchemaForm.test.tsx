@@ -358,15 +358,28 @@ describe('rules', () => {
     expect(screen.getByText(/Standard: 30./)).toBeTruthy();
   });
 
-  it('shows an empty number field with its default as placeholder and its allowed range', () => {
+  it("with hints, shows a number field's default as placeholder and its allowed range", () => {
     render(
       <Harness
-        schema={one('rounds', { type: 'integer', minimum: 1, maximum: 30, default: 10 })}
+        hints
+        schema={one('rounds', { type: 'integer', minimum: 1, maximum: 30, 'x-fallback': 10 })}
       />,
     );
     const input = screen.getByLabelText(/^Felt/) as HTMLInputElement;
     expect(input.placeholder).toBe('10');
     expect(screen.getByText('Standard: 10. Fra 1 til 30.')).toBeTruthy();
+  });
+
+  it('without hints, shows neither range, placeholder nor runtime fallback, as before', () => {
+    render(
+      <Harness
+        schema={one('rounds', { type: 'integer', minimum: 1, maximum: 30, 'x-fallback': 10 })}
+      />,
+    );
+    const input = screen.getByLabelText(/^Felt/) as HTMLInputElement;
+    expect(input.placeholder).toBe('');
+    expect(screen.queryByText(/Fra 1 til 30/)).toBeNull();
+    expect(screen.queryByText(/Standard: 10/)).toBeNull();
   });
 
   it('lets a person with the right change an x-right field', () => {

@@ -471,11 +471,10 @@ describe('feedback from users', () => {
       comment: 'Manglet Askøy.',
       at: '2026-11-16',
     },
-    { question: 'Hva sier rapporten om tilsyn?', rating: 'up', at: '2026-11-15' },
+    { rating: 'up', at: '2026-11-15' },
     { rating: 'up', comment: 'Fint med lenke.', at: '2026-11-01' },
     { rating: 'down', comment: 'Gammelt.', at: '2026-10-01' },
   ];
-
   it('counts thumbs up and down from the last 30 days only', async () => {
     await open('', {}, { feedback });
     const fb = await section('Tilbakemeldinger fra brukerne');
@@ -483,14 +482,15 @@ describe('feedback from users', () => {
     expect(within(fb).queryByText('«Gammelt.»')).toBeNull();
   });
 
-  it('shows the question the feedback came with as text, never as a way to the run', async () => {
+  it('shows what was asked and the comment, with no link to a run', async () => {
     await open('', {}, { feedback });
     const fb = await section('Tilbakemeldinger fra brukerne');
     expect(
       await within(fb).findByText('Hvilke kommuner i Vestland fikk pålegg i 2025?'),
     ).toBeTruthy();
     expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
-    expect(within(fb).queryByRole('link', { name: /Vestland|Åpne kjøringen/ })).toBeNull();
+    expect(within(fb).queryAllByRole('link', { name: 'Åpne kjøringen' })).toHaveLength(0);
+    expect(fb.querySelector('a[href^="#/log/"]')).toBeNull();
   });
 
   it('filters the feedback to thumbs up, thumbs down or those with a comment', async () => {
@@ -505,7 +505,6 @@ describe('feedback from users', () => {
     expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
     fireEvent.click(within(fb).getByRole('radio', { name: 'Med kommentar' }));
     expect(within(fb).getByText('«Fint med lenke.»')).toBeTruthy();
-    expect(within(fb).queryByText('Hva sier rapporten om tilsyn?')).toBeNull();
   });
 
   it('says the feedback could not be loaded, keeps the rest of the page and loads it again', async () => {
@@ -527,10 +526,9 @@ describe('feedback from users', () => {
 
   it('reserves as many feedback rows as the last visit listed, so the sections below stay put', async () => {
     sessionStorage.clear();
-    const many: FeedbackItem[] = Array.from({ length: 7 }, (_, i) => ({
-      question: `Spørsmål ${i}`,
+    const many: FeedbackItem[] = Array.from({ length: 7 }, () => ({
       rating: 'up',
-      at: '2026-11-16T10:00:00Z',
+      at: '2026-11-16',
     }));
     await open('', {}, { feedback: many });
     const fb = await section('Tilbakemeldinger fra brukerne');

@@ -4,6 +4,7 @@ import type { ApiClient } from '../../api';
 import { BackLink } from '../../components/BackLink';
 import type { Flow } from '../../data/stepflows';
 import { NotAvailable } from '../../components/NotAvailable';
+import { useFlag } from '../../flags';
 import { useT } from '../../i18n';
 import { ErrorState } from '../../states';
 import { FlowEditor, type Flash } from './FlowEditor';
@@ -48,6 +49,7 @@ export const Workspace = ({
   initialOverlay,
 }: WorkspaceProps) => {
   const t = useT();
+  const v3 = useFlag('serviceV3');
   const [fid, setFid] = useState(initialFlow);
   const [flash, setFlash] = useState<Flash>();
   const [using, setUsing] = useState(false);
@@ -137,7 +139,11 @@ export const Workspace = ({
       <UseInService
         api={api}
         tenant={tenant}
-        flow={published[flow.id] ?? { id: flow.id, version: flow.version, name: flow.name }}
+        flow={
+          v3
+            ? (published[flow.id] ?? { id: flow.id, version: flow.version, name: flow.name })
+            : flow
+        }
         {...(service ? { service: service.id } : {})}
         onClose={() => setUsing(false)}
       />

@@ -78,6 +78,30 @@ describe('the try view', () => {
     expect(requests[0]?.input).toEqual({ text: 'Trenger jeg søknad for en garasje?' });
   });
 
+  it('lets the feedback under an answer be tried in a draft, says what it would have sent, and sends nothing', async () => {
+    const feedbackOn = (placed: AssistantLayout['zones']['main']) =>
+      placed.map((p) =>
+        p.block === 'chat' ? { ...p, settings: { ...p.settings, feedback: true } } : p,
+      );
+    const { primary, main, secondary } = defaultLayout.zones;
+    const withFeedback: AssistantLayout = {
+      ...defaultLayout,
+      zones: {
+        primary: feedbackOn(primary),
+        main: feedbackOn(main),
+        secondary: feedbackOn(secondary),
+      },
+    };
+    const { requests } = tryOut(withFeedback);
+    await ask('Trenger jeg søknad for en garasje?');
+    await screen.findByText(answer);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Nyttig' }));
+    });
+    expect(await screen.findByText(/Ikke sendt i forhåndsvisningen/)).toBeTruthy();
+    expect(requests).toHaveLength(1);
+  });
+
   it('shows the answer’s sources in the right panel, from the run', async () => {
     tryOut(defaultLayout);
     await ask('Trenger jeg søknad for en garasje?');

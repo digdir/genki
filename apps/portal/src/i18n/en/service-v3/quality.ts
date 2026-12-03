@@ -6,6 +6,7 @@ export const v3Quality = defineNamespace({
   caseCount: { one: '1 test question', other: '{count} test questions' },
   run: 'Run',
   runCost: 'Run (about {cost})',
+  underOre: 'under NOK 0.01',
   running: 'Running the test questions, {done} of {total}',
   runReason: 'Runs the test questions in {name} to compare the test edition with In use',
   notMeasured: 'Not measured',

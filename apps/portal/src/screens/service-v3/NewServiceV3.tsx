@@ -42,7 +42,7 @@ import {
   type NewProposal,
   type SetChoice,
 } from './new-proposal';
-import { recipeStart, recommendedRecipe, searchesDocuments } from './recommended';
+import { recipeStart, firstReadyRecipe, searchesDocuments } from './recommended';
 import { useKr } from './money';
 import { modelKey } from './setup-models';
 import { citesSources } from './step-flow';
@@ -100,7 +100,7 @@ export const proposalDraft = ({
   const model = proposal.model;
   return applySpec(base, (d) => ({
     ...(model && modelKey(model) !== modelKey(d.spec.model.primary)
-      ? withModel(d.spec, model, d.spec.model.residency)
+      ? withModel(d.spec, model)
       : {}),
     ...(instructions ? withLanguageInstruction(d.spec, language, instructions) : {}),
     ...(proposal.requireSources === citesSources(recipe.steps)
@@ -382,7 +382,7 @@ export const NewServiceV3 = ({
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
 
   const { recipes, sets: datasets, template, models } = state.data;
-  const recommended = recommendedRecipe(recipes);
+  const recommended = firstReadyRecipe(recipes);
   const recipe = recipes.find((r) => r.ref === picked) ?? recommended;
   const sets = chosenSets ?? suggestedSets(purpose, datasets);
   const setPurpose = (next: string) => {

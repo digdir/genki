@@ -1,13 +1,14 @@
 # 0003 Evaluation is part of the platform
 
-Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19). Proposed 2026-10-06
+Status: accepted, 2026-10-12 (built; component comparisons partly built, 2026-10-26; amendment accepted with ADR 0040, 2026-10-29, partly built, 2026-10-30; comparisons across services and data on request, 2026-11-19; claim support and gates that only report, 2026-12-01; feedback kept off the run, 2026-12-02). Proposed 2026-10-06
 
 ## Decision
 
 - An evaluation run is a task. It invokes the service under test for each case, like any other caller.
 - Evaluators are a plugin type next to strategies: deterministic, model-based or human.
 - Test sets are versioned records owned by a tenant, with cases split into train, validation and holdout. Optimisers never see the holdout split.
-- Scores and feedback are `kernel.score` and `kernel.feedback` events on the task they judge, added with `Kernel.annotate`.
+- Scores are `kernel.score` events on the task they judge, added with `Kernel.annotate`.
+- Feedback lives only in the feedback store (`FeedbackStore`, table `eval_feedback`), keyed by the organisation that made the run, never as an event on the run (amended 2026-12-02). `recordFeedback` writes no `kernel.feedback` event, and the timelines and run reads leave out the ones written before (tested by `keeps a thumbs rating for the tenant without writing it to the run, so the run never shows who rated it`).
 - Publishing gates live in the service definition. A version with a failing gate cannot be published to production.
 - Every result records the code version, the data, the served model and the judge, so only like is compared with like. `GET /eval-runs/compare` may be asked (`allowDifferent`) to compare two runs that differ in data, services or served models, which is how two search engines or two versions of a service are compared on the same test set; it never compares runs on a different code version or judges (tested by `two runs on different services and data compare when the request allows those differences` and `a comparison still refuses runs on different judges or commits`). A publishing gate's no-regression comparison sets its own allowances.
 
@@ -39,9 +40,19 @@ These rules replace or extend the decision above once they are built. The ones m
 - **Labels outlive judge versions.** Calibration labels are human verdicts on cases. When a judge's identity changes, the platform has the new identity score the labelled cases again, while their text is kept, and computes its kappa from those pairs. A new identity takes over only the labels of the same judge: for a Langfuse judge, the same tenant, connection and name, so its labels never come from another tenant. A Langfuse judge cannot be asked to score a case again, so its agreement uses the verdicts the earlier identities gave, and says how many of its labels they scored (ADR 0040).
 - **Re-running the baseline.** When a judge changes, the last published version's eval run is run again with the new judge before a no-regression comparison.
 
+## Claim support and gates that only report (built, 2026-12-01)
+
+- **A test set turns evaluators on.** `spec.evaluators` lists evaluators beyond the default ones, `claim-support` and `trajectory` today, each with an optional judge model. A service's eval run runs them; a test set without the list runs as before (tested by `runs neither claim support nor the trajectory checks on a test set that turns none on`).
+- **Claim support.** `judge:claim-support` splits the answer into sentences, list items and table rows with the markers each carries, and asks one judge call per answer whether each is a claim and whether the excerpts its markers cite support it: supported, partly or not supported, and per marker whether that excerpt supports it. A claim without a marker that leads to an excerpt is uncited. It scores `judge.claim-support`, `judge.citation-precision` and `judge.claim-coverage`. The judge model is the one the test set names, else the tenant's judge model setting, from another family than the answer's models, metered for the tenant on its own meter.
+- **Calibration.** `packages/eval/judges/claim-support-calibration.yaml` holds hand-labelled claims and excerpts, and `calibrateClaimJudge` pairs a judge's verdicts with them for `judgeAgreement`. The labels are an agent's, not yet a person's, and there are fewer than 30, so the judge stays advisory under the calibration rule above.
+- **Trajectory.** `trajectory` scores whether the run searched before the answer started and the share of cited chunks the run read, from the run's own events.
+- **Gates.** `kind: no-decrease` fails a candidate whose paired mean is below the baseline by more than `maxRegression`, even inside the confidence interval. `mode: report` keeps every result of a gate, with its reason, and never blocks. The built-in `claim-support-no-decrease` and `citation-precision-no-decrease` are both, so a service can list them before it has a run.
+
 ## Why
 
 headless-rag's golden sets, judge and findings are the most valuable thing it has, and its worst measurement errors came from silent fallbacks and comparing runs taken on different code or models.
+
+Feedback is anonymous. A run's events name who started it, so a rating on the run would tie it to the person who asked, for anyone who can read the run. Kept apart, a rating says only how the service did.
 
 The rules accepted with ADR 0040 follow from the same lesson. Calibration has to cover every judge that can block, not only metrics whose name starts with `judge.`, and two agreeing labels are not evidence. A second runner without judges or provenance cannot feed gates or calibration.
 

@@ -7,7 +7,7 @@ import type { EvalRun } from '../../api/quality';
 import type { TaskRow } from '../../types';
 import { translator } from '../../i18n';
 import { renderLive } from '../../test-utils';
-import { changeOf, compareEditions, runCost, runEstimate, type EditionComparison } from './compare';
+import { changeOf, compareEditions, type EditionComparison } from './compare';
 import { startEditions } from './compare-store';
 import { gateName, judgeGate } from './quality-gates';
 
@@ -115,7 +115,6 @@ describe('Kvalitet on the v3 service page', () => {
       ...v3On,
       feedback: [
         {
-          task: 'r-1',
           question: 'Hvor mange tilsyn hadde vi i fjor?',
           rating: 'down',
           comment: 'Gamle tall.',
@@ -390,11 +389,5 @@ describe('numbers that agree with each other', () => {
     );
     expect(c.draft?.run.id).toBe('new');
     expect(c.stale).toBe(false);
-  });
-
-  it('prices a run from what earlier runs cost per answer, the same for Prøv, Kvalitet and Publiser', () => {
-    const priced = { status: 'completed', cost: 200_000, finished: 2 } as unknown as EvalRun;
-    expect(runEstimate([priced], 42)).toBe(4_200_000);
-    expect(runCost(f, 4_200_000)).toMatch(/^4\skr$|^kr\s4$/);
   });
 });

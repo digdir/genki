@@ -13,6 +13,7 @@ import {
   type Trigger,
   type VariantSpec,
 } from './service-definition';
+import type { Residency } from '../types';
 import { strategyEntry, takesOf } from './strategies';
 
 export type JobId =
@@ -272,13 +273,16 @@ export const withFlow = (spec: ServiceSpec, ref: string): SpecPatch => {
   return { strategy: { ...strategy, config: { ...strategy.config, flow: ref } } };
 };
 
-export const withModel = (spec: ServiceSpec, id: string, residency?: string): SpecPatch => ({
-  model: {
-    ...without(spec.model, 'residency'),
-    primary: id,
-    ...(residency ? { residency } : {}),
-  },
+export const withModel = (spec: ServiceSpec, id: string): SpecPatch => ({
+  model: { ...spec.model, primary: id },
 });
+
+export const withResidency = (spec: ServiceSpec, residency: Residency): SpecPatch => ({
+  model: { ...spec.model, residency },
+});
+
+export const newServiceResidency = (model: Residency | undefined): Residency =>
+  model === 'global' ? 'global' : 'eu';
 
 export const withFallback = (spec: ServiceSpec, id: string): SpecPatch => ({
   model: id ? { ...spec.model, fallback: id } : without(spec.model, 'fallback'),

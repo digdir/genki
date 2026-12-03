@@ -153,6 +153,7 @@ export const areas = {
   access: ['serviceUi', 'accessArea'],
   buildingBlocks: [
     'catalogueUi',
+    'serviceV3Ui',
     'serviceUi',
     'stepflowsUi',
     'playgroundUi',
@@ -164,7 +165,7 @@ export const areas = {
   ],
   contact: [],
   dataHandling: [],
-  design: ['designUi', 'themeUi'],
+  design: ['serviceUi', 'designUi', 'themeUi'],
   datasets: ['serviceUi', 'playgroundUi', 'configLane'],
   developerTools: [
     'serviceUi',
@@ -183,6 +184,7 @@ export const areas = {
   services: [
     'serviceUi',
     'serviceV3Ui',
+    'catalogueUi',
     'stepflowsUi',
     'batchUi',
     'playgroundUi',

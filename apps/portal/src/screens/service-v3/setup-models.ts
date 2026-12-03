@@ -107,10 +107,23 @@ const editionOf = (run: EvalRun, inUseVersion: number | undefined): MeasuredEdit
         ? run.version
         : 'inUse';
 
+const answerCostOf = (run: EvalRun, draftRevision: number | undefined) => {
+  const stale =
+    run.version === 'draft' &&
+    draftRevision !== undefined &&
+    (run.draftRevision ?? 0) !== draftRevision;
+  const cost = typeof run.answerCost === 'number' ? run.answerCost : run.cost;
+  return !stale && typeof cost === 'number' && run.total ? cost / run.total / 1_000_000 : null;
+};
+
 const rank = (e: MeasuredEdition) => (e === 'draft' ? 0 : e === 'inUse' ? 1 : 2);
 
 /** Per model, the run the quality page would show for it. */
-export const measuredByModel = (runs: EvalRun[], inUseVersion?: number): Map<string, Measured> => {
+export const measuredByModel = (
+  runs: EvalRun[],
+  inUseVersion?: number,
+  draftRevision?: number,
+): Map<string, Measured> => {
   const done = runs.filter(finished).sort((a, b) => endOf(b).localeCompare(endOf(a)));
   const testSet =
     done.find((r) => r.version === 'draft')?.testSet ??
@@ -133,8 +146,7 @@ export const measuredByModel = (runs: EvalRun[], inUseVersion?: number): Map<str
         key,
         {
           score: typeof run.score === 'number' ? run.score : null,
-          costPerAnswer:
-            typeof run.cost === 'number' && run.total ? run.cost / run.total / 1_000_000 : null,
+          costPerAnswer: answerCostOf(run, draftRevision),
           cases: run.total ?? 0,
           at: endOf(run),
           testSet: run.testSet,

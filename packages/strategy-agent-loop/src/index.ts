@@ -2,7 +2,9 @@ import { textPart, type Input, type Ref } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import {
   baseInstructions,
+  claimCoverage,
   defaultMaxOutputTokens,
+  dropFootnoteMarks,
   instructionsConfig,
   languageInstructionsConfig,
   maxInstructionChars,
@@ -33,7 +35,9 @@ import {
   exhaustionDefaults,
   exhaustionNudge,
   honestMisses,
+  isFallbackText,
   modelRefusals,
+  truncatedNotes,
   questionLanguage,
   remainingBudgetNote,
   noToolCallNudge,
@@ -63,8 +67,24 @@ import {
   sourcesFirst,
   stripPageMarkers,
   validateCitations,
+  type Citation,
 } from './citations.js';
+import {
+  gapNote,
+  parseVerdict,
+  partialPolicies,
+  runEvidence,
+  segmentAnswer,
+  verificationModes,
+  verifiedAnswer,
+  verifierRequest,
+  type Evidence,
+  type Verification,
+  type VerifierOutcome,
+} from './verifier.js';
+import { verifierText } from './verifier-text.js';
 import { citeGaps } from './citation-gaps.js';
+import { endsAsCut } from './truncation.js';
 import { skillCatalog, useSkill, useSkillTool, withLoadedSkills } from './skills.js';
 import { sourcesPart, type SourceRecord } from './sources.js';
 import type { Evaluator } from './structured.js';
@@ -117,6 +137,7 @@ export * from './citation-backfill.js';
 export * from './citations.js';
 export * from './execution.js';
 export * from './intent.js';
+export * from './phases.js';
 export * from './prompts.js';
 export * from './service-card.js';
 export * from './read-signals.js';
@@ -127,6 +148,7 @@ export * from './sources.js';
 export * from './structured.js';
 export * from './sufficiency.js';
 export * from './tools.js';
+export * from './verifier.js';
 export * from './workspace.js';
 
 export const ablatableStages = [
@@ -140,6 +162,7 @@ export const modelRoles = z.looseObject({
   synthesis: z.string().min(1).optional(),
   planner: z.string().min(1).optional(),
   judge: z.string().min(1).optional(),
+  verifier: z.string().min(1).optional(),
 });
 
 interface Refusal {
@@ -162,7 +185,7 @@ const refusedNotice = (refusal: Refusal, iteration: number): Emitted => ({
 export const sessionFor = (
   ctx: InvocationContext,
   model: AgentLoopRuntimeConfig['model'],
-  role: 'synthesis' | 'planner' | 'judge',
+  role: 'synthesis' | 'planner' | 'judge' | 'verifier',
   shared?: ModelSession,
 ) => {
   const id = model.roles?.[role];
@@ -186,21 +209,22 @@ export const agentLoopConfig = z.strictObject({
       seconds: z.number().int().min(10).max(600).optional(),
     })
     .optional(),
-  maxIterations: z.number().int().min(1).max(30).meta({ default: 10 }).optional(),
-  temperature: z.number().min(0).max(2).meta({ default: 0.1 }).optional(),
-  synthesisTemperature: z.number().min(0).max(2).meta({ default: 0.1 }).optional(),
+  maxIterations: z.number().int().min(1).max(30).meta({ 'x-fallback': 10 }).optional(),
+  temperature: z.number().min(0).max(2).meta({ 'x-fallback': 0.1 }).optional(),
+  synthesisTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0.1 }).optional(),
   synthesisMaxTokens: z
     .number()
     .int()
     .positive()
-    .meta({ default: defaultMaxOutputTokens })
+    .meta({ 'x-fallback': defaultMaxOutputTokens })
     .optional(),
-  evaluatorTemperature: z.number().min(0).max(2).meta({ default: 0 }).optional(),
+  evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
   instructionsInAnswer: z.boolean().optional(),
   citeBy: z.enum(['document', 'excerpt']).optional(),
   sources: z.enum(['cited', 'read']).optional(),
+  strictAnswers: z.boolean().optional(),
   search: z
     .strictObject({
       titleOverlapWeight: z.number().min(0).max(20).optional(),
@@ -211,6 +235,8 @@ export const agentLoopConfig = z.strictObject({
     })
     .optional(),
   ablate: z.array(z.enum(ablatableStages)).optional(),
+  verification: z.enum(verificationModes).optional(),
+  abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -448,8 +474,8 @@ export const answersFromSnippets = (workspace: Workspace, text: string) => {
   );
 };
 
-export const citedOnly = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
-  if (workspace.citations.length === 0) return chunks;
+export const citedOnly = (chunks: Chunk[], workspace: Workspace, strict = false): Chunk[] => {
+  if (workspace.citations.length === 0) return strict ? [] : chunks;
   const cited = new Set(
     workspace.citations.map((c) => documentKey(workspace.chunks.get(c.chunkId) ?? c)),
   );
@@ -457,15 +483,20 @@ export const citedOnly = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
 };
 
 // Each footnote points to one passage, so only the cited passages are sources, in footnote order.
-export const citedExcerpts = (chunks: Chunk[], workspace: Workspace): Chunk[] => {
-  if (workspace.citations.length === 0) return chunks;
+export const citedExcerpts = (
+  chunks: Chunk[],
+  citations: Citation[],
+  known: (chunkId: string) => Chunk | undefined = () => undefined,
+  strict = false,
+): Chunk[] => {
+  if (citations.length === 0) return strict ? [] : chunks;
   const byId = new Map(chunks.map((c) => [c.chunkId, c]));
-  const ids = [...workspace.citations]
+  const ids = [...citations]
     .sort((a, b) => a.index - b.index)
     .map((c) => c.chunkId)
     .filter((id, i, all) => all.indexOf(id) === i);
   return ids.flatMap((id) => {
-    const chunk = byId.get(id) ?? workspace.chunks.get(id);
+    const chunk = byId.get(id) ?? known(id);
     return chunk ? [chunk] : [];
   });
 };
@@ -553,6 +584,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const config = agentLoopRuntimeConfig.parse(raw);
     const settings = config.strategy;
     const citeBy = settings.citeBy ?? 'document';
+    const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
     const { query, history } = readInput(input);
     const workspace = new Workspace({
@@ -573,6 +605,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const session = new ModelSession(ctx, config.model);
     const synthesisSession = sessionFor(ctx, config.model, 'synthesis', session);
     const judgeSession = sessionFor(ctx, config.model, 'judge', session);
+    const verifierSession = config.model.roles?.verifier
+      ? sessionFor(ctx, config.model, 'verifier', session)
+      : judgeSession;
+    const finalCheck = settings.verification === 'final';
     const maxIterations = settings.maxIterations ?? 10;
     const toolRounds = Math.max(1, maxIterations - 1);
     const clock = options.now ?? (() => new Date());
@@ -653,6 +689,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     ];
     let messages = [...initialMessages];
     const extraSources: SourceRecord[] = [];
+    const toolEvidence: Evidence[] = [];
     const evaluator: Evaluator = async (system, user) =>
       (
         await judgeSession.chat({
@@ -687,7 +724,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : '') +
         `\n\n${untrustedDataNote(config.languages)}`,
       search: searchSettings,
-      synthesize: async (system, user) => {
+      synthesize: async (system, user, writesAnswer = false) => {
         const shown =
           citeBy === 'excerpt' ? sentenceIdFilter(push) : { push, end: () => undefined };
         const written = await synthesisSession.chat(
@@ -706,6 +743,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           },
         );
         shown.end();
+        if (writesAnswer && written.finishReason === 'length')
+          workspace.cutAnswers.push(written.content);
         const refused = refusalOf(written);
         refusal ??= refused;
         return refused ? undefined : written.content;
@@ -816,6 +855,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         temperature,
         maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
       });
+      if (turn.finishReason === 'length' && turn.toolCalls.length === 0)
+        workspace.cutAnswers.push(turn.content);
       const assistant: ChatMessage = {
         role: 'assistant',
         content: turn.content,
@@ -916,6 +957,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         };
         const started = Date.now();
         let content: string;
+        let evidence = false;
         if (!args.ok) content = `Error: ${args.error}`;
         else if (searchable && isBuiltinTool(call.name)) {
           const outcome: ToolOutcome = yield* withDeltas((push) =>
@@ -943,6 +985,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             };
           if (outcome.read)
             yield { type: 'kernel.notice', data: { kind: 'read', ...outcome.read } };
+          if (outcome.rerankFailed)
+            yield { type: 'kernel.notice', data: { stage: 'rerank-failed' } };
           if (call.name === 'generate_response') {
             generated = true;
             drafted = outcome.generated;
@@ -950,6 +994,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         } else if (sourceFactsOn && call.name === sourceFactsTool.name) {
           const facts = await runSourceFacts(retrieval, args.value, ctx.signal);
           content = facts.content;
+          evidence = facts.ok;
           if (facts.ok) workspace.sourceFactsRead = true;
         } else if (serviceFactsLookup && serviceFactsOn && call.name === serviceFactsTool.name) {
           const facts = await runServiceFacts(ctx, serviceFactsLookup, {
@@ -957,6 +1002,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             languages: Array.isArray(config.languages) ? (config.languages as string[]) : [],
           });
           content = facts.content;
+          evidence = facts.ok;
           if (facts.ok) workspace.serviceFactsRead = true;
         } else if (skills.length && call.name === useSkillTool.name) {
           content = useSkill(skills, args.value, workspace.loadedSkills);
@@ -969,6 +1015,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             content = result.parts.some((part) => part.meta?.untrusted === true)
               ? untrustedData(`tool:${call.name}`, textOf(result))
               : textOf(result);
+            evidence = true;
             for (const s of result.sources ?? [])
               extraSources.push({
                 chunkId: s.id,
@@ -981,6 +1028,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           }
         }
         results.push({ name: call.name, callId: call.id, content });
+        if (finalCheck && evidence)
+          toolEvidence.push({
+            id: `tool-${toolEvidence.length + 1}`,
+            title: call.name,
+            text: content,
+            markers: [],
+          });
         toolCalls.push({
           tool: call.name,
           args: args.ok ? args.value : call.arguments,
@@ -998,7 +1052,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         break;
       }
 
-      const spent = judgesOff();
+      const spent = finalCheck || judgesOff();
       if (!ablated.has('read-signal-eval') && !spent) startReadCheck();
       // An answer is judged on all its reads; the turn before the last has no judged turn after.
       const checkedNow =
@@ -1070,7 +1124,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       }
       const draftRead = generated && sufficiency !== undefined && sufficiency !== shadow;
       const grounding =
-        generated && !ablated.has('grounding-gate') ? groundingDecision(workspace) : undefined;
+        generated && !finalCheck && !ablated.has('grounding-gate')
+          ? groundingDecision(workspace)
+          : undefined;
       const effective = grounding ?? sufficiency;
       const hint = effective
         ? gateSystemHint(query, effective, summary ?? buildEvidenceSummary(workspace, query))
@@ -1163,6 +1219,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             { query },
           ),
         );
+        if (strict) yield { type: 'kernel.notice', data: { stage: 'answer-written', iteration } };
         if (refusal) {
           yield refusedNotice(refusal, iteration);
           break;
@@ -1225,10 +1282,19 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
                   { role: 'system', content: exhaustionNudge },
                 ],
                 temperature,
+                ...(strict
+                  ? { maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens }
+                  : {}),
               },
               push,
             ),
           );
+          if (strict)
+            yield {
+              type: 'kernel.notice',
+              data: { stage: 'answer-written', iteration: lastIteration },
+            };
+          if (fallback.finishReason === 'length') workspace.cutAnswers.push(fallback.content);
           refusal = refusalOf(fallback);
           if (refusal) {
             yield refusedNotice(refusal, iteration);
@@ -1244,6 +1310,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     if (!clarification && answer !== undefined)
       answer = normaliseCitationMarkers(answer, (n) => workspace.citationIndex.has(n));
+
+    let deadMarkers = 0;
+    if (strict && !clarification && answer !== undefined) {
+      const footnotes = dropFootnoteMarks(answer);
+      if (footnotes.dropped) {
+        if (workspace.quotedText === answer) workspace.quotedText = footnotes.text;
+        if (workspace.lastGeneratedResponse === answer)
+          workspace.lastGeneratedResponse = footnotes.text;
+        deadMarkers = footnotes.dropped;
+        answer = footnotes.text;
+        yield {
+          type: 'kernel.notice',
+          data: { stage: 'answer-discarded', reason: 'dead-markers', count: deadMarkers },
+        };
+        yield { type: 'kernel.part.delta', data: { text: answer } };
+      }
+    }
 
     if (
       !clarification &&
@@ -1345,7 +1428,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         }
       }
       workspace.citations = citationsFor(answer, workspace);
-      if (citeBy === 'excerpt' && workspace.citations.length)
+      if (
+        citeBy === 'excerpt' &&
+        (workspace.citations.length || (strict && !soundsLikeRefusal(answer)))
+      ) {
+        const coverage = strict
+          ? claimCoverage(answer, (n) => workspace.citationIndex.has(n))
+          : undefined;
         yield {
           type: 'kernel.notice',
           data: {
@@ -1355,15 +1444,117 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             missed: workspace.sentenceIds.missed,
             cited: workspace.citations.length,
             uncited,
+            ...(coverage
+              ? {
+                  claims: coverage.claims,
+                  uncitedClaims: coverage.claims - coverage.cited,
+                  ...(deadMarkers ? { deadMarkers } : {}),
+                }
+              : {}),
           },
         };
+      }
+    }
+
+    const wasCut =
+      strict &&
+      !clarification &&
+      answer !== undefined &&
+      workspace.cutAnswers.some((c) => endsAsCut(answer as string, c));
+
+    let verifiedOutcome: VerifierOutcome | undefined;
+    if (
+      finalCheck &&
+      !clarification &&
+      answer !== undefined &&
+      !(refusal && answer === modelRefusals[language])
+    ) {
+      const t = verifierText(language === 'en' ? 'en' : 'nb');
+      const called = !(blank(answer) || isFallbackText(answer) || answer === settings.noAnswerText);
+      let degraded = false;
+      let verification: Verification = {
+        outcome: 'not-covered',
+        text: answer,
+        gaps: [],
+        claims: 0,
+        removed: 0,
+      };
+      if (called) {
+        const { evidence, rules } = runEvidence(workspace, citeBy, extraSources, toolEvidence);
+        try {
+          const verdict = await verifierSession.chat(
+            verifierRequest(
+              query,
+              segmentAnswer(answer),
+              evidence,
+              settings.evaluatorTemperature ?? 0,
+            ),
+          );
+          verification = verifiedAnswer(answer, parseVerdict(verdict.content), rules);
+        } catch (error) {
+          if (ctx.signal.aborted) throw error;
+          degraded = true;
+          verification = { outcome: 'partial', text: answer, gaps: [], claims: 0, removed: 0 };
+        }
+      }
+      verifiedOutcome =
+        verification.outcome === 'partial' && settings.abstain?.partial === 'not-covered'
+          ? 'not-covered'
+          : verification.outcome;
+      const note = degraded
+        ? t('verifier.unchecked')
+        : gapNote(
+            t('verifier.partialLead'),
+            verification.gaps,
+            verification.removed
+              ? t('verifier.removedClaims', { count: verification.removed })
+              : undefined,
+          );
+      const shown =
+        verifiedOutcome === 'not-covered'
+          ? called
+            ? (settings.noAnswerText ?? t('verifier.notCovered'))
+            : answer
+          : verifiedOutcome === 'partial' && note
+            ? `${verification.text}\n\n${note}`
+            : verification.text;
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'verifier',
+          outcome: verifiedOutcome,
+          verdict: verification.outcome,
+          called,
+          claims: verification.claims,
+          removed: verification.removed,
+          gaps: verification.gaps,
+          ...(degraded ? { degraded } : {}),
+        },
+      };
+      if (shown !== answer) {
+        if (shown.startsWith(answer))
+          yield { type: 'kernel.part.delta', data: { text: shown.slice(answer.length) } };
+        else {
+          yield {
+            type: 'kernel.notice',
+            data: {
+              stage: 'answer-discarded',
+              reason: verifiedOutcome === 'not-covered' ? 'not-covered' : 'unsupported-claims',
+            },
+          };
+          yield { type: 'kernel.part.delta', data: { text: shown } };
+        }
+        answer = shown;
+      }
+      workspace.citations = citationsFor(answer, workspace);
     }
 
     const foundNothing =
-      !clarification &&
-      workspace.citations.length === 0 &&
-      (soundsLikeRefusal(answer ?? '') ||
-        (settings.noAnswerText !== undefined && answer === settings.noAnswerText));
+      verifiedOutcome === 'not-covered' ||
+      (!clarification &&
+        workspace.citations.length === 0 &&
+        (soundsLikeRefusal(answer ?? '') ||
+          (settings.noAnswerText !== undefined && answer === settings.noAnswerText)));
     // Only a plain miss in the sources gets the service's own words.
     if (
       foundNothing &&
@@ -1376,6 +1567,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       yield { type: 'kernel.notice', data: { stage: 'answer-discarded', reason: 'no-answer' } };
       yield { type: 'kernel.part.delta', data: { text: settings.noAnswerText } };
       answer = settings.noAnswerText;
+    }
+
+    const cut =
+      wasCut &&
+      verifiedOutcome !== 'not-covered' &&
+      !(settings.noAnswerText !== undefined && answer === settings.noAnswerText);
+    if (cut) {
+      yield {
+        type: 'kernel.notice',
+        data: {
+          stage: 'answer-truncated',
+          maxTokens: settings.synthesisMaxTokens ?? defaultMaxOutputTokens,
+        },
+      };
+      const note = `\n\n${truncatedNotes[language]}`;
+      yield { type: 'kernel.part.delta', data: { text: note } };
+      answer = `${answer ?? ''}${note}`;
     }
 
     const outputChunks = () =>
@@ -1406,8 +1614,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       settings.sources === 'read'
         ? outputChunks()
         : citeBy === 'excerpt'
-          ? citedExcerpts(outputChunks(), workspace)
-          : citedOnly(outputChunks(), workspace);
+          ? citedExcerpts(
+              outputChunks(),
+              workspace.citations,
+              (id) => workspace.chunks.get(id),
+              strict,
+            )
+          : citedOnly(outputChunks(), workspace, strict);
     if (!clarification && citeBy !== 'excerpt' && answer && workspace.citations.length) {
       const numbered = numberByPublished(answer, workspace.citations, publishedChunks, (id) =>
         workspace.chunks.get(id),
@@ -1451,17 +1664,22 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
                 }),
             ...(citeBy === 'excerpt' ? { citeBy } : {}),
             ...(foundNothing ? { noAnswer: true } : {}),
+            ...(cut ? { truncated: true } : {}),
           },
         },
-        sourcesPart([...published, ...extraSources], clarification, {
-          filtersApplied: filtersApplied(workspace.searches),
-          insufficient: judgedInsufficient(workspace),
-          executionMetadata: executionMetadata({
-            setup: reactStarted - runStarted,
-            react: finalizeStarted - reactStarted,
-            finalize: Date.now() - finalizeStarted,
-          }),
-        }),
+        sourcesPart(
+          verifiedOutcome === 'not-covered' ? [] : [...published, ...extraSources],
+          clarification,
+          {
+            filtersApplied: filtersApplied(workspace.searches),
+            insufficient: judgedInsufficient(workspace),
+            executionMetadata: executionMetadata({
+              setup: reactStarted - runStarted,
+              react: finalizeStarted - reactStarted,
+              finalize: Date.now() - finalizeStarted,
+            }),
+          },
+        ),
       ],
     };
   },

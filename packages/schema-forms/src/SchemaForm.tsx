@@ -82,6 +82,8 @@ export interface SchemaFormProps extends SchemaFormSettings {
   after?: (path: string) => ReactNode;
   summary?: boolean;
   legend?: ReactNode;
+  /** Shows each number field's range, its runtime fallback and a placeholder. */
+  hints?: boolean;
 }
 
 const lockOf = (
@@ -111,8 +113,8 @@ const unitLabel = (t: T, label: string, schema: UiSchema, locale: 'nb' | 'en') =
   return unit ? t('schemaForm.unit', { label, unit }) : label;
 };
 
-const shownDefault = (t: T, schema: UiSchema, locale: 'nb' | 'en') => {
-  const v = schema.default;
+const shownDefault = (t: T, schema: UiSchema, locale: 'nb' | 'en', hints: boolean) => {
+  const v = schema.default ?? (hints ? schema['x-fallback'] : undefined);
   if (v === undefined || schema['x-sensitive']) return undefined;
   if (typeof v === 'boolean') return t(v ? 'schemaForm.on' : 'schemaForm.off');
   if (typeof v === 'number') return String(v).replace('.', locale === 'nb' ? ',' : '.');
@@ -131,10 +133,24 @@ const shownRange = (t: T, schema: UiSchema, locale: 'nb' | 'en') => {
   return t('schemaForm.rangeIs', { min: show(min), max: show(max) });
 };
 
-const withDefault = (t: T, help: string | undefined, schema: UiSchema, locale: 'nb' | 'en') => {
-  const value = shownDefault(t, schema, locale);
+const withDefault = (
+  t: T,
+  help: string | undefined,
+  schema: UiSchema,
+  locale: 'nb' | 'en',
+  hints: boolean,
+) => {
+  const value = shownDefault(t, schema, locale, hints);
   const note = value === undefined ? undefined : t('schemaForm.defaultIs', { value });
-  return [help, note, shownRange(t, schema, locale)].filter(Boolean).join(' ') || undefined;
+  const range = hints ? shownRange(t, schema, locale) : undefined;
+  return [help, note, range].filter(Boolean).join(' ') || undefined;
+};
+
+const placeholderOf = (schema: UiSchema, locale: 'nb' | 'en', hints: boolean) => {
+  const v = schema.default ?? schema['x-fallback'];
+  return hints && typeof v === 'number'
+    ? String(v).replace('.', locale === 'nb' ? ',' : '.')
+    : undefined;
 };
 
 interface Visible {
@@ -324,7 +340,8 @@ export const SchemaForm = (props: SchemaFormProps) => {
         id={fieldId(prefix, node.path)}
         path={node.path}
         label={label}
-        help={withDefault(t, helpOf(s, locale), s, locale)}
+        help={withDefault(t, helpOf(s, locale), s, locale, Boolean(props.hints))}
+        placeholder={placeholderOf(s, locale, Boolean(props.hints))}
         schema={s}
         widget={widget}
         value={local}

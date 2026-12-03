@@ -1,4 +1,4 @@
-import type { Event, Principal, Task } from '@genai/contracts';
+import type { Event, Part, Principal, Task } from '@genai/contracts';
 import { applySettings } from '@genai/composition';
 import type { CompiledCapability, SettingsRegistry } from '@genai/definitions';
 import type { PortContext } from '@genai/kernel';
@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { enterTenant, type Access } from './access.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { t } from './i18n/index.js';
+import { citedChunks } from './run-steps.js';
 
 type Status = 400 | 401 | 403 | 404 | 502;
 
@@ -218,13 +219,21 @@ export const stageAttribution = (events: Event[], displayLimit: number) => {
   const reads = notices
     .filter((d) => d.kind === 'read')
     .map((d) => ({ chunks: hitsOf(d.chunks), auto: d.auto === true }));
+  const pool = union(searches.map((s) => s.hits));
+  const read = union(reads.map((r) => r.chunks));
+  const known = new Map(union([read, pool]).map((h) => [h.chunkId, h]));
+  const cited = events
+    .filter((e) => e.type === 'kernel.result' && Array.isArray(e.data))
+    .flatMap((e) => citedChunks(e.data as Part[]))
+    .map((chunkId) => known.get(chunkId) ?? { chunkId });
   return {
     displayLimit,
     searches,
     reads,
-    pool: union(searches.map((s) => s.hits)),
+    pool,
     displayed: union(searches.map((s) => s.displayed)),
-    read: union(reads.map((r) => r.chunks)),
+    read,
+    cited: union([cited]),
   };
 };
 
@@ -393,17 +402,20 @@ export const mountDiagnostics = <E extends Env, S extends Schema, B extends stri
   });
 
   app.get('/tenants/:tenant/diagnostics/tasks/:task/attribution', async (c) => {
-    const entered = await enter(c);
-    if ('response' in entered) return entered.response;
+    const principal = await deps.authenticate(c.req.raw);
+    if (!principal) return problem(c, 401, t('problems.notSignedIn'));
+    const tenant = c.req.param('tenant') ?? '';
+    const member = enterTenant(c, deps.access, principal, tenant, 'manage-services');
+    if ('response' in member) return member.response;
     const task = await deps.task(c.req.param('task') ?? '');
-    if (!task || task.tenant !== entered.tenant)
+    if (!task || task.tenant !== tenant)
       return problem(c, 404, t('problems.diagnosticsTaskNotFound'));
     const events: Event[] = [];
     for await (const e of deps.events(task.id)) events.push(e);
     const capability = task.service.capability.id;
     const resolved = await resolveService(
       deps,
-      entered.tenant,
+      tenant,
       (x) => x.capability.descriptor.id === capability,
     );
     return c.json({

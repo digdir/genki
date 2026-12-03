@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiClient } from '../../api';
 import type { EvalRun, ServiceDraft, ServiceTestSet } from '../../api/quality';
 import { usePortalFormat } from '../../format';
+import { useFlag } from '../../flags';
 import { useAsync } from '../../hooks';
 import type { PlainKey, T } from '../../i18n';
 import type { FeedbackItem } from '../../types';
@@ -30,7 +31,7 @@ import {
   RunningCard,
   whenText,
 } from './QualityOverview';
-import { problemTitle, type SetFlash } from './shared';
+import { langOf, problemTitle, type SetFlash } from './shared';
 
 const pollMs = 2000;
 const feedbackDays = 30;
@@ -277,6 +278,7 @@ export const FeedbackSection = ({
   showAll?: boolean;
 }) => {
   const { t, date } = usePortalFormat();
+  const v3 = useFlag('serviceV3');
   const [now] = useState(() => Math.floor(Date.now() / hourMs) * hourMs);
   const since = now - feedbackDays * 24 * 60 * 60 * 1000;
   const [filter, setFilter] = useState<FeedbackFilter>('all');
@@ -349,9 +351,11 @@ export const FeedbackSection = ({
               down: state.data.items.filter((i) => i.rating === 'down').length,
             })}
           </Paragraph>
-          <Paragraph data-size="sm" className="meta">
-            {t('qualityPage.feedbackAnonymous')}
-          </Paragraph>
+          {v3 ? (
+            <Paragraph data-size="sm" className="meta">
+              {t('qualityPage.feedbackAnonymous')}
+            </Paragraph>
+          ) : null}
           <div
             ref={(el) => {
               if (el && filter === 'all')
@@ -364,23 +368,34 @@ export const FeedbackSection = ({
                 {state.data.items
                   .filter(shown)
                   .slice(0, feedbackShown)
-                  .map((item, i) => (
-                    <li key={`${item.at}-${i}`} className="quality-feedback">
-                      <Tag data-size="sm" data-color={item.rating === 'up' ? 'success' : 'warning'}>
-                        {t(item.rating === 'up' ? 'qualityPage.thumbUp' : 'qualityPage.thumbDown')}
-                      </Tag>
-                      <span className="quality-feedback-text">
-                        {item.question ? <span>{item.question}</span> : null}
-                        {item.comment ? (
-                          <span className="quality-feedback-comment">«{item.comment}»</span>
-                        ) : null}
-                        {item.reasons?.length ? (
-                          <span className="meta">{item.reasons.join(', ')}</span>
-                        ) : null}
-                      </span>
-                      <span className="meta nowrap">{date(item.at)}</span>
-                    </li>
-                  ))}
+                  .map((item, i) => {
+                    return (
+                      <li key={`${item.at}-${i}`} className="quality-feedback">
+                        <Tag
+                          data-size="sm"
+                          data-color={item.rating === 'up' ? 'success' : 'warning'}
+                        >
+                          {t(
+                            item.rating === 'up' ? 'qualityPage.thumbUp' : 'qualityPage.thumbDown',
+                          )}
+                        </Tag>
+                        <span className="quality-feedback-text">
+                          {item.question ? (
+                            <span lang={langOf(item.question)}>{item.question}</span>
+                          ) : (
+                            <span className="meta">{t('qualityPage.noQuestion')}</span>
+                          )}
+                          {item.comment ? (
+                            <span className="quality-feedback-comment">«{item.comment}»</span>
+                          ) : null}
+                          {v3 && item.reasons?.length ? (
+                            <span className="meta">{item.reasons.join(', ')}</span>
+                          ) : null}
+                        </span>
+                        <span className="meta nowrap">{date(item.at.slice(0, 10))}</span>
+                      </li>
+                    );
+                  })}
               </ul>
             ) : (
               <Paragraph data-size="sm">{t('qualityPage.feedbackNoneInFilter')}</Paragraph>

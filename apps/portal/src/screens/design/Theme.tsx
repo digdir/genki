@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Card,
   Field,
@@ -32,6 +33,7 @@ import type { ScreenProps } from '../../screen';
 import { ErrorState, Loading } from '../../states';
 import { ApiError } from '../../api/error';
 import { contrastLevel } from './contrast';
+import { servicePath } from '../service/sections';
 import { Crumbs, Toast } from './parts';
 import { Problems } from './Problems';
 import './theme.css';
@@ -93,27 +95,51 @@ const shownPairs = (pairs: ContrastPair[], scheme: ColorScheme) =>
       : p.scheme === 'light' || (scheme === 'auto' && p.required && !p.ok),
   );
 
+interface Saved {
+  entry: string;
+  text: string;
+  service?: { id: string; name: string };
+}
+
 export const Theme = (props: ScreenProps) => {
   const t = useT();
   const [state, retry] = useAsync(
     (signal) => props.api.themes.list(props.tenant, signal),
     [props.api, props.tenant],
   );
-  const [selected, setSelected] = useState('organisation');
+  const asked = props.route.query.get('service');
+  const [selected, setSelected] = useState(asked ? `service/${asked}` : 'organisation');
+  const [saved, setSaved] = useState<Saved>();
   if (state.status === 'loading') return <Loading label={t('theme.loading')} />;
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
   const entries = state.data;
   const entry = entries.find((e) => e.id === selected) ?? entries[1] ?? entries[0];
   if (!entry) return null;
+  const noServiceLayer = !!asked && selected === `service/${asked}` && entry.id !== selected;
   return (
-    <ThemeEditor
-      key={`${entry.id}:${JSON.stringify(entry.own)}`}
-      {...props}
-      entries={entries}
-      entry={entry}
-      onSelect={setSelected}
-      onSaved={retry}
-    />
+    <>
+      {noServiceLayer ? (
+        <Alert data-color="info" data-size="sm">
+          {t('theme.noServiceLayer')}
+        </Alert>
+      ) : null}
+      <ThemeEditor
+        key={`${entry.id}:${JSON.stringify(entry.own)}`}
+        {...props}
+        entries={entries}
+        entry={entry}
+        onSelect={(id) => {
+          setSaved(undefined);
+          setSelected(id);
+        }}
+        onStart={() => setSaved(undefined)}
+        onSaved={(next) => {
+          setSaved(next);
+          retry();
+        }}
+        saved={saved?.entry === entry.id ? saved : undefined}
+      />
+    </>
   );
 };
 
@@ -124,12 +150,16 @@ const ThemeEditor = ({
   entries,
   entry,
   onSelect,
+  onStart,
   onSaved,
+  saved,
 }: ScreenProps & {
   entries: ThemeEntry[];
   entry: ThemeEntry;
   onSelect: (id: string) => void;
-  onSaved: () => void;
+  onStart: () => void;
+  onSaved: (saved?: Saved) => void;
+  saved?: Saved | undefined;
 }) => {
   const t = useT();
   const { locale } = useLocale();
@@ -151,7 +181,6 @@ const ThemeEditor = ({
   const [pasted, setPasted] = useState('');
   const [pasteProblem, setPasteProblem] = useState<string>();
   const [error, setError] = useState<unknown>();
-  const [done, setDone] = useState<string>();
   const [busy, setBusy] = useState(false);
   const effective = merged(below, own);
   const layer = entry.layer === 'service' ? 'service' : 'organisation';
@@ -271,11 +300,10 @@ const ThemeEditor = ({
   const promote = async () => {
     setPromoting(true);
     setError(undefined);
-    setDone(undefined);
+    onStart();
     try {
       await api.themes.promoteOrganisation(tenant, t('theme.reasonPromote'), entry.version ?? 0);
-      setDone(t('theme.promoted'));
-      onSaved();
+      onSaved({ entry: entry.id, text: t('theme.promoted') });
     } catch (e) {
       setError(e);
     } finally {
@@ -287,15 +315,14 @@ const ThemeEditor = ({
   const rollback = async (version: number) => {
     setRollingBack(version);
     setError(undefined);
-    setDone(undefined);
+    onStart();
     try {
       await api.themes.rollbackOrganisation(
         tenant,
         version,
         t('theme.reasonRollback', { version }),
       );
-      setDone(t('theme.rolledBack', { version }));
-      onSaved();
+      onSaved({ entry: entry.id, text: t('theme.rolledBack', { version }) });
     } catch (e) {
       setError(e);
     } finally {
@@ -306,7 +333,7 @@ const ThemeEditor = ({
   const save = async () => {
     setBusy(true);
     setError(undefined);
-    setDone(undefined);
+    onStart();
     const next = clean(own);
     const fields = changedFields(start, next, t).join(', ');
     try {
@@ -314,7 +341,7 @@ const ThemeEditor = ({
         const reason = t('theme.reasonOrganisation', { fields });
         if (Object.keys(next).length === 0) await api.themes.removeOrganisation(tenant, reason);
         else await api.themes.saveOrganisation(tenant, next, reason, entry.version ?? 0);
-        setDone(t('theme.saved'));
+        onSaved({ entry: entry.id, text: t('theme.saved') });
       } else if (entry.service) {
         const reason = t('theme.reasonService', { name: entry.name, fields });
         const draft = await api.quality.openDraft(tenant, entry.service, reason);
@@ -335,9 +362,12 @@ const ThemeEditor = ({
           },
           reason,
         );
-        setDone(t('theme.savedDraft'));
+        onSaved({
+          entry: entry.id,
+          text: t('theme.savedDraft'),
+          service: { id: entry.service, name: entry.name },
+        });
       }
-      onSaved();
     } catch (e) {
       setError(e);
     } finally {
@@ -429,7 +459,19 @@ const ThemeEditor = ({
           )}
         </div>
       </div>
-      {done ? <Toast>{done}</Toast> : null}
+      {saved ? (
+        <Toast>
+          {saved.text}
+          {saved.service ? (
+            <>
+              {' '}
+              <a href={`#${servicePath(saved.service.id, 'setup', '/publish')}`}>
+                {t('theme.toPublish', { name: saved.service.name })}
+              </a>
+            </>
+          ) : null}
+        </Toast>
+      ) : null}
       {error ? <Problems error={error} /> : null}
 
       <div className="theme-body">

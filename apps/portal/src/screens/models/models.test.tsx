@@ -55,6 +55,15 @@ const cardNames = () =>
   screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent ?? '');
 
 describe('the model catalogue', () => {
+  it('lists an allowed model without a price, and marks a model that is not released yet', async () => {
+    await at('#/building-blocks/models', [
+      model('ai-gateway/ny', { name: 'Ny', residency: 'norway', candidate: true }),
+    ]);
+    const card = (await screen.findByRole('link', { name: 'Ny' })).closest('li') as HTMLElement;
+    expect(within(card).getByText('Ikke priset')).toBeTruthy();
+    expect(within(card).getByText('Ikke sluppet')).toBeTruthy();
+  });
+
   it('shows the models the tenant can use as cards, recommended first, 20 at a time', async () => {
     await at('#/building-blocks/models');
     expect(await screen.findByRole('heading', { level: 1, name: 'Modeller' })).toBeTruthy();

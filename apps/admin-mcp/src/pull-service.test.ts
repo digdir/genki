@@ -67,7 +67,7 @@ describe('pulling a published service into a local genki', () => {
   it('publishes the newest published version locally, and the playground offers it', async () => {
     const { local, pull, localLatest } = await boot();
 
-    const said = await pull(['hjelper', '--from', 'genki-test', '--tenant', other]);
+    const said = await pull(['hjelper', '--from', 'genki', '--tenant', other]);
 
     expect(said).toContain('Pulled version 2 of hjelper');
     expect(said).toContain('published it locally as version 1');
@@ -206,7 +206,7 @@ describe('pulling a published service into a local genki', () => {
 
     for (const from of ['https://evil.example', 'http://localhost:9999', 'toString'])
       await expect(pull(['hjelper', '--from', from, '--tenant', other])).rejects.toThrow(
-        /--from must be one of: genki-test/,
+        /--from must be one of: genki, genki-test/,
       );
     expect(sourceCalls).toEqual([]);
   });
@@ -222,6 +222,15 @@ describe('pulling a published service into a local genki', () => {
     expect(failed).toMatch(/HTTP 404/);
     expect(said).not.toContain(personToken);
     expect(failed).not.toContain(personToken);
+  });
+
+  it('reads from genki by default, and takes genki-test as another name for it', () => {
+    const byDefault = parsePullArgs(['hjelper']);
+    expect(byDefault).toMatchObject({
+      sourceName: 'genki',
+      sourceUrl: 'https://api.genki.digdir.cloud',
+    });
+    expect(parsePullArgs(['hjelper', '--from', 'genki-test']).sourceUrl).toBe(byDefault.sourceUrl);
   });
 
   it('refuses a target that is not on this machine', () => {

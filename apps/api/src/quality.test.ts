@@ -219,6 +219,8 @@ const boot = async (prices?: Record<string, ModelPrice>, options: BootOptions = 
       const met = /frist/i.test(answer) ? 1 : 0;
       return reply(JSON.stringify({ scores: { criteria: met }, rationale: 'Vurdert.' }), stream);
     }
+    if (system.startsWith('You check an answer from a public-sector assistant claim by claim'))
+      return reply(JSON.stringify({ units: [{ id: 1, claim: true }] }), stream);
     if (system.startsWith('Du forbedrer instruksjonene')) {
       optimiserPrompts.push(user);
       return reply(
@@ -502,6 +504,151 @@ describe('the platform eval capability with the criteria judge', () => {
   });
 });
 
+describe('evaluators a test set turns on', () => {
+  const withEvaluators = parseTestSet({
+    apiVersion: 'genai/v1',
+    kind: 'TestSet',
+    metadata: { tenant, id: 'svar-belegg', name: 'Belegg', version: 1 },
+    spec: {
+      service: 'svar',
+      evaluators: [{ id: 'claim-support', model: judgeId }, { id: 'trajectory' }],
+      cases: [
+        {
+          id: 'k',
+          split: 'validation',
+          input: 'Når er fristen for søknad?',
+          type: 'criteria',
+          expected: { criteria: { criteria: 'Oppgir fristen' } },
+        },
+      ],
+    },
+  });
+
+  it('runs claim support with the judge model the test set names, and the trajectory checks, beside the default evaluators', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(withEvaluators);
+
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-belegg',
+    });
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+    const scores = stored?.run.results[0]?.scores ?? [];
+
+    expect(scores.find((s) => s.metric === 'judge.claim-support')).toMatchObject({
+      state: 'scored',
+      value: 0,
+    });
+    expect(scores.find((s) => s.metric === 'trajectory.searched-before-answer')).toMatchObject({
+      state: 'scored',
+      value: 0,
+    });
+    expect(scores.find((s) => s.metric === 'judge.criteria')).toMatchObject({ state: 'scored' });
+    expect(stored?.run.provenance.judges).toContain(`judge:claim-support@1+${judgeId}`);
+  });
+
+  it('fails claim support when the judge model the test set names is not one the tenant may use', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put({
+      ...withEvaluators,
+      spec: {
+        ...withEvaluators.spec,
+        evaluators: [{ id: 'claim-support', model: 'ukjent/modell' }],
+      },
+    });
+
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-belegg',
+    });
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+
+    expect(
+      stored?.run.results[0]?.scores.find((s) => s.metric === 'judge.claim-support'),
+    ).toMatchObject({ state: 'failed' });
+  });
+
+  it('publishes a service that lists the claim support and citation precision gates before any run, as they only report', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(withEvaluators);
+
+    const published = await env.platform.definitions.publish(
+      {
+        ...service,
+        spec: {
+          ...service.spec,
+          evaluation: {
+            testSets: ['svar-belegg'],
+            gates: ['claim-support-no-decrease', 'citation-precision-no-decrease'],
+          },
+        },
+      },
+      'kari',
+      'Måler påstander mot kildene',
+    );
+
+    expect(published.ok).toBe(true);
+  });
+
+  it('runs neither claim support nor the trajectory checks on a test set that turns none on', async () => {
+    const env = await boot();
+
+    const id = await runPublished(env);
+    const stored = await env.platform.evalStores.runs.get(id);
+    const evaluators = new Set(
+      stored?.run.results.flatMap((r) => r.scores.map((s) => s.evaluator)),
+    );
+
+    expect(evaluators.has('judge:claim-support')).toBe(false);
+    expect(evaluators.has('trajectory')).toBe(false);
+  });
+
+  it('keeps the evaluators a person turns on when saving a test set through the API', async () => {
+    const env = await boot();
+    const reason = { 'change-reason': 'Slår på kontroll av påstander i testsettet' };
+
+    const created = await env.send(
+      'POST',
+      `/tenants/${tenant}/test-sets`,
+      'kari',
+      {
+        id: 'svar-lagret',
+        name: 'Lagret',
+        service: 'svar',
+        evaluators: [{ id: 'claim-support', model: judgeId }],
+        cases: [
+          {
+            id: 'k',
+            split: 'validation',
+            input: 'Når er fristen?',
+            type: 'criteria',
+            expected: { criteria: { criteria: 'Oppgir fristen' } },
+          },
+        ],
+      },
+      reason,
+    );
+    const refused = await env.send(
+      'POST',
+      `/tenants/${tenant}/test-sets`,
+      'kari',
+      {
+        id: 'svar-ukjent',
+        name: 'Ukjent',
+        evaluators: [{ id: 'alt-mulig' }],
+        cases: [],
+      },
+      reason,
+    );
+
+    expect(created.status).toBe(201);
+    expect(
+      (await env.platform.evalStores.testSets.get(tenant, 'svar-lagret'))?.spec.evaluators,
+    ).toEqual([{ id: 'claim-support', model: judgeId }]);
+    expect(refused.status).toBe(400);
+  });
+});
+
 describe('a run on a draft that cannot run', () => {
   it('answers 422 with the reasons instead of starting', async () => {
     const env = await boot();
@@ -571,6 +718,18 @@ describe('eval runs for a service', () => {
       status: 'completed',
       provenance: { judges: [`judge:criteria@2+${judgeId}`], servedModels: [modelId] },
     });
+  });
+
+  it('scores the share of cited sentences in every service eval run, with no model call', async () => {
+    const env = await boot();
+    const id = await runPublished(env);
+
+    const stored = await env.platform.evalStores.runs.get(id);
+
+    const scores = stored?.run.results.flatMap((r) =>
+      r.scores.filter((s) => s.evaluator === 'claim-coverage'),
+    );
+    expect(scores?.some((s) => typeof s.value === 'number')).toBe(true);
   });
 
   it('marks a run judged by an older version of the criteria judge as stale, in the list, the run and a comparison', async () => {
@@ -865,9 +1024,13 @@ describe('eval runs for a service', () => {
     const withUsage = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'kari')).body;
 
     expect(run).not.toHaveProperty('cost');
+    expect(run).not.toHaveProperty('answerCost');
     expect(run).not.toHaveProperty('tokens');
     expect(list[0]).not.toHaveProperty('cost');
+    expect(list[0]).not.toHaveProperty('answerCost');
     expect(withUsage.cost).toBeGreaterThan(0);
+    expect(withUsage.answerCost).toBeGreaterThan(0);
+    expect(withUsage.answerCost).toBeLessThan(withUsage.cost as number);
     const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'erik')).body.data as Record<
       string,
       unknown
@@ -1324,7 +1487,7 @@ describe('eval runs sent to a trace connection', () => {
     expect(collector.spans).toEqual([]);
   });
 
-  it('checks the residency the draft runs with, filled from its model when the draft leaves it out', async () => {
+  it('checks the residency the draft runs with, filled as completion fills it when the draft leaves it out', async () => {
     const collector = await otlpCollector();
     const env = await boot(undefined, { tracing: { devMode: true }, localModel: true });
     await connect(env, collector.url, 'global');
@@ -1340,7 +1503,7 @@ describe('eval runs sent to a trace connection', () => {
 
     expect(refused.status).toBe(409);
     expect(JSON.stringify(refused.body)).toContain(
-      "the service's residency norway does not allow the connection's global",
+      "the service's residency eu does not allow the connection's global",
     );
   });
 

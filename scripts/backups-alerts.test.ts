@@ -45,7 +45,6 @@ describe.skipIf(!hasAz && !process.env.CI)('backups and alerts in the template',
     resources: Resource[];
   };
   let test: Record<string, unknown> = {};
-  let prod: Record<string, unknown> = {};
   beforeAll(() => {
     main = JSON.parse(bicep(['build', '--file', join(root, 'infra/main.bicep')])) as typeof main;
     const params = (environment: string) => {
@@ -60,7 +59,6 @@ describe.skipIf(!hasAz && !process.env.CI)('backups and alerts in the template',
       );
     };
     test = params('test');
-    prod = params('prod');
   }, 240_000);
 
   const setting = (values: Record<string, unknown>, name: string) =>
@@ -97,7 +95,6 @@ describe.skipIf(!hasAz && !process.env.CI)('backups and alerts in the template',
   it('leaves the maintenance window to Azure unless the environment sets one, and keeps the knowledge server on Azure’s choice', () => {
     const azureChoice = { customWindow: 'Disabled', dayOfWeek: 0, startHour: 0, startMinute: 0 };
     expect(main.parameters.postgresMaintenanceWindow?.defaultValue).toEqual(azureChoice);
-    expect(setting(prod, 'postgresMaintenanceWindow')).toEqual(azureChoice);
     expect(module('postgres').properties.parameters?.maintenanceWindow).toEqual({
       value: "[parameters('postgresMaintenanceWindow')]",
     });
@@ -313,7 +310,7 @@ describe.skipIf(!hasAz && !process.env.CI)('backups and alerts in the template',
 
   it('mails only Sev0 and Sev1 alerts in test, and every severity where the environment does not set it', () => {
     expect(setting(test, 'alertMailMaxSeverity')).toBe(1);
-    expect(setting(prod, 'alertMailMaxSeverity')).toBe(4);
+    expect(main.parameters.alertMailMaxSeverity?.defaultValue).toBe(4);
     expect(module('alerts').properties.parameters?.mailMaxSeverity).toEqual({
       value: "[parameters('alertMailMaxSeverity')]",
     });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderLive } from '../../test-utils';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
@@ -100,7 +100,10 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Oversikt on the v3 service page', () => {
   it('Oversikt lists what needs the owner only when something does, each with its action', async () => {
@@ -321,9 +324,10 @@ describe('Oversikt on the v3 service page', () => {
   });
 
   it('the Kostnad forecast names the month and runs the month so far on to its last day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-18T12:00:00Z') });
     await renderLive('#/services/rapportassistenten', v3On);
     const cost = await tile('Kostnad');
-    const year = new Date().getFullYear();
+    const year = 2026;
     const months = Array.from({ length: 12 }, (_, m) =>
       new Intl.DateTimeFormat('nb-NO', { month: 'long', timeZone: 'Europe/Oslo' })
         .format(new Date(Date.UTC(year, m, 15)))

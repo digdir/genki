@@ -118,6 +118,7 @@ import { setAt } from '../../definition-path';
 import { checkFlowInputs } from '../../data/flow-inputs';
 import { hasOperationSteps, operationKindsIn } from '../../data/step-operations';
 import { PublishedTest } from '../service/PublishedTest';
+import { addressNote } from '../service/ServiceAddress';
 import { useServiceAddress } from '../service/service-address';
 import { DraftOutdated, type ConflictPick } from './DraftOutdated';
 import type { VersionItem } from './VersionsTab';
@@ -1001,8 +1002,6 @@ export const Builder = ({
     id,
     Boolean((draftBar && liveVersion) || (live && !isNew && showsInUse)),
   );
-  // A published service whose address sources both answered without one.
-  const noAddress = !address && addressKnown && !archived;
   const inUseVersion =
     pointers.status === 'ready'
       ? (pointers.data?.environments?.find((e) => e.name === productionEnvironment)?.version ??
@@ -1024,6 +1023,15 @@ export const Builder = ({
     () => (inUseBase ? asServiceDefinition(inUseBase.definition) : undefined),
     [inUseBase],
   );
+  const productionHasApp = inUseDefinition?.spec.interface?.layout !== undefined;
+  // A published service whose address sources both answered without one.
+  const noAddress = productionHasApp && !address && addressKnown && !archived;
+  const addressOnPublish =
+    !productionHasApp &&
+    service.spec.interface?.layout !== undefined &&
+    !address &&
+    addressKnown &&
+    !archived;
   const fileKey = JSON.stringify([
     service.spec.input.accepts,
     service.spec.knowledge?.runtimeDocuments === true,
@@ -1202,29 +1210,29 @@ export const Builder = ({
   };
   const assistantOff = assistant.availability.kind !== 'ready';
   const improve = assistant.improve;
-  const improveSlot = (
-    <ImproveInstructions
-      state={improve}
-      off={assistantOff}
-      onToggle={() => void assistant.startImprove(sharedInstructionsOf(serviceRef.current.spec))}
-      onApply={() => {
-        if (improve.status !== 'open') return;
-        const text = improve.data.after;
-        patch((cur) => withSharedInstructions(cur.spec, text));
-        assistant.setImprove({ ...improve, status: 'applied' });
-      }}
-      onUndo={() => {
-        if (improve.status !== 'applied') return;
-        const text = improve.previous;
-        patch((cur) => withSharedInstructions(cur.spec, text));
-        assistant.setImprove({ ...improve, status: 'open' });
-      }}
-      onClose={() => assistant.setImprove({ status: 'idle' })}
-    />
-  );
+  const improveProps = {
+    state: improve,
+    off: assistantOff,
+    onToggle: () => void assistant.startImprove(sharedInstructionsOf(serviceRef.current.spec)),
+    onApply: () => {
+      if (improve.status !== 'open') return;
+      const text = improve.data.after;
+      patch((cur) => withSharedInstructions(cur.spec, text));
+      assistant.setImprove({ ...improve, status: 'applied' });
+    },
+    onUndo: () => {
+      if (improve.status !== 'applied') return;
+      const text = improve.previous;
+      patch((cur) => withSharedInstructions(cur.spec, text));
+      assistant.setImprove({ ...improve, status: 'open' });
+    },
+    onClose: () => assistant.setImprove({ status: 'idle' }),
+  };
+  const improveSlot = <ImproveInstructions {...improveProps} />;
+  const improveChip = readOnly ? null : <ImproveInstructions {...improveProps} look="chip" />;
   const model =
     modelCatalog?.find((m) => m.id === service.spec.model.primary) ??
-    modelFor(service.spec.model.primary, service.spec.model.residency, live);
+    modelFor(service.spec.model.primary, undefined, live);
   const fallback = (modelCatalog ?? models).find((x) => x.id === service.spec.model.fallback);
   const per1000 = Math.round(
     (model?.ore ?? 0) * (service.spec.strategy.id === 'agent-loop' ? 3 : 1) * 10,
@@ -1527,7 +1535,9 @@ export const Builder = ({
       actorLabel(result.publishedBy, tRef.current, result.publishedByName),
       reason,
     );
-    await giveUsers(result, reason);
+    const given = await giveUsers(result, reason);
+    const note = given === null ? undefined : addressNote(given ?? result.address, tRef.current);
+    if (note) setFlash((said) => (said ? `${said} ${note}` : note));
     if (isNew && serverDraft) window.location.replace(`#${servicePath(result.id)}`);
   };
 
@@ -1536,21 +1546,28 @@ export const Builder = ({
       const environments =
         result.environments ?? (await api.environments.list(tenant, id)).environments;
       const prod = environments.find((e) => e.name === productionEnvironment);
-      if (!prod || prod.version === result.version) return;
+      if (!prod || prod.version === result.version) return undefined;
       const follower = environments.find((e) => e.followsPublishes && e.version === result.version);
-      if (follower)
-        await api.environments.promote(
-          tenant,
-          id,
-          productionEnvironment,
-          follower.name,
-          reason,
-          result.version,
-        );
-      else
-        await api.environments.rollback(tenant, id, productionEnvironment, result.version, reason);
+      const moved = follower
+        ? await api.environments.promote(
+            tenant,
+            id,
+            productionEnvironment,
+            follower.name,
+            reason,
+            result.version,
+          )
+        : await api.environments.rollback(
+            tenant,
+            id,
+            productionEnvironment,
+            result.version,
+            reason,
+          );
+      return moved.address;
     } catch {
       setFlash(tRef.current('edition.notGivenToUsers'));
+      return null;
     } finally {
       setPointerRound((r) => r + 1);
     }
@@ -1822,7 +1839,7 @@ export const Builder = ({
           ? 'I test'
           : init.status;
 
-  const setup = (only: SectionId[], area?: SetupArea) => (
+  const setup = (only: SectionId[], area?: SetupArea, showWebPage = true) => (
     <SetupTab
       area={area}
       {...(readOnly ? {} : { ask: send })}
@@ -1856,7 +1873,8 @@ export const Builder = ({
       sections={only}
       readOnly={readOnly}
       inUse={publishedDefinition}
-      productionHasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+      productionHasApp={productionHasApp}
+      showWebPage={showWebPage}
       fileInput={fileInput}
       {...(frontends ? { frontends } : {})}
       inputLockedIds={publishedFieldIds}
@@ -1875,7 +1893,7 @@ export const Builder = ({
         />
       }
       instructionsAssist={improveSlot}
-      assistantOff={assistantOff}
+      improveChip={improveChip}
       {...(service.spec.strategy.id === 'remote-agent'
         ? {}
         : {
@@ -2076,7 +2094,7 @@ export const Builder = ({
             />
           ) : item === 'channels' && !isNew ? (
             <>
-              {detail?.split('/')[1] ? null : setup(setupSections, item)}
+              {detail?.split('/')[1] ? null : setup(setupSections, item, false)}
               <ServiceChannels
                 api={api}
                 tenant={tenant}
@@ -2084,7 +2102,7 @@ export const Builder = ({
                 publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
                 onFrontends={setFrontends}
                 frontend={detail?.split('/')[1]}
-                hasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+                hasApp={productionHasApp}
                 listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
                 titled={false}
               />
@@ -2373,6 +2391,8 @@ export const Builder = ({
                 >
                   {t('edition.noAddress')}
                 </Link>
+              ) : addressOnPublish ? (
+                <span className="meta service-no-address">{t('edition.addressOnPublish')}</span>
               ) : null}
               <Button asChild variant="secondary" data-size="sm">
                 <a href={`#${servicePath(routeId, 'interface', '/preview')}`}>
@@ -2556,6 +2576,7 @@ export const Builder = ({
     const where = area === 'risk' ? 'risk' : area === 'guards' ? 'guards' : undefined;
     return {
       key,
+      ...(isGateProblem(p) ? { gate: true } : {}),
       text: t('publish.leftProblem', {
         problem: problem.message,
         area: area ? t(areaLabelKeys[area]) : problem.section,
@@ -2898,7 +2919,7 @@ export const Builder = ({
       ) : null;
     const v3Publish = onPublishPage
       ? {
-          blockers: left.map((l) => ({ key: l.key, text: l.text, href: l.href })),
+          blockers: left.map((l) => ({ key: l.key, text: l.text, href: l.href, gate: l.gate })),
           checking: check?.status === 'checking' || (draftBar && check?.status !== 'done'),
           problems: draftBar ? publishProblems : publishProblemsAfter,
           refusedGates: refusedGateIds([...(problems?.errors ?? []), ...checkProblems]),

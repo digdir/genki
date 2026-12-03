@@ -21,7 +21,8 @@ import { useT } from '../../i18n';
 import { useRights } from '../../Shell';
 import { useQualityStore } from './compare-store';
 import { useServiceV3 } from './context';
-import { useKr, useRunEstimate } from './money';
+import { useKr } from './money';
+import { useRunPrice } from './quality-run';
 import { MetaLine, revealInRail, scrollRailToEnd, SideAnswer, useModelName } from './run-answer';
 import { explainSteps, modelOfSteps, removedClaims } from './run-explain';
 import { ExplainList } from './run-explain-list';
@@ -220,7 +221,7 @@ export const TryPane = () => {
   const batchCount = quality.testSet?.cases ?? questions.length;
   const kr = useKr();
   const seconds = (ms: number) => formatSecondsShort(ms, f, t);
-  const batchEstimate = useRunEstimate()(batchCount);
+  const batchEstimate = useRunPrice(quality)(quality.testSet, batchCount);
 
   const stale = (answer: TryAnswer) =>
     !answer.proposal &&

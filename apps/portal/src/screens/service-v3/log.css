@@ -259,5 +259,6 @@
   .v3-log-table {
     display: block;
     overflow-x: auto;
+    position: relative;
   }
 }

@@ -3,7 +3,7 @@ import { useFormat } from '@genai/i18n/react';
 import { useId } from 'react';
 import type { PlaygroundResult, PlaygroundSource } from '../../api/playground';
 import { AnswerMarkdown, type CiteRenderer } from '../../components/AnswerMarkdown';
-import { formatKr, formatSecondsShort } from '../../data/playground';
+import { formatKr, formatSecondsShort, sourceUrl } from '../../data/playground';
 import { useT, type T } from '../../i18n';
 import { useServiceV3 } from './context';
 import { removedClaims } from './run-explain';
@@ -65,6 +65,7 @@ const Sources = ({ cited, prefix }: { cited: CitedSource[]; prefix: string }) =>
       <ol className="v3-run-sources-list" data-numbered={numbered || undefined}>
         {cited.map(({ n, source }) => {
           const place = placeOf(source, t);
+          const href = sourceUrl(source);
           return (
             <li
               key={`${n ?? ''}-${source.chunkId}`}
@@ -77,8 +78,8 @@ const Sources = ({ cited, prefix }: { cited: CitedSource[]; prefix: string }) =>
                 </span>
               )}
               <span>
-                {source.url ? (
-                  <Link href={source.url} target="_blank" rel="noopener noreferrer">
+                {href ? (
+                  <Link href={href} target="_blank" rel="noopener noreferrer">
                     {titleOf(source)}
                   </Link>
                 ) : (

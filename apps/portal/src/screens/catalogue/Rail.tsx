@@ -7,7 +7,7 @@ import { useT, type T } from '../../i18n';
 import type { ScreenProps } from '../../screen';
 import { needsRight, useRights } from '../../Shell';
 import { Loading } from '../../states';
-import type { SpecPatch } from '../../data/service-definition';
+import type { ServiceSpec, SpecPatch } from '../../data/service-definition';
 import { servicePath } from '../service/sections';
 import { entryHref, type Entry } from './entries';
 import { AddStepToRecipe } from './AddStepToRecipe';
@@ -18,7 +18,7 @@ import {
   applyProposal,
   pickableServices,
   testEditionSpec,
-  undoPatch,
+  undoProposal,
   writeToTestEdition,
   type Proposal,
 } from './test-edition';
@@ -76,7 +76,11 @@ const UseInService = ({
   const canWrite = useRights().has('manage-services');
   const [chosen, setChosen] = useState<string | undefined>(preset);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ id: string; name: string; undo: SpecPatch }>();
+  const [done, setDone] = useState<{
+    id: string;
+    name: string;
+    undo: (now: ServiceSpec) => SpecPatch;
+  }>();
   const [undone, setUndone] = useState(false);
   const [failure, setFailure] = useState('');
   const [services] = useAsync((signal) => pickableServices(api, tenant, signal), [api, tenant]);
@@ -106,7 +110,7 @@ const UseInService = ({
         api,
         tenant,
         done.id,
-        () => done.undo,
+        done.undo,
         t('catalogue.undoReason', { name: entry.name }),
       );
       setUndone(true);
@@ -164,15 +168,14 @@ const UseInService = ({
     setBusy(true);
     setFailure('');
     try {
-      let reverse: SpecPatch = {};
+      let reverse: (now: ServiceSpec) => SpecPatch = () => ({});
       await writeToTestEdition(
         api,
         tenant,
         service.id,
         (s) => {
-          const change = applyProposal(s, wanted);
-          reverse = undoPatch(s, change);
-          return change;
+          reverse = undoProposal(s, wanted);
+          return applyProposal(s, wanted);
         },
         t('catalogue.addReason', { name: entry.name }),
       );

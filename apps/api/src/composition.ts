@@ -62,6 +62,7 @@ import {
   type SkillFinder,
 } from '@genai/definitions';
 import {
+  claimCoverageMetric,
   contractAssertions,
   evalRunStrategy,
   InMemoryCandidateStore,
@@ -72,6 +73,8 @@ import {
   InMemoryTestSetStore,
   publishGate,
   retrievalRecall,
+  trajectoryChecks,
+  trajectoryId,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -120,7 +123,7 @@ import {
 } from '@genai/providers-mcp-client';
 import type { RegisteredAgent } from '@genai/strategy-remote';
 import { checkFlow } from '@genai/strategy-step-flow';
-import { platformActor, type Admin } from './admin.js';
+import { actorOf, platformActor, type Admin } from './admin.js';
 import { contentGatedKernel } from './content-reason.js';
 import {
   capabilityModes,
@@ -231,6 +234,7 @@ import {
   platformServiceConfig,
 } from '@genai/strategy-builder';
 import type { Hono, Env, MiddlewareHandler, Schema } from 'hono';
+import { memberNames } from './member-names.js';
 import {
   consoleAdminExtensions,
   registerConsoleRoutes,
@@ -246,7 +250,7 @@ import {
 } from './routes/portal-routes.js';
 import { tenantAccess } from './access.js';
 import { actorNames } from './actor-names.js';
-import { platformScope } from './config-store.js';
+import { platformScope, serialized } from './config-store.js';
 import {
   forTenant,
   operationsOverview,
@@ -270,6 +274,7 @@ import { blockDraftsModule } from './block-drafts.js';
 import { connectorCaller } from './design-connector/acting.js';
 import { blockCatalogueModule } from './block-catalogue.js';
 import { blockReviewsModule, createBlockReviewsModule } from './block-reviews.js';
+import { createServiceRequestsModule } from './service-requests.js';
 import { blockCasesModule } from './block-cases.js';
 import { realAnswersModule } from './real-answers.js';
 import { blockImportModule } from './block-import-routes.js';
@@ -341,7 +346,7 @@ import { demoCutModule } from './demo-cut-routes.js';
 import { playgroundModule } from './playground.js';
 import { proposalsModule } from './proposals.js';
 import { connectorsModule, privateNetworkRegistry } from './connectors.js';
-import { modelDisplayNames, ownedElsewhere } from './model-access.js';
+import { isCandidate, modelDisplayNames, modelsForTenant } from './model-access.js';
 import { qualityModule } from './quality.js';
 import { batchRunsModule } from './batch-run-routes.js';
 import { projectsModule } from './project-routes.js';
@@ -381,7 +386,8 @@ import {
   serviceAddressAction,
   type ClaimDeps,
   type HostnameSetup,
-  wantsAutoAddress,
+  addressDecision,
+  type AddressOutcome,
 } from './hostname-claims.js';
 import type { WorkloadTrust } from './binder-token.js';
 import { InMemoryHostnameClaims, type HostnameClaimStore } from '@genai/kernel';
@@ -444,6 +450,7 @@ import { taskExportModule } from './task-export.js';
 import { frontendOpenApiModule } from './frontend-openapi.js';
 import { servicesOpenApiModule } from './openapi/services.js';
 import { workOpenApiModule } from './openapi/work.js';
+import { withoutFeedback } from './timeline.js';
 import { schemasModule } from './schemas.js';
 import {
   mayInvokeServices,
@@ -751,6 +758,18 @@ export const defaultGates = new Map<string, Gate>([
       split: 'validation',
     } as Gate,
   ],
+  ...(['claim-support', 'citation-precision'] as const).map((metric): [string, Gate] => [
+    `${metric}-no-decrease`,
+    {
+      id: `${metric}-no-decrease`,
+      metric: `judge.${metric}`,
+      kind: 'no-decrease',
+      maxRegression: 0,
+      perTag: false,
+      split: 'validation',
+      mode: 'report',
+    } as Gate,
+  ]),
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1396,6 +1415,8 @@ export const createPlatform = async (input: PlatformInput) => {
     new Map<string, Evaluator>([
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
+      [trajectoryId, trajectoryChecks()],
+      ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
     ]);
@@ -1945,25 +1966,54 @@ export const createPlatform = async (input: PlatformInput) => {
   ) {
     if (definition.kind !== 'Service' || !hostnameSetup.zone) return;
     const { tenant, id } = definition.metadata as { tenant: string; id: string };
+    await serviceAddress(tenant, id, by, publisher, 'Adresse ved publisering');
+  }
+
+  const addressWrites = serialized();
+  function serviceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
+    return addressWrites(() => assignServiceAddress(tenant, service, by, publisher, reason));
+  }
+
+  async function assignServiceAddress(
+    tenant: string,
+    service: string,
+    by: string,
+    publisher: Principal | undefined,
+    reason: string,
+  ): Promise<AddressOutcome> {
     const operator =
       by.startsWith('operator:') || (publisher !== undefined && isOperator(publisher));
     try {
       const admin = claimHooks.admin;
-      if (!admin || !(await wantsAutoAddress(claimDeps(), tenant, id, { operator }))) return;
+      const decided = await addressDecision(claimDeps(), tenant, service, { operator });
+      if (decided.outcome !== 'assign') return decided;
+      if (!admin) return { outcome: 'failed' };
       const result = await admin.perform(platformActor('hostnames', tenant), serviceAddressAction, {
         tenant,
-        service: id,
+        service,
         by,
         byOperator: operator,
-        reason: 'Adresse ved publisering',
+        reason,
       });
-      if (!result.ok) input.logger?.('service address not assigned', { tenant, service: id });
+      if (result.ok) {
+        const now = await addressDecision(claimDeps(), tenant, service, { operator });
+        if (now.outcome !== 'assign') return now;
+      }
+      input.logger?.('service address not assigned', { tenant, service });
+      return { outcome: 'failed' };
     } catch (error) {
       input.logger?.('service address failed', {
         tenant,
-        service: id,
+        service,
         error: error instanceof Error ? error.name : 'unknown',
       });
+      return { outcome: 'failed' };
     }
   }
 
@@ -2316,6 +2366,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const consoleOperator: Principal = { kind: 'operator', issuer: 'platform', subject: 'console' };
   const consoleDeps: ConsoleDeps = {
     names: actorNames(configEntries),
+    memberNames: memberNames(configEntries),
     store: definitions,
     lifecycle: (tenant, service) => lifecycleOf(configEntries, tenant, service),
     pluginUsage: async () =>
@@ -2439,6 +2490,8 @@ export const createPlatform = async (input: PlatformInput) => {
     tenantOperations,
     drafts,
     evalSlots: caseSlots,
+    serviceAddress: (tenant, service, principal, reason) =>
+      serviceAddress(tenant, service, actorOf(principal.actor ?? principal), principal, reason),
     pinService: async (tenant, service, version) => {
       const compiled = (await definitions.capabilities()).find(
         (c) => c.service.tenant === tenant && c.service.id === service,
@@ -2467,7 +2520,7 @@ export const createPlatform = async (input: PlatformInput) => {
     tasks: taskIndex,
     inbox: (viewer) => collectInbox(modules, viewer),
     task: hidingInternalTasks(definitions, async (id) => (await taskStore.get(id))?.task),
-    events: (task) => log.read(task, 0, () => false),
+    events: (task) => withoutFeedback(log.read(task, 0, () => false)),
     webhooks,
     sync: resync,
     onChange: (topic, listener) => input.changes?.on(topic, listener) ?? (() => undefined),
@@ -2544,6 +2597,12 @@ export const createPlatform = async (input: PlatformInput) => {
     createKeyPoliciesModule({
       policies: keyPolicies,
       keys: apiKeys,
+    })(moduleDeps),
+    createServiceRequestsModule({
+      locked: input.lockdown !== undefined,
+      claims: hostnameSetup.claims,
+      clients,
+      ...(clock ? { now: () => new Date(clock()) } : {}),
     })(moduleDeps),
     createServiceDeleteModule({
       clients,
@@ -2670,6 +2729,8 @@ export const createPlatform = async (input: PlatformInput) => {
           evalCapability: evalCapability.descriptor.id,
           ...evalStores,
           runnable: (principal, capability) => resolvesTo(resolver, principal, capability),
+          runOf: async (id) => (await taskStore.get(id))?.task,
+          runEvents: (id) => log.read(id, 0, () => false),
         },
       });
     if (admin) {
@@ -2683,7 +2744,7 @@ export const createPlatform = async (input: PlatformInput) => {
         retentionOf: (capability) => retentionFor(settings, capability.service.tenant, capability),
         task: hidingInternalTasks(definitions, async (id) => (await taskStore.get(id))?.task),
         ...(taskIndex.envelopes ? { taskEnvelopes: taskIndex.envelopes } : {}),
-        events: (id) => log.read(id, 0, () => false),
+        events: (id) => withoutFeedback(log.read(id, 0, () => false)),
         ...(taskIndex.usageEvents ? { usageEvents: taskIndex.usageEvents } : {}),
         ...(taskIndex.eventsOfType ? { eventsOfType: taskIndex.eventsOfType } : {}),
         ...(taskStore.erasures
@@ -2787,12 +2848,13 @@ export const createPlatform = async (input: PlatformInput) => {
         return problem(c, 400, 'Invalid request', {
           errors: [{ path: 'residency', message: `unknown residency ${residency}` }],
         });
-      const visible = models
-        .describe()
-        .filter((m) => m.enabled && servesModelPort(m))
-        .filter(
-          (m) => !principal.tenant || !ownedElsewhere(config.catalog, m.id, principal.tenant),
-        );
+      const visible = principal.tenant
+        ? modelsForTenant(
+            { catalog: config.catalog, models },
+            principal.tenant,
+            principal.kind === 'operator',
+          )
+        : models.describe().filter((m) => m.enabled && servesModelPort(m));
       const displayNames = modelDisplayNames(visible);
       const { endpoints } = runtime.catalog.effective().models;
       const policy = principal.tenant
@@ -2837,6 +2899,7 @@ export const createPlatform = async (input: PlatformInput) => {
             ...(contextWindow === undefined ? {} : { contextWindow }),
             ...(releaseDate === undefined ? {} : { releaseDate }),
             recommended: recommended.has(id),
+            ...(isCandidate(config.catalog, id) ? { candidate: true } : {}),
             available: reason === undefined,
             ...(reason ? { reason } : {}),
           }),
@@ -3137,6 +3200,14 @@ export const createPlatform = async (input: PlatformInput) => {
     catalog: config.catalog,
     descriptors: runtime.descriptors,
     unmaskedInput,
+    serviceAddress: (tenant: string, service: string, principal: Principal) =>
+      serviceAddress(
+        tenant,
+        service,
+        actorOf(principal.actor ?? principal),
+        principal,
+        'Adresse ved publisering',
+      ),
     themeProblems: async (d: Definition) =>
       (await modules.find((m) => m.id === 'themes')?.checkPublish?.(d, d.metadata.tenant)) ?? [],
     liveSessions: runtime.liveSessions,

@@ -40,7 +40,7 @@ import {
   useNewServiceData,
 } from './NewServiceV3';
 import { Rail } from './Rail';
-import { recommendedRecipe, searchesDocuments } from './recommended';
+import { firstReadyRecipe, searchesDocuments } from './recommended';
 import type { RailPane } from './context';
 import { citesSources } from './step-flow';
 import './ask.css';
@@ -71,7 +71,7 @@ const ProposalCard = ({
   const toggle = (line: Line) => () => setEditing((now) => (now === line ? undefined : line));
   const set = (patch: Partial<NewProposal>) => onChange({ ...proposal, ...patch });
   const recipe = recipes.find((r) => r.ref === proposal.recipe);
-  const recommended = recommendedRecipe(recipes)?.ref;
+  const recommended = firstReadyRecipe(recipes)?.ref;
   const titleOf = (r: Recipe) => r.title[locale] || r.title.nb;
   const model = models.find((m) => m.id === proposal.model) ?? models[0];
   const setNames = proposal.sets.map((id) => sets.find((s) => s.id === id)?.name ?? id);
@@ -237,7 +237,7 @@ export const NewServiceAssistant = ({ api, tenant }: { api: ApiClient; tenant: s
     setPicked(next);
     newServiceStart.set({ sets: next });
   };
-  const first = recommendedRecipe(recipes);
+  const first = firstReadyRecipe(recipes);
   const needsSets = !!first && searchesDocuments(first);
 
   const propose = (event: FormEvent) => {

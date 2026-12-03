@@ -79,7 +79,11 @@ export const differences = (
   const costB = test.result?.costNok;
   const timeA = inUse.result?.timeMs;
   const timeB = test.result?.timeMs;
-  const sameCost = close(costA, costB, 0.1);
+  const sameCost =
+    close(costA, costB, 0.1) ||
+    (typeof costA === 'number' &&
+      typeof costB === 'number' &&
+      format.kr(costA) === format.kr(costB));
   const sameTime = close(timeA, timeB, 0.15);
   if (sameText && sameCost && sameTime)
     return [t('v3Try.sameAnswer'), ...changedLine(changes, t, false, false)];

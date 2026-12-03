@@ -167,13 +167,40 @@ interface Strategy {
   takes: { instructions: string; examples: string };
   newConfig: Record<string, unknown>;
   defaultInstructions?: { text: { en: string }; layered?: boolean };
+  phases?: StrategyPhase[];
   schema: string;
 }
+
+interface StrategyPhase {
+  id: string;
+  title: { en: string };
+  description: { en: string };
+  repeats?: boolean;
+  settings: string[];
+  instructions?: string;
+  models?: { use: string; fallback?: string }[];
+  tools: string[];
+}
+
+const phaseLine = (p: StrategyPhase, i: number) =>
+  [
+    `${i + 1}. ${p.title.en} (${p.id}${p.repeats ? ', repeats' : ''}): ${p.description.en}`,
+    p.settings.length ? `settings ${p.settings.join(', ')}` : '',
+    p.instructions ? `instructions in ${p.instructions}` : '',
+    p.models?.length
+      ? `models ${p.models.map((m) => (m.fallback ? `${m.use} (else ${m.fallback})` : m.use)).join(', ')}`
+      : '',
+    p.tools.length ? `tools ${p.tools.join(', ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 
 interface ModelOption {
   id: string;
   dataLocation: string | null;
   status: string;
+  candidate?: boolean;
+  price?: { inputPerThousand: number; outputPerThousand: number } | null;
 }
 
 interface CatalogModel {
@@ -432,7 +459,7 @@ const describeStrategy = tool({
   name: 'describe_strategy',
   title: 'Describe a way of working',
   description:
-    'Without an id, list the strategies a service can use. With an id, give the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
+    'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, models and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).optional().describe('A strategy id, e.g. rag-single-shot'),
@@ -472,8 +499,11 @@ const describeStrategy = tool({
     const builtInLead = found.defaultInstructions?.layered
       ? "Built-in sections, always used; the service's instructions are added after them, and promptSections edits one section:"
       : 'Built-in instructions, used when the service has none:';
+    const phases = found.phases?.length
+      ? `Phases, with the config keys under spec.strategy.config that tune each:\n${found.phases.map(phaseLine).join('\n')}\n`
+      : '';
     return {
-      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\nStarting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
+      text: `${found.id}@${found.version}: ${found.description.en}\nInstructions: ${found.takes.instructions}, examples: ${found.takes.examples}\n${phases}Starting config:\n${stringify(found.newConfig)}${builtIn ? `\n${builtInLead}\n${builtIn}\n` : ''}\nConfig keys:\n${JSON.stringify(config, null, 1)}`,
       data: { ...found, config },
     };
   },
@@ -503,8 +533,9 @@ const listModels = tool({
       return {
         id: m.id,
         status: m.status,
+        ...(m.candidate ? { candidate: true } : {}),
         dataLocation: m.dataLocation,
-        price: known?.price ?? null,
+        price: known?.price ?? m.price ?? null,
         capabilities: known?.capabilities ?? [],
         operations: known?.operations ?? ['chat'],
         available: known?.available ?? true,
@@ -515,7 +546,7 @@ const listModels = tool({
       text: models
         .map(
           (m) =>
-            `- ${m.id}: ${m.status.replace('_', ' ')}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
+            `- ${m.id}: ${m.status.replace('_', ' ')}${m.candidate ? ' (candidate, not released: only operators see it, in the playground, until it is released on the quality page)' : ''}${m.available ? '' : ` (not available: ${(m.reason ?? 'unknown').replace('_', ' ')})`}, data in ${m.dataLocation ?? 'unknown'}, serves ${m.operations.join(', ')}, ${m.price ? `${m.price.inputPerThousand} kr in / ${m.price.outputPerThousand} kr out per 1,000 tokens` : 'not priced'}`,
         )
         .join('\n'),
       data: { models },
@@ -1389,6 +1420,98 @@ const giveContentReason = tool({
   },
 });
 
+interface MemberName {
+  id: string;
+  name: string;
+  addedBy: string;
+  addedAt: string;
+  reason: string;
+  bound: boolean;
+  boundAt?: string;
+}
+
+const memberNameLine = (n: MemberName) =>
+  `${n.name} (id ${n.id}), added by ${n.addedBy} at ${n.addedAt}: ${n.reason}; ${n.bound ? `bound to a login at ${n.boundAt ?? 'an unknown time'}` : 'not bound yet'}`;
+
+const listMemberNames = tool({
+  name: 'list_member_names',
+  title: 'List the names whose BankID or MinID login gets member rights',
+  description:
+    "Operators only: the full names on genki's name list. In the test tier, a BankID or MinID login through the portal or console whose full name is on the list gets member rights in the platform organisation, never operator rights. The first login with a name binds the entry to that person; another person with the same name is refused.",
+  kind: 'read',
+  args: z.strictObject({}),
+  run: async ({ client }) => {
+    const { data } = await client.request<{ data: MemberName[] }>('GET', '/operator/member-names');
+    return {
+      text: data.length
+        ? untrusted(data.map(memberNameLine).join('\n'))
+        : 'The name list is empty: no BankID or MinID login gets rights by name.',
+      data: { names: data },
+    };
+  },
+});
+
+const addMemberName = tool({
+  name: 'add_member_name',
+  title: 'Put a full name on the name list',
+  description:
+    'Operators only: give the BankID or MinID login with this full name member rights in the test tier from its next login, never operator rights. Use the full name as in the national population register, at least two words. The first login with the name binds the entry to that person. Give the reason the person gave, in their words.',
+  kind: 'write',
+  args: z.strictObject({
+    name: z.string().min(1).max(200).describe('The full name, such as Kari Nordmann'),
+    reason: z.string().describe('Why this person gets access, at least 10 characters'),
+  }),
+  run: async ({ client }, { name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    const added = await client.request<MemberName>('POST', '/operator/member-names', {
+      body: { name },
+      reason: markedReason(reason),
+    });
+    return {
+      text: `Added ${added.name} (id ${added.id}). It counts from the next login.`,
+      data: { ...added },
+    };
+  },
+});
+
+const removeMemberName = tool({
+  name: 'remove_member_name',
+  title: 'Take a name off the name list',
+  description:
+    "Operators only: the next login with this name gets no rights by name. Removing a name and adding it again clears the person it was bound to. Give the entry's id from list_member_names, or the name as it is listed.",
+  kind: 'write',
+  args: z.strictObject({
+    id: z.string().min(1).optional().describe('The id from list_member_names'),
+    name: z.string().min(1).optional().describe('The name as it is listed'),
+    reason: z.string().describe('Why the name comes off the list, at least 10 characters'),
+  }),
+  run: async ({ client }, { id, name, reason }) => {
+    if (reason.trim().length < minimumReason)
+      return fail(`A reason of at least ${minimumReason} characters is required.`);
+    let target = id;
+    if (!target) {
+      if (!name) return fail('Give the id or the name.');
+      const wanted = name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('nb');
+      const { data } = await client.request<{ data: MemberName[] }>(
+        'GET',
+        '/operator/member-names',
+      );
+      target = data.find((n) => n.name.toLocaleLowerCase('nb') === wanted)?.id;
+      if (!target) return fail(`No name on the list is ${name}. See list_member_names.`);
+    }
+    const removed = await client.request<MemberName>(
+      'DELETE',
+      `/operator/member-names/${segment(target)}`,
+      { reason: markedReason(reason) },
+    );
+    return {
+      text: `Removed ${removed.name}. The next login with it gets no rights by name.`,
+      data: { ...removed },
+    };
+  },
+});
+
 const searchDataset = tool({
   name: 'search_dataset',
   title: 'Search a dataset',
@@ -1443,6 +1566,9 @@ export const adminTools: Tool[] = [
   explainRun,
   evaluateChange,
   giveContentReason,
+  listMemberNames,
+  addMemberName,
+  removeMemberName,
   ...blockTools,
 ];
 

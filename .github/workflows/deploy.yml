@@ -3,11 +3,6 @@ name: deploy
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target environment
-        type: choice
-        options: [test, prod]
-        default: test
       infrastructure:
         description: Apply the whole template, even when infra/ and its settings have not changed since the last full deploy
         type: boolean
@@ -17,12 +12,41 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ inputs.environment || 'test' }}
+  group: deploy-test
   cancel-in-progress: false
 
 jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proceed: ${{ steps.request.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          FORCE_INFRASTRUCTURE: ${{ inputs.infrastructure }}
+        run: |
+          result=$(bash scripts/deploy-request.sh)
+          echo "$result" >> "$GITHUB_OUTPUT"
+          if [ "$result" = proceed=false ]; then
+            echo "An overlapping request already deployed this commit. This duplicate is skipped; a fresh request or a re-run still deploys." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # Takes ci.yml's green run on this exact commit, from the merge queue or the push to main; `check` runs it otherwise.
   ci:
+    needs: request
+    if: needs.request.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -63,6 +87,8 @@ jobs:
 
   # Reuses the images images.yml built and attested on the push to main; builds those missing.
   build:
+    needs: request
+    if: needs.request.outputs.proceed == 'true'
     uses: ./.github/workflows/images.yml
     permissions:
       contents: read
@@ -119,6 +145,7 @@ jobs:
       SERVICE_ENTRA_GROUPS: ${{ vars.SERVICE_ENTRA_GROUPS }}
       SERVICE_ENTRA_CLIENT_IDS: ${{ vars.SERVICE_ENTRA_CLIENT_IDS }}
       ENTRA_EMAIL_DOMAIN: ${{ vars.ENTRA_EMAIL_DOMAIN }}
+      ACCESS_CONTACT: ${{ vars.ACCESS_CONTACT }}
       OPERATOR_CLIENT_IDS: ${{ vars.OPERATOR_CLIENT_IDS }}
       KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
       ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
@@ -190,7 +217,7 @@ jobs:
         run: |
           state=$(scripts/infra-state.sh infra/env/test.bicepparam "$RG" "$FORCE_INFRASTRUCTURE")
           echo "$state" >> "$GITHUB_OUTPUT"
-          echo "Candidate deploy applies the whole template: $(sed -n 's/^infrastructure=//p' <<< "$state")" >> "$GITHUB_STEP_SUMMARY"
+          echo "Candidate deploy applies infrastructure: $(sed -n 's/^infrastructure=//p' <<< "$state"); databases: $(sed -n 's/^databases=//p' <<< "$state")" >> "$GITHUB_STEP_SUMMARY"
       - name: stop every API revision but the live one
         if: env.ANSATTPORTEN_ISSUER != '' && steps.plan.outputs.live != ''
         env:
@@ -198,11 +225,6 @@ jobs:
           APP: ${{ steps.plan.outputs.app }}
           LIVE: ${{ steps.plan.outputs.live }}
         run: scripts/stop-unused-revisions.sh "$RG" "$APP" "$LIVE" all-but-live
-      - name: stop the worker before its new revision starts
-        if: env.ANSATTPORTEN_ISSUER != ''
-        env:
-          RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-        run: scripts/worker-revisions.sh "$RG" stop
       - id: deploy
         if: env.ANSATTPORTEN_ISSUER != ''
         run: |
@@ -212,17 +234,18 @@ jobs:
             --parameters infra/env/test.bicepparam \
             --parameters apiImage="${{ steps.plan.outputs.image }}" apiRevisionSuffix="${{ steps.plan.outputs.suffix }}" apiLiveRevision="${{ steps.plan.outputs.live }}" apiPreviousRevision="" workerImage="${{ steps.plan.outputs.worker }}" appsImage="${{ steps.plan.outputs.apps }}" doclingImage="${{ steps.plan.outputs.docling }}" recorderImage="${{ steps.plan.outputs.recorder }}" appVersion="${{ steps.plan.outputs.version }}" workerVersion="${{ steps.plan.outputs.worker_version }}" \
               candidate=true deployInfrastructure="${{ steps.infra.outputs.infrastructure }}" infraFingerprint="${{ steps.infra.outputs.fingerprint }}" \
+              deployDatabases="${{ steps.infra.outputs.databases }}" databaseFingerprint="${{ steps.infra.outputs.databaseFingerprint }}" \
             --query properties.outputs > outputs.json
           {
             echo "revision=$(jq -r .apiCandidateRevision.value outputs.json)"
             echo "url=$(jq -r .apiCandidateUrl.value outputs.json)"
           } >> "$GITHUB_OUTPUT"
-      - name: start the worker's newest revision
-        if: always() && env.ANSATTPORTEN_ISSUER != ''
+      - name: cancel an unfinished candidate deployment
+        if: always() && env.ANSATTPORTEN_ISSUER != '' && steps.deploy.outcome != 'success' && steps.deploy.outcome != 'skipped'
         env:
           RG: ${{ vars.AZURE_RESOURCE_GROUP }}
           DEPLOYMENT: genki-${{ github.run_id }}-${{ github.run_attempt }}-candidate
-        run: scripts/worker-revisions.sh "$RG" start "$DEPLOYMENT"
+        run: bash scripts/cancel-deployment.sh "$RG" "$DEPLOYMENT"
       - name: candidate health
         if: steps.deploy.outcome == 'success'
         run: |
@@ -396,6 +419,7 @@ jobs:
           SERVICE_ENTRA_GROUPS: ${{ vars.SERVICE_ENTRA_GROUPS }}
           SERVICE_ENTRA_CLIENT_IDS: ${{ vars.SERVICE_ENTRA_CLIENT_IDS }}
           ENTRA_EMAIL_DOMAIN: ${{ vars.ENTRA_EMAIL_DOMAIN }}
+          ACCESS_CONTACT: ${{ vars.ACCESS_CONTACT }}
           OPERATOR_CLIENT_IDS: ${{ vars.OPERATOR_CLIENT_IDS }}
           KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
           ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
@@ -413,12 +437,15 @@ jobs:
           state=$(scripts/infra-state.sh infra/env/test.bicepparam "${{ vars.AZURE_RESOURCE_GROUP }}" "$FORCE_INFRASTRUCTURE")
           infrastructure=$(sed -n 's/^infrastructure=//p' <<< "$state")
           fingerprint=$(sed -n 's/^fingerprint=//p' <<< "$state")
-          echo "Users' deploy applies the whole template: $infrastructure" >> "$GITHUB_STEP_SUMMARY"
+          databases=$(sed -n 's/^databases=//p' <<< "$state")
+          database_fingerprint=$(sed -n 's/^databaseFingerprint=//p' <<< "$state")
+          echo "Users' deploy applies infrastructure: $infrastructure; databases: $databases" >> "$GITHUB_STEP_SUMMARY"
           url=$(az deployment group create \
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
             --name "genki-${{ github.run_id }}-${{ github.run_attempt }}" \
             --parameters infra/env/test.bicepparam \
             --parameters deployInfrastructure="$infrastructure" infraFingerprint="$fingerprint" \
+            --parameters deployDatabases="$databases" databaseFingerprint="$database_fingerprint" \
             --parameters apiImage="${{ needs.candidate.outputs.image }}" apiRevisionSuffix="${{ needs.candidate.outputs.suffix }}" apiLiveRevision="${{ steps.api.outputs.live }}" apiPreviousRevision="${{ steps.api.outputs.previous }}" workerImage="${{ needs.build.outputs.worker }}" appsImage="${{ needs.build.outputs.apps }}" doclingImage="${{ needs.build.outputs.docling }}" recorderImage="${{ needs.build.outputs.recorder }}" appVersion="${{ needs.candidate.outputs.version }}" \
             --query properties.outputs.apiUrl.value -o tsv)
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -517,89 +544,3 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_SHA: ${{ github.sha }}
         run: node scripts/delivery.ts release
-
-  deploy-prod:
-    needs: [build, deploy-test]
-    if: >-
-      !cancelled() && needs.build.result == 'success' && needs.deploy-test.result == 'success' &&
-      github.event_name == 'workflow_dispatch' && inputs.environment == 'prod' && vars.PROD_READY == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: prod
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: required settings
-        env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
-          ANSATTPORTEN_ISSUER: ${{ vars.ANSATTPORTEN_ISSUER }}
-          ALTINN_PDP_URL: ${{ vars.ALTINN_PDP_URL }}
-        run: |
-          missing=""
-          for name in ACR_NAME ANSATTPORTEN_ISSUER ALTINN_PDP_URL; do
-            [ -n "${!name}" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then echo "Not set in the prod environment:$missing"; exit 1; fi
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - id: image
-        env:
-          ACR_NAME: ${{ vars.ACR_NAME }}
-          SOURCE_REGISTRY: ${{ needs.build.outputs.registry }}
-        run: |
-          server=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)
-          copy_image() {
-            digest="${2#*@}"
-            az acr import --name "$ACR_NAME" --registry "$SOURCE_REGISTRY" \
-              --source "$1@$digest" --image "$1:${{ github.sha }}" --force
-            echo "$3=$server/$1@$digest" >> "$GITHUB_OUTPUT"
-          }
-          copy_image genai-api "${{ needs.build.outputs.api }}" api
-          copy_image genai-worker "${{ needs.build.outputs.worker }}" worker
-          copy_image genai-apps "${{ needs.build.outputs.apps }}" apps
-          copy_image genai-docling "${{ needs.build.outputs.docling }}" docling
-      - id: deploy
-        env:
-          PG_ADMIN_GROUP_OBJECT_ID: ${{ vars.PG_ADMIN_GROUP_OBJECT_ID }}
-          PG_ADMIN_GROUP_NAME: ${{ vars.PG_ADMIN_GROUP_NAME }}
-          DEPLOY_PRINCIPAL_ID: ${{ vars.DEPLOY_PRINCIPAL_ID }}
-          ANSATTPORTEN_ISSUER: ${{ vars.ANSATTPORTEN_ISSUER }}
-          ALTINN_PDP_URL: ${{ vars.ALTINN_PDP_URL }}
-          ALTINN_PDP_MASKINPORTEN_CLIENT_ID: ${{ vars.ALTINN_PDP_MASKINPORTEN_CLIENT_ID }}
-          MASKINPORTEN_ISSUER: ${{ vars.MASKINPORTEN_ISSUER }}
-          MASKINPORTEN_TOKEN_URL: ${{ vars.MASKINPORTEN_TOKEN_URL }}
-          OPERATOR_SUBJECTS: ${{ vars.OPERATOR_SUBJECTS }}
-          CUSTOM_DOMAINS_STAGE: ${{ vars.CUSTOM_DOMAINS_STAGE }}
-          FOUNDRY_OPENAI_BASE_URL: ${{ vars.FOUNDRY_OPENAI_BASE_URL }}
-          FOUNDRY_CLAUDE_BASE_URL: ${{ vars.FOUNDRY_CLAUDE_BASE_URL }}
-          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
-          LANGFUSE_INSTANCE_RECEIVES_CONTENT: ${{ vars.LANGFUSE_INSTANCE_RECEIVES_CONTENT }}
-          PLATFORM_TENANT: ${{ vars.PLATFORM_TENANT }}
-          OPERATOR_ENTRA_GROUPS: ${{ vars.OPERATOR_ENTRA_GROUPS }}
-          MEMBER_ENTRA_GROUPS: ${{ vars.MEMBER_ENTRA_GROUPS }}
-          SERVICE_ENTRA_GROUPS: ${{ vars.SERVICE_ENTRA_GROUPS }}
-          SERVICE_ENTRA_CLIENT_IDS: ${{ vars.SERVICE_ENTRA_CLIENT_IDS }}
-          ENTRA_EMAIL_DOMAIN: ${{ vars.ENTRA_EMAIL_DOMAIN }}
-          KNOWLEDGE_SERVER_STAGE: ${{ vars.KNOWLEDGE_SERVER_STAGE }}
-          ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
-        run: |
-          url=$(az deployment group create \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "genki-${{ github.run_id }}" \
-            --parameters infra/env/prod.bicepparam \
-            --parameters apiImage="${{ steps.image.outputs.api }}" workerImage="${{ steps.image.outputs.worker }}" appsImage="${{ steps.image.outputs.apps }}" doclingImage="${{ steps.image.outputs.docling }}" appVersion="${{ github.sha }}" \
-            --query properties.outputs.apiUrl.value -o tsv)
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-      - name: smoke
-        run: |
-          for _ in $(seq 1 60); do
-            body=$(curl -fsS --max-time 10 "${{ steps.deploy.outputs.url }}/health" || true)
-            if echo "$body" | jq -e --arg v "${{ github.sha }}" '.version == $v and (.modelDiscovery.state // "ok") == "ok" and [(.catalog.skipped // [])[] | select(.unused != true)] == []' >/dev/null 2>&1; then echo "$body"; exit 0; fi
-            sleep 5
-          done
-          echo "health check did not report ${{ github.sha }} with its models found and no catalog entry skipped that something uses: $body"; exit 1

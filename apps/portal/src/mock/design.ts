@@ -16,6 +16,7 @@ import type {
   ImportResult,
   OpenHandoff,
 } from '../api/design';
+import builtInBlocks from './builtin-blocks.json';
 import type { MockHandler, MockRequest } from '../mock';
 import { starterDeclarative, type BlockDraft } from '../screens/design/definitions';
 import { diffDocs, findNode, setIn, type Doc } from '../screens/design/studio-model';
@@ -276,47 +277,35 @@ const edition = (
 const figurBundle =
   "genki.onRender(({ data }) => { document.body.textContent = 'Figur: ' + (data.question?.text ?? ''); });\n";
 
-const builtIn = (
-  id: string,
-  nb: string,
-  en: string,
-  zones: BlockZone[],
-  at: string,
-  used: number,
-  props?: NonNullable<BlockDraft['spec']['props']>,
-): MockBlock => ({
-  publisher: genki,
-  id,
-  builtIn: true,
-  editions: [
-    edition(
-      1,
-      at,
-      'Fra genki',
-      {
-        apiVersion: 'genai/v1',
-        kind: 'Block',
-        metadata: { tenant: genki, id, name: nb },
-        spec: {
-          tier: 'built-in',
-          builtIn: id,
-          title: { nb, en },
-          zones,
-          sharing: 'everyone',
-          ...(props ? { props } : {}),
+const builtIn = (id: string, at: string, used: number): MockBlock => {
+  const seed = builtInBlocks.find((b) => b.id === id) as (typeof builtInBlocks)[number];
+  return {
+    publisher: genki,
+    id,
+    builtIn: true,
+    editions: [
+      edition(
+        1,
+        at,
+        'Fra genki',
+        {
+          apiVersion: 'genai/v1',
+          kind: 'Block',
+          metadata: { tenant: genki, id, name: seed.name },
+          spec: seed.spec as BlockDraft['spec'],
         },
-      },
-      {},
-      'genki',
-    ),
-  ],
-  usedIn: Array.from({ length: used }, (_, i) => ({
-    service: `tjeneste-${i + 1}`,
-    name: `Tjeneste ${i + 1}`,
-    inUse: 1,
-    hasTest: true,
-  })),
-});
+        {},
+        'genki',
+      ),
+    ],
+    usedIn: Array.from({ length: used }, (_, i) => ({
+      service: `tjeneste-${i + 1}`,
+      name: `Tjeneste ${i + 1}`,
+      inUse: 1,
+      hasTest: true,
+    })),
+  };
+};
 
 export const exampleDesignBlocks = (): MockBlock[] => [
   {
@@ -450,37 +439,13 @@ export const exampleDesignBlocks = (): MockBlock[] => [
       ),
     ],
   },
-  builtIn('chat', 'Samtale', 'Conversation', ['main'], '2026-11-17T08:00:00Z', 4),
-  builtIn(
-    'threads',
-    'Tidligere samtaler',
-    'Earlier conversations',
-    ['primary'],
-    '2026-11-12T08:00:00Z',
-    4,
-  ),
-  builtIn('filter', 'Filter', 'Filter', ['primary', 'secondary'], '2026-11-12T08:00:00Z', 2),
-  builtIn('sources', 'Kilder', 'Sources', ['main', 'secondary'], '2026-11-17T08:00:00Z', 3),
-  builtIn('approach', 'Fremgangsmåte', 'Approach', ['main'], '2026-11-17T08:00:00Z', 3, {
-    type: 'object',
-    properties: {
-      level: {
-        type: 'string',
-        enum: ['standard', 'detailed'],
-        default: 'standard',
-        'x-label': 'builder.approachLevel',
-      },
-    },
-  } as NonNullable<BlockDraft['spec']['props']>),
-  builtIn(
-    'document-view',
-    'Dokumentvisning',
-    'Document view',
-    ['secondary'],
-    '2026-11-12T08:00:00Z',
-    1,
-  ),
-  builtIn('settings', 'Mine innstillinger', 'My settings', ['primary'], '2026-11-12T08:00:00Z', 2),
+  builtIn('chat', '2026-11-17T08:00:00Z', 4),
+  builtIn('threads', '2026-11-12T08:00:00Z', 4),
+  builtIn('filter', '2026-11-12T08:00:00Z', 2),
+  builtIn('sources', '2026-11-17T08:00:00Z', 3),
+  builtIn('approach', '2026-11-17T08:00:00Z', 3),
+  builtIn('document-view', '2026-11-12T08:00:00Z', 1),
+  builtIn('settings', '2026-11-12T08:00:00Z', 2),
   {
     publisher: genki,
     id: 'kudos-dokumentkort',
@@ -699,13 +664,26 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     return req.json(result);
   };
 
+  let authorized = true;
+  const lastUsedAt = () => new Date(Date.now() - 4 * 60_000).toISOString();
+
   const connector = (req: MockRequest, rest: string[]) => {
     const { method } = req;
     if (method === 'GET' && rest.length === 0)
       return req.json({
         url: 'http://localhost:8080/mcp/design',
-        lastUsedAt: '2026-11-28T14:05:00.000Z',
+        ...(authorized ? { lastUsedAt: lastUsedAt() } : {}),
       });
+    if (method === 'GET' && rest[0] === 'status')
+      return req.json(
+        authorized
+          ? {
+              authorized,
+              authorizedUntil: new Date(Date.now() + 6 * 3600_000).toISOString(),
+              lastUsedAt: lastUsedAt(),
+            }
+          : { authorized },
+      );
     if (rest[0] === 'requests' && rest[1] === 'gone') return req.notFound();
     if (method === 'GET' && rest[0] === 'requests' && rest[1])
       return req.json({
@@ -724,7 +702,10 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
             : 'https://claude.ai/api/mcp/auth_callback?error=access_denied&state=s',
       });
     }
-    if (method === 'DELETE' && rest[0] === 'grants') return req.json({ ended: 2 });
+    if (method === 'DELETE' && rest[0] === 'grants') {
+      authorized = false;
+      return req.json({ ended: 2 });
+    }
     return req.notFound();
   };
 
@@ -782,6 +763,7 @@ export const designMock = (options: DesignMockOptions = {}): MockHandler => {
     }
     if (!handoff) return req.notFound();
     handoffReads += 1;
+    if (authorized) handoff.readAt ??= new Date().toISOString();
     if (!handoff.answered && handoffReads > 1) {
       const version = answer(tenant, handoff);
       if (version) handoff.answered = { edition: version, at: new Date().toISOString() };

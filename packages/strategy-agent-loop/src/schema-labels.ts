@@ -52,6 +52,10 @@ const nb = {
     help: 'Uten fotnoter i svaret følger alt som ble lest.',
     values: { cited: 'Bare de svaret viser til', read: 'Alt som ble lest' },
   },
+  strictAnswers: {
+    label: 'Strenge kildekrav til svaret',
+    help: 'Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
+  },
   search: { label: 'Søk' },
   'search.titleOverlapWeight': { label: 'Vekt på treff i tittelen' },
   'search.strategyQuota': { label: 'Treff sikret per søkemåte' },
@@ -66,6 +70,20 @@ const nb = {
       'sufficiency-gate': 'Sjekk av om grunnlaget er nok',
       'grounding-gate': 'Sjekk av at svaret har grunnlag',
       'response-validation': 'Kontroll av svaret',
+    },
+  },
+  verification: {
+    label: 'Kontroll av svaret',
+    help: 'Underveis vurderer grunnlaget i hver runde. Til slutt sjekker hver påstand mot det som ble lest én gang etter at agenten er ferdig, og tar ut påstander uten støtte.',
+    values: { cascade: 'Underveis', final: 'Til slutt' },
+  },
+  abstain: { label: 'Når kildene ikke dekker alt' },
+  'abstain.partial': {
+    label: 'Et delvis svar',
+    help: 'Gjelder bare kontroll til slutt. Et svar uten noen påstand med støtte blir alltid at kildene ikke dekker spørsmålet.',
+    values: {
+      gaps: 'Vises med det som mangler',
+      'not-covered': 'Blir at kildene ikke dekker spørsmålet',
     },
   },
 } satisfies Record<string, LabelText>;
@@ -122,6 +140,10 @@ const en: Record<keyof typeof nb, LabelText> = {
     help: 'An answer without footnotes returns everything read.',
     values: { cited: 'Only those the answer cites', read: 'Everything read' },
   },
+  strictAnswers: {
+    label: 'Strict source rules for the answer',
+    help: 'An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.',
+  },
   search: { label: 'Search' },
   'search.titleOverlapWeight': { label: 'Weight of matches in the title' },
   'search.strategyQuota': { label: 'Results kept per search method' },
@@ -136,6 +158,20 @@ const en: Record<keyof typeof nb, LabelText> = {
       'sufficiency-gate': 'Check that the basis is enough',
       'grounding-gate': 'Check that the answer is grounded',
       'response-validation': 'Check of the answer',
+    },
+  },
+  verification: {
+    label: 'Check of the answer',
+    help: 'Along the way judges the basis in every round. At the end checks each claim against what was read, once, after the agent is done, and removes claims without support.',
+    values: { cascade: 'Along the way', final: 'At the end' },
+  },
+  abstain: { label: 'When the sources do not cover everything' },
+  'abstain.partial': {
+    label: 'A partial answer',
+    help: 'Applies only to the check at the end. An answer with no supported claim always becomes that the sources do not cover the question.',
+    values: {
+      gaps: 'Is shown with what is missing',
+      'not-covered': 'Becomes that the sources do not cover the question',
     },
   },
 };
@@ -153,6 +189,9 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     noToolCallRetry: { 'x-advanced': true },
     citeBy: { 'x-advanced': true },
     sources: { 'x-advanced': true },
+    verification: { 'x-advanced': true },
+    abstain: { 'x-advanced': true },
+    strictAnswers: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },
 };

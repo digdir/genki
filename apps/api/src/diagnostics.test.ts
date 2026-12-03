@@ -16,6 +16,14 @@ const signal = new AbortController().signal;
 const people: Record<string, Principal> = {
   operator: { kind: 'operator', issuer: 'test', subject: 'drift' },
   kari: { kind: 'employee', issuer: 'test', subject: 'kari', tenant },
+  ola: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'ola',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services'] }],
+  },
+  per: { kind: 'employee', issuer: 'test', subject: 'per', tenant: other },
 };
 
 const compiled = (
@@ -125,6 +133,22 @@ const boot = async () => {
       ],
     }),
     noticeEvent(4, { kind: 'read', chunks: [{ id: 'e', document: 'd4', position: 0 }] }),
+    {
+      ...noticeEvent(5, {}),
+      type: 'kernel.result',
+      data: [
+        {
+          mime: 'text/plain',
+          body: { kind: 'text', text: 'Svar [1][2].' },
+          meta: {
+            citations: [
+              { index: 1, chunkId: 'e' },
+              { index: 2, chunkId: 'a' },
+            ],
+          },
+        },
+      ],
+    },
   ];
   const app = new Hono();
   mountDiagnostics(app, {
@@ -287,6 +311,45 @@ describe('operator diagnostics', () => {
       { chunks: [{ chunkId: 'a', document: 'd1', position: 0 }], auto: true },
       { chunks: [{ chunkId: 'e', document: 'd4', position: 0 }], auto: false },
     ]);
+  });
+
+  it('attribution gives the chunks the answer cites as the last stage of the funnel', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`);
+    expect(res.body.cited).toEqual([
+      { chunkId: 'e', document: 'd4', position: 0 },
+      { chunkId: 'a', document: 'd1', position: 0 },
+    ]);
+  });
+
+  it('attribution is open to someone who manages services in the organisation that owns the run', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'kari',
+    });
+    expect(res.status).toBe(200);
+    expect((res.body.read as { chunkId: string }[]).map((h) => h.chunkId)).toEqual(['a', 'e']);
+  });
+
+  it('attribution refuses a member without manage-services', async () => {
+    const { send } = await boot();
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'ola',
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('attribution refuses someone from another organisation, by its path or by a run id', async () => {
+    const { send } = await boot();
+    const ours = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`, {
+      who: 'per',
+    });
+    const throughOwn = await send('GET', `/tenants/${other}/diagnostics/tasks/t1/attribution`, {
+      who: 'per',
+    });
+    expect(ours.status).toBe(404);
+    expect(throughOwn.status).toBe(404);
+    expect(throughOwn.body).not.toHaveProperty('read');
   });
 
   it('attribution refuses a task from another tenant', async () => {

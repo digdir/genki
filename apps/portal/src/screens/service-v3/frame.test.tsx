@@ -6,6 +6,8 @@ import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
 import { clampRail, railMax, railMin, storedRailWidth } from './Rail';
+import { forgetChosenEditions } from './ServiceV3Page';
+import { forgetSetupNotices } from './SetupV3';
 import { v3Redirect, v3TabOf } from './tabs';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
@@ -42,7 +44,11 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetChosenEditions();
+  forgetSetupNotices();
+});
 
 describe('the service page without the v3 flag', () => {
   it('keeps today’s tabs and header, with no rail', async () => {

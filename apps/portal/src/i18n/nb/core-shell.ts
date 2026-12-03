@@ -91,6 +91,7 @@ export const devTools = defineNamespace({
   guardrailsDesc:
     'Regler virksomheten deler. Regler merket som obligatoriske gjelder alle tjenestene, de andre velger hver tjeneste selv.',
   guardrailsNotAvailable: 'Felles regler vises når portalen er koblet til plattformen.',
+  settings: 'Innstillingsnøkler',
   api: 'API-referanse og dokumentasjon',
   apiDesc: 'Referansen til API-et og dokumentasjon for utviklere.',
   openLog: 'Åpne Logg',
@@ -133,6 +134,7 @@ export const profile = defineNamespace({
   themeLight: 'Lyst',
   themeDark: 'Mørkt',
   themeAuto: 'Følg systemet',
+  christmas: 'Julepynt',
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',

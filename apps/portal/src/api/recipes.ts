@@ -7,7 +7,6 @@ export interface Recipe {
   version: number;
   origin: 'own' | 'shared';
   shared?: boolean;
-  recommended?: boolean;
   name?: string;
   title: { nb: string; en: string };
   summary: { nb: string; en: string };

@@ -242,8 +242,18 @@ export const ModelSection = ({
   const f = useFormat();
   const text = useModelText();
   const kroner = useKr();
-  const { api, tenant, live, definition, inUse, inUseVersion, patch, readOnly, edition } =
-    useServiceV3();
+  const {
+    api,
+    tenant,
+    live,
+    definition,
+    inUse,
+    inUseVersion,
+    draftRevision,
+    patch,
+    readOnly,
+    edition,
+  } = useServiceV3();
   const { isOpen, openIt, close } = useOpenRow('model');
   const { notify } = useNotice();
   const current = definition.spec.model.primary;
@@ -285,6 +295,7 @@ export const ModelSection = ({
         )
       : runs,
     inUseVersion,
+    draftRevision,
   );
   const own = measured.get(modelKey(current));
   const estimate = listEstimates(definition);
@@ -335,7 +346,7 @@ export const ModelSection = ({
             measured={measured}
             estimate={estimate}
             onPick={(next) => {
-              const change = withModel(definition.spec, next.id, next.residency);
+              const change = withModel(definition.spec, next.id);
               notify({
                 section: 'omrade-model',
                 text: t('v3Setup.savedInTest'),

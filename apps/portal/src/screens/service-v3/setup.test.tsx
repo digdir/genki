@@ -7,9 +7,11 @@ import { mockAnsattporten } from '../../auth';
 import { mockFetch } from '../../mock';
 import { kari, renderLive } from '../../test-utils';
 import { changedLines, headingsOf } from './setup-instructions';
+import { forgetChosenEditions } from './ServiceV3Page';
+import { forgetSetupNotices } from './SetupV3';
 import { exampleModels } from '../../mock';
 import { formatKr } from '../../data/playground';
-import { agentAnswerTokens, listCostPerAnswer, roundKr } from '../../model-cost';
+import { agentAnswerTokens, judgeTokensFor, listCostPerAnswer } from '../../model-cost';
 import { catalogModelName, measuredByModel, modelRows, visibleRows } from './setup-models';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
@@ -68,7 +70,11 @@ beforeEach(() => {
   window.localStorage.clear();
   window.location.hash = '';
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetChosenEditions();
+  forgetSetupNotices();
+});
 
 describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
   it("resetting the settings keeps the agent's way of working and instructions, and never calls it «Anbefalt oppsett»", async () => {
@@ -931,7 +937,7 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
   });
 });
 
-describe('Oppsett, round 4', { timeout: 30_000 }, () => {
+describe('Oppsett names models and saves a pick in the testutgave', { timeout: 30_000 }, () => {
   it('names a model by its catalogue display name, also when a run gives a short label', () => {
     const models = [{ id: 'aivar/qwen3-8', name: 'Qwen3 8B' }];
     expect(catalogModelName('aivar/qwen3-8', models)).toBe('Qwen3 8B');
@@ -1113,7 +1119,7 @@ describe('the header list of unpublished changes', { timeout: 30_000 }, () => {
 
 const withQuality = { features: { ...v3On.features, quality: { example: true } } };
 
-describe('Oppsett, round 5', { timeout: 30_000 }, () => {
+describe('the I bruk view says what the testutgave changed', { timeout: 30_000 }, () => {
   it('the I bruk view names what the testutgave changed and counts its lines from I bruk', async () => {
     await renderLive(
       '#/services/rapportassistenten/setup?edition=in-use',
@@ -1170,13 +1176,17 @@ describe('Oppsett, round 5', { timeout: 30_000 }, () => {
     expect(document.body.textContent).not.toMatch(/Agent \(søker selv\)/);
   });
 
-  it('Kvalitet prices a run of the test set from the model list price per answer', async () => {
+  it('Kvalitet prices a run of the test set from the list price per answer and its judge calls', async () => {
     await renderLive('#/services/rapportassistenten/quality', withQuality);
     const run = await screen.findByRole('button', { name: /^Kjør \(ca\./ }, { timeout: 15_000 });
     const price = exampleModels.find((m) => m.name === 'Borealis 27B' && m.price)?.price;
-    if (!price) throw new Error('Borealis 27B has no list price');
+    const judge = exampleModels.find((m) => m.id === 'aivar/nora-70b')?.price;
+    if (!price || !judge) throw new Error('Borealis 27B or Nora 70B has no list price');
     const cases = Number(/(\d+) testspørsmål/.exec(document.body.textContent ?? '')?.[1]);
-    const expected = formatKr(roundKr(listCostPerAnswer(price, agentAnswerTokens)) * cases);
+    const perCase =
+      listCostPerAnswer(price, agentAnswerTokens) +
+      listCostPerAnswer(judge, judgeTokensFor(agentAnswerTokens));
+    const expected = formatKr(perCase * cases);
     expect(run.textContent).toBe(`Kjør (ca. ${expected})`);
   });
 
@@ -1190,7 +1200,7 @@ describe('Oppsett, round 5', { timeout: 30_000 }, () => {
   });
 });
 
-describe('Oppsett and Kvalitet, round 6', { timeout: 30_000 }, () => {
+describe('the model picker and Kvalitet name figures in plain words', { timeout: 30_000 }, () => {
   it('the model table names each choice «Velg …» and marks models processed outside EU/EØS as not allowed', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await screen.findByRole('heading', { level: 2, name: 'Modell' }, { timeout: 15_000 });
@@ -1240,8 +1250,8 @@ describe('Oppsett and Kvalitet, round 6', { timeout: 30_000 }, () => {
   });
 });
 
-describe('Oppsett and Kvalitet, round 7', { timeout: 30_000 }, () => {
-  it('the I bruk view shows I bruk’s own measured price on the model card, never the testutgave’s', async () => {
+describe('prices and source rules are named per edition', { timeout: 30_000 }, () => {
+  it('the I bruk view shows a measured price or none on the model card, never an estimate', async () => {
     await renderLive('#/services/rapportassistenten/setup?edition=in-use', withQuality);
     const model = await section('Modell');
     const card = model.querySelector('.v3-setup-model') as HTMLElement;
@@ -1249,7 +1259,7 @@ describe('Oppsett and Kvalitet, round 7', { timeout: 30_000 }, () => {
     expect(card.textContent).not.toMatch(/beregnet/);
   });
 
-  it('the picker marks each price as målt or beregnet, the in-use model as «Brukes nå», and each edition’s quality on its own line', async () => {
+  it('the picker prices a model as beregnet once the draft changed after its run, marks the in-use model «Brukes nå», and each edition’s quality on its own line', async () => {
     await renderLive('#/services/rapportassistenten/setup', withQuality);
     await section('Modell');
     fireEvent.click(await screen.findByRole('button', { name: 'Bytt modell' }));
@@ -1257,7 +1267,7 @@ describe('Oppsett and Kvalitet, round 7', { timeout: 30_000 }, () => {
     const row = (await within(table).findByRole('radio', { name: 'Velg Borealis 27B' })).closest(
       'tr',
     ) as HTMLElement;
-    await waitFor(() => expect(row.querySelectorAll('td')[3]?.textContent).toMatch(/målt$/));
+    await waitFor(() => expect(row.querySelectorAll('td')[3]?.textContent).toMatch(/beregnet$/));
     const lines = [
       ...(row.querySelectorAll('td')[4]?.querySelectorAll('.v3-setup-score-line') ?? []),
     ];

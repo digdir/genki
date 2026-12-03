@@ -6,29 +6,24 @@ import { SettingsForm } from './step-agent';
 
 type Raw = Record<string, unknown>;
 
-const phaseKeys: Record<string, string[][]> = {
-  'agent-loop': [
-    [],
-    ['maxIterations', 'temperature', 'budget', 'search'],
-    ['evaluatorTemperature'],
-    [
-      'synthesisTemperature',
-      'synthesisMaxTokens',
-      'instructionsInAnswer',
-      'citeBy',
-      'sources',
-      'generationPrompt',
-    ],
-  ],
-};
+const tunes = (paths: readonly string[] | undefined, key: string) =>
+  (paths ?? []).some((path) => path === key || path.startsWith(`${key}.`));
 
-export const phaseGroups = (strategy: string, phases: number, keys: string[]) => {
-  const map = phaseKeys[strategy] ?? [];
-  const groups = Array.from({ length: phases }, (_, i) =>
-    keys.filter((key) => map[i]?.includes(key)),
+export const phaseGroups = (
+  phases: readonly { settings?: readonly string[] }[] | undefined,
+  count: number,
+  keys: string[],
+) => {
+  const home = (key: string) => {
+    const owners = (phases ?? []).flatMap((phase, i) => (tunes(phase.settings, key) ? [i] : []));
+    const [only] = owners;
+    return owners.length === 1 && only !== undefined && only < count ? only : undefined;
+  };
+  const homes = new Map(keys.map((key) => [key, home(key)]));
+  const groups = Array.from({ length: count }, (_, i) =>
+    keys.filter((key) => homes.get(key) === i),
   );
-  const placed = new Set(groups.flat());
-  return { groups, rest: keys.filter((key) => !placed.has(key)) };
+  return { groups, rest: keys.filter((key) => homes.get(key) === undefined) };
 };
 
 const isAdvanced = (schema: unknown) =>
@@ -40,7 +35,7 @@ const withoutAdvancedMark = (schema: unknown) => {
 };
 
 export const PhaseSettings = ({
-  strategy,
+  phaseMap,
   schema,
   phases,
   value,
@@ -48,10 +43,12 @@ export const PhaseSettings = ({
   onChange,
   title,
   lead,
+  models,
 }: {
   title: string;
   lead: string;
-  strategy: string;
+  models?: (string | undefined)[] | undefined;
+  phaseMap: readonly { settings?: readonly string[] }[] | undefined;
   schema: UiSchema;
   phases: [title: string, description: string, repeats?: boolean][];
   value: Raw;
@@ -62,7 +59,7 @@ export const PhaseSettings = ({
   const [advanced, setAdvanced] = useState(false);
   const props = (schema.properties ?? {}) as Record<string, unknown>;
   const keys = Object.keys(props);
-  const { groups, rest } = phaseGroups(strategy, phases.length, keys);
+  const { groups, rest } = phaseGroups(phaseMap, phases.length, keys);
   const anyAdvanced = keys.some((key) => isAdvanced(props[key]));
   const subSchema = (picked: string[]): UiSchema | undefined => {
     const shown = picked.filter((key) => advanced || !isAdvanced(props[key]));
@@ -123,6 +120,9 @@ export const PhaseSettings = ({
                 ) : null}
               </Heading>
               <p className="v3-note">{description}</p>
+              {models?.[i] ? (
+                <p className="v3-note">{t('v3Advanced.phaseModel', { models: models[i] })}</p>
+              ) : null}
               {form(groups[i] ?? [], `phase-${i}`)}
             </div>
           </li>

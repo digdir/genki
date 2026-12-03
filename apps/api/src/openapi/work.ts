@@ -12,6 +12,7 @@ import {
   scoreStates,
   splits,
   testCase,
+  testSetEvaluator,
 } from '@genai/eval';
 import { customRuleSpec, ruleKinds } from '@genai/guardrails';
 import { hookPoints, hookSpec } from '@genai/hooks';
@@ -87,6 +88,16 @@ const operatorOnly = {
 
 const member = 'Any member of the tenant, or an operator';
 const operator = 'Operators only';
+
+const MemberName = z.object({
+  id: z.string(),
+  name: z.string(),
+  addedBy: z.string(),
+  addedAt: z.string(),
+  reason: z.string(),
+  bound: z.boolean(),
+  boundAt: z.string().optional(),
+});
 const audited = 'Audited.';
 const notAudited = 'Not in the audit log.';
 const described = (right: string, audit: string, more = '') =>
@@ -1245,6 +1256,45 @@ const taskRoutes: RouteConfig[] = [
       ...operatorOnly,
     },
   }),
+  createRoute({
+    method: 'get',
+    path: '/operator/member-names',
+    summary:
+      'The full names whose BankID or MinID login gets member rights in the test tier, with who added each and why',
+    description: described(operator, notAudited),
+    responses: {
+      200: json(z.object({ data: z.array(MemberName) }), 'Names'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/operator/member-names',
+    summary: 'Put a full name on the list; the first login with it binds the entry to that person',
+    description: described(operator, audited),
+    request: {
+      headers: operatorWriteHeaders,
+      body: body(z.object({ name: z.string().min(1).max(200) })),
+    },
+    responses: {
+      200: json(MemberName, 'Added'),
+      400: problem('Missing change reason, not a full name, or already on the list'),
+      ...operatorOnly,
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/operator/member-names/{id}',
+    summary: 'Take a name off the list; its next login gets no rights by name',
+    description: described(operator, audited),
+    request: { params: z.object({ id: z.string() }), headers: operatorWriteHeaders },
+    responses: {
+      200: json(MemberName, 'Removed'),
+      400: problem('Missing change reason'),
+      404: problem('No such name on the list'),
+      ...operatorOnly,
+    },
+  }),
 ];
 
 const TestSetShape = {
@@ -1260,6 +1310,7 @@ const TestSetShape = {
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z.array(testSetEvaluator).optional(),
     cases: z.array(testCase),
   }),
 };
@@ -1272,6 +1323,12 @@ const TestSetInput = z
     service: z.string().optional(),
     corpus: z.string().optional(),
     provenance: z.record(z.string(), z.unknown()).optional(),
+    evaluators: z
+      .array(testSetEvaluator)
+      .optional()
+      .describe(
+        'Evaluators the test set turns on beside the default ones, each with its judge model',
+      ),
     cases: z
       .array(z.record(z.string(), z.unknown()))
       .optional()
@@ -1467,10 +1524,15 @@ const ServiceEvalRun = z
 
 const FeedbackView = z.object({
   rating: z.enum(['up', 'down']),
-  at: z.string().describe('Only the date while fewer than five share the rating'),
-  task: z.string().optional(),
-  comment: z.string().optional(),
-  reasons: z.array(z.string()).optional(),
+  at: z.string().describe('The day, YYYY-MM-DD, never the time'),
+  question: z
+    .string()
+    .optional()
+    .describe(
+      'What was asked, with names removed and cut at 300 characters; only for callers with manage-services, for runs made in the tenant, never for an erased run',
+    ),
+  comment: z.string().optional().describe('With personal data and names removed'),
+  reasons: z.array(z.string()).optional().describe('With personal data and names removed'),
 });
 
 const evalProblems = {
@@ -1768,7 +1830,7 @@ const evalRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/feedback',
     summary:
-      'Feedback on runs, the latest per run and credential; a rating given fewer than five times shows only rating and date',
+      'Feedback on runs, the latest per run and credential, never who gave it and with names removed from the text',
     description: described(member, notAudited),
     request: {
       params: z.object({ tenant }),
@@ -1936,12 +1998,16 @@ const GateDefinition = z.object({ ...definitionStamp, spec: gate }).openapi('Gat
 const GateInput = z
   .object({
     metric: z.string(),
-    kind: z.enum(['threshold', 'no-regression']),
+    kind: z.enum(['threshold', 'no-regression', 'no-decrease']),
     threshold: z.number().min(0).max(1).optional().describe('Required for a threshold gate'),
     maxRegression: z.number().min(0).max(1).optional(),
     perTag: z.boolean().optional(),
     languages: z.array(z.enum(['nb', 'nn', 'en'])).optional(),
     split: z.enum(splits).optional(),
+    mode: z
+      .enum(['block', 'report'])
+      .optional()
+      .describe('report: the gate is shown, never blocks'),
     mandatory: z.boolean().optional().describe('Only the platform makes a gate mandatory'),
   })
   .openapi('GateInput');
@@ -2066,7 +2132,7 @@ const scopedRoutes = (
 
 const configRoutes: RouteConfig[] = [
   ...scopedRoutes('gates', 'gate', GateDefinition, GateInput, gate, {
-    kinds: z.array(z.enum(['threshold', 'no-regression'])),
+    kinds: z.array(z.enum(['threshold', 'no-regression', 'no-decrease'])),
   }),
   ...scopedRoutes('guardrail-rules', 'guardrail rule', RuleDefinition, RuleInput, customRuleSpec, {
     kinds: z.array(z.enum(ruleKinds)),
@@ -2202,8 +2268,11 @@ const diagnosticsRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/diagnostics/tasks/{task}/attribution',
-    summary: 'Which chunks a run found, showed and read, per search',
-    description: described('Operators', notAudited),
+    summary: 'Which chunks a run found, showed, read and cited, per search',
+    description: described(
+      'manage-services in the organisation that owns the run, or an operator',
+      notAudited,
+    ),
     request: { params: z.object({ tenant, task }) },
     responses: {
       200: json(
@@ -2221,10 +2290,16 @@ const diagnosticsRoutes: RouteConfig[] = [
           pool: z.array(Hit),
           displayed: z.array(Hit),
           read: z.array(Hit),
+          cited: z
+            .array(Hit)
+            .optional()
+            .describe('The chunks the answer cites, in the order it first cites them'),
         }),
         'Attribution',
       ),
       ...diagnosticsProblems,
+      403: problem('Lacks manage-services in the organisation'),
+      404: problem('Not found, or the run belongs to another organisation'),
     },
   }),
 ];

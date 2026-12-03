@@ -90,6 +90,7 @@ export const retrieveBlock: Block<z.infer<typeof retrieveInput>, z.infer<typeof 
   name: 'retrieve',
   version: '1',
   needsDataset: true,
+  models: [{ use: 'planner', fallback: 'primary' }],
   description: 'Plan queries and retrieve chunks from the service dataset',
   input: retrieveInput,
   params: retrieveParams,
@@ -252,6 +253,8 @@ export const synthesizeBlock: Block<
 > = {
   name: 'synthesize',
   version: '1',
+  models: [{ use: 'primary' }],
+  instructionsParam: 'generationPrompt',
   description: 'Answer from numbered context with [N] citations, as headless-rag synthesis does',
   input: synthesizeInput,
   params: synthesizeParams,

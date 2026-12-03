@@ -122,12 +122,14 @@ export const WhoUsesList = ({
   channelsHref,
   accessHref,
   shareOfKey = 'serviceHealth.frontendShareOfRuns',
+  shareRequest,
 }: {
   who: WhoUses;
   org: string;
   channelsHref: string;
   accessHref: string;
   shareOfKey?: 'serviceHealth.frontendShareOfRuns' | 'v3Overview.frontendShareOfAnswers';
+  shareRequest?: ReactNode;
 }) => {
   const { t, f } = usePortalFormat();
   const data = who.status === 'ready' ? who.data : undefined;
@@ -226,6 +228,7 @@ export const WhoUsesList = ({
               shared: sharedText,
             })}
           </span>
+          {shareRequest}
         </span>
         <Link href={accessHref}>{t('serviceHealth.access')}</Link>
       </li>

@@ -215,6 +215,7 @@ describe('the published version', () => {
     const api = {
       usage: async () => ({ byService: [] }),
       tasks: async () => ({ data: [] }),
+      serviceRequests: { share: async () => undefined, address: async () => undefined },
     } as unknown as ApiClient;
     const latest = {
       kind: 'Service',

@@ -29,6 +29,7 @@ export interface WidgetProps {
   readOnly: boolean;
   note: string | undefined;
   error: string | undefined;
+  placeholder?: string | undefined;
   onChange: (value: unknown) => void;
   renderItem?: (
     schema: UiSchema,
@@ -127,7 +128,7 @@ const NumberWidget = (p: WidgetProps) => {
         {...inputProps(p)}
         inputMode="decimal"
         className="sf-number"
-        placeholder={typeof p.schema.default === 'number' ? showNumber(p.schema.default) : undefined}
+        placeholder={p.placeholder}
         value={raw}
         onChange={(e) => {
           setRaw(e.target.value);

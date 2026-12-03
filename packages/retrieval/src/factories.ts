@@ -352,6 +352,7 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
       query: string,
       chunks: C[],
       signal: AbortSignal,
+      onDegraded?: (message: string) => void,
     ): Promise<C[]> => {
       signal.throwIfAborted();
       if (!options.rerank || chunks.length === 0) return chunks;
@@ -369,7 +370,11 @@ export const createRetrievalBackend = (options: RetrievalFactoryOptions) => {
           : truncateHeadTail(prefix + c.content, config.rerank.maxChunkLength);
       });
       const response = await options.rerank.rerank({ query, documents });
-      if (response.degraded || response.ranking.length === 0) return chunks;
+      if (response.degraded) {
+        onDegraded?.(response.degraded.message);
+        return chunks;
+      }
+      if (response.ranking.length === 0) return chunks;
       return response.ranking.flatMap((r) => {
         const c = candidates[r.index];
         return c ? [{ ...c, rerankScore: r.score }] : [];

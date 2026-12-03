@@ -3,12 +3,14 @@ import { adoptionKind, blockKey, latestUsdNok } from '@genai/composition';
 import type { Part, Principal } from '@genai/contracts';
 import { validateDefinition, variantId, variantModelOf, type Variant } from '@genai/definitions';
 import { residencies, residencyAllows, type Residency } from '@genai/port-model';
+import { newServiceResidency } from './residency.js';
 import { z } from 'zod';
 import {
   answerText,
   bootstrapMean,
   caseTypeOf,
   caseView,
+  claimSupportJudgeId,
   criteriaJudgeId,
   defaultObserve,
   evalRun,
@@ -29,6 +31,8 @@ import {
   type TestCase,
   type TestSet,
   type SinkAgreement,
+  type OptInEvaluator,
+  trajectoryId,
 } from '@genai/eval';
 import {
   backgroundLeases,
@@ -291,6 +295,7 @@ export const runSummary = (
     judges: run.provenance.judges,
     ...(stale.length > 0 ? { staleJudges: stale } : {}),
     cost: usage ? usage.costMicroNok : null,
+    ...(run.usage?.answers ? { answerCost: run.usage.answers.costMicroNok } : {}),
     tokens: { input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0 },
     ...(run.error ? { error: run.error } : {}),
     sinkJudges: sinkJudgesOf(run, isSinkJudge, agreements),
@@ -705,6 +710,11 @@ export const serviceEval = (
     return summarize(results.filter((r): r is CaseResult => r !== undefined));
   };
 
+  const optInEvaluatorIds: Record<OptInEvaluator, string> = {
+    'claim-support': claimSupportJudgeId,
+    trajectory: trajectoryId,
+  };
+
   /** The deterministic evaluators that compute a publishing gate's metric from the answers alone. */
   const gateEvaluators: Record<string, string> = {
     'klarsprak-overall': 'klarsprak-checklist',
@@ -717,11 +727,13 @@ export const serviceEval = (
     return Array.isArray(gates) ? gates.filter((g): g is string => typeof g === 'string') : [];
   };
 
-  const evaluatorsFor = (cases: TestCase[], gates: string[] = []) => [
+  const evaluatorsFor = (cases: TestCase[], gates: string[] = [], set?: TestSet) => [
     'contract',
     ...(cases.some((c) => c.expected.sources.length > 0) ? ['retrieval'] : []),
+    ...(cases.some((c) => c.grounding === 'sources-and-answer') ? ['claim-coverage'] : []),
     ...(cases.some((c) => caseTypeOf(c) === 'criteria') ? [criteriaJudgeId] : []),
     ...new Set(gates.flatMap((g) => (gateEvaluators[g] ? [gateEvaluators[g]] : []))),
+    ...new Set((set?.spec.evaluators ?? []).map((e) => optInEvaluatorIds[e.id])),
   ];
 
   const save = (stored: StoredRun) => deps.evalStores.runs.save(stored);
@@ -906,7 +918,7 @@ export const serviceEval = (
     return reasons;
   };
 
-  /** The residency a run of the definition has: as stated, or its primary model's. */
+  /** The residency a run of the definition has: as stated, or as completion fills it from its primary model. */
   const runResidency = (definition: Record<string, unknown>): Residency => {
     const stated = (
       isRecord(definition.spec) && isRecord(definition.spec.model)
@@ -915,7 +927,7 @@ export const serviceEval = (
     ) as Residency | undefined;
     if (stated && residencies.includes(stated)) return stated;
     const primary = modelsOf(definition)[0];
-    return primary ? choice.residencyOf(primary) : 'global';
+    return primary ? newServiceResidency(choice.residencyOf(primary)) : 'global';
   };
 
   /**
@@ -1079,7 +1091,10 @@ export const serviceEval = (
             id: first.id,
             capability: prepared.capability,
             testSet: go.set,
-            evaluators: [...evaluatorsFor(cases, gatesOf(go.spec)), ...sinkJudges.map((j) => j.id)],
+            evaluators: [
+              ...evaluatorsFor(cases, gatesOf(go.spec), go.set),
+              ...sinkJudges.map((j) => j.id),
+            ],
             provenance: { commit: first.provenance.commit, data: first.provenance.data },
             splits: first.splits,
             ...(sink ? { sink: sink.id } : {}),

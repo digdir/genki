@@ -6,7 +6,7 @@ import type { PlaygroundRunRequest, PlaygroundSetup } from '../../api/playground
 import { examplePlaygroundOptions, exampleResult, formatKr } from '../../data/playground';
 import { exampleModels } from '../../mock';
 import { exampleQualitySetsFor } from '../../mock/quality-example';
-import { estimatePerAnswer, listCostPerAnswer, typicalTokensFor } from '../../model-cost';
+import { judgeTokensFor, listCostPerAnswer, typicalTokensFor } from '../../model-cost';
 import type { ServiceDefinition } from '../../data/service-definition';
 import { translator } from '../../i18n';
 import { renderLive } from '../../test-utils';
@@ -165,23 +165,33 @@ describe('Prøv', () => {
   );
 
   it(
-    '«Kjør alle» estimates the selected model’s list cost per answer times the number of questions',
+    '«Kjør alle» prices every edition the run starts, judge calls included',
     { timeout: 30000 },
     async () => {
       await renderLive('#/services/rapportassistenten/setup', withRuns([]));
       fireEvent.click(
         await within(await rail()).findByRole('switch', { name: 'Sammenlign med I bruk' }),
       );
-      const link = await within(await rail()).findByRole(
-        'link',
-        { name: /^Kjør alle \d+ testspørsmål \(ca\./u },
-        { timeout: 10000 },
-      );
+      const runAll = () =>
+        within(document.body).findByRole(
+          'link',
+          { name: /^Kjør alle \d+ testspørsmål \(ca\./u },
+          { timeout: 10000 },
+        );
+      const link = await runAll();
       const count = Number(/Kjør alle (\d+)/u.exec(link.textContent ?? '')?.[1]);
-      const price = exampleModels.find((m) => m.id === 'aivar/borealis-27b')?.price;
-      expect(price).toBeTruthy();
-      expect(link.textContent).toContain(
-        `(ca. ${formatKr(estimatePerAnswer(price as ModelPrice, agentWithSources) * count)})`,
+      const price = exampleModels.find((m) => m.id === 'aivar/borealis-27b')?.price as ModelPrice;
+      const judge = exampleModels.find((m) => m.id === 'aivar/nora-70b')?.price as ModelPrice;
+      const tokens = typicalTokensFor(agentWithSources);
+      const perCase =
+        listCostPerAnswer(price, tokens) + listCostPerAnswer(judge, judgeTokensFor(tokens));
+      expect(link.textContent).toContain(`(ca. ${formatKr(perCase * count)})`);
+      fireEvent.change(
+        await screen.findByRole('textbox', { name: 'Instruksjoner' }, { timeout: 10000 }),
+        { target: { value: 'Svar kort.' } },
+      );
+      await waitFor(async () =>
+        expect((await runAll()).textContent).toContain(`(ca. ${formatKr(2 * perCase * count)})`),
       );
     },
   );
@@ -1157,6 +1167,18 @@ describe('Forklar forskjellen', () => {
         format,
       ),
     ).toEqual(['Samme tekst.', 'Testutgaven kostet 0.25 kr mot 0.05 kr.']);
+  });
+
+  it('never says one edition cost more when both costs print the same', () => {
+    expect(
+      differences(
+        side('inUse', 'Ja.', 'A', 0.016),
+        side('test', 'Ja.', 'A', 0.024),
+        t,
+        (id) => id,
+        format,
+      ),
+    ).toEqual(['Svarene er like.']);
   });
 
   it('names every changed area that can change the answer, not only the model', () => {

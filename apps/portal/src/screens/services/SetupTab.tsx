@@ -61,6 +61,7 @@ import {
   toolRefsOf,
   triggerOf,
   variantsOf,
+  newServiceResidency,
   withChannel,
   withDatasets,
   withExamples,
@@ -75,6 +76,7 @@ import {
   withPublicCard,
   withPublicName,
   withRefuseTopics,
+  withResidency,
   withRisk,
   withRuntimeDocuments,
   withTool,
@@ -430,7 +432,7 @@ export const summaries = (
   const s = d.spec;
   const m =
     catalog?.find((x) => x.id === s.model.primary) ??
-    modelFor(s.model.primary, s.model.residency, !!catalog);
+    modelFor(s.model.primary, undefined, !!catalog);
   const fb = (catalog ?? models).find((x) => x.id === s.model.fallback);
   const high = s.riskClass === 'high';
   const instructions = sharedInstructionsOf(s);
@@ -568,8 +570,8 @@ const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 const modelAreaSummary = (t: T, s: ServiceSpec, catalog?: ModelChoice[]) => {
   const m =
     catalog?.find((x) => x.id === s.model.primary) ??
-    modelFor(s.model.primary, s.model.residency, !!catalog);
-  const key = residencyWordKeys[m?.residency ?? m?.where ?? s.model.residency ?? ''];
+    modelFor(s.model.primary, undefined, !!catalog);
+  const key = residencyWordKeys[m?.residency ?? m?.where ?? ''];
   const name = m?.name ?? s.model.primary;
   return key ? t('setupList.modelAreaSummary', { name, where: t(key) }) : name;
 };
@@ -599,9 +601,6 @@ const choiceModel = (m: ModelChoice): CatalogModel => ({
   price: m.price ?? null,
   available: true,
 });
-
-const residencyOfChoice = (m: ModelChoice, live: boolean) =>
-  live ? m.residency : m.where === 'Norge' ? 'norway' : m.where === 'EU' ? 'eu' : undefined;
 
 const required = ({ required: _optional, ...field }: OutputField): OutputField => field;
 
@@ -691,6 +690,7 @@ interface Props {
   strategy?: ReactNode;
   guardrails?: ReactNode;
   instructionsAssist?: ReactNode;
+  improveChip?: ReactNode;
   languageTabs?: (shared: ReactNode) => ReactNode;
   inputLockedIds?: string[];
   inputLookup?: InputOptionLookup | undefined;
@@ -705,8 +705,8 @@ interface Props {
   modelNote?: ReactNode;
   inUse?: ServiceDefinition | undefined;
   productionHasApp?: boolean;
+  showWebPage?: boolean;
   fileInput?: AsyncState<FileInput | undefined>;
-  assistantOff?: boolean;
 }
 
 const pickClass = (on: boolean) => (on ? 'pick-card picked' : 'pick-card');
@@ -733,6 +733,7 @@ export const SetupTab = ({
   strategy,
   guardrails,
   instructionsAssist,
+  improveChip,
   languageTabs,
   inputLockedIds,
   inputLookup,
@@ -747,8 +748,8 @@ export const SetupTab = ({
   modelNote,
   inUse,
   productionHasApp = false,
+  showWebPage = true,
   fileInput = { status: 'loading' },
-  assistantOff = false,
 }: Props) => {
   const t = useT();
   const userName = useUserName();
@@ -762,10 +763,21 @@ export const SetupTab = ({
     [api, !!modelCatalog],
   );
   const pickerModels: AsyncState<CatalogModel[]> =
-    modelCatalog && api ? liveModels : { status: 'ready', data: modelList.map(choiceModel) };
+    modelCatalog && api
+      ? liveModels.status === 'ready'
+        ? {
+            status: 'ready',
+            data: liveModels.data.map((m) =>
+              m.candidate
+                ? { ...m, name: t('playground.candidateName', { name: m.name ?? m.id }) }
+                : m,
+            ),
+          }
+        : liveModels
+      : { status: 'ready', data: modelList.map(choiceModel) };
   const [catalog, setCatalog] = useState(false);
   const [datasetPicker, setDatasetPicker] = useState(false);
-  const [modelEdit, setModelEdit] = useState<'fallback' | 'operations'>();
+  const [modelEdit, setModelEdit] = useState<'fallback' | 'operations' | 'residency'>();
   const [areaEdit, setAreaEdit] = useState<SetupArea>();
   const [refuseInput, setRefuseInput] = useState('');
   const s = d.spec;
@@ -791,8 +803,7 @@ export const SetupTab = ({
   const forbidden = Object.values(prohibited).some(Boolean);
   const primary = s.model.primary;
   const m =
-    modelCatalog?.find((x) => x.id === primary) ??
-    modelFor(primary, s.model.residency, !!modelCatalog);
+    modelCatalog?.find((x) => x.id === primary) ?? modelFor(primary, undefined, !!modelCatalog);
   const fb = modelList.find((x) => x.id === s.model.fallback);
   const fallbackWarn =
     fb && m && fb.where !== m.where
@@ -1510,22 +1521,40 @@ export const SetupTab = ({
         {...(s.model.residency ? { residency: s.model.residency as Residency } : {})}
         readOnly={readOnly}
         onRetry={retryModels}
-        onChange={(id) => {
-          const choice = modelList.find((x) => x.id === id);
-          const picked =
-            pickerModels.status === 'ready'
-              ? pickerModels.data.find((x) => x.id === id)
-              : undefined;
-          patch((cur) =>
-            withModel(
-              cur.spec,
-              id,
-              choice ? residencyOfChoice(choice, !!modelCatalog) : picked?.residency,
-            ),
-          );
-        }}
+        onChange={(id) => patch((cur) => withModel(cur.spec, id))}
       />
     </>
+  );
+  const residencyLabels: Record<Residency, string> = {
+    global: t('setupList.residencyAnywhere'),
+    eu: t('setupList.whereEu'),
+    norway: t('setupList.whereNorway'),
+  };
+  const requiredResidency =
+    (s.model.residency as Residency | undefined) ??
+    newServiceResidency(
+      pickerModels.status === 'ready'
+        ? pickerModels.data.find((x) => x.id === primary)?.residency
+        : undefined,
+    );
+  const residencyBlock = (
+    <Field className="narrow-field">
+      <Label htmlFor="felt-residency">{t('setupList.residencyRow')}</Label>
+      <Select
+        id="felt-residency"
+        value={requiredResidency}
+        onChange={(e) => {
+          const residency = e.target.value as Residency;
+          patch((cur) => withResidency(cur.spec, residency));
+        }}
+      >
+        {(['global', 'eu', 'norway'] as const).map((r) => (
+          <Select.Option key={r} value={r}>
+            {residencyLabels[r]}
+          </Select.Option>
+        ))}
+      </Select>
+    </Field>
   );
   const fallbackBlock = (
     <>
@@ -1621,6 +1650,7 @@ export const SetupTab = ({
           </Link>
         </p>
       ) : null}
+      {residencyBlock}
       {fallbackBlock}
       {operationsBlock}
     </>
@@ -1675,9 +1705,27 @@ export const SetupTab = ({
             </button>
           )}
         </li>
+        <li>
+          <span className="area-row-text">
+            <span className="area-row-title">{t('setupList.residencyRow')}</span>
+            <span className="meta">{residencyLabels[requiredResidency]}</span>
+          </span>
+          {readOnly ? null : (
+            <button
+              type="button"
+              className="link-button area-row-action"
+              aria-expanded={modelEdit === 'residency'}
+              aria-label={t('setupList.residencyEdit')}
+              onClick={() => setModelEdit((x) => (x === 'residency' ? undefined : 'residency'))}
+            >
+              {t('setupList.edit')}
+            </button>
+          )}
+        </li>
       </ul>
       {modelEdit === 'fallback' ? fallbackBlock : null}
       {modelEdit === 'operations' ? operationsBlock : null}
+      {modelEdit === 'residency' ? residencyBlock : null}
     </div>
   );
   const variantsBody = (
@@ -2071,16 +2119,7 @@ export const SetupTab = ({
               onChange={(e) => setInstructions(e.target.value)}
             />
             <div className="area-instr-foot">
-              {ask ? (
-                <div className="area-instr-improve">
-                  <AskChip
-                    label={t('setupList.askImprove')}
-                    onAsk={ask}
-                    off={assistantOff}
-                    variant="tertiary"
-                  />
-                </div>
-              ) : null}
+              {improveChip ? <div className="area-instr-improve">{improveChip}</div> : null}
             </div>
           </Field>
         )}
@@ -2216,7 +2255,7 @@ export const SetupTab = ({
         case 'channels':
           return (
             <>
-              {api && tenant ? (
+              {api && tenant && showWebPage ? (
                 <ServiceWebPageSection
                   api={api}
                   tenant={tenant}

@@ -505,5 +505,14 @@ const ServiceScreens = (props: ScreenProps) => {
       />
     );
   }
+  if (!flagsSeen.current)
+    return (
+      <ServiceLoading
+        tenant={props.tenant}
+        id={id}
+        section={location.section}
+        label={t('servicesScreen.loadingService')}
+      />
+    );
   return <BuilderScreen key={id} {...props} id={id} location={location} />;
 };

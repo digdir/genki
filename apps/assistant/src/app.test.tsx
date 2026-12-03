@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fromTemplate, turnOff, withSetting } from '@genai/ui-blocks';
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -586,6 +587,250 @@ describe('the assistant host', () => {
   };
   const menuEntries = () =>
     [...document.querySelectorAll('.uib-shell-profile-menu li')].map((li) => li.textContent);
+
+  describe('when the sign-in ends while the assistant is open', () => {
+    const draftKey = 'assistant.klarsprak.signedOutDraft';
+    const kept = () =>
+      JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {
+        owner: string;
+        savedAt: number;
+        text: string;
+      } | null;
+    const keep = (owner: string, text: string, savedAt = Date.now()) =>
+      sessionStorage.setItem(draftKey, JSON.stringify({ owner, savedAt, text }));
+    const kariSignedIn = { ...kari, person: 'person-kari' };
+    const olaSignedIn = { ...kari, name: 'Ola Nordmann', person: 'person-ola' };
+    const signedOutProblem = () =>
+      new Response(
+        JSON.stringify({ type: 'urn:genai:problem:signed-out', code: 'signed-out', status: 401 }),
+        { status: 401, headers: { 'content-type': 'application/problem+json' } },
+      );
+    const stored = {
+      conversation: { id: 't-old', topic: 'En gammel tråd', tags: [], created: 1 },
+      messages: [
+        { id: 'q', role: 'user', text: 'Hva er fast?', created: 1, chunks: [] },
+        {
+          id: 'a',
+          role: 'assistant',
+          text: 'Rapporteringen er fast [1].',
+          created: 2,
+          chunks: [],
+          sources: [
+            {
+              index: 1,
+              title: 'Tildelingsbrev 2022',
+              document_id: 'kudos::d1',
+              excerpts: [{ chunk_id: 'c1', text: 'Rapporteringen skjer hvert år.' }],
+            },
+          ],
+        },
+      ],
+    };
+    const model = {
+      id: 'klarsprak__default',
+      _service: 'klarsprak',
+      _service_title: 'Klarspråk',
+      _pickable: true,
+      _chat: true,
+      _datasets: [{ tenant: '991825827', 'dataset-config-key': 'kudos', filters: [] }],
+    };
+    const session = (
+      layout: unknown,
+      refused: (url: string) => boolean = () => true,
+      who: Record<string, unknown> = kariSignedIn,
+      refusal: () => Response = signedOutProblem,
+    ) => {
+      let ended = false;
+      const genkiAnswers = signedIn(layout, {}, who);
+      const fetcher: typeof fetch = async (input) => {
+        const url = String(input);
+        if (ended && url.startsWith('/api/') && !url.startsWith('/api/v1/hosts/') && refused(url))
+          return refusal();
+        if (url === '/api/v1/models') return json({ data: [model] });
+        if (url === '/api/api/datasets') return json({ datasets: [] });
+        if (url === '/api/api/conversations/t-old') return json(stored);
+        if (url === '/api/api/conversations') return json({ conversation: { id: 't-new' } });
+        if (url.startsWith('/api/api/conversations?'))
+          return json({
+            conversations: [{ id: 't-old', topic: 'En gammel tråd', tags: [], created: 1 }],
+          });
+        return genkiAnswers(input);
+      };
+      vi.stubGlobal('fetch', fetcher);
+      return {
+        fetcher,
+        end: () => {
+          ended = true;
+        },
+      };
+    };
+    const open = (fetcher: typeof fetch, went: string[] = []) =>
+      render(
+        <LocaleProvider preference="nb">
+          <App
+            hostname="ka.example.no"
+            path={`${location.pathname}${location.search}`}
+            signIn={browser().signIn}
+            navigate={(to) => went.push(to)}
+            fetcher={fetcher}
+          />
+        </LocaleProvider>,
+      );
+    const questionField = /^(Still et spørsmål|Spør videre|Spørsmål til .*)$/;
+    const askingLayout = fromTemplate('knowledge-assistant-next').layout;
+    const signedOutShown = async () => {
+      expect(await screen.findByRole('heading', { name: 'Du er logget ut' })).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: questionField })).toBeNull();
+      expect(screen.getAllByRole('main')).toHaveLength(1);
+    };
+
+    afterEach(() => {
+      sessionStorage.clear();
+      history.replaceState(null, '', '/');
+    });
+
+    it('says so on a question, keeps the question unsent and gives it back after the next login', async () => {
+      history.replaceState(null, '', '/?t=t-old');
+      const went: string[] = [];
+      const { fetcher, end } = session(askingLayout);
+      open(fetcher, went);
+      await screen.findByText('Hva er fast?');
+      const field = await screen.findByRole('textbox', { name: questionField });
+      await screen.findByRole('button', { name: 'Send spørsmålet' });
+      fireEvent.change(field, { target: { value: 'Når er fristen?' } });
+      end();
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+
+      await signedOutShown();
+      expect(screen.queryByText(/Ingen tilgang/)).toBeNull();
+      await waitFor(() =>
+        expect(kept()).toMatchObject({ owner: 'person-kari', text: 'Når er fristen?' }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Logg inn igjen' }));
+      expect(went).toEqual(['/auth/login?next=%2F%3Ft%3Dt-old&lang=nb']);
+
+      cleanup();
+      open(session(askingLayout).fetcher);
+      const back = await screen.findByRole('textbox', { name: questionField });
+      expect((back as HTMLTextAreaElement).value).toBe('Når er fristen?');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+    });
+
+    const fieldAfterLogin = async (who: Record<string, unknown>) => {
+      open(session(askingLayout, () => true, who).fetcher);
+      await screen.findByRole('button', { name: who.name as string });
+      return (await screen.findByRole('textbox', { name: questionField })) as HTMLTextAreaElement;
+    };
+
+    it('gives a kept question back only to the same person, and deletes it for anyone else', async () => {
+      keep('person-kari', 'Et spørsmål om lønn');
+      const ola = await fieldAfterLogin(olaSignedIn);
+      expect(ola.value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+
+      cleanup();
+      sessionStorage.setItem(draftKey, JSON.stringify({ savedAt: Date.now(), text: 'Uten eier' }));
+      const unnamed = await fieldAfterLogin({ ...kari });
+      expect(unnamed.value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+
+      cleanup();
+      keep('person-kari', 'Et spørsmål om lønn');
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('Et spørsmål om lønn');
+    });
+
+    it('drops a kept question older than 30 minutes', async () => {
+      keep('person-kari', 'Et nyere spørsmål', Date.now() - 29 * 60_000);
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('Et nyere spørsmål');
+      cleanup();
+      keep('person-kari', 'Et gammelt spørsmål', Date.now() - 31 * 60_000);
+      expect((await fieldAfterLogin(kariSignedIn)).value).toBe('');
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+    });
+
+    it('says so when the session has run out and genki answers 401 with no reason', async () => {
+      const { fetcher, end } = session(
+        askingLayout,
+        (url) => url.startsWith('/api/api/conversations?'),
+        kariSignedIn,
+        () =>
+          new Response(
+            JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401 }),
+            {
+              status: 401,
+              headers: { 'content-type': 'application/problem+json' },
+            },
+          ),
+      );
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+    });
+
+    it('keeps a question whose answer is refused after its new thread was made', async () => {
+      const { fetcher, end } = session(
+        askingLayout,
+        (url) => !url.startsWith('/api/api/conversations'),
+      );
+      open(fetcher);
+      const field = await screen.findByRole('textbox', { name: questionField });
+      await screen.findByRole('button', { name: 'Send spørsmålet' });
+      fireEvent.change(field, { target: { value: 'Hva gjelder i år?' } });
+      end();
+      fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Hva gjelder i år?'));
+    });
+
+    it('says so when the thread list is refused, and keeps the question being written', async () => {
+      keep('person-kari', 'Et utkast');
+      const { fetcher, end } = session(askingLayout, (url) =>
+        url.startsWith('/api/api/conversations?'),
+      );
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Et utkast'));
+    });
+
+    it('says so when the assistant’s layout is refused as it loads', async () => {
+      const { fetcher, end } = session(askingLayout, (url) => url === '/api/v1/models');
+      end();
+      open(fetcher);
+
+      await signedOutShown();
+    });
+
+    it('says so in place of the document view when the document’s file is refused', async () => {
+      history.replaceState(null, '', '/?t=t-old');
+      const layout = withSetting(
+        turnOff(fromTemplate('knowledge-assistant-next'), 'sources'),
+        'document-view',
+        'file',
+        true,
+      ).layout;
+      const { fetcher, end } = session(
+        { ...layout, profile: { ...layout.profile, corpora: { kudos: {} } } },
+        (url) => url.includes('/file'),
+      );
+      end();
+      open(fetcher);
+      const footnote = await waitFor(() => {
+        const mark = document.querySelector<HTMLElement>('.uib-answer-mark');
+        expect(mark).toBeTruthy();
+        return mark as HTMLElement;
+      });
+      const field = screen.getByRole('textbox', { name: questionField });
+      fireEvent.change(field, { target: { value: 'Og neste år?' } });
+      fireEvent.click(footnote);
+
+      await signedOutShown();
+      await waitFor(() => expect(kept()?.text).toBe('Og neste år?'));
+    });
+  });
 
   it('draws a next-look assistant with no host header and one main landmark, the reader at the panel’s foot', async () => {
     const fetcher = signedIn(nextLayout);

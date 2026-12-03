@@ -6,12 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { scopeOf } from './ci-scope.ts';
 import {
   changesSince,
+  diskTests,
+  diskTestsToRun,
   fileReadingTests,
   gitleaksStep,
   hasOwnChanges,
   nodeMismatch,
   parseOptions,
+  placeTest,
   readStamp,
+  repoLocalGitVars,
   rerunNote,
   rerunStep,
   rerunsEverything,
@@ -21,6 +25,7 @@ import {
   testReporter,
   verifySteps,
   vitestWorkers,
+  withoutRepoGitVars,
   workingTree,
   writeStamp,
   type Plan,
@@ -29,8 +34,9 @@ import {
 import { repoRoot } from './setup.ts';
 
 const dirs: string[] = [];
+// The repositories here are the tests' own, never the one a git hook running the tests points at.
 const sh = (cwd: string, ...args: string[]) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  execFileSync('git', args, { cwd, encoding: 'utf8', env: withoutRepoGitVars(process.env) }).trim();
 
 const repo = () => {
   const dir = mkdtempSync(join(tmpdir(), 'genki-verify-test-'));
@@ -47,6 +53,49 @@ const repo = () => {
 
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('git variables from a hook', () => {
+  it('runs the tests without the repository-local git variables of whoever started them', () => {
+    expect(repoLocalGitVars.filter((name) => name in process.env)).toEqual([]);
+  });
+
+  it('leaves out every variable that ties git to one repository and keeps the rest', () => {
+    const env = withoutRepoGitVars({
+      GIT_DIR: '/repo/.git',
+      GIT_WORK_TREE: '/repo',
+      GIT_INDEX_FILE: '/repo/.git/index',
+      GIT_COMMON_DIR: '/repo/.git',
+      GIT_OBJECT_DIRECTORY: '/repo/.git/objects',
+      GIT_AUTHOR_NAME: 'kept',
+      PATH: '/usr/bin',
+    });
+    expect(env).toEqual({ GIT_AUTHOR_NAME: 'kept', PATH: '/usr/bin' });
+  });
+
+  it('lists what git itself calls repository-local', () => {
+    const listed = sh(tmpdir(), 'rev-parse', '--local-env-vars').split('\n');
+    const dropped = Object.keys(
+      withoutRepoGitVars(Object.fromEntries(listed.map((n) => [n, 'x']))),
+    );
+    expect(dropped).toEqual([]);
+  });
+
+  it('builds a test repository of its own while GIT_DIR points at another one', () => {
+    const outer = repo();
+    const before = sh(outer, 'rev-parse', 'HEAD');
+    const saved = process.env.GIT_DIR;
+    process.env.GIT_DIR = join(outer, '.git');
+    try {
+      const inner = repo();
+      expect(sh(inner, 'rev-list', '--count', 'HEAD')).toBe('1');
+    } finally {
+      if (saved === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = saved;
+    }
+    expect(sh(outer, 'rev-parse', 'HEAD')).toBe(before);
+    expect(sh(outer, 'rev-list', '--count', 'HEAD')).toBe('1');
+  });
 });
 
 describe('the verify stamp', () => {
@@ -164,6 +213,7 @@ describe('the steps verify runs', () => {
   it('runs the static checks, size and the related tests for a code change', () => {
     expect(names(plan())).toEqual([
       'format',
+      'api changes',
       'lint',
       'typecheck',
       'boundaries',
@@ -204,9 +254,10 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
   });
 
-  it('runs only format for a docs-only change, as CI does', () => {
+  it('runs only format and the API change check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
+      'api changes',
     ]);
   });
 
@@ -251,6 +302,62 @@ describe('the other checks', () => {
     expect(found).toContain('scripts/size-budget.test.ts');
     expect(found).not.toContain('scripts/demo-pointer.test.ts');
     expect(found.length).toBeGreaterThan(150);
+  });
+});
+
+describe('the tests that read files from disk', () => {
+  const bicepTest = placeTest(
+    'scripts/worker-infra.test.ts',
+    "const root = join(import.meta.dirname, '..');\nexecFileSync('az', ['bicep', 'build', '--file', join(root, 'infra/main.bicep')]);\nreadFileSync(join(root, 'docker/worker/Dockerfile'));\n",
+  );
+  const otherTest = placeTest(
+    'apps/portal/src/app-css.test.ts',
+    "readFileSync(join(import.meta.dirname, 'app.css'), 'utf8');",
+  );
+  const run = (changed: string[], all = false) =>
+    diskTestsToRun([bicepTest, otherTest], changed, all);
+
+  it('a change outside infra does not run the Bicep tests', () => {
+    expect(run(['apps/portal/src/screens/services/ServicesScreen.tsx'])).toEqual([
+      'apps/portal/src/app-css.test.ts',
+    ]);
+  });
+
+  it('a change under infra runs them', () => {
+    expect(run(['infra/main.bicep'])).toContain('scripts/worker-infra.test.ts');
+  });
+
+  it('a change to .github, to its own directory or to any directory it names runs them', () => {
+    for (const path of ['.github/CODEOWNERS', 'scripts/infra-state.sh', 'docker/worker/Dockerfile'])
+      expect(run([path]), path).toContain('scripts/worker-infra.test.ts');
+  });
+
+  it('a file-reading test it cannot place still runs', () => {
+    expect(otherTest.reads).toBeUndefined();
+    const listsInfra = placeTest(
+      'scripts/all-infra.test.ts',
+      "execFileSync('az', ['bicep', 'build']);\nreaddirSync(join(root, 'infra'));",
+    );
+    expect(diskTestsToRun([listsInfra], ['apps/portal/src/x.ts'], false)).toEqual([
+      'scripts/all-infra.test.ts',
+    ]);
+  });
+
+  it('runs every one with --all, after a workflow change and after a change that reruns the whole suite', () => {
+    expect(run(['apps/portal/src/x.ts'], true)).toHaveLength(2);
+    expect(run(['.github/workflows/ci.yml'])).toHaveLength(2);
+    expect(run(['apps/portal/package.json'])).toHaveLength(2);
+  });
+
+  it('places every test in the repository that starts Bicep, and those that read nothing else skip a portal change', () => {
+    const found = diskTests(repoRoot);
+    const bicep = found.filter(({ reads }) => reads);
+    expect(bicep.map(({ path }) => path)).toContain('scripts/worker-resources.test.ts');
+    expect(bicep.map(({ path }) => path)).toContain('scripts/hostname-move-infra.test.ts');
+    expect(bicep.length).toBeGreaterThan(15);
+    const portal = diskTestsToRun(found, ['apps/portal/src/screens/x.tsx'], false);
+    expect(portal).not.toContain('scripts/worker-resources.test.ts');
+    expect(portal).toContain('scripts/size-budget.test.ts');
   });
 });
 

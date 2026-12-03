@@ -389,6 +389,7 @@
   .v3-quality-cases {
     display: block;
     overflow-x: auto;
+    position: relative;
   }
 
   .v3-quality-gate {

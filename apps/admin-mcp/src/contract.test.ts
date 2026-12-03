@@ -341,6 +341,19 @@ describe('the admin MCP tools against the API', () => {
     );
   });
 
+  it('shows the phases of agent-loop with the settings, instructions, models and tools of each', async () => {
+    const { call } = await boot();
+
+    const agent = await call('describe_strategy', { id: 'agent-loop' });
+
+    expect(agent.text).toContain('Phases, with the config keys under spec.strategy.config');
+    expect(agent.text).toMatch(/2\. Search and read \(search-read, repeats\):.*budget\.searches/);
+    expect(agent.text).toMatch(
+      /Assess the basis.*instructions in promptSections\.gate; models judge \(else primary\), verifier \(else judge\)/,
+    );
+    expect(agent.text).toMatch(/Answer \(answer\).*tools generate_response/);
+  });
+
   it('lists playground runs separately, and refuses a service filter on them', async () => {
     const { call } = await boot();
 
@@ -524,5 +537,71 @@ describe('the modes', () => {
     expect(names({ readOnly: true, playground: true })).not.toContain('publish_definition');
     expect(names({ readOnly: false, playground: false })).not.toContain('run_playground');
     expect(names({ readOnly: false, playground: true })).toHaveLength(adminTools.length);
+  });
+});
+
+describe('the name list tools against the API', () => {
+  const operator: Principal = {
+    kind: 'operator',
+    issuer: 'test',
+    subject: 'drift',
+    tenant: digdir,
+  };
+
+  const bootAs = async (who: 'drift' | 'kari') => {
+    const platform = await bootPlatform({ people: { drift: operator, kari } });
+    const client = genkiClient({
+      apiBase: 'http://genki.test',
+      tenant: digdir,
+      token: { get: async () => who },
+      fetch: (async (url: string, init?: RequestInit) => {
+        const { pathname, search } = new URL(url);
+        return platform.app.request(`${pathname}${search}`, init);
+      }) as typeof fetch,
+    });
+    const spend: Spend = { budgetNok: 5, spentNok: 0 };
+    return (name: string, args: unknown = {}) => runTool(adminTools, name, args, { client, spend });
+  };
+
+  it('an operator adds, lists and removes a name with a reason', async () => {
+    const call = await bootAs('drift');
+
+    const added = await call('add_member_name', {
+      name: 'Kari Nordmann',
+      reason: 'Tester innlogging med BankID',
+    });
+    const listed = await call('list_member_names');
+    const removed = await call('remove_member_name', {
+      name: 'kari nordmann',
+      reason: 'Testen er ferdig nå',
+    });
+    const empty = await call('list_member_names');
+
+    expect(added.isError).toBeUndefined();
+    expect(listed.data).toEqual({
+      names: [
+        expect.objectContaining({
+          name: 'Kari Nordmann',
+          addedBy: 'operator:test:drift',
+          reason: 'Tester innlogging med BankID (via kodeagent, genki-admin)',
+          bound: false,
+        }),
+      ],
+    });
+    expect(removed.isError).toBeUndefined();
+    expect(empty.data).toEqual({ names: [] });
+  });
+
+  it('only an operator can change the list through the tools', async () => {
+    const call = await bootAs('kari');
+
+    const added = await call('add_member_name', {
+      name: 'Kari Nordmann',
+      reason: 'Tester innlogging med BankID',
+    });
+    const listed = await call('list_member_names');
+
+    expect(added.isError).toBe(true);
+    expect(listed.isError).toBe(true);
   });
 });

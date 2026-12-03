@@ -6,7 +6,7 @@ import { useT } from '../../i18n';
 import { completedRuns } from '../quality/QualityOverview';
 import { active } from '../quality/RunHistory';
 import { problemTitle } from '../quality/shared';
-import { compareEditions, runEstimate, type EditionComparison } from './compare';
+import { compareEditions, type EditionComparison } from './compare';
 import { useServiceV3 } from './context';
 
 const pollMs = 3000;
@@ -20,9 +20,7 @@ export interface QualityStore {
   comparison: EditionComparison;
   testSet: ServiceTestSet | undefined;
   running: EvalRun | undefined;
-  estimate: number | undefined;
-  sides: number;
-  sidesFor: (set: ServiceTestSet) => number;
+  sidesFor: (set: ServiceTestSet | undefined) => number;
   starting: boolean;
   startError: string | undefined;
   start: (set?: ServiceTestSet) => Promise<void>;
@@ -89,10 +87,7 @@ export const useQualityStore = (): QualityStore => {
     hasDraft &&
     inUseVersion !== undefined &&
     !completedRuns(runs).some((r) => r.version === inUseVersion && r.testSet === set?.id);
-  const sidesFor = (set: ServiceTestSet) => (needsInUseOn(set) ? 2 : 1);
-  const needsInUse = needsInUseOn(testSet);
-  const sides = needsInUse ? 2 : 1;
-  const estimate = testSet ? runEstimate(runs, testSet.cases, sides) : undefined;
+  const sidesFor = (set: ServiceTestSet | undefined) => (needsInUseOn(set) ? 2 : 1);
 
   const reloading = startedOn !== undefined && startedOn === data;
   const start = async (chosen?: ServiceTestSet) => {
@@ -128,8 +123,6 @@ export const useQualityStore = (): QualityStore => {
     comparison,
     testSet,
     running,
-    estimate,
-    sides,
     sidesFor,
     starting: starting || reloading,
     startError,

@@ -10,6 +10,7 @@ import {
 import { withFlow } from '../../data/service-form';
 import type { Flow } from '../../data/stepflows';
 import { strategyFor } from '../../data/strategies';
+import { useFlag } from '../../flags';
 import { useAsync } from '../../hooks';
 import { useT, type T } from '../../i18n';
 import { needsRight, useRights } from '../../Shell';
@@ -97,11 +98,12 @@ export const UseInService = ({
   onClose: () => void;
 }) => {
   const t = useT();
+  const v3 = useFlag('serviceV3');
   const canSave = useRights().has('manage-services');
   const [services] = useAsync(
     async (signal) =>
       (await api.services(tenant, signal)).data
-        .filter((s) => s.lifecycle !== 'archived')
+        .filter((s) => s.lifecycle !== 'archived' && (v3 || s.latestVersion !== null))
         .map((s) => ({
           value: s.id,
           name: s.name || s.id,
@@ -111,15 +113,15 @@ export const UseInService = ({
               : s.name || s.id,
           published: s.latestVersion !== null,
         })),
-    [api, tenant],
+    [api, tenant, v3],
   );
   const [chosen, setChosen] = useState(service);
-  const errors = flowErrors(flow, t);
+  const errors = v3 ? flowErrors(flow, t) : 0;
   const picked =
     services.status === 'ready' ? services.data.find((s) => s.value === chosen) : undefined;
   const [way] = useAsync(
     async (signal) => {
-      if (!picked) return undefined;
+      if (!v3 || !picked) return undefined;
       const draft = await api.quality.draft(tenant, picked.value, signal);
       const definition =
         draft?.definition ??
@@ -130,7 +132,7 @@ export const UseInService = ({
       const id = asServiceDefinition(definition).spec.strategy.id;
       return id === 'step-flow' ? undefined : (strategyFor(id, t)?.name ?? id);
     },
-    [api, tenant, picked?.value, picked?.published, t],
+    [api, tenant, v3, picked?.value, picked?.published, t],
   );
   const from = way.status === 'ready' ? way.data : undefined;
   const [error, setError] = useState('');

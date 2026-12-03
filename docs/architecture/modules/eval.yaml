@@ -8,9 +8,9 @@ status: Library + strategy
 packages:
   - '@genai/eval'
 summary: 'Evaluation runs as tasks: test sets, evaluators, calibrated judges and publishing gates.'
-description: An eval run invokes the service under test like any caller (ADR 0003). Scores and
-  feedback are kernel events. A judge blocks publishing only once it is calibrated against human
-  labels.
+description: An eval run invokes the service under test like any caller (ADR 0003). Scores are
+  kernel events; feedback lives in the feedback store, not on the run. A judge blocks publishing
+  only once it is calibrated against human labels.
 responsibilities:
   - Versioned test sets with locked splits
   - Deterministic and model-based evaluators, answering at once or later (evaluator@2)

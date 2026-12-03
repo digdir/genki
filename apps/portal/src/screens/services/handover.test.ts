@@ -51,6 +51,15 @@ describe('a service made from the playground', () => {
     expect(spec.model).toEqual({ primary: 'foundry-openai/gpt-4.1', residency: 'eu' });
   });
 
+  it('allows EU/EEA, not only Norway, when the tried model runs in Norway', () => {
+    const spec = specOf(
+      make(
+        tried({ setup: { ...tried().setup, model: 'aivar/borealis-27b' }, residency: 'norway' }),
+      ),
+    );
+    expect(spec.model).toEqual({ primary: 'aivar/borealis-27b', residency: 'eu' });
+  });
+
   it('lists the instructions as not carried while those of the started service are still loading', () => {
     const made = make(tried({ instructions: undefined }));
     expect(made.handover.carried).not.toContain('instructions');

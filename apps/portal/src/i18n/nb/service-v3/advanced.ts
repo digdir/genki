@@ -98,6 +98,7 @@ export const v3Advanced = defineNamespace({
   recipeNoSteps: 'Arbeidsflyten er ikke hentet ennå, så det er ingenting å lagre.',
   recipeReason: 'Lagret arbeidsmåten til {service} som oppskrift',
   phaseRepeats: 'Gjentas',
+  phaseModel: 'Modell: {models}',
   otherSettings: 'Andre innstillinger',
   showAdvanced: 'Vis avanserte innstillinger',
 });

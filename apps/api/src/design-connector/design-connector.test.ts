@@ -1449,6 +1449,64 @@ describe('the design connector v2 tools', () => {
     expect(disconnected.lastUsedAt).toBeUndefined();
   });
 
+  const statusOf = async (
+    send: (path: string, who: string) => Response | Promise<Response>,
+    who = 'kari',
+    tenant = digdir,
+  ) =>
+    (await (await send(`/tenants/${tenant}/design-connector/status`, who)).json()) as {
+      authorized: boolean;
+      authorizedUntil?: string;
+      lastUsedAt?: string;
+    };
+
+  it('Utforming says Claude is connected only when the person has authorised the connector', async () => {
+    const { connect, advance, send } = await boot();
+    const before = await statusOf(send);
+
+    await connect();
+    const authorised = await statusOf(send);
+    advance(grantMs);
+    const expired = await statusOf(send);
+
+    expect(before).toEqual({ authorized: false });
+    expect(authorised).toEqual({
+      authorized: true,
+      authorizedUntil: new Date(Date.parse('2026-11-26T10:00:00Z') + grantMs).toISOString(),
+    });
+    expect(expired.authorized).toBe(false);
+  });
+
+  it('a person sees only their own connector status', async () => {
+    const { connect, send } = await boot();
+    await connect('kari');
+
+    const own = await statusOf(send, 'kari');
+    const colleague = await statusOf(send, 'robotSelf');
+    const otherOrganisation = await statusOf(send, 'ola', other);
+    const withoutRights = await send(`/tenants/${digdir}/design-connector/status`, 'erik');
+    const outsider = await send(`/tenants/${digdir}/design-connector/status`, 'ola');
+
+    expect(own.authorized).toBe(true);
+    expect(colleague).toEqual({ authorized: false });
+    expect(otherOrganisation).toEqual({ authorized: false });
+    expect(withoutRights.status).toBe(403);
+    expect(outsider.status).toBe(404);
+  });
+
+  it('ending the connection shows it as not connected', async () => {
+    const { connect, mcp, send } = await boot();
+    const { access_token } = await connect();
+    await mcp(access_token, 'tools/list');
+
+    const connected = await statusOf(send);
+    await send(`/tenants/${digdir}/design-connector/grants`, 'kari', { method: 'DELETE' });
+    const ended = await statusOf(send);
+
+    expect(connected).toMatchObject({ authorized: true, lastUsedAt: '2026-11-26T10:00:00.000Z' });
+    expect(ended).toEqual({ authorized: false });
+  });
+
   it('serves the working rules of the genki-admin skill file as genki://design/skill', () => {
     const skill = readFileSync(
       new URL('../../../../.claude/skills/genki-admin/design-connector.md', import.meta.url),
@@ -1556,6 +1614,26 @@ describe('the design connector v2 tools', () => {
     expect(withoutRights).toBe(403);
     expect(otherOrganisation).toBe(404);
     expect(disconnected).toBe(404);
+  });
+
+  it('marks a request picked up when Claude first reads it', async () => {
+    const { access_token, advance, callTool, send } = await withExample();
+    await ask(send, shortHeading);
+    const open = async () =>
+      (await (await send(`/tenants/${digdir}/design-connector/request`, 'kari')).json()) as {
+        readAt?: string;
+      };
+
+    const waiting = await open();
+    await callTool(access_token, 'get_design_request', {});
+    const picked = await open();
+    advance(60_000);
+    await callTool(access_token, 'get_design_request', {});
+    const again = await open();
+
+    expect(waiting.readAt).toBeUndefined();
+    expect(picked.readAt).toBe('2026-11-26T10:00:00.000Z');
+    expect(again.readAt).toBe(picked.readAt);
   });
 
   it('marks a request answered only by an edit that names its id', async () => {

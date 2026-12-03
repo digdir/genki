@@ -9,6 +9,7 @@ import {
   readEvaluatorSystemPrompt,
   smallTalkCheck,
   SOURCES_MIME,
+  verdictSchemaName,
   type AgentLoopOptions,
   type AgentLoopRuntimeConfig,
   type AgentRetrieval,
@@ -100,6 +101,7 @@ export interface Script {
   read?: ((prompt: string) => string | Promise<string>)[];
   sufficiency?: ((prompt: string) => string)[];
   smallTalk?: (message: string) => string;
+  verify?: (request: ChatRequest) => string;
   final?: string | ChatResult;
   deltas?: string[];
   failFirst?: Error;
@@ -134,6 +136,10 @@ export const models = (scripts: Record<string, Script>, stream = false) => {
           n.loop += 1;
           if (!step) throw new Error('script ran out');
           return step(request, ctx.signal);
+        }
+        if (request.jsonSchema?.name === verdictSchemaName) {
+          seen.push({ model: ref.id, kind: 'verifier', request });
+          return result(script.verify?.(request) ?? '{}');
         }
         if (system === readEvaluatorSystemPrompt) {
           seen.push({ model: ref.id, kind: 'read', request });

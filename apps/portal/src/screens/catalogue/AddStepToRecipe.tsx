@@ -71,6 +71,9 @@ export const AddStepToRecipe = ({
           }),
           {},
           t('catalogue.addStepReason', { step: step.name, recipe: name.trim() }),
+          undefined,
+          false,
+          0,
         );
         setDone({ id, name: name.trim() });
       } else {
@@ -84,6 +87,9 @@ export const AddStepToRecipe = ({
           },
           {},
           t('catalogue.addStepReason', { step: step.name, recipe: recipe?.name ?? chosen }),
+          undefined,
+          false,
+          found.latest.version,
         );
         setDone({ id: chosen, name: recipe?.name ?? chosen });
       }

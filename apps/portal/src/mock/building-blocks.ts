@@ -37,6 +37,7 @@ import {
 } from '../data/building-blocks';
 import type { MockHandler, MockRequest } from '../mock';
 import { reasonProblem } from '../components/ReasonField';
+import { exampleExtraTools } from './example/catalogue';
 
 export interface BuildingBlocksMockOptions {
   items?: CatalogItem[];
@@ -49,6 +50,7 @@ export interface BuildingBlocksMockOptions {
   privateNetworks?: string[];
   checkFailure?: ConnectionCheckFailure;
   connectors?: ConnectorView[];
+  example?: boolean;
 }
 
 const hostOf = (url = '') => {
@@ -251,8 +253,14 @@ const proposalsRoute = /^\/tenants\/([^/]+)\/proposals(?:\/([^/]+)(?:\/([^/]+))?
 const connectorsRoute = /^\/tenants\/([^/]+)\/connectors(?:\/([^/]+)\/(sync|credentials))?$/;
 
 export const buildingBlocksMock = (options: BuildingBlocksMockOptions = {}): MockHandler => {
+  const example = options.example ?? import.meta.env.MODE !== 'test';
   let items = structuredClone(
-    options.items ?? (options.empty ? emptyTenantBlocks() : exampleBlocks),
+    options.items ??
+      (options.empty
+        ? emptyTenantBlocks()
+        : example
+          ? [...exampleBlocks, ...exampleExtraTools()]
+          : exampleBlocks),
   );
   let proposals = structuredClone(options.proposals ?? builderProposals);
   let connectors: ConnectorView[] = structuredClone(options.connectors ?? []);

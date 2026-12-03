@@ -1,0 +1,3 @@
+### 2026-12-02: feedback shown whatever the count
+
+- `GET /tenants/{tenant}/feedback` lists every feedback with the question that was asked, day (`YYYY-MM-DD`, never the time), comment and reasons, never the run id or who gave it, also for a rating given fewer than five times. The `task` field is gone: nothing in the list leads back to the run, and a run's timeline, its raw events and a task export no longer carry the feedback given on it (new feedback is no longer written to the run at all). Names are removed from comments and reasons when they are given and again when they are listed. The rule of at least five now applies only to counts that could point to a person, such as `people` in `GET /tenants/{tenant}/usage`.

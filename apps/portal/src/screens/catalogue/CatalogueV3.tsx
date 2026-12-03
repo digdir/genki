@@ -64,9 +64,15 @@ const ownRoutes = new Set([
 ]);
 
 export const CatalogueV3 = (props: ScreenProps) => {
+  const [, kind, id, view] = props.route.segments;
+  const mine = !kind || (ownRoutes.has(kind) && id !== undefined && view === undefined);
+  return mine ? <OwnCatalogue {...props} /> : <BuildingBlocks {...props} />;
+};
+
+const OwnCatalogue = (props: ScreenProps) => {
   const t = useT();
   const { api, tenant, tenantName, route } = props;
-  const [, kind, id, view] = route.segments;
+  const [, kind, id] = route.segments;
   const [version, setVersion] = useState(0);
   const [railAt, setRailAt] = useState<{ path: string; state: RailState }>();
   const rail = railAt?.path === route.path ? railAt.state : undefined;
@@ -74,8 +80,6 @@ export const CatalogueV3 = (props: ScreenProps) => {
     setRailAt(state ? { path, state } : undefined);
   const service = route.query.get('service') || undefined;
   const [state, retry, pending] = useCatalogue(api, tenant, tenantName, version);
-  const mine = !kind || (ownRoutes.has(kind) && id !== undefined && view === undefined);
-  if (!mine) return <BuildingBlocks {...props} />;
 
   let page;
   if (state.status === 'loading')

@@ -2,7 +2,6 @@ import type { EvalRun } from '../../api/quality';
 import { formatKroner } from '../../format';
 import type { Format, PlainKey, T } from '../../i18n';
 import { completedRuns } from '../quality/QualityOverview';
-import { perCaseFromRuns } from '../quality/RunHistory';
 
 export type MetricId = 'passed' | 'withSource' | 'notCovered' | 'price' | 'time';
 
@@ -131,12 +130,3 @@ export const changeOf = (
   const better = size > 0 === higherIsBetter[id];
   return { arrow: size > 0 ? '▲' : '▼', text, tone: better ? 'success' : 'danger' };
 };
-
-/** What running the test questions costs, in micro-kroner, from what earlier runs cost per answer. */
-export const runEstimate = (runs: EvalRun[], cases: number, sides = 1) => {
-  const perCase = perCaseFromRuns(runs);
-  return perCase === undefined || cases === 0 ? undefined : perCase * cases * sides;
-};
-
-export const runCost = (f: Format, microKroner: number) =>
-  f.currency(Math.max(1, Math.round(microKroner / 1_000_000)), { digits: 0 });

@@ -21,3 +21,11 @@ export const actFor = <T>(client: ActingClient, work: () => T): T => acting.run(
 export const platformAppActing = () => actingApp.getStore();
 
 export const actAsPlatformApp = <T>(app: PlatformApp, work: () => T): T => actingApp.run(app, work);
+
+const signedIn = new AsyncLocalStorage<string>();
+
+/** The name from the verified ID token of the session the BFF is calling the API for, set only in this process. */
+export const signedInName = () => signedIn.getStore();
+
+export const actAsSignedIn = <T>(name: string | undefined, work: () => T): T =>
+  name ? signedIn.run(name, work) : work();

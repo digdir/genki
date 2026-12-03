@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -124,7 +124,9 @@ describe.skipIf(!hasAz && !process.env.CI)('the hostname binder in the template'
     expect(built().main.variables?.binderJobOn).toBe(
       "[and(variables('binderOn'), not(empty(parameters('hostnameBinderAudience'))))]",
     );
-    expect(read('infra/env/prod.bicepparam')).not.toMatch(/hostnameBinder/);
+    expect(readdirSync(join(root, 'infra/env')).filter((f) => f.endsWith('.bicepparam'))).toEqual([
+      'test.bicepparam',
+    ]);
   });
 
   it('is on in test unless a bootstrap deploy sets HOSTNAME_BINDER_ENABLED=false', () => {

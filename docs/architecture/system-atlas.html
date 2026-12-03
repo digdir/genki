@@ -2363,6 +2363,7 @@
               'List the interface blocks an organisation may use across publishers, preview one, pin an edition in a service draft, and serve each pinned edition with the interface (ADR 0067)',
               "Put one design element's edition into one service environment by publishing a version with only that pin moved, without dragging environments that follow publishes (ADR 0004)",
               "Serve code blocks' frames, bundles and bridge runtime on the block origin, a listener of its own with none of the API's routes, and send each code edition shared with everyone to one operator's review (ADR 0069)",
+              "Take an owner's request for a service address in lockdown or for sharing a service with other organisations, and let an operator approve it through the address and sharing actions that already exist, audited on both sides",
               "Give the studio a service's recent answers as block stage data, scrubbed, and keep saved cases with an organisation's own design element (ADR 0011)",
               {
                 'Serve the design connector for Claude':
@@ -2393,6 +2394,7 @@
               'apps/api/src/block-frames.ts',
               'apps/api/src/block-import-routes.ts',
               'apps/api/src/block-reviews.ts',
+              'apps/api/src/service-requests.ts',
               'apps/api/src/real-answers.ts',
               'apps/api/src/block-cases.ts',
               'apps/api/src/design-connector/oauth.ts',
@@ -4017,6 +4019,7 @@
                                 synthesis: { type: 'string', minLength: 1 },
                                 planner: { type: 'string', minLength: 1 },
                                 judge: { type: 'string', minLength: 1 },
+                                verifier: { type: 'string', minLength: 1 },
                               },
                               additionalProperties: false,
                             },
@@ -5389,7 +5392,7 @@
             packages: ['@genai/strategy-rag'],
             summary: 'Retrieve context for the question, then synthesise one cited answer.',
             description:
-              'Uses the retrieval pipeline injected by the composition root and the agent-loop citation helpers, so citations number documents the same way KA does.',
+              'Uses the retrieval pipeline injected by the composition root and the agent-loop citation helpers, so citations number documents the same way KA does, or excerpts when the service sets citeBy excerpt.',
             responsibilities: [
               'Retrieve with the configured pipeline',
               'Synthesise a cited answer',
@@ -5469,6 +5472,7 @@
                     },
                     contextTopK: { type: 'integer', minimum: 1, maximum: 100 },
                     maxDocs: { type: 'integer', minimum: 1, maximum: 100 },
+                    citeBy: { type: 'string', enum: ['document', 'excerpt'] },
                     budget: {
                       type: 'object',
                       properties: {
@@ -5502,19 +5506,21 @@
             status: 'Strategy plugin',
             packages: ['@genai/strategy-agent-loop'],
             summary:
-              'A bounded tool-using loop with sufficiency checks, workspace and structured citations.',
+              'A bounded tool-using loop with sufficiency checks or one final verifier, workspace and structured citations.',
             description:
               "Reproduces KA's agent-rag behaviour: intent, tool calls through the tool port (retrieval is a tool), read signals, sufficiency evaluation and structured output with chunks and citations. Budgets come from the kernel.",
             responsibilities: [
               'Bounded plan-act-observe loop',
               'Tool calls via the tool port',
               'Sufficiency, citations and structured content',
+              'One end-of-run verifier per claim with an abstain policy (verification final)',
             ],
             files: [
               'packages/strategy-agent-loop/src/index.ts',
               'packages/strategy-agent-loop/src/tools.ts',
               'packages/strategy-agent-loop/src/sufficiency.ts',
               'packages/strategy-agent-loop/src/citations.ts',
+              'packages/strategy-agent-loop/src/verifier.ts',
             ],
             input: 'Question + tools + datasets',
             output: 'Answer with chunks and citations',
@@ -5541,6 +5547,16 @@
                 witness: {
                   file: 'packages/strategy-agent-loop/src/sources.ts',
                   imports: '@genai/contracts',
+                },
+              },
+              {
+                to: 'i18n',
+                label: "The verifier's words to the user in bokmål and English",
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/strategy-agent-loop/src/verifier-text.ts',
+                  imports: '@genai/i18n',
                 },
               },
               {
@@ -5617,20 +5633,32 @@
                       },
                       additionalProperties: false,
                     },
-                    maxIterations: { type: 'integer', minimum: 1, maximum: 30 },
-                    temperature: { type: 'number', minimum: 0, maximum: 2 },
-                    synthesisTemperature: { type: 'number', minimum: 0, maximum: 2 },
+                    maxIterations: { type: 'integer', minimum: 1, maximum: 30, 'x-fallback': 10 },
+                    temperature: { type: 'number', minimum: 0, maximum: 2, 'x-fallback': 0.1 },
+                    synthesisTemperature: {
+                      type: 'number',
+                      minimum: 0,
+                      maximum: 2,
+                      'x-fallback': 0.1,
+                    },
                     synthesisMaxTokens: {
                       type: 'integer',
                       exclusiveMinimum: 0,
                       maximum: 9007199254740991,
+                      'x-fallback': 4000,
                     },
-                    evaluatorTemperature: { type: 'number', minimum: 0, maximum: 2 },
+                    evaluatorTemperature: {
+                      type: 'number',
+                      minimum: 0,
+                      maximum: 2,
+                      'x-fallback': 0,
+                    },
                     noToolCallRetry: { type: 'boolean' },
                     noAnswerText: { type: 'string', minLength: 1, maxLength: 500 },
                     instructionsInAnswer: { type: 'boolean' },
                     citeBy: { type: 'string', enum: ['document', 'excerpt'] },
                     sources: { type: 'string', enum: ['cited', 'read'] },
+                    strictAnswers: { type: 'boolean' },
                     search: {
                       type: 'object',
                       properties: {
@@ -5653,6 +5681,12 @@
                           'response-validation',
                         ],
                       },
+                    },
+                    verification: { type: 'string', enum: ['cascade', 'final'] },
+                    abstain: {
+                      type: 'object',
+                      properties: { partial: { type: 'string', enum: ['gaps', 'not-covered'] } },
+                      additionalProperties: false,
                     },
                   },
                   additionalProperties: false,
@@ -6815,7 +6849,7 @@
             summary:
               'Evaluation runs as tasks: test sets, evaluators, calibrated judges and publishing gates.',
             description:
-              'An eval run invokes the service under test like any caller (ADR 0003). Scores and feedback are kernel events. A judge blocks publishing only once it is calibrated against human labels.',
+              'An eval run invokes the service under test like any caller (ADR 0003). Scores are kernel events; feedback lives in the feedback store, not on the run. A judge blocks publishing only once it is calibrated against human labels.',
             responsibilities: [
               'Versioned test sets with locked splits',
               'Deterministic and model-based evaluators, answering at once or later (evaluator@2)',
@@ -6889,6 +6923,18 @@
                               type: 'object',
                               propertyNames: { type: 'string' },
                               additionalProperties: {},
+                            },
+                            evaluators: {
+                              type: 'array',
+                              items: {
+                                type: 'object',
+                                properties: {
+                                  id: { type: 'string', enum: ['claim-support', 'trajectory'] },
+                                  model: { type: 'string', minLength: 1 },
+                                },
+                                required: ['id'],
+                                additionalProperties: false,
+                              },
                             },
                             cases: {
                               type: 'array',
@@ -11901,7 +11947,10 @@
                 module: 'adapter-openai',
                 text: 'Real token deltas stream back; citations follow the text.',
               },
-              { module: 'api', text: 'Feedback on the answer becomes a kernel feedback event.' },
+              {
+                module: 'api',
+                text: 'Feedback on the answer goes to the feedback store, not the run.',
+              },
             ],
           },
           {
@@ -12548,7 +12597,7 @@
       };
       const guideExamples = [
         'How do I run genki locally?',
-        'What does it mean that genki-test is locked?',
+        'What does it mean that an environment is locked?',
         'Which ADRs are about rights?',
       ];
       const failures = {

@@ -139,6 +139,39 @@ export const undoPatch = (before: ServiceSpec, change: SpecPatch): SpecPatch =>
     Object.keys(change).map((key) => [key, before[key as keyof ServiceSpec]]),
   ) as SpecPatch;
 
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Reverses only what applying the proposal to `before` added, against the spec as it is now. */
+export const undoProposal =
+  (before: ServiceSpec, proposal: Proposal) =>
+  (now: ServiceSpec): SpecPatch => {
+    if (proposal.kind === 'model')
+      return now.model.primary === proposal.to
+        ? { model: { ...now.model, primary: before.model.primary } }
+        : {};
+    if (proposal.kind === 'tools') {
+      const had = (before.tools ?? []).map(toolRef);
+      const added = proposal.refs.filter((r) => !had.includes(r));
+      return { tools: (now.tools ?? []).filter((tool) => !added.includes(toolRef(tool))) };
+    }
+    if (proposal.kind === 'dataset')
+      return datasetsOf(before).some((d) => d.dataset === proposal.dataset)
+        ? {}
+        : {
+            knowledge: {
+              ...now.knowledge,
+              datasets: datasetsOf(now).filter((d) => d.dataset !== proposal.dataset),
+            },
+          };
+    if (proposal.kind === 'skill')
+      return (before.skills ?? []).includes(proposal.ref)
+        ? {}
+        : { skills: (now.skills ?? []).filter((s) => s !== proposal.ref) };
+    return sameJson(now.strategy, recipeStrategy(proposal.recipe))
+      ? { strategy: before.strategy }
+      : {};
+  };
+
 export const startServiceFromRecipe = async (
   api: ApiClient,
   tenant: string,

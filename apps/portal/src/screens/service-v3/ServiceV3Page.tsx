@@ -88,6 +88,7 @@ const railChoiceFor = (api: object) => {
   return fresh;
 };
 const chosenEdition = new Map<string, Edition>();
+export const forgetChosenEditions = () => chosenEdition.clear();
 
 export const ServiceV3Page = ({
   base,

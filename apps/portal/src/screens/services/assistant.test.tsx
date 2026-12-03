@@ -101,7 +101,7 @@ const documentView = () => {
     name: 'Designelementer',
   }) as HTMLInputElement | null;
   if (blocks && !blocks.checked) fireEvent.click(blocks);
-  return within(screen.getByRole('group', { name: 'Høyre' })).getByRole('switch', {
+  return within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
     name: 'Dokumentvisning',
   }) as HTMLInputElement;
 };
@@ -336,14 +336,26 @@ describe('builder assistant', () => {
     expect(await screen.findByText('Kort svar', { selector: '.area-row-title' })).toBeTruthy();
   });
 
-  it('Forbedre instruksjonene asks the Byggeassistent and leaves the instructions as they are', async () => {
+  it('Forbedre instruksjonene shows a proposal beside the instructions and changes nothing until it is used', async () => {
     await open('#/services/soknadsuttrekk/setup');
     openInstructions();
     const before = instructions().value;
     fireEvent.click(screen.getByRole('button', { name: 'Forbedre instruksjonene' }));
-    const pane = screen.getByRole('complementary', { name: 'Byggeassistent' });
-    expect(await within(pane).findByText('Forbedre instruksjonene', {}, slow)).toBeTruthy();
-    expect(screen.queryByText('Før')).toBeNull();
+    expect(await screen.findByText('Før', {}, slow)).toBeTruthy();
+    expect(instructions().value).toBe(before);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bruk forslaget' }));
+    expect(instructions().value).not.toContain('Forbedre instruksjonene');
+    expect(instructions().value).toContain('Hent ut disse feltene');
+  });
+
+  it('a chat message is never pasted into the instructions', async () => {
+    const panel = await open('#/services/soknadsuttrekk/setup');
+    openInstructions();
+    const before = instructions().value;
+    say(panel, 'Gjør svarene kortere og mer vennlige.');
+    expect(await within(panel).findByText(/Jeg endrer ikke instruksjonene/, {}, slow)).toBeTruthy();
+    await settled(panel);
     expect(instructions().value).toBe(before);
   });
 
