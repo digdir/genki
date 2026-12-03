@@ -275,6 +275,50 @@ describe('kept documents in Postgres', () => {
     expect((await store.find(digdir, other.id))?.status).toBe('reading');
   });
 
+  it("keeps a searched file's upload time as its created time, so its retention counts from upload", async () => {
+    const file = await stores.keptDocuments.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-gammel',
+      folder: 'run-documents/x/conversations/c-samtale-gammel/u1',
+      uploadedAt: '2026-01-02T03:04:05.000Z',
+      name: 'notat.txt',
+      mediaType: 'text/plain',
+      size: 10,
+    });
+
+    expect(file.createdAt).toBe('2026-01-02T03:04:05.000Z');
+  });
+
+  it('marks one searched conversation file deleting as the user asked, and never a kept document', async () => {
+    const store = stores.keptDocuments;
+    const file = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-tilbake',
+      folder: 'run-documents/x/conversations/c-samtale-tilbake/u1',
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const user =
+      (await store.userOf({ tenant: digdir, issuer, subject: 'tilbake-kari' }, true)) ?? '';
+    const own = await store.add(digdir, {
+      id: randomUUID(),
+      user,
+      name: 'egen.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+
+    expect(await store.markConversationFileDeleting(nav, file.id)).toBe(false);
+    expect(await store.markConversationFileDeleting(digdir, own.id)).toBe(false);
+    expect(await store.markConversationFileDeleting(digdir, file.id)).toBe(true);
+    expect(await store.find(digdir, file.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'user',
+    });
+    expect((await store.find(digdir, own.id))?.status).not.toBe('deleting');
+  });
+
   it("marks searched files deleting by their upload folder's cutoff, only in their own organisation", async () => {
     const store = stores.keptDocuments;
     const add = (tenant: string, service: string, conversation: string) =>
