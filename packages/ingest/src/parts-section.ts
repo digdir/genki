@@ -127,8 +127,8 @@ const separatorLine = /^[\s|:-]*-[\s|:-]*$/;
  * A table block over the limit as runs of rows between rows, each at most `max` where one row
  * allows it. Each run after the first starts with the table's header row and separator line. A
  * caption before the table is in the first run, one after it in the last, and counts against its
- * limit: the last run gives up rows to a run before it until the caption fits. Undefined when the
- * table has fewer than two rows to cut between.
+ * limit: until the caption fits, the last run's first rows become a run of their own before it.
+ * Undefined when the table has fewer than two rows to cut between.
  */
 const tablePieces = (block: Body[], max: number): Segment[][] | undefined => {
   const at = block.findIndex(isTable);

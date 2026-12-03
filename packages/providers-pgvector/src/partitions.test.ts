@@ -678,6 +678,27 @@ describe('generations as partitions on the knowledge server', () => {
       expect((await titleHits('g-20261203-0401')).map((h) => h.id)).toEqual(['b#0', 'b#1']);
     });
 
+    it('the chunk columns step takes no lock on a filled generation that has the columns', async () => {
+      await withoutColumns();
+      const d = dataset('digdir/seksjoner-fylt', 8);
+      const writer = writerFor();
+      await writer.prepare(d, 'g-20261203-0601');
+      await writer.store(d, 'g-20261203-0601', doc('a', 8, {}));
+      expect(await addChunkColumns(owner)).toBe(true);
+      const busy = await admin.connect();
+      try {
+        await busy.query('begin');
+        await busy.query(
+          `lock table ${partitionOf('kn_chunks', 'g-20261203-0601')} in access exclusive mode`,
+        );
+
+        expect(await addChunkColumns(owner, { lockTimeoutMs: 200 })).toBe(true);
+      } finally {
+        await busy.query('rollback');
+        busy.release();
+      }
+    });
+
     it('a generation being filled when the column comes keeps its search rule and is not rewritten', async () => {
       await withoutColumns();
       const d = dataset('digdir/seksjoner-sider', 8);

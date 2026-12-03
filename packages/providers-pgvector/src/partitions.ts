@@ -701,10 +701,13 @@ export const addChunkColumns = async (
       if (rows.length === 0) continue;
       const has = new Set(rows.map((r) => r.name));
       const missing = chunkPartsColumns.filter(([name]) => !has.has(name));
-      // A generation not yet filled searches its context line too. The parent keeps its rule, and
-      // a table with rows keeps it as well: a new rule would rewrite it under its lock.
+      // A generation given the column while still empty searches its context line too. The parent
+      // keeps its rule, and a table with rows keeps it as well: a new rule would rewrite it under its
+      // lock. Only a table that lacks the column is looked into, as it is altered anyway, so one
+      // that has the columns takes no lock.
       const search =
         table !== 'kn_chunks' &&
+        missing.some(([name]) => name === 'context_line') &&
         !(await searchesContextLine(client, table)) &&
         (await client.query(`select 1 from ${table} limit 1`)).rowCount === 0;
       if (missing.length > 0 || search) changes.push({ table, missing, search });
