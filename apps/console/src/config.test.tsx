@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { Catalog } from './screens/Catalog';
-import { Pipelines } from './screens/config/Pipelines';
+import { Pipelines, pipelineTemplate } from './screens/config/Pipelines';
 import { Policies } from './screens/Policies';
 
 document.getAnimations ??= () => [];
@@ -174,6 +174,11 @@ describe('quality gates and guardrail rules', () => {
 });
 
 describe('ingestion pipelines', () => {
+  it('the pipeline templates name no strategy', () => {
+    // The API picks the chunking by the dataset's engine when the pipeline is saved.
+    expect(pipelineTemplate).not.toHaveProperty('chunking');
+  });
+
   it('shows that running needs a separate write key and a decision', async () => {
     const base = '/operator/datasets/digdir%2Fkudos/pipelines';
     const { api } = platform({

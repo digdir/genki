@@ -215,7 +215,9 @@ const listingFor = async (
   deps: KnowledgeHandlerDeps,
   run: IngestionExecution,
   signal: AbortSignal,
-  converterFor?: (chunking: ChunkDocumentConfig) => DocumentConverter | undefined,
+  converterFor?: (
+    chunking: ChunkDocumentConfig,
+  ) => Promise<DocumentConverter | undefined> | DocumentConverter | undefined,
 ) => {
   if (run.pipeline === copyOwner) {
     if (!run.engineSwitch || !deps.copyListingOf)
@@ -224,7 +226,7 @@ const listingFor = async (
   }
   const spec = await specOf(deps, run);
   const chunking = chunkingOf(spec.chunking);
-  const converter = converterFor?.(chunking);
+  const converter = await converterFor?.(chunking);
   return {
     listing: await deps.listingOf(
       spec,
@@ -247,6 +249,20 @@ const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
 
 const readsParts = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
   acceptedFor(chunking) === acceptedPartsConverters;
+
+/**
+ * The converters a generation's parts chunking reads a file from when its parts are refused, such
+ * as a Word file's: pages, for the heading split, when its kept recipe names that fallback (issue
+ * 1275). A recipe kept before the fallback names none, so its generation skips such a file as before.
+ */
+const fallbackFor = (kept: unknown) =>
+  typeof kept === 'object' &&
+  kept !== null &&
+  (kept as { fallback?: unknown }).fallback === 'header-based' &&
+  'strategy' in kept &&
+  isPartsStrategy((kept as ChunkDocumentConfig).strategy)
+    ? acceptedConverters
+    : undefined;
 
 /**
  * The chunking a generation's recipe records for a pipeline: a parts chunking with the derivations
@@ -714,14 +730,26 @@ export const knowledgeWork = (
           const { dataset } = await datasetOf(deps, run, signal);
           const tenant = tenantOf(run, deps.admission.platformTenant);
           const conversions = deps.conversions;
-          // With stored conversions, the listing reads them instead of converting (ADR 0042).
+          // With stored conversions, the listing reads them instead of converting (ADR 0042), as
+          // the generation's kept recipe says, which names whether a file without parts falls back.
           const found = await listingFor(
             deps,
             run,
             signal,
             conversions
-              ? (chunking) =>
-                  storedConverter(deps.converter ?? {}, conversions, acceptedFor(chunking))
+              ? async (chunking) =>
+                  storedConverter(
+                    deps.converter ?? {},
+                    conversions,
+                    acceptedFor(chunking),
+                    fallbackFor(
+                      await deps.records.chunking(
+                        job.data.generation,
+                        run.pipeline,
+                        recipeChunking(chunking),
+                      ),
+                    ),
+                  )
               : undefined,
           );
           const listing = found.listing;
@@ -766,6 +794,7 @@ export const knowledgeWork = (
             });
           let chunks = 0;
           let partsFrom: string[] = [];
+          let fellBack = 0;
           let outcome: Awaited<ReturnType<typeof indexRecord>>;
           try {
             outcome = await indexRecord({
@@ -777,9 +806,10 @@ export const knowledgeWork = (
               generation: job.data.generation,
               // A copied document keeps its engine's chunks, so a copy's chunking is never applied.
               chunking: chunking as ChunkDocumentConfig,
-              onStored: (n, from) => {
+              onStored: (n, from, fallback) => {
                 chunks = n;
                 partsFrom = from ?? [];
+                fellBack = fallback ?? 0;
               },
               ...(embedder ? { embedder } : {}),
               ...(conversions
@@ -824,10 +854,12 @@ export const knowledgeWork = (
             return;
           }
           if (outcome === 'stored') {
-            // The files chunked from each parts derivation, as `parts.<derivation>` (issue 635).
+            // The files chunked from each parts derivation, as `parts.<derivation>` (issue 635),
+            // and those a parts chunking chunked with the heading split (issue 1275).
             const from: Record<string, number> = {};
             for (const derivation of partsFrom)
               from[`parts.${derivation}`] = (from[`parts.${derivation}`] ?? 0) + 1;
+            if (fellBack > 0) from['fallback.header-based'] = fellBack;
             await deps.runs.report(run.id, { stored: 1, chunks, ...from }, 'add');
             deps.progress?.stored(run.id, chunks);
           }

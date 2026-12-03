@@ -4354,6 +4354,14 @@ const partsChunking = {
   strategy: { kind: 'parts-unit', splitMaxLength: 4000 },
 };
 
+/** A parts generation's recipe as kept before the fallback for files without parts (issue 1275). */
+const recipeBeforeFallback = {
+  strategy: { kind: 'parts-unit', splitMaxLength: 4000 },
+  minimumLength: 1,
+  maximumLength: 4000,
+  metadataStyle: 'pr',
+};
+
 /** A generation's chunks with what a chunk from parts records. */
 const partsChunks = async (generation: string) =>
   (
@@ -4543,9 +4551,11 @@ describe('parts chunking (issue 635)', () => {
     expect((await chunks(s.generation)).length).toBeGreaterThan(0);
   }, 60_000);
 
-  it('a Word file in a parts pipeline is skipped as unsupported_type', async () => {
+  it('a generation whose recipe names no fallback keeps skipping a file without parts', async () => {
     await clearConvertJobs();
     const s = await scenario({ chunking: partsChunking, include: ['**/*.docx'] });
+    // The recipe a generation filled before the fallback kept (issue 1275): it names none.
+    await knowledgeRecordsOf(writer()).chunking(s.generation, 'docs', recipeBeforeFallback);
     const docx = docxBytes(['Brev om tilskudd', `Et brev ${randomBytes(8).toString('hex')}.`]);
     await s.file('brev.docx', docx);
 
@@ -4562,6 +4572,61 @@ describe('parts chunking (issue 635)', () => {
       [await sha(docx)],
     );
     expect(parts.rows).toEqual([{ derivation: 'text-layer-parts', failure: 'unsupported_type' }]);
+  }, 60_000);
+
+  it('a Word file in a new parts generation is chunked with the heading split from its pages', async () => {
+    await clearConvertJobs();
+    const s = await scenario({ chunking: partsChunking, include: ['**/*.docx'] });
+    const tag = randomBytes(8).toString('hex');
+    await s.file('brev.docx', docxBytes(['Brev om tilskudd', `Et brev ${tag}.`]));
+
+    await ingest(s);
+    await drain(s);
+
+    const { rows } = await admin.query(
+      `select state, reason from src_documents where dataset = $1`,
+      [s.dataset.id],
+    );
+    expect(rows).toEqual([{ state: 'stored', reason: null }]);
+    const written = await partsChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain(`Et brev ${tag}.`);
+    expect(written.every((c) => c.conversion === null)).toBe(true);
+  }, 60_000);
+
+  it('a PDF waits for its parts before it is chunked', async () => {
+    await clearConvertJobs();
+    // Its pages are stored, which the fallback could read: the PDF still waits for its parts.
+    const { report } = await textLayerOnly('deler-før-sider');
+    const s = await scenario({ chunking: partsChunking });
+    await s.file('rapport.pdf', report);
+
+    const { sent } = await ingest(s);
+    expect(sent.map((j) => [j.queue, j.data.parts])).toEqual([['knowledge.convert', true]]);
+    await drain(s);
+
+    const written = await partsChunks(s.generation);
+    expect(written.length).toBeGreaterThan(0);
+    expect(written.every((c) => c.conversion !== null)).toBe(true);
+  }, 60_000);
+
+  it('the run counts files chunked from parts and files that fell back', async () => {
+    await clearConvertJobs();
+    const { report } = await textLayerOnly('deler-og-overskrifter');
+    const s = await scenario({ chunking: partsChunking, include: ['**/*.pdf', '**/*.docx'] });
+    await s.file('rapport.pdf', report);
+    await s.file(
+      'brev.docx',
+      docxBytes(['Brev om tilskudd', `Et brev ${randomBytes(8).toString('hex')}.`]),
+    );
+
+    const { run } = await ingest(s);
+    await drain(s);
+
+    expect((await runRecords.find(run))?.report).toMatchObject({
+      stored: 2,
+      'parts.text-layer-parts': 1,
+      'fallback.header-based': 1,
+    });
   }, 60_000);
 
   it('the run report counts the files chunked from each parts derivation', async () => {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
 import { RightsProvider } from '../../Shell';
 import { GuardrailRules } from '../service/GuardrailRules';
+import { pipelineTemplate } from './Pipelines';
 import { TenantCatalog } from './TenantCatalog';
 import { TenantGates } from './TenantGates';
 import { TestSetEditor } from './TestSetEditor';
@@ -47,6 +48,11 @@ const fill = (name: RegExp | string, value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
 
 describe("the tenant's own datasets and endpoints", () => {
+  it('the pipeline templates name no strategy', () => {
+    // The API picks the chunking by the dataset's engine when the pipeline is saved.
+    expect(pipelineTemplate).not.toHaveProperty('chunking');
+  });
+
   it('registers a dataset in the tenant catalog with a reason', async () => {
     const { api, calls } = platform({
       [`GET /tenants/${tenant}/catalog?kind=dataset`]: () => [

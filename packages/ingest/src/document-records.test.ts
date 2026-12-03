@@ -695,3 +695,139 @@ describe('chunks by section from conversion parts (issue 636)', () => {
     expect(pages.embedded).toEqual(pages.chunks.map((c) => c.text));
   });
 });
+
+describe('the heading split for files without parts (issue 1275)', () => {
+  const record = {
+    number: '8',
+    dataset: 'digdir/innspill',
+    id: 'upload:innspill',
+    record: { id: 'innspill' },
+    state: null,
+    change: 1,
+    gone: 0,
+  };
+  interface WrittenChunk {
+    text: string;
+    file?: string;
+    pageFrom?: number;
+    conversion?: string;
+    headingPath?: string[];
+    contextLine?: string;
+    position: number;
+    id: string;
+  }
+  const pdf = {
+    name: 'vedlegg.pdf',
+    sha256: 'b'.repeat(64),
+    pages: [],
+    parts: {
+      conversion: '11',
+      derivation: 'docling-parts',
+      units: unitsOf([heading('Tilskudd', 1), para('Midlene gikk til elever.')]),
+    },
+  };
+  const word =
+    'Svar fra Lånekassen\n\n# Bakgrunn\n\nVi har lest strategien.\n\n# Innspill\n\nMer om KI.';
+  const wordFile = { name: 'svar.docx', sha256: 'c'.repeat(64), pages: [word] };
+
+  /** Indexes one document of `texts` and `files`, and answers its written chunks and counts. */
+  const index = async (
+    texts: string[],
+    files: { name: string; sha256: string; pages: string[]; parts?: typeof pdf.parts }[],
+    fallback: boolean,
+  ) => {
+    const written: { chunks: WrittenChunk[] }[] = [];
+    const stored: { chunks: number; parts?: string[]; fellBack?: number }[] = [];
+    const records = {
+      find: async () => record,
+      heldVectors: async () => new Map(),
+      replace: async (
+        _r: unknown,
+        _g: string,
+        result: { document?: { chunks: WrittenChunk[] } },
+      ) => {
+        if (result.document) written.push(result.document);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+    } as unknown as DocumentRecords;
+    await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'upload:innspill',
+          docNum: 'upload:innspill',
+          texts,
+          files,
+          stored: () => ({ id: 'upload:innspill', title: 'Innspill til KI-strategien' }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/innspill',
+      run: 'run-1',
+      record: '8',
+      generation: 'g-1',
+      chunking: {
+        strategy: { kind: 'parts-section', splitMaxLength: 4000 },
+        minimumLength: 1,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+        ...(fallback ? { fallback: 'header-based' as const } : {}),
+      },
+      onStored: (chunks, parts, fellBack) =>
+        stored.push({ chunks, ...(parts ? { parts } : {}), ...(fellBack ? { fellBack } : {}) }),
+    });
+    return { chunks: written[0]?.chunks ?? [], stored };
+  };
+
+  it('a file with no parts is chunked with the heading split, not refused', async () => {
+    const { chunks } = await index([word], [wordFile], true);
+
+    expect(chunks.map((c) => [c.text, c.file, c.pageFrom])).toEqual([
+      ['Svar fra Lånekassen', 'svar.docx', 1],
+      ['Vi har lest strategien.', 'svar.docx', 1],
+      ['Mer om KI.', 'svar.docx', 1],
+    ]);
+    expect(chunks.map((c) => c.headingPath)).toEqual([undefined, ['Bakgrunn'], ['Innspill']]);
+    // Today's heading split exactly: no context line, no conversion.
+    expect(chunks.every((c) => c.contextLine === undefined && c.conversion === undefined)).toBe(
+      true,
+    );
+  });
+
+  it('a Markdown file in a parts-section pipeline is chunked with the heading split', async () => {
+    // A Markdown or HTML document names no converted file: its text is read as it is.
+    const { chunks } = await index(['# Innspill\n\nKI i skolen.'], [], true);
+
+    expect(chunks.map((c) => [c.text, c.file, c.headingPath])).toEqual([
+      ['KI i skolen.', 'text-1', ['Innspill']],
+    ]);
+  });
+
+  it('a document with a PDF and a Word file gets parts chunks for the PDF and heading chunks for the Word file', async () => {
+    const { chunks, stored } = await index(
+      ['Tilskudd\n\nMidlene gikk til elever.', word],
+      [pdf, wordFile],
+      true,
+    );
+
+    expect(chunks.map((c) => [c.text, c.file, c.conversion])).toEqual([
+      ['Tilskudd\n\nMidlene gikk til elever.', 'vedlegg.pdf', '11'],
+      ['Svar fra Lånekassen', 'svar.docx', undefined],
+      ['Vi har lest strategien.', 'svar.docx', undefined],
+      ['Mer om KI.', 'svar.docx', undefined],
+    ]);
+    expect(chunks[0]?.contextLine).toBe('Innspill til KI-strategien > Tilskudd');
+    expect(chunks.map((c) => c.position)).toEqual([0, 1, 2, 3]);
+    expect(new Set(chunks.map((c) => c.id)).size).toBe(4);
+    expect(stored).toEqual([{ chunks: 4, parts: ['docling-parts'], fellBack: 1 }]);
+  });
+
+  it('a generation whose recipe names no fallback keeps refusing a file without parts', async () => {
+    await expect(index([word], [wordFile], false)).rejects.toThrow(
+      'a parts chunking read a file with no stored parts',
+    );
+  });
+});

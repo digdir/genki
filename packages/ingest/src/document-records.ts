@@ -14,7 +14,7 @@ import type {
   RunCounts,
   RunPlan,
 } from '@genai/port-knowledge';
-import type { Chunk, ChunkDocumentConfig } from './chunk-document.js';
+import { chunkDocument, type Chunk, type ChunkDocumentConfig } from './chunk-document.js';
 import { placeChunks, placePartsChunks, type PlacedPartsChunk } from './chunk-places.js';
 import { partsSectionChunks } from './parts-section.js';
 import { partsUnitChunks } from './parts-unit.js';
@@ -179,9 +179,10 @@ export interface IndexRecordOptions {
   embedder?: EmbeddingPort;
   /**
    * Called with the chunks a stored document wrote, so the run counts them toward the heavy
-   * threshold, and the derivations of the parts its files were chunked from (issue 635).
+   * threshold, the derivations of the parts its files were chunked from (issue 635), and how many
+   * of its texts a parts chunking chunked with its fallback (issue 1275).
    */
-  onStored?: (chunks: number, partsFrom?: string[]) => void;
+  onStored?: (chunks: number, partsFrom?: string[], fellBack?: number) => void;
   /**
    * Files with no stored conversion yet: the record waits on their convert jobs and the job writes
    * nothing (ADR 0042). Without it, such a file fails the job.
@@ -310,7 +311,7 @@ const writeRecord = async (
   const strategy = options.chunking.strategy;
   const parts =
     strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
-      ? partsChunksOf(document, strategy)
+      ? partsChunksOf(document, strategy, options.chunking)
       : undefined;
   const prepared = parts ?? (await prepareDocument(document, options.chunking, 'pipeline'));
   // Text that chunks to nothing leaves nothing to find, so it is a skip, not a stored document.
@@ -324,9 +325,7 @@ const writeRecord = async (
   const withUrl = indexed.url || !document.url ? indexed : { ...indexed, url: document.url };
   const named = listedNames(document, record);
   // A chunk from parts takes its place from its parts, not from matching its lines (issue 635).
-  const doc = parts
-    ? placePartsChunks(withUrl, named.files ?? [], parts.placed)
-    : placeChunks(withUrl, named);
+  const doc = parts ? placeMixed(withUrl, named, parts.placed) : placeChunks(withUrl, named);
   // Chunks whose text the generation already holds for the document keep their vectors (issue 749).
   const written = options.embedder
     ? await embedIndexDocument(
@@ -340,42 +339,105 @@ const writeRecord = async (
   options.onStored?.(
     written.chunks.length,
     parts ? (document.files ?? []).flatMap((file) => file.parts?.derivation ?? []) : undefined,
+    parts && parts.fellBack > 0 ? parts.fellBack : undefined,
   );
   return 'stored';
 };
 
+/** Where a chunk of a parts chunking comes from: a file's parts, or a text its fallback chunked. */
+type MixedPlace = PlacedPartsChunk | { text: number };
+
+/**
+ * Places the chunks of a parts chunking: those from parts by their parts, those of its fallback by
+ * matching their lines in their own texts only, so a line a PDF also holds never places them there.
+ */
+const placeMixed = (
+  doc: IndexDocument,
+  source: SourceDocument,
+  placed: readonly MixedPlace[],
+): IndexDocument => {
+  const fromParts = (at: MixedPlace | undefined): at is PlacedPartsChunk =>
+    at !== undefined && 'chunk' in at;
+  const partsDoc = placePartsChunks(
+    { ...doc, chunks: doc.chunks.filter((_, i) => fromParts(placed[i])) },
+    source.files ?? [],
+    placed.filter(fromParts),
+  );
+  const headingDoc = placeChunks(
+    { ...doc, chunks: doc.chunks.filter((_, i) => !fromParts(placed[i])) },
+    { ...source, texts: source.texts.map((t, i) => (source.files?.[i]?.parts ? '' : t)) },
+  );
+  const fromPartsQueue = [...partsDoc.chunks];
+  const headingQueue = [...headingDoc.chunks];
+  return {
+    ...doc,
+    chunks: doc.chunks.map((chunk, i) => {
+      const next = fromParts(placed[i]) ? fromPartsQueue.shift() : headingQueue.shift();
+      if (!next) throw new Error(`chunk ${chunk.id} was not placed`);
+      return next;
+    }),
+  };
+};
+
 /**
  * A document's chunks from its files' stored parts (ADR 0055, "Chunks and reads"): no length filter
- * drops one, and no search phrases are made. Every file must have parts: a parts chunking reads no
- * pages.
+ * drops one, and no search phrases are made. A text with no parts behind it, such as a Word file, a
+ * Markdown file or a database row, is chunked with the heading split when the chunking names that
+ * fallback (issue 1275), at the strategy's `splitMaxLength` and with its length filter; without it,
+ * every file must have parts.
  */
 const partsChunksOf = (
   document: SourceDocument,
   strategy: { kind: 'parts-unit' | 'parts-section'; splitMaxLength: number },
+  config: ChunkDocumentConfig,
 ) => {
   // One file at a time, so a file's chunker can be chosen for it.
   const chunker = strategy.kind === 'parts-section' ? partsSectionChunks : partsUnitChunks;
+  const headings: ChunkDocumentConfig = {
+    ...config,
+    strategy: { kind: 'header-based', splitMaxLength: strategy.splitMaxLength },
+  };
   const chunks: Chunk[] = [];
-  const placed: PlacedPartsChunk[] = [];
-  (document.files ?? []).forEach((file, index) => {
-    if (!file.parts) throw new Error('a parts chunking read a file with no stored parts');
-    for (const chunk of chunker(file.parts.units, strategy)) {
-      chunks.push({
-        chunk_id: `${document.docNum}#${chunks.length}`,
-        content_markdown: chunk.text,
-        doc_num: document.docNum,
-        chunk_index: chunks.length,
-        content_length: chunk.text.length,
-        ...(document.location ? { [document.location.key]: document.location.value } : {}),
-      });
-      placed.push({ file: index, chunk });
+  const placed: MixedPlace[] = [];
+  let fellBack = 0;
+  const add = (chunk: Omit<Chunk, 'chunk_id' | 'chunk_index'>, at: MixedPlace) => {
+    chunks.push({
+      ...chunk,
+      chunk_id: `${document.docNum}#${chunks.length}`,
+      chunk_index: chunks.length,
+    });
+    placed.push(at);
+  };
+  const files = document.files ?? [];
+  // Without the fallback, as before it: each file read from its parts, and a text without a file is not read.
+  const texts = config.fallback ? document.texts : files.map(() => '');
+  texts.forEach((text, index) => {
+    const file = files[index];
+    if (file?.parts) {
+      for (const chunk of chunker(file.parts.units, strategy))
+        add(
+          {
+            content_markdown: chunk.text,
+            doc_num: document.docNum,
+            content_length: chunk.text.length,
+            ...(document.location ? { [document.location.key]: document.location.value } : {}),
+          },
+          { file: index, chunk },
+        );
+      return;
     }
+    if (!config.fallback) throw new Error('a parts chunking read a file with no stored parts');
+    if (text.trim() === '') return;
+    fellBack += 1;
+    for (const chunk of chunkDocument(document.docNum, [text], headings, document.location))
+      add(chunk, { text: index });
   });
   return {
     doc: document.stored(chunks),
     chunks: document.storedChunks(chunks),
     phrases: [],
     placed,
+    fellBack,
   };
 };
 
