@@ -79,10 +79,11 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
       status: 'refused',
       reason: 'document_conversion_timeout',
     });
-  if (now() >= deadline) return void (await timedOut());
   const folder = `${keptFolderOf(document)}/`;
+  // The run cut and embedded a conversation file already; a later turn may send it long after upload.
   if (document.conversation !== undefined)
     return writeConversationFile(deps, job, document.conversation, folder);
+  if (now() >= deadline) return void (await timedOut());
   const upload = (await deps.blobs.list(job.tenant, folder)).find(
     (b) => !b.path.slice(folder.length).includes('/'),
   );

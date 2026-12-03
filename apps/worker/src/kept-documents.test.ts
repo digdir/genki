@@ -305,4 +305,29 @@ describe('writing a conversation file too big for the prompt', () => {
     // The worker embedded nothing itself: the run did, on its own account (#1170 Q10).
     expect(s.embedded).toEqual([]);
   });
+  it("a conversation file's chunks are written however long after its upload the run sends them, never refused at the reading deadline", async () => {
+    // A later turn, 16 minutes on, sends the kept.read of a file the first turn's run did not finish.
+    const s = await setup({ now: () => start + keptReadingMs + 60_000 });
+    const folder = 'run-documents/991825827.assistent.default/conversations/c-samtale-1/u2';
+    const file = await s.store.addConversationFile(tenant, {
+      id: randomUUID(),
+      conversation: 'samtale-1',
+      folder,
+      name: 'arsrapport-2024.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const text = 'arsrapport-2024.pdf\n\nDriftsresultatet var 42 millioner kroner';
+    await s.blobs.put(
+      { tenant, path: `${folder}/${conversationChunksName}` },
+      new TextEncoder().encode(
+        JSON.stringify({ model, chunks: [{ text, page: 1, vector: embedText(text) }] }),
+      ),
+      'application/json',
+    );
+
+    await readKeptDocument(s.deps, { tenant, document: file.id }, signal);
+
+    expect((await s.store.find(tenant, file.id))?.status).toBe('ready');
+  });
 });
