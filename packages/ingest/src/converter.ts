@@ -88,8 +88,8 @@ export class ConversionPending extends Error {
   }
 }
 
-/** The PDF text layer and local readers of other types; version 2 keeps heading text (ADR 0042). */
-export const textLayer: ConverterIdentity = { name: 'text-layer', version: '2', settings: {} };
+/** The PDF text layer and local readers of other types; version 3 writes tables (ADR 0042). */
+export const textLayer: ConverterIdentity = { name: 'text-layer', version: '3', settings: {} };
 
 /** A conversion of one page, as a converter without pages returns it. */
 export const onePage = (
