@@ -74,21 +74,21 @@ describe('the building blocks per panel', () => {
     expect(switchIn('Midten', 'Samtale').checked).toBe(false);
   });
 
-  it('marks Prosjekter and Notater as coming, from the catalogue, and keeps them off', () => {
+  it('marks Notater as coming, from the catalogue, and keeps it off', () => {
     render(<Harness />);
-    for (const [group, name] of [
-      ['Venstre panel', /^Prosjekter\s*Kommer$/],
-      ['Høyre panel', /^Notater\s*Kommer$/],
-    ] as const) {
-      expect(switchIn(group, name).disabled).toBe(true);
-      expect(switchIn(group, name).checked).toBe(false);
-    }
+    expect(switchIn('Høyre panel', /^Notater\s*Kommer$/).disabled).toBe(true);
+    expect(switchIn('Høyre panel', /^Notater\s*Kommer$/).checked).toBe(false);
     expect(switchIn('Venstre panel', 'Tidligere samtaler').disabled).toBe(false);
-    // Last in Venstre, under Innstillinger, while it is coming.
+  });
+
+  it('puts Prosjekter first in Venstre, above Tidligere samtaler, and lets it be turned on', () => {
+    render(<Harness />);
     const left = within(screen.getByRole('group', { name: 'Venstre panel' })).getAllByRole(
       'switch',
     );
-    expect(left.at(-1)).toBe(switchIn('Venstre panel', /^Prosjekter\s*Kommer$/));
+    expect(left[0]).toBe(switchIn('Venstre panel', 'Prosjekter'));
+    expect(left[1]).toBe(switchIn('Venstre panel', 'Tidligere samtaler'));
+    expect(switchIn('Venstre panel', 'Prosjekter').disabled).toBe(false);
   });
 
   it('keeps a chosen block the draft cannot back as chosen, says why it waits, and does not draw it', () => {

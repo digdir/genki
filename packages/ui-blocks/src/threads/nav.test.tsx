@@ -106,6 +106,21 @@ describe('the design’s list, `variant="nav"`', () => {
     expect(newThread().parentElement).toBe(root());
   });
 
+  it('puts the host’s shortcuts, such as «Prosjekter», under «Ny tråd» and above the list', () => {
+    draw({ variant: 'nav', shortcuts: <button type="button">Prosjekter</button> });
+    const shortcut = screen.getByRole('button', { name: 'Prosjekter' });
+    const box = shortcut.closest('.uib-threads-shortcuts') as HTMLElement;
+    expect(box.parentElement).toBe(root());
+    expect(
+      newThread().compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const firstRow = row('Hindre for KI i staten');
+    expect(box.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+    draw({ variant: 'nav' });
+    expect(document.querySelector('.uib-threads-shortcuts')).toBeNull();
+  });
+
   it('holds the groups in one list, in order, each with its heading over its rows', () => {
     draw({ variant: 'nav' });
     expect(root()?.getAttribute('data-variant')).toBe('nav');

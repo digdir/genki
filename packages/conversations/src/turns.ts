@@ -1,5 +1,6 @@
 import { activeBranch } from './branches.js';
 import { userKey, type ConversationCaller } from './routes.js';
+import type { UserProjectStore } from './projects.js';
 import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
 
 export interface PriorTurn {
@@ -8,7 +9,14 @@ export interface PriorTurn {
 }
 
 export type OpenedTurns =
-  { ok: true; id: string; history: PriorTurn[] } | { ok: false; code: string; message: string };
+  | {
+      ok: true;
+      id: string;
+      history: PriorTurn[];
+      /** The goal of the thread's project, read here from the caller's own project. */
+      instructions?: string;
+    }
+  | { ok: false; code: string; message: string };
 
 export interface ConversationTurns {
   open(request: Request, input: { conversationId?: string; agentId: string }): Promise<OpenedTurns>;
@@ -41,10 +49,16 @@ export const conversationTurns = (
   store: ConversationStore,
   callerOf: (request: Request) => Promise<ConversationCaller | undefined>,
   newId: () => string,
+  projects?: UserProjectStore,
 ): ConversationTurns => {
   const ownerFor = async (request: Request) => {
     const caller = await callerOf(request);
     return caller && turnOwner(caller, request);
+  };
+  const goalOf = async (owner: Owner, conversationId: string) => {
+    if (!projects) return undefined;
+    const project = (await store.get(owner, conversationId))?.project;
+    return project ? (await projects.get(owner, project))?.goal : undefined;
   };
   return {
     open: async (request, { conversationId, agentId }) => {
@@ -61,9 +75,11 @@ export const conversationTurns = (
           code: 'conversation_not_found',
           message: `Conversation not found: ${conversationId}`,
         };
+      const instructions = await goalOf(found.owner, conversationId);
       return {
         ok: true,
         id: conversationId,
+        ...(instructions ? { instructions } : {}),
         history: activeBranch(messages).flatMap((m): PriorTurn[] =>
           (m.role === 'user' || m.role === 'assistant') && m.text.trim() !== '' && !m.stopped
             ? [{ role: m.role, text: m.text }]

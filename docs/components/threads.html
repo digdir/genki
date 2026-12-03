@@ -90,7 +90,9 @@
               </li>
               <li>
                 <strong>Thread menu:</strong> rename and delete, each only when the host can. Moving
-                a thread waits for <a href="projects.html">Projects</a>.
+                a thread is not in this menu: «Legg i prosjekt», from
+                <a href="projects.html">Projects</a>, sits above the open thread when the layout
+                places Projects.
               </li>
               <li>
                 <strong>The design's list</strong> (<code>variant="nav"</code>, the dev-trader
@@ -159,9 +161,10 @@
               </li>
               <li>
                 <code>failed</code> and <code>onRetry</code>, <code>currentId</code>,
-                <code>newThreadHref</code> and <code>onNewThread</code>, and a
-                <code>foot</code> slot for who is signed in, named as the shell's panels name theirs
-                (<code>footer</code> still works until hosts have moved).
+                <code>newThreadHref</code> and <code>onNewThread</code>; <code>shortcuts</code>,
+                links under «Ny tråd» and above the list over a thin line, such as «Prosjekter»; and
+                a <code>foot</code> slot for who is signed in, named as the shell's panels name
+                theirs (<code>footer</code> still works until hosts have moved).
               </li>
               <li>
                 <code>SignedIn</code>, for the <code>foot</code>: the reader's <code>name</code>,
@@ -181,7 +184,10 @@
             <ul>
               <li><a href="chat.html">Chat</a>: the selected thread is shown in the chat</li>
               <li><a href="filter.html">Filter</a>: each thread has its own filter</li>
-              <li><a href="projects.html">Projects</a>: threads can be grouped in a project</li>
+              <li>
+                <a href="projects.html">Projects</a>: a thread can sit in one project, and is then
+                listed on the project's page instead of here
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -402,6 +408,26 @@
                   <td><code>--genai-threads-row-gap</code></td>
                   <td><code>--ds-size-1</code></td>
                   <td>gap between a row and its menu</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-shortcuts-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>the line under the shortcuts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-shortcuts-border-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>its width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-shortcuts-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the shortcuts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-threads-shortcuts-padding</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space between the shortcuts and their line</td>
                 </tr>
                 <tr>
                   <td><code>--genai-threads-signed-in-border-color</code></td>

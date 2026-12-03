@@ -364,8 +364,31 @@ const Conversation = z
     userId: z.string(),
     tags: z.array(z.string()),
     created: z.number().int(),
+    projectId: z
+      .string()
+      .nullable()
+      .describe("The caller's own project the thread is in, or null. Older servers leave it out."),
   })
   .openapi('Conversation');
+
+const UserProject = z
+  .object({
+    id: z.string(),
+    name: z.string().describe('1 to 100 characters'),
+    goal: z
+      .string()
+      .describe(
+        "1 to 4,000 characters. Given to the model on every answer in the project's threads.",
+      ),
+    created: z.number().int(),
+    updated: z.number().int(),
+  })
+  .openapi('UserProject');
+
+const userProjectFields = z.object({
+  name: z.string().min(1).max(100),
+  goal: z.string().min(1).max(4000),
+});
 
 const StoredMessage = z
   .object({
@@ -544,6 +567,10 @@ export const frontendRoutes: RouteConfig[] = [
         page_size: z.string().optional().openapi({ example: '50' }),
         page_index: z.string().optional().openapi({ example: '0' }),
         tags: z.string().optional(),
+        project: z
+          .string()
+          .optional()
+          .describe('A project id for its threads, or `none` for threads in no project.'),
       }),
     },
     responses: {
@@ -639,6 +666,94 @@ export const frontendRoutes: RouteConfig[] = [
       200: json(z.object({ success: z.literal(true) }), 'Deleted'),
       401: frontendProblem('Invalid or missing credentials'),
       404: frontendProblem('conversation_not_found'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/api/conversations/{id}/project',
+    summary: "Move a conversation into one of the caller's projects, or out of it with null",
+    request: {
+      params: idParam,
+      body: {
+        required: true,
+        content: {
+          'application/json': { schema: z.object({ projectId: z.string().nullable() }) },
+        },
+      },
+    },
+    responses: {
+      200: json(z.object({ conversation: Conversation }), 'Moved'),
+      400: frontendProblem('Invalid parameter value: projectId'),
+      401: frontendProblem('Invalid or missing credentials'),
+      404: frontendProblem('conversation_not_found or project_not_found'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/api/projects',
+    summary: 'List the projects of the caller',
+    responses: {
+      200: json(z.object({ projects: z.array(UserProject) }), 'Newest first'),
+      401: frontendProblem('Invalid or missing credentials'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/api/projects',
+    summary: 'Make a project with a name and a goal',
+    request: {
+      body: { required: true, content: { 'application/json': { schema: userProjectFields } } },
+    },
+    responses: {
+      201: json(z.object({ project: UserProject }), 'Made'),
+      400: frontendProblem('invalid_length, or a value of the wrong type'),
+      401: frontendProblem('Invalid or missing credentials'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/api/projects/{id}',
+    summary: 'Read a project',
+    request: { params: idParam },
+    responses: {
+      200: json(z.object({ project: UserProject }), 'The project'),
+      401: frontendProblem('Invalid or missing credentials'),
+      404: frontendProblem("project_not_found, also for another user's project"),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/api/projects/{id}',
+    summary: "Change a project's name, goal or both",
+    request: {
+      params: idParam,
+      body: {
+        required: true,
+        content: { 'application/json': { schema: userProjectFields.partial() } },
+      },
+    },
+    responses: {
+      200: json(z.object({ project: UserProject }), 'Changed'),
+      400: frontendProblem('unknown_field, invalid_length, or a value of the wrong type'),
+      401: frontendProblem('Invalid or missing credentials'),
+      404: frontendProblem('project_not_found'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/api/projects/{id}',
+    summary: 'Delete a project; its threads go back to no project',
+    request: { params: idParam },
+    responses: {
+      200: json(
+        z.object({
+          success: z.literal(true),
+          threads: z.number().int().describe('How many threads went back to no project'),
+        }),
+        'Deleted',
+      ),
+      401: frontendProblem('Invalid or missing credentials'),
+      404: frontendProblem('project_not_found'),
     },
   }),
   createRoute({

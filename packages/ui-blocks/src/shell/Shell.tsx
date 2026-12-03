@@ -126,6 +126,8 @@ export interface ShellProps {
    * as the thread's title. It looks like the panels' titles and stands on one line with them.
    */
   mainTitle?: string | undefined;
+  /** Controls on the title's line, after the title, such as «Legg i prosjekt». Only with `mainTitle`. */
+  mainActions?: ReactNode;
   /**
    * `flush`, the default: the panels meet the window's edges and the main column, divided by lines.
    * `cards`: each panel and the main column is a card on the page's ground, `inset` from the
@@ -173,6 +175,7 @@ export const Shell = ({
   children,
   mainPinned,
   mainTitle,
+  mainActions,
   mainSize,
   mainId = 'main-content',
   initialLayout,
@@ -377,13 +380,16 @@ export const Shell = ({
   const mainHeadRegion = (
     <div className="uib-shell-pinned" ref={setMainHead}>
       {mainTitle ? (
-        <Heading
-          className="uib-shell-title"
-          data-size="xs"
-          level={frameWidth === undefined ? 1 : 2}
-        >
-          {mainTitle}
-        </Heading>
+        <div className="uib-shell-title-row">
+          <Heading
+            className="uib-shell-title"
+            data-size="xs"
+            level={frameWidth === undefined ? 1 : 2}
+          >
+            {mainTitle}
+          </Heading>
+          {mainActions}
+        </div>
       ) : null}
       {mainPinned}
     </div>

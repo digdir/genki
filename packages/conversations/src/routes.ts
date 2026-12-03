@@ -57,7 +57,7 @@ const maxPageSize = 100;
 
 const updatableKeys = new Set(['title', 'topic', 'tags']);
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(
     readonly status: 400 | 401 | 403 | 404 | 503,
     message: string,
@@ -85,7 +85,7 @@ const problemOf = (status: number, message: string, code: string) => ({
   code,
 });
 
-const fail = (c: Context, error: unknown, fallback: string) => {
+export const fail = (c: Context, error: unknown, fallback: string) => {
   if (error instanceof HttpError) {
     return c.json(
       {
@@ -101,7 +101,7 @@ const fail = (c: Context, error: unknown, fallback: string) => {
   });
 };
 
-const publicConversation = (c: Conversation) => ({
+export const publicConversation = (c: Conversation) => ({
   id: c.id,
   topic: c.topic,
   agentId: c.agentId,
@@ -109,6 +109,7 @@ const publicConversation = (c: Conversation) => ({
   userId: c.userId,
   tags: c.tags,
   created: c.created,
+  projectId: c.project ?? null,
 });
 
 const publicMessage = (m: Message, diagnostics: boolean) => ({
@@ -172,7 +173,7 @@ export const ownerOf = (
   return { owner: { tenant, user: `${userKey(caller.principal)}#${external}` }, userId: external };
 };
 
-const readBody = async (c: Context): Promise<Record<string, unknown>> => {
+export const readBody = async (c: Context): Promise<Record<string, unknown>> => {
   const text = await c.req.text();
   if (text.trim() === '') return {};
   try {
@@ -214,7 +215,13 @@ export const conversationRoutes = ({
       const pageSize = intParam(c.req.query('page_size'), 50, 1, maxPageSize);
       const pageIndex = intParam(c.req.query('page_index'), 0, 0, Number.MAX_SAFE_INTEGER);
       const tags = normalizeTags((c.req.queries('tags') ?? []).flatMap((t) => t.split(/\s*,\s*/)));
-      const { conversations, total } = await store.list(owner, { pageSize, pageIndex, tags });
+      const project = c.req.query('project')?.trim();
+      const { conversations, total } = await store.list(owner, {
+        pageSize,
+        pageIndex,
+        tags,
+        ...(project ? { project: project === 'none' ? null : project } : {}),
+      });
       return c.json({
         conversations: conversations.map(publicConversation),
         total,

@@ -227,8 +227,6 @@ export const needMet = (facts: ServiceFacts, need: Need): boolean => {
       return facts.channels.includes('feedback');
     case 'component:sources|document-view':
       return true;
-    case 'genki:projects':
-      return false;
   }
 };
 

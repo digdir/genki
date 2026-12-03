@@ -82,6 +82,11 @@ const tenantRows: Record<string, (tenant: string, key: string) => [string, unkno
     'insert into kept_turns (tenant, task) values ($1, $2)',
     [tenant, key],
   ],
+  user_projects: (tenant, key) => [
+    `insert into user_projects (id, tenant, owner_hash, created, updated, body)
+     values ($2, $1, 'h', 0, 0, '\\x00')`,
+    [tenant, key],
+  ],
   conversations: (tenant, key) => [
     `insert into conversations (id, tenant, owner_hash, agent_id, created, body)
      values ($2, $1, 'h', 'a', 0, '\\x00')`,
@@ -304,6 +309,17 @@ describe('database roles', () => {
 });
 
 describe('row-level security under a non-superuser owner', () => {
+  it('the user_projects table forces row-level security on the tenant', async () => {
+    const table = await superuser.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      `select relrowsecurity, relforcerowsecurity from pg_class where relname = 'user_projects'`,
+    );
+    const policy = await superuser.query<{ qual: string }>(
+      `select qual from pg_policies where tablename = 'user_projects' and policyname = 'tenant_isolation'`,
+    );
+    expect(table.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+    expect(policy.rows[0]?.qual).toContain(`current_setting('app.tenant'`);
+  });
+
   it('leaves only kernel tables (ADR 0022) and platform-wide tables without a tenant unforced', async () => {
     const unforced = await superuser.query<{ relname: string }>(
       `select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace

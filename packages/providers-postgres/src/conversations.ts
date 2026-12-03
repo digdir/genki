@@ -7,10 +7,12 @@ import {
   normalizeTags,
   seedMessages,
   type Conversation,
+  type ConversationChanges,
   type ConversationStore,
   type Message,
   type NewConversation,
   type NewMessage,
+  UserProjectNotFoundError,
   type Owner,
   type Page,
 } from '@genai/conversations';
@@ -18,6 +20,11 @@ import type { Pool, PoolClient } from 'pg';
 import { open, seal } from './crypto.js';
 import type { ContentKeys } from './keys.js';
 import { withTenant } from './tenancy.js';
+
+/** The project the thread was moved into was deleted first, or while the move ran. */
+const projectGone = (error: unknown) =>
+  (error as { code?: string; constraint?: string }).code === '23503' &&
+  (error as { constraint?: string }).constraint === 'conversations_project_fk';
 
 interface ConversationRow {
   id: string;
@@ -27,6 +34,7 @@ interface ConversationRow {
   tags: string[];
   created: string;
   body: Buffer;
+  project_id: string | null;
 }
 
 interface MessageRow {
@@ -109,14 +117,20 @@ export class PostgresConversationStore implements ConversationStore {
   async list(owner: Owner, page: Page) {
     return withTenant(this.pool, owner.tenant, async (client) => {
       const tags = normalizeTags(page.tags);
-      const filter = `tenant = $1 and owner_hash = $2 and tags @> $3::jsonb`;
-      const params = [owner.tenant, hashOwner(owner), JSON.stringify(tags)];
+      const params: unknown[] = [owner.tenant, hashOwner(owner), JSON.stringify(tags)];
+      const inProject =
+        page.project === undefined
+          ? ''
+          : page.project === null
+            ? ' and project_id is null'
+            : ` and project_id = $${params.push(page.project)}`;
+      const filter = `tenant = $1 and owner_hash = $2 and tags @> $3::jsonb${inProject}`;
       const total = await client.query<{ count: string }>(
         `select count(*) from conversations where ${filter}`,
         params,
       );
       const rows = await client.query<ConversationRow>(
-        `select * from conversations where ${filter} order by created desc, id limit $4 offset $5`,
+        `select * from conversations where ${filter} order by created desc, id limit $${params.length + 1} offset $${params.length + 2}`,
         [...params, page.pageSize, page.pageSize * page.pageIndex],
       );
       const conversations: Conversation[] = [];
@@ -147,30 +161,37 @@ export class PostgresConversationStore implements ConversationStore {
     });
   }
 
-  async update(owner: Owner, id: string, changes: { topic?: string; tags?: string[] }) {
+  async update(owner: Owner, id: string, changes: ConversationChanges) {
     return withTenant(this.pool, owner.tenant, async (client) => {
       const row = await this.#find(client, owner, id, true);
       if (!row) return undefined;
-      const current = await this.#decode(client, row, owner);
-      const next = {
+      const { project: was, ...current } = await this.#decode(client, row, owner);
+      const project = changes.project === undefined ? was : (changes.project ?? undefined);
+      const next: Conversation = {
         ...current,
         ...(changes.topic === undefined ? {} : { topic: changes.topic }),
         ...(changes.tags === undefined ? {} : { tags: normalizeTags(changes.tags) }),
+        ...(project ? { project } : {}),
       };
       const key = await this.#key(owner.tenant, id, true, client);
-      await client.query(
-        'update conversations set tags = $3, body = $4 where id = $1 and tenant = $2',
-        [
-          id,
-          owner.tenant,
-          JSON.stringify(next.tags),
-          seal(
-            key,
-            Buffer.from(JSON.stringify({ topic: next.topic, userId: next.userId })),
-            `conversation:${id}`,
-          ),
-        ],
-      );
+      await client
+        .query(
+          'update conversations set tags = $3, body = $4, project_id = $5 where id = $1 and tenant = $2',
+          [
+            id,
+            owner.tenant,
+            JSON.stringify(next.tags),
+            seal(
+              key,
+              Buffer.from(JSON.stringify({ topic: next.topic, userId: next.userId })),
+              `conversation:${id}`,
+            ),
+            next.project ?? null,
+          ],
+        )
+        .catch((error: unknown) => {
+          throw projectGone(error) ? new UserProjectNotFoundError() : error;
+        });
       return next;
     });
   }
@@ -262,6 +283,7 @@ export class PostgresConversationStore implements ConversationStore {
       topic: body.topic,
       tags: row.tags,
       created: Number(row.created),
+      ...(row.project_id ? { project: row.project_id } : {}),
     };
   }
 

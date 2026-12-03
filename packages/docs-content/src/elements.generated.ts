@@ -91,6 +91,18 @@ export const elementDocs: ElementDoc[] = [
     },
   },
   {
+    id: 'projects',
+    kind: 'built-in',
+    name: {
+      nb: 'Prosjekter',
+      en: 'Projects',
+    },
+    summary: {
+      nb: 'Innebygd designelement. Utseendet kan endres med utgaver.',
+      en: 'Built-in design element. Its look can be changed with editions.',
+    },
+  },
+  {
     id: 'settings',
     kind: 'built-in',
     name: {

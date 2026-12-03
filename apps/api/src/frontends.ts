@@ -363,7 +363,12 @@ const channelPaths = {
     'GET /v1/tasks/{task}/media/{id}',
   ],
   rest: ['GET /api/tools/openapi.json', 'POST /api/tools/call/{tool}'],
-  conversations: ['GET /api/conversations', 'POST /api/conversations'],
+  conversations: [
+    'GET /api/conversations',
+    'POST /api/conversations',
+    'GET /api/projects',
+    'POST /api/projects',
+  ],
   feedback: ['POST /api/feedback'],
   facets: ['GET /api/facets', 'GET /api/datasets', 'GET /api/datasets/{id}/documents/{doc}/file'],
 };

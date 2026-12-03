@@ -9,6 +9,7 @@
 @import './declarative/declarative.css';
 @import './variant-picker/variant-picker.css';
 @import './threads/threads.css';
+@import './projects/projects.css';
 @import './composer/composer.css';
 @import './welcome/welcome.css';
 @import './filter/filter.css';

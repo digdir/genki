@@ -698,6 +698,8 @@ export const routeErrors = {
   requestValidationFailed: 'Request validation failed',
   noAgentsAvailable: 'No agents are available',
   conversationNotFound: 'Conversation not found',
+  projectNotFound: 'Project not found',
+  projectNameOrGoal: 'Give a name or a goal',
   unknownResidency: 'unknown residency {residency}',
   runNotStoppable: 'only a run started through an API entry point is stopped here',
   runFinished: 'the run has already finished',

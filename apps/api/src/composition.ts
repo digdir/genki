@@ -43,8 +43,11 @@ import {
   conversationRoutes,
   conversationTurns,
   InMemoryConversationStore,
+  InMemoryUserProjectStore,
   nanoId as conversationId,
+  userProjectRoutes,
   type ConversationStore,
+  type UserProjectStore,
 } from '@genai/conversations';
 import {
   flowDatasetProblems,
@@ -130,7 +133,7 @@ import {
 } from '@genai/providers-mcp-client';
 import type { RegisteredAgent } from '@genai/strategy-remote';
 import { checkFlow } from '@genai/strategy-step-flow';
-import { actorOf, platformActor, type Admin } from './admin.js';
+import { actorOf, platformActor, type Admin, type AuditEntry } from './admin.js';
 import { contentGatedKernel } from './content-reason.js';
 import {
   capabilityModes,
@@ -603,6 +606,10 @@ export interface PlatformInput {
   tasks?: TaskStore;
   state?: StateStore;
   conversations?: ConversationStore;
+  /** A login's own projects in the hosted assistant (#1172). */
+  userProjects?: UserProjectStore;
+  /** The audit log the portal's «Logg» reads, for events of a user's own projects. */
+  audit?: (entry: AuditEntry) => Promise<void>;
   threadErasure?: ThreadErasure;
   modelClassifications?: ModelClassificationStore;
   discoveredModels?: DiscoveredModelStore;
@@ -2225,6 +2232,7 @@ export const createPlatform = async (input: PlatformInput) => {
     authenticate: async (request: Request) => (await callerOf(request))?.principal,
   };
   const conversations = input.conversations ?? new InMemoryConversationStore();
+  const userProjects = input.userProjects ?? new InMemoryUserProjectStore();
 
   const drafts = createDraftRunner({
     kernel,
@@ -2708,6 +2716,8 @@ export const createPlatform = async (input: PlatformInput) => {
       '/api/facets',
       '/api/conversations',
       '/api/conversations/*',
+      '/api/projects',
+      '/api/projects/*',
       '/tenants/:tenant/datasets/:id/enrichment/hypothetical-questions/proposals',
     ])
       app.use(path, serviceLimitsGate);
@@ -2950,7 +2960,7 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId),
+        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
       }),
     );
     app.route(
@@ -2961,7 +2971,7 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId),
+        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
         ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
@@ -3118,6 +3128,27 @@ export const createPlatform = async (input: PlatformInput) => {
             item.id,
             typeof engine === 'string' && !builtin,
           );
+        },
+      }),
+    );
+    app.route(
+      '/',
+      userProjectRoutes({
+        projects: userProjects,
+        conversations,
+        auth: { authenticate: (request) => callerOf(request) },
+        // Ids and who, never the name or the goal: both are free text that can name a person.
+        onEvent: async (event) => {
+          await input.audit?.({
+            task: conversationId(),
+            tenant: event.tenant,
+            action: `assistant.project.${event.action}`,
+            actor: actorOf(event.principal),
+            at: (input.now ? new Date(input.now()) : new Date()).toISOString(),
+            outcome: 'applied',
+            target: `user-project:${event.project}`,
+            reason: event.thread ? `thread:${event.thread}` : '',
+          });
         },
       }),
     );

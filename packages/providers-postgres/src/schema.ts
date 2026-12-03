@@ -65,6 +65,7 @@ const tenantTables = [
   'kept_users',
   'kept_documents',
   'kept_turns',
+  'user_projects',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -1376,6 +1377,27 @@ const migrations: string[] = [
   `alter table kept_turns add column if not exists thread text`,
   `create index if not exists kept_turns_thread on kept_turns (tenant, thread) where thread is not null`,
   ...tenantIsolation('kept_turns'),
+  // A login's own projects (#1172); a thread names its project in conversations.project_id.
+  `create table if not exists user_projects (
+     id text primary key,
+     tenant text not null,
+     owner_hash text not null,
+     created bigint not null,
+     updated bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_projects_owner on user_projects (tenant, owner_hash, created desc)`,
+  ...tenantIsolation('user_projects'),
+  `alter table conversations add column if not exists project_id text`,
+  // A thread never points at a deleted project, even when a move and a delete run at once.
+  `do $$ begin
+     if not exists (select 1 from pg_constraint where conname = 'conversations_project_fk') then
+       alter table conversations add constraint conversations_project_fk
+         foreign key (project_id) references user_projects (id) on delete set null;
+     end if;
+   end $$`,
+  `create index if not exists conversations_project on conversations (tenant, project_id)
+     where project_id is not null`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

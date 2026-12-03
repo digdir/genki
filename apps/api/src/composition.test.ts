@@ -27,7 +27,7 @@ import {
 import { createPool } from '@genai/providers-postgres';
 import { resolveCatalog } from './catalogs.js';
 import { Hono } from 'hono';
-import { createAdmin } from './admin.js';
+import { createAdmin, type AuditEntry } from './admin.js';
 import { createApp } from './app.js';
 import { appendVersion, InMemoryConfigEntryStore, platformScope } from '@genai/composition';
 import { callerFrom, createPlatform, serviceRequirement } from './composition.js';
@@ -316,6 +316,7 @@ const boot = async (
     definitions?: Parameters<typeof createPlatform>[0]['definitions'];
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
+    audit?: Parameters<typeof createPlatform>[0]['audit'];
   } = {},
 ) => {
   const model = await fakeHttp(modelReply);
@@ -338,6 +339,7 @@ const boot = async (
     ...(extra.prices ? { prices: extra.prices } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.configEntries ? { configurables: { store: extra.configEntries } } : {}),
+    ...(extra.audit ? { audit: extra.audit } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
     // A knowledge server as the API has outside tests; nothing here searches it, so it never connects.
@@ -1577,6 +1579,134 @@ describe('the composed platform', () => {
       'spec.variants[1].model',
       'spec.knowledge.datasets[0].dataset',
     ]);
+  });
+});
+
+describe('a login\u2019s projects', () => {
+  const goal = 'Svar alltid med en punktliste på høyst fem punkter.';
+  const service = (id: string, strategy: Record<string, unknown>) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Service',
+    metadata: { tenant: '991825827', id, name: id },
+    spec: {
+      purpose: 'Svar kort på spørsmål om offentlige rapporter',
+      riskClass: 'limited',
+      input: { accepts: ['text/plain'] },
+      output: { kind: 'answer', withSources: true },
+      strategy,
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+      model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+    },
+  });
+  const calls =
+    (app: { request: (path: string, init: RequestInit) => Response | Promise<Response> }) =>
+    (path: string, method = 'GET', body?: unknown) =>
+      app.request(path, {
+        method,
+        headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+  it('every strategy that answers with a model gets the goal', async () => {
+    const { app, platform, model } = await boot();
+    for (const file of [
+      'flows/basic-rag.yaml',
+      'flows/multi-query-rag.yaml',
+      'flows/retrieve-and-rerank.yaml',
+      'services/simple-qa.yaml',
+      'services/kunnskapsassistenten.yaml',
+    ])
+      expect((await platform.definitions.publish(yaml(file), 'test', 'test')).ok).toBe(true);
+    for (const [id, strategy] of [
+      ['prosjekt-enkel', { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } }],
+      [
+        'prosjekt-rag',
+        { id: 'rag-single-shot', version: 1, config: { instructions: 'Svar kort.' } },
+      ],
+    ] as const)
+      expect((await platform.definitions.publish(service(id, strategy), 'test', 'test')).ok).toBe(
+        true,
+      );
+    const call = calls(app);
+    const made = (await (
+      await call('/api/projects', 'POST', { name: 'Tilskudd', goal })
+    ).json()) as {
+      project: { id: string };
+    };
+
+    const reached: Record<string, boolean> = {};
+    for (const agentId of ['prosjekt-enkel', 'kunnskapsassistenten', 'prosjekt-rag', 'simple-qa']) {
+      const thread = (await (await call('/api/conversations', 'POST', { agentId })).json()) as {
+        conversation: { id: string };
+      };
+      const id = thread.conversation.id;
+      expect(
+        (await call(`/api/conversations/${id}/project`, 'PUT', { projectId: made.project.id }))
+          .status,
+      ).toBe(200);
+      const before = model.seen.length;
+      const asked = await call('/v1/chat/completions', 'POST', {
+        model: `${agentId}__default`,
+        messages: [{ role: 'user', content: 'Hva står i tildelingsbrevet til Digdir for 2025?' }],
+        conversation_id: id,
+      });
+      expect(asked.status).toBe(200);
+      reached[agentId] = model.seen
+        .slice(before)
+        .some((seen) =>
+          ((seen.body.messages as Message[] | undefined) ?? []).some((m) =>
+            m.content?.includes(goal),
+          ),
+        );
+    }
+
+    expect(reached).toEqual({
+      'prosjekt-enkel': true,
+      kunnskapsassistenten: true,
+      'prosjekt-rag': true,
+      'simple-qa': true,
+    });
+  });
+
+  it('the audit log never holds a project\u2019s name or goal', async () => {
+    const audit: AuditEntry[] = [];
+    const { app, platform } = await boot(undefined, {
+      audit: async (entry) => {
+        audit.push(entry);
+      },
+    });
+    await platform.definitions.publish(yaml('services/kunnskapsassistenten.yaml'), 'test', 'test');
+    const call = calls(app);
+    const made = (await (
+      await call('/api/projects', 'POST', {
+        name: 'Saken om Ola Nordmann',
+        goal: 'Hemmelig mål om Ola Nordmann.',
+      })
+    ).json()) as { project: { id: string } };
+    const project = made.project.id;
+    const thread = (
+      (await (
+        await call('/api/conversations', 'POST', { agentId: 'kunnskapsassistenten' })
+      ).json()) as {
+        conversation: { id: string };
+      }
+    ).conversation.id;
+    await call(`/api/conversations/${thread}/project`, 'PUT', { projectId: project });
+    await call(`/api/projects/${project}`, 'PUT', { goal: 'Nytt mål om Kari Nordmann.' });
+    await call(`/api/conversations/${thread}/project`, 'PUT', { projectId: null });
+    await call(`/api/projects/${project}`, 'DELETE');
+
+    expect(audit.map((e) => [e.action, e.target, e.reason])).toEqual([
+      ['assistant.project.created', `user-project:${project}`, ''],
+      ['assistant.project.thread-moved', `user-project:${project}`, `thread:${thread}`],
+      ['assistant.project.changed', `user-project:${project}`, ''],
+      ['assistant.project.thread-moved', `user-project:${project}`, `thread:${thread}`],
+      ['assistant.project.deleted', `user-project:${project}`, ''],
+    ]);
+    expect(audit.every((e) => e.tenant === '991825827' && e.actor === 'employee:test:kari')).toBe(
+      true,
+    );
+    expect(JSON.stringify(audit)).not.toMatch(/Ola Nordmann|Kari Nordmann|Hemmelig|Nytt mål/);
   });
 });
 
