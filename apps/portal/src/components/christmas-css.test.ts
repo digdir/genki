@@ -11,3 +11,13 @@ beforeAll(async () => {
 it('keeps buttons, links and selected states in the normal accent', () => {
   expect(css).not.toMatch(/--ds-color-accent-/);
 });
+
+it('dresses the v3 service page, the Prøv og spør rail and Katalog cards', () => {
+  for (const rule of [
+    ':root[data-christmas] .v3-page {',
+    ":root[data-christmas][data-color-scheme='dark'] .v3-head {",
+    ':root[data-christmas] .v3-rail::before {',
+    ':root[data-christmas] .cat-card::before {',
+  ])
+    expect(css).toContain(rule);
+});
