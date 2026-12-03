@@ -449,16 +449,13 @@ describe('Ny tjeneste with the builder assistant', { timeout: 30_000 }, () => {
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/services\/[^/]+\/setup$/), {
       timeout: 6000,
     });
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 8000 },
-    );
-    const chips = await within(rail).findAllByRole(
+    const chips = await screen.findAllByRole(
       'button',
       { name: /^Prøv forslag: / },
       { timeout: 8000 },
     );
+    const rail = screen.getByRole('complementary', { name: 'Prøv og Spør' });
+    expect(chips.every((chip) => rail.contains(chip))).toBe(true);
     expect(chips.map((chip) => chip.textContent)).toEqual([
       'Gi en kort oppsummering av evalueringsrapportene.',
       'Hva er hovedfunnene i evalueringsrapportene?',
@@ -558,16 +555,13 @@ describe('Ny tjeneste with the builder assistant', { timeout: 30_000 }, () => {
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/services\/[^/]+\/setup$/), {
       timeout: 6000,
     });
-    const rail = await screen.findByRole(
-      'complementary',
-      { name: 'Prøv og Spør' },
-      { timeout: 10_000 },
-    );
-    const chips = await within(rail).findAllByRole(
+    const chips = await screen.findAllByRole(
       'button',
       { name: /^Prøv forslag: / },
       { timeout: 8000 },
     );
+    const rail = screen.getByRole('complementary', { name: 'Prøv og Spør' });
+    expect(chips.every((chip) => rail.contains(chip))).toBe(true);
     const block = chips[0]?.closest('.v3-new-suggestions') as HTMLElement;
     expect(within(block).getByText('Forslag')).toBeTruthy();
     expect(chips[0]?.closest('.v3-try-chips')?.parentElement).toBe(block);
