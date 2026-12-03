@@ -210,8 +210,13 @@ const collapseWhitespace = (html: string) =>
     .map((part, i) => (i % 2 === 1 ? part : part.replace(/\s+/g, ' ')))
     .join('');
 
-const plainText = (html: string) => decodeEntities(withoutTags(html)).replace(/\s+/g, ' ').trim();
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const plainText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
+
+// A heading's text is decoded once, by the outer decodeEntities, after every tag is gone,
+// as body text is: decoding it here first would turn `&lt;…&gt;` into a tag the outer
+// withoutTags then removes.
 const contentToMarkdown = (html: string) =>
   decodeEntities(
     withoutTags(
@@ -219,7 +224,7 @@ const contentToMarkdown = (html: string) =>
         .replace(
           /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
           (_, level: string, text: string) =>
-            `\n\n${'#'.repeat(Number(level))} ${plainText(text)}\n\n`,
+            `\n\n${'#'.repeat(Number(level))} ${oneLine(withoutTags(text))}\n\n`,
         )
         .replace(/<li\b[^>]*>/gi, '\n- ')
         .replace(/<(td|th)\b[^>]*>/gi, ' ')
