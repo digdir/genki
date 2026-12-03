@@ -43,9 +43,12 @@ const syncRows = async (deps: StateRegisterJobDeps, missingOnly: boolean) => {
   deps.log('state accounts rows', rows.ok ? { replaced: rows.replaced } : { error: rows.error });
 };
 
-/** After a good sync: the state accounts, KUDOS's names and the monthly check (ADR 0058). */
+/**
+ * After a good sync: the state accounts, KUDOS's names and the monthly check (ADR 0058). At worker
+ * start (`atStart`) the rows are read as a fill, which does not count toward stale (ADR 0082).
+ */
 export const afterRegisterSync =
-  (deps: StateRegisterJobDeps) =>
+  (deps: StateRegisterJobDeps, atStart = false) =>
   async (result: { ok: boolean }): Promise<void> => {
     if (!result.ok) return;
     const now = deps.now ?? (() => new Date());
@@ -57,7 +60,7 @@ export const afterRegisterSync =
     });
     if (!accounts.ok) deps.log('state accounts failed', { error: accounts.error });
     // Every night, also after a failed ministry read: its own failures count toward stale.
-    await syncRows(deps, false);
+    await syncRows(deps, atStart);
     await syncRegisterNames({ configEntries: deps.configEntries, kudos: deps.kudos, now }).catch(
       (error: unknown) => deps.log('state register names failed', { error: String(error) }),
     );
@@ -81,17 +84,29 @@ export const onRegisterStale = (log: StateRegisterJobDeps['log']) => (sync: Regi
 
 /**
  * At start, on one replica: the register when none is stored yet, read now instead of at night;
- * or, with a register, every year of the accounts' rows the store lacks (Q8 of issue 1284).
+ * or, with a register, every year of the accounts' rows the store lacks (ADR 0082). During a
+ * deploy the replica being replaced still holds the lease, so with `leaseRetry` it tries again.
  */
 export const syncRegisterAtStart = async (
-  deps: StateRegisterJobDeps & { lease?: { tryAcquire(): Promise<boolean> } },
+  deps: StateRegisterJobDeps & {
+    lease?: { tryAcquire(): Promise<boolean> };
+    leaseRetry?: { times: number; wait: () => Promise<void> };
+  },
 ): Promise<void> => {
+  const acquired = async () => {
+    if (!deps.lease) return true;
+    for (let attempt = 0; ; attempt += 1) {
+      if (await deps.lease.tryAcquire()) return true;
+      if (attempt >= (deps.leaseRetry?.times ?? 0)) return false;
+      await deps.leaseRetry?.wait();
+    }
+  };
   if (await latestRegister(deps.configEntries)) {
     if (!deps.stateAccounts) return;
-    if (deps.lease && !(await deps.lease.tryAcquire())) return;
+    if (!(await acquired())) return;
     return syncRows(deps, true);
   }
-  if (deps.lease && !(await deps.lease.tryAcquire())) return;
+  if (!(await acquired())) return;
   const result = await syncRegister({
     configEntries: deps.configEntries,
     guard: deps.guard,
@@ -102,5 +117,5 @@ export const syncRegisterAtStart = async (
     'state register',
     result.ok ? { units: result.register.units.length } : { error: result.error },
   );
-  await afterRegisterSync(deps)(result);
+  await afterRegisterSync(deps, true)(result);
 };

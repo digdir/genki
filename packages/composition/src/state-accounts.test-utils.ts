@@ -189,6 +189,24 @@ export const rows2024: FixtureRow[] = [
   capitalRow('202401', '-4459227088,440'),
 ];
 
+/** Chapter 0020 and post 002001: codes under 1000 keep their leading zeros in DFØ's files. */
+export const smk = ['971524960', 'Statsministerens kontor'] as const;
+export const smkMinistry = ['20', 'Statsministerens kontor'] as const;
+export const ch0020 = ['0020', 'Statsministerens kontor'] as const;
+export const p002001 = ['002001', 'Driftsutgifter'] as const;
+export const smkRow = (period: string, amount: string): FixtureRow => ({
+  period,
+  agency: smk,
+  agencyMinistry: smkMinistry,
+  budgetMinistry: smkMinistry,
+  chapter: ch0020,
+  post: p002001,
+  account: a670,
+  group: g67,
+  accountClass: c6,
+  amount,
+});
+
 /** 2025 up to September: no December yet. */
 export const rows2025: FixtureRow[] = [
   digdirRow('202503', p154001, a670, '900000,000'),

@@ -199,4 +199,111 @@ describe('the state accounts in Postgres', () => {
     for (const s of statements)
       expect(s.replace(/\s+/g, ' ').trim()).toMatch(/^create (table|index) if not exists /);
   });
+
+  it('chapters and posts under 1000 keep their four and six digits', async () => {
+    const rows = [
+      row(202403, '971524960', 20, 2001, '670', 1_000_000n),
+      row(202404, '971524960', 20, 2001, '670', 250_500n),
+    ];
+    await store().replaceYear(2024, batches(rows), () => ({ year: year(2024, 2), codes: [] }));
+
+    const chapter = await store().sum({
+      from: 202401,
+      to: 202412,
+      filters: { chapter: ['0020'] },
+      groupBy: 'chapter',
+      limit: 20,
+    });
+    const post = await store().sum({
+      from: 202401,
+      to: 202412,
+      filters: { post: ['002001'] },
+      groupBy: 'post',
+      limit: 20,
+    });
+
+    expect(chapter.groups).toEqual([
+      { key: '0020', expensesMilli: 1_250_500n, incomeMilli: 0n, rows: 2 },
+    ]);
+    expect(post.groups?.map((g) => g.key)).toEqual(['002001']);
+  });
+
+  it('rows with a chapter and no post group under an empty post', async () => {
+    const rows = [
+      row(202403, '991825827', 1540, undefined, '670', 5_000n),
+      row(202403, '991825827', 1540, 154001, '670', 5_000n),
+    ];
+    await store().replaceYear(2024, batches(rows), () => ({ year: year(2024, 2), codes: [] }));
+
+    const posts = await store().sum({
+      from: 202401,
+      to: 202412,
+      filters: {},
+      groupBy: 'post',
+      limit: 20,
+    });
+
+    expect(posts.groups?.map((g) => g.key)).toEqual(['', '154001']);
+  });
+
+  it('refuses a filter or a group that is not its own, such as toString', async () => {
+    const sum = (q: object) =>
+      store().sum({ from: 202401, to: 202412, filters: {}, limit: 20, ...q } as Parameters<
+        PostgresStateAccounts['sum']
+      >[0]);
+
+    await expect(sum({ groupBy: 'toString' })).rejects.toThrow('unknown group toString');
+    await expect(sum({ filters: { constructor: ['1'] } })).rejects.toThrow(
+      'unknown filter constructor',
+    );
+  });
+
+  it('a failed appropriations swap leaves the stored appropriations as they were', async () => {
+    const decision = (chapter: number) => ({
+      year: 2024,
+      grantPeriod: 202401,
+      budgetMinistry: '15',
+      chapter,
+      post: chapter * 100 + 1,
+      decision: '2024.01.01 Saldert budsjett 2024',
+      milli: 1_000n,
+      carryOutMilli: 0n,
+      carryInMilli: 0n,
+    });
+    await store().replaceAppropriations(
+      { readAt: '2025-11-17T01:50:00.000Z', hash: 'kept', rows: 1 },
+      [decision(1540)],
+    );
+
+    await expect(
+      store().replaceAppropriations({ readAt: '2025-11-18T01:50:00.000Z', hash: 'new', rows: 2 }, [
+        decision(1541),
+        // Too large for the chapter column: the insert fails inside the transaction.
+        decision(70000),
+      ]),
+    ).rejects.toThrow();
+
+    expect((await store().appropriationsRead())?.hash).toBe('kept');
+    expect((await store().appropriations({ year: 2024 })).map((r) => r.chapter)).toEqual([1540]);
+  });
+
+  it('a failed rollback keeps the error that caused it and drops the connection', async () => {
+    const released: unknown[] = [];
+    const client = {
+      query: async (sql: string) => {
+        if (sql === 'rollback') throw new Error('the connection was lost');
+        return { rows: [] };
+      },
+      release: (destroy?: unknown) => released.push(destroy),
+    };
+    const pool = { connect: async () => client } as unknown as pg.Pool;
+
+    await expect(
+      new PostgresStateAccounts(pool).replaceYear(2024, batches(rows2024, true), () => ({
+        year: year(2024, 4),
+        codes: [],
+      })),
+    ).rejects.toThrow('checksum');
+    expect(released).toEqual([true]);
+  });
 });

@@ -17,6 +17,8 @@ import {
   dfoGuard,
   p154023,
   rows2024,
+  rows2025,
+  type FixtureRow,
 } from './state-accounts.test-utils.js';
 import { zipOf } from './state-register.test-utils.js';
 
@@ -54,12 +56,34 @@ const night = async (
   return { result, asked };
 };
 
+/** A zip with one field of its central directory changed, as a damaged download would have it. */
+const damaged = (zip: Uint8Array, field: 'crc' | 'packed') => {
+  const bytes = Buffer.from(zip);
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const central = bytes.readUInt32LE(end + 16);
+  const at = central + (field === 'crc' ? 16 : 20);
+  bytes.writeUInt32LE((bytes.readUInt32LE(at) + 1000) >>> 0, at);
+  return new Uint8Array(bytes);
+};
+
+/** A night on a file that must be refused: it fails, and the stored rows stay as they were. */
+const refused = async (file: Uint8Array, url = accountsYearUrl(2025)) => {
+  const ctx = await setup();
+  await night(ctx, '2025-11-17T01:50:00Z');
+  const before = snapshot(ctx.store);
+  const { result } = await night(ctx, '2025-11-18T01:50:00Z', { ...dfoFiles(), [url]: file });
+  expect(snapshot(ctx.store)).toEqual(before);
+  return result;
+};
+
 const snapshot = (store: MemoryStateAccounts) => ({
   rows: [...store.rows.entries()],
   // A read that finds the same file moves readAt only.
   years: [...store.stored.values()].map(({ readAt: _, ...y }) => y),
   appropriations: [...store.appropriationRows],
 });
+
+const [march] = rows2025 as [FixtureRow, ...FixtureRow[]];
 
 describe('the state accounts rows', () => {
   it('keeps every row of each year it reads, with exact decimal amounts', async () => {
@@ -229,5 +253,77 @@ describe('the state accounts rows', () => {
       },
     ]);
     expect((await latestAccountsSync(ctx.configEntries))?.failedNights).toBe(2);
+  });
+
+  it('a row with a period outside its year leaves the stored rows as they were', async () => {
+    const result = await refused(
+      zipOf('a.csv', accountsFile([...rows2025, { ...march, period: '202412' }])),
+    );
+
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('has period "202412"') });
+  });
+
+  it('a row whose amount does not parse leaves the stored rows as they were', async () => {
+    const result = await refused(
+      zipOf('a.csv', accountsFile([...rows2025, { ...march, amount: '12 mill' }])),
+    );
+
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('not an amount') });
+  });
+
+  it('a zip that fails its checksum leaves the stored rows as they were', async () => {
+    const file = damaged(zipOf('a.csv', accountsFile(rows2025)), 'crc');
+
+    expect(await refused(file)).toEqual({ ok: false, error: expect.stringContaining('checksum') });
+  });
+
+  it('a zip cut short leaves the stored rows as they were', async () => {
+    const file = damaged(zipOf('a.csv', accountsFile(rows2025)), 'packed');
+
+    expect(await refused(file)).toEqual({ ok: false, error: expect.stringContaining('cut short') });
+  });
+
+  it('a file whose last period is before the stored one leaves the stored rows as they were', async () => {
+    const earlier = rows2025.map((r) => (r.period === '202509' ? { ...r, period: '202508' } : r));
+
+    const result = await refused(zipOf('a.csv', accountsFile(earlier)));
+
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('before 202509') });
+  });
+
+  it('a year whose file has no December is not final, whatever the date of the read', async () => {
+    const ctx = await setup();
+
+    await night(ctx, '2026-05-02T01:50:00Z');
+    const next = await night(ctx, '2026-05-03T01:50:00Z');
+
+    expect((await ctx.store.years()).find((y) => y.year === 2025)).toMatchObject({
+      period: 202509,
+      final: false,
+    });
+    expect(next.asked).toContain(accountsYearUrl(2025));
+  });
+
+  it('a failed year does not stop the other years or the appropriations from being read', async () => {
+    const ctx = await setup();
+    const failing = new Set([accountsYearUrl(2023)]);
+
+    const start = await night(ctx, '2025-11-17T09:00:00Z', dfoFiles(), {
+      failing,
+      missingOnly: true,
+    });
+    const filled = (await ctx.store.years()).map((y) => y.year);
+    const files = {
+      ...dfoFiles(),
+      [accountsYearUrl(2025)]: zipOf('c.csv', accountsFile([...rows2025, march])),
+    };
+    const nightly = await night(ctx, '2025-11-18T01:50:00Z', files, { failing });
+
+    expect(start.result).toEqual({ ok: false, error: expect.stringContaining('2023') });
+    expect(filled).toEqual([2024, 2025]);
+    expect(ctx.store.appropriationRows).toHaveLength(appropriationLines.length);
+    expect(nightly.result).toEqual({ ok: false, error: expect.stringContaining('2023') });
+    expect(ctx.store.rows.get(2025)).toHaveLength(3);
+    expect((await latestAccountsSync(ctx.configEntries))?.failedNights).toBe(1);
   });
 });

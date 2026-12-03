@@ -137,8 +137,12 @@ const nameOf = (codes: AccountsCode[]) => {
 };
 
 export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> => {
-  /** Every year of the span, stored; one that is not refuses: no data is never 0 kr. */
-  const storedYears = async (from: number, to: number) => {
+  /**
+   * Every year of the span, stored; one that is not refuses: no data is never 0 kr. A span that
+   * starts after the last stored month, or names a month after it, refuses too; a whole year
+   * (`toIsYear`) gives what is stored so far, marked preliminary.
+   */
+  const storedYears = async (from: number, to: number, toIsYear: boolean) => {
     const stored = new Map((await deps.store.years()).map((y) => [y.year, y]));
     const years: StoredYear[] = [];
     for (let y = Math.floor(from / 100); y <= Math.floor(to / 100); y += 1) {
@@ -150,14 +154,21 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       years.push(kept);
     }
     const last = years.at(-1);
-    if (last && to > last.period && to % 100 !== 12)
+    if (last && (from > last.period || (to > last.period && !toIsYear)))
       throw new Refusal(`no data after ${monthText(last.period)}: that is the latest month stored`);
     return years;
   };
 
   const usedCodes = async (years: number[], given: Partial<Record<AccountsFilter, string[]>>) => {
-    const name = nameOf(await deps.store.codes(years));
-    return (Object.entries(given) as [AccountsFilter, string[]][]).flatMap(([filter, codes]) =>
+    const entries = Object.entries(given) as [AccountsFilter, string[]][];
+    if (entries.length === 0) return [];
+    const name = nameOf(
+      await deps.store.codes(
+        years,
+        entries.map(([filter]) => filterKind[filter]),
+      ),
+    );
+    return entries.flatMap(([filter, codes]) =>
       codes.map((code) => ({
         filter,
         code,
@@ -173,7 +184,7 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
     const from = periodOf(fromText, false);
     const to = periodOf(toText, true);
     if (from > to) throw new Refusal('from comes after to');
-    const years = await storedYears(from, to);
+    const years = await storedYears(from, to, toText.length === 4);
     const given = (args.filters ?? {}) as Partial<Record<AccountsFilter, string[]>>;
     const groupBy = args.group_by as GroupBy | undefined;
     const result = await deps.store.sum({
@@ -232,7 +243,8 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
     if (!args.words) throw new Refusal('codes needs words');
     const stored = await deps.store.years();
     const year = args.year ?? stored.at(-1)?.year;
-    if (year === undefined || !stored.some((y) => y.year === year))
+    const kept = stored.find((y) => y.year === year);
+    if (year === undefined || !kept)
       throw new Refusal(`no data for ${year ?? 'any year'}: the state accounts are not stored`);
     const all = await deps.store.codes([year], args.kind ? [args.kind] : undefined);
     const query = foldName(args.words);
@@ -247,17 +259,23 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       (a, b) =>
         codeKinds.indexOf(a.kind) - codeKinds.indexOf(b.kind) || a.code.localeCompare(b.code),
     );
+    const to = kept.final ? year * 100 + 12 : kept.period;
     return {
-      period: { from: `${year}-01`, to: `${year}-12` },
-      cite: cite(year * 100 + 1, year * 100 + 12),
+      period: { from: `${year}-01`, to: monthText(to) },
+      cite: cite(year * 100 + 1, to),
       year,
+      preliminary: !kept.final,
       codes: sorted.slice(0, maxCodes).map((c) => ({ kind: c.kind, code: c.code, name: c.name })),
-      note:
+      note: [
         found.length === 0
           ? 'No code has these words. Try a shorter word or another kind.'
           : found.length > maxCodes
             ? `${found.length} codes match; the first ${maxCodes} are listed. Use more words or a kind.`
             : 'Name the codes you use in the answer.',
+        preliminaryNote([kept]),
+      ]
+        .filter(Boolean)
+        .join(' '),
     };
   };
 
@@ -273,7 +291,7 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
     if (!given.chapter && !given.post && !given.budget_ministry)
       throw new Refusal('budget needs a chapter, a post or a budget_ministry');
     const year = args.year;
-    const [stored] = await storedYears(year * 100 + 1, year * 100 + 12);
+    const [stored] = await storedYears(year * 100 + 1, year * 100 + 12, true);
     if (!(await deps.store.appropriationsRead()))
       throw new Refusal('no data: the appropriations are not stored yet');
     const rows = await deps.store.appropriations({
@@ -291,13 +309,16 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
     const spent = await deps.store.sum({
       from: year * 100 + 1,
       to: year * 100 + 12,
-      filters: { post: [...posts.keys()].map(String) },
+      filters: { post: [...posts.keys()].map((p) => String(p).padStart(6, '0')) },
       groupBy: 'post',
       limit: posts.size,
     });
     const spentBy = new Map((spent.groups ?? []).map((g) => [Number(g.key), g]));
     const name = nameOf(await deps.store.codes([year], ['chapter', 'post']));
+    const codesUsed = await usedCodes([year], given);
     const parts = [...posts].map(([post, decisions]) => {
+      const postCode = String(post).padStart(6, '0');
+      const chapterCode = postCode.slice(0, 4);
       const sumOf = (pick: (r: AppropriationRow) => bigint, keep = (_: AppropriationRow) => true) =>
         decisions.filter(keep).reduce((t, r) => t + pick(r), 0n);
       const isSaldert = (r: AppropriationRow) => /saldert budsjett/i.test(r.decision);
@@ -309,10 +330,10 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       return {
         weight: total < 0n ? -total : total,
         post: {
-          post: String(post),
-          name: name('post', String(post)) ?? null,
-          chapter: String(Math.floor(post / 100)),
-          chapter_name: name('chapter', String(Math.floor(post / 100))) ?? null,
+          post: postCode,
+          name: name('post', postCode) ?? null,
+          chapter: chapterCode,
+          chapter_name: name('chapter', chapterCode) ?? null,
           kind: income ? 'income' : 'expense',
           saldert: kroner(sumOf((r) => r.milli, isSaldert)),
           changes: decisions
@@ -339,6 +360,7 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       period: { from: `${year}-01`, to: `${year}-12` },
       cite: cite(year * 100 + 1, year * 100 + 12),
       filters: given,
+      codes_used: codesUsed,
       preliminary: !stored?.final,
       posts: parts.slice(0, maxGroups).map((p) => p.post),
       caveat: budgetCaveat,

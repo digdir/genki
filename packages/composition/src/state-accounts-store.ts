@@ -78,7 +78,7 @@ export interface StoredYear {
   /** sha256 of the zip the rows came from. */
   hash: string;
   rows: number;
-  /** Read after 30 April the year after: DFØ has confirmed December (Q4). */
+  /** Read after 30 April the year after, with December in the file: DFØ has confirmed it (ADR 0082). */
   final: boolean;
 }
 
@@ -197,10 +197,11 @@ const keyOf = (row: AccountsRow, by: GroupBy): string => {
       return row.agencyMinistry;
     case 'budget_ministry':
       return row.budgetMinistry;
+    // Four and six digits, as in DFØ's files: chapter 20 is "0020", its post 1 "002001".
     case 'chapter':
-      return String(row.chapter ?? '');
+      return row.chapter === undefined ? '' : String(row.chapter).padStart(4, '0');
     case 'post':
-      return String(row.post ?? '');
+      return row.post === undefined ? '' : String(row.post).padStart(6, '0');
     case 'artskonto':
       return row.account;
     case 'kontogruppe':

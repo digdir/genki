@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accountsYearUrl,
   appropriationsUrl,
+  latestAccountsSync,
   MemoryStateAccounts,
   syncAccounts,
 } from '@genai/composition';
@@ -189,5 +190,60 @@ describe('the state register job in the worker', () => {
         },
       ],
     ]);
+  });
+
+  it('a read at worker start does not count toward stale, on a new database too', async () => {
+    const configEntries = new InMemoryConfigEntryStore();
+    const stateAccounts = new MemoryStateAccounts();
+    const { guard: register } = guardFor();
+    const { guard: dfo } = dfoGuard(dfoFiles(), new Set([appropriationsUrl]));
+    const guard: GuardedRequest = {
+      request: async (hosts, url, init) =>
+        url.includes('dfo.no') ? dfo.request(hosts, url, init) : register.request(hosts, url, init),
+    };
+
+    await syncRegisterAtStart({
+      configEntries,
+      stateAccounts,
+      guard,
+      kudos: kudosFor().kudos,
+      lease: lease(true),
+      now,
+      log,
+      years: [2023, 2024, 2025],
+    });
+
+    expect(await latestRegister(configEntries)).toBeDefined();
+    expect((await stateAccounts.years()).map((y) => y.year)).toEqual([2023, 2024, 2025]);
+    expect(await latestAccountsSync(configEntries)).toBeUndefined();
+  });
+
+  it('at worker start a replica waits for the lease while the replica it replaces still holds it', async () => {
+    const configEntries = new InMemoryConfigEntryStore();
+    await syncRegister({ configEntries, guard: guardFor().guard, now });
+    await syncAccounts({ configEntries, guard: dfoGuard(dfoFiles()).guard, now, years: [] });
+    const stateAccounts = new MemoryStateAccounts();
+    const answers = [false, false, true];
+    let waits = 0;
+
+    await syncRegisterAtStart({
+      configEntries,
+      stateAccounts,
+      guard: dfoGuard(dfoFiles()).guard,
+      kudos: kudosFor().kudos,
+      lease: { tryAcquire: async () => answers.shift() ?? false },
+      leaseRetry: {
+        times: 5,
+        wait: async () => {
+          waits += 1;
+        },
+      },
+      now,
+      log,
+      years: [2023, 2024, 2025],
+    });
+
+    expect(waits).toBe(2);
+    expect((await stateAccounts.years()).map((y) => y.year)).toEqual([2023, 2024, 2025]);
   });
 });

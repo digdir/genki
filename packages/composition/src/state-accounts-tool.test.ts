@@ -7,12 +7,22 @@ import { syncAccountRows } from './state-accounts-rows.js';
 import { MemoryStateAccounts, parseMilli, kroner } from './state-accounts-store.js';
 import { stateAccountsTool, stateAccountsToolRef } from './state-accounts-tool.js';
 import { accountsCredit } from './state-organisation-tool.js';
+import { appropriationsUrl } from './state-accounts-rows.js';
+import { accountsYearUrl } from './state-accounts.js';
+import { zipOf } from './state-register.test-utils.js';
 import {
+  accountsFile,
+  appropriationLine,
+  appropriationLines,
+  appropriationsFile,
   dfoFiles,
   dfoGuard,
+  p002001,
   rows2023,
   rows2024,
   rows2025,
+  smkMinistry,
+  smkRow,
   type FixtureRow,
 } from './state-accounts.test-utils.js';
 
@@ -26,11 +36,10 @@ const ctx = {
 } as unknown as PortContext;
 
 /** The store as the worker leaves it on 2025-11-17: 2023 and 2024 final, 2025 read up to September. */
-const synced = async (empty = false) => {
-  const store = new MemoryStateAccounts();
+const synced = async (empty = false, files = dfoFiles(), store = new MemoryStateAccounts()) => {
   if (!empty) {
     const configEntries = new InMemoryConfigEntryStore();
-    const { guard } = dfoGuard(dfoFiles());
+    const { guard } = dfoGuard(files);
     await syncAccounts({
       configEntries,
       guard,
@@ -232,12 +241,18 @@ describe('the state-accounts tool', () => {
     const nothing = await empty.call({ action: 'sum', year: 2024 });
     const missing = await call({ action: 'sum', year: 2019 });
     const ahead = await call({ action: 'sum', from: '2025-10', to: '2025-10' });
+    const toDecember = await call({ action: 'sum', from: '2025-10', to: '2025-12' });
+    const december = await call({ action: 'sum', from: '2025-12', to: '2025-12' });
+    const pastLast = await call({ action: 'sum', from: '2025-03', to: '2025-12' });
 
     expect(nothing.isError).toBe(true);
     expect(textOf(nothing)).toContain('no data for 2024');
     expect(textOf(nothing)).not.toContain('0.00');
     expect(textOf(missing)).toContain('no data for 2019');
     expect(textOf(ahead)).toContain('no data after 2025-09');
+    expect(textOf(toDecember)).toContain('no data after 2025-09');
+    expect(textOf(december)).toContain('no data after 2025-09');
+    expect(textOf(pastLast)).toContain('no data after 2025-09');
   });
 
   it('the tool refuses a filter it does not know', async () => {
@@ -339,5 +354,114 @@ describe('the state-accounts tool', () => {
         nb: expect.stringContaining('ingen vurdering'),
         en: expect.stringContaining('not a verdict'),
       });
+  });
+
+  it('chapters and posts under 1000 keep their four and six digits', async () => {
+    const files = {
+      ...dfoFiles(),
+      [accountsYearUrl(2024)]: zipOf(
+        'a.csv',
+        accountsFile([...rows2024, smkRow('202403', '1000,000'), smkRow('202404', '250,500')]),
+      ),
+      [appropriationsUrl]: zipOf(
+        'b.csv',
+        appropriationsFile([
+          ...appropriationLines,
+          appropriationLine(
+            '2024',
+            '202401',
+            p002001,
+            ['130000000,000', ',000', ',000'],
+            '2024.01.01 Saldert budsjett 2024',
+            smkMinistry,
+          ),
+        ]),
+      ),
+    };
+    const { answer } = await synced(false, files);
+
+    const chapter = await answer({ action: 'sum', year: 2024, filters: { chapter: ['0020'] } });
+    const post = await answer({ action: 'sum', year: 2024, filters: { post: ['002001'] } });
+    const byChapter = await answer({
+      action: 'sum',
+      year: 2024,
+      filters: { budget_ministry: ['20'] },
+      group_by: 'chapter',
+    });
+    const byPost = await answer({
+      action: 'sum',
+      year: 2024,
+      filters: { budget_ministry: ['20'] },
+      group_by: 'post',
+    });
+    const budget = await answer({ action: 'budget', year: 2024, filters: { post: ['002001'] } });
+
+    expect(chapter.expenses).toBe('1250.50');
+    expect(post.expenses).toBe('1250.50');
+    expect(byChapter.groups.map((g) => [g.key, g.name])).toEqual([
+      ['0020', 'Statsministerens kontor'],
+    ]);
+    expect(byPost.groups.map((g) => [g.key, g.name])).toEqual([['002001', 'Driftsutgifter']]);
+    expect(budget.posts).toMatchObject([
+      {
+        post: '002001',
+        name: 'Driftsutgifter',
+        chapter: '0020',
+        chapter_name: 'Statsministerens kontor',
+        spent: '1250.50',
+      },
+    ]);
+  });
+
+  it('sum and budget answers carry the filters and codes they used, and every answer whether it is preliminary', async () => {
+    const { answer } = await synced();
+
+    const sum = await answer({ action: 'sum', year: 2025, filters: { chapter: ['1540'] } });
+    const codes = await answer({ action: 'codes', year: 2025, words: 'drift' });
+    const closedCodes = await answer({ action: 'codes', year: 2024, words: 'drift' });
+    const budget = await answer({ action: 'budget', year: 2024, filters: { post: ['154023'] } });
+
+    expect(sum).toMatchObject({
+      filters: { chapter: ['1540'] },
+      codes_used: [{ filter: 'chapter', code: '1540', name: 'Digitaliseringsdirektoratet' }],
+      preliminary: true,
+    });
+    expect(codes).toMatchObject({ preliminary: true, period: { from: '2025-01', to: '2025-09' } });
+    expect(codes.note).toContain('Preliminary: 2025 (read up to 2025-09)');
+    expect(closedCodes).toMatchObject({ preliminary: false });
+    expect(budget).toMatchObject({
+      filters: { post: ['154023'] },
+      codes_used: [
+        {
+          filter: 'post',
+          code: '154023',
+          name: 'Utvikling og forvaltning av nasjonale fellesløsninger',
+        },
+      ],
+      preliminary: false,
+    });
+  });
+
+  it('a sum reads only the names of the kinds of code it was given or groups by', async () => {
+    const store = new MemoryStateAccounts();
+    const asked: (readonly string[] | undefined)[] = [];
+    const codes = store.codes.bind(store);
+    store.codes = async (years, kinds) => {
+      asked.push(kinds);
+      return codes(years, kinds);
+    };
+    const { answer } = await synced(false, dfoFiles(), store);
+
+    await answer({ action: 'sum', year: 2024 });
+    const none = asked.length;
+    await answer({
+      action: 'sum',
+      year: 2024,
+      filters: { artskonto: ['670'] },
+      group_by: 'agency',
+    });
+
+    expect(none).toBe(0);
+    expect(asked).toEqual([['artskonto'], ['agency']]);
   });
 });

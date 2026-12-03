@@ -40,8 +40,12 @@ export interface AccountsSync {
   error?: string;
 }
 
-/** DFØ confirms December at the end of April the year after: a read from 1 May on is final (Q4). */
-export const isFinalRead = (year: number, at: Date) => at.getTime() >= Date.UTC(year + 1, 4, 1);
+/**
+ * DFØ confirms December at the end of April the year after: a read from 1 May (UTC) on, of a file
+ * that has December, is final (ADR 0082).
+ */
+export const isFinalRead = (year: number, at: Date, lastPeriod: number) =>
+  lastPeriod === year * 100 + 12 && at.getTime() >= Date.UTC(year + 1, 4, 1);
 
 const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -205,7 +209,7 @@ const openYears = async (configEntries: ConfigEntryStore, years?: number[]) => {
   return years ? all.filter((y) => years.includes(y)) : all;
 };
 
-/** One year: kept as it was when the file is the same, replaced at once when it changed (Q4, Q14). */
+/** One year: kept as it was when the file is the same, replaced at once when it changed (ADR 0082). */
 const syncYear = async (
   deps: { store: StateAccountsStore; guard: GuardedRequest; now: () => Date },
   year: number,
@@ -214,9 +218,8 @@ const syncYear = async (
   const zip = await fetchZip(deps.guard, accountsYearUrl(year));
   const at = deps.now();
   const hash = hashOf(zip);
-  const final = isFinalRead(year, at);
   if (kept?.hash === hash) {
-    await deps.store.markRead(year, at.toISOString(), final);
+    await deps.store.markRead(year, at.toISOString(), isFinalRead(year, at, kept.period));
     return 'same' as const;
   }
   const read = readAccountRows(zip, year);
@@ -240,7 +243,7 @@ const syncYear = async (
       readAt: at.toISOString(),
       hash,
       rows: read.seen.rows,
-      final,
+      final: isFinalRead(year, at, read.seen.period),
     },
     codes: read.codes(),
   }));
@@ -270,7 +273,8 @@ const saveSync = (configEntries: ConfigEntryStore, sync: AccountsSync, at: Date)
 
 /**
  * Every year not yet final, then the appropriations. A failed, short or changed-layout read leaves
- * what is stored as it was; after two failed nights in a row `onStale` tells operators (Q17).
+ * what is stored as it was, and the other years and the appropriations are still read; after two
+ * failed nights in a row `onStale` tells operators (ADR 0082).
  */
 export const syncAccountRows = async (deps: {
   configEntries: ConfigEntryStore;
@@ -278,29 +282,41 @@ export const syncAccountRows = async (deps: {
   guard: GuardedRequest;
   now: () => Date;
   years?: number[];
-  /** Only the years the store lacks, as at worker start (Q8). */
+  /** Only the years the store lacks, as at worker start (ADR 0082). */
   missingOnly?: boolean;
   onStale?: (sync: AccountsSync) => void;
 }): Promise<{ ok: true; replaced: number[] } | { ok: false; error: string }> => {
   const replaced: number[] = [];
+  const errors: string[] = [];
+  const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
   try {
     const stored = new Map((await deps.store.years()).map((y) => [y.year, y]));
     for (const year of await openYears(deps.configEntries, deps.years)) {
       const kept = stored.get(year);
       if (kept?.final || (deps.missingOnly && kept)) continue;
-      if ((await syncYear(deps, year, kept)) === 'replaced') replaced.push(year);
+      // One year's failure leaves that year as stored and goes on to the next.
+      try {
+        if ((await syncYear(deps, year, kept)) === 'replaced') replaced.push(year);
+      } catch (error) {
+        errors.push(`${year}: ${message(error)}`);
+      }
     }
     if (!deps.missingOnly || !(await deps.store.appropriationsRead()))
-      await syncAppropriations(deps);
+      await syncAppropriations(deps).catch((error: unknown) => {
+        errors.push(`appropriations: ${message(error)}`);
+      });
   } catch (error) {
+    errors.push(message(error));
+  }
+  if (errors.length > 0) {
+    const error = errors.join('; ');
     // A fill at worker start is not a night: only the nightly sync counts toward stale.
-    if (deps.missingOnly)
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    if (deps.missingOnly) return { ok: false, error };
     const status = await latestAccountsSync(deps.configEntries);
     const sync: AccountsSync = {
       ...(status?.lastGood ? { lastGood: status.lastGood } : {}),
       failedNights: (status?.failedNights ?? 0) + 1,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     };
     await saveSync(deps.configEntries, sync, deps.now());
     if (sync.failedNights >= staleAfterNights) deps.onStale?.(sync);
@@ -312,7 +328,7 @@ export const syncAccountRows = async (deps: {
   return { ok: true, replaced };
 };
 
-/** The whole appropriations file each night, swapped at once only when it changed (Q14). */
+/** The whole appropriations file each night, swapped at once only when it changed (ADR 0082). */
 const syncAppropriations = async (deps: {
   store: StateAccountsStore;
   guard: GuardedRequest;

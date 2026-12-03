@@ -25,7 +25,7 @@ A source of open figures reaches services through a built-in tool, built this wa
 1. **A stored copy synced by the worker.** The worker reads the source on one replica under a leader lease and keeps every row. A failed, short or changed-layout read leaves what is stored as it was.
 2. **Fixed filters and a lookup of codes.** The tool takes named filters with fixed shapes, groups by at most one of them, and offers an action that turns words into codes. No free SQL, and nothing the model sends becomes SQL.
 3. **Sums done by the tool.** The tool adds the numbers, exactly, and the model never does.
-4. **Source, period and credit in every answer,** with a line to cite it by, the filters and codes used, and whether the figures are preliminary.
+4. **Source, period and credit in every answer,** with a line to cite it by and whether the figures are preliminary; an answer with figures also gives the filters and codes it used.
 5. **Open data any service may grant.** The tool knows no service; a service grants it in `spec.tools`.
 
 A later source (data.stortinget.no, Doffin) follows this and decides its own store by its own shape.
@@ -34,7 +34,7 @@ A later source (data.stortinget.no, Doffin) follows this and decides its own sto
 
 In platform tables in the platform database, beside `currency_rates`, added in `packages/providers-postgres/src/schema.ts` with `create table if not exists` (expand, then contract):
 
-- `state_accounts_rows`: one row per row of a yearly file: `year`, `period` (YYYYMM), `agency`, `agency_ministry` (`Fagdepartement_Virksomhet_id`), `budget_ministry` (`Fagdepartement_id`), `chapter`, `post` (six digits, as DFØ's `Post_id`), `artskonto`, `kontogruppe`, `kontoklasse` and `amount` as `numeric(18, 3)`. Indexed by year with agency, with chapter and post, with each ministry.
+- `state_accounts_rows`: one row per row of a yearly file: `year`, `period` (YYYYMM), `agency`, `agency_ministry` (`Fagdepartement_Virksomhet_id`), `budget_ministry` (`Fagdepartement_id`), `chapter`, `post` (six digits, as DFØ's `Post_id`; both stored as numbers and given back with their leading zeros, so chapter 20 is `0020` and its post 1 is `002001`), `artskonto`, `kontogruppe`, `kontoklasse` and `amount` as `numeric(18, 3)`. Indexed by year with agency, with chapter and post, with each ministry.
 - `state_accounts_codes`: the names of each year's codes (agency, both ministries, chapter, post, artskonto, kontogruppe, kontoklasse).
 - `state_accounts_years`: per year, the last period, when it was read, the sha256 of the zip, the row count and whether it is final.
 - `state_appropriations`: one row per row of the appropriations file, and `state_appropriations_read` with its hash and read time.
@@ -45,16 +45,17 @@ The data is open and the same for every organisation, so the tables have no tena
 
 `syncAccountRows` (`packages/composition/src/state-accounts-rows.ts`) runs in the worker's state register job (ADR 0058), after the ministry map, every night:
 
-- **Which years.** Every year from 2014 to the latest month's year that is not final. A year is final once a read made on or after 1 May the year after is stored, since DFØ confirms December at the end of April. Until then it is read every night and marked preliminary.
+- **Which years.** Every year from 2014 to the latest month's year that is not final. A year is final once a read made on or after 1 May (UTC) the year after, of a file that has December, is stored, since DFØ confirms December at the end of April. Until then it is read every night and marked preliminary.
 - **A changed file.** A year is replaced when its zip's sha256 differs from the stored one, not only when its last month changed, so DFØ's later corrections are kept. The same file only moves the read time, and makes the year final after 1 May.
 - **One transaction.** A year's rows are deleted and inserted in one transaction under an advisory lock, streamed from the zip in batches of 2,000. The row check runs inside it, so a read that fails stops before commit and leaves the stored rows:
   - a failed download, a zip that fails its checksum or is cut short;
   - a changed layout: a column the reader needs is missing;
   - a bad row: a period outside the year, an amount that does not parse;
   - a short read: fewer rows than 90 % of the stored year's, or a last period before the stored one.
+- **One year at a time.** A year whose read fails stays as stored, and the other years and the appropriations are still read; the night then counts as failed.
 - **The appropriations.** The whole file is read each night and swapped in one transaction only when its hash changed. The same short and layout rules apply.
-- **At worker start.** One replica under the lease `genai-worker-state-register` reads every year the store lacks, and the appropriations when none are stored, so a new deploy fills the tables without waiting for the night. A read at start does not count toward stale.
-- **Stale.** The status is kept as the configuration entry `state-accounts-sync` (`rows`). After two failed nights in a row the worker logs `state accounts stale` with `lastGood`, `failedNights` and `error`, and the `worker-jobs` alert fires, as for the register.
+- **At worker start.** One replica under the lease `genai-worker-state-register` reads every year the store lacks, and the appropriations when none are stored, so a new deploy fills the tables without waiting for the night. During a deploy the replica being replaced still holds the lease, so the new one tries again every 5 minutes, 12 times. A read at start, the first read on a new database included, does not count toward stale.
+- **Stale.** The status is kept as the configuration entry `state-accounts-sync` (`rows`). After two failed nights in a row the worker logs `state accounts stale` with `lastGood`, `failedNights` and `error`, and the `worker-jobs` alert fires, as for the register. On a night the register read fails (ADR 0058), the rows are not read and the night does not count here: the register's own stale alert covers it.
 
 ### The tool
 
@@ -66,7 +67,7 @@ The data is open and the same for every organisation, so the tables have no tena
 
 Two ministries, both from that year's own columns: `agency_ministry` is the ministry the booking agency belonged to, and `budget_ministry` the ministry whose chapter paid. They differ: in 2024 NAV, under AID, booked 27.3 billion kroner on BFD's chapter 2530. Agency names go through `state-organisation@1`'s `find`, so both tools agree on org numbers.
 
-Every answer carries the source (`Statsregnskapet (DFØ)`), the period, a cite line in bokmål and English, the NLOD credit to DFØ with links to the licence and statsregnskapet.dfo.no, the filters it applied, and `preliminary` with a note for a year that is not final. A year that is not stored is refused as "no data", never answered with 0 kr. An unknown filter or field is refused by the tool's strict input. Names are untrusted data for the model.
+Every answer carries the source (`Statsregnskapet (DFØ)`), the period, a cite line in bokmål and English, the NLOD credit to DFØ with links to the licence and statsregnskapet.dfo.no, and `preliminary` with a note for a year that is not final. A sum and a budget also carry the filters they applied and the codes they used, with their names (`codes_used`). A span that starts after the last stored month, or ends at a month after it, is refused too; a whole year that is not final gives what is stored so far. A year that is not stored is refused as "no data", never answered with 0 kr. An unknown filter or field is refused by the tool's strict input. Names are untrusted data for the model.
 
 The tool's text for the model is in English, like `state-organisation@1`; the cite and credit lines are in bokmål and English inside the answer. No i18n catalogue text was added.
 
@@ -82,7 +83,7 @@ DFØ's page on the monthly reports says NLOD, without a version (https://www.dfo
 - **Not the knowledge database.** Its server is off by default and holds tenants' search data; these rows are platform data the tool reads.
 - **Keep every row rather than pre-grouped sums.** Grouping saves 2 % of the rows and loses the month and the lookup by any field.
 - **Hash rather than last month.** A year closed in December is still corrected by DFØ until the end of April; comparing periods alone kept the first December read.
-- **No pairing of expense and income chapters by number.** Chapter + 3000 is the income chapter for most chapters, but in 2024, 9 of 148 such pairs were unrelated (2680 Etterlatte against 5680 Statnett SF). The model asks for the income chapter itself.
+- **No pairing of expense and income chapters by number.** Chapter + 3000 is the income chapter for most chapters, but in 2024 the names differ in 9 of 148 such pairs, and 5 of them are unrelated (2680 Etterlatte against 5680 Statnett SF). The model asks for the income chapter itself.
 
 ## Consequences
 

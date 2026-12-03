@@ -92,14 +92,15 @@ const filterColumns: Record<Filter, { column: string; type: string; number: bool
   kontogruppe: { column: 'kontogruppe', type: 'text[]', number: false },
 };
 
+/** Chapters and posts as four and six digits, as in DFØ's files: chapter 20 is "0020". */
 const groupColumns: Record<Filter | 'year' | 'month', string> = {
   year: 'year::text',
   month: 'period::text',
   agency: 'agency',
   agency_ministry: 'agency_ministry',
   budget_ministry: 'budget_ministry',
-  chapter: 'chapter::text',
-  post: 'post::text',
+  chapter: `coalesce(lpad(chapter::text, 4, '0'), '')`,
+  post: `coalesce(lpad(post::text, 6, '0'), '')`,
   artskonto: 'artskonto',
   kontogruppe: 'kontogruppe',
 };
@@ -122,16 +123,20 @@ const milli = (text: string | null) => {
 
 const transaction = async <T>(pool: Pool, work: (client: PoolClient) => Promise<T>) => {
   const client = await pool.connect();
+  let broken = false;
   try {
     await client.query('begin');
     const result = await work(client);
     await client.query('commit');
     return result;
   } catch (error) {
-    await client.query('rollback');
+    // A failed rollback must not hide the error that caused it; the connection is then dropped.
+    await client.query('rollback').catch(() => {
+      broken = true;
+    });
     throw error;
   } finally {
-    client.release();
+    client.release(broken);
   }
 };
 
@@ -248,8 +253,8 @@ export class PostgresStateAccounts {
     ];
     const where = ['year between $1 and $2', 'period between $3 and $4'];
     for (const [filter, values] of Object.entries(query.filters) as [Filter, string[]][]) {
+      if (!Object.hasOwn(filterColumns, filter)) throw new Error(`unknown filter ${filter}`);
       const spec = filterColumns[filter];
-      if (!spec) throw new Error(`unknown filter ${filter}`);
       params.push(spec.number ? values.map(Number) : values);
       where.push(`${spec.column} = any($${params.length}::${spec.type})`);
     }
@@ -278,8 +283,9 @@ export class PostgresStateAccounts {
         noChapterRows: t?.no_chapter ?? 0,
       };
       if (!query.groupBy) return result;
+      if (!Object.hasOwn(groupColumns, query.groupBy))
+        throw new Error(`unknown group ${query.groupBy}`);
       const key = groupColumns[query.groupBy];
-      if (!key) throw new Error(`unknown group ${query.groupBy}`);
       const grouped = await client.query<{
         key: string;
         expenses: string;
