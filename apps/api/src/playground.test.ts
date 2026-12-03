@@ -962,6 +962,28 @@ describe('the playground', () => {
       expect([none.status, wrongType.status]).toEqual([415, 415]);
       expect(model.seen.length).toBe(asked);
     });
+
+    it("a refused file is named in the caller's language", async () => {
+      const { app } = await boot();
+      const refusal = async (language: string) => {
+        const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer kari',
+            'accept-language': language,
+          },
+          body: JSON.stringify({
+            setup: draft(takingFiles()),
+            input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+          }),
+        });
+        return JSON.stringify(await res.json());
+      };
+
+      expect(await refusal('nb')).toContain('data.csv: tjenesten tar ikke filer av typen text/csv');
+      expect(await refusal('en')).toContain('data.csv: the service takes no text/csv files');
+    });
   });
 
   it('a PDF tried in the playground is read through the same intake as a question', async () => {
