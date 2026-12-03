@@ -1024,9 +1024,13 @@ describe('eval runs for a service', () => {
     const withUsage = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'kari')).body;
 
     expect(run).not.toHaveProperty('cost');
+    expect(run).not.toHaveProperty('answerCost');
     expect(run).not.toHaveProperty('tokens');
     expect(list[0]).not.toHaveProperty('cost');
+    expect(list[0]).not.toHaveProperty('answerCost');
     expect(withUsage.cost).toBeGreaterThan(0);
+    expect(withUsage.answerCost).toBeGreaterThan(0);
+    expect(withUsage.answerCost).toBeLessThan(withUsage.cost as number);
     const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'erik')).body.data as Record<
       string,
       unknown

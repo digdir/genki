@@ -209,11 +209,16 @@ export const agentLoopConfig = z.strictObject({
       seconds: z.number().int().min(10).max(600).optional(),
     })
     .optional(),
-  maxIterations: z.number().int().min(1).max(30).optional(),
-  temperature: z.number().min(0).max(2).optional(),
-  synthesisTemperature: z.number().min(0).max(2).optional(),
-  synthesisMaxTokens: z.number().int().positive().optional(),
-  evaluatorTemperature: z.number().min(0).max(2).optional(),
+  maxIterations: z.number().int().min(1).max(30).meta({ 'x-fallback': 10 }).optional(),
+  temperature: z.number().min(0).max(2).meta({ 'x-fallback': 0.1 }).optional(),
+  synthesisTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0.1 }).optional(),
+  synthesisMaxTokens: z
+    .number()
+    .int()
+    .positive()
+    .meta({ 'x-fallback': defaultMaxOutputTokens })
+    .optional(),
+  evaluatorTemperature: z.number().min(0).max(2).meta({ 'x-fallback': 0 }).optional(),
   noToolCallRetry: z.boolean().optional(),
   noAnswerText: z.string().min(1).max(500).optional(),
   instructionsInAnswer: z.boolean().optional(),

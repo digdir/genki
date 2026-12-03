@@ -61,7 +61,7 @@ describe('a model block shows the facts the API gives', () => {
   it('lists each call type of a model with the API it is called through and its maturity', async () => {
     await renderAt('#/building-blocks/model/aivar%2Fborealis-27b');
     const table = await screen.findByRole('region', {
-      name: 'Typer kall Borealis-27B kan brukes til',
+      name: 'Typer kall Borealis 27B kan brukes til',
     });
     const rows = within(table)
       .getAllByRole('row')
@@ -126,7 +126,7 @@ describe('using a model in a service', () => {
     const { calls, fetch } = recording();
     await renderAt('#/building-blocks/model/aivar%2Fborealis-27b', fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Bruk i en tjeneste' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis-27B i en tjeneste' });
+    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis 27B i en tjeneste' });
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
     const input = within(dialog).getByRole('combobox', { name: 'Hvilken tjeneste?' });
     const options = () =>
@@ -151,7 +151,7 @@ describe('using a model in a service', () => {
     const { calls, fetch } = recording();
     await renderAt('#/building-blocks/model/aivar%2Fborealis-27b', fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Bruk i en tjeneste' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis-27B i en tjeneste' });
+    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis 27B i en tjeneste' });
     const input = within(dialog).getByRole('combobox', { name: 'Hvilken tjeneste?' });
     const options = () =>
       [...dialog.querySelectorAll<HTMLOptionElement>('u-option, option')].filter((o) => o.value);
@@ -174,7 +174,7 @@ describe('using a model in a service', () => {
     const { calls, fetch } = recording();
     await renderAt('#/building-blocks/model/aivar%2Fborealis-27b', fetch);
     fireEvent.click(await screen.findByRole('button', { name: 'Bruk i en tjeneste' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis-27B i en tjeneste' });
+    const dialog = await screen.findByRole('dialog', { name: 'Bruk Borealis 27B i en tjeneste' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Bruk modellen' }));
     expect(await within(dialog).findByText('Velg en tjeneste.')).toBeTruthy();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);

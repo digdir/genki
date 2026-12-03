@@ -144,7 +144,7 @@ describe('Katalog: oversikt etter type', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/building-blocks?q=s%C3%B8k'));
     cleanup();
     await open('#/building-blocks?q=borealis', { proposals: [] });
-    expect(await screen.findByRole('link', { name: 'Borealis-27B' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Borealis 27B' })).toBeTruthy();
     expect(
       (screen.getByRole('searchbox', { name: 'Søk i hele katalogen' }) as HTMLInputElement).value,
     ).toBe('borealis');
@@ -173,7 +173,7 @@ describe('Katalog: oversikt etter type', () => {
     expect(screen.queryByRole('button', { name: /^Ta i bruk/ })).toBeNull();
     cleanup();
     await openAsViewer('#/building-blocks/model/aivar%2Fqwen3-8');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     expect(screen.getByText(/Du kan se delen, men ikke endre den/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ta i bruk hos oss' })).toBeNull();
     expect((screen.getByLabelText('Tidsavbrudd (sekunder)') as HTMLInputElement).disabled).toBe(
@@ -208,7 +208,7 @@ describe('Katalog: én type', () => {
     expect(inUse.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('link', { name: 'Lovdata' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Skatteveilederen' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Borealis-27B' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Borealis 27B' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ikke i bruk 1' }));
     await waitFor(() => expect(window.location.hash).toBe('#/building-blocks/tool?show=catalogue'));
     expect(await screen.findByRole('link', { name: 'Skatteveilederen' })).toBeTruthy();
@@ -714,7 +714,7 @@ describe('Katalog: koblinger', () => {
 describe('Katalog: detalj', () => {
   it('the read-only alert names only the right this block needs', async () => {
     await openAsViewer('#/building-blocks/model/aivar%2Fqwen3-8');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     expect(screen.getByText(/trenger du rettigheten «Administrere tjenester»\./)).toBeTruthy();
     expect(screen.queryByText(/Administrere dokumentsamlinger/)).toBeNull();
     cleanup();
@@ -728,7 +728,7 @@ describe('Katalog: detalj', () => {
 
   it('links each test score to the quality page of its service', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(
       screen
         .getByRole('link', { name: 'Se testsettene for Rapportassistenten' })
@@ -762,7 +762,7 @@ describe('Katalog: detalj', () => {
 
   it('shows the update table under Historikk and the test scores on the Om tab of a block with an update', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.getByText('84 av 100')).toBeTruthy();
     window.location.hash = '#/building-blocks/model/aivar%2Fborealis-27b/versions';
     expect(
@@ -780,7 +780,7 @@ describe('Katalog: detalj', () => {
 
   it('keeps the versions of a block on its own Historikk tab with its own address', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.queryByText('Utgave 2.0')).toBeNull();
     const tab = screen.getByRole('tab', { name: 'Historikk' });
     expect(tab.getAttribute('href')).toBe('#/building-blocks/model/aivar%2Fborealis-27b/versions');
@@ -798,7 +798,7 @@ describe('Katalog: detalj', () => {
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Brukes i 5 tjenester' }),
     ).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Tjenester som bruker Borealis-27B' });
+    const table = screen.getByRole('region', { name: 'Tjenester som bruker Borealis 27B' });
     expect(
       within(table).getByRole('columnheader', { name: 'Kjøringer siste 7 dager' }),
     ).toBeTruthy();
@@ -832,7 +832,7 @@ describe('Katalog: detalj', () => {
 
   it('says in prose where a model processes data and which connection reaches it, with a link to how data is handled', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     const where = screen.getByRole('heading', { name: 'Hvor data behandles' }).closest('section');
     expect(where?.textContent).toContain('I Norge. Modellen nås gjennom tilkoblingen aivar.');
     expect(
@@ -844,7 +844,7 @@ describe('Katalog: detalj', () => {
 
   it('says above the title who the block is from and counts its services under Fakta, not in the lead', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.getByText('Modell · fra Digdir')).toBeTruthy();
     expect(screen.queryByText(/Brukes i 5 tjenester\.$/)).toBeNull();
   });
@@ -903,7 +903,7 @@ describe('Katalog: detalj', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Lagre tilpasningene' }));
     expect(
-      await screen.findByText(/Tilpasningene for Borealis-27B er lagret for Testetaten/),
+      await screen.findByText(/Tilpasningene for Borealis 27B er lagret for Testetaten/),
     ).toBeTruthy();
     await waitFor(() =>
       expect(within(settingFor('Lengste svar')).getByText('Overstyrt for Testetaten')).toBeTruthy(),
@@ -912,24 +912,22 @@ describe('Katalog: detalj', () => {
 
   it('Ta i bruk hos oss shows the access list and logs the reason', async () => {
     await open('#/building-blocks/model/aivar%2Fqwen3-8');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
-    expect(
-      screen.getByRole('heading', { name: 'Ta i bruk Qwen3.8-27B hos Testetaten' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ta i bruk Qwen3 8B hos Testetaten' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
     expect(screen.getByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Raskere uttrekk i Postsortering' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk' }));
-    expect(await screen.findByText(/Qwen3.8-27B er tatt i bruk hos Testetaten/)).toBeTruthy();
+    expect(await screen.findByText(/Qwen3 8B er tatt i bruk hos Testetaten/)).toBeTruthy();
     expect(await screen.findByText('I bruk')).toBeTruthy();
   });
 
   it('previews the reason in the body of the adopt call', async () => {
     await open('#/building-blocks/model/aivar%2Fqwen3-8');
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Raskere uttrekk i Postsortering' },
@@ -980,7 +978,7 @@ describe('Katalog: detalj', () => {
           })
         : inner(input, init);
     await renderAt('#/building-blocks/model/aivar%2Fqwen3-8', failing);
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Raskere uttrekk i Postsortering' },
@@ -1009,7 +1007,7 @@ describe('Katalog: detalj', () => {
 describe('Katalog: versjoner og overlevering', () => {
   it('shows an empty text when a block has no versions', async () => {
     await open('#/building-blocks/model/aivar%2Fqwen3-8/versions', { versions: {} });
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     expect(
       await screen.findByText('Ingen utgaver eller endringer er registrert ennå.'),
     ).toBeTruthy();
@@ -1022,7 +1020,7 @@ describe('Katalog: versjoner og overlevering', () => {
     await renderAt('#/building-blocks/model/aivar%2Fborealis-27b/versions', (input, init) =>
       fail ? broken(input, init) : ok(input, init),
     );
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(
       screen.getByRole('heading', { level: 3, name: 'Kunne ikke hente dataene' }),
     ).toBeTruthy();
@@ -1038,7 +1036,7 @@ describe('Katalog: versjoner og overlevering', () => {
     await renderAt('#/building-blocks/model/aivar%2Fqwen3-8/versions', (input, init) =>
       fail ? broken(input, init) : ok(input, init),
     );
-    await screen.findByRole('heading', { level: 1, name: 'Qwen3.8-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Qwen3 8B' });
     fireEvent.click(screen.getByRole('button', { name: 'Ta i bruk hos oss' }));
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Raskere uttrekk i Postsortering' },
@@ -1055,7 +1053,7 @@ describe('Katalog: versjoner og overlevering', () => {
 
   it('links a block to services without a hand-off the builder does not read', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.queryByRole('button', { name: 'Legg til i en tjeneste' })).toBeNull();
     const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.filter((h) => h.includes('byggekloss='))).toEqual([]);
@@ -1944,7 +1942,7 @@ describe('Katalog: modell, verktøy og fart', () => {
         },
       ),
     );
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     const facts = screen.getByRole('heading', { name: 'Fakta' }).closest('section') as HTMLElement;
     expect(await within(facts).findByText('Laget av')).toBeTruthy();
     expect(within(facts).getByText('Drives av')).toBeTruthy();
@@ -1954,14 +1952,14 @@ describe('Katalog: modell, verktøy og fart', () => {
 
   it('leaves out who made and runs a model while the API does not say', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.queryByText('Laget av')).toBeNull();
     expect(screen.queryByText('Drives av')).toBeNull();
   });
 
   it('shows Katalog and the type of the block as breadcrumbs, and the type opens its own list', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     const crumbs = screen.getByRole('navigation', { name: 'Brødsmuler' });
     expect(within(crumbs).getByRole('link', { name: 'Katalog' }).getAttribute('href')).toBe(
       '#/building-blocks',
@@ -1973,7 +1971,7 @@ describe('Katalog: modell, verktøy og fart', () => {
 
   it('keeps the detail to Om, Tjenester and Historikk with the facts beside it', async () => {
     await open('#/building-blocks/model/aivar%2Fborealis-27b');
-    await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' });
+    await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' });
     expect(screen.getAllByRole('tab').map((x) => x.textContent)).toEqual([
       'Om',
       'Tjenester',
@@ -1994,7 +1992,7 @@ describe('Katalog: modell, verktøy og fart', () => {
         ? new Promise<Response>(() => undefined)
         : fetch(input, init);
     });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Borealis-27B' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Borealis 27B' })).toBeTruthy();
   });
 
   const arkiv = {

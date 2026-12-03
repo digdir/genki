@@ -559,11 +559,11 @@ export const serviceUi = {
     wayDescription:
       'Arbeidsmåtene kommer fra plattformen. Innstillingene under følger arbeidsmåten du velger.',
     unknown:
-      'Oppsettet bruker arbeidsmåten <code>{unknown}</code>, som portalen ikke kjenner. Den beholdes som den er. Velg en annen arbeidsmåte, eller endre den i Teknisk tekst under Teknisk.',
+      'Oppsettet bruker arbeidsmåten <code>{unknown}</code>, som portalen ikke kjenner. Den beholdes som den er. Velg en annen arbeidsmåte, eller endre den i YAML under Avansert.',
     pipelineLabel: 'Slik kjører den',
     settings: 'Innstillinger for arbeidsmåten',
-    otherValues: 'Andre verdier i den tekniske teksten',
-    editInYaml: 'Disse endres i Teknisk tekst under Teknisk.',
+    otherValues: 'Andre verdier i YAML',
+    editInYaml: 'Disse endres i YAML under Avansert.',
   }),
   serviceDraft: defineNamespace({
     region: 'Lagring',

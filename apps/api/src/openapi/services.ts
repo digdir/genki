@@ -208,7 +208,7 @@ const StrategyPhase = z
       .openapi({ description: 'The phase can run more than once' }),
     settings: z.array(z.string()).openapi({
       description:
-        'Dotted paths in spec.strategy.config that tune the phase, such as budget.searches; for a recipe, settings.<name> for each recipe setting its step reads',
+        'Dotted paths in spec.strategy.config that tune the phase, such as budget.searches; for a recipe, settings.<name> for each recipe setting its step reads. A top-level config key belongs to the phase that names it or a path under it, unless several phases do',
     }),
     instructions: z.string().optional().openapi({
       description:
@@ -557,6 +557,13 @@ const EvalRunSummary = z
     judges: z.array(z.string()).describe('Each judge as <id>@<version>+<model>'),
     staleJudges: staleJudgesField,
     cost: z.number().nullable().optional(),
+    answerCost: z
+      .number()
+      .nullable()
+      .optional()
+      .describe(
+        'What the answers cost in micro-NOK, without the judge calls; only with view-usage',
+      ),
     tokens: tokens.optional(),
     error: z.string().optional(),
     ...sinkJudgeFields,

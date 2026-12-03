@@ -2,6 +2,7 @@ import { Alert, Button, Heading, Paragraph, Switch, Tag } from '@digdir/designsy
 import type { FlagState, SelfServiceFlag } from '@genai/contracts/flags';
 import { useState } from 'react';
 import type { ApiClient } from '../api';
+import { inChristmasSeason, saveChristmas, useChristmas } from '../christmas';
 import { reasonProblem, ReasonField } from '../components/ReasonField';
 import { useFlags } from '../flags';
 import { useT, type PlainKey } from '../i18n';
@@ -9,6 +10,7 @@ import { useRights } from '../Shell';
 
 const flagTexts: Record<SelfServiceFlag, { name: PlainKey; text: PlainKey }> = {
   blockStudio: { name: 'profile.flagBlockStudio', text: 'profile.flagBlockStudioText' },
+  serviceV3: { name: 'profile.flagServiceV3', text: 'profile.flagServiceV3Text' },
 };
 
 const statusOf = (state: FlagState): PlainKey => {
@@ -147,6 +149,35 @@ const Feature = ({
   );
 };
 
+const ChristmasFeature = () => {
+  const t = useT();
+  const on = useChristmas();
+  const [notStored, setNotStored] = useState(false);
+  return (
+    <li className="new-feature stack-sm">
+      <div className="tag-row">
+        <Heading level={3} data-size="2xs">
+          {t('profile.christmas')}
+        </Heading>
+        <Tag data-size="sm" data-color={on ? 'success' : 'neutral'}>
+          {t(on ? 'profile.flagOnForYou' : 'profile.flagOff')}
+        </Tag>
+      </div>
+      <Paragraph data-size="sm">{t('profile.christmasText')}</Paragraph>
+      <Switch
+        label={t('profile.flagForYou')}
+        checked={on}
+        onChange={() => setNotStored(!saveChristmas(!on))}
+      />
+      {notStored ? (
+        <Alert data-color="danger" data-size="sm">
+          {t('profile.notStored')}
+        </Alert>
+      ) : null}
+    </li>
+  );
+};
+
 const isSelfService = (state: FlagState): state is FlagState & { key: SelfServiceFlag } =>
   state.selfService && Object.hasOwn(flagTexts, state.key);
 
@@ -162,7 +193,8 @@ export const NewFeatures = ({
   const t = useT();
   const { states, reload } = useFlags();
   const offered = states.filter(isSelfService);
-  if (offered.length === 0) return null;
+  const season = inChristmasSeason(new Date());
+  if (offered.length === 0 && !season) return null;
   return (
     <section aria-labelledby="new-features-h" className="stack-sm">
       <Heading level={2} data-size="xs" id="new-features-h">
@@ -181,6 +213,7 @@ export const NewFeatures = ({
             onChanged={reload}
           />
         ))}
+        {season ? <ChristmasFeature /> : null}
       </ul>
     </section>
   );

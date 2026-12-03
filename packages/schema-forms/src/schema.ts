@@ -83,6 +83,7 @@ export interface UiSchema {
   'x-showIf'?: Condition;
   'x-sensitive'?: boolean;
   'x-unit'?: Text;
+  'x-fallback'?: number | string | boolean;
   [key: string]: unknown;
 }
 

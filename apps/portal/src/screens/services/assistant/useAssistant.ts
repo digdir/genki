@@ -83,6 +83,7 @@ interface Options {
   definition: () => Record<string, unknown>;
   onMessage: (message: ChatMessage) => void;
   onApply: (entry: TurnEntry, proposal: AssistantProposal) => void;
+  applyOnArrival?: boolean;
 }
 
 const statusOf = (error: unknown) =>
@@ -112,7 +113,15 @@ export const unavailableOf = (turn: AssistantTurn): Availability => {
 let counter = 0;
 const nextId = () => `turn-${++counter}`;
 
-export const useAssistant = ({ api, tenant, service, definition, onMessage, onApply }: Options) => {
+export const useAssistant = ({
+  api,
+  tenant,
+  service,
+  definition,
+  onMessage,
+  onApply,
+  applyOnArrival = true,
+}: Options) => {
   const translate = useT();
   const tRef = useRef(translate);
   tRef.current = translate;
@@ -198,7 +207,7 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
       ...(turn.policy ? { policy: turn.policy } : {}),
     });
     const entry = entriesRef.current[id];
-    if (!entry) return;
+    if (!entry || !applyOnArrival) return;
     entry.proposals
       .filter((p) => appliesDirectly(entry, p))
       .forEach((p) => {
@@ -449,6 +458,7 @@ export const useAssistant = ({ api, tenant, service, definition, onMessage, onAp
     retry,
     answer,
     applyAlternative,
+    publishFlows,
     startImprove,
     suggestTests,
     decideTest,

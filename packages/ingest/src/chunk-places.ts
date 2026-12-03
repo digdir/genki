@@ -189,6 +189,9 @@ export const placePartsChunks = (
     const parts = file?.parts;
     if (!at || !file || !parts) throw new Error('a chunk from parts has no file with parts');
     const { pageFrom, pageTo, headingPath, seqFrom, seqTo, textStart, textEnd } = at.chunk;
+    const contextLine = at.chunk.contextLine
+      ? [doc.title?.trim(), ...headingPath].filter((t) => t !== undefined && t !== '').join(' > ')
+      : '';
     return {
       ...chunk,
       id: knowledgeChunkId(doc.id, file.sha256 ?? file.name, pageFrom, chunk.position),
@@ -202,6 +205,7 @@ export const placePartsChunks = (
       seqTo,
       textStart,
       textEnd,
+      ...(contextLine ? { contextLine } : {}),
     };
   }),
 });

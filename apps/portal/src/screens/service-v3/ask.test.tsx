@@ -1,0 +1,308 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssistantTurn, AssistantTurnRequest } from '../../api/assistant';
+import type { PlaygroundRunRequest } from '../../api/playground';
+import { renderLive } from '../../test-utils';
+import { askDecisions } from './ask-store';
+import { tryStore } from './try-store';
+
+const proposed = 'Svar med høyst tre avsnitt.\nStart med svaret, så begrunnelsen.';
+
+const withInstructions = (draft: Record<string, unknown>, text: string) => {
+  const next = structuredClone(draft) as {
+    spec: { strategy: { config?: Record<string, unknown> } };
+  };
+  next.spec.strategy.config = { ...next.spec.strategy.config, instructions: text };
+  return next as unknown as Record<string, unknown>;
+};
+
+const reply = (draft: Record<string, unknown>): AssistantTurn => ({
+  turnId: 'trn_test',
+  status: 'completed',
+  message: 'Svarene er lange. Jeg foreslår nye instruksjoner.',
+  proposals: [
+    {
+      id: 'prp_test',
+      level: 1,
+      kind: 'change',
+      title: 'Kortere svar',
+      detail: 'Kortere svar',
+      section: 'instructions',
+      after: withInstructions(draft, proposed),
+      validation: { ok: true },
+      requiresApproval: false,
+      appliedToDraft: false,
+    },
+  ],
+  usage: { tokens: 10, budgetLeftToday: 1000, dailyBudget: 2000 },
+});
+
+const setup = (runs: PlaygroundRunRequest[], turns: AssistantTurnRequest[], scripted = true) => ({
+  features: {
+    flags: { tenant: { serviceV3: true as const } },
+    playground: { runs },
+    assistant: scripted ? { turns, reply } : { turns },
+  },
+});
+
+beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  window.localStorage.clear();
+  window.location.hash = '';
+  tryStore.clear();
+  askDecisions.clear();
+});
+afterEach(cleanup);
+
+const rail = async () => screen.findByRole('complementary', {}, { timeout: 10000 });
+
+const instructionsOf = (run: PlaygroundRunRequest | undefined) =>
+  (run?.setup.service?.definition as { spec: { strategy: { config: { instructions?: string } } } })
+    .spec.strategy.config.instructions;
+
+const tryOnce = async (runs: PlaygroundRunRequest[]) => {
+  const before = runs.length;
+  fireEvent.click(within(await rail()).getByRole('tab', { name: 'Prøv tjenesten' }));
+  const region = await within(await rail()).findByRole(
+    'region',
+    { name: 'Mine testspørsmål' },
+    { timeout: 10000 },
+  );
+  await waitFor(() => expect(region.querySelector('.v3-try-chip:not([data-new])')).not.toBeNull(), {
+    timeout: 10000,
+  });
+  const chips = [...region.querySelectorAll('.v3-try-chip:not([data-new]):not([data-more])')];
+  const answered = within(await rail()).queryAllByRole('button', { name: 'Se stegene' }).length;
+  fireEvent.click(chips[0] as HTMLElement);
+  await waitFor(() => expect(runs).toHaveLength(before + 1));
+  await waitFor(
+    async () =>
+      expect(within(await rail()).getAllByRole('button', { name: 'Se stegene' })).toHaveLength(
+        answered + 1,
+      ),
+    { timeout: 10000 },
+  );
+  return instructionsOf(runs.at(-1));
+};
+
+const openAsk = async () => {
+  const opener = await waitFor(
+    () =>
+      screen.queryByRole('complementary') ?? screen.getByRole('button', { name: 'Prøv og spør' }),
+    { timeout: 10000 },
+  );
+  if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
+  fireEvent.click(within(await rail()).getByRole('tab', { name: 'Byggeassistent' }));
+  return rail();
+};
+
+const askForChange = async () => {
+  const pane = await openAsk();
+  const box = within(pane).getByRole('textbox', { name: 'Spørsmål om tjenesten' });
+  fireEvent.change(box, { target: { value: 'Gjør svarene kortere.' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  return within(await rail()).findByRole('article', { name: /^Forslag: / }, { timeout: 10000 });
+};
+
+describe('Spør', () => {
+  it(
+    'a Spør proposal changes nothing before «Bruk» and writes exactly the proposed text after it',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+      const card = await askForChange();
+      expect(
+        within(card)
+          .getByText(/Start med svaret/u)
+          .closest('ins'),
+      ).toBeTruthy();
+      const untouched = await tryOnce(runs);
+      expect(untouched).not.toBe(proposed);
+      fireEvent.click(within(await openAsk()).getByRole('button', { name: 'Bruk' }));
+      expect(await within(await rail()).findByText('Brukt i testutgaven')).toBeTruthy();
+      expect(await tryOnce(runs)).toBe(proposed);
+    },
+  );
+
+  it('«Forkast» leaves the testutgave unchanged', { timeout: 40000 }, async () => {
+    const runs: PlaygroundRunRequest[] = [];
+    await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+    const original = await tryOnce(runs);
+    const card = await askForChange();
+    fireEvent.click(within(card).getByRole('button', { name: 'Forkast' }));
+    expect(await within(await rail()).findByText('Forkastet')).toBeTruthy();
+    expect(await tryOnce(runs)).toBe(original);
+  });
+
+  it(
+    '«Forbedre instruksjonene» proposes the improved instructions and writes them without its own label',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      const turns: AssistantTurnRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, turns, false));
+      const original = (await tryOnce(runs)) ?? '';
+      const pane = await openAsk();
+      fireEvent.click(within(pane).getByRole('button', { name: 'Forbedre instruksjonene' }));
+      const card = await within(await rail()).findByRole(
+        'article',
+        { name: 'Forslag: Instruksjoner' },
+        { timeout: 10000 },
+      );
+      expect(turns.at(-1)?.intent).toBe('improve-instructions');
+      expect(within(card).getByText('Sier hva tjenesten gjør når den er usikker')).toBeTruthy();
+      expect(within(card).getByRole('group', { name: 'Endringen' }).textContent).not.toMatch(
+        /^\+/u,
+      );
+      fireEvent.click(within(card).getByRole('button', { name: 'Bruk' }));
+      const written = await tryOnce(runs);
+      expect(written).toBe(`${original.trim()}\n\nNår du er usikker, si det. Ikke gjett.`);
+      expect(written).not.toMatch(/Forbedre instruksjonene/u);
+    },
+  );
+
+  it(
+    '«Prøv forslaget» answers inside the proposal card beside «Bruk» and leaves the testutgave unchanged',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+      const original = await tryOnce(runs);
+      const question = runs.at(-1)?.input;
+      const card = await askForChange();
+      fireEvent.click(within(card).getByRole('button', { name: 'Prøv forslaget' }));
+      await waitFor(() => expect(runs).toHaveLength(2));
+      expect(runs[1]?.input).toEqual(question);
+      expect(instructionsOf(runs[1])).toBe(proposed);
+      expect(
+        (
+          runs[1]?.compareWith?.service?.definition as (typeof runs)[1]['setup']['service'] & {
+            spec: { strategy: { config: { instructions?: string } } };
+          }
+        )?.spec.strategy.config.instructions,
+      ).toBe(original);
+      const trial = await within(card).findByRole('region', { name: 'Med forslaget' });
+      await waitFor(() => expect(trial.querySelector('.v3-run-meta')?.textContent).toMatch(/kr/u));
+      expect(
+        within(await rail()).getByRole('tab', { name: 'Byggeassistent', selected: true }),
+      ).toBeTruthy();
+      expect(within(card).getByRole('button', { name: 'Bruk' })).toBeTruthy();
+      expect(await tryOnce(runs)).toBe(original);
+    },
+  );
+
+  it(
+    'a proposal trial with the same answer as before says «Samme svar som før»',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+      await tryOnce(runs);
+      const card = await askForChange();
+      fireEvent.click(within(card).getByRole('button', { name: 'Prøv forslaget' }));
+      expect(
+        await within(card).findByText('Samme svar som før', {}, { timeout: 10000 }),
+      ).toBeTruthy();
+    },
+  );
+
+  it(
+    '«Forbedre» keeps the page where it is and scrolls only inside the rail',
+    { timeout: 40000 },
+    async () => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = function (this: Element) {
+        if (this.closest('.v3-rail')) scrolled();
+      };
+      try {
+        await renderLive('#/services/rapportassistenten/setup', setup([], [], false));
+        const pane = await openAsk();
+        fireEvent.click(within(pane).getByRole('button', { name: 'Forbedre instruksjonene' }));
+        await within(await rail()).findByRole(
+          'article',
+          { name: 'Forslag: Instruksjoner' },
+          { timeout: 10000 },
+        );
+        expect(scrolled).not.toHaveBeenCalled();
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    },
+  );
+
+  it(
+    'publishes the flows of a proposal only when «Bruk» is pressed',
+    { timeout: 40000 },
+    async () => {
+      const flow = {
+        apiVersion: 'genai/v1',
+        kind: 'StepFlow',
+        metadata: { tenant: '999888777', id: 'forslag-flyt', name: 'Forslag', version: 1 },
+        spec: { purpose: 'Svar', steps: [{ id: 'svar', block: 'generate@1', input: {} }] },
+      };
+      const withFlow = (draft: Record<string, unknown>): AssistantTurn => {
+        const turn = reply(draft);
+        return { ...turn, proposals: turn.proposals.map((p) => ({ ...p, flows: [flow] })) };
+      };
+      const published: string[] = [];
+      await renderLive(
+        '#/services/rapportassistenten/setup',
+        {
+          features: {
+            flags: { tenant: { serviceV3: true as const } },
+            playground: { runs: [] },
+            assistant: { turns: [], reply: withFlow },
+          },
+        },
+        (url, method) => {
+          if (method === 'POST' && /\/definitions$/.test(url)) published.push(url);
+          return undefined;
+        },
+      );
+      const card = await askForChange();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(published).toHaveLength(0);
+      fireEvent.click(within(card).getByRole('button', { name: 'Bruk' }));
+      fireEvent.click(within(card).getByRole('button', { name: 'Bruk' }));
+      expect(await within(await rail()).findByText('Brukt i testutgaven')).toBeTruthy();
+      expect(published).toHaveLength(1);
+    },
+  );
+
+  it(
+    '«Prøv forslaget» pressed twice quickly runs the proposal once',
+    { timeout: 40000 },
+    async () => {
+      const runs: PlaygroundRunRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup', setup(runs, []));
+      await tryOnce(runs);
+      const card = await askForChange();
+      const button = within(card).getByRole('button', { name: 'Prøv forslaget' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await within(card).findByRole('region', { name: 'Med forslaget' });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(runs).toHaveLength(2);
+    },
+  );
+});
+
+describe('Spør in I bruk', () => {
+  it(
+    'offers no way to ask, no «Forbedre» and no «Bruk» in the read-only I bruk',
+    { timeout: 40000 },
+    async () => {
+      const turns: AssistantTurnRequest[] = [];
+      await renderLive('#/services/rapportassistenten/setup?edition=in-use', setup([], turns));
+      await screen.findByRole('heading', { name: 'Instruksjoner' }, { timeout: 12000 });
+      expect(screen.queryByRole('button', { name: /^Forbedre|^Spør om/u })).toBeNull();
+      const pane = await openAsk();
+      expect(within(pane).queryByRole('textbox', { name: 'Spørsmål om tjenesten' })).toBeNull();
+      expect(within(pane).queryByRole('button', { name: /^Forbedre/u })).toBeNull();
+      expect(within(pane).queryByRole('button', { name: 'Bruk' })).toBeNull();
+      expect(turns).toHaveLength(0);
+    },
+  );
+});

@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../../api';
 import { useT } from '../../../i18n';
+import { useServiceAddress } from '../../service/service-address';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
 import { usePreviewTheme } from './previewTheme';
@@ -47,6 +48,9 @@ export const InterfaceTab = ({
   onFullscreen,
   onExitFullscreen,
   pins,
+  published = false,
+  previewAddress,
+  readOnly = false,
 }: {
   api: ApiClient;
   tenant: string;
@@ -67,6 +71,10 @@ export const InterfaceTab = ({
   onFullscreen: () => void;
   onExitFullscreen: () => void;
   pins?: PinActions | undefined;
+  /** Published once, so it may have an address to look up. */
+  published?: boolean;
+  previewAddress?: ((host: string | undefined) => string) | undefined;
+  readOnly?: boolean;
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
@@ -95,7 +103,14 @@ export const InterfaceTab = ({
     () => ({ api, tenant, source: { definition, files }, pinned, refBlocks, looks, theme }),
     [api, tenant, definition, files, pinned, refBlocks, looks, theme],
   );
-  const address = t('builderBlocks.noAddress');
+  const { address: serviceUrl } = useServiceAddress(
+    api,
+    tenant,
+    service,
+    published && previewAddress !== undefined,
+  );
+  const host = serviceUrl ? new URL(serviceUrl).host : undefined;
+  const address = previewAddress ? previewAddress(host) : t('builderBlocks.noAddress');
 
   const written = useRef(storedJson);
   const [generation, setGeneration] = useState(0);
@@ -155,6 +170,7 @@ export const InterfaceTab = ({
       onExitFullscreen={onExitFullscreen}
       shown={shown}
       pinned={pinned}
+      readOnly={readOnly}
       refs={
         actions ? (
           <FromLibrary
@@ -233,6 +249,7 @@ const InterfaceBuilder = ({
   onExitFullscreen,
   shown,
   pinned,
+  readOnly,
   refs,
 }: {
   start: BlocksStart | undefined;
@@ -250,6 +267,7 @@ const InterfaceBuilder = ({
   onExitFullscreen: () => void;
   shown: { current: AssistantLayout | undefined };
   pinned: readonly PinnedRef[];
+  readOnly: boolean;
   refs?: ReactNode;
 }) => {
   const [first] = useState(start);
@@ -286,6 +304,7 @@ const InterfaceBuilder = ({
       address={address}
       backHref={backHref}
       onExit={onExitFullscreen}
+      readOnly={readOnly}
     />
   ) : (
     <BlocksStep
@@ -296,6 +315,7 @@ const InterfaceBuilder = ({
       address={address}
       onFullscreen={onFullscreen}
       refs={refs}
+      readOnly={readOnly}
     />
   );
 };

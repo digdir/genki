@@ -144,37 +144,21 @@ export const registrationTypes: {
   type: RegistrationType;
   label: PlainKey;
   description: PlainKey;
-  notDecided: boolean;
 }[] = [
   {
     type: 'mcp',
     label: 'blocks.regMcp',
     description: 'blocks.regMcpDesc',
-    notDecided: false,
   },
   {
     type: 'openapi',
     label: 'blocks.regOpenapi',
     description: 'blocks.regOpenapiDesc',
-    notDecided: false,
   },
   {
     type: 'a2a',
     label: 'blocks.regA2a',
     description: 'blocks.regA2aDesc',
-    notDecided: false,
-  },
-  {
-    type: 'extension_point',
-    label: 'blocks.regExtensionPoint',
-    description: 'blocks.regExtensionPointDesc',
-    notDecided: true,
-  },
-  {
-    type: 'skill_package',
-    label: 'blocks.regSkillPackage',
-    description: 'blocks.regSkillPackageDesc',
-    notDecided: true,
   },
 ];
 
@@ -192,14 +176,7 @@ export const authOptions: {
     },
   },
   { value: 'api-key', label: 'blocks.authApiKey' },
-  {
-    value: 'oauth-client-credentials',
-    label: 'blocks.authOauth',
-    unavailable: {
-      types: ['extension_point'],
-      reason: 'blocks.authOauthUnavailable',
-    },
-  },
+  { value: 'oauth-client-credentials', label: 'blocks.authOauth' },
   { value: 'none', label: 'blocks.authNone' },
 ];
 
@@ -336,7 +313,7 @@ const examples: Example[] = [
   {
     id: 'aivar/borealis-27b',
     kind: 'model',
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     description: 'Norsk språkmodell fra AIVAR, driftet i Norge.',
     publisher: publishers.digdir,
     version: '2.1',
@@ -408,7 +385,7 @@ const examples: Example[] = [
         description: 'Brukes hvis Borealis ikke svarer innen tidsavbruddet.',
         default: 'aivar/qwen3-8',
         enum: ['aivar/qwen3-8', 'none'],
-        enumTitles: ['Qwen3.8-27B', 'Ingen reserve'],
+        enumTitles: ['Qwen3 8B', 'Ingen reserve'],
       }),
       timeoutSeconds: property({
         type: 'integer',
@@ -425,7 +402,7 @@ const examples: Example[] = [
   {
     id: 'aivar/qwen3-8',
     kind: 'model',
-    name: 'Qwen3.8-27B',
+    name: 'Qwen3 8B',
     description: 'Flerspråklig modell som er god til å hente ut felter.',
     publisher: publishers.digdir,
     version: '1.3',

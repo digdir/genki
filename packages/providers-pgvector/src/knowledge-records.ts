@@ -360,8 +360,19 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     const vectors = new Map<string, number[]>();
     if (known.length === 0) return vectors;
     // The generation's own tables, which hold its rows before and after it is attached.
+    const chunks = partitionOf('kn_chunks', generation);
+    const { rows: columns } = await writer.query(
+      `select 1 from pg_attribute
+        where attrelid = to_regclass($1) and attname = 'context_line' and not attisdropped`,
+      [chunks],
+    );
+    // A chunk's vector is held by what it was embedded with: its context line, a blank line, its text.
+    const embedded =
+      columns.length > 0
+        ? `case when context_line is null or context_line = '' then text else context_line || E'\\n\\n' || text end`
+        : 'text';
     const { rows } = await writer.query<{ text: string; vec: string }>(
-      `select text, vec::text as vec from ${partitionOf('kn_chunks', generation)}
+      `select ${embedded} as text, vec::text as vec from ${chunks}
         where generation = $2 and doc_id = $1 and vec is not null
        union all
        select text, vec::text as vec from ${partitionOf('kn_phrases', generation)}

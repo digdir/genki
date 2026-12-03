@@ -135,6 +135,7 @@ export const profile = defineNamespace({
   themeDark: 'Mørkt',
   themeAuto: 'Følg systemet',
   christmas: 'Julepynt',
+  christmasText: 'Snø, lys og nisseluer fram til 6. januar. Gjelder bare denne nettleseren.',
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',
@@ -143,6 +144,9 @@ export const profile = defineNamespace({
   flagBlockStudio: 'Ny utforming',
   flagBlockStudioText:
     'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
+  flagServiceV3: 'Ny tjenesteside og Katalog',
+  flagServiceV3Text:
+    'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med oppskrifter.',
   flagForYou: 'Slå på for meg',
   flagForOrganisation: 'På for hele {name}',
   flagFollowOrganisation: 'Følg virksomhetens valg',

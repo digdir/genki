@@ -217,10 +217,12 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={fetch} live />);
-    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    await screen.findByRole('status', { name: 'Henter tjenesten' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     release();
+    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    expect(screen.queryByText('Byggeren kan ikke endre dette oppsettet')).toBeNull();
     await openBlocks();
     expect(await screen.findByRole('region', { name: 'Fra Utforming' })).toBeTruthy();
   });

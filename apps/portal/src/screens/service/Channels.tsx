@@ -180,6 +180,7 @@ const ClientCard = ({
   onRemove,
   onTestWebhook,
   onNewSecret,
+  edition,
 }: {
   client: ClientView;
   view: ClientsView;
@@ -190,6 +191,7 @@ const ClientCard = ({
   onRemove: () => void;
   onTestWebhook: () => void;
   onNewSecret: () => void;
+  edition?: string | undefined;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -227,6 +229,11 @@ const ClientCard = ({
               <Icon icon={ExternalLinkIcon} size={16} />
               <span className="visually-hidden">{t('serviceChannels.newTab')}</span>
             </Link>
+          ) : null}
+          {spec.url && edition ? (
+            <Tag data-size="sm" data-color="neutral">
+              {edition}
+            </Tag>
           ) : null}
         </span>
         <div className="actions">
@@ -368,6 +375,7 @@ export const ServiceChannels = ({
   listHref = `#${servicePath(service, 'channels')}`,
   hasApp = false,
   titled = true,
+  edition,
   now = () => new Date(),
 }: {
   api: ApiClient;
@@ -382,6 +390,7 @@ export const ServiceChannels = ({
   hasApp?: boolean;
   /** Its own heading; off where the page already names the part, as Avansert does. */
   titled?: boolean;
+  edition?: string | undefined;
   now?: () => Date;
 }) => {
   const t = useT();
@@ -611,6 +620,7 @@ export const ServiceChannels = ({
       }}
       onTestWebhook={() => void testWebhook(c)}
       onNewSecret={() => void rollSecret(c)}
+      edition={edition}
     />
   );
   const flashAlert = flash ? (
@@ -666,6 +676,7 @@ export const ServiceChannels = ({
         service={service}
         hasApp={hasApp}
         canManage={canManage}
+        edition={edition}
       />
       <ServiceKeys
         api={api}

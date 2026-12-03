@@ -239,12 +239,14 @@ export const ServiceAddress = ({
   service,
   hasApp,
   canManage,
+  edition,
 }: {
   api: ApiClient;
   tenant: string;
   service: string;
   hasApp: boolean;
   canManage: boolean;
+  edition?: string | undefined;
 }) => {
   const t = useT();
   const { state, error, busy, act, give } = useHostnames(api, tenant, service);
@@ -264,7 +266,7 @@ export const ServiceAddress = ({
         {open ? (
           <Button asChild variant="secondary" data-size="sm">
             <a href={open} target="_blank" rel="noopener noreferrer">
-              {t('serviceAddress.open')}
+              {edition ? t('v3Frame.openInUse') : t('serviceAddress.open')}
               <Icon icon={ExternalLinkIcon} />
               <span className="visually-hidden"> {t('serviceAddress.opensInNewTab')}</span>
             </a>
@@ -299,6 +301,14 @@ export const ServiceAddress = ({
                     <Tag data-size="sm" data-color={stateColor[visible]}>
                       {stateLabel(h, t)}
                     </Tag>
+                    {edition && h.state === 'active' && !h.redirectTo ? (
+                      <>
+                        {' '}
+                        <Tag data-size="sm" data-color="neutral">
+                          {edition}
+                        </Tag>
+                      </>
+                    ) : null}
                   </span>
                   {canManage && !h.managed && h.state !== 'removing' ? (
                     <Button

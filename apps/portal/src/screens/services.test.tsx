@@ -266,14 +266,10 @@ describe('builder', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText(/kr per 1000 kjøringer/, {}, { timeout: 2000 })).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Vis endring: Valgte modell: Qwen3.8-27B' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Vis endring: Valgte modell: Qwen3 8B' }));
     expect(window.location.hash).toBe('#/services/soknadsuttrekk/setup/model');
-    fireEvent.click(screen.getByRole('button', { name: 'Angre: Valgte modell: Qwen3.8-27B' }));
-    expect(
-      screen.getByRole('button', { name: 'Gjør om: Valgte modell: Qwen3.8-27B' }),
-    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Angre: Valgte modell: Qwen3 8B' }));
+    expect(screen.getByRole('button', { name: 'Gjør om: Valgte modell: Qwen3 8B' })).toBeTruthy();
   });
 });
 

@@ -562,11 +562,11 @@ export const serviceUi = {
     wayDescription:
       'The ways of working come from the platform. The settings below follow the way of working you choose.',
     unknown:
-      'The setup uses the way of working <code>{unknown}</code>, which the portal does not recognise. It is kept as it is. Pick another way of working, or change it in Technical text under Technical.',
+      'The setup uses the way of working <code>{unknown}</code>, which the portal does not recognise. It is kept as it is. Pick another way of working, or change it in the YAML under Advanced.',
     pipelineLabel: 'How it runs',
     settings: 'Settings for the way of working',
-    otherValues: 'Other values in the technical text',
-    editInYaml: 'These are changed in Technical text under Technical.',
+    otherValues: 'Other values in the YAML',
+    editInYaml: 'These are changed in the YAML under Advanced.',
   },
   serviceDraft: {
     region: 'Saving',

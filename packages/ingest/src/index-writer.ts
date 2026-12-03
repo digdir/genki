@@ -1,9 +1,11 @@
 import type { EmbeddingPort } from '@genai/port-embedding';
 import {
   KnowledgeError,
+  embeddedText,
   type DatasetConfig,
   type IndexChunk,
   type IndexDocument,
+  type IndexPhrase,
   type IndexWriter,
 } from '@genai/port-knowledge';
 import type { PhraseRow } from './phrases.js';
@@ -101,8 +103,10 @@ const embeddingInput = (text: string) => {
 
 /**
  * Embeds a document's chunks and phrases. A text longer than the model takes, such as a long table
- * copied from another engine (#366), is embedded by its start and stored whole. A text with a vector
- * in `held`, the generation's own for the document, keeps it and is not embedded again (issue 749).
+ * copied from another engine (#366), is embedded by its start and stored whole. A chunk is embedded
+ * with its context line when it has one (`embeddedText`, issue 636). An input with a vector in
+ * `held`, the generation's own for the document keyed by what was embedded, keeps it and is not
+ * embedded again (issue 749), so a chunk whose context line changed is embedded again.
  */
 export const embedIndexDocument = async (
   doc: IndexDocument,
@@ -111,13 +115,14 @@ export const embedIndexDocument = async (
   held: ReadonlyMap<string, number[]> = new Map(),
 ): Promise<IndexDocument> => {
   const vectors = new Map<string, number[]>();
-  for (const { text } of [...doc.chunks, ...doc.phrases]) {
-    const kept = held.get(text);
-    if (kept) vectors.set(text, kept);
+  const inputOf = (item: IndexChunk | IndexPhrase) =>
+    'chunkId' in item ? item.text : embeddedText(item);
+  const items = [...doc.chunks, ...doc.phrases];
+  for (const item of items) {
+    const kept = held.get(inputOf(item));
+    if (kept) vectors.set(inputOf(item), kept);
   }
-  const texts = [
-    ...new Set([...doc.chunks, ...doc.phrases].map((t) => t.text).filter((t) => !vectors.has(t))),
-  ];
+  const texts = [...new Set(items.map(inputOf).filter((t) => !vectors.has(t)))];
   // A request ends at `batchSize` inputs or before its bytes pass the budget; each input is under it.
   for (let at = 0; at < texts.length;) {
     const batch: string[] = [];
@@ -139,11 +144,11 @@ export const embedIndexDocument = async (
     });
     at += batch.length;
   }
-  const withVector = <T extends { text: string }>(item: T) => ({
-    ...item,
-    vector: vectors.get(item.text) as number[],
-  });
-  return { ...doc, chunks: doc.chunks.map(withVector), phrases: doc.phrases.map(withVector) };
+  return {
+    ...doc,
+    chunks: doc.chunks.map((c) => ({ ...c, vector: vectors.get(inputOf(c)) as number[] })),
+    phrases: doc.phrases.map((p) => ({ ...p, vector: vectors.get(inputOf(p)) as number[] })),
+  };
 };
 
 export const checkIndexTarget = (target: IndexTarget) => {

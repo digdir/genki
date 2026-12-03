@@ -136,3 +136,27 @@ describe('the try view', () => {
     });
   });
 });
+
+describe('the setup view of a read-only preview', () => {
+  const setup = (readOnly: boolean) => (
+    <ServicePreview
+      layout={fromTemplate('knowledge-assistant').layout}
+      mode="setup"
+      address="byggesak.genki.no"
+      run={undefined}
+      onMode={() => undefined}
+      onRemove={() => undefined}
+      readOnly={readOnly}
+    />
+  );
+
+  it('offers no «Fjern» on a design element when read-only', () => {
+    render(setup(true));
+    expect(screen.queryAllByRole('button', { name: /^Fjern / })).toHaveLength(0);
+  });
+
+  it('offers «Fjern» on a design element when it can be changed', () => {
+    render(setup(false));
+    expect(screen.getAllByRole('button', { name: /^Fjern / }).length).toBeGreaterThan(0);
+  });
+});

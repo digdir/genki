@@ -4,6 +4,7 @@ import type { ApiClient } from '../../api';
 import { BackLink } from '../../components/BackLink';
 import type { Flow } from '../../data/stepflows';
 import { NotAvailable } from '../../components/NotAvailable';
+import { useFlag } from '../../flags';
 import { useT } from '../../i18n';
 import { ErrorState } from '../../states';
 import { FlowEditor, type Flash } from './FlowEditor';
@@ -48,11 +49,18 @@ export const Workspace = ({
   initialOverlay,
 }: WorkspaceProps) => {
   const t = useT();
+  const v3 = useFlag('serviceV3');
   const [fid, setFid] = useState(initialFlow);
   const [flash, setFlash] = useState<Flash>();
   const [using, setUsing] = useState(false);
   useEffect(() => setFid(initialFlow), [initialFlow]);
   const flow = flows[fid] ?? Object.values(flows)[0];
+  const [published, setPublished] = useState<Record<string, Flow>>({});
+  const newer = Object.values(flows).filter(
+    (f) => !f.unsaved && published[f.id]?.version !== f.version,
+  );
+  if (newer.length)
+    setPublished((p) => ({ ...p, ...Object.fromEntries(newer.map((f) => [f.id, f])) }));
 
   const flashArea = (
     <div aria-live="polite" className="flash-area">
@@ -131,7 +139,11 @@ export const Workspace = ({
       <UseInService
         api={api}
         tenant={tenant}
-        flow={flow}
+        flow={
+          v3
+            ? (published[flow.id] ?? { id: flow.id, version: flow.version, name: flow.name })
+            : flow
+        }
         {...(service ? { service: service.id } : {})}
         onClose={() => setUsing(false)}
       />

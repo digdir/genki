@@ -36,7 +36,7 @@ genki goes from a test platform to one environment that agencies depend on (issu
 
 - The portal loads `/tenants/{tenant}/me/flags` once per organisation in the shell, and `useFlag(key)` from `apps/portal/src/flags.tsx` answers it. The console loads `/me/flags` once, with `useFlag` from `apps/console/src/flags.tsx`. While the flags load, every flag is off.
 - `<FlagsOn flags={[...]}>` turns flags on in a component test, and `withFlags({ tenant: { key: true } })` from the portal's `test-utils.tsx` does it for a test of the whole app.
-- The portal's profile has a "Nye funksjoner" section with every self-service flag: a switch for the person, and for a tenant admin a switch for the whole organisation with a reason. It says at which level a flag is on ("På for deg", "På for hele virksomheten").
+- The portal's profile has a "Nye funksjoner" section with every self-service flag: a switch for the person, and for a tenant admin a switch for the whole organisation with a reason. It says at which level a flag is on ("På for deg", "På for hele virksomheten"). In season it also holds the Julepynt switch, which is stored in the browser and is not a flag.
 - The console's Funksjonsbrytere page lists the flags and their rows, and switches any flag for a tenant or a person with a reason.
 
 ### Local development

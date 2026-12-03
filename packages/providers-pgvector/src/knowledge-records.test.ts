@@ -12,6 +12,7 @@ import {
 } from '@genai/port-knowledge';
 import { stopPostgres } from '@genai/providers-postgres/testing';
 import {
+  addChunkColumns,
   attachGeneration,
   migrateKnowledgeServer,
   openKnowledgePools,
@@ -549,6 +550,36 @@ describe('document records on the knowledge server', () => {
     ] as const)
       held.get(text)?.forEach((n, i) => expect(n).toBeCloseTo(expected[i] as number, 3));
     expect(await records.heldVectors(record, other)).toEqual(new Map());
+  });
+
+  it("a section chunk's held vector is read back by its context line and text", async () => {
+    expect(await addChunkColumns(owner)).toBe(true);
+    const name = 'digdir/held-sections';
+    const generation = await freshGeneration(name);
+    await records.apply(
+      { dataset: name, pipeline: 'kudos', generation, plan: newDocs('s') },
+      noSend,
+    );
+    const record = await recordOf(name, 's');
+    const section = doc('s');
+    await records.replace(record, generation, {
+      document: {
+        ...section,
+        chunks: section.chunks.map((chunk, i) => ({
+          ...chunk,
+          conversion: '1',
+          seqFrom: i,
+          seqTo: i,
+          textStart: 0,
+          textEnd: 10,
+          ...(i === 0 ? { contextLine: 'Tittel s > Drift' } : {}),
+        })),
+      },
+    });
+
+    const held = await records.heldVectors(record, generation);
+
+    expect([...held.keys()].sort()).toEqual(['Tekst om s 1', 'Tittel s > Drift\n\nTekst om s 0']);
   });
 
   it('a held record is checked without being written again', async () => {

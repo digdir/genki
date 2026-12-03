@@ -142,6 +142,7 @@ export const profile = {
   themeDark: 'Dark',
   themeAuto: 'Follow the system',
   christmas: 'Christmas decorations',
+  christmasText: 'Snow, lights and Santa hats until 6 January. Only in this browser.',
   savedHere: 'Saved in this browser',
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',
@@ -150,6 +151,9 @@ export const profile = {
   flagBlockStudio: 'New design tools',
   flagBlockStudioText:
     "Build and edit the design elements of a service's look, with or without code.",
+  flagServiceV3: 'New service page and Katalog',
+  flagServiceV3Text:
+    'The service page with five tabs and Try and Ask in a rail on the right, and Katalog with recipes.',
   flagForYou: 'Turn on for me',
   flagForOrganisation: 'On for all of {name}',
   flagFollowOrganisation: "Follow the organisation's choice",

@@ -110,7 +110,7 @@ describe('Prøveområde', () => {
     const sideA = screen.getByRole('region', { name: /^Oppsett A:\s*Rapportassistenten/ });
     const sideB = screen.getByRole('region', { name: /^Oppsett B:\s*Rapportassistenten/ });
     expect(within(sideA).queryByText('Ulikt')).not.toBeNull();
-    expect(within(sideB).getAllByText('Qwen3.8-27B').length).toBeGreaterThan(0);
+    expect(within(sideB).getAllByText('Qwen3 8B').length).toBeGreaterThan(0);
 
     const question = screen.getByRole('textbox', { name: 'Spørsmål til begge' });
     fireEvent.change(question, {
@@ -196,7 +196,7 @@ describe('Prøveområde', () => {
     expect(screen.getByRole('heading', { name: 'GPT-4.1 krever godkjenning' })).toBeTruthy();
     expect(screen.getByText('Data i EU/EØS')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('radio', { name: /Borealis-27B/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Borealis 27B/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Bruk oppsettet' }));
     expect(screen.queryByRole('button', { name: 'Bruk oppsettet' })).toBeNull();
   });
@@ -277,7 +277,7 @@ describe('Prøveområde', () => {
     expect(
       await screen.findByRole('heading', { name: 'Vi fikk ikke svar fra modellen' }),
     ).toBeTruthy();
-    expect(screen.getByText(/Borealis-27B svarte ikke\./)).toBeTruthy();
+    expect(screen.getByText(/Borealis 27B svarte ikke\./)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Prøv igjen' }));
     expect(await screen.findByRole('link', { name: 'Åpne i Logg' })).toBeTruthy();
     expect(runs).toHaveLength(2);
@@ -392,11 +392,11 @@ describe('Prøveområde', () => {
       models: [
         {
           id: 'aivar/borealis-27b',
-          name: 'Borealis-27B',
+          name: 'Borealis 27B',
           dataLocation: 'norway',
           status: 'allowed',
         },
-        { id: 'aivar/qwen3-8', name: 'Qwen3.8-27B', dataLocation: 'norway', status: 'allowed' },
+        { id: 'aivar/qwen3-8', name: 'Qwen3 8B', dataLocation: 'norway', status: 'allowed' },
       ],
       datasets: [
         { id: 'digdir/kudos', name: 'Kudos-rapporter', dataLocation: 'norway', status: 'allowed' },

@@ -11,7 +11,8 @@ export type ChunkStrategy =
   | { kind: 'header-based'; splitMaxLength?: number; overlap?: number }
   | { kind: 'fixed-width'; width: number; overlap: number }
   | { kind: 'page'; splitMaxLength?: number }
-  | { kind: 'parts-unit'; splitMaxLength: number };
+  | { kind: 'parts-unit'; splitMaxLength: number }
+  | { kind: 'parts-section'; splitMaxLength: number };
 
 /** A strategy that chunks a file's stored conversion parts, not its pages (ADR 0055). */
 export const isPartsStrategy = (strategy: { kind: string }) => strategy.kind.startsWith('parts-');
@@ -98,7 +99,7 @@ const pageChunks = (text: string, max: number): RawChunk[] =>
 
 const raw = (config: ChunkDocumentConfig, text: string): RawChunk[] => {
   // Parts are chunked from the stored parts (`partsUnitChunks`), never from a file's text.
-  if (config.strategy.kind === 'parts-unit')
+  if (config.strategy.kind === 'parts-unit' || config.strategy.kind === 'parts-section')
     throw new Error('a parts chunking reads conversion parts, not text');
   return config.strategy.kind === 'page'
     ? pageChunks(

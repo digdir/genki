@@ -613,6 +613,7 @@ export const createApiClient = ({
       reason: string,
       draftRevision?: number,
       newService = false,
+      expectedLatest?: number,
     ) =>
       request<PublishResult>(
         'POST',
@@ -622,6 +623,7 @@ export const createApiClient = ({
           files,
           ...(draftRevision === undefined ? {} : { draftRevision }),
           ...(newService ? { newService } : {}),
+          ...(expectedLatest === undefined ? {} : { expectedLatest }),
         },
         { 'change-reason': reason },
       ),

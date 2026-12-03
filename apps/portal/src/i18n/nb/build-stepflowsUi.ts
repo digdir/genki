@@ -186,7 +186,14 @@ export const stepflowsUi = {
     useService: 'Tjeneste',
     useHelp: 'Skriv for å søke blant tjenestene i virksomheten.',
     useLoading: 'Henter tjenestene',
-    useNoServices: 'Virksomheten har ingen publiserte tjenester ennå.',
+    useNoServices: 'Virksomheten har ingen tjenester ennå.',
+    useUnpublished: '{name} (ikke publisert)',
+    useWayChange:
+      'Arbeidsmåten endres fra «{from}» til «Fast arbeidsflyt». Instruksjonene følger med, de andre innstillingene for «{from}» gjør det ikke.',
+    useHasErrors: {
+      one: 'Arbeidsflyten har 1 feil. Rett den før du bruker flyten i en tjeneste.',
+      other: 'Arbeidsflyten har {count} feil. Rett dem før du bruker flyten i en tjeneste.',
+    },
     useClear: 'Tøm tjenestevalget',
     useServiceRequired: 'Velg en tjeneste.',
     usePin: 'Koble til tjenesten',
@@ -398,7 +405,7 @@ export const stepflowsUi = {
     elsewhereHeading: 'Andre steder som viser arbeidsflyter',
     elsewhereBlocks: 'Katalog viser Arbeidsflyter som en type og lenker hit.',
     elsewhereService:
-      'I en tjeneste: Teknisk, Arbeidsflyt. Der velger du flyt og utgave, og «Rediger arbeidsflyten» åpner den her med «Tilbake til tjenesten».',
+      'I en tjeneste ser du stegene der arbeidsmåten velges, og kan åpne flyten her med en lenke tilbake til tjenesten.',
     elsewhereStepTypes:
       'Stegtyper, som «Kall en operasjon», er deler av en flyt og står i redigeringen, ikke i denne listen.',
     back: 'Arbeidsflyter',

@@ -14,8 +14,8 @@ import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
 import { environmentsMock } from './mock/environments';
 import { preferencesMock } from './mock/preferences';
+import { flagsFromSetting, flagsMock } from './mock/flags';
 import { serviceRequestsMock } from './mock/service-requests';
-import { flagsMock } from './mock/flags';
 import { onboardingMock } from './mock/onboarding';
 import { playgroundMock } from './mock/playground';
 import { qualityMock } from './mock/quality';
@@ -78,7 +78,12 @@ import type {
   UsageReport,
 } from './types';
 import { logTasks, logTimelines, playgroundTasks, playgroundTimeline } from './data/log';
-import { exampleQualityFeedback, exampleQualityRuns, exampleQualityTestSets } from './data/quality';
+import {
+  exampleQualityFeedback,
+  exampleQualityRuns,
+  exampleQualityTestSets,
+  recentFeedback,
+} from './data/quality';
 
 export const exampleOrganisations: Organisation[] = [
   { orgNumber: '999888777', name: 'Testetaten' },
@@ -334,14 +339,14 @@ export const exampleTimeline: TaskTimeline = {
       id: 's4',
       type: 'model',
       title: 'Modellkall',
-      summary: 'Borealis-27B · 4 120 inn, 350 ut',
+      summary: 'Borealis 27B · 4 120 inn, 350 ut',
       at: 2.6,
       durationSeconds: 1.9,
       blocks: [
         {
           kind: 'kv',
           rows: [
-            ['Modell', 'Borealis-27B via AIVAR'],
+            ['Modell', 'Borealis 27B via AIVAR'],
             ['Data behandlet i', 'Norge'],
             ['Reservemodell', 'Ikke brukt'],
           ],
@@ -426,8 +431,6 @@ export const exampleTestSets: TestSet[] = exampleQualityTestSets;
 
 export const exampleRuns: EvalRunSummary[] = exampleQualityRuns;
 
-export const exampleFeedback: FeedbackItem[] = exampleQualityFeedback;
-
 export const exampleCapabilities: CapabilityModel[] = [
   { id: 'rapportassistenten__default', description: 'Svarer med kilder' },
   { id: 'tjenestebygger__default', description: 'Hjelper deg å endre tjenester' },
@@ -458,6 +461,11 @@ const keysSeenIn = (rows: TaskRow[], service: string) => [
 ];
 
 export const exampleTasks: TaskRow[] = logTasks;
+
+export const exampleFeedback: FeedbackItem[] =
+  import.meta.env.MODE === 'test'
+    ? exampleQualityFeedback
+    : [...recentFeedback, ...exampleQualityFeedback];
 
 export const exampleUsage: UsageReport = buildExampleUsage();
 
@@ -676,6 +684,7 @@ const missingReason = () =>
 export const exampleModels: ModelOption[] = [
   {
     id: 'aivar/borealis-27b',
+    name: 'Borealis 27B',
     family: 'borealis',
     residency: 'norway',
     capabilities: ['stream', 'tools', 'json-schema'],
@@ -684,17 +693,27 @@ export const exampleModels: ModelOption[] = [
   },
   {
     id: 'aivar/nora-70b',
+    name: 'Nora 70B',
     family: 'nora',
     residency: 'norway',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.0238, outputPerThousand: 0.119 },
   },
-  { id: 'aivar/qwen3-8', family: 'qwen3', residency: 'norway', capabilities: ['stream'] },
+  {
+    id: 'aivar/qwen3-8',
+    name: 'Qwen3 8B',
+    family: 'qwen3',
+    residency: 'norway',
+    capabilities: ['stream'],
+    price: { inputPerThousand: 0.0076, outputPerThousand: 0.0459 },
+  },
   {
     id: 'ai-gateway/borealis-27b',
     name: 'Borealis 27B',
     family: 'borealis',
     residency: 'norway',
     capabilities: ['stream', 'tools'],
+    price: { inputPerThousand: 0.0119, outputPerThousand: 0.0952 },
   },
   {
     id: 'foundry-openai/gpt-4.1',
@@ -703,6 +722,7 @@ export const exampleModels: ModelOption[] = [
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
     operations: ['chat', 'generate-image'],
+    price: { inputPerThousand: 0.0184, outputPerThousand: 0.0736 },
     available: false,
     reason: 'requires_approval',
   },
@@ -712,6 +732,7 @@ export const exampleModels: ModelOption[] = [
     family: 'gpt-4.1',
     residency: 'eu',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.0037, outputPerThousand: 0.0147 },
   },
   {
     id: 'foundry-openai/gpt-5',
@@ -719,12 +740,15 @@ export const exampleModels: ModelOption[] = [
     family: 'gpt-5',
     residency: 'global',
     capabilities: ['stream', 'tools'],
+    price: { inputPerThousand: 0.0115, outputPerThousand: 0.092 },
   },
   {
     id: 'foundry-openai/gpt-4o-2m-tps',
+    name: 'GPT-4o',
     family: 'gpt-4o',
     residency: 'global',
     capabilities: ['stream', 'tools', 'json-schema'],
+    price: { inputPerThousand: 0.023, outputPerThousand: 0.092 },
   },
 ];
 
@@ -1001,7 +1025,7 @@ export const mockFetch = (
     featureMocks.blocks(extras.features?.blocks),
     featureMocks.buildingBlocks({ example, ...extras.features?.buildingBlocks }),
     featureMocks.skills(extras.features?.skills),
-    featureMocks.playground(extras.features?.playground),
+    featureMocks.playground({ catalog: models, ...extras.features?.playground }),
     featureMocks.searchEngines(extras.features?.searchEngines),
     featureMocks.assistant(extras.features?.assistant),
     featureMocks.datasets({ example, ...extras.features?.datasets }),
@@ -1221,16 +1245,55 @@ export const mockFetch = (
       return json({ environment: 'test', data: exampleStepOperations });
     if (/^\/tenants\/[^/]+\/step-flows\/blocks$/.test(path))
       return json({ blocks: platformStepBlocks });
-    if (/^\/tenants\/[^/]+\/step-flows\/recipes$/.test(path))
-      return json({ recipes: platformRecipes.map((r) => ({ ...r, origin: 'shared' })) });
-    const recipeVersion = /^\/tenants\/[^/]+\/step-flows\/recipes\/([^/]+)\/versions\/(\d+)$/.exec(
-      path,
-    );
+    const ownRecipe = (s: DefinitionWithHistory, version = s.latest.version) => {
+      const flow = s.latest.definition as {
+        metadata?: { name?: string };
+        spec?: {
+          recipe?: { title: unknown; summary: unknown };
+          purpose?: string;
+          settings?: unknown;
+          steps?: unknown;
+        };
+      };
+      if (s.kind !== 'StepFlow' || !flow.spec?.recipe || version > s.latest.version)
+        return undefined;
+      return {
+        ref: `${s.id}@${version}`,
+        id: s.id,
+        version,
+        origin: 'own',
+        ...(flow.metadata?.name ? { name: flow.metadata.name } : {}),
+        title: flow.spec.recipe.title,
+        summary: flow.spec.recipe.summary,
+        purpose: flow.spec.purpose ?? '',
+        settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
+        steps: flow.spec.steps ?? [],
+      };
+    };
+    const ownRecipes = (tenant: string) =>
+      current.filter((s) => s.tenant === tenant).flatMap((s) => ownRecipe(s) ?? []);
+    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/recipes$/.exec(path);
+    if (recipeList)
+      return json({
+        recipes: [
+          ...ownRecipes(decodeURIComponent(recipeList[1] ?? '')),
+          ...platformRecipes.map((r) => ({ ...r, origin: 'shared' })),
+        ],
+      });
+    const recipeVersion =
+      /^\/tenants\/([^/]+)\/step-flows\/recipes\/([^/]+)\/versions\/(\d+)$/.exec(path);
     if (recipeVersion) {
+      const own = current.find(
+        (s) =>
+          s.tenant === decodeURIComponent(recipeVersion[1] ?? '') &&
+          s.id === decodeURIComponent(recipeVersion[2] ?? ''),
+      );
+      const ownFound = own && ownRecipe(own, Number(recipeVersion[3]));
+      if (ownFound) return json({ recipe: ownFound });
       const found = platformRecipes.find(
         (r) =>
-          r.id === decodeURIComponent(recipeVersion[1] ?? '') &&
-          r.version === Number(recipeVersion[2]),
+          r.id === decodeURIComponent(recipeVersion[2] ?? '') &&
+          r.version === Number(recipeVersion[3]),
       );
       return found ? json({ recipe: { ...found, origin: 'shared' } }) : notFound();
     }
@@ -1392,6 +1455,23 @@ export const mockFetch = (
                 ...(exposure.chat === true ? ['chatOwn'] : []),
                 ...(exposure.rest === true ? ['api'] : []),
                 ...(exposure.mcp === true ? ['mcp'] : []),
+                ...(exposure.openai === true ? ['openai'] : []),
+                ...(exposure.a2a === true ? ['a2a'] : []),
+                ...((spec.batch as { enabled?: unknown } | undefined)?.enabled === true
+                  ? ['batch']
+                  : []),
+                ...(Array.isArray(spec.triggers)
+                  ? (spec.triggers as { kind?: string }[])
+                  : []
+                ).flatMap((trigger) =>
+                  trigger.kind === 'document-arrives'
+                    ? ['fileTrigger']
+                    : trigger.kind === 'queue-message'
+                      ? ['queue']
+                      : trigger.kind === 'schedule'
+                        ? ['schedule']
+                        : [],
+                ),
               ],
               latestVersion: s.latest.version,
               status: lifecycles.get(s.id)?.state === 'paused' ? 'paused' : 'active',
@@ -1480,6 +1560,9 @@ export const mockFetch = (
             environment,
             byEnvironment: usageReport.byEnvironment?.filter((e) => e.environment === environment),
           });
+        const days = Number(url.searchParams.get('days'));
+        if (!project && !extras.usage && days > 0 && days < usageReport.daily.length)
+          return json(withMockQuota(buildExampleUsage(usageReport.to, days)));
         if (!project) return json(usageReport);
         if (extras.usage)
           return json({
@@ -1697,4 +1780,12 @@ export const mockFetch = (
     return notFound();
   };
   return self;
+};
+
+export const exampleFetch = (flagsSetting: string | undefined) => {
+  const tenant = flagsFromSetting(flagsSetting);
+  return mockFetch(undefined, undefined, undefined, undefined, {
+    example: true,
+    ...(Object.keys(tenant).length ? { features: { flags: { tenant } } } : {}),
+  });
 };
