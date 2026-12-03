@@ -974,7 +974,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     let project: string | undefined;
     let history = split.history;
     const fresh = typeof requestedConversation !== 'string';
+    // Set once the question's turn is stored: its files then stay with it in an existing conversation.
+    let asked = false;
+    // A question that is not asked takes back the files it kept, also in an existing conversation.
     const discard = async () => {
+      if (!asked || fresh) await stored?.discard().catch(() => undefined);
       if (conversationId && fresh)
         await options.conversations?.discard?.(c.req.raw, conversationId).catch(() => undefined);
     };
@@ -1071,6 +1075,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             },
           };
         }
+      asked = true;
       return { run };
     };
     const refusedDocuments = async (problem: DocumentProblem) => {

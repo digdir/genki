@@ -22,6 +22,7 @@ import {
   type CapabilityResolver,
   type OpenAiAdapterOptions,
   type RuntimeDocumentStore,
+  type DocumentProblem,
   type ModelEntry,
   type SourceRecord,
 } from './index.js';
@@ -1492,5 +1493,76 @@ describe('a streamed question with files', () => {
     expect(text).toContain('"code":"internal_error"');
     expect(text).not.toContain('/srv/blobs');
     expect(text.trim().endsWith('data: [DONE]')).toBe(true);
+  });
+});
+
+describe('a question with files that is not asked', () => {
+  const ask = {
+    model: 'kunnskapsassistenten__files',
+    messages: [{ role: 'user', content: 'Hva er fristen?' }],
+    conversation_id: 'samtale-1',
+    genai_documents: [
+      {
+        name: 'brev.pdf',
+        media_type: 'application/pdf',
+        data: Buffer.from('%PDF-1.4\n%%EOF\n').toString('base64'),
+      },
+    ],
+  };
+  const conversations = {
+    open: async (_r: Request, input: { conversationId?: string }) => ({
+      ok: true as const,
+      id: input.conversationId ?? 'ny',
+      history: [],
+    }),
+    append: async () => {},
+  };
+  const keeping = (parts: () => Promise<{ parts: Part[]; skipped: [] } | DocumentProblem>) => {
+    const discarded: string[] = [];
+    const documents: RuntimeDocumentStore = {
+      store: async () => ({
+        reading: [],
+        parts: parts(),
+        discard: async () => {
+          discarded.push('brev.pdf');
+        },
+      }),
+    };
+    return { documents, discarded };
+  };
+
+  it('takes back the files it kept in an existing conversation when the run is refused', async () => {
+    const kernel = createKernel({
+      strategies: behaviours.map(strategy),
+      capabilities: behaviours.map(capability),
+      ports: {},
+      policy: { decide: async () => ({ allow: true }) },
+    });
+    const { documents, discarded } = keeping(async () => ({ parts: [], skipped: [] }));
+    const { post } = setup({
+      kernel: {
+        ...kernel,
+        invoke: async () => {
+          throw new KernelError('quota_exhausted', 'used up');
+        },
+      },
+      documents,
+      conversations,
+    });
+
+    expect((await post('/v1/chat/completions', ask)).status).toBe(429);
+    expect(discarded).toEqual(['brev.pdf']);
+  });
+
+  it('takes back the files it kept in an existing conversation when they are refused', async () => {
+    const { documents, discarded } = keeping(async () => ({
+      code: 'document_too_long',
+      message: 'For lang.',
+      status: 422,
+    }));
+    const { post } = setup({ documents, conversations });
+
+    expect((await post('/v1/chat/completions', ask)).status).toBe(422);
+    expect(discarded).toEqual(['brev.pdf']);
   });
 });
