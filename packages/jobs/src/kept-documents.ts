@@ -53,8 +53,15 @@ export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undef
 export interface KeptDocument {
   tenant: string;
   id: string;
-  /** The random user id the login was given; never a name, a subject or an identity number. */
-  user: string;
+  /**
+   * The random user id the login was given; never a name, a subject or an identity number. A
+   * searched conversation file has none: it belongs to its conversation (#1170).
+   */
+  user?: string;
+  /** A conversation file too big for the prompt: its conversation, whose scope its chunks carry (#1170). */
+  conversation?: string;
+  /** A conversation file's upload folder in the blob store, deleted with the file. */
+  folder?: string;
   name: string;
   /** The login's own project the document belongs to; without one it is in «Dine dokumenter». */
   project?: string;
@@ -73,6 +80,17 @@ export interface NewKeptDocument {
   user: string;
   /** The caller's own project, found by the route; `add` refuses one deleted meanwhile. */
   project?: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** A conversation file too big for the prompt, searched in its conversation only (ADR 0077, #1170). */
+export interface NewConversationFile {
+  id: string;
+  conversation: string;
+  /** Its upload folder, `run-documents/<service>/conversations/c-<conversation>/<upload>`. */
+  folder: string;
   name: string;
   mediaType: string;
   size: number;
@@ -103,6 +121,16 @@ export interface KeptDocumentStore {
   markProjectDeleting(tenant: string, user: string, project: string): Promise<string[]>;
   /** Any document of the tenant, for the worker; `deleting` ones too. */
   find(tenant: string, id: string): Promise<KeptDocument | undefined>;
+  /** Adds a searched conversation file, `reading` until the worker has written its chunks (#1170). */
+  addConversationFile(tenant: string, file: NewConversationFile): Promise<KeptDocument>;
+  /** A conversation's searched files, without those being deleted. */
+  conversationFiles(tenant: string, conversation: string): Promise<KeptDocument[]>;
+  /** Marks every searched file of a conversation `deleting`, and gives their ids (#1170 Q1). */
+  markConversationDeleting(
+    tenant: string,
+    conversation: string,
+    by: Exclude<KeptDeleter, 'admin'>,
+  ): Promise<string[]>;
   /** Ends a reading; false when the document is no longer `reading`. */
   settle(
     tenant: string,
@@ -184,14 +212,28 @@ export const keptFolder = (user: string, document: string) => `users/${user}/${d
  * project id can start with `-` or `_`, which a blob path segment may not, so its segment is
  * `p-<id>`.
  */
-export const keptFolderOf = (document: { user: string; id: string; project?: string }) =>
-  document.project === undefined
-    ? keptFolder(document.user, document.id)
-    : `projects/p-${document.project}/${document.id}`;
+export const keptFolderOf = (document: {
+  user?: string;
+  id: string;
+  project?: string;
+  /** A searched conversation file's upload folder, deleted with the file (#1170). */
+  folder?: string;
+}) =>
+  document.folder ??
+  (document.project === undefined
+    ? keptFolder(document.user ?? '', document.id)
+    : `projects/p-${document.project}/${document.id}`);
 
-/** The scope a document's chunks carry in the private space: `project:<id>` or `user:<id>`. */
-export const keptScopeOf = (document: { user: string; project?: string }) =>
-  document.project === undefined ? `user:${document.user}` : `project:${document.project}`;
+/**
+ * The scope a document's chunks carry in the private space: `conversation:<id>` for a searched
+ * conversation file (#1170), else `project:<id>` or `user:<id>`.
+ */
+export const keptScopeOf = (document: { user?: string; project?: string; conversation?: string }) =>
+  document.conversation !== undefined
+    ? `conversation:${document.conversation}`
+    : document.project === undefined
+      ? `user:${document.user ?? ''}`
+      : `project:${document.project}`;
 
 /** Who deleted a kept document, as the audit log names it. */
 export type KeptDeleter = 'user' | 'admin' | 'retention';

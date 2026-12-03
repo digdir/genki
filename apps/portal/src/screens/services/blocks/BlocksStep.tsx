@@ -22,7 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useT } from '../../../i18n';
-import { BlocksPanel, takeOut } from './BlocksPanel';
+import { BlocksPanel, takeOut, type ConversationFiles } from './BlocksPanel';
 import { LayoutTransfer } from './LayoutTransfer';
 import { startTemplate, type BlocksStart } from './layoutStore';
 import { ServicePreview, type PreviewMode } from './ServicePreview';
@@ -189,8 +189,11 @@ export const BlocksStep = ({
   onFullscreen,
   refs,
   readOnly = false,
+  conversationFiles,
 }: {
   state: BlocksState;
+  /** Chat's files switch, where the builder writes the draft's definition (#1170). */
+  conversationFiles?: ConversationFiles | undefined;
   narrow: boolean;
   readOnly?: boolean;
   refs?: ReactNode;
@@ -215,7 +218,12 @@ export const BlocksStep = ({
     <>
       {state.tab === 'blocks' ? (
         <>
-          <BlocksPanel state={state.state} facts={state.facts} onChange={state.change} />
+          <BlocksPanel
+            state={state.state}
+            facts={state.facts}
+            onChange={state.change}
+            conversationFiles={conversationFiles}
+          />
           {refs}
         </>
       ) : null}

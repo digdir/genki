@@ -9,6 +9,7 @@ import {
   TabsPanel,
   TabsTab,
 } from '@digdir/designsystemet-react';
+import { takesConversationFiles } from '@genai/definitions';
 import {
   ExternalLinkIcon,
   MenuElipsisHorizontalIcon,
@@ -66,6 +67,7 @@ import {
   withExamples,
   withPublicName,
   serviceFromTemplate,
+  withConversationFiles,
 } from '../../data/service-form';
 import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
 import { useFormat, useLocale } from '@genai/i18n/react';
@@ -539,6 +541,11 @@ export const Builder = ({
   const patch = useCallback((edit: SpecEdit) => change((d) => applySpec(d, edit)), [change]);
   const writeLayout = useCallback(
     (layout: AssistantLayout) => patch((d) => ({ interface: { ...d.spec.interface, layout } })),
+    [patch],
+  );
+  // Chat's «Filer i samtalen» in the builder (#1170 Q6).
+  const writeConversationFiles = useCallback(
+    (on: boolean) => patch((d) => withConversationFiles(d.spec, on)),
     [patch],
   );
   const editFile = useCallback((path: string, text: string) => {
@@ -1034,7 +1041,7 @@ export const Builder = ({
     !archived;
   const fileKey = JSON.stringify([
     service.spec.input.accepts,
-    service.spec.knowledge?.runtimeDocuments === true,
+    takesConversationFiles(service.spec),
   ]);
   // The Oppsett form always holds Inndata; Avansert and the publish page do not.
   const onInputArea = section === 'setup' && detail !== 'publish';
@@ -2042,6 +2049,7 @@ export const Builder = ({
           files={files}
           narrow={narrow}
           onLayout={readOnly ? undefined : writeLayout}
+          onConversationFiles={readOnly ? undefined : writeConversationFiles}
           pins={!readOnly && serverDraft ? pinActions : undefined}
           fullscreen={detail === 'preview'}
           backHref={`#${servicePath(routeId, 'interface')}`}

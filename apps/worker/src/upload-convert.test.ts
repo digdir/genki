@@ -12,7 +12,12 @@ import {
 import { docxBytes, InMemoryBlobStore, storeZip, type BlobStore } from '@genai/port-blob';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
-import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
+import {
+  uploadConvertConcurrencyOf,
+  uploadConvertWork,
+  uploadPartsName,
+  type UploadConvertDeps,
+} from './upload-convert.js';
 
 const tenant = '991825827';
 const word = () => randomBytes(6).toString('hex');
@@ -30,6 +35,7 @@ const setup = (
     waitMs?: number;
     textLayerMs?: number;
     signal?: AbortSignal;
+    parts?: UploadConvertDeps['parts'];
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
@@ -49,6 +55,7 @@ const setup = (
       : {}),
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
+    ...(options.parts ? { parts: options.parts } : {}),
   });
   /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
   const run = async (name: string, bytes: Uint8Array) => {
@@ -376,5 +383,53 @@ describe('upload.convert reads a file sent with a question', () => {
       pages: [{ text: 'Fristen er 1. mars.' }],
       skipped: { pages: [], images: 2 },
     });
+  });
+});
+
+describe('the parts of a conversation file', () => {
+  it("a conversation file's parts are kept beside it and deleted with the conversation", async () => {
+    const output = new TextEncoder().encode('{"docling":"output"}');
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => ({
+        pages: ['## Resultat', 'Driftsresultatet var 42 millioner.'],
+        output,
+        converter: { name: 'docling', version: '1', settings: {} },
+      }),
+    };
+    const seen: Uint8Array[] = [];
+    const units = [{ unit: 1, kind: 'page', parts: [] }];
+    const { run, blobs } = setup({
+      docling,
+      parts: async (doclingOutput) => {
+        seen.push(doclingOutput);
+        return units as never;
+      },
+    });
+
+    const { folder } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(seen).toEqual([output]);
+    const kept = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
+    expect(JSON.parse(new TextDecoder().decode(kept?.body))).toEqual({
+      derivation: 'docling-parts',
+      units,
+    });
+    // In the upload's folder, so the conversation's delete removes it with the file.
+    expect(`${folder}/${uploadPartsName}`.startsWith(`${folder}/`)).toBe(true);
+  });
+
+  it('a file read by the text layer keeps no parts', async () => {
+    let asked = 0;
+    const { run, blobs } = setup({
+      parts: async () => {
+        asked += 1;
+        return [];
+      },
+    });
+    const { folder } = await run('arsrapport.pdf', pdfWithBrokenPages(['Tekst'], []));
+
+    expect(asked).toBe(0);
+    expect(await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` })).toBeUndefined();
   });
 });

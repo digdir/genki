@@ -230,6 +230,50 @@ describe('kept documents in Postgres', () => {
       expect.arrayContaining([a, b]),
     );
   });
+
+  it("keeps a conversation's searched file apart from kept documents, and marks it deleting with its conversation", async () => {
+    const store = stores.keptDocuments;
+    const user = (await store.userOf({ tenant: digdir, issuer, subject: 'conv-kari' }, true)) ?? '';
+    const file = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-a',
+      folder: 'run-documents/x/conversations/c-samtale-a/u1',
+      name: 'arsrapport-2024.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const other = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-b',
+      folder: 'run-documents/x/conversations/c-samtale-b/u2',
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+
+    expect(await store.conversationFiles(digdir, 'samtale-a')).toEqual([
+      expect.objectContaining({
+        id: file.id,
+        name: 'arsrapport-2024.pdf',
+        conversation: 'samtale-a',
+        folder: 'run-documents/x/conversations/c-samtale-a/u1',
+        status: 'reading',
+      }),
+    ]);
+    expect((await store.conversationFiles(digdir, 'samtale-a'))[0]?.user).toBeUndefined();
+    expect(await store.conversationFiles(nav, 'samtale-a')).toEqual([]);
+    expect(await store.list(digdir, user)).toEqual([]);
+    // Its life is its conversation's: the idle clock of kept documents never takes it.
+    expect(await store.markIdleDeleting(digdir, '2999-01-01T00:00:00Z')).not.toContain(file.id);
+
+    expect(await store.markConversationDeleting(digdir, 'samtale-a', 'user')).toEqual([file.id]);
+    expect(await store.find(digdir, file.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'user',
+    });
+    expect(await store.conversationFiles(digdir, 'samtale-a')).toEqual([]);
+    expect((await store.find(digdir, other.id))?.status).toBe('reading');
+  });
 });
 
 describe("a project's documents in Postgres (#1188)", () => {

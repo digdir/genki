@@ -24,6 +24,9 @@
       "path": "../../packages/block-ops"
     },
     {
+      "path": "../../packages/definitions"
+    },
+    {
       "path": "../../packages/docs-site"
     },
     {

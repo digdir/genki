@@ -20,6 +20,7 @@ import {
   type FlowFinder,
   type SkillFinder,
   type StepFlowDefinition,
+  takesConversationFiles,
 } from '@genai/definitions';
 import {
   guardrailSchemas,
@@ -34,6 +35,7 @@ import {
   batchStrategy,
   serviceLifecycleKind,
   type KeptDocumentStore,
+  type KeptJob,
 } from '@genai/jobs';
 import {
   CapabilityRegistry,
@@ -190,11 +192,13 @@ import {
 import { sharedRecipeFinder } from './recipe-shares.js';
 import {
   openRetrievalPorts,
+  nothingToSearch,
   searchesAnything,
   usingRetrievalPorts,
   type RuntimeConfig,
 } from './retrieval-ports.js';
 import type { KeptSearchDeps } from './kept-search.js';
+import { embedOnRun, type ConversationFileDeps } from './conversation-files.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
 import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
@@ -348,7 +352,9 @@ export interface RuntimeInput {
   modelDiscovery?: ModelDiscoverySettings;
   knowledgeServer?: KnowledgePools;
   /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
-  keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn'>;
+  keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'conversationFiles'>;
+  /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
+  sendKeptRead?: (job: KeptJob) => Promise<unknown>;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -794,6 +800,28 @@ export const createRuntime = async (input: RuntimeInput) => {
           ...(input.now ? { now: input.now } : {}),
         }
       : undefined;
+  // A conversation's files too big for the prompt: embedded on the run, searched in it (#1170).
+  const conversationFiles: ConversationFileDeps | undefined =
+    keptStore && keptReader && input.sendKeptRead
+      ? {
+          reads: privateSpaceReads(keptReader),
+          store: keptStore,
+          blobs: blobStore,
+          write: input.sendKeptRead,
+          embed: embedOnRun(
+            (ref, ctx) => loggedEmbedderRouter.open(ref, ctx),
+            () => smallestEmbedder()?.id,
+          ),
+          embedQuery: async (ctx, text) => {
+            const embedded = await embedOnRun(
+              (ref, portCtx) => loggedEmbedderRouter.open(ref, portCtx),
+              () => smallestEmbedder()?.id,
+            )(ctx, [text]).catch(() => undefined);
+            const vector = embedded?.vectors[0];
+            return embedded && vector ? { model: embedded.model, vector } : undefined;
+          },
+        }
+      : undefined;
   const agentLoop = usingRetrievalPorts(
     createAgentLoop({
       serviceFacts: serviceFactsLookup({
@@ -802,8 +830,19 @@ export const createRuntime = async (input: RuntimeInput) => {
         organisationName: input.organisationName,
       }),
       retrieval: async (ctx, config, request) => {
-        if (!searchesAnything(config as RuntimeConfig)) return undefined;
-        const ports = await openRetrievalPorts(ctx, config as RuntimeConfig, request, keptSearch);
+        if (
+          !searchesAnything(config as RuntimeConfig) &&
+          !takesConversationFiles(config as RuntimeConfig)
+        )
+          return undefined;
+        const ports = await openRetrievalPorts(
+          ctx,
+          config as RuntimeConfig,
+          request,
+          keptSearch,
+          conversationFiles,
+        );
+        if (nothingToSearch(config as RuntimeConfig, ports)) return undefined;
         return {
           ...createAgentRetrieval(ports),
           sourceFacts: (facts, signal) =>
@@ -833,7 +872,9 @@ export const createRuntime = async (input: RuntimeInput) => {
         );
       },
       retrieval: async (ctx, config) =>
-        createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch)),
+        createRagRetrieval(
+          await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch, conversationFiles),
+        ),
       agent: agentLoop as Strategy<unknown>,
       agentSettings: agentStepSettings(settings),
       describedOperations: true,
@@ -849,7 +890,13 @@ export const createRuntime = async (input: RuntimeInput) => {
       createRagSingleShot({
         retrieval: async (ctx, config, request) =>
           createRagRetrieval(
-            await openRetrievalPorts(ctx, config as RuntimeConfig, request, keptSearch),
+            await openRetrievalPorts(
+              ctx,
+              config as RuntimeConfig,
+              request,
+              keptSearch,
+              conversationFiles,
+            ),
           ),
       }),
     ) as Strategy,

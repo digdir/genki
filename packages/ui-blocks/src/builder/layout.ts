@@ -371,6 +371,8 @@ export const optionInForce = (
 ) => {
   const spec = blockSpec(id).options.find((o) => o.id === option);
   if (!spec || spec.status === 'planned' || !isOn(layout, id)) return false;
+  // The definition holds it, not the layout.
+  if (spec.kind === 'switch' && spec.definition) return false;
   if (spec.looks && !spec.looks.includes(lookOf(layout))) return false;
   const value = settingsOf(layout, id)[option];
   if (value !== true) return false;

@@ -151,11 +151,10 @@ describe('the options on a block', () => {
     expect(drawn()).not.toContain('document-view');
   });
 
-  it('lists an option that is not built with why and no switch, and «Tilbakemelding» with its switch', () => {
+  it('draws «Tilbakemelding» with its switch, and no files switch where nothing writes the definition', () => {
     render(<Harness facts={plainChat} />);
     fireEvent.click(screen.getByText('Valg for Samtale'));
-    expect(screen.getByText('Vedlegg kommer senere.')).toBeTruthy();
-    expect(screen.queryByRole('switch', { name: /Vedlegg/ })).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Filer i samtalen/ })).toBeNull();
     expect(screen.getByRole('switch', { name: /Tilbakemelding/ })).toBeTruthy();
   });
 });

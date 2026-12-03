@@ -90,6 +90,8 @@ import {
   kudosFileDownloader,
   kudosProd,
   type CopyIds,
+  doclingParts,
+  readDoclingOutput,
 } from '@genai/ingest';
 import { FileSystemBlobStore } from '@genai/port-blob';
 import {
@@ -357,6 +359,12 @@ const work = [
     }),
     pdfNeedsPassword,
     concurrency: uploadConvertConcurrency,
+    // A conversation file's parts, kept beside it for its section chunks (#1170 Q20).
+    parts: async (output, bytes) =>
+      doclingParts(readDoclingOutput(output), {
+        layout: await readPdfLayout(bytes),
+        runningHeaders: true,
+      }).units,
     log,
   }),
   ...(db && polledSources.length > 0

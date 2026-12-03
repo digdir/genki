@@ -95,6 +95,8 @@ export const problems = {
   noSuchService: 'no such service',
   noFile: 'no file {file}',
   noFileAtAll: 'no file',
+  fileTypeNotTaken: '{name}: the service takes no {type} files',
+  fileLargerThan: '{name} is larger than {maxBytes} bytes',
   exists: '{id} exists',
   noKindId: 'no {kind} {id}',
   reasonTooShortTitle: 'The reason is too short',

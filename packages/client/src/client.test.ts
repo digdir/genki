@@ -662,6 +662,76 @@ describe('@genai/client streaming', () => {
     expect(error).toMatchObject({ code: 'model_error', message: 'modellen svarte ikke' });
   });
 
+  it('sends files with the question as genai_documents', async () => {
+    const { calls, fetchFn } = recording(() => sse(live));
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    const events = [];
+    for await (const e of client.stream({
+      service: 's',
+      question: 'q',
+      documents: [{ name: 'notat.txt', mediaType: 'text/plain', data: 'aGVp' }],
+    }))
+      events.push(e);
+    expect(events.at(-1)).toMatchObject({ type: 'done' });
+
+    expect(bodyOf(calls[0])).toMatchObject({
+      genai_documents: [{ name: 'notat.txt', media_type: 'text/plain', data: 'aGVp' }],
+    });
+  });
+
+  it('tells which files are being read, and which were searched, when the stream says so', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({}, { genai_reading: { documents: ['rapport.pdf'] } }),
+        frame({ content: 'Svar.' }),
+        frame(
+          {},
+          {
+            searched_documents: [
+              { name: 'rapport.pdf', state: 'searched' },
+              { name: 'vedlegg.pdf', state: 'reading' },
+              { name: 7, state: 'searched' },
+            ],
+          },
+        ),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    const searched = [
+      { name: 'rapport.pdf', state: 'searched' },
+      { name: 'vedlegg.pdf', state: 'reading' },
+    ];
+    expect(events[0]).toEqual({ type: 'reading', documents: ['rapport.pdf'] });
+    expect(events).toContainEqual({ type: 'searched', documents: searched });
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { searchedDocuments: searched } });
+  });
+
+  it('reads the searched files of an answer that is not streamed', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Svar.' } }],
+        searched_documents: [{ name: 'rapport.pdf', state: 'searched' }],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.searchedDocuments).toEqual([{ name: 'rapport.pdf', state: 'searched' }]);
+  });
+
   it('passes the markers on with the streamed sources and with the finished answer', async () => {
     const { sources, markers } = excerptBody;
     const { fetchFn } = recording(() =>

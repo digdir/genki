@@ -73,6 +73,8 @@ import {
   type ServiceDefinition,
   type FlowFinder,
   type SkillFinder,
+  strategySearchesFiles,
+  takesConversationFiles,
 } from '@genai/definitions';
 import {
   claimCoverageMetric,
@@ -108,6 +110,7 @@ import {
   type TraceDeliveryStore,
   type TriggerRunStore,
   type UploadConvertJob,
+  wholeFileBudget,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -123,6 +126,7 @@ import {
 } from '@genai/providers-langfuse';
 import {
   deleteConversationDocuments,
+  deleteConversationFiles,
   runtimeDocumentStore,
   runtimeDocumentTypes,
   runtimeFileTypes,
@@ -1625,7 +1629,12 @@ export const createPlatform = async (input: PlatformInput) => {
         }),
       ),
     ...(input.knowledgeServer ? { knowledgeServer: input.knowledgeServer } : {}),
-    ...(input.kept ? { keptDocuments: input.kept.store } : {}),
+    ...(input.kept
+      ? {
+          keptDocuments: input.kept.store,
+          sendKeptRead: input.kept.sendRead.bind(input.kept),
+        }
+      : {}),
     ...(input.knowledgeEngines ? { knowledgeEngines: input.knowledgeEngines } : {}),
     ...(input.embeddingAdapters ? { embeddingAdapters: input.embeddingAdapters } : {}),
     ...(input.rerankAdapters ? { rerankAdapters: input.rerankAdapters } : {}),
@@ -1683,6 +1692,27 @@ export const createPlatform = async (input: PlatformInput) => {
   const uploads = runtimeDocumentStore(
     blobStore,
     input.uploadConvert ? { convert: input.uploadConvert } : {},
+    input.kept
+      ? {
+          store: input.kept.store,
+          // The model's window sets the whole-file budget; the strategy, whether a file is searched (#1170).
+          serviceOf: async (capability) => {
+            const registered = registry.all().find((c) => c.descriptor.id === capability);
+            const config = registered?.config as
+              { model?: { primary?: string }; uploads?: unknown; knowledge?: unknown } | undefined;
+            const model = config?.model?.primary;
+            const window = model
+              ? models.describe().find((m) => m.id === model)?.contextWindow
+              : undefined;
+            return {
+              budget: wholeFileBudget(window),
+              searches:
+                strategySearchesFiles(registered?.strategy.id) &&
+                takesConversationFiles({ uploads: config?.uploads, knowledge: config?.knowledge }),
+            };
+          },
+        }
+      : undefined,
   );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
@@ -3213,6 +3243,8 @@ export const createPlatform = async (input: PlatformInput) => {
         ...(input.now ? { now: input.now } : {}),
         onDeleted: async (owner, id) => {
           await threadErasure?.erase(owner.tenant, id);
+          // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
+          if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
           if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
         },
         selectAgent: async (caller, requested) => {

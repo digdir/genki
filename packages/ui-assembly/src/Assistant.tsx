@@ -189,6 +189,27 @@ export const Assistant = ({
   />
 );
 
+/**
+ * Under an answer, each of the conversation's files too long to read whole: «Søkte i …» once it was
+ * searched, «… leses fortsatt» while it is still being read (#1170 Q9, Q16).
+ */
+const SearchedFiles = ({ a, turn }: { a: AssistantState; turn: ConversationAnswer }) => {
+  const t = useT();
+  const searched = a.turns.find((one) => one.id === turn.id)?.answer?.searched ?? [];
+  if (searched.length === 0) return null;
+  return (
+    <div className="uia-searched-files">
+      {searched.map((file) => (
+        <Paragraph data-size="sm" key={`${file.state}-${file.name}`}>
+          {file.state === 'searched'
+            ? t('assembly.searchedFile', { name: file.name })
+            : t('assembly.readingFile', { name: file.name })}
+        </Paragraph>
+      ))}
+    </div>
+  );
+};
+
 // No time at the end of the row: the answer's time said little and crowded the actions.
 const AnswerRow = ({
   a,
@@ -660,6 +681,7 @@ const AssistantBody = ({
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
+              <SearchedFiles a={a} turn={turn} />
               <AnswerRow a={a} turn={turn} search={parts.search} />
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
@@ -749,10 +771,13 @@ const AssistantBody = ({
             // scroll margin as tall as it, as kunnskapsassistenten does.
             sticky={!start && !inPanel}
             fieldRef={a.fieldRef}
-            // The dev-chat boards' field: one row with «+» and send, an arrow up, named as they name it.
+            // «+» for files, only when the service takes them (#1170).
+            attachments={a.attachments}
+            // The dev-chat boards' field, named as they name it: on the start page the big field
+            // with «+» and send under it (#1170 Q13), in a conversation one row with «+» and send.
             {...(next
               ? {
-                  variant: 'inline' as const,
+                  variant: start ? ('stacked' as const) : ('inline' as const),
                   label: start ? t('assembly.fieldStart') : t('assembly.fieldFollowUp'),
                   placeholder: start
                     ? t('assembly.fieldStartPlaceholder')

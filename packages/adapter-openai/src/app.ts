@@ -53,6 +53,8 @@ import {
   uploadLimits,
   type DocumentProblem,
   type RuntimeDocumentStore,
+  type SearchedDocument,
+  type StoredDocuments,
   type SkippedDocument,
 } from './documents.js';
 import { tableMarker } from './table.js';
@@ -372,6 +374,12 @@ const skippedField = (skipped: SkippedDocument[]) =>
           skipped_images: d.images,
         })),
       }
+    : {};
+
+/** The conversation's files too big for the prompt: searched, or still being read (#1170 Q9, Q12). */
+const searchedField = (searched: SearchedDocument[]) =>
+  searched.length
+    ? { searched_documents: searched.map((d) => ({ name: d.name, state: d.state })) }
     : {};
 
 const errorBody = (code: string, message: string, status: number) => ({
@@ -984,7 +992,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       project = opened.project;
     }
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
-    if (read.length && options.documents)
+    // In a conversation, the files of its earlier turns are read again on every turn (#1170 Q8).
+    const takesFiles = (resolved.entry.documents?.length ?? 0) > 0;
+    if (options.documents && (read.length || (conversationId && takesFiles && principal.tenant)))
       try {
         stored = await options.documents.store(
           principal,
@@ -996,7 +1006,11 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         await discard();
         return fail(c, 'documents_not_accepted', 'Documents need an organisation.', 400);
       }
-    const documentsRead = stored?.parts ?? Promise.resolve({ parts: [], skipped: [] });
+    const documentsRead: StoredDocuments['parts'] =
+      stored?.parts ?? Promise.resolve({ parts: [], skipped: [] });
+    /** The searched files as the run left them, when it searched any. */
+    const searchedOf = async (searched: string[] | undefined) =>
+      searched?.length ? ((await stored?.searchedDocuments?.()) ?? []) : [];
 
     // Starts the run on the question and its files, and stores the user turn; a refusal is the response.
     const begin = async (
@@ -1076,11 +1090,12 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       if (conversationId)
         await options.conversations?.append(c.req.raw, conversationId, turn).catch(() => undefined);
     };
-    const streamOf = (run: Run, skipped: SkippedDocument[]) => ({
+    const streamOf = (run: Run, skipped: SkippedDocument[], searched?: string[]) => ({
       live: body[liveStreamField] === 'live',
       steps: body[stepsField] === true,
       conversationId,
       skipped,
+      searched: () => searchedOf(searched),
       remember: (parts: Part[]) => keep(assistantTurn(parts, run.task)),
       stopped: (events: Event[]) => keep(stoppedTurn(events, run.task)),
     });
@@ -1107,7 +1122,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
               id,
               created,
               model,
-              streamOf(begun.run, documents.skipped),
+              streamOf(begun.run, documents.skipped, documents.searched),
             ),
           };
         }),
@@ -1133,15 +1148,18 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const skipped = documents.skipped;
 
     if (body.stream === true) {
-      return new Response(streamCompletion(run, id, created, model, streamOf(run, skipped)), {
-        status: 200,
-        headers: {
-          ...streamHeaders,
-          'genai-task': run.task,
-          ...(conversationId ? { 'genai-conversation': conversationId } : {}),
-          ...generatedHeaders([], version, environment),
+      return new Response(
+        streamCompletion(run, id, created, model, streamOf(run, skipped, documents.searched)),
+        {
+          status: 200,
+          headers: {
+            ...streamHeaders,
+            'genai-task': run.task,
+            ...(conversationId ? { 'genai-conversation': conversationId } : {}),
+            ...generatedHeaders([], version, environment),
+          },
         },
-      });
+      );
     }
     const outcome = await collect(run);
     if (!outcome.ok) {
@@ -1193,6 +1211,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...noAnswerMarker(outcome.parts),
       ...tableMarker(outcome.parts),
       ...skippedField(skipped),
+      ...searchedField(await searchedOf(documents.searched)),
       ai_generated: true,
     });
   });
@@ -1294,6 +1313,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       steps: boolean;
       conversationId: string | undefined;
       skipped: SkippedDocument[];
+      searched(): Promise<SearchedDocument[]>;
       remember(parts: Part[]): Promise<void>;
       stopped(events: Event[]): Promise<void>;
     },
@@ -1385,6 +1405,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             answer.settle(answerOf(parts));
             if (live) sourcesChunk();
             if (noAnswerOf(parts)) send(chunk({}, null, noAnswerMarker(parts)));
+            const searched = await stream.searched().catch(() => []);
+            if (searched.length) send(chunk({}, null, searchedField(searched)));
             send(chunk({}, 'stop'));
           } else if (wasCancelled(failure)) {
             await stream.stopped(events);

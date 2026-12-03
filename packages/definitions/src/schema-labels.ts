@@ -423,6 +423,10 @@ const serviceNb = {
   'spec.knowledge.retrieval': { label: 'Søkeoppsett' },
   'spec.knowledge.reranker': { label: 'Omrangering' },
   'spec.uploads': { label: 'Opplastinger' },
+  'spec.uploads.conversation': {
+    label: 'Ta imot filer i samtalen',
+    help: 'Personen kan legge ved filer i en samtale. En fil som er for lang til å leses hel, blir søkt i.',
+  },
   'spec.uploads.kept': {
     label: 'Søk i brukerens egne dokumenter',
     help: 'Hver person får svar fra dokumentene de selv har lagret under «Dine dokumenter».',
@@ -579,6 +583,10 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.knowledge.retrieval': { label: 'Search setup' },
   'spec.knowledge.reranker': { label: 'Reranking' },
   'spec.uploads': { label: 'Uploads' },
+  'spec.uploads.conversation': {
+    label: 'Take files in the conversation',
+    help: 'The person can attach files in a conversation. A file too long to read whole is searched.',
+  },
   'spec.uploads.kept': {
     label: "Search the user's own documents",
     help: 'Each person gets answers from the documents they kept under «Your documents».',

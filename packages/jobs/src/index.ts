@@ -21,3 +21,4 @@ export * from './stopped-runs.js';
 export * from './upload-convert.js';
 export * from './kept-documents.js';
 export * from './kept-documents-memory.js';
+export * from './conversation-files.js';

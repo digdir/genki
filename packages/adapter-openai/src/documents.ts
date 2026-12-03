@@ -26,11 +26,24 @@ export interface SkippedDocument {
   images: number;
 }
 
+/** A conversation file too big for the prompt: searched, or still being read when the run answered (#1170). */
+export interface SearchedDocument {
+  name: string;
+  state: 'searched' | 'reading';
+}
+
 export interface StoredDocuments {
   /** The names of the files the worker is reading; the question waits for them. */
   reading: string[];
-  /** The parts the question gets, once every file is read, or why it cannot be asked. */
-  parts: Promise<{ parts: Part[]; skipped: SkippedDocument[] } | DocumentProblem>;
+  /**
+   * The parts the question gets, once every file is read, or why it cannot be asked. `searched`
+   * names the conversation's files too big for the prompt, which the run searches (#1170).
+   */
+  parts: Promise<
+    { parts: Part[]; skipped: SkippedDocument[]; searched?: string[] } | DocumentProblem
+  >;
+  /** The conversation's searched files as the run left them, once it answered. */
+  searchedDocuments?(): Promise<SearchedDocument[]>;
   /** Deletes every file this question kept and their readings, for a caller that keeps none. */
   discard(): Promise<void>;
 }

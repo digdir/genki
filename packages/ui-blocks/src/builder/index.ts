@@ -13,7 +13,6 @@ export { enBuilder, nbBuilder, type BuilderKey } from './i18n.js';
 const needKeys: Record<Need, BuilderKey> = {
   'service:chat': 'builder.needServiceChat',
   'service:datasets|documents': 'builder.needServiceSources',
-  'service:documents': 'builder.needServiceDocuments',
   'service:filter-fields': 'builder.needServiceFilterFields',
   'service:steps': 'builder.needServiceSteps',
   'service:variants': 'builder.needServiceVariants',

@@ -1,0 +1,6 @@
+### 2026-12-03: files searched in their conversation
+
+- New in the service definition: `spec.uploads.conversation` (boolean, default false). It means what `spec.knowledge.runtimeDocuments: true` means, which is still read the same way until a later release drops it; the types stay in `spec.input.accepts`. A replica from before this release skips a service that sets it, so switch it on only once the release runs everywhere.
+- `POST /v1/chat/completions`: files whose text fits go whole into the prompt, within half the model's window at 4 characters a token, or 100,000 characters for a model with no known window. In a conversation of a service whose strategy searches (agent loop, RAG, step flow), a file that does not fit is searched in that conversation instead of refused. The answer, and the last chunk of a streamed answer before `stop`, carry `searched_documents`: `[{ "name": "arsrapport.pdf", "state": "searched" | "reading" }]`, where `reading` means it was not ready to search when the run answered and a later turn searches it.
+- `document_too_long` stays the refusal for a too-big file on a strategy that cannot search, and for one sent without a conversation; that message now says to send `genai_conversation: true`.
+- In a conversation, the files of its earlier turns are read again on every turn.

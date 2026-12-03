@@ -250,7 +250,7 @@ describe('the options on a block', () => {
     expect(optionInForce(turnOn(chat, 'sources').layout, 'chat', 'footnotes')).toBe(true);
   });
 
-  it('never puts an option in force that is not built yet', () => {
+  it('never puts an option in force from the layout that the definition holds', () => {
     const chat = withSetting(turnOn(empty, 'chat'), 'chat', 'attachments', true);
     expect(optionInForce(chat.layout, 'chat', 'attachments')).toBe(false);
   });

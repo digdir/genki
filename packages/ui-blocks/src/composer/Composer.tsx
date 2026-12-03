@@ -2,7 +2,6 @@ import { Button, Chip, Paragraph, Textfield } from '@digdir/designsystemet-react
 import {
   ArrowDownIcon,
   ArrowUpIcon,
-  PaperclipIcon,
   PaperplaneIcon,
   PlusIcon,
   StopIcon,
@@ -259,7 +258,8 @@ export const Composer = ({
       }
     : {};
 
-  // The upload button: at the start of the row inline, with the controls under the field when stacked.
+  // The upload button, «+» named «Last opp dokumenter»: at the start of the row inline, bottom left
+  // under the field when stacked (#1170 Q13, Q14).
   const attach =
     unavailable && !inline ? (
       <Button
@@ -270,7 +270,7 @@ export const Composer = ({
         data-color="neutral"
         variant="tertiary"
       >
-        <PaperclipIcon aria-hidden />
+        <PlusIcon aria-hidden />
         <span className="uib-composer-attach-text">{t('composer.attachSoon')}</span>
       </Button>
     ) : attachments?.onAdd ? (
@@ -294,13 +294,14 @@ export const Composer = ({
         <Button
           aria-label={text.attach}
           className="uib-composer-attach"
+          title={text.attach}
           // Pinned to neutral, as kunnskapsassistenten draws it: a tool, not the action.
           data-color="neutral"
           icon
           onClick={() => picker.current?.click()}
           variant="tertiary"
         >
-          {inline ? <PlusIcon aria-hidden /> : <PaperclipIcon aria-hidden />}
+          <PlusIcon aria-hidden />
         </Button>
       </>
     ) : null;

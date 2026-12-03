@@ -2,11 +2,14 @@ import { attachedTextLimit } from '@genai/strategy-agent-loop';
 import {
   checkContent,
   convertedTypes,
+  documentLimits,
   invalidInputProblem,
   markersOf,
   type AnswerMarker,
+  type RuntimeDocument,
   type SourceRecord,
 } from '@genai/adapter-openai';
+import { runtimeDocumentTypes } from './runtime-documents.js';
 import { sharedRecipeFinder } from '@genai/composition';
 import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
@@ -93,8 +96,17 @@ export interface PlaygroundSetup {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  { text: string } | { file: PlaygroundFile } | { fields: Record<string, unknown>; text?: string };
+  | { text: string; files?: PlaygroundQuestionFile[] }
+  | { file: PlaygroundFile }
+  | { fields: Record<string, unknown>; text?: string };
 
 export interface PlaygroundTurn {
   role: 'user' | 'assistant';
@@ -357,7 +369,24 @@ export const runSchema = z.strictObject({
     .max(20)
     .optional(),
   input: z.union([
-    z.strictObject({ text: z.string().trim().min(1) }),
+    z.strictObject({
+      text: z.string().trim().min(1),
+      // The question's files, as the hosted assistant sends them with `genai_documents` (#1170).
+      files: z
+        .array(
+          z.strictObject({
+            name: z.string().min(1).max(200),
+            mediaType: z.string().min(1),
+            data: z
+              .string()
+              .min(1)
+              .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'must be base64'),
+          }),
+        )
+        .min(1)
+        .max(5)
+        .optional(),
+    }),
     z.strictObject({ file: fileSchema }),
     z.strictObject({
       fields: z.record(z.string(), z.unknown()),
@@ -1048,6 +1077,42 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return { ...uploaded, parts: [{ kind: 'text', text }] };
     };
 
+    // The question's files in the builder's preview: checked and read as a real question's are, and
+    // given to the run whole. The preview keeps no conversation, so a file too long to read whole is
+    // refused with `document_too_long` as a question without one is (#1170).
+    const questionFiles = async (
+      principal: Principal,
+      definitions: Prepared['definitions'],
+      files: PlaygroundQuestionFile[],
+    ): Promise<
+      | { parts: DraftInputPart[] }
+      | { status: 400 | 413 | 415 | 422 | 504; error: { path: string; message: string } }
+    > => {
+      const refused = (status: 400 | 413 | 415 | 422 | 504, message: string, at = 0) => ({
+        status,
+        error: { path: `input.files.${at}`, message },
+      });
+      const accepted = definitions.map((d) => runtimeDocumentTypes(d.definition.spec));
+      const documents: RuntimeDocument[] = [];
+      for (const [at, file] of files.entries()) {
+        const type = file.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+        if (!accepted.every((types) => types.includes(type)))
+          return refused(415, `${file.name}: the service takes no ${type} files`, at);
+        const body = new Uint8Array(Buffer.from(file.data, 'base64'));
+        if (body.byteLength > documentLimits.maxBytes)
+          return refused(413, `${file.name} is larger than ${documentLimits.maxBytes} bytes`, at);
+        const wrong = checkContent(file.name, type, body);
+        if (wrong) return refused(wrong.status, wrong.message, at);
+        documents.push({ name: file.name, mediaType: type, body });
+      }
+      const intake = await deps.uploads.store(principal, documents, 'playground');
+      const read = await intake.parts;
+      // The run's input is the text, so the intake's copies and their readings go at once.
+      await intake.discard();
+      if (!('parts' in read)) return refused(read.status, read.message);
+      return { parts: read.parts.map((part) => ({ kind: 'read', part })) };
+    };
+
     app.get('/tenants/:tenant/playground/options', async (c) => {
       const g = await guard(c);
       if (g instanceof Response) return g;
@@ -1260,8 +1325,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           definitions,
           parts: request.input.text ? [{ kind: 'text', text: request.input.text }] : [],
         };
-      if ('text' in request.input)
-        return { request, definitions, parts: [{ kind: 'text', text: request.input.text }] };
+      if ('text' in request.input) {
+        const question: DraftInputPart = { kind: 'text', text: request.input.text };
+        if (!request.input.files) return { request, definitions, parts: [question] };
+        const read = await questionFiles(g.principal, definitions, request.input.files);
+        if (!('parts' in read)) return problem(c, read.status, 'Invalid input', [read.error]);
+        return { request, definitions, parts: [question, ...read.parts] };
+      }
       try {
         const found = await fileParts(g.principal, g.tenant, request.input.file);
         if (!('parts' in found))

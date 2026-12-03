@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { catalogueProblems } from '@genai/i18n';
 import { InLocale } from '@genai/i18n/react';
-import { ArrowUpIcon, PaperclipIcon, PaperplaneIcon, PlusIcon } from '@navikt/aksel-icons';
+import { ArrowUpIcon, PaperplaneIcon, PlusIcon } from '@navikt/aksel-icons';
 import { useState, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -163,12 +163,12 @@ describe('the question field', () => {
     expect(field().placeholder).toBe('Svar på spørsmålet over …');
   });
 
-  it('has the field over the buttons, with the paperclip first, the host’s controls next and send last', () => {
+  it('has the field over the buttons, with «+» first, the host’s controls next and send last', () => {
     draw({
       attachments: { items: [], onAdd: () => {}, onRemove: () => {} },
       actions: <button type="button">Agent: Standard</button>,
     });
-    const attach = screen.getByRole('button', { name: 'Legg ved dokument' });
+    const attach = screen.getByRole('button', { name: 'Last opp dokumenter' });
     const agent = screen.getByRole('button', { name: 'Agent: Standard' });
     expect(before(field(), attach)).toBe(true);
     expect(before(attach, agent)).toBe(true);
@@ -465,7 +465,7 @@ describe('the inline field, the dev-chat boards’', () => {
 
   it('uploads with «+» at the start of the row, before the field in reading order too', () => {
     draw({ variant: 'inline', attachments: upload });
-    const plus = screen.getByRole('button', { name: 'Legg ved dokument' });
+    const plus = screen.getByRole('button', { name: 'Last opp dokumenter' });
     expect(iconOf(plus)).toBe(drawing(<PlusIcon />));
     expect(before(plus, field())).toBe(true);
     expect(document.querySelector('.uib-composer-frame')?.getAttribute('data-variant')).toBe(
@@ -475,7 +475,7 @@ describe('the inline field, the dev-chat boards’', () => {
 
   it('draws no «+» where the service has no upload yet', () => {
     draw({ variant: 'inline', attachments: { items: [], onRemove: () => {} } });
-    expect(screen.queryByRole('button', { name: /Legg ved dokument/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Last opp dokumenter/ })).toBeNull();
   });
 
   it('puts a question with a new line over the buttons, and back in the row without one', () => {
@@ -494,13 +494,13 @@ describe('the inline field, the dev-chat boards’', () => {
     expect(named.getAttribute('placeholder')).toBe('Skriv her …');
   });
 
-  it('leaves the stacked field as it was: a paper plane on the action’s primary button', () => {
+  it('draws the stacked field’s upload as «+», with a paper plane on the action’s primary button', () => {
     draw({ attachments: upload });
     expect(iconOf(sendButton())).toBe(drawing(<PaperplaneIcon />));
     expect(sendButton().getAttribute('data-color')).toBe('accent');
     expect(sendButton().getAttribute('data-variant')).toBe('primary');
-    expect(iconOf(screen.getByRole('button', { name: 'Legg ved dokument' }))).toBe(
-      drawing(<PaperclipIcon />),
+    expect(iconOf(screen.getByRole('button', { name: 'Last opp dokumenter' }))).toBe(
+      drawing(<PlusIcon />),
     );
   });
 });

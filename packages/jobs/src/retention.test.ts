@@ -1,3 +1,4 @@
+import { MemoryKeptDocuments } from './kept-documents-memory.js';
 import { describe, expect, it } from 'vitest';
 import { textPart, type Event, type RiskClass, type Task } from '@genai/contracts';
 import { platformSettings, SettingsRegistry, type CompiledCapability } from '@genai/definitions';
@@ -228,6 +229,47 @@ describe('purging expired conversations', () => {
       vedtak: daysAgo(183),
       borte: daysAgo(183),
     });
+  });
+});
+
+describe("purging a purged conversation's files", () => {
+  it("the retention purge deletes a purged conversation's file index", async () => {
+    const { deps } = await setup([], [capability('svar', 'minimal')]);
+    const store = new MemoryKeptDocuments(() => now);
+    const file = await store.addConversationFile(tenant, {
+      id: '55555555-5555-4555-8555-555555555555',
+      conversation: 'gammel-samtale',
+      folder: 'run-documents/x/conversations/c-gammel-samtale/u1',
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const kept = await store.addConversationFile(tenant, {
+      id: '66666666-6666-4666-8666-666666666666',
+      conversation: 'ny-samtale',
+      folder: 'run-documents/x/conversations/c-ny-samtale/u2',
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const sent: unknown[] = [];
+    const threads = {
+      agents: async () => ['svar'],
+      purge: async (cutoff: { onRemoved?: (ids: string[]) => Promise<void> }) => {
+        await cutoff.onRemoved?.(['gammel-samtale']);
+        return 1;
+      },
+    };
+
+    await purgeExpired({
+      ...deps,
+      threads,
+      kept: { store, sendDelete: async (job) => void sent.push(job) },
+    });
+
+    expect((await store.find(tenant, file.id))?.status).toBe('deleting');
+    expect((await store.find(tenant, kept.id))?.status).toBe('reading');
+    expect(sent).toContainEqual({ tenant, document: file.id });
   });
 });
 

@@ -94,6 +94,8 @@ export const problems = defineNamespace({
   noSuchService: 'tjenesten finnes ikke',
   noFile: 'ingen fil {file}',
   noFileAtAll: 'ingen fil',
+  fileTypeNotTaken: '{name}: tjenesten tar ikke filer av typen {type}',
+  fileLargerThan: '{name} er større enn {maxBytes} byte',
   exists: '{id} finnes',
   noKindId: 'ingen {kind} {id}',
   reasonTooShortTitle: 'Begrunnelsen er for kort',

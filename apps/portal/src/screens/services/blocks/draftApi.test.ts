@@ -74,6 +74,23 @@ describe('the draft API for the try view', () => {
     ]);
   });
 
+  it("sends a question's files with it, and the thread's earlier files with every later question", async () => {
+    const { draftApi, requests } = draft({ definition });
+    const notat = new File(['Søker: Eksempel IL'], 'notat.txt', { type: 'text/plain' });
+    await ask(draftApi, 'Hvem søker?', { files: [notat] });
+    await ask(draftApi, 'Og beløpet?', { conversationId: 'draft-1' });
+    const sent = {
+      name: 'notat.txt',
+      mediaType: 'text/plain',
+      data: 'U8O4a2VyOiBFa3NlbXBlbCBJTA==',
+    };
+
+    expect(requests[0]?.input).toEqual({ text: 'Hvem søker?', files: [sent] });
+    expect(requests[1]?.input).toEqual({ text: 'Og beløpet?', files: [sent] });
+    const thread = await draftApi.loadThread('draft-1');
+    expect(thread.turns.map((turn) => turn.attachments)).toEqual([['notat.txt'], undefined]);
+  });
+
   it('asks each question of the draft as it is when the question is asked', async () => {
     let current: DraftSource = { definition };
     const made = fake(answered('Svar'));

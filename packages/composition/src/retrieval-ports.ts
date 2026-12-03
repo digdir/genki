@@ -4,6 +4,12 @@ import { combineKnowledge, type KnowledgePort } from '@genai/port-knowledge';
 import type { ModelPort } from '@genai/port-model';
 import type { RerankPort } from '@genai/port-rerank';
 import { fromFilterMap } from '@genai/retrieval';
+import { takesConversationFiles } from '@genai/definitions';
+import {
+  conversationKnowledge,
+  conversationSource,
+  type ConversationFileDeps,
+} from './conversation-files.js';
 import { keptKnowledge, keptSource, searchesKept, type KeptSearchDeps } from './kept-search.js';
 
 interface KnowledgeConfig {
@@ -17,7 +23,7 @@ interface KnowledgeConfig {
 export interface RuntimeConfig {
   model?: { primary?: string; tenant?: string; roles?: { planner?: string } };
   knowledge?: KnowledgeConfig;
-  uploads?: { kept?: boolean };
+  uploads?: { kept?: boolean; conversation?: boolean };
 }
 
 export const hasDataset = (config: RuntimeConfig) => (config.knowledge?.datasets ?? []).length > 0;
@@ -25,6 +31,13 @@ export const hasDataset = (config: RuntimeConfig) => (config.knowledge?.datasets
 /** The service searches something: its datasets, or each person's own kept documents (ADR 0077). */
 export const searchesAnything = (config: RuntimeConfig) =>
   hasDataset(config) || searchesKept(config);
+
+/**
+ * True when the ports searched only conversation files and found none: a service that takes files
+ * but has no dataset searches nothing until a file of its conversation is too big (#1170).
+ */
+export const nothingToSearch = (config: RuntimeConfig, ports: { sources: object }) =>
+  !searchesAnything(config) && Object.keys(ports.sources).length === 0;
 
 /** What a service with kept documents and no dataset searches when the caller has none it may read. */
 const nothing: KnowledgePort = {
@@ -41,13 +54,15 @@ export const openRetrievalPorts = async (
   config: RuntimeConfig,
   request: { overrides?: Record<string, unknown> } = {},
   kept?: KeptSearchDeps,
+  conversationFiles?: ConversationFileDeps,
 ) => {
   const tenant = config.model?.tenant;
   const scoped = (kind: string, id: string): Ref => ({ kind, id, ...(tenant ? { tenant } : {}) });
   const datasets = [...new Set((config.knowledge?.datasets ?? []).map((d) => d.dataset))];
-  if (datasets.length === 0 && !searchesKept(config))
+  if (datasets.length === 0 && !searchesKept(config) && !takesConversationFiles(config))
     throw new Error('the service has no dataset to search');
   const own = await keptKnowledge(ctx, config, kept);
+  const attached = await conversationKnowledge(ctx, config, conversationFiles);
   const sources: Record<string, KnowledgePort> = Object.fromEntries(
     await Promise.all(
       datasets.map(
@@ -58,6 +73,8 @@ export const openRetrievalPorts = async (
   // The person's own documents are searched beside the service's datasets, under their own name.
   // A dataset that happens to have the same id keeps it: the kept documents are then not searched.
   if (own && !(keptSource in sources)) sources[keptSource] = own;
+  // The conversation's own files too big for the prompt, likewise (#1170).
+  if (attached && !(conversationSource in sources)) sources[conversationSource] = attached;
   const knowledge = Object.keys(sources).length > 0 ? combineKnowledge(sources) : nothing;
   const rerank = config.knowledge?.reranker
     ? await ctx.use<RerankPort>('rerank', scoped('reranker', config.knowledge.reranker))

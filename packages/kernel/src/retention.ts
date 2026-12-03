@@ -87,6 +87,8 @@ export interface ThreadCutoff {
   tenant: string;
   agent: string;
   before: Date;
+  /** Called with the ids of the conversations purged, so what belongs to them goes too (#1170). */
+  onRemoved?(ids: string[]): Promise<void>;
 }
 
 export interface ThreadRetentionStore {

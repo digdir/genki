@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentConverter } from '@genai/ingest';
-import { keptFolder, keptFolderOf, keptReadingMs, MemoryKeptDocuments } from '@genai/jobs';
+import {
+  conversationChunksName,
+  keptFolder,
+  keptFolderOf,
+  keptReadingMs,
+  MemoryKeptDocuments,
+} from '@genai/jobs';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import {
   migrateKnowledgeServer,
@@ -251,5 +257,52 @@ describe('logging a kept document', () => {
       ['a PDF page of a kept document could not be read', { page: 4, error: 'Error: bad xref' }],
     ]);
     expect(JSON.stringify(lines)).not.toContain(sha256);
+  });
+});
+
+describe('writing a conversation file too big for the prompt', () => {
+  it('its run-embedded chunks are written into its conversation only, each with its page', async () => {
+    const s = await setup();
+    const folder = 'run-documents/991825827.assistent.default/conversations/c-samtale-1/u1';
+    const file = await s.store.addConversationFile(tenant, {
+      id: randomUUID(),
+      conversation: 'samtale-1',
+      folder,
+      name: 'arsrapport-2024.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const text = 'arsrapport-2024.pdf\n\nDriftsresultatet var 42 millioner kroner';
+    await s.blobs.put(
+      { tenant, path: `${folder}/${conversationChunksName}` },
+      new TextEncoder().encode(
+        JSON.stringify({ model, chunks: [{ text, page: 118, vector: embedText(text) }] }),
+      ),
+      'application/json',
+    );
+
+    await readKeptDocument(s.deps, { tenant, document: file.id }, signal);
+
+    const reads = privateSpaceReads(api.pools.reader as Pool);
+    const query = 'driftsresultatet 42 millioner';
+    const found = await reads.search(
+      { tenant, scopes: ['conversation:samtale-1'] },
+      { query, vector: embedText(query), model },
+    );
+    expect(found[0]).toMatchObject({
+      document: file.id,
+      page: 118,
+      scope: 'conversation:samtale-1',
+    });
+    // Another conversation, and the person's own kept documents, reach none of it.
+    expect(
+      await reads.search(
+        { tenant, scopes: ['conversation:samtale-2', `user:${s.user}`] },
+        { query },
+      ),
+    ).not.toContainEqual(expect.objectContaining({ document: file.id }));
+    expect((await s.store.find(tenant, file.id))?.status).toBe('ready');
+    // The worker embedded nothing itself: the run did, on its own account (#1170 Q10).
+    expect(s.embedded).toEqual([]);
   });
 });

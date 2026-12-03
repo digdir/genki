@@ -137,8 +137,15 @@ export interface PlaygroundOptions {
 export type PlaygroundFile =
   string | { name: string; mediaType?: string; data: string } | { name?: string; sample: true };
 
+/** A file sent with a question in the builder's preview, as `genai_documents` takes one (#1170). */
+export interface PlaygroundQuestionFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export type PlaygroundInput =
-  | { text: string }
+  | { text: string; files?: PlaygroundQuestionFile[] }
   | { file: PlaygroundFile }
   | { fields: Record<string, string | number | string[]>; text?: string };
 

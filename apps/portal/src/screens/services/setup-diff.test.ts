@@ -36,6 +36,19 @@ describe('draft changes against the published version', () => {
     ).toEqual([{ area: 'input', topic: 'files', kind: 'added' }]);
   });
 
+  it('reads files turned on as uploads.conversation as the same change, and an old runtimeDocuments moved over as none', () => {
+    expect(draftChanges(base, edit({ uploads: { conversation: true } }))).toEqual([
+      { area: 'input', topic: 'files', kind: 'added' },
+    ]);
+    const old = edit({ knowledge: { datasets: [{ dataset: 'ds-1' }], runtimeDocuments: true } });
+    expect(
+      draftChanges(old, {
+        ...old,
+        spec: { ...old.spec, uploads: { conversation: true } },
+      } as ServiceDefinition),
+    ).toEqual([]);
+  });
+
   it('names the model change with both models and puts it under Modell', () => {
     expect(draftChanges(base, edit({ model: { primary: 'a/two' } }))).toEqual([
       { area: 'model', topic: 'model', kind: 'changed', before: 'a/one', after: 'a/two' },

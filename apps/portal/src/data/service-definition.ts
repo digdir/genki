@@ -102,9 +102,17 @@ export interface ServiceSpec {
   strategy: StrategyRef;
   knowledge?: {
     datasets?: DatasetRef[];
+    /** Read as `uploads.conversation`, which replaces it (#1170); never written on. */
     runtimeDocuments?: boolean;
     retrieval?: Record<string, unknown>;
     reranker?: string;
+  };
+  /** Where a person's uploads go (ADR 0077). */
+  uploads?: {
+    /** Takes files sent with a question, kept for the conversation (#1170). */
+    conversation?: boolean;
+    kept?: boolean;
+    keptTurns?: 'hidden' | 'visible';
   };
   tools?: ToolRef[];
   skills?: string[];

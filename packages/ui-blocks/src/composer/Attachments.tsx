@@ -22,7 +22,9 @@ export const useAttachmentText = (attachments: ComposerAttachments | undefined) 
     return t(code === 'failed' ? 'composer.failed' : 'composer.unavailable');
   };
   return {
-    attach: types ? t('composer.attachTypes', { types }) : t('composer.attach'),
+    // The same name and tooltip whatever the service takes (#1170 Q14); the types are said when a
+    // file is refused.
+    attach: t('composer.attach'),
     error,
   };
 };

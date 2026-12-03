@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   KeptProjectGoneError,
+  type KeptDeleter,
   type KeptDocument,
   type KeptDocumentStore,
   type KeptLogin,
   type KeptRefusal,
   type KeptTurn,
+  type NewConversationFile,
   type NewKeptDocument,
 } from './kept-documents.js';
 
@@ -53,6 +55,37 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     };
     this.documents.set(this.#key(tenant, document.id), row);
     return { ...row };
+  }
+
+  addConversationFile(tenant: string, file: NewConversationFile) {
+    const at = this.now().toISOString();
+    const row: KeptDocument = { tenant, ...file, status: 'reading', createdAt: at, lastUsed: at };
+    this.documents.set(this.#key(tenant, file.id), row);
+    return Promise.resolve({ ...row });
+  }
+
+  conversationFiles(tenant: string, conversation: string) {
+    return Promise.resolve(
+      this.#of(tenant)
+        .filter((d) => d.conversation === conversation && d.status !== 'deleting')
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        .map((d) => ({ ...d })),
+    );
+  }
+
+  markConversationDeleting(
+    tenant: string,
+    conversation: string,
+    by: Exclude<KeptDeleter, 'admin'>,
+  ) {
+    const ids = this.#of(tenant)
+      .filter((d) => d.conversation === conversation)
+      .map((d) => {
+        if (d.status !== 'deleting') d.deletedBy = by;
+        d.status = 'deleting';
+        return d.id;
+      });
+    return Promise.resolve(ids);
   }
 
   #of(tenant: string) {
@@ -153,7 +186,8 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
   async markIdleDeleting(tenant: string, before: string) {
     const ids: string[] = [];
     for (const d of this.#of(tenant)) {
-      if (d.status === 'deleting') continue;
+      // A searched conversation file lives as its conversation does, not by the idle clock (#1170).
+      if (d.status === 'deleting' || d.conversation !== undefined) continue;
       if (d.lastUsed < before) d.deletedBy = 'retention';
       // A project delete stopped before it marked them: deleted as the user asked, as in Postgres.
       else if (

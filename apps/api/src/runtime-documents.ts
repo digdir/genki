@@ -10,8 +10,14 @@ import {
   type SkippedDocument,
 } from '@genai/adapter-openai';
 import type { Part } from '@genai/contracts';
-import { attachedMeta, attachedTextLimit } from '@genai/strategy-agent-loop';
+import { chunkDocument, type ChunkDocumentConfig } from '@genai/ingest';
+import { attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
 import {
+  conversationPiecesName,
+  wholeFileFallback,
+  type ConversationPieces,
+  type KeptDocument,
+  type KeptDocumentStore,
   runDocumentFolder,
   runDocumentsFolder,
   uploadFolder,
@@ -21,6 +27,7 @@ import {
   type UploadConvertJob,
   type UploadReading,
 } from '@genai/jobs';
+import { takesConversationFiles } from '@genai/definitions';
 import { mediaTypeCovers } from '@genai/kernel';
 import { blobPart, readablePart, type BlobInfo, type BlobStore } from '@genai/port-blob';
 import { parse as parseYaml } from 'yaml';
@@ -42,11 +49,9 @@ export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
 ): string[] => {
-  const s = (spec ?? {}) as {
-    knowledge?: { runtimeDocuments?: unknown };
-    input?: { accepts?: unknown };
-  };
-  if (s.knowledge?.runtimeDocuments !== true) return [];
+  const s = (spec ?? {}) as { input?: { accepts?: unknown } };
+  // `uploads.conversation`, or the old `knowledge.runtimeDocuments` read the same way (#1170 Q11).
+  if (!takesConversationFiles(spec)) return [];
   const accepts = Array.isArray(s.input?.accepts) ? s.input.accepts : [];
   return [
     ...new Set(
@@ -186,16 +191,98 @@ const refusal = (name: string, refused: Extract<UploadReading, { refused: string
     },
   })[refused] as DocumentProblem;
 
-type Read = { parts: Part[]; skipped?: SkippedDocument } | DocumentProblem;
+/** A file of the question or of an earlier turn of its conversation, read. */
+interface ReadFile {
+  name: string;
+  mediaType: string;
+  size: number;
+  /** Its upload folder in the blob store. */
+  folder: string;
+  parts: Part[];
+  skipped?: SkippedDocument;
+}
+
+type Read = ReadFile | DocumentProblem;
+
+/**
+ * How a too-big conversation file is cut, until the section chunker from its parts (#636) is built
+ * in: by paragraph within a page, so every piece keeps its page, as kept documents are.
+ */
+const pageChunking: ChunkDocumentConfig = {
+  strategy: { kind: 'page', splitMaxLength: 1500 },
+  minimumLength: 1,
+  maximumLength: 4000,
+  metadataStyle: 'pr',
+};
+
+const textLength = (parts: Part[]) =>
+  parts.reduce(
+    (sum, p) =>
+      sum + (p.meta?.[attachedMeta] === true && p.body.kind === 'text' ? p.body.text.length : 0),
+    0,
+  );
+
+/** A file's pieces for the search, each starting with the file's name and keeping its page. */
+export const conversationPiecesOf = (
+  file: Pick<ReadFile, 'name' | 'parts'>,
+): ConversationPieces => ({
+  pieces: file.parts.flatMap((part) => {
+    if (part.body.kind !== 'text') return [];
+    const page = typeof part.meta?.page === 'number' ? part.meta.page : undefined;
+    return chunkDocument(file.name, [part.body.text], pageChunking)
+      .filter((chunk) => chunk.content_markdown.trim() !== '')
+      .map((chunk) => ({
+        text: `${file.name}\n\n${chunk.content_markdown}`,
+        ...(page === undefined ? {} : { page }),
+      }));
+  }),
+});
+
+/** The marker the run gets for a file it searches rather than reads whole (#1170). */
+const searchedPart = (name: string): Part => ({
+  mime: 'text/plain',
+  body: { kind: 'text', text: '' },
+  meta: { [searchedMeta]: true, name },
+});
+
+/** What the intake needs to keep a conversation's files too big for the prompt (#1170). */
+export interface ConversationFiles {
+  store: Pick<KeptDocumentStore, 'addConversationFile' | 'conversationFiles' | 'remove'>;
+  /**
+   * The question's whole-file budget, from its model's window, and whether its service searches
+   * files: it takes them for the conversation and its strategy searches (#1170 Q5, Q6).
+   */
+  serviceOf(capability: string): Promise<{ budget: number; searches: boolean }>;
+}
+
+/** Marks a conversation's searched files `deleting` and sends their deletes (#1170 Q1, ADR 0077). */
+export const deleteConversationFiles = async (
+  kept: {
+    store: Pick<KeptDocumentStore, 'markConversationDeleting'>;
+    sendDelete(job: { tenant: string; document: string }): Promise<unknown>;
+  },
+  tenant: string,
+  conversation: string,
+  by: 'user' | 'retention',
+) => {
+  const ids = await kept.store.markConversationDeleting(tenant, conversation, by);
+  // A lost job leaves a `deleting` row, which the nightly retention sends again.
+  for (const document of ids) await kept.sendDelete({ tenant, document }).catch(() => undefined);
+  return ids.length;
+};
 
 /**
  * Keeps the files sent with a question in the organisation's Blob, next to the conversation, and
  * gives the question their text: text files at once, PDF and Word once the worker has read them,
- * one part a page (ADR 0077). The text of all files together is at most `attachedTextLimit`.
+ * one part a page (ADR 0077). In a conversation, the files of its earlier turns are read again too
+ * (#1170 Q8). Files go whole into the prompt while they fit its budget; in a conversation of a
+ * service that searches, the rest are cut into pieces for the run to search, and none is ever cut
+ * short (#1170).
  */
 export const runtimeDocumentStore = (
   blobs: BlobStore,
   reader: UploadReader = {},
+  files?: ConversationFiles,
 ): RuntimeDocumentStore => ({
   store: async (principal, documents, capability, conversation) => {
     const tenant = principal.tenant;
@@ -203,7 +290,10 @@ export const runtimeDocumentStore = (
     const converted = (d: RuntimeDocument) => !d.asFile && convertedTypes.includes(d.mediaType);
     // What this question kept, so a caller that keeps nothing, or a failure, can delete it.
     const kept: string[] = [];
+    // The searched files this question added: a question that is not asked takes them back.
+    let searchedHere: { id: string; name: string }[] = [];
     const discard = async () => {
+      for (const { id } of searchedHere.splice(0)) await files?.store.remove(tenant, id);
       for (const folder of kept.splice(0))
         for (const b of await blobs.list(tenant, `${folder}/`))
           await blobs.delete({ tenant, path: b.path });
@@ -221,7 +311,28 @@ export const runtimeDocumentStore = (
     const waitMs = reader.waitMs ?? uploadWaitMs;
     const pollMs = reader.pollMs ?? 1000;
 
-    const readByWorker = async (d: RuntimeDocument, job: UploadConvertJob, info: BlobInfo) => {
+    const pagesOf = (
+      reading: Exclude<UploadReading, { refused: string }>,
+      name: string,
+      info: BlobInfo,
+    ) =>
+      reading.pages.map((p): Part => ({
+        mime: 'text/markdown',
+        body: { kind: 'text', text: p.text },
+        meta: {
+          [attachedMeta]: true,
+          name,
+          path: info.path,
+          sha256: info.sha256,
+          ...(p.page === undefined ? {} : { page: p.page }),
+        },
+      }));
+
+    const readByWorker = async (
+      d: RuntimeDocument,
+      job: UploadConvertJob,
+      info: BlobInfo,
+    ): Promise<Read> => {
       const path = `${uploadFolder(job)}/${uploadReadingName}`;
       const until = now() + waitMs;
       for (;;) {
@@ -236,17 +347,11 @@ export const runtimeDocumentStore = (
           if ('refused' in reading) return refusal(d.name, reading.refused);
           const { pages, images } = reading.skipped;
           return {
-            parts: reading.pages.map((p): Part => ({
-              mime: 'text/markdown',
-              body: { kind: 'text', text: p.text },
-              meta: {
-                [attachedMeta]: true,
-                name: d.name,
-                path: info.path,
-                sha256: info.sha256,
-                ...(p.page === undefined ? {} : { page: p.page }),
-              },
-            })),
+            name: d.name,
+            mediaType: d.mediaType,
+            size: d.body.byteLength,
+            folder: uploadFolder(job),
+            parts: pagesOf(reading, d.name, info),
             ...(pages.length || images ? { skipped: { name: d.name, pages, images } } : {}),
           };
         }
@@ -260,7 +365,61 @@ export const runtimeDocumentStore = (
       }
     };
 
-    const reads: Promise<Read>[] = [];
+    /** The files earlier turns of the conversation kept, in the order they came (#1170 Q8). */
+    const earlierFiles = async (): Promise<{ read: ReadFile[]; searched: KeptDocument[] }> => {
+      if (!conversation || !conversationName) return { read: [], searched: [] };
+      const searched = (await files?.store.conversationFiles(tenant, conversation)) ?? [];
+      const searchedFolders = new Set(searched.map((f) => f.folder));
+      const byUpload = new Map<string, BlobInfo[]>();
+      for (const blob of await blobs.list(tenant, `${folder}/`)) {
+        const rest = blob.path.slice(folder.length + 1).split('/');
+        if (rest.length < 2) continue;
+        const upload = `${folder}/${rest[0]}`;
+        byUpload.set(upload, [...(byUpload.get(upload) ?? []), blob]);
+      }
+      const read: { at: string; file: ReadFile }[] = [];
+      for (const [upload, stored] of byUpload) {
+        if (searchedFolders.has(upload) || kept.includes(upload)) continue;
+        const original = stored.find((b) => !b.path.slice(upload.length + 1).includes('/'));
+        if (!original) continue;
+        const name = original.path.slice(upload.length + 1);
+        const base = {
+          name,
+          mediaType: original.contentType.split(';')[0] ?? '',
+          size: original.size,
+          folder: upload,
+          at: original.createdAt,
+        };
+        const readingBlob = stored.find((b) => b.path === `${upload}/${uploadReadingName}`);
+        if (readingBlob) {
+          const found = await blobs.get({ tenant, path: readingBlob.path });
+          const parsed =
+            found &&
+            uploadReading.safeParse(JSON.parse(new TextDecoder().decode(found.body)) as unknown);
+          if (!parsed || !parsed.success || 'refused' in parsed.data) continue;
+          read.push({
+            at: base.at,
+            file: { ...base, parts: pagesOf(parsed.data, name, original) },
+          });
+          continue;
+        }
+        if (convertedTypes.includes(base.mediaType) || !readableTypes.has(base.mediaType)) continue;
+        const body = await blobs.get({ tenant, path: original.path });
+        if (!body) continue;
+        const part = readablePart(original, body.body);
+        if (part.body.kind !== 'text') continue;
+        read.push({
+          at: base.at,
+          file: { ...base, parts: [{ ...part, meta: { ...part.meta, [attachedMeta]: true } }] },
+        });
+      }
+      return {
+        read: read.sort((a, b) => a.at.localeCompare(b.at)).map((r) => r.file),
+        searched,
+      };
+    };
+
+    const reads: Promise<Read | { parts: Part[] }>[] = [];
     const reading: string[] = [];
     for (const d of documents) {
       const upload = randomUUID();
@@ -276,14 +435,23 @@ export const runtimeDocumentStore = (
       }
       if (!converted(d)) {
         const part = readablePart(info, d.body);
+        const parts = [
+          part.body.kind === 'text'
+            ? { ...part, meta: { ...part.meta, [attachedMeta]: true } }
+            : part,
+        ];
         reads.push(
-          Promise.resolve({
-            parts: [
-              part.body.kind === 'text'
-                ? { ...part, meta: { ...part.meta, [attachedMeta]: true } }
-                : part,
-            ],
-          }),
+          Promise.resolve(
+            part.body.kind === 'text'
+              ? {
+                  name: d.name,
+                  mediaType: d.mediaType,
+                  size: d.body.byteLength,
+                  folder: `${folder}/${upload}`,
+                  parts,
+                }
+              : { parts },
+          ),
         );
         continue;
       }
@@ -313,22 +481,78 @@ export const runtimeDocumentStore = (
       const done = await Promise.all(reads);
       const problem = done.find((r): r is DocumentProblem => 'code' in r);
       if (problem) return problem;
-      const read = done as { parts: Part[]; skipped?: SkippedDocument }[];
-      const all = read.flatMap((r) => r.parts);
-      const length = all.reduce(
-        (sum, p) =>
-          sum +
-          (p.meta?.[attachedMeta] === true && p.body.kind === 'text' ? p.body.text.length : 0),
-        0,
-      );
-      if (length > attachedTextLimit)
-        return {
-          code: 'document_too_long',
-          message: `The files hold ${length} characters of text; a question can take at most ${attachedTextLimit}.`,
-          status: 422,
-        } satisfies DocumentProblem;
-      return { parts: all, skipped: read.flatMap((r) => (r.skipped ? [r.skipped] : [])) };
+      const own = done as (ReadFile | { parts: Part[] })[];
+      const fresh = own.filter((r): r is ReadFile => 'name' in r);
+      const asIs = own.filter((r) => !('name' in r)).flatMap((r) => r.parts);
+      const earlier = await earlierFiles();
+      const service = (await files?.serviceOf(capability)) ?? {
+        budget: wholeFileFallback,
+        searches: false,
+      };
+      // Whole while they fit, earlier files first: they were read whole before (#1170 Q5, Q8).
+      let used = 0;
+      const whole: ReadFile[] = [];
+      const tooBig: ReadFile[] = [];
+      for (const file of [...earlier.read, ...fresh]) {
+        const length = textLength(file.parts);
+        if (used + length <= service.budget) {
+          whole.push(file);
+          used += length;
+        } else tooBig.push(file);
+      }
+      if (tooBig.length) {
+        const total = [...earlier.read, ...fresh].reduce((n, f) => n + textLength(f.parts), 0);
+        const tooLong = (hint = '') =>
+          ({
+            code: 'document_too_long',
+            message: `The files hold ${total} characters of text; a question can take at most ${service.budget}.${hint}`,
+            status: 422,
+          }) satisfies DocumentProblem;
+        // Searched only in a conversation of a service that searches; never cut short (#1170 Q6, Q7).
+        if (!service.searches || !files) return tooLong();
+        if (!conversation)
+          return tooLong(
+            ' Send genai_conversation: true to keep the files in a conversation, where a file too long to read whole is searched.',
+          );
+        for (const file of tooBig) {
+          await blobs.put(
+            { tenant, path: `${file.folder}/${conversationPiecesName}` },
+            new TextEncoder().encode(JSON.stringify(conversationPiecesOf(file))),
+            'application/json',
+          );
+          const row = await files.store.addConversationFile(tenant, {
+            id: randomUUID(),
+            conversation,
+            folder: file.folder,
+            name: file.name,
+            mediaType: file.mediaType,
+            size: file.size,
+          });
+          searchedHere = [...searchedHere, { id: row.id, name: file.name }];
+        }
+      }
+      const searchedNames = [
+        ...earlier.searched.map((f) => f.name),
+        ...searchedHere.map((f) => f.name),
+      ];
+      return {
+        parts: [...whole.flatMap((f) => f.parts), ...asIs, ...searchedNames.map(searchedPart)],
+        skipped: [...fresh, ...earlier.read].flatMap((r) => (r.skipped ? [r.skipped] : [])),
+        searched: searchedNames,
+      };
     })();
-    return { reading, parts, discard };
+    return {
+      reading,
+      parts,
+      discard,
+      // Once the run answered: whether each searched file was written in time (#1170 Q9).
+      searchedDocuments: async () =>
+        conversation && files
+          ? (await files.store.conversationFiles(tenant, conversation)).map((f) => ({
+              name: f.name,
+              state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),
+            }))
+          : [],
+    };
   },
 });
