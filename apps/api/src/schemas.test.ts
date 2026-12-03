@@ -124,6 +124,21 @@ describe('configuration schemas (ADR 0030)', () => {
     expect(rights.filter(({ right }) => !isPlatformRight(String(right)))).toEqual([]);
   });
 
+  it('the pipeline bodies say a left-out chunking strategy depends on the engine, and promise no header-based default', async () => {
+    const { send } = await boot();
+    const doc = (await (await send('/openapi.json', 'kari')).json()) as {
+      components: { schemas: Record<string, Json> };
+    };
+    for (const name of ['IngestionPipelineInput', 'IngestionPipelineChange']) {
+      const chunking = (doc.components.schemas[name]?.properties as Record<string, Json>)
+        .chunking as Json;
+      const strategy = (chunking.properties as Record<string, Json>).strategy as Json;
+      expect(strategy.default, name).toBeUndefined();
+      expect(String(strategy.description), name).toContain('parts-section');
+      expect(chunking.required ?? [], name).not.toContain('strategy');
+    }
+  });
+
   it('every API route with a fixed path appears in /openapi.json', async () => {
     const { app, send } = await boot();
     const doc = (await (await send('/openapi.json', 'kari')).json()) as {

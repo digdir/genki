@@ -344,9 +344,26 @@ const Pipeline = z
 const PipelineVersion = Pipeline.extend({
   deleted: z.boolean().describe('True on the version that removed the pipeline'),
 }).openapi('IngestionPipelineHistoryEntry');
-const PipelineInput = pipelineSpec.extend({ id: z.string() }).openapi('IngestionPipelineInput');
+/**
+ * A pipeline body's chunking: a strategy left out is filled in when the pipeline is saved (issue
+ * 1275), by its engine or its last version, so the body promises no default of its own.
+ */
+const savedChunking = pipelineSpec.shape.chunking.unwrap();
+const ChunkingInput = savedChunking
+  .extend({
+    strategy: savedChunking.shape.strategy
+      .unwrap()
+      .optional()
+      .describe(
+        'When left out, the strategy the pipeline was last saved with; for a new pipeline {kind: parts-section, splitMaxLength: 4000} on a dataset on the knowledge database, and header-based on any other engine',
+      ),
+  })
+  .prefault({});
+const PipelineInput = pipelineSpec
+  .extend({ id: z.string(), chunking: ChunkingInput })
+  .openapi('IngestionPipelineInput');
 const PipelineChange = pipelineSpec
-  .extend({ id: z.string().optional() })
+  .extend({ id: z.string().optional(), chunking: ChunkingInput })
   .openapi('IngestionPipelineChange', { description: 'The whole spec; id is ignored' });
 const ScheduledPipeline = Pipeline.extend({ nextRunAt: z.string().nullable() }).openapi(
   'IngestionPipeline',
