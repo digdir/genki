@@ -309,7 +309,7 @@ describe('the playground page', () => {
 
     fireEvent.click(within(sideB).getByRole('button', { name: 'Bruk B i utkastet' }));
     const dialog = screen.getByRole('dialog', { name: 'Lagre i Rapportassistenten?' });
-    expect(within(dialog).getByText('modell Qwen3.8-27B')).toBeTruthy();
+    expect(within(dialog).getByText('modell Qwen3 8B')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Avbryt' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -336,10 +336,10 @@ describe('the playground page', () => {
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Bytt modell' }));
     const picker = screen.getByRole('dialog', { name: 'Velg modell' });
-    fireEvent.click(within(picker).getByRole('radio', { name: /Qwen3\.8-27B/ }));
-    fireEvent.click(within(picker).getByRole('button', { name: 'Bruk Qwen3.8-27B' }));
+    fireEvent.click(within(picker).getByRole('radio', { name: /Qwen3 8B/ }));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Bruk Qwen3 8B' }));
 
-    expect(within(panel).getByText(/^1 endring fra utkastet: modell Qwen3\.8-27B\.$/)).toBeTruthy();
+    expect(within(panel).getByText(/^1 endring fra utkastet: modell Qwen3 8B\.$/)).toBeTruthy();
     await run();
     expect(runs[0]?.setup.model).toBe('aivar/qwen3-8');
   });
@@ -351,7 +351,7 @@ describe('the playground page', () => {
     const timeline = screen.getByRole('region', { name: 'Tidslinje for svaret' });
     const rows = within(timeline).getAllByRole('button');
     expect(rows.length).toBeGreaterThan(2);
-    const model = within(timeline).getByRole('button', { name: /^Modellkall\s*·\s*Borealis-27B/ });
+    const model = within(timeline).getByRole('button', { name: /^Modellkall\s*·\s*Borealis 27B/ });
     expect(model.textContent).toMatch(/\d s$/);
     expect(model.getAttribute('aria-expanded')).toBe('false');
 
@@ -360,7 +360,7 @@ describe('the playground page', () => {
     const detail = document.getElementById(model.getAttribute('aria-controls') ?? '');
     expect(detail).toBeTruthy();
     expect(
-      within(detail as HTMLElement).getByRole('list', { name: 'Modellkall · Borealis-27B' }),
+      within(detail as HTMLElement).getByRole('list', { name: 'Modellkall · Borealis 27B' }),
     ).toBeTruthy();
     expect(within(detail as HTMLElement).getByText('Tokens')).toBeTruthy();
 

@@ -578,6 +578,7 @@ export const qualityArea = {
     feedbackNoneInFilter: 'No feedback from the last 30 days matches the choice.',
     thumbUp: 'Thumbs up',
     thumbDown: 'Thumbs down',
+    feedbackAnonymous: 'Anonymous. Names are removed from the text.',
     noQuestion: 'The question is not available',
     allFeedback: 'See all feedback',
     proposalsLink: 'Proposals from feedback',

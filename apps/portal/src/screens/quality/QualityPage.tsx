@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ApiClient } from '../../api';
 import type { EvalRun, ServiceDraft, ServiceTestSet } from '../../api/quality';
 import { usePortalFormat } from '../../format';
+import { useFlag } from '../../flags';
 import { useAsync } from '../../hooks';
 import type { PlainKey, T } from '../../i18n';
 import type { FeedbackItem } from '../../types';
@@ -40,7 +41,7 @@ const hourMs = 3_600_000;
 export const qualityAddress = (serviceId: string, query = '') =>
   `#${servicePath(serviceId, 'quality', query ? `?${query}` : '')}`;
 
-const setMeta = (t: T, set: ServiceTestSet, last: EvalRun | undefined) => {
+export const setMeta = (t: T, set: ServiceTestSet, last: EvalRun | undefined) => {
   const metrics = Object.keys(last?.metrics ?? {});
   const cases = t('qualityTabs.setCases', { count: set.cases });
   const meta =
@@ -269,12 +270,15 @@ export const FeedbackSection = ({
   api,
   tenant,
   serviceId,
+  showAll = true,
 }: {
   api: ApiClient;
   tenant: string;
   serviceId: string;
+  showAll?: boolean;
 }) => {
   const { t, date } = usePortalFormat();
+  const v3 = useFlag('serviceV3');
   const [now] = useState(() => Math.floor(Date.now() / hourMs) * hourMs);
   const since = now - feedbackDays * 24 * 60 * 60 * 1000;
   const [filter, setFilter] = useState<FeedbackFilter>('all');
@@ -347,6 +351,11 @@ export const FeedbackSection = ({
               down: state.data.items.filter((i) => i.rating === 'down').length,
             })}
           </Paragraph>
+          {v3 ? (
+            <Paragraph data-size="sm" className="meta">
+              {t('qualityPage.feedbackAnonymous')}
+            </Paragraph>
+          ) : null}
           <div
             ref={(el) => {
               if (el && filter === 'all')
@@ -379,6 +388,9 @@ export const FeedbackSection = ({
                           {item.comment ? (
                             <span className="quality-feedback-comment">«{item.comment}»</span>
                           ) : null}
+                          {v3 && item.reasons?.length ? (
+                            <span className="meta">{item.reasons.join(', ')}</span>
+                          ) : null}
                         </span>
                         <span className="meta nowrap">{date(item.at.slice(0, 10))}</span>
                       </li>
@@ -391,9 +403,11 @@ export const FeedbackSection = ({
           </div>
         </>
       )}
-      <Link href={qualityAddress(serviceId, 'view=feedback-all')}>
-        {t('qualityPage.allFeedback')}
-      </Link>
+      {showAll ? (
+        <Link href={qualityAddress(serviceId, 'view=feedback-all')}>
+          {t('qualityPage.allFeedback')}
+        </Link>
+      ) : null}
     </section>
   );
 };

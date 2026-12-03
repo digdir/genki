@@ -1,0 +1,358 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mockFetch } from '../../mock';
+import { renderLive } from '../../test-utils';
+
+const v3On = {
+  features: { flags: { tenant: { serviceV3: true as const } }, quality: { example: true } },
+};
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+const plain = (text: string | null | undefined) => (text ?? '').replace(/\s/g, ' ');
+
+const publishPage = '#/services/rapportassistenten/setup/publish';
+
+const noGates = (url: string, method: string) =>
+  method === 'GET' && /\/tenants\/[^/]+\/gates$/.test(url)
+    ? json({ data: [] })
+    : method === 'GET' && /\/services\/rapportassistenten\/draft\/checks$/.test(url)
+      ? json({ service: 'rapportassistenten', revision: 3, ready: true, problems: [] })
+      : undefined;
+
+const qualityCells = async () => {
+  const heading = await screen.findByRole('heading', { name: 'Kvalitet' }, { timeout: 12000 });
+  const section = heading.closest('section') as HTMLElement;
+  await within(section).findAllByRole('definition', undefined, { timeout: 12000 });
+  return section;
+};
+
+const passedCell = (section: HTMLElement) =>
+  plain(section.querySelector('[data-metric="passed"]')?.textContent);
+
+beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  window.localStorage.clear();
+  window.location.hash = '';
+});
+afterEach(cleanup);
+
+describe('Publiser on the v3 service page', () => {
+  it('shows the same numbers as Kvalitet for the same run', { timeout: 40000 }, async () => {
+    await renderLive('#/services/rapportassistenten/quality', v3On);
+    const table = await screen.findByRole(
+      'table',
+      { name: 'I bruk mot testutgaven' },
+      { timeout: 12000 },
+    );
+    const row = within(table).getByRole('rowheader', { name: 'Andel bestått' }).closest('tr');
+    await waitFor(() => expect(plain(row?.querySelector('td')?.textContent)).toBe('86 %'));
+    const [inUse, draft] = [...(row?.querySelectorAll('td') ?? [])].map((c) =>
+      plain(c.textContent),
+    );
+
+    window.location.hash = publishPage;
+    const section = await qualityCells();
+    await waitFor(() => expect(passedCell(section)).toContain(`${draft}fra ${inUse}`));
+  });
+
+  it(
+    'prefills the publish reason from the changes and requires it',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(publishPage, v3On);
+      const reason = (await screen.findByRole(
+        'textbox',
+        { name: 'Hvorfor publiserer du?' },
+        { timeout: 12000 },
+      )) as HTMLTextAreaElement;
+      await waitFor(() => expect(reason.value).toMatch(/^Endrer Instruksjoner/));
+      expect(reason.required).toBe(true);
+
+      fireEvent.change(reason, { target: { value: '' } });
+      const publish = screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement;
+      fireEvent.click(publish);
+      expect(await screen.findByText('Skriv en begrunnelse på minst 10 tegn.')).toBeTruthy();
+    },
+  );
+
+  it(
+    'shows a gate refusal in plain words with a way to run the testspørsmål, never the gate id',
+    {
+      timeout: 30000,
+    },
+    async () => {
+      await renderLive(publishPage, v3On);
+      const heading = await screen.findByRole(
+        'heading',
+        { name: 'Må fikses før publisering' },
+        { timeout: 12000 },
+      );
+      const section = heading.closest('section') as HTMLElement;
+      expect(within(section).getByText(/^Kjør testspørsmålene/)).toBeTruthy();
+      const main = document.querySelector('main') as HTMLElement;
+      expect(main.textContent).not.toMatch(
+        /andel-bestatt|ingen-tilbakegang|avslag-uten-kilde|evaluation gates|evalueringsportene|draft-rapport/,
+      );
+    },
+  );
+
+  it(
+    'hides «Du kan publisere likevel» while a mandatory gate refuses',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(publishPage, v3On);
+      await screen.findByRole('heading', { name: 'Må fikses før publisering' }, { timeout: 12000 });
+      expect(screen.queryByText(/Du kan publisere likevel/)).toBeNull();
+    },
+  );
+
+  it(
+    'says «Du kan publisere likevel» for an old measurement when no gate refuses',
+    {
+      timeout: 30000,
+    },
+    async () => {
+      await renderLive(publishPage, v3On, noGates);
+      expect(
+        await screen.findByText(/Du kan publisere likevel/, undefined, { timeout: 12000 }),
+      ).toBeTruthy();
+    },
+  );
+
+  it(
+    'says what is left when Publiser is pressed with blockers, and does not publish',
+    {
+      timeout: 30000,
+    },
+    async () => {
+      const urls = await renderLive(publishPage, v3On);
+      await screen.findByRole('heading', { name: 'Må fikses før publisering' }, { timeout: 12000 });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement);
+      expect(await screen.findByText(/først\.$/)).toBeTruthy();
+      expect(urls.some((u) => /\/definitions$/.test(u))).toBe(false);
+    },
+  );
+});
+
+describe('today’s publish page', () => {
+  const exampleOnly = { features: { quality: { example: true } } };
+  const highGate = (url: string, method: string) =>
+    method === 'GET' && /\/tenants\/[^/]+\/gates$/.test(url)
+      ? json({
+          data: [
+            {
+              id: 'hoyt-krav',
+              scope: '999888777',
+              version: 1,
+              mandatory: true,
+              spec: {
+                id: 'hoyt-krav',
+                metric: 'judge.criteria',
+                kind: 'threshold',
+                threshold: 0.99,
+              },
+            },
+          ],
+        })
+      : undefined;
+
+  it(
+    'is as on main with serviceV3 off: a stale measurement beside a gate under its requirement still reads as today',
+    {
+      timeout: 30000,
+    },
+    async () => {
+      await renderLive(publishPage, exampleOnly, highGate);
+      expect(
+        await screen.findByText(/Under kravet på ett punkt/, undefined, { timeout: 12000 }),
+      ).toBeTruthy();
+      expect(screen.getByText(/Målt før siste endring\. Du kan publisere likevel\.$/)).toBeTruthy();
+    },
+  );
+
+  it(
+    'shows the gate refusal from the draft checks in plain words, never the raw gate error',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(publishPage, exampleOnly);
+      expect(
+        await screen.findByText(/Kravene «.+» er ikke oppfylt/, undefined, { timeout: 12000 }),
+      ).toBeTruthy();
+      expect(document.querySelector('main')?.textContent).not.toMatch(
+        /evaluation gates|evalueringsportene/,
+      );
+    },
+  );
+});
+
+describe('Publiser rules', () => {
+  it(
+    'prices a test run by every edition the click runs, the same on Publiser as on Kvalitet',
+    { timeout: 40000 },
+    async () => {
+      const examples = mockFetch(undefined, undefined, undefined, undefined, v3On);
+      const draftRunsOnly = (url: string, method: string) =>
+        method === 'GET' && /\/services\/rapportassistenten\/eval-runs$/.test(url)
+          ? (examples(url).then(async (res) => {
+              const body = (await res.json()) as { data: { version: unknown }[] };
+              return json({ data: body.data.filter((r) => r.version === 'draft') });
+            }) as unknown as Response)
+          : undefined;
+      const price = (name: string | undefined) => /\(ca\. (.+)\)/.exec(name ?? '')?.[1];
+      await renderLive('#/services/rapportassistenten/quality', v3On, draftRunsOnly);
+      const onQuality = price(
+        (await screen.findByRole('button', { name: /^Kjør \(ca\./ }, { timeout: 12000 }))
+          .textContent ?? undefined,
+      );
+      window.location.hash = publishPage;
+      const onPublish = price(
+        (
+          await screen.findByRole(
+            'button',
+            { name: /^Kjør testspørsmålene \(ca\./ },
+            { timeout: 12000 },
+          )
+        ).textContent ?? undefined,
+      );
+      expect(onQuality).toBeDefined();
+      expect(onPublish).toBe(onQuality);
+    },
+  );
+
+  it(
+    'starts the test run from Publiser and shows the new measurement',
+    { timeout: 40000 },
+    async () => {
+      const posted: string[] = [];
+      await renderLive(publishPage, v3On, (url, method) => {
+        if (method === 'POST' && /\/eval-runs$/.test(url)) posted.push(url);
+        return undefined;
+      });
+      const run = await screen.findByRole(
+        'button',
+        { name: /^Kjør testspørsmålene/ },
+        { timeout: 12000 },
+      );
+      fireEvent.click(run);
+      await waitFor(() => expect(posted).toHaveLength(1), { timeout: 12000 });
+      await waitFor(() => expect(screen.queryByText(/før siste endring$/)).toBeNull(), {
+        timeout: 12000,
+      });
+      expect(posted).toHaveLength(1);
+    },
+  );
+
+  it(
+    '«Kjør testspørsmålene» pressed again before the run shows starts no second run',
+    { timeout: 30000 },
+    async () => {
+      const posted: string[] = [];
+      await renderLive(publishPage, v3On, (url, method) => {
+        if (/\/eval-runs$/.test(url) && method === 'POST') posted.push(url);
+        if (/\/eval-runs$/.test(url) && method === 'GET' && posted.length)
+          return new Promise<never>(() => undefined) as unknown as Response;
+        return undefined;
+      });
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^Kjør testspørsmålene/ }, { timeout: 12000 }),
+      );
+      await waitFor(() => expect(posted.length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const once = posted.length;
+      fireEvent.click(screen.getByRole('button', { name: /^Kjør testspørsmålene/ }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(posted).toHaveLength(once);
+      expect(once).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it(
+    'shows Publiser as unavailable with the reason while something blocks it',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(publishPage, v3On);
+      await screen.findByRole('heading', { name: 'Må fikses før publisering' }, { timeout: 12000 });
+      const publish = screen.getAllByRole('button', { name: 'Publiser' }).at(-1) as HTMLElement;
+      await waitFor(() => expect(publish.getAttribute('aria-disabled')).toBe('true'));
+      const reason = document.getElementById(publish.getAttribute('aria-describedby') ?? '');
+      const items = screen
+        .getByRole('heading', { name: 'Må fikses før publisering' })
+        .closest('section')
+        ?.querySelectorAll('li').length;
+      expect(reason?.textContent).toContain('«Må fikses før publisering»');
+      if ((items ?? 0) > 1) expect(reason?.textContent).toContain(`${items} punktene`);
+    },
+  );
+
+  it(
+    'lets Publiser try again after a gate refusal and a new passing measurement',
+    { timeout: 40000 },
+    async () => {
+      let publishes = 0;
+      await renderLive(publishPage, v3On, (url, method) => {
+        if (method === 'POST' && /\/definitions$/.test(url)) {
+          publishes += 1;
+          if (publishes === 1)
+            return new Response(
+              JSON.stringify({
+                title: 'Avvist',
+                status: 422,
+                errors: [
+                  {
+                    path: 'spec.evaluation',
+                    message: 'refused by evaluation gates (andel-bestatt)',
+                  },
+                ],
+              }),
+              { status: 422, headers: { 'content-type': 'application/problem+json' } },
+            );
+        }
+        return noGates(url, method);
+      });
+      const publish = async () => {
+        const button = (await screen.findAllByRole('button', { name: 'Publiser' })).at(
+          -1,
+        ) as HTMLElement;
+        await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull(), {
+          timeout: 12000,
+        });
+        fireEvent.click(button);
+      };
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Bekreft risikonivå' }, { timeout: 12000 }),
+      );
+      await publish();
+      await waitFor(() => expect(publishes).toBe(1), { timeout: 12000 });
+      await screen.findByRole('heading', { name: 'Må fikses før publisering' }, { timeout: 12000 });
+
+      window.location.hash = '#/services/rapportassistenten/quality';
+      await screen.findByRole('table', { name: 'I bruk mot testutgaven' }, { timeout: 12000 });
+      window.location.hash = publishPage;
+      await publish();
+      await waitFor(() => expect(publishes).toBe(2), { timeout: 12000 });
+    },
+  );
+
+  it('asks for the risk level with one control only', { timeout: 30000 }, async () => {
+    await renderLive(publishPage, v3On);
+    await screen.findByRole('heading', { name: 'Risiko og KI-forordningen' }, { timeout: 12000 });
+    expect(screen.queryByRole('checkbox', { name: /er fortsatt riktig/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Bekreft risikonivå' })).toHaveLength(1);
+  });
+
+  it('marks no tab as current on the publish page', { timeout: 30000 }, async () => {
+    await renderLive(publishPage, v3On);
+    await screen.findByRole('heading', { name: /^Publiser / }, { timeout: 12000 });
+    expect(screen.queryAllByRole('tab', { selected: true })).toHaveLength(0);
+  });
+
+  it('says everything in the testutgave goes out together', { timeout: 30000 }, async () => {
+    await renderLive(publishPage, v3On);
+    expect(
+      await screen.findByText('Alt under går ut samtidig.', undefined, { timeout: 12000 }),
+    ).toBeTruthy();
+  });
+});

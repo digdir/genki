@@ -6,6 +6,15 @@ export interface FlagsMockOptions {
   tenant?: Partial<Record<FlagKey, boolean>>;
 }
 
+export const flagsFromSetting = (setting: string | undefined): Partial<Record<FlagKey, boolean>> =>
+  Object.fromEntries(
+    (setting ?? '')
+      .split(',')
+      .map((key) => key.trim())
+      .filter(isFlagKey)
+      .map((key) => [key, true]),
+  );
+
 export const flagsMock = (options: FlagsMockOptions = {}): MockHandler => {
   const person = new Map(Object.entries(options.person ?? {}) as [FlagKey, boolean][]);
   const tenant = new Map(Object.entries(options.tenant ?? {}) as [FlagKey, boolean][]);

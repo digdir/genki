@@ -120,6 +120,7 @@ export interface TimelineStep {
   finishReason?: string;
   refusalCategory?: string;
   iteration?: number;
+  phase?: string;
   warning?: true;
   raw?: unknown;
 }
@@ -273,6 +274,7 @@ export interface FeedbackItem {
   question?: string;
   rating: 'up' | 'down';
   comment?: string;
+  reasons?: string[];
   at: string;
 }
 

@@ -35,8 +35,8 @@ const serviceAllowing = (residency: string | undefined): ServiceDefinition => {
 const pickBorealis = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Bytt modell' }));
   const dialog = screen.getByRole('dialog');
-  fireEvent.click(within(dialog).getByRole('radio', { name: /^Borealis-27B/ }));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Bruk Borealis-27B' }));
+  fireEvent.click(within(dialog).getByRole('radio', { name: /^Borealis 27B/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Bruk Borealis 27B' }));
 };
 
 describe("picking a model leaves the service's data requirement alone", () => {

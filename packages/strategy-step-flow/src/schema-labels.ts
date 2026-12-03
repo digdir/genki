@@ -34,8 +34,12 @@ export const stepFlowConfigSchemaLabels: SchemaLabels = {
 };
 
 const nb = {
-  agent: { label: 'Tjeneste som søker selv i steget' },
-  variant: { label: 'Variant' },
+  agent: { label: 'Innstillinger for agenten' },
+  variant: {
+    label: 'Kjøremåte',
+    help: 'Navnet sporingen viser. Begge kjører den samme agentløkken i dag.',
+    values: { bundled: 'Samlet', faithful: 'Trinnvis' },
+  },
   retrieval: { label: 'Overstyring av søket' },
   serviceSettings: { label: 'Bruk tjenestens innstillinger for agenten' },
   prompt: { label: 'Tekst til den som godkjenner' },
@@ -105,8 +109,12 @@ const nb = {
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
-  agent: { label: 'Service that searches by itself in the step' },
-  variant: { label: 'Variant' },
+  agent: { label: 'Agent settings' },
+  variant: {
+    label: 'Mode',
+    help: 'The name the trace shows. Both run the same agent loop today.',
+    values: { bundled: 'Bundled', faithful: 'Step by step' },
+  },
   retrieval: { label: 'Search overrides' },
   serviceSettings: { label: "Use the service's settings for the agent" },
   prompt: { label: 'Text for the person who approves' },

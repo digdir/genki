@@ -47,8 +47,22 @@
           "type": "string",
           "enum": ["bundled", "faithful"],
           "x-label": {
-            "nb": "Variant",
-            "en": "Variant"
+            "nb": "Kjøremåte",
+            "en": "Mode"
+          },
+          "x-help": {
+            "nb": "Navnet sporingen viser. Begge kjører den samme agentløkken i dag.",
+            "en": "The name the trace shows. Both run the same agent loop today."
+          },
+          "x-enumLabels": {
+            "bundled": {
+              "nb": "Samlet",
+              "en": "Bundled"
+            },
+            "faithful": {
+              "nb": "Trinnvis",
+              "en": "Step by step"
+            }
           },
           "x-widget": "select"
         },
@@ -60,8 +74,8 @@
           },
           "additionalProperties": {},
           "x-label": {
-            "nb": "Tjeneste som søker selv i steget",
-            "en": "Service that searches by itself in the step"
+            "nb": "Innstillinger for agenten",
+            "en": "Agent settings"
           },
           "x-widget": "map"
         },

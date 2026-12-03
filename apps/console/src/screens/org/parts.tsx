@@ -55,7 +55,10 @@ export const statusLabels: Record<TenantStatus, [PlainKey, Tone]> = {
   paused: ['org.statusPaused', 'neutral'],
 };
 
-const flagNames: Record<string, PlainKey> = { blockStudio: 'org.flagBlockStudio' };
+const flagNames: Record<string, PlainKey> = {
+  blockStudio: 'org.flagBlockStudio',
+  serviceV3: 'org.flagServiceV3',
+};
 
 export const flagName = (key: string, t: T) => {
   const named = flagNames[key];

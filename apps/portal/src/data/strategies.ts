@@ -31,6 +31,7 @@ export interface StrategyEntry {
   title: UiText;
   description: UiText;
   pipeline: { title: UiText; description: UiText; repeats?: true }[];
+  phases?: { settings?: string[]; models?: PhaseModel[] }[];
   newConfig: Record<string, unknown>;
   takes: { instructions: ConfigUse; examples: ConfigUse };
   defaultInstructions?: {
@@ -40,6 +41,11 @@ export interface StrategyEntry {
     layered?: true;
   };
   schema: string;
+}
+
+export interface PhaseModel {
+  use: string;
+  fallback?: string;
 }
 
 export interface PlatformStrategy {
@@ -100,6 +106,18 @@ export const writePath = (config: Raw, path: string[], value: unknown): Raw => {
 };
 
 export const strategyEntry = (id: string | undefined) => catalogue.find((s) => s.id === id);
+
+/** The model ids a phase calls: a role's own model, else its fallback, else the primary model. */
+export const phaseModelIds = (
+  models: readonly PhaseModel[],
+  model: { primary: string; roles?: Record<string, string> },
+): string[] => {
+  const slot = (use: string) => (use === 'primary' ? model.primary : model.roles?.[use]);
+  const ids = models.map(
+    (m) => slot(m.use) ?? (m.fallback ? slot(m.fallback) : undefined) ?? model.primary,
+  );
+  return [...new Set(ids)];
+};
 
 export const defaultInstructionsOf = (id: string | undefined, locale: Locale) => {
   const found = strategyEntry(id)?.defaultInstructions;

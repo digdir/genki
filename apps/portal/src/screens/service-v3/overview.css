@@ -1,0 +1,198 @@
+.v3-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-gap-section);
+}
+
+.v3-overview .v3-layout-main {
+  container: overview / inline-size;
+}
+
+.v3-overview-needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+  padding: var(--ds-size-4) var(--v3-card-pad);
+  border: 1px solid var(--ds-color-warning-border-subtle);
+  border-radius: var(--v3-radius);
+  background: var(--ds-color-warning-background-tinted);
+}
+
+.v3-overview-need-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+}
+
+.v3-overview-need-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ds-size-2) var(--ds-size-4);
+}
+
+.v3-overview-health {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-3);
+}
+
+.v3-overview-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ds-size-2);
+  min-block-size: var(--ds-size-9);
+}
+
+.v3-overview-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-size-3);
+}
+
+.v3-overview-tile[data-wide] {
+  grid-column: span 2;
+}
+
+@container overview (max-width: 640px) {
+  .v3-overview-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.v3-overview-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-1);
+  padding: var(--ds-size-4);
+  border: 1px solid var(--ds-color-neutral-border-subtle);
+  border-radius: var(--v3-radius);
+  background: var(--ds-color-neutral-background-default);
+  color: var(--ds-color-neutral-text-default);
+  text-decoration: none;
+}
+
+.v3-overview-tile:hover {
+  border-color: var(--ds-color-neutral-border-default);
+}
+
+.v3-overview-tile:focus-visible {
+  outline: var(--ds-border-width-focus) solid var(--ds-color-focus-outer);
+  outline-offset: 2px;
+}
+
+.v3-overview-tile-label,
+.v3-overview-tile-sub {
+  font-size: var(--ds-body-sm-font-size);
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-overview-tile-value {
+  white-space: nowrap;
+  color: var(--ds-color-neutral-text-default);
+  font-size: var(--ds-heading-xs-font-size);
+  font-weight: var(--ds-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-overview-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  gap: var(--ds-size-2) var(--ds-size-5);
+  margin: 0;
+  font-size: var(--ds-body-sm-font-size);
+}
+
+.v3-overview-facts dt {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-overview-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.v3-overview-facts[data-side] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  font-size: inherit;
+}
+
+.v3-overview-facts[data-side] dt:not(:first-child) {
+  margin-block-start: var(--ds-size-3);
+}
+
+.v3-overview :is(td, th):first-child {
+  white-space: nowrap;
+}
+
+@container overview (max-width: 800px) {
+  .v3-overview-facts {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+}
+
+.v3-overview-from {
+  font-size: var(--ds-body-sm-font-size);
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-overview-period {
+  margin-inline-start: auto;
+}
+
+.v3-overview-verdict {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+}
+
+.v3-overview-verdict[data-tone='ok'] svg {
+  color: var(--ds-color-success-text-subtle);
+}
+
+.v3-overview-empty {
+  margin: 0;
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-overview-tile-bars {
+  margin-top: auto;
+  padding-top: var(--ds-size-2);
+}
+
+.v3-overview-open {
+  all: unset;
+  cursor: pointer;
+  color: var(--ds-color-accent-text-default);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.v3-overview-open:focus-visible {
+  outline: var(--ds-border-width-focus) solid var(--ds-color-focus-outer);
+  outline-offset: 2px;
+}
+
+.v3-overview-open[aria-current] {
+  font-weight: var(--ds-font-weight-medium);
+}
+
+.v3-overview-meta {
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-overview-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-size-1) var(--ds-size-3);
+}
+
+.v3-overview-line {
+  display: block;
+}

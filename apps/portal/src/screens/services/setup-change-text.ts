@@ -1,5 +1,6 @@
 import type { PlainKey, T } from '../../i18n';
 import type { ChangeArea, DraftChange } from './setup-diff';
+import { designChangeText, sourceRuleValue } from '../service-v3/design-changes';
 
 export const areaLabelKeys: Record<ChangeArea, PlainKey> = {
   purpose: 'setupList.areaPurpose',
@@ -36,6 +37,7 @@ export interface ChangeNames {
   dataset: (ref: string) => string;
   model: (id: string) => string;
   tool: (ref: string) => string;
+  gate?: (id: string) => string;
 }
 
 export const guardName = (t: T, key: string) => {
@@ -51,7 +53,13 @@ const byKind = <K extends string>(
 export const changeLabel = (t: T, c: DraftChange) =>
   c.topic === 'instructions' || c.topic === 'examples' || c.topic === 'languages'
     ? t('setupList.areaInstructions')
-    : t(areaLabelKeys[c.area]);
+    : c.topic === 'design'
+      ? t('v3Frame.tabInterface')
+      : c.topic === 'sourceRule'
+        ? t('v3Setup.claimRow')
+        : c.topic === 'gate'
+          ? t('v3Frame.tabQuality')
+          : t(areaLabelKeys[c.area]);
 
 export const changeText = (t: T, c: DraftChange, names: ChangeNames): string => {
   const subject = c.subject ?? '';
@@ -160,6 +168,17 @@ export const changeText = (t: T, c: DraftChange, names: ChangeNames): string => 
       return t('serviceDraft.changeChannels');
     case 'quality':
       return t('serviceDraft.changeQuality');
+    case 'design':
+      return designChangeText(t, c);
+    case 'sourceRule':
+      return t('v3Frame.sourceRule', {
+        before: sourceRuleValue(t, c.before),
+        after: sourceRuleValue(t, c.after),
+      });
+    case 'gate':
+      return t(c.kind === 'removed' ? 'v3Frame.gateOff' : 'v3Frame.gateOn', {
+        name: names.gate?.(subject) ?? subject,
+      });
     default:
       return c.area === 'model' && !subject
         ? t('serviceDraft.changeModelOther')

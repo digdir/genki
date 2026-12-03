@@ -1,0 +1,32 @@
+.v3-status-button.ds-button {
+  font-weight: inherit;
+  text-align: start;
+  padding-inline: 8px;
+  min-block-size: 0;
+}
+
+.v3-status-pop.v3-status-pop:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  inline-size: min(420px, calc(100vw - 32px));
+  max-inline-size: min(420px, calc(100vw - 32px));
+}
+
+.v3-status-list {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v3-status-where {
+  margin: 0;
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-status-button .v3-status-text {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}

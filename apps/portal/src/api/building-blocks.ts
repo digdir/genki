@@ -184,7 +184,7 @@ export interface ApprovalRequest {
   decision?: LoggedChange;
 }
 
-export type RegistrationType = 'mcp' | 'openapi' | 'a2a' | 'extension_point' | 'skill_package';
+export type RegistrationType = 'mcp' | 'openapi' | 'a2a';
 
 export interface RegistrationAuth {
   kind: 'none' | 'bearer' | 'api-key' | 'maskinporten' | 'oauth-client-credentials';
@@ -201,7 +201,6 @@ export interface RegistrationInput {
   id?: string;
   endpoint?: string;
   auth?: RegistrationAuth;
-  extensionPoint?: ExtensionPoint;
   document?: string;
   documentUrl?: string;
   operations?: string[];

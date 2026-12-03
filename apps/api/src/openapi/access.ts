@@ -538,7 +538,6 @@ const RegistrationInput = z
         scope: z.string().optional(),
       })
       .optional(),
-    extensionPoint: z.string().optional(),
     document: z.string().optional(),
     documentUrl: z.string().optional(),
     operations: z.array(z.string()).optional(),
@@ -2176,7 +2175,6 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
       422: blockProblem('The contract tests failed; `contractTests` has every result'),
-      501: blockProblem('This registration type is not supported yet'),
     },
   }),
   createRoute({
@@ -2212,7 +2210,6 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
         endpoint: queryParam('endpoint', 'Address of the service.'),
         auth: queryParam('auth', 'Auth kind.'),
         secret: queryParam('secret', 'Secret name for the auth.'),
-        extensionPoint: queryParam('extensionPoint', 'For extension points.'),
       }),
     },
     responses: {
@@ -2248,7 +2245,6 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
       401: unauthorized,
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
-      501: blockProblem('This registration type is not supported yet'),
     },
   }),
   createRoute({

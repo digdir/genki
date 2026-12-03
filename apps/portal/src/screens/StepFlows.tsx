@@ -5,15 +5,19 @@ import { BackLink } from '../components/BackLink';
 import { HeadingSkeleton } from '../components/Skeleton';
 import { LinkTabs } from '../components/LinkTabs';
 import { NotAvailable } from '../components/NotAvailable';
+import { useFlag } from '../flags';
 import { useAsync } from '../hooks';
 import { useT } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { useRights } from '../Shell';
 import { Loading } from '../states';
+import { blockDefFromSchema } from '../data/step-blocks';
+import { registerBlocks } from '../data/stepflows';
 import { stepFlowHref } from './buildingblocks/block-types';
 import { StepFlowView } from './buildingblocks/StepFlowView';
 import { FlowVersions } from './stepflows/FlowVersions';
 import { LiveWorkspace } from './stepflows/LiveWorkspace';
+import { fromDefinition } from './stepflows/model';
 import { UseInService } from './stepflows/UseInService';
 
 type Service = { id: string; name: string };
@@ -47,6 +51,21 @@ const PublishedFlow = ({
   const [using, setUsing] = useState(false);
   const version = Number(item.latestVersion ?? item.version);
   const suffix = service ? `?service=${encodeURIComponent(service.id)}` : '';
+  const v3 = useFlag('serviceV3');
+  const [steps] = useAsync(
+    async (signal) => {
+      if (!using || !v3) return undefined;
+      const [catalog, found] = await Promise.all([
+        api.listStepBlocks(tenant, signal).catch(() => undefined),
+        api.blocks.flowDefinition(tenant, item.id, signal),
+      ]);
+      if (!Array.isArray(catalog)) return {};
+      registerBlocks(Object.fromEntries(catalog.map((b) => [b.name, blockDefFromSchema(b, t)])));
+      const { input, steps } = fromDefinition(found.definition, { version }, t);
+      return { input, steps };
+    },
+    [api, tenant, item.id, version, using, v3, t],
+  );
   return (
     <div className="stack">
       <div className="stack-sm">
@@ -109,7 +128,13 @@ const PublishedFlow = ({
         <UseInService
           api={api}
           tenant={tenant}
-          flow={{ id: item.id, version, name: item.name }}
+          flow={{
+            id: item.id,
+            version,
+            name: item.name,
+            ...(steps.status === 'ready' ? steps.data : undefined),
+          }}
+          checking={steps.status === 'loading'}
           {...(service ? { service: service.id } : {})}
           onClose={() => setUsing(false)}
         />

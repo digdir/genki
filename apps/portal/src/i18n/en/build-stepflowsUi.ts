@@ -187,7 +187,14 @@ export const stepflowsUi = {
     useService: 'Service',
     useHelp: 'Type to search the services in the organisation.',
     useLoading: 'Fetching the services',
-    useNoServices: 'The organisation has no published services yet.',
+    useNoServices: 'The organisation has no services yet.',
+    useUnpublished: '{name} (not published)',
+    useWayChange:
+      'The way of working changes from "{from}" to "Fixed workflow". The instructions come along, the other settings for "{from}" do not.',
+    useHasErrors: {
+      one: 'The workflow has 1 error. Fix it before you use the flow in a service.',
+      other: 'The workflow has {count} errors. Fix them before you use the flow in a service.',
+    },
     useClear: 'Clear the service choice',
     useServiceRequired: 'Choose a service.',
     usePin: 'Connect to the service',
@@ -399,7 +406,7 @@ export const stepflowsUi = {
     elsewhereHeading: 'Other places that show workflows',
     elsewhereBlocks: 'Catalogue shows Workflows as a type and links here.',
     elsewhereService:
-      'In a service: Technical, Workflow. There you choose the flow and the edition, and "Edit the workflow" opens it here with "Back to the service".',
+      'In a service, you see the steps where the way of working is chosen, and can open the flow here with a link back to the service.',
     elsewhereStepTypes:
       'Step types, such as "Call an operation", are parts of a flow and are shown in the editor, not in this list.',
     back: 'Workflows',

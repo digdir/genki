@@ -569,6 +569,7 @@ export const qualityArea = {
     feedbackNoneInFilter: 'Ingen tilbakemeldinger de siste 30 dagene passer valget.',
     thumbUp: 'Tommel opp',
     thumbDown: 'Tommel ned',
+    feedbackAnonymous: 'Anonymt. Navn fjernes fra teksten.',
     noQuestion: 'Spørsmålet er ikke tilgjengelig',
     allFeedback: 'Se alle tilbakemeldinger',
     proposalsLink: 'Forslag fra tilbakemeldinger',

@@ -22,14 +22,14 @@ export interface UsageModelInfo {
 export const usageModels: UsageModelInfo[] = [
   {
     id: 'aivar/borealis-27b',
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     via: 'AIVAR',
     location: 'Norge',
     pricePer1000Ore: 0.5,
   },
   {
     id: 'aivar/qwen3.8-27b',
-    name: 'Qwen3.8-27B',
+    name: 'Qwen3 8B',
     via: 'AIVAR',
     location: 'Norge',
     pricePer1000Ore: 0.6,

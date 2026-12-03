@@ -128,6 +128,7 @@ import {
   type FileInput,
 } from './setup-area-views';
 import { MoreSources, ResultWish } from './not-yet-saved';
+import { useFlag } from '../../flags';
 
 export interface OperationModelChoice {
   kind: string;
@@ -2157,6 +2158,14 @@ export const SetupTab = ({
   const liveToolName = (ref: string) => liveTool(ref)?.name ?? toolName(ref);
   const liveToolText = (ref: string) =>
     liveTool(ref)?.description ?? tools.find((x) => x.ref === ref)?.reach;
+  const toolsByWhatTheyDo = useFlag('serviceV3');
+  const toolRowText = (ref: string) => {
+    if (toolsByWhatTheyDo && ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
+    const described = toolsByWhatTheyDo ? liveTool(ref)?.description : undefined;
+    return described
+      ? { title: described, text: liveToolName(ref) }
+      : { title: liveToolName(ref), text: liveToolText(ref) };
+  };
 
   if (area) {
     const askButton = (question: PlainKey) => <AskChip label={t(question)} onAsk={ask} />;
@@ -2200,8 +2209,7 @@ export const SetupTab = ({
               rows={[
                 ...toolRefs.map((ref) => ({
                   key: ref,
-                  title: liveToolName(ref),
-                  text: liveToolText(ref),
+                  ...toolRowText(ref),
                   tag: !inUse
                     ? undefined
                     : inUseTools.includes(ref)
@@ -2209,7 +2217,7 @@ export const SetupTab = ({
                       : t('setupList.tagNew'),
                   action: {
                     label: t('setup.remove'),
-                    aria: t('setupList.removeNamed', { name: liveToolName(ref) }),
+                    aria: t('setupList.removeNamed', { name: toolRowText(ref).title }),
                     onClick: () => patch((cur) => withTool(cur.spec, ref, false)),
                   },
                 })),

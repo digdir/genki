@@ -295,6 +295,7 @@ export const runSummary = (
     judges: run.provenance.judges,
     ...(stale.length > 0 ? { staleJudges: stale } : {}),
     cost: usage ? usage.costMicroNok : null,
+    ...(run.usage?.answers ? { answerCost: run.usage.answers.costMicroNok } : {}),
     tokens: { input: usage?.inputTokens ?? 0, output: usage?.outputTokens ?? 0 },
     ...(run.error ? { error: run.error } : {}),
     sinkJudges: sinkJudgesOf(run, isSinkJudge, agreements),

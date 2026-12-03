@@ -101,12 +101,19 @@ const setSummary = (set: TestSet) => {
 };
 
 const costless = <
-  T extends { cost?: unknown; tokens?: unknown; usdNok?: unknown; sinkJudges?: object[] },
+  T extends {
+    cost?: unknown;
+    answerCost?: unknown;
+    tokens?: unknown;
+    usdNok?: unknown;
+    sinkJudges?: object[];
+  },
 >(
   view: T,
 ) => {
   const shown: Partial<T> = { ...view };
   delete shown.cost;
+  delete shown.answerCost;
   delete shown.tokens;
   delete shown.usdNok;
   delete (shown as { sinkOthers?: unknown }).sinkOthers;

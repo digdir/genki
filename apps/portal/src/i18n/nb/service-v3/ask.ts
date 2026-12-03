@@ -1,0 +1,25 @@
+import { defineNamespace } from '@genai/i18n';
+
+export const v3Ask = defineNamespace({
+  topic: 'Om: {topic}',
+  intro: 'Spør om tjenesten, eller be om en endring. Ingenting endres før du trykker Bruk.',
+  improve: 'Forbedre instruksjonene',
+  instructions: 'Instruksjoner',
+  proposalTitle: 'Forslag: {what}',
+  diffLabel: 'Endringen',
+  apply: 'Bruk',
+  discard: 'Forkast',
+  applied: 'Brukt i testutgaven',
+  discarded: 'Forkastet',
+  tryQuestions: 'Prøv forslaget',
+  sameAsBefore: 'Samme svar som før',
+  withoutProposal: 'Svar uten forslaget',
+  thinking: 'Tenker …',
+  rejected: 'Ikke foreslått: {what}. {reason}',
+  unavailable: 'Spør er ikke tilgjengelig akkurat nå.',
+  budget: 'Dagens grense for Spør er brukt opp.',
+  retry: 'Prøv igjen',
+  composer: 'Spør om tjenesten …',
+  composerLabel: 'Spørsmål om tjenesten',
+  send: 'Send',
+});

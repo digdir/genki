@@ -90,7 +90,7 @@ const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
     (m, t) => t('unmaskedInput.refused', { kind: mediaKind(t, m[1] ?? ''), mediaType: m[1] ?? '' }),
   ],
   [
-    /^refused by evaluation gates \(([^)]*)\)/,
+    /^(?:refused by evaluation gates|avvist av evalueringsportene) \(([^)]*)\)/,
     (m, t) =>
       t('service.gatesRefused', {
         gates: (m[1] ?? '')

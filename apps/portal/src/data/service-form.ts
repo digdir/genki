@@ -1,5 +1,6 @@
 import {
   applySpec,
+  asServiceDefinition,
   renamed,
   type DatasetRef,
   type ExposureKey,
@@ -356,6 +357,18 @@ export const slug = (t: string) =>
     .replace(/^-|-$/g, '');
 
 export const autoPublicName = (name: string) => (slug(name) ? `${slug(name)}__default` : '');
+
+export const serviceFromTemplate = (
+  template: Record<string, unknown>,
+  name: string,
+): ServiceDefinition =>
+  renamed(
+    applySpec(asServiceDefinition(template), (d) => ({
+      purpose: '',
+      ...withPublicName(d.spec, autoPublicName(name)),
+    })),
+    name,
+  );
 
 export const datasetRef = (name: string, tenant: string) =>
   name.includes('/') ? name : `${tenant}/${slug(name)}`;

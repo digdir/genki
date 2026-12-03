@@ -5,6 +5,7 @@ import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { strategyRoutes } from '../../mock/strategies';
 import { kari } from '../../test-utils';
+import { describeProblem } from './publish';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -174,6 +175,18 @@ const publishFromHeader = async (fetch: typeof globalThis.fetch) => {
   return page;
 };
 
+describe('a quality requirement refusing the publish', () => {
+  it('names the requirements in plain words when the API refuses in bokmål', () => {
+    const { message } = describeProblem({
+      path: 'spec.evaluation',
+      message: 'avvist av evalueringsportene (andel-bestatt); kjør testsettene først',
+    });
+    expect(message).toBe(
+      'Kravene «andel-bestatt» er ikke oppfylt. Kjør testsettene på testutgaven først.',
+    );
+  });
+});
+
 describe('publishing the draft in live mode', () => {
   it('says users get everything in the test edition and goes back to Oppsett on Avbryt without publishing', async () => {
     const { fetch, posts } = platform({});
@@ -260,7 +273,12 @@ describe('publishing the draft in live mode', () => {
 
   it('explains in plain words which quality requirements stopped the publish, never the raw gate error', async () => {
     const { fetch } = platform({
-      publish: [{ path: 'spec.evaluation', message: 'refused by evaluation gates (sourceHit)' }],
+      publish: [
+        {
+          path: 'spec.evaluation',
+          message: 'refused by evaluation gates (sourceHit)',
+        },
+      ],
     });
     const page = await publishFromHeader(fetch);
 

@@ -8,6 +8,8 @@ import { playgroundUi } from './build-playgroundUi';
 import { blocksUi } from './build-blocksUi';
 import { designUi } from './build-designUi';
 import { themeUi } from './build-themeUi';
+import { serviceV3Ui } from './build-serviceV3Ui';
+import { catalogueUi } from './build-catalogueUi';
 
 export const build = {
   ...servicesUi,
@@ -20,4 +22,6 @@ export const build = {
   ...blocksUi,
   ...designUi,
   ...themeUi,
+  ...serviceV3Ui,
+  ...catalogueUi,
 } as const;

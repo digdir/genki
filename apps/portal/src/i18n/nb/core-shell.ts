@@ -143,6 +143,9 @@ export const profile = defineNamespace({
   flagBlockStudio: 'Ny utforming',
   flagBlockStudioText:
     'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
+  flagServiceV3: 'Ny tjenesteside og Katalog',
+  flagServiceV3Text:
+    'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med oppskrifter.',
   flagForYou: 'Slå på for meg',
   flagForOrganisation: 'På for hele {name}',
   flagFollowOrganisation: 'Følg virksomhetens valg',

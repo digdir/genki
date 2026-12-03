@@ -26,6 +26,7 @@ export interface Left {
   /** An address in the portal; a part of this page uses `on`. */
   href?: string;
   on?: 'risk' | 'guards';
+  gate?: boolean;
 }
 
 export const ConfirmedTag = ({ confirmed }: { confirmed: boolean }) => {

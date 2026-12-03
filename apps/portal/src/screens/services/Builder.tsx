@@ -9,7 +9,12 @@ import {
   TabsPanel,
   TabsTab,
 } from '@digdir/designsystemet-react';
-import { ExternalLinkIcon, PlayIcon, TrashIcon } from '@navikt/aksel-icons';
+import {
+  ExternalLinkIcon,
+  MenuElipsisHorizontalIcon,
+  PlayIcon,
+  TrashIcon,
+} from '@navikt/aksel-icons';
 import { Icon } from '../../components/Icon';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
@@ -60,6 +65,7 @@ import {
   variantsOf,
   withExamples,
   withPublicName,
+  serviceFromTemplate,
 } from '../../data/service-form';
 import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
 import { useFormat, useLocale } from '@genai/i18n/react';
@@ -169,6 +175,13 @@ import {
   withUnmaskedInput,
 } from '../../data/unmasked-input';
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
+import { useFlag } from '../../flags';
+import { openRecipeSave } from '../service-v3/recipe-save';
+import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
+import { TestEditionMenu } from '../service-v3/Frame';
+import { catalogName, v3Changes } from '../service-v3/design-changes';
+import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
+import { v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
 import '../service/service.css';
 
 const setupSections: SectionId[] = [
@@ -265,15 +278,6 @@ const riskLabelKey: Record<string, PlainKey> = {
   high: 'setup.riskHigh',
 };
 
-const fromTemplate = (template: Record<string, unknown>, name: string): ServiceDefinition =>
-  renamed(
-    applySpec(asServiceDefinition(template), (d) => ({
-      purpose: '',
-      ...withPublicName(d.spec, autoPublicName(name)),
-    })),
-    name,
-  );
-
 export const newServiceInit = (
   job: JobId,
   userText: string,
@@ -287,7 +291,7 @@ export const newServiceInit = (
     return {
       id: 'new',
       isNew: true,
-      definition: template ? fromTemplate(template, name) : exampleTemplate(job, name),
+      definition: template ? serviceFromTemplate(template, name) : exampleTemplate(job, name),
       messages: [],
       extraCards: {},
       versions: [],
@@ -360,6 +364,13 @@ export const Builder = ({
   const tRef = useRef(t);
   tRef.current = t;
   const narrow = useNarrow();
+  const v3 = useFlag('serviceV3');
+  const v3Moved = v3
+    ? v3Redirect(init.id === 'new' ? 'new' : init.id, routeSection, detail, edition)
+    : undefined;
+  useEffect(() => {
+    if (v3Moved) redirectFrom(route, `#${v3Moved}`);
+  }, [v3Moved, route]);
   const [catalog] = useAsync(
     (signal) => (live ? api.listModels({}, signal) : Promise.resolve([])),
     [api, live],
@@ -537,6 +548,14 @@ export const Builder = ({
     editsRef.current += 1;
     setEdits(editsRef.current);
     setFiles((current) => ({ ...current, [path]: text }));
+  }, []);
+  const removeFile = useCallback((path: string) => {
+    if (readOnlyRef.current || !(path in filesRef.current)) return;
+    unsaved.current = true;
+    setSaveState('unsaved');
+    editsRef.current += 1;
+    setEdits(editsRef.current);
+    setFiles(({ [path]: _removed, ...rest }) => rest);
   }, []);
   const replaceWith = (next: ServiceDefinition) =>
     change((d) => renamed({ ...d, spec: next.spec }, next.metadata.name ?? ''));
@@ -951,6 +970,13 @@ export const Builder = ({
   const saveDraftRef = useRef(saveDraft);
   saveDraftRef.current = saveDraft;
   useEffect(() => () => void saveDraftRef.current(), []);
+  const pageOpen = useRef(true);
+  useEffect(() => {
+    pageOpen.current = true;
+    return () => {
+      pageOpen.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!remoteDraft || remoteDraft.revision === revisionRef.current || unsaved.current) return;
@@ -1110,7 +1136,9 @@ export const Builder = ({
     service: isNew ? 'new' : id,
     definition: () => definitionRef.current,
     onMessage: pushMsg,
-    onApply: applyProposal,
+    // v3 writes a proposal only on «Bruk».
+    onApply: v3 ? () => undefined : applyProposal,
+    applyOnArrival: !v3,
   });
 
   const send = (text: string) => {
@@ -1934,9 +1962,13 @@ export const Builder = ({
   const deleteQuestion =
     canDelete && deleting ? (
       <Alert data-color="danger" data-size="sm">
-        <Paragraph data-size="sm">{t('services.deleteDraftQuestion', { name })}</Paragraph>
+        <Paragraph data-size="sm">
+          {t(v3 ? 'v3Frame.deleteTestQuestion' : 'services.deleteDraftQuestion', { name })}
+        </Paragraph>
         {deleting === 'failed' ? (
-          <Paragraph data-size="sm">{t('services.deleteDraftFailed')}</Paragraph>
+          <Paragraph data-size="sm">
+            {t(v3 ? 'v3Frame.deleteTestFailed' : 'services.deleteDraftFailed')}
+          </Paragraph>
         ) : null}
         {deleting === 'busy' ? null : (
           <div className="actions">
@@ -1946,7 +1978,7 @@ export const Builder = ({
               data-size="sm"
               onClick={() => void deleteDraft()}
             >
-              {t('services.deleteDraft')}
+              {t(v3 ? 'v3Frame.deleteTest' : 'services.deleteDraft')}
             </Button>
             <Button variant="secondary" data-size="sm" onClick={() => setDeleting(undefined)}>
               {t('common.cancel')}
@@ -2017,6 +2049,16 @@ export const Builder = ({
           onAdded={clearAdding}
           onFullscreen={() => go('interface', '/preview')}
           onExitFullscreen={() => go('interface')}
+          published={!isNew}
+          readOnly={v3 && readOnly}
+          previewAddress={
+            v3
+              ? (host) =>
+                  showsInUse && host
+                    ? t('v3Frame.previewInUse', { address: host })
+                    : t(showsInUse ? 'v3Frame.editionInUse' : 'v3Frame.previewTest')
+              : undefined
+          }
         />
       );
     if (section === 'advanced') {
@@ -2216,7 +2258,7 @@ export const Builder = ({
             </Link>
           </Paragraph>
         </Alert>
-      ) : problems ? (
+      ) : problems && !(v3 && problems.refusedByGates && problems.errors.every(isGateProblem)) ? (
         <Alert data-color="danger" data-size="sm" role="alert">
           <Paragraph data-size="sm">
             {problems.refusedByGates
@@ -2534,6 +2576,7 @@ export const Builder = ({
     const where = area === 'risk' ? 'risk' : area === 'guards' ? 'guards' : undefined;
     return {
       key,
+      ...(isGateProblem(p) ? { gate: true } : {}),
       text: t('publish.leftProblem', {
         problem: problem.message,
         area: area ? t(areaLabelKeys[area]) : problem.section,
@@ -2704,6 +2747,216 @@ export const Builder = ({
         </div>
       </ServicePageContext.Provider>
     ) : null;
+  if (v3) {
+    const v3Base: ServiceV3Base = {
+      api,
+      tenant,
+      tenantName,
+      live: live === true,
+      id,
+      routeId,
+      isNew,
+      tab: v3TabOf(section),
+      detail,
+      edition,
+      readOnly,
+      canPublish,
+      definition: service,
+      files,
+      inUse: showsInUse ? service : (inUseDefinition ?? publishedDefinition),
+      inUseFiles: inUseBase?.files ?? liveVersion?.files ?? {},
+      inUseVersion: inUseVersion ?? liveVersion?.version,
+      draftRevision,
+      changes: v3Changes(listedChanges, inUseDefinition ?? publishedDefinition, service),
+      changeNames: {
+        ...changeNames,
+        model: (mid) =>
+          (catalog.status === 'ready' ? catalogName(catalog.data, mid) : undefined) ??
+          changeNames.model(mid),
+      },
+      checkProblems,
+      patch,
+      editFile,
+      removeFile,
+      rename,
+      replace: replaceWith,
+      modelCatalog,
+      datasets: datasetOptions.status === 'ready' ? datasetOptions.data : undefined,
+      tools: toolOptions.status === 'ready' ? toolOptions.data : undefined,
+      yaml,
+      assistant,
+      applyProposal,
+      logView: section === 'log' && detail === 'changes' ? 'changes' : 'answers',
+      isOpen: () => pageOpen.current,
+    };
+    const onPublishPage = section === 'setup' && detail === 'publish' && canPublish && !readOnly;
+    const legacyAdvanced = (item: V3AdvancedItem) =>
+      item === 'limits' ? (
+        <SettingsSection
+          {...screenProps}
+          id={id}
+          readOnly={readOnly || isNew}
+          limits={{
+            logMasked: guardOn(service.spec, 'pii-out-of-log'),
+            own: service.spec.settings ?? {},
+            onLogging: () => go('setup', '/publish'),
+          }}
+        />
+      ) : item === 'channels' ? (
+        isNew ? null : (
+          <>
+            {detail?.split('/')[1] ? null : setup(setupSections, 'channels')}
+            <ServiceChannels
+              api={api}
+              tenant={tenant}
+              service={id}
+              publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
+              onFrontends={setFrontends}
+              frontend={detail?.split('/')[1]}
+              hasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+              listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
+              titled={false}
+              edition={t('v3Frame.editionInUse')}
+            />
+          </>
+        )
+      ) : item === 'access' ? (
+        <>
+          {setup(setupSections, 'risk')}
+          {setup(setupSections, 'guards')}
+        </>
+      ) : item === 'config' ? (
+        <YamlTab api={api} generated={yaml} onApply={(d) => replaceWith(asServiceDefinition(d))} />
+      ) : (
+        setup(setupSections, item)
+      );
+    const v3Notices = (
+      <>
+        {draftBar && !archived && (saveState === 'failed' || saveState === 'conflict') ? (
+          <DraftBar
+            state={saveState}
+            hasDraft={hasDraft}
+            failedAt={failedAt}
+            canEdit={!readOnly}
+            changesHref={publishHref}
+            onSave={() => void saveDraft()}
+            onDiscard={() => setDiscarding(true)}
+          />
+        ) : null}
+        {discarding && liveVersion ? (
+          <DiscardDialog
+            name={name}
+            version={liveVersion.version}
+            items={changeList.map((c) => ({
+              label: changeLabel(t, c),
+              text: changeText(t, c, changeNames),
+            }))}
+            savedAt={savedAt ? dayAndTime(savedAt) : undefined}
+            savedBy={saverOf(savedBy, self)}
+            detailsHref={publishHref}
+            onKeep={() => setDiscarding(false)}
+            onConfirm={discardDraft}
+          />
+        ) : null}
+        {archived && lifecycle ? (
+          <ArchivedBanner
+            api={api}
+            tenant={tenant}
+            id={id}
+            name={service.metadata.name || id}
+            lifecycle={lifecycle}
+            canRestore={rights.has('manage-services')}
+            onChanged={() => {
+              reloadLifecycle();
+              onPublished?.();
+            }}
+          />
+        ) : null}
+        {section === 'setup' ? <HandoverNotice draft={id} /> : null}
+        {openConflicts?.length ? (
+          <DraftOutdated
+            paths={openConflicts.map((c) => c.path)}
+            conflicts={openConflicts}
+            onRebase={rebaseDraft}
+            onResolve={resolveOpenConflicts}
+          />
+        ) : null}
+        {deleteQuestion}
+      </>
+    );
+    const v3More =
+      canPublish && !isNew && lifecycle && !archived ? (
+        <ServiceLifecycle
+          api={api}
+          tenant={tenant}
+          id={id}
+          name={service.metadata.name || id}
+          trigger={<Icon icon={MenuElipsisHorizontalIcon} />}
+          first={[
+            ...(address
+              ? [
+                  {
+                    key: 'open',
+                    label: t('v3Frame.openInUse'),
+                    onSelect: () => window.open(address, '_blank', 'noopener,noreferrer'),
+                  },
+                ]
+              : []),
+            {
+              key: 'recipe',
+              label: t('v3Frame.saveRecipe'),
+              onSelect: openRecipeSave,
+            },
+          ]}
+          onChanged={() => {
+            reloadLifecycle();
+            onPublished?.();
+          }}
+          {...(live ? { onCopy: () => void copyService() } : {})}
+        />
+      ) : canDelete && !deleting ? (
+        <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />
+      ) : null;
+    const v3Publish = onPublishPage
+      ? {
+          blockers: left.map((l) => ({ key: l.key, text: l.text, href: l.href, gate: l.gate })),
+          checking: check?.status === 'checking' || (draftBar && check?.status !== 'done'),
+          problems: draftBar ? publishProblems : publishProblemsAfter,
+          refusedGates: refusedGateIds([...(problems?.errors ?? []), ...checkProblems]),
+          risk: riskToConfirm ? setup(setupSections, 'risk') : null,
+          riskLevel:
+            riskToConfirm && service.spec.riskClass
+              ? t(riskLabelKey[service.spec.riskClass] ?? 'setup.riskLimited')
+              : undefined,
+          firstPublish: !draftBar,
+          onPublish: async (reason: string, stampRisk: boolean) => {
+            try {
+              await doPublish({ reason, include: [], stampRisk, variantChoices });
+            } catch (error) {
+              if (error instanceof ShownRefusal) return;
+              throw error;
+            }
+            if (!(isNew && serverDraft)) go('setup');
+          },
+        }
+      : undefined;
+    return (
+      <TryViewKeeper>
+        <ServicePageContext.Provider value>
+          <ServiceV3Page
+            key={routeId}
+            base={v3Base}
+            name={name}
+            notices={v3Notices}
+            interfaceTab={content}
+            legacyAdvanced={legacyAdvanced}
+            publish={v3Publish}
+            more={v3More}
+          />
+        </ServicePageContext.Provider>
+      </TryViewKeeper>
+    );
+  }
   // The «Grensesnitt» tab's try view goes on while the reader is on another tab of the page.
   return <TryViewKeeper>{firstPublishView ?? publishView ?? page}</TryViewKeeper>;
 };
