@@ -154,7 +154,10 @@ export interface KeptDocumentStore {
    * Marks the tenant's searched conversation files uploaded before the cutoff of their upload folder
    * `deleting`, by the retention job, and gives their ids (ADR 0077, #1170).
    */
-  markConversationFilesExpired(tenant: string, cutoff: (folder: string) => string): Promise<string[]>;
+  markConversationFilesExpired(
+    tenant: string,
+    cutoff: (folder: string) => string,
+  ): Promise<string[]>;
   /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
   deleting(tenant: string): Promise<string[]>;
   /** Restarts the idle clock of the user's documents. */
@@ -237,7 +240,11 @@ export const keptFolderOf = (document: {
  * The scope a document's chunks carry in the private space: `conversation:<id>` for a searched
  * conversation file (#1170), else `project:<id>` or `user:<id>`.
  */
-export const keptScopeOf = (document: { user?: string; project?: string; conversation?: string }) =>
+export const keptScopeOf = (document: {
+  user?: string;
+  project?: string;
+  conversation?: string;
+}) =>
   document.conversation !== undefined
     ? `conversation:${document.conversation}`
     : document.project === undefined

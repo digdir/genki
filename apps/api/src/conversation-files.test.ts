@@ -346,7 +346,9 @@ describe('files for a conversation, searched when too big', () => {
     const at = chunks.findIndex((c) => c.searched_documents !== undefined);
     expect(chunks[at]?.searched_documents).toEqual([{ name: 'arsrapport.txt', state: 'searched' }]);
     const stop = chunks.findIndex((c) =>
-      (c.choices as { finish_reason?: string }[] | undefined)?.some((x) => x.finish_reason === 'stop'),
+      (c.choices as { finish_reason?: string }[] | undefined)?.some(
+        (x) => x.finish_reason === 'stop',
+      ),
     );
     expect(at).toBeGreaterThanOrEqual(0);
     expect(at).toBeLessThan(stop);
@@ -502,11 +504,21 @@ describe('files for a conversation, searched when too big', () => {
       mediaType: 'text/plain',
       body: new TextEncoder().encode(body),
     });
-    const first = await intake.store(principal, [text('a.txt', 'A'.repeat(60))], capability, 'samtale-1');
+    const first = await intake.store(
+      principal,
+      [text('a.txt', 'A'.repeat(60))],
+      capability,
+      'samtale-1',
+    );
     await first.parts;
     await first.asked?.();
 
-    const later = await intake.store(principal, [text('b.txt', 'B'.repeat(60))], capability, 'samtale-1');
+    const later = await intake.store(
+      principal,
+      [text('b.txt', 'B'.repeat(60))],
+      capability,
+      'samtale-1',
+    );
 
     expect(await later.parts).toMatchObject({ searched: ['b.txt'] });
   });
@@ -525,7 +537,13 @@ describe('files for a conversation, searched when too big', () => {
     const capability = `${digdir}/assistent/default`;
     const first = await intake.store(
       principal,
-      [{ name: 'notat.txt', mediaType: 'text/plain', body: new TextEncoder().encode('Kort notat.') }],
+      [
+        {
+          name: 'notat.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Kort notat.'),
+        },
+      ],
       capability,
       'samtale-1',
     );
@@ -710,7 +728,11 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
 
   it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {
     const long = 'Driftsresultatet var 42 millioner kroner i året. '.repeat(170);
-    const page = { mime: 'text/plain', body: { kind: 'text' as const, text: long }, meta: { page: 1 } };
+    const page = {
+      mime: 'text/plain',
+      body: { kind: 'text' as const, text: long },
+      meta: { page: 1 },
+    };
     const { pieces } = conversationPiecesOf({ name: 'arsrapport.pdf', parts: [page] });
 
     expect(pieces.length).toBeGreaterThan(1);
@@ -720,9 +742,12 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
       expect(rest.join('\n\n').length).toBeLessThanOrEqual(conversationPieceLength);
       expect(piece.page).toBe(1);
     }
-    expect(pieces.map((p) => p.text.split('\n\n').slice(1).join('')).join('').replace(/\s/g, '')).toBe(
-      long.replace(/\s/g, ''),
-    );
+    expect(
+      pieces
+        .map((p) => p.text.split('\n\n').slice(1).join(''))
+        .join('')
+        .replace(/\s/g, ''),
+    ).toBe(long.replace(/\s/g, ''));
   });
 
   it('a Word file without parts gets the heading split at 4,000 characters', () => {

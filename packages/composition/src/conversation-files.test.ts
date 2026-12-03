@@ -116,7 +116,7 @@ describe('a conversation file too big for the prompt', () => {
     ).toBeTruthy();
   });
 
-  it("a thread id from A2A or MCP reaches no conversation's files", async () => {
+  it('a thread id from A2A or MCP reaches the files of no conversation', async () => {
     for (const entryPoint of ['a2a', 'mcp', 'rest']) {
       const { deps, written, embedded } = await setUp();
       // The caller names Kari's conversation as its thread: it is still not searched.

@@ -1708,7 +1708,8 @@ export const createPlatform = async (input: PlatformInput) => {
               : undefined;
             const strategy = registered?.strategy.id;
             // A step flow searches only through a step that does (#1170).
-            const flowRef = (config as { strategy?: { flow?: unknown } } | undefined)?.strategy?.flow;
+            const flowRef = (config as { strategy?: { flow?: unknown } } | undefined)?.strategy
+              ?.flow;
             const flowSearches =
               strategy !== 'step-flow' ||
               (typeof flowRef === 'string' &&

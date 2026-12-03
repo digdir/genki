@@ -188,7 +188,11 @@ const embedBatch = 64;
  * on the run and the person's quota (#1170 Q10).
  */
 export const embedOnRun =
-  (open: OpenEmbedder, model: () => string | undefined, admits?: (principal: Principal) => boolean) =>
+  (
+    open: OpenEmbedder,
+    model: () => string | undefined,
+    admits?: (principal: Principal) => boolean,
+  ) =>
   async (ctx: InvocationContext, texts: string[]) => {
     const id = model();
     if (!id) return undefined;
