@@ -159,6 +159,19 @@ describe('a conversation file too big for the prompt', () => {
     expect(written).toHaveLength(1);
   });
 
+  it('the run waits 30 seconds for a file it sent, then answers without it', async () => {
+    const { deps, store } = await setUp({ workerWrites: false });
+    delete deps.waitMs;
+    let clock = 0;
+    deps.now = () => clock;
+    deps.sleep = async (ms) => void (clock += ms);
+
+    await conversationKnowledge(context(), config, deps);
+
+    expect(clock).toBe(30_000);
+    expect((await store.conversationFiles(digdir, 'samtale-1'))[0]?.status).toBe('reading');
+  });
+
   it('the run waits for a file it sent to be written before it searches', async () => {
     const { deps, store, space } = await setUp({ workerWrites: false });
     let polls = 0;

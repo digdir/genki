@@ -324,6 +324,34 @@ describe('files for a conversation, searched when too big', () => {
     ]);
   });
 
+  it('a streamed answer lists searched files in a searched_documents chunk before it stops', async () => {
+    const { send, store } = await boot();
+    const first = await send(
+      '/v1/chat/completions',
+      'assistent',
+      ask('assistent', [textFile('arsrapport.txt', report)]),
+    );
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+    const [row] = await store.conversationFiles(digdir, conversation_id);
+    await store.settle(digdir, row?.id ?? '', { status: 'ready' });
+    const later = await send('/v1/chat/completions', 'assistent', {
+      ...ask('assistent', [], { id: conversation_id }, 'Og året før?'),
+      stream: true,
+    });
+
+    const chunks = (await later.text())
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
+    const at = chunks.findIndex((c) => c.searched_documents !== undefined);
+    expect(chunks[at]?.searched_documents).toEqual([{ name: 'arsrapport.txt', state: 'searched' }]);
+    const stop = chunks.findIndex((c) =>
+      (c.choices as { finish_reason?: string }[] | undefined)?.some((x) => x.finish_reason === 'stop'),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(stop);
+  });
+
   it('a too-big file on a strategy that cannot search is refused with document_too_long', async () => {
     const { send, store } = await boot();
     const res = await send(
@@ -457,6 +485,30 @@ describe('files for a conversation, searched when too big', () => {
 
     expect(await store.conversationFiles(digdir, 'samtale-1')).toEqual([]);
     expect(await blobs.list(digdir)).toEqual([]);
+  });
+
+  it("earlier turns' files go whole first, so a later file that no longer fits is the one searched", async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget: 100, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const capability = `${digdir}/assistent/default`;
+    const text = (name: string, body: string) => ({
+      name,
+      mediaType: 'text/plain',
+      body: new TextEncoder().encode(body),
+    });
+    const first = await intake.store(principal, [text('a.txt', 'A'.repeat(60))], capability, 'samtale-1');
+    await first.parts;
+    await first.asked?.();
+
+    const later = await intake.store(principal, [text('b.txt', 'B'.repeat(60))], capability, 'samtale-1');
+
+    expect(await later.parts).toMatchObject({ searched: ['b.txt'] });
   });
 
   it("a file searched only from a later turn on keeps its upload's time, so its retention counts from upload", async () => {
