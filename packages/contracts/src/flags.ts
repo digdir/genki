@@ -13,6 +13,12 @@ export const flags = {
     removeBy: '2027-02-28',
     selfService: true,
   },
+  serviceV3: {
+    description: 'New service page and Katalog v3: change and try a service in one place',
+    owner: 'the lab',
+    removeBy: '2027-03-31',
+    selfService: true,
+  },
 } as const satisfies Record<string, FlagSpec>;
 
 export type FlagKey = keyof typeof flags;

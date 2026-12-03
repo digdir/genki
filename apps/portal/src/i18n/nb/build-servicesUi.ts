@@ -128,8 +128,7 @@ export const servicesUi = {
     makeTestSet: 'Lag testsett',
     notAccepted: 'Plattformen godtar ikke testutgaven ennå',
     basedOnVersion: 'Bygger på utgave {base}, nyeste er {latest}.',
-    refusedByGates:
-      'Kravene til kvalitet stoppet publiseringen. Kjør testsettene for testutgaven først.',
+    refusedByGates: 'Et kvalitetskrav stopper publisering.',
     notAcceptedShort: 'Plattformen godtok ikke testutgaven:',
     archivedId:
       'Id-en er brukt av en arkivert tjeneste. Velg en annen id, eller gjenopprett den arkiverte tjenesten.',

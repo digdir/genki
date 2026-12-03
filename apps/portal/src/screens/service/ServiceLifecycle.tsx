@@ -8,7 +8,7 @@ import {
   Textfield,
 } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ApiError, type ApiClient } from '../../api';
 import { reasonProblem } from '../../components/ReasonField';
 import { navigate, useAsync } from '../../hooks';
@@ -329,6 +329,8 @@ export const ServiceLifecycle = ({
   name,
   onChanged,
   onCopy,
+  trigger,
+  first = [],
 }: {
   api: ApiClient;
   tenant: string;
@@ -336,6 +338,8 @@ export const ServiceLifecycle = ({
   name: string;
   onChanged?: () => void;
   onCopy?: () => void;
+  trigger?: ReactNode;
+  first?: { key: string; label: string; onSelect: () => void }[];
 }) => {
   const t = useT();
   const view = useServiceLifecycle(api, tenant, id);
@@ -386,8 +390,13 @@ export const ServiceLifecycle = ({
   return (
     <>
       <Dropdown.TriggerContext>
-        <Dropdown.Trigger variant="secondary" data-size="sm">
-          {t('serviceLifecycle.more')}
+        <Dropdown.Trigger
+          variant={trigger ? 'tertiary' : 'secondary'}
+          data-size="sm"
+          icon={trigger ? true : undefined}
+          aria-label={trigger ? t('serviceLifecycle.moreFor', { name }) : undefined}
+        >
+          {trigger ?? t('serviceLifecycle.more')}
         </Dropdown.Trigger>
         <Dropdown
           placement="bottom-start"
@@ -395,6 +404,11 @@ export const ServiceLifecycle = ({
           aria-label={t('serviceLifecycle.moreFor', { name })}
         >
           <Dropdown.List>
+            {first.map((item) => (
+              <Dropdown.Item key={item.key}>
+                <Dropdown.Button onClick={item.onSelect}>{item.label}</Dropdown.Button>
+              </Dropdown.Item>
+            ))}
             <Dropdown.Item>
               <Dropdown.Button onClick={() => setBatchOpen(true)}>
                 {t('serviceLifecycle.batch')}

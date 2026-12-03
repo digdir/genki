@@ -1,0 +1,213 @@
+.v3-try {
+  container: v3-try / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-block-size: 100%;
+}
+
+.v3-try-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v3-try-top > * {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.v3-try-top > :first-child {
+  flex: none;
+}
+
+.v3-try-label {
+  margin: 0 0 8px;
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: var(--ds-font-size-2);
+  font-weight: 600;
+}
+
+.v3-try-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v3-try-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  min-block-size: 32px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid var(--ds-color-neutral-border-default);
+  border-radius: var(--ds-border-radius-full);
+  background: var(--ds-color-neutral-background-default);
+  color: var(--ds-color-neutral-text-default);
+  font: inherit;
+  font-size: var(--ds-font-size-3);
+  cursor: pointer;
+}
+
+.v3-try-chip:hover {
+  border-color: var(--ds-color-accent-border-strong);
+  background: var(--ds-color-accent-surface-tinted);
+}
+
+.v3-try-chip:focus-visible {
+  outline: var(--ds-border-width-focus, 3px) solid var(--ds-color-focus-outer, currentColor);
+  outline-offset: 2px;
+}
+
+.v3-try-chip:not(:has(.v3-try-chip-n)) {
+  padding: 6px 12px;
+}
+
+.v3-try-chip[data-more] {
+  padding-inline-start: 12px;
+  color: var(--ds-color-neutral-text-subtle);
+}
+
+.v3-try-chip[data-new] {
+  padding-inline-start: 10px;
+  border-style: dashed;
+  color: var(--ds-color-accent-text-default);
+}
+
+.v3-try-chip-n {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: var(--ds-border-radius-full);
+  background: var(--ds-color-neutral-surface-tinted);
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: var(--ds-font-size-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-try-chip-text {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.v3-try-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+}
+
+.v3-try-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v3-try-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline: -8px;
+  padding-block-start: 4px;
+  border-top: 1px solid var(--ds-color-neutral-border-subtle);
+}
+
+.v3-try-compare-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v3-try-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container v3-try (max-width: 559px) {
+  .v3-try-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v3-try-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--ds-color-neutral-border-subtle);
+  border-radius: var(--ds-border-radius-xl);
+  background: var(--ds-color-neutral-background-default);
+}
+
+.v3-try-column-label {
+  margin: 0;
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: var(--ds-font-size-2);
+  font-weight: 600;
+}
+
+.v3-try-claims {
+  margin: 0;
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: var(--ds-font-size-2);
+}
+
+.v3-try-compare-foot .v3-try-actions {
+  border-top: none;
+  padding-block-start: 0;
+}
+
+.v3-try-previous summary {
+  cursor: pointer;
+  color: var(--ds-color-accent-text-default);
+  font-size: var(--ds-font-size-2);
+}
+
+.v3-try-previous-meta {
+  color: var(--ds-color-neutral-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.v3-try-batch {
+  margin: 0;
+  font-size: var(--ds-font-size-3);
+}
+
+.v3-try-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.v3-try-column-steps {
+  align-self: flex-start;
+}
+
+.v3-try-stale {
+  align-self: flex-start;
+}
+
+.v3-try-stale-note {
+  margin: 0 0 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--ds-color-warning-border-subtle);
+  color: var(--ds-color-neutral-text-subtle);
+  font-size: var(--ds-font-size-3);
+}
+
+.v3-try-diff {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 20px;
+  font-size: var(--ds-font-size-3);
+}
+
+.v3-try-answers :is(button, a) {
+  scroll-margin-block-end: 96px;
+}

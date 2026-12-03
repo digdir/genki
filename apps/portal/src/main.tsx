@@ -41,7 +41,7 @@ if (root) {
     <StrictMode>
       <App
         auth={auth}
-        fetch={mock ? mock.mockFetch() : send}
+        fetch={mock ? mock.exampleFetch(setting('FLAGS')) : send}
         live
         languages={navigator.languages}
       />

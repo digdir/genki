@@ -45,6 +45,8 @@ export const serviceUi = {
     areaDefinition: 'Teknisk tekst',
     flowNotPublished: 'Arbeidsflyten {flow} er ikke publisert.',
     residencyMismatch: 'Modellen behandler data i {actual}, mens tjenesten krever {required}.',
+    gateRefused:
+      'Testutgaven er ikke målt etter siste endring, eller når ikke et kvalitetskrav. Kjør testsettene under Kvalitet.',
     required: 'Må fylles ut.',
   }),
   serviceOverrides: defineNamespace({
@@ -215,6 +217,7 @@ export const serviceUi = {
     colAfter: 'Etter publisering',
     qualityHeading: 'Krav til kvalitet',
     qualityStale: 'Målt før siste endring. Du kan publisere likevel.',
+    qualityStaleOnly: 'Målt før siste endring.',
     qualityBelow: {
       one: 'Under kravet på ett punkt: {points}.',
       other: 'Under kravet på {count} punkter: {points}.',
@@ -558,11 +561,11 @@ export const serviceUi = {
     wayDescription:
       'Arbeidsmåtene kommer fra plattformen. Innstillingene under følger arbeidsmåten du velger.',
     unknown:
-      'Oppsettet bruker arbeidsmåten <code>{unknown}</code>, som portalen ikke kjenner. Den beholdes som den er. Velg en annen arbeidsmåte, eller endre den i Teknisk tekst under Teknisk.',
+      'Oppsettet bruker arbeidsmåten <code>{unknown}</code>, som portalen ikke kjenner. Den beholdes som den er. Velg en annen arbeidsmåte, eller endre den i YAML under Avansert.',
     pipelineLabel: 'Slik kjører den',
     settings: 'Innstillinger for arbeidsmåten',
-    otherValues: 'Andre verdier i den tekniske teksten',
-    editInYaml: 'Disse endres i Teknisk tekst under Teknisk.',
+    otherValues: 'Andre verdier i YAML',
+    editInYaml: 'Disse endres i YAML under Avansert.',
   }),
   serviceDraft: defineNamespace({
     region: 'Lagring',

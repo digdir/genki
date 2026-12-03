@@ -1035,17 +1035,22 @@ describe('building blocks API', () => {
     });
   });
 
-  it('skill packages are still unsupported', async () => {
-    const { send } = await setup();
+  it.each(['skill_package', 'extension_point'])(
+    'refuses %s, which is no registration type, as an invalid type',
+    async (type) => {
+      const { send } = await setup();
 
-    const res = await send(base, 'kari', {
-      body: { type: 'skill_package', name: 'Pakke' },
-      reason: 'Ny ferdighetspakke',
-    });
+      const res = await send(base, 'kari', {
+        body: { type, name: 'Pakke', endpoint: 'https://pakke.example.no' },
+        reason: 'Ny registrering',
+      });
 
-    expect(res.status).toBe(501);
-    expect(await res.json()).toMatchObject({ code: 'unsupported', title: 'API ikke bestemt' });
-  });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        errors: [{ path: 'type', message: 'must be one of mcp, openapi, a2a' }],
+      });
+    },
+  );
 
   it('a user without manage-services cannot adopt', async () => {
     const { send } = await setup();

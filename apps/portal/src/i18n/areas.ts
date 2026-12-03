@@ -64,6 +64,16 @@ export const parts = {
     () => import('./nb/build-themeUi'),
     () => import('./en/build-themeUi'),
   ),
+  serviceV3Ui: lane(
+    'serviceV3Ui',
+    () => import('./nb/build-serviceV3Ui'),
+    () => import('./en/build-serviceV3Ui'),
+  ),
+  catalogueUi: lane(
+    'catalogueUi',
+    () => import('./nb/build-catalogueUi'),
+    () => import('./en/build-catalogueUi'),
+  ),
   blocksLane: lane(
     'blocksLane',
     () => import('./nb/data-blocks'),
@@ -142,6 +152,7 @@ export type Part = keyof typeof parts;
 export const areas = {
   access: ['serviceUi', 'accessArea'],
   buildingBlocks: [
+    'catalogueUi',
     'serviceUi',
     'stepflowsUi',
     'playgroundUi',
@@ -171,6 +182,7 @@ export const areas = {
   profile: [],
   services: [
     'serviceUi',
+    'serviceV3Ui',
     'stepflowsUi',
     'batchUi',
     'playgroundUi',

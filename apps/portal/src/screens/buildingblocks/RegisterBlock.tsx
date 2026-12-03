@@ -19,7 +19,6 @@ import type {
   AgentCardSummary,
   CatalogItem,
   ContractTest,
-  ExtensionPoint,
   ManifestPreview,
   RegisteredTool,
   RegistrationAuth,
@@ -34,7 +33,6 @@ import {
   authOptions,
   authUnavailableKey,
   defaultAuthFor,
-  extensionPoints,
   registrationTypes,
 } from '../../data/building-blocks';
 import { navigate } from '../../hooks';
@@ -49,7 +47,6 @@ interface Form {
   name: string;
   url: string;
   file?: { name: string; content: string } | undefined;
-  extensionPoint: ExtensionPoint;
   auth: RegistrationAuth['kind'];
   secret: string;
   header: string;
@@ -74,7 +71,6 @@ const emptyForm: Form = {
   type: 'mcp',
   name: '',
   url: '',
-  extensionPoint: 'before_model',
   auth: defaultAuthFor('mcp'),
   secret: '',
   header: '',
@@ -86,13 +82,9 @@ const emptyForm: Form = {
   residency: 'norway',
 };
 
-const needsUrl = (type: RegistrationType) =>
-  ['mcp', 'a2a', 'openapi', 'extension_point'].includes(type);
-const needsFile = (form: Form) =>
-  form.type === 'skill_package' || (form.type === 'openapi' && !form.documentUrl.trim());
+const needsFile = (form: Form) => form.type === 'openapi' && !form.documentUrl.trim();
 const usesSecret = (form: Form) =>
-  form.type !== 'skill_package' &&
-  (form.auth === 'api-key' || form.auth === 'oauth-client-credentials');
+  form.auth === 'api-key' || form.auth === 'oauth-client-credentials';
 const httpsUrl = /^https:\/\/.+/;
 
 const typeShort: Partial<Record<RegistrationType, string>> = {
@@ -128,12 +120,9 @@ export const agentCardUrl = (address: string) => {
 const toDraft = (form: Form): RegistrationInput => ({
   type: form.type,
   name: form.name.trim(),
-  ...(form.type === 'skill_package' ? {} : { residency: form.residency }),
-  ...(needsUrl(form.type)
-    ? { endpoint: form.type === 'a2a' ? agentCardUrl(form.url) : form.url.trim() }
-    : {}),
-  ...(form.type === 'extension_point' ? { extensionPoint: form.extensionPoint } : {}),
-  ...(form.type === 'skill_package' ? {} : { auth: authOf(form) }),
+  residency: form.residency,
+  endpoint: form.type === 'a2a' ? agentCardUrl(form.url) : form.url.trim(),
+  auth: authOf(form),
   ...(form.type === 'openapi'
     ? {
         ...(form.documentUrl.trim()
@@ -147,11 +136,10 @@ const toDraft = (form: Form): RegistrationInput => ({
     : {}),
 });
 
-const urlLabels: Partial<Record<RegistrationType, PlainKey>> = {
+const urlLabels: Record<RegistrationType, PlainKey> = {
   mcp: 'blocks.urlMcp',
   a2a: 'blocks.urlA2a',
   openapi: 'blocks.urlOpenapi',
-  extension_point: 'blocks.urlExtensionPoint',
 };
 
 const OperationLabel = ({ tool }: { tool: RegisteredTool }) => (
@@ -237,7 +225,6 @@ export const RegisterBlock = ({
     url: useId(),
     urlHelp: useId(),
     file: useId(),
-    point: useId(),
     auth: useId(),
     authHelp: useId(),
     secret: useId(),
@@ -316,10 +303,7 @@ export const RegisterBlock = ({
   };
 
   const nameError = tried && !form.name.trim() ? t('blocks.nameProblem') : undefined;
-  const urlError =
-    tried && needsUrl(form.type) && !httpsUrl.test(form.url.trim())
-      ? t('blocks.httpsProblem')
-      : undefined;
+  const urlError = tried && !httpsUrl.test(form.url.trim()) ? t('blocks.httpsProblem') : undefined;
   const fileError =
     tried && needsFile(form) && !form.file
       ? form.type === 'openapi'
@@ -332,7 +316,7 @@ export const RegisterBlock = ({
       : undefined;
   const secretError =
     tried && usesSecret(form) && !form.secret ? t('blocks.secretProblem') : undefined;
-  const oauth = form.type !== 'skill_package' && form.auth === 'oauth-client-credentials';
+  const oauth = form.auth === 'oauth-client-credentials';
   const tokenUrlError =
     tried && oauth && !httpsUrl.test(form.tokenUrl.trim()) ? t('blocks.httpsProblem') : undefined;
   const clientIdError =
@@ -361,7 +345,7 @@ export const RegisterBlock = ({
     setTried(true);
     const invalid =
       !form.name.trim() ||
-      (needsUrl(form.type) && !httpsUrl.test(form.url.trim())) ||
+      !httpsUrl.test(form.url.trim()) ||
       (needsFile(form) && !form.file) ||
       (form.documentUrl.trim() !== '' && !httpsUrl.test(form.documentUrl.trim())) ||
       (usesSecret(form) && !form.secret) ||
@@ -449,31 +433,29 @@ export const RegisterBlock = ({
           {t('blocks.whatToAdd')}
         </legend>
         <div className="bb-types">
-          {registrationTypes
-            .filter((rt) => !rt.notDecided)
-            .map((rt) => (
-              <label key={rt.type} className={`bb-type${form.type === rt.type ? ' selected' : ''}`}>
-                <input
-                  className="ds-input"
-                  type="radio"
-                  name="bb-reg-type"
-                  checked={form.type === rt.type}
-                  onChange={() => {
-                    change({
-                      type: rt.type,
-                      ...(authUnavailableKey(rt.type, form.auth)
-                        ? { auth: defaultAuthFor(rt.type) }
-                        : {}),
-                    });
-                    setTried(false);
-                  }}
-                />
-                <span className="bb-type-text">
-                  <span className="bb-strong">{t(rt.label)}</span>
-                  <span className="bb-meta">{t(rt.description)}</span>
-                </span>
-              </label>
-            ))}
+          {registrationTypes.map((rt) => (
+            <label key={rt.type} className={`bb-type${form.type === rt.type ? ' selected' : ''}`}>
+              <input
+                className="ds-input"
+                type="radio"
+                name="bb-reg-type"
+                checked={form.type === rt.type}
+                onChange={() => {
+                  change({
+                    type: rt.type,
+                    ...(authUnavailableKey(rt.type, form.auth)
+                      ? { auth: defaultAuthFor(rt.type) }
+                      : {}),
+                  });
+                  setTried(false);
+                }}
+              />
+              <span className="bb-type-text">
+                <span className="bb-strong">{t(rt.label)}</span>
+                <span className="bb-meta">{t(rt.description)}</span>
+              </span>
+            </label>
+          ))}
         </div>
       </fieldset>
 
@@ -493,61 +475,38 @@ export const RegisterBlock = ({
             />
             {nameError ? <ValidationMessage>{nameError}</ValidationMessage> : null}
           </Field>
-          {form.type === 'extension_point' ? (
-            <Field>
-              <Label htmlFor={ids.point}>{t('blocks.whenRun')}</Label>
-              <Select
-                id={ids.point}
-                value={form.extensionPoint}
-                onChange={(e) => change({ extensionPoint: e.target.value as ExtensionPoint })}
-              >
-                {extensionPoints.map((p) => (
-                  <Select.Option key={p.value} value={p.value}>
-                    {t(p.label)}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          ) : null}
-          {needsUrl(form.type) ? (
-            <Field>
-              <Label htmlFor={ids.url}>
-                {urlLabels[form.type] ? t(urlLabels[form.type] as PlainKey) : ''}
-              </Label>
+          <Field>
+            <Label htmlFor={ids.url}>{t(urlLabels[form.type])}</Label>
+            {form.type === 'a2a' ? (
+              <span className="bb-help" id={ids.urlHelp}>
+                {t('blocks.agentCardHelp')}
+              </span>
+            ) : null}
+            <div className="bb-url-row">
+              <Input
+                id={ids.url}
+                type="url"
+                value={form.url}
+                aria-invalid={urlError ? true : undefined}
+                aria-describedby={form.type === 'a2a' ? ids.urlHelp : undefined}
+                onChange={(e) => change({ url: e.target.value })}
+              />
               {form.type === 'a2a' ? (
-                <span className="bb-help" id={ids.urlHelp}>
-                  {t('blocks.agentCardHelp')}
-                </span>
+                <Button
+                  variant="secondary"
+                  aria-disabled={testing || undefined}
+                  onClick={() => void runTest()}
+                >
+                  {t('blocks.fetchAgentCard')}
+                </Button>
               ) : null}
-              <div className="bb-url-row">
-                <Input
-                  id={ids.url}
-                  type="url"
-                  value={form.url}
-                  aria-invalid={urlError ? true : undefined}
-                  aria-describedby={form.type === 'a2a' ? ids.urlHelp : undefined}
-                  onChange={(e) => change({ url: e.target.value })}
-                />
-                {form.type === 'a2a' ? (
-                  <Button
-                    variant="secondary"
-                    aria-disabled={testing || undefined}
-                    onClick={() => void runTest()}
-                  >
-                    {t('blocks.fetchAgentCard')}
-                  </Button>
-                ) : null}
-              </div>
-              {urlError ? <ValidationMessage>{urlError}</ValidationMessage> : null}
-            </Field>
-          ) : null}
+            </div>
+            {urlError ? <ValidationMessage>{urlError}</ValidationMessage> : null}
+          </Field>
           {form.type === 'a2a' && agent ? <AgentCardPreview agent={agent} /> : null}
-          {form.type === 'skill_package' ||
-          (form.type === 'openapi' && !form.documentUrl.trim()) ? (
+          {needsFile(form) ? (
             <Field>
-              <Label htmlFor={ids.file}>
-                {form.type === 'openapi' ? t('blocks.openapiFile') : t('blocks.skillPackageFile')}
-              </Label>
+              <Label htmlFor={ids.file}>{t('blocks.openapiFile')}</Label>
               <Input
                 id={ids.file}
                 type="file"
@@ -575,31 +534,29 @@ export const RegisterBlock = ({
               {documentUrlError ? <ValidationMessage>{documentUrlError}</ValidationMessage> : null}
             </Field>
           ) : null}
-          {form.type === 'skill_package' ? null : (
-            <Field>
-              <Label htmlFor={ids.auth}>{t('blocks.login')}</Label>
-              <Select
-                id={ids.auth}
-                value={form.auth}
-                aria-describedby={authNote ? ids.authHelp : undefined}
-                onChange={(e) => change({ auth: e.target.value as Form['auth'] })}
-              >
-                {authOptions.map((o) => {
-                  const unavailable = authUnavailableKey(form.type, o.value);
-                  return (
-                    <Select.Option key={o.value} value={o.value} disabled={!!unavailable}>
-                      {unavailable ? t('blocks.authNotYet', { label: t(o.label) }) : t(o.label)}
-                    </Select.Option>
-                  );
-                })}
-              </Select>
-              {authNote ? (
-                <span id={ids.authHelp} className="bb-help">
-                  {authNote}
-                </span>
-              ) : null}
-            </Field>
-          )}
+          <Field>
+            <Label htmlFor={ids.auth}>{t('blocks.login')}</Label>
+            <Select
+              id={ids.auth}
+              value={form.auth}
+              aria-describedby={authNote ? ids.authHelp : undefined}
+              onChange={(e) => change({ auth: e.target.value as Form['auth'] })}
+            >
+              {authOptions.map((o) => {
+                const unavailable = authUnavailableKey(form.type, o.value);
+                return (
+                  <Select.Option key={o.value} value={o.value} disabled={!!unavailable}>
+                    {unavailable ? t('blocks.authNotYet', { label: t(o.label) }) : t(o.label)}
+                  </Select.Option>
+                );
+              })}
+            </Select>
+            {authNote ? (
+              <span id={ids.authHelp} className="bb-help">
+                {authNote}
+              </span>
+            ) : null}
+          </Field>
           {oauth ? (
             <>
               <Field>
@@ -711,26 +668,24 @@ export const RegisterBlock = ({
               })}
             </Fieldset>
           ) : null}
-          {form.type === 'skill_package' ? null : (
-            <Field>
-              <Label htmlFor={ids.residency}>{t('blockRegister.residency')}</Label>
-              <span className="bb-help" id={ids.residencyHelp}>
-                {t('blockRegister.residencyHelp')}
-              </span>
-              <Select
-                id={ids.residency}
-                aria-describedby={ids.residencyHelp}
-                value={form.residency}
-                onChange={(e) => change({ residency: e.target.value as RegistrationResidency })}
-              >
-                {residencyOptions.map((o) => (
-                  <Select.Option key={o.value} value={o.value}>
-                    {t(o.label)}
-                  </Select.Option>
-                ))}
-              </Select>
-            </Field>
-          )}
+          <Field>
+            <Label htmlFor={ids.residency}>{t('blockRegister.residency')}</Label>
+            <span className="bb-help" id={ids.residencyHelp}>
+              {t('blockRegister.residencyHelp')}
+            </span>
+            <Select
+              id={ids.residency}
+              aria-describedby={ids.residencyHelp}
+              value={form.residency}
+              onChange={(e) => change({ residency: e.target.value as RegistrationResidency })}
+            >
+              {residencyOptions.map((o) => (
+                <Select.Option key={o.value} value={o.value}>
+                  {t(o.label)}
+                </Select.Option>
+              ))}
+            </Select>
+          </Field>
           <div className="actions">
             <BusyButton
               variant="secondary"
@@ -782,9 +737,7 @@ export const RegisterBlock = ({
             <div className="bb-boxed stack-xs">
               <div className="bb-row-head">
                 <strong>{draft.name || t('blockRegister.previewUnnamed')}</strong>
-                {form.type === 'skill_package' ? null : (
-                  <DataLocationTag location={form.residency} />
-                )}
+                <DataLocationTag location={form.residency} />
               </div>
               <span className="bb-meta">{previewMeta}</span>
               {form.type === 'openapi' && operations?.length ? (
@@ -839,14 +792,6 @@ export const RegisterBlock = ({
               path: api.buildingBlocks.path(tenant),
               body: draft,
               right: rightLabel(t, 'register-building-blocks'),
-              ...(typeInfo?.notDecided
-                ? {
-                    notDecided: {
-                      what: t('blocks.notDecidedWhat', { type: t(typeInfo.label).toLowerCase() }),
-                      note: t('blocks.notDecidedNote'),
-                    },
-                  }
-                : {}),
             })}
           />
         </div>

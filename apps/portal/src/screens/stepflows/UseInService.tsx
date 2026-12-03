@@ -9,11 +9,35 @@ import {
 } from '../../data/service-definition';
 import { withFlow } from '../../data/service-form';
 import type { Flow } from '../../data/stepflows';
+import { strategyFor } from '../../data/strategies';
 import { useAsync } from '../../hooks';
-import { useT } from '../../i18n';
+import { useT, type T } from '../../i18n';
 import { needsRight, useRights } from '../../Shell';
 import { SearchField } from './fields';
-import { flowName } from './model';
+import { allSteps, analyse, flowName } from './model';
+
+type FlowToUse = Pick<Flow, 'id' | 'version' | 'name'> &
+  Partial<Pick<Flow, 'steps' | 'input' | 'desc' | 'changed' | 'usedBy'>>;
+
+const flowErrors = (flow: FlowToUse, t: T) => {
+  if (!flow.steps) return 0;
+  const full: Flow = {
+    desc: '',
+    changed: '',
+    usedBy: [],
+    input: [],
+    ...flow,
+    steps: flow.steps,
+  };
+  const subflows = new Set(
+    allSteps(full.steps)
+      .filter((s) => s.kind === 'sub')
+      .map((s) => s.id),
+  );
+  return [...analyse(full, { [full.id]: full }, {}, t).errors]
+    .filter(([id]) => !subflows.has(id))
+    .reduce((n, [, list]) => n + list.length, 0);
+};
 
 export const writeServiceDraft = async (
   api: ApiClient,
@@ -23,15 +47,19 @@ export const writeServiceDraft = async (
   reason: string,
 ) => {
   const [found, opened] = await Promise.all([
-    api.getDefinition(tenant, 'Service', service),
+    api.getDefinition(tenant, 'Service', service).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return undefined;
+      throw error;
+    }),
     api.quality.openDraft(tenant, service, reason),
   ]);
-  const current = opened ?? found.latest;
+  const current = opened ?? found?.latest;
+  if (!current) throw new ApiError(404, undefined);
   const definition = asServiceDefinition(current.definition);
   const changed = forTenant(applySpec(definition, edit), {
     tenant,
     id: service,
-    version: found.latest.version + 1,
+    version: (found?.latest.version ?? 0) + 1,
   });
   return api.quality.saveDraft(
     tenant,
@@ -58,12 +86,14 @@ export const UseInService = ({
   tenant,
   flow,
   service = '',
+  checking = false,
   onClose,
 }: {
   api: ApiClient;
   tenant: string;
-  flow: Pick<Flow, 'id' | 'version' | 'name'>;
+  flow: FlowToUse;
   service?: string;
+  checking?: boolean;
   onClose: () => void;
 }) => {
   const t = useT();
@@ -71,11 +101,38 @@ export const UseInService = ({
   const [services] = useAsync(
     async (signal) =>
       (await api.services(tenant, signal)).data
-        .filter((s) => s.lifecycle !== 'archived' && s.latestVersion !== null)
-        .map((s) => ({ value: s.id, label: s.name || s.id })),
+        .filter((s) => s.lifecycle !== 'archived')
+        .map((s) => ({
+          value: s.id,
+          name: s.name || s.id,
+          label:
+            s.latestVersion === null
+              ? t('stepflows.useUnpublished', { name: s.name || s.id })
+              : s.name || s.id,
+          published: s.latestVersion !== null,
+        })),
     [api, tenant],
   );
   const [chosen, setChosen] = useState(service);
+  const errors = flowErrors(flow, t);
+  const picked =
+    services.status === 'ready' ? services.data.find((s) => s.value === chosen) : undefined;
+  const [way] = useAsync(
+    async (signal) => {
+      if (!picked) return undefined;
+      const draft = await api.quality.draft(tenant, picked.value, signal);
+      const definition =
+        draft?.definition ??
+        (picked.published
+          ? (await api.getDefinition(tenant, 'Service', picked.value, signal)).latest.definition
+          : undefined);
+      if (!definition) return undefined;
+      const id = asServiceDefinition(definition).spec.strategy.id;
+      return id === 'step-flow' ? undefined : (strategyFor(id, t)?.name ?? id);
+    },
+    [api, tenant, picked?.value, picked?.published, t],
+  );
+  const from = way.status === 'ready' ? way.data : undefined;
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<{ id: string; name: string }>();
@@ -84,7 +141,7 @@ export const UseInService = ({
   const options = services.status === 'ready' ? services.data : [];
 
   const pin = async () => {
-    if (saving || !canSave) return;
+    if (saving || checking || !canSave || errors > 0) return;
     const service = options.find((o) => o.value === chosen);
     if (!service) {
       setError(t('stepflows.useServiceRequired'));
@@ -99,7 +156,7 @@ export const UseInService = ({
         ref,
         t('stepflows.useReason', { flow: ref }),
       );
-      setDone({ id: service.value, name: service.label });
+      setDone({ id: service.value, name: service.name });
     } catch (failure) {
       setError(
         failure instanceof ApiError && failure.status === 409
@@ -148,12 +205,25 @@ export const UseInService = ({
                 setError('');
               }}
             />
+            {from ? (
+              <Alert data-color="warning" data-size="sm">
+                {t('stepflows.useWayChange', { from })}
+              </Alert>
+            ) : null}
+            {errors > 0 ? (
+              <Alert data-color="danger" data-size="sm">
+                {t('stepflows.useHasErrors', { count: errors })}
+              </Alert>
+            ) : null}
             {canSave ? null : <p className="meta">{needsRight('manage-services', t)}</p>}
           </>
         )}
         <div className="actions">
           {done ? null : (
-            <Button aria-disabled={saving || !canSave || undefined} onClick={() => void pin()}>
+            <Button
+              aria-disabled={saving || checking || !canSave || errors > 0 || undefined}
+              onClick={() => void pin()}
+            >
               {t('stepflows.usePin')}
             </Button>
           )}

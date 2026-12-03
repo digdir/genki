@@ -33,7 +33,6 @@ import {
   exampleSecretHosts,
   exampleSecretNames,
   exampleVersions,
-  extensionPointLabel,
   mcpContractTests,
 } from '../data/building-blocks';
 import type { MockHandler, MockRequest } from '../mock';
@@ -84,12 +83,7 @@ const problem = (
 export const registrationManifest = (input: RegistrationInput, tenant: string): ManifestPreview => {
   const host = hostOf(input.endpoint);
   const secret = input.auth?.secret ? secretRef(tenant, input.auth.secret) : undefined;
-  const data =
-    input.type === 'skill_package'
-      ? 'Ingen. Pakken leses av tjenesten når den trengs.'
-      : input.type === 'extension_point' && input.extensionPoint
-        ? `Det punktet gir tilgang til: ${extensionPointLabel(input.extensionPoint).toLowerCase()}`
-        : 'Det tjenesten sender i kallet';
+  const data = 'Det tjenesten sender i kallet';
   const permissions: Permission[] = [
     { type: 'network', value: host ?? 'Ingen', note: '' },
     {
@@ -112,7 +106,6 @@ export const registrationManifest = (input: RegistrationInput, tenant: string): 
     'spec:',
     `  type: ${input.type}`,
     ...(input.endpoint ? [`  endpoint: ${input.endpoint}`] : []),
-    ...(input.extensionPoint ? [`  extensionPoint: ${input.extensionPoint}`] : []),
     '  auth:',
     `    kind: ${input.auth?.kind ?? 'none'}`,
     ...(secret ? [`    secret: ${secret}`] : []),
@@ -252,17 +245,6 @@ const openApiContractTests = (input: RegistrationInput): ContractTestReport => {
     })),
   };
 };
-
-const connectionTypes: RegistrationType[] = ['mcp', 'a2a', 'openapi'];
-
-const unsupported = (req: MockRequest, type: RegistrationType) =>
-  problem(
-    req,
-    501,
-    connectionTypes.includes(type) ? 'Typen støttes ikke ennå' : 'API ikke bestemt',
-    [{ path: 'type', message: 'unsupported' }],
-    { code: 'unsupported' },
-  );
 
 const route = /^\/tenants\/([^/]+)\/building-blocks(?:\/(.*))?$/;
 const proposalsRoute = /^\/tenants\/([^/]+)\/proposals(?:\/([^/]+)(?:\/([^/]+))?)?$/;
@@ -539,7 +521,6 @@ export const buildingBlocksMock = (options: BuildingBlocksMockOptions = {}): Moc
     if (rest.length === 0 && req.method === 'GET') return req.json(listOf(req));
     if (rest.length === 0 && req.method === 'POST') {
       const input = req.body<RegistrationInput>();
-      if (!connectionTypes.includes(input.type)) return unsupported(req, input.type);
       const missing = shortReason(req, 1);
       if (missing) return missing;
       const report = runContractTests(input, tenant);
@@ -607,7 +588,6 @@ export const buildingBlocksMock = (options: BuildingBlocksMockOptions = {}): Moc
       return req.json(registrationManifest(req.body<RegistrationInput>(), tenant));
     if (first === 'contract-tests' && !second && req.method === 'POST') {
       const input = req.body<RegistrationInput>();
-      if (!connectionTypes.includes(input.type)) return unsupported(req, input.type);
       return req.json(runContractTests(input, tenant));
     }
     if (!first || !second) return undefined;

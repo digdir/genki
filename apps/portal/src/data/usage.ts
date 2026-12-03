@@ -22,14 +22,14 @@ export interface UsageModelInfo {
 export const usageModels: UsageModelInfo[] = [
   {
     id: 'aivar/borealis-27b',
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     via: 'AIVAR',
     location: 'Norge',
     pricePer1000Ore: 0.5,
   },
   {
     id: 'aivar/qwen3.8-27b',
-    name: 'Qwen3.8-27B',
+    name: 'Qwen3 8B',
     via: 'AIVAR',
     location: 'Norge',
     pricePer1000Ore: 0.6,
@@ -99,7 +99,7 @@ export const usageServices: UsageServiceInfo[] = [
 
 const shape: Record<string, { base: number; weekend: number; inputShare: number; perRun: number }> =
   {
-    rapportassistenten: { base: 520000, weekend: 0.12, inputShare: 0.92, perRun: 4500 },
+    rapportassistenten: { base: 740000, weekend: 0.12, inputShare: 0.92, perRun: 20000 },
     vedtaksutkast: { base: 430000, weekend: 0, inputShare: 0.88, perRun: 20000 },
     soknadsuttrekk: { base: 240000, weekend: 0.05, inputShare: 0.95, perRun: 3100 },
     'nettsider-nynorsk': { base: 260000, weekend: 1, inputShare: 0.5, perRun: 7000 },

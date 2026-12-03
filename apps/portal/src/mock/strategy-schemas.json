@@ -476,7 +476,8 @@
             "en": "The last round is always an answer without tools."
           },
           "x-widget": "number",
-          "x-right": "manage-services"
+          "x-right": "manage-services",
+          "default": 10
         },
         "temperature": {
           "type": "number",
@@ -487,7 +488,8 @@
             "en": "Temperature while the agent works"
           },
           "x-widget": "number",
-          "x-right": "manage-services"
+          "x-right": "manage-services",
+          "default": 0.1
         },
         "synthesisTemperature": {
           "type": "number",
@@ -498,7 +500,8 @@
             "en": "Temperature for the answer"
           },
           "x-widget": "number",
-          "x-right": "manage-services"
+          "x-right": "manage-services",
+          "default": 0.1
         },
         "synthesisMaxTokens": {
           "type": "integer",
@@ -509,7 +512,8 @@
             "en": "Longest answer (tokens)"
           },
           "x-widget": "number",
-          "x-right": "manage-services"
+          "x-right": "manage-services",
+          "default": 4000
         },
         "evaluatorTemperature": {
           "type": "number",
@@ -521,7 +525,8 @@
           },
           "x-advanced": true,
           "x-widget": "number",
-          "x-right": "manage-services"
+          "x-right": "manage-services",
+          "default": 0
         },
         "noToolCallRetry": {
           "type": "boolean",

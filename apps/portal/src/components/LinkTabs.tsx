@@ -56,13 +56,14 @@ export const LinkTabs = ({
     >
       {tabs.map((tab, i) => {
         const selected = tab.key === current;
+        const focusable = selected || (i === 0 && !tabs.some((x) => x.key === current));
         return (
           <a
             key={tab.key}
             role="tab"
             href={tab.href}
             aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={focusable ? 0 : -1}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={tab.icon ? 'link-tab-with-icon' : undefined}
           >

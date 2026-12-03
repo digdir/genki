@@ -15,7 +15,10 @@ import './platform.css';
 
 type Row = OperatorFlag['rows'][number];
 
-const flagNames: Record<string, PlainKey> = { blockStudio: 'flags.nameBlockStudio' };
+const flagNames: Record<string, PlainKey> = {
+  blockStudio: 'flags.nameBlockStudio',
+  serviceV3: 'flags.nameServiceV3',
+};
 
 const failedText = (error: unknown, fallback: string) =>
   error instanceof ApiError && error.problem?.title ? error.problem.title : fallback;

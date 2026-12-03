@@ -54,6 +54,11 @@ const BuildingBlocks = lazy(
     import('./screens/BuildingBlocks').then((m) => ({ default: m.BuildingBlocks })),
   ),
 );
+const CatalogueV3 = lazy(
+  withTexts('buildingBlocks', () =>
+    import('./screens/catalogue/CatalogueV3').then((m) => ({ default: m.CatalogueV3 })),
+  ),
+);
 const Design = lazy(
   withTexts('design', () => import('./screens/design/Design').then((m) => ({ default: m.Design }))),
 );
@@ -172,7 +177,7 @@ const Screen = (props: ScreenProps) => {
   if (area === 'datasets' && id && id !== 'new' && sub === 'settings')
     return <Settings {...props} context={{ kind: 'dataset', id }} />;
   if (area === 'datasets') return <Datasets {...props} />;
-  if (area === 'building-blocks') return <BuildingBlocks {...props} />;
+  if (area === 'building-blocks') return <CatalogueArea {...props} />;
   if (area === 'skills') return <Skills {...props} />;
   if (area === 'playground') return <Playground {...props} />;
   if (area === 'access') return <Access {...props} />;
@@ -221,6 +226,13 @@ const DesignArea = (props: ScreenProps) => {
   const on = useFlag('blockStudio');
   if (!ready) return <ScreenLoading route={props.route} />;
   return on ? <Design {...props} /> : <NotFound area="design" />;
+};
+
+const CatalogueArea = (props: ScreenProps) => {
+  const { ready } = useFlags();
+  const on = useFlag('serviceV3');
+  if (!ready) return <ScreenLoading route={props.route} />;
+  return on ? <CatalogueV3 {...props} /> : <BuildingBlocks {...props} />;
 };
 
 const NotFound = ({ area }: { area: string }) => {

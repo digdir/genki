@@ -304,7 +304,12 @@ export const PublishDiff = ({
         {quality === 'stale' || qualityBelow ? (
           <div role="status" className="diff-warning publish-quality">
             <span>
-              {[qualityBelow, quality === 'stale' ? t('edition.qualityStale') : '']
+              {[
+                qualityBelow,
+                quality === 'stale'
+                  ? t(qualityBelow ? 'edition.qualityStaleOnly' : 'edition.qualityStale')
+                  : '',
+              ]
                 .filter(Boolean)
                 .join(' ')}
             </span>

@@ -1,0 +1,25 @@
+import { defineNamespace } from '@genai/i18n';
+
+export const v3Ask = defineNamespace({
+  topic: 'About: {topic}',
+  intro: 'Ask about the service, or ask for a change. Nothing changes until you press Apply.',
+  improve: 'Improve the instructions',
+  instructions: 'Instructions',
+  proposalTitle: 'Proposal: {what}',
+  diffLabel: 'The change',
+  apply: 'Apply',
+  discard: 'Discard',
+  applied: 'Applied to the test edition',
+  discarded: 'Discarded',
+  tryQuestions: 'Try the proposal',
+  sameAsBefore: 'Same answer as before',
+  withoutProposal: 'Answer without the proposal',
+  thinking: 'Thinking …',
+  rejected: 'Not proposed: {what}. {reason}',
+  unavailable: 'Ask is not available right now.',
+  budget: 'Today’s limit for Ask is used up.',
+  retry: 'Try again',
+  composer: 'Ask about the service …',
+  composerLabel: 'Question about the service',
+  send: 'Send',
+});

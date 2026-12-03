@@ -33,7 +33,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v8-utkast',
     commit: 'c41e7a9',
     data: 'Kudos 6. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.81,
     locked: 0.82,
     by: 'Forslag F-12',
@@ -45,7 +45,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 5. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.77,
     locked: 0.79,
     by: 'Nattlig',
@@ -57,7 +57,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 2. okt',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.77,
     locked: 0.78,
     by: 'Nattlig',
@@ -69,7 +69,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 29. sep',
-    model: 'Borealis-27B v2.1',
+    model: 'Borealis 27B v2.1',
     all: 0.76,
     locked: 0.78,
     by: 'Modellbytte',
@@ -81,7 +81,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v7',
     commit: 'a3f91c2',
     data: 'Kudos 22. sep',
-    model: 'Borealis-27B v2.0',
+    model: 'Borealis 27B v2.0',
     all: 0.8,
     locked: 0.81,
     by: 'Nattlig',
@@ -93,7 +93,7 @@ export const qualityRuns: RunDetail[] = [
     ver: 'v6',
     commit: '77bd0e4',
     data: 'Kudos 15. sep',
-    model: 'Borealis-27B v2.0',
+    model: 'Borealis 27B v2.0',
     all: 0.74,
     locked: 0.75,
     by: 'Publisering',
@@ -426,7 +426,7 @@ export const proposals: Proposal[] = [
   },
   {
     id: 'F-10',
-    title: 'Bytt til Qwen3.8-27B for raskere svar',
+    title: 'Bytt til Qwen3 8B for raskere svar',
     cluster: 'Treg svartid',
     failures: 14,
     status: 'Ikke anbefalt',
@@ -436,8 +436,8 @@ export const proposals: Proposal[] = [
       {
         what: 'Modell',
         lines: [
-          ['-', 'Hovedmodell: Borealis-27B (AIVAR, Norge)'],
-          ['+', 'Hovedmodell: Qwen3.8-27B (AIVAR, Norge)'],
+          ['-', 'Hovedmodell: Borealis 27B (AIVAR, Norge)'],
+          ['+', 'Hovedmodell: Qwen3 8B (AIVAR, Norge)'],
         ],
       },
     ],
@@ -478,7 +478,7 @@ export const qualityGates: [string, string, 'pass' | 'fail', string?][] = [
 export const qualityUpdates = [
   {
     id: 'borealis',
-    name: 'Borealis-27B 2.1 → 2.2',
+    name: 'Borealis 27B 2.1 → 2.2',
     kind: 'Modell, AIVAR, Norge',
     score: '0,81 → 0,83',
   },
@@ -563,3 +563,42 @@ export const exampleQualityFeedback: FeedbackItem[] = qualityFeedback.map((f) =>
   at: feedbackDates[f.id] ?? '2026-10-01T00:00:00Z',
   ...(f.c ? { comment: f.c } : {}),
 }));
+
+const now = Date.now();
+const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+
+export const recentFeedback: FeedbackItem[] = [
+  {
+    question: 'Hvor ofte nevnes brukermedvirkning i rapportene?',
+    rating: 'down',
+    comment: 'Oppgir tall fra 2023 som om de gjelder i år.',
+    reasons: ['Utdatert'],
+    at: daysAgo(0),
+  },
+  {
+    question: 'Hvilke tiltak for klarspråk ble vurdert som vellykkede?',
+    rating: 'up',
+    comment: 'Akkurat det jeg trengte, med sidetall.',
+    at: daysAgo(0),
+  },
+  {
+    question: 'Hva anbefalte evalueringen av fellesløsningene i 2023?',
+    rating: 'down',
+    reasons: ['Mangler kilde'],
+    at: daysAgo(1),
+  },
+  { question: 'Hvilke funn gjentar seg om IT-anskaffelser?', rating: 'up', at: daysAgo(2) },
+  {
+    question: 'Hva er hovedfunnene om tilsyn med barnehager?',
+    rating: 'down',
+    comment: 'Svaret blandet sammen to rapporter.',
+    reasons: ['Feil', 'Uklart'],
+    at: daysAgo(2),
+  },
+  {
+    question: 'Hva sier evalueringene om digital veiledning siden 2020?',
+    rating: 'up',
+    comment: 'Fin oppsummering av funnene.',
+    at: daysAgo(3),
+  },
+];

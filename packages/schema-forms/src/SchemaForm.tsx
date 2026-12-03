@@ -123,10 +123,18 @@ const shownDefault = (t: T, schema: UiSchema, locale: 'nb' | 'en') => {
   return undefined;
 };
 
+const shownRange = (t: T, schema: UiSchema, locale: 'nb' | 'en') => {
+  const { minimum: min, maximum: max } = schema;
+  if (typeof min !== 'number' || typeof max !== 'number' || max >= Number.MAX_SAFE_INTEGER)
+    return undefined;
+  const show = (n: number) => String(n).replace('.', locale === 'nb' ? ',' : '.');
+  return t('schemaForm.rangeIs', { min: show(min), max: show(max) });
+};
+
 const withDefault = (t: T, help: string | undefined, schema: UiSchema, locale: 'nb' | 'en') => {
   const value = shownDefault(t, schema, locale);
   const note = value === undefined ? undefined : t('schemaForm.defaultIs', { value });
-  return [help, note].filter(Boolean).join(' ') || undefined;
+  return [help, note, shownRange(t, schema, locale)].filter(Boolean).join(' ') || undefined;
 };
 
 interface Visible {

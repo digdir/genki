@@ -206,6 +206,67 @@ describe('cost estimate before a paid test set run', () => {
   });
 });
 
+describe('Prøv on the v3 service page', () => {
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+  });
+
+  it('offers no way to save a testspørsmål without manage-services', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    await renderAs(
+      '#/services/rapportassistenten/setup',
+      useOnly,
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
+      }),
+    );
+    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    await within(rail).findByText('Mine testspørsmål');
+    expect(within(rail).queryByRole('button', { name: 'Nytt' })).toBeNull();
+  });
+
+  it('offers «Nytt» to save a testspørsmål to someone with manage-services', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    await renderAs(
+      '#/services/rapportassistenten/setup',
+      manager,
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
+      }),
+    );
+    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    await within(rail).findByText('Mine testspørsmål');
+    expect(within(rail).getByRole('button', { name: 'Nytt' })).toBeTruthy();
+  });
+
+  it('offers no «Gjenopprett i testutgaven» on Logg › Endringer to someone without manage-services', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    await renderAs(
+      '#/services/rapportassistenten/log/changes',
+      useOnly,
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
+      }),
+    );
+    await screen.findByText('Nye kilder fra Kudos', {}, { timeout: 10000 });
+    expect(screen.queryByRole('button', { name: 'Gjenopprett i testutgaven' })).toBeNull();
+  });
+
+  it('shows no Publiser to someone without manage-services', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    await renderAs(
+      '#/services/rapportassistenten/setup',
+      useOnly,
+      mockFetch(undefined, undefined, undefined, undefined, {
+        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
+      }),
+    );
+    await screen.findByRole('complementary', { name: 'Prøv og Spør' });
+    await screen.findByRole('tablist', { name: /^Deler av / });
+    expect(screen.queryByRole('link', { name: 'Publiser' })).toBeNull();
+  });
+});
+
 describe('rights in live mode', () => {
   const fromApi =
     (org: string, rights: string[]): typeof fetch =>

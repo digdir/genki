@@ -8,7 +8,7 @@ import { mockFetch, type MockExtras } from '../../mock';
 import type { QualityMockOptions } from '../../mock/quality';
 import { exampleQualityRunsFor, exampleRunningRunFor } from '../../mock/quality-example';
 import { expectAccessible, kari } from '../../test-utils';
-import type { FeedbackItem, Organisation, TaskRow, UsageReport } from '../../types';
+import type { FeedbackItem, Organisation, UsageReport } from '../../types';
 import { feedbackRowsToReserve } from './QualityPage';
 
 const base = '#/services/rapportassistenten/quality';
@@ -465,44 +465,36 @@ describe('Forslag til forbedringer behind the forslag link', () => {
 
 describe('feedback from users', () => {
   const feedback: FeedbackItem[] = [
-    { task: 't-1', rating: 'down', comment: 'Manglet Askøy.', at: '2026-11-16T15:06:00Z' },
-    { task: 't-2', rating: 'up', at: '2026-11-15T10:40:00Z' },
-    { task: 't-3', rating: 'up', comment: 'Fint med lenke.', at: '2026-11-01T10:00:00Z' },
-    { task: 't-4', rating: 'down', comment: 'Gammelt.', at: '2026-10-01T10:00:00Z' },
+    {
+      question: 'Hvilke kommuner i Vestland fikk pålegg i 2025?',
+      rating: 'down',
+      comment: 'Manglet Askøy.',
+      at: '2026-11-16',
+    },
+    { question: 'Hva sier rapporten om tilsyn?', rating: 'up', at: '2026-11-15' },
+    { rating: 'up', comment: 'Fint med lenke.', at: '2026-11-01' },
+    { rating: 'down', comment: 'Gammelt.', at: '2026-10-01' },
   ];
-  const task = (id: string, excerpt: string): TaskRow => ({
-    id,
-    status: 'completed',
-    service: 'rapportassistenten',
-    capability: '999888777/rapportassistenten/default',
-    excerpt,
-    createdAt: '2026-11-16T15:00:00Z',
-    endedAt: '2026-11-16T15:00:05Z',
-  });
-  const tasks = [task('t-1', 'Hvilke kommuner i Vestland fikk pålegg i 2025?')];
 
   it('counts thumbs up and down from the last 30 days only', async () => {
-    await open('', {}, { feedback, tasks });
+    await open('', {}, { feedback });
     const fb = await section('Tilbakemeldinger fra brukerne');
     expect(await within(fb).findByText('Siste 30 dager: 2 tommel opp, 1 tommel ned.')).toBeTruthy();
     expect(within(fb).queryByText('«Gammelt.»')).toBeNull();
   });
 
-  it('links each feedback to its run, named by the question that was asked', async () => {
-    await open('', {}, { feedback, tasks });
+  it('shows the question the feedback came with as text, never as a way to the run', async () => {
+    await open('', {}, { feedback });
     const fb = await section('Tilbakemeldinger fra brukerne');
-    const question = await within(fb).findByRole('link', {
-      name: 'Hvilke kommuner i Vestland fikk pålegg i 2025?',
-    });
-    expect(question.getAttribute('href')).toBe('#/log/t-1');
-    expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
     expect(
-      within(fb).getAllByRole('link', { name: 'Åpne kjøringen' })[0]?.getAttribute('href'),
-    ).toBe('#/log/t-2');
+      await within(fb).findByText('Hvilke kommuner i Vestland fikk pålegg i 2025?'),
+    ).toBeTruthy();
+    expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
+    expect(within(fb).queryByRole('link', { name: /Vestland|Åpne kjøringen/ })).toBeNull();
   });
 
   it('filters the feedback to thumbs up, thumbs down or those with a comment', async () => {
-    await open('', {}, { feedback, tasks });
+    await open('', {}, { feedback });
     const fb = await section('Tilbakemeldinger fra brukerne');
     await within(fb).findByText('«Manglet Askøy.»');
     fireEvent.click(within(fb).getByRole('radio', { name: 'Tommel opp' }));
@@ -513,12 +505,12 @@ describe('feedback from users', () => {
     expect(within(fb).getByText('«Manglet Askøy.»')).toBeTruthy();
     fireEvent.click(within(fb).getByRole('radio', { name: 'Med kommentar' }));
     expect(within(fb).getByText('«Fint med lenke.»')).toBeTruthy();
-    expect(within(fb).queryAllByRole('link', { name: 'Åpne kjøringen' })).toHaveLength(1);
+    expect(within(fb).queryByText('Hva sier rapporten om tilsyn?')).toBeNull();
   });
 
   it('says the feedback could not be loaded, keeps the rest of the page and loads it again', async () => {
     let failing = true;
-    await open('', {}, { feedback, tasks }, (path) =>
+    await open('', {}, { feedback }, (path) =>
       failing && /\/feedback\?service=/.test(path)
         ? Response.json({ title: 'Feil' }, { status: 500 })
         : undefined,
@@ -533,31 +525,14 @@ describe('feedback from users', () => {
     expect(await within(fb).findByText('Siste 30 dager: 2 tommel opp, 1 tommel ned.')).toBeTruthy();
   });
 
-  it('asks for the questions of the last 30 days with the same window on every visit within the hour, so a return is served at once', async () => {
-    const { calls } = await open('', {}, { feedback, tasks });
-    const fb = await section('Tilbakemeldinger fra brukerne');
-    await within(fb).findByText('«Manglet Askøy.»');
-    vi.setSystemTime(new Date(now.getTime() + 25 * 60_000));
-    window.location.hash = '#/services/rapportassistenten';
-    await screen.findByRole('heading', { name: 'Slik går det' });
-    window.location.hash = base;
-    await within(await section('Tilbakemeldinger fra brukerne')).findByText('«Manglet Askøy.»');
-
-    const windows = calls
-      .filter((c) => c.path.includes('/tasks?') && c.path.includes('limit=500'))
-      .map((c) => new URL(c.path, 'http://portal').searchParams.get('from'));
-    expect(windows.length).toBeGreaterThan(0);
-    expect(new Set(windows)).toEqual(new Set(['2026-10-18T12:00:00.000Z']));
-  });
-
   it('reserves as many feedback rows as the last visit listed, so the sections below stay put', async () => {
     sessionStorage.clear();
     const many: FeedbackItem[] = Array.from({ length: 7 }, (_, i) => ({
-      task: `t-${i}`,
+      question: `Spørsmål ${i}`,
       rating: 'up',
       at: '2026-11-16T10:00:00Z',
     }));
-    await open('', {}, { feedback: many, tasks });
+    await open('', {}, { feedback: many });
     const fb = await section('Tilbakemeldinger fra brukerne');
     await within(fb).findByText('Siste 30 dager: 7 tommel opp, 0 tommel ned.');
 

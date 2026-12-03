@@ -227,7 +227,7 @@ export interface ModelChoice {
 export const models: ModelChoice[] = [
   {
     id: 'aivar/qwen3-8',
-    name: 'Qwen3.8-27B',
+    name: 'Qwen3 8B',
     via: 'AIVAR',
     where: 'Norge',
     cost: 'Lav',
@@ -237,7 +237,7 @@ export const models: ModelChoice[] = [
   },
   {
     id: 'aivar/borealis-27b',
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     via: 'AIVAR',
     where: 'Norge',
     cost: 'Lav',
@@ -651,7 +651,7 @@ export const cards: Record<string, ChangeCard> = {
     section: 'how',
   },
   'c-model': {
-    title: 'Valgte modell: Qwen3.8-27B',
+    title: 'Valgte modell: Qwen3 8B',
     detail: 'Data behandles i Norge. Omtrent 4 øre per søknad. God til å hente ut felter.',
     section: 'model',
     undo: (d) => ({ model: { ...d.spec.model, primary: BOREALIS } }),
@@ -813,7 +813,7 @@ export const exampleVersions: Record<string, VersionRow[]> = {
       state: 'I test',
       score: '7 av 10 riktige på prøven',
       diff: [
-        'Byttet modell fra Borealis-27B til Qwen3.8-27B',
+        'Byttet modell fra Borealis 27B til Qwen3 8B',
         'La til Enhetsregisteret og saksbehandlingssystemet som verktøy',
       ],
     },
@@ -833,7 +833,7 @@ export const exampleVersions: Record<string, VersionRow[]> = {
       who: 'Kari Nordmann',
       state: 'Tidligere',
       score: 'Testsett: 43 av 50 (86 %)',
-      diff: ['Byttet modell fra Qwen3.8-27B til Borealis-27B'],
+      diff: ['Byttet modell fra Qwen3 8B til Borealis 27B'],
     },
     {
       n: 1,
@@ -853,7 +853,7 @@ export const exampleUpdates: Record<
   rapportassistenten: [
     {
       id: 'borealis',
-      name: 'Borealis-27B 2.1 → 2.2',
+      name: 'Borealis 27B 2.1 → 2.2',
       kind: 'Modell, AIVAR, Norge',
       score: '0,92 → 0,93',
     },
@@ -1314,7 +1314,7 @@ export const exampleAssistantTurn = (
           ownedBy:
             'Digdir eier innstillingen og kan endre den. Administratorer hos dere kan be Digdir om et unntak.',
           link: '#/settings',
-          alternative: 'Prøv Qwen3.8-27B i stedet.',
+          alternative: 'Prøv Qwen3 8B i stedet.',
         },
       },
     );

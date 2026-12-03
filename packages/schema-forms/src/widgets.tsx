@@ -127,6 +127,7 @@ const NumberWidget = (p: WidgetProps) => {
         {...inputProps(p)}
         inputMode="decimal"
         className="sf-number"
+        placeholder={typeof p.schema.default === 'number' ? showNumber(p.schema.default) : undefined}
         value={raw}
         onChange={(e) => {
           setRaw(e.target.value);

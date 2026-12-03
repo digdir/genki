@@ -86,6 +86,10 @@ export const sectionOf = (path: string, t: T = translator('nb')) => {
 
 const messages: [RegExp, (m: RegExpExecArray, t: T) => string][] = [
   [
+    /^(refused by evaluation gates|avvist av evalueringsportene) \(/,
+    (_m, t) => t('service.gateRefused'),
+  ],
+  [
     /^step \S+ in \S+: \S+ takes (\S+) input, which cannot be masked/,
     (m, t) => t('unmaskedInput.refused', { kind: mediaKind(t, m[1] ?? ''), mediaType: m[1] ?? '' }),
   ],

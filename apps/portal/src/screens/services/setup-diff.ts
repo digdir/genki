@@ -57,6 +57,9 @@ export type ChangeTopic =
   | 'settings'
   | 'channels'
   | 'quality'
+  | 'design'
+  | 'gate'
+  | 'sourceRule'
   | 'other';
 
 export interface DraftChange {

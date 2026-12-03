@@ -280,8 +280,8 @@ describe('the playground stream', () => {
       <AnswerCard
         result={result({
           byModel: [
-            { model: 'Borealis-27B', inputTokens: 80, outputTokens: 10, costNok: 0.01 },
-            { model: 'Qwen3.8-27B', inputTokens: 20, outputTokens: 10, costNok: null },
+            { model: 'Borealis 27B', inputTokens: 80, outputTokens: 10, costNok: 0.01 },
+            { model: 'Qwen3 8B', inputTokens: 20, outputTokens: 10, costNok: null },
           ],
         })}
         saveExpanded={false}
@@ -292,8 +292,8 @@ describe('the playground stream', () => {
 
     const models = screen.getByRole('list', { name: 'Tokens per modell' });
     const text = (models.textContent ?? '').replace(/\u00a0/g, ' ');
-    expect(text).toContain('Borealis-27B · 80 inn, 10 ut · 0,01 kr');
-    expect(text).toContain('Qwen3.8-27B · 20 inn, 10 ut · Ikke priset');
+    expect(text).toContain('Borealis 27B · 80 inn, 10 ut · 0,01 kr');
+    expect(text).toContain('Qwen3 8B · 20 inn, 10 ut · Ikke priset');
   });
 
   it('a clarification offers choices, and a choice continues the conversation with history', async () => {

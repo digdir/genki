@@ -13,19 +13,22 @@ import { applySpec, asServiceDefinition, forTenant } from '../data/service-defin
 import { channelKeys, channelOn, jobOf } from '../data/service-form';
 import { usePortalFormat } from '../format';
 import { navigate, redirectFrom, useAsync } from '../hooks';
-import { useT, type PlainKey } from '../i18n';
+import { useT } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { rightLabel, useRights } from '../Shell';
 import { EmptyState, ErrorState, Loading } from '../states';
 import { listedServiceCount, rememberServiceNames } from '../listed-services';
 import { modelLabel } from '../models';
 import { StrategyCatalogue } from '../strategy-catalogue';
+import { useFlag, useFlags } from '../flags';
+import { NewServiceV3 } from './service-v3/NewServiceV3';
+import { NewServiceAssistant } from './service-v3/NewServiceProposal';
 import { ServiceLoading } from './service/ServiceLoading';
 import { productionEnvironment } from '../api/environments';
 import { availableSections, editionOf, editionView, locate, servicePath } from './service/sections';
 import { Builder, newDraftId, newServiceInit, type BuilderInit } from './services/Builder';
 import { ServiceList, type ListedService } from './services/ServiceList';
-import { startKeys } from './services/SetupTab';
+import { startKeysFor } from './service-v3/starts';
 import './services.css';
 
 const tweaks: Record<string, string> = {
@@ -42,6 +45,7 @@ const tweaks: Record<string, string> = {
 const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
   const p = usePortalFormat();
   const { t } = p;
+  const v3 = useFlag('serviceV3');
   const [state, retry] = useAsync(
     async (signal): Promise<{ rows: ListedService[]; listed?: number }> => {
       if (live) {
@@ -72,9 +76,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
             purpose: s.purpose,
             ...(s.model ? { model: modelLabel(s.model.id, models) } : {}),
             job: jobOf(s.outputKind),
-            start: s.channels
-              .filter((key) => startKeys[key])
-              .map((key) => t(startKeys[key] as PlainKey)),
+            start: startKeysFor(s.channels, v3).map((key) => t(key)),
             status:
               s.lifecycle === 'archived'
                 ? 'Arkivert'
@@ -82,7 +84,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
                   ? 'Satt på pause'
                   : 'I bruk',
             usage: p.number(s.runsThisWeek),
-            unit: t('servicesScreen.runsUnit'),
+            unit: t(v3 ? 'v3Overview.listUnit' : 'servicesScreen.runsUnit'),
             by: s.updatedBy ? p.actor(s.updatedBy, s.updatedByName) : '–',
             when: s.updatedAt ? p.dateTime(s.updatedAt) : '–',
           })),
@@ -105,9 +107,10 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
               ? { model: modelLabel(service.spec.model.primary) }
               : {}),
             job: jobOf(service.spec.output.kind),
-            start: channelKeys
-              .filter((key) => channelOn(service.spec, key) && startKeys[key])
-              .map((key) => t(startKeys[key] as PlainKey)),
+            start: startKeysFor(
+              channelKeys.filter((key) => channelOn(service.spec, key)),
+              v3,
+            ).map((key) => t(key)),
             status: 'I bruk',
             usage: '–',
             unit: t('servicesScreen.runsUnit'),
@@ -122,7 +125,7 @@ const ListScreen = ({ api, tenant, tenantName, live }: ScreenProps) => {
       });
       return { rows: [...known, ...extra] };
     },
-    [api, tenant, live],
+    [api, tenant, live, v3],
   );
   useEffect(() => {
     if (state.status === 'ready') rememberServiceNames(tenant, state.data.rows);
@@ -180,6 +183,7 @@ const BuilderScreen = (
   const p = usePortalFormat();
   const { t } = p;
   const canManage = useRights().has('manage-services');
+  const v3 = useFlag('serviceV3');
   const inUse =
     editionOf(route.query) === 'inUse' && editionView(location.section, 'inUse') === 'inUse';
   const [state, retry] = useAsync(
@@ -265,7 +269,13 @@ const BuilderScreen = (
           status: 'Utkast',
         }}
         route={route}
-        section={sections.includes(settled.section) ? settled.section : 'setup'}
+        section={
+          v3 && !route.segments[2]
+            ? 'overview'
+            : sections.includes(settled.section)
+              ? settled.section
+              : 'setup'
+        }
         detail={settled.detail}
         pane={paneOf(route.query)}
         openPublish={false}
@@ -432,6 +442,10 @@ const ServiceScreens = (props: ScreenProps) => {
   const { route } = props;
   const [, id] = route.segments;
   const building = id === 'new';
+  const v3 = useFlag('serviceV3');
+  const flagsReady = useFlags().ready;
+  const flagsSeen = useRef(false);
+  if (flagsReady) flagsSeen.current = true;
   const location = useLocation(id ?? '', route, building);
 
   if (!id) return <ListScreen {...props} />;
@@ -453,9 +467,27 @@ const ServiceScreens = (props: ScreenProps) => {
       </div>
     );
   if (building) {
+    const start = route.query.get('start');
+    if (props.live && v3 && start === null && route.query.get('fill') !== 'self')
+      return <NewServiceAssistant api={props.api} tenant={props.tenant} />;
+    if (props.live && v3 && start !== 'blank')
+      return (
+        <NewServiceV3
+          key={start ?? ''}
+          api={props.api}
+          tenant={props.tenant}
+          start={start ?? undefined}
+        />
+      );
+    if (props.live && !flagsSeen.current)
+      return <Loading label={t('servicesScreen.loadingStart')} shape="form" />;
     if (props.live)
       return (
-        <StartDraft key={route.query.get('org') ?? ''} api={props.api} tenant={props.tenant} />
+        <StartDraft
+          key={`${route.query.get('org') ?? ''}-${start ?? ''}`}
+          api={props.api}
+          tenant={props.tenant}
+        />
       );
     return (
       <Builder

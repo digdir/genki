@@ -132,8 +132,7 @@ export const servicesUi = {
     makeTestSet: 'Make a test set',
     notAccepted: 'The platform does not accept the test edition yet',
     basedOnVersion: 'Builds on edition {base}, the latest is {latest}.',
-    refusedByGates:
-      'The quality requirements stopped the publishing. Run the test sets on the test edition first.',
+    refusedByGates: 'A quality requirement stops publishing.',
     notAcceptedShort: 'The platform did not accept the test edition:',
     archivedId:
       'The id is used by an archived service. Choose another id, or restore the archived service.',

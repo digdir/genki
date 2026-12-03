@@ -1,0 +1,306 @@
+import {
+  Button,
+  Heading,
+  Link,
+  Paragraph,
+  Textarea,
+  ValidationMessage,
+} from '@digdir/designsystemet-react';
+import { XMarkOctagonIcon } from '@navikt/aksel-icons';
+import { useRef, useState } from 'react';
+import { BackLink } from '../../components/BackLink';
+import { BusyButton } from '../../components/BusyButton';
+import { Icon } from '../../components/Icon';
+import { reasonProblem } from '../../components/ReasonField';
+import { usePortalFormat } from '../../format';
+import { useQualityStore } from './compare-store';
+import { BasisLine, changedAreas, CompareCells, whenOf } from './compare-summary';
+import { measuredAt } from './compare';
+import { useServiceV3 } from './context';
+import { useKr, useRunEstimate } from './money';
+import { PublishChanges } from './publish-changes';
+import { suggestedReason } from './publish-reason';
+import type { PublishSetup } from './publish-setup';
+import { appliesTo, gateName, gateStopText, judgeGate } from './quality-gates';
+import { v3Href } from './tabs';
+import { V3Layout } from './layout';
+import './publish.css';
+
+interface Blocker {
+  key: string;
+  text: string;
+  action?: { label: string; href?: string; onClick?: () => void };
+}
+
+export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
+  const { t, f } = usePortalFormat();
+  const { definition, routeId, changes, changeNames, id } = useServiceV3();
+  const store = useQualityStore();
+  const kr = useKr();
+  const estimate = useRunEstimate()(store.testSet?.cases ?? 0) || undefined;
+  const suggested = suggestedReason(t, changes, changeNames);
+  const [written, setWritten] = useState<string>();
+  const reason = written ?? suggested;
+  const [reasonError, setReasonError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const blockersRef = useRef<HTMLHeadingElement>(null);
+  const name = definition.metadata.name || id;
+  const qualityHref = v3Href(routeId, 'quality');
+  const setupHref = v3Href(routeId, 'setup');
+
+  const listed = definition.spec.evaluation?.gates ?? [];
+  const judged = store.gates
+    .filter((g) => appliesTo(g, listed))
+    .map((g) => judgeGate(g, store.comparison));
+  const stopping = judged.filter((j) => j.state === 'stops');
+  const waiting = judged.filter((j) => j.state === 'waiting' || j.state === 'stale');
+  const runLabel =
+    estimate === undefined
+      ? t('v3Publish.runTests')
+      : t('v3Publish.runTestsCost', { cost: kr(estimate) });
+  const runAction = store.testSet
+    ? store.running
+      ? undefined
+      : { label: runLabel, onClick: () => void store.start() }
+    : { label: t('v3Publish.makeTests'), href: qualityHref };
+  const qualityBlockers: Blocker[] = [
+    ...stopping.map((j) => ({
+      key: `gate-${j.gate.id}`,
+      text: `${gateStopText(t, f, j)}.`,
+      action: { label: t('v3Frame.tabQuality'), href: qualityHref },
+    })),
+    ...(waiting.length && store.ready
+      ? [
+          {
+            key: 'not-measured',
+            ...(store.comparison.draft && !store.comparison.stale && !store.running
+              ? {
+                  text: t('v3Publish.notMeasuredBySet', {
+                    gates: waiting.map((j) => `«${gateName(t, f, j.gate)}»`).join(', '),
+                  }),
+                  action: { label: t('v3Frame.tabQuality'), href: qualityHref },
+                }
+              : {
+                  text:
+                    store.running || store.starting
+                      ? t('v3Publish.measuring')
+                      : changes.length
+                        ? t('v3Publish.notMeasuredAfter', { areas: changedAreas(t, changes) })
+                        : t('v3Publish.notMeasured'),
+                  ...(runAction ? { action: runAction } : {}),
+                }),
+          },
+        ]
+      : []),
+  ];
+  const gateRefusal = t('service.gateRefused');
+  const measured = store.runs.filter((r) => r.endedAt).length;
+  const refusalKey =
+    setup.refusedGates?.join(',') ??
+    (setup.blockers.some((b) => b.text.includes(gateRefusal)) ? '' : undefined);
+  const [refusal, setRefusal] = useState<{
+    key?: string | undefined;
+    measured: number;
+    ready: boolean;
+  }>({
+    measured: 0,
+    ready: false,
+  });
+  if (refusal.key !== refusalKey || (!refusal.ready && store.ready))
+    setRefusal({ key: refusalKey, measured, ready: store.ready });
+  const refusalStale = refusal.ready && refusal.measured !== measured;
+  const refusedGates = refusalStale ? undefined : setup.refusedGates;
+  const refusedByGate = refusalKey !== undefined && !refusalStale;
+  const refusedNamed = store.gates.filter(
+    (g) =>
+      refusedGates?.includes(g.id) &&
+      !judged.some(
+        (j) =>
+          j.gate.id === g.id &&
+          (j.state === 'stops' || j.state === 'waiting' || j.state === 'stale'),
+      ),
+  );
+  if (refusedNamed.length)
+    qualityBlockers.unshift(
+      ...refusedNamed.map((g) => ({
+        key: `refused-${g.id}`,
+        text: t('v3Publish.gateRefusedNamed', { gate: gateName(t, f, g) }),
+        action: { label: t('v3Frame.tabQuality'), href: qualityHref },
+      })),
+    );
+  else if (refusedByGate && qualityBlockers.length === 0)
+    qualityBlockers.push({
+      key: 'gate-refused',
+      text: t('v3Publish.gateRefused'),
+      action: { label: t('v3Frame.tabQuality'), href: qualityHref },
+    });
+  const blockers: Blocker[] = [
+    ...qualityBlockers,
+    ...setup.blockers
+      .filter((b) => !b.text.includes(gateRefusal))
+      .map((b) => ({
+        key: b.key,
+        text: b.text,
+        ...(b.href ? { action: { label: t('v3Publish.goThere'), href: b.href } } : {}),
+      })),
+  ];
+  const at = measuredAt(store.comparison);
+  const qualityMeta = at
+    ? t(store.comparison.stale ? 'v3Publish.qualityMetaStale' : 'v3Publish.qualityMeta', {
+        count: store.testSet?.cases ?? 0,
+        when: whenOf(t, f, at),
+      })
+    : t('v3Quality.notMeasured');
+  const anyway =
+    (store.comparison.stale || !store.comparison.draft) &&
+    store.ready &&
+    stopping.length === 0 &&
+    waiting.length === 0 &&
+    !refusedByGate;
+
+  const blocking = blockers.some((b) => !b.key.startsWith('refused-') && b.key !== 'gate-refused');
+  const blocked = setup.checking
+    ? t('v3Publish.stillChecking')
+    : blocking
+      ? t('v3Publish.leftToFix', { count: blockers.length })
+      : undefined;
+
+  const submit = async () => {
+    const problem = reasonProblem(reason, t);
+    setReasonError(problem);
+    if (blockers.length) blockersRef.current?.focus();
+    if (problem || blocked) return;
+    setBusy(true);
+    setRefusal({ measured, ready: false });
+    try {
+      await setup.onPublish(reason.trim(), setup.riskLevel !== undefined);
+    } catch {
+      // The refusal is shown in setup.problems above the reason.
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="v3-publish">
+      <header className="v3-publish-header">
+        <BackLink label={t('v3Publish.back')} href={setupHref} />
+        <Heading level={2} data-size="sm">
+          {t('v3Publish.title', { name })}
+        </Heading>
+        <Paragraph>{t('v3Publish.lead')}</Paragraph>
+      </header>
+
+      <V3Layout
+        sideLabel={t('v3Publish.blockersTitle')}
+        side={
+          blockers.length ? (
+            <section aria-labelledby="v3-publish-blockers" className="v3-publish-section">
+              <Heading
+                level={2}
+                data-size="xs"
+                id="v3-publish-blockers"
+                ref={blockersRef}
+                tabIndex={-1}
+              >
+                {t('v3Publish.blockersTitle')}
+              </Heading>
+              <ul className="v3-publish-blockers">
+                {blockers.map((b) => (
+                  <li key={b.key}>
+                    <Icon icon={XMarkOctagonIcon} size={20} />
+                    <span className="v3-publish-blocker-text">{b.text}</span>
+                    {b.action?.href ? (
+                      <Link href={b.action.href}>{b.action.label} ›</Link>
+                    ) : b.action?.onClick ? (
+                      <Link asChild>
+                        <button
+                          type="button"
+                          className="link-button"
+                          aria-disabled={store.starting || undefined}
+                          onClick={() => !store.starting && b.action?.onClick?.()}
+                        >
+                          {b.action.label} ›
+                        </button>
+                      </Link>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {store.startError ? <ValidationMessage>{store.startError}</ValidationMessage> : null}
+            </section>
+          ) : null
+        }
+      >
+        <PublishChanges />
+
+        <section aria-labelledby="v3-publish-quality" className="v3-publish-section">
+          <div className="v3-publish-head">
+            <Heading level={2} data-size="xs" id="v3-publish-quality">
+              {t('v3Publish.qualityTitle')}
+            </Heading>
+            <span className="v3-publish-meta" aria-live="polite">
+              {qualityMeta}
+            </span>
+          </div>
+          {at ? <CompareCells comparison={store.comparison} /> : null}
+          {anyway ? <BasisLine text={t('v3Publish.publishAnyway')} /> : null}
+        </section>
+
+        {setup.risk ? (
+          <section aria-labelledby="v3-publish-risk" className="v3-publish-section">
+            <Heading level={2} data-size="xs" id="v3-publish-risk">
+              {t('setupList.areaRisk')}
+            </Heading>
+            {setup.risk}
+          </section>
+        ) : null}
+
+        {setup.problems}
+
+        <section aria-labelledby="v3-publish-reason" className="v3-publish-section">
+          <div>
+            <Heading level={2} data-size="xs" id="v3-publish-reason">
+              <label htmlFor="v3-publish-reason-text">{t('v3Publish.reasonTitle')}</label>
+            </Heading>
+            <Paragraph data-size="sm" className="v3-publish-meta" id="v3-publish-reason-help">
+              {t('v3Publish.reasonHelp')}
+            </Paragraph>
+          </div>
+          <Textarea
+            id="v3-publish-reason-text"
+            rows={2}
+            value={reason}
+            required
+            aria-describedby="v3-publish-reason-help"
+            aria-invalid={reasonError ? true : undefined}
+            onChange={(e) => {
+              setWritten(e.target.value);
+              setReasonError(undefined);
+            }}
+          />
+          {reasonError ? <ValidationMessage>{reasonError}</ValidationMessage> : null}
+          {blocked ? (
+            <Paragraph data-size="sm" className="v3-publish-blocked" id="v3-publish-blocked">
+              {blocked}
+            </Paragraph>
+          ) : null}
+          <div className="v3-publish-actions">
+            <Button asChild variant="tertiary">
+              <a href={setupHref}>{t('v3Publish.cancel')}</a>
+            </Button>
+            <BusyButton
+              variant="primary"
+              busy={busy}
+              busyLabel={t('serviceDraft.publishing')}
+              aria-disabled={blocked ? true : undefined}
+              aria-describedby={blocked ? 'v3-publish-blocked' : undefined}
+              onClick={() => void submit()}
+            >
+              {t('v3Publish.publish')}
+            </BusyButton>
+          </div>
+        </section>
+      </V3Layout>
+    </div>
+  );
+};

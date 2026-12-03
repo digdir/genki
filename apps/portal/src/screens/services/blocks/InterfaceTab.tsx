@@ -48,6 +48,8 @@ export const InterfaceTab = ({
   onExitFullscreen,
   pins,
   published = false,
+  previewAddress,
+  readOnly = false,
 }: {
   api: ApiClient;
   tenant: string;
@@ -70,6 +72,8 @@ export const InterfaceTab = ({
   pins?: PinActions | undefined;
   /** Published once, so it may have an address to look up. */
   published?: boolean;
+  previewAddress?: ((host: string | undefined) => string) | undefined;
+  readOnly?: boolean;
 }) => {
   const t = useT();
   const studio = useFlag('blockStudio');
@@ -99,7 +103,8 @@ export const InterfaceTab = ({
   );
   // The address Åpne tjenesten opens; a service never published has none to look up yet.
   const { address: serviceUrl } = useServiceAddress(api, tenant, service, published);
-  const address = serviceUrl ? new URL(serviceUrl).host : t('builderBlocks.noAddress');
+  const host = serviceUrl ? new URL(serviceUrl).host : undefined;
+  const address = previewAddress ? previewAddress(host) : (host ?? t('builderBlocks.noAddress'));
 
   const written = useRef(storedJson);
   const [generation, setGeneration] = useState(0);
@@ -159,6 +164,7 @@ export const InterfaceTab = ({
       onExitFullscreen={onExitFullscreen}
       shown={shown}
       pinned={pinned}
+      readOnly={readOnly}
       refs={
         actions ? (
           <FromLibrary
@@ -237,6 +243,7 @@ const InterfaceBuilder = ({
   onExitFullscreen,
   shown,
   pinned,
+  readOnly,
   refs,
 }: {
   start: BlocksStart | undefined;
@@ -254,6 +261,7 @@ const InterfaceBuilder = ({
   onExitFullscreen: () => void;
   shown: { current: AssistantLayout | undefined };
   pinned: readonly PinnedRef[];
+  readOnly: boolean;
   refs?: ReactNode;
 }) => {
   const [first] = useState(start);
@@ -290,6 +298,7 @@ const InterfaceBuilder = ({
       address={address}
       backHref={backHref}
       onExit={onExitFullscreen}
+      readOnly={readOnly}
     />
   ) : (
     <BlocksStep
@@ -300,6 +309,7 @@ const InterfaceBuilder = ({
       address={address}
       onFullscreen={onFullscreen}
       refs={refs}
+      readOnly={readOnly}
     />
   );
 };

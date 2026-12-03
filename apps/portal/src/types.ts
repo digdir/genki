@@ -106,6 +106,7 @@ export interface TimelineStep {
   finishReason?: string;
   refusalCategory?: string;
   iteration?: number;
+  phase?: string;
   warning?: true;
   raw?: unknown;
 }
@@ -255,8 +256,10 @@ export interface EvalRunSummary {
 
 export interface FeedbackItem {
   task?: string;
+  question?: string;
   rating: 'up' | 'down';
   comment?: string;
+  reasons?: string[];
   at: string;
 }
 

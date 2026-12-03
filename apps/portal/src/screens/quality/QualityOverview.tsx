@@ -81,7 +81,7 @@ export const whenText = (t: T, f: Format, iso: string) =>
         .format(new Date(iso))
         .replace(/\.$/, '');
 
-const minutesOf = (runs: EvalRun[]) => {
+export const secondsPerCase = (runs: EvalRun[]) => {
   const timed = runs.filter((r) => r.endedAt && (r.total ?? 0) > 0 && !active(r));
   const seconds = timed.reduce(
     (n, r) => n + (Date.parse(r.endedAt ?? r.startedAt) - Date.parse(r.startedAt)) / 1000,
@@ -92,7 +92,7 @@ const minutesOf = (runs: EvalRun[]) => {
 };
 
 const estimateOf = (t: T, f: Format, runs: EvalRun[], count: number) => {
-  const perCase = minutesOf(runs);
+  const perCase = secondsPerCase(runs);
   if (perCase === undefined) return {};
   const time = t('qualityTabs.minutes', { count: Math.max(1, Math.round((perCase * count) / 60)) });
   const cost = perCaseFromRuns(runs);
@@ -182,6 +182,35 @@ const RunAgain = ({
 const barHeight = (score: number) =>
   Math.min(80, Math.max(6, Math.round(((score * 100 - 60) / 30) * 70)));
 
+export const TrendBars = ({ points }: { points: [number, number][] }) => {
+  const { t, f } = usePortalFormat();
+  return (
+    <figure className="q-trend">
+      <div
+        role="img"
+        className="q-trend-bars"
+        aria-label={t('qualityTabs.trendLabel', {
+          points: points
+            .map(([v, s]) => t('qualityTabs.trendPoint', { version: v, score: percent(f, s) }))
+            .join(', '),
+        })}
+      >
+        {points.map(([v, s], i) => (
+          <span key={v} className="q-trend-bar" data-last={i === points.length - 1 || undefined}>
+            <span className="q-trend-value">{percent(f, s)}</span>
+            <span className="q-trend-fill" style={{ height: `${barHeight(s)}px` }} />
+          </span>
+        ))}
+      </div>
+      <figcaption className="q-trend-labels" aria-hidden="true">
+        {points.map(([v]) => (
+          <span key={v}>{t('qualityTabs.versionShort', { n: v })}</span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+};
+
 export const QualityNow = ({
   sets,
   runs,
@@ -244,37 +273,7 @@ export const QualityNow = ({
               </span>
             ) : null}
           </div>
-          {points.length > 1 ? (
-            <figure className="q-trend">
-              <div
-                role="img"
-                className="q-trend-bars"
-                aria-label={t('qualityTabs.trendLabel', {
-                  points: points
-                    .map(([v, s]) =>
-                      t('qualityTabs.trendPoint', { version: v, score: percent(f, s) }),
-                    )
-                    .join(', '),
-                })}
-              >
-                {points.map(([v, s], i) => (
-                  <span
-                    key={v}
-                    className="q-trend-bar"
-                    data-last={i === points.length - 1 || undefined}
-                  >
-                    <span className="q-trend-value">{percent(f, s)}</span>
-                    <span className="q-trend-fill" style={{ height: `${barHeight(s)}px` }} />
-                  </span>
-                ))}
-              </div>
-              <figcaption className="q-trend-labels" aria-hidden="true">
-                {points.map(([v]) => (
-                  <span key={v}>{t('qualityTabs.versionShort', { n: v })}</span>
-                ))}
-              </figcaption>
-            </figure>
-          ) : null}
+          {points.length > 1 ? <TrendBars points={points} /> : null}
         </div>
       ) : (
         <Paragraph>{t('qualityTabs.notMeasured')}</Paragraph>

@@ -99,7 +99,7 @@ describe('Forbruk', () => {
       .getAllByRole('rowheader')
       .map((r) => r.textContent ?? '')
       .filter((n) => n !== 'Sum');
-    expect(names[0]).toMatch(/^Borealis-27B/);
+    expect(names[0]).toMatch(/^Borealis 27B/);
     expectAccessible();
   });
 

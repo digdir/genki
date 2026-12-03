@@ -165,6 +165,7 @@ export const org = defineNamespace({
   clearLabel: 'Fjern valget for {person}',
   allFlags: 'Alle funksjonsbrytere',
   flagBlockStudio: 'Utforming',
+  flagServiceV3: 'Ny tjenesteside og Katalog',
   showLabel: 'Vis',
   showEverything: 'Alt',
   showChanges: 'Endringer',

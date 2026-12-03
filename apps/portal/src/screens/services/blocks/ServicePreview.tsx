@@ -70,6 +70,7 @@ interface ServicePreviewProps {
   onFullscreen?: () => void;
   onExitFullscreen?: () => void;
   height?: number;
+  readOnly?: boolean;
 }
 
 /** The service's blocks, or its assistant as the nearest `TryViewKeeper` keeps it. */
@@ -89,6 +90,7 @@ const Preview = ({
   onFullscreen,
   onExitFullscreen,
   height,
+  readOnly = false,
 }: ServicePreviewProps) => {
   const t = useT();
   const titleId = useId();
@@ -131,9 +133,11 @@ const Preview = ({
           <ToggleGroup.Item value="setup">{t('builderBlocks.viewSetup')}</ToggleGroup.Item>
         </ToggleGroup>
       </div>
-      <Paragraph data-size="sm" className="meta">
-        {mode === 'setup' ? t('builderBlocks.setupHelp') : t('builderBlocks.tryHelp')}
-      </Paragraph>
+      {readOnly && mode !== 'setup' ? null : (
+        <Paragraph data-size="sm" className="meta">
+          {mode === 'setup' ? t('builderBlocks.setupHelp') : t('builderBlocks.tryHelp')}
+        </Paragraph>
+      )}
       <div className="service-preview-toolbar">
         <Button
           variant="tertiary"
@@ -205,7 +209,12 @@ const Preview = ({
             </p>
           ) : mode === 'setup' ? (
             used.map((zone) => (
-              <SetupPanel key={zone} zone={zone} layout={layout} onRemove={remove} />
+              <SetupPanel
+                key={zone}
+                zone={zone}
+                layout={layout}
+                onRemove={readOnly ? undefined : remove}
+              />
             ))
           ) : run ? (
             <div className="service-preview-slot" ref={place} />
@@ -223,7 +232,7 @@ const SetupPanel = ({
 }: {
   zone: Zone;
   layout: AssistantLayout;
-  onRemove: (id: BlockId, zone: Zone, button: HTMLElement) => void;
+  onRemove: ((id: BlockId, zone: Zone, button: HTMLElement) => void) | undefined;
 }) => {
   const t = useT();
   const ids = blocksIn(layout, zone);
@@ -251,15 +260,17 @@ const SetupPanel = ({
           >
             <li>
               <span className="preview-card-name">{t(blockLabel(id))}</span>
-              <Button
-                variant="tertiary"
-                data-size="sm"
-                icon
-                aria-label={removeLabel(id)}
-                onClick={(e) => onRemove(id, zone, e.currentTarget)}
-              >
-                <Icon icon={XMarkIcon} size={16} />
-              </Button>
+              {onRemove ? (
+                <Button
+                  variant="tertiary"
+                  data-size="sm"
+                  icon
+                  aria-label={removeLabel(id)}
+                  onClick={(e) => onRemove(id, zone, e.currentTarget)}
+                >
+                  <Icon icon={XMarkIcon} size={16} />
+                </Button>
+              ) : null}
             </li>
           </Card>
         ))}

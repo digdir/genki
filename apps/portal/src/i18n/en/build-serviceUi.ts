@@ -46,6 +46,8 @@ export const serviceUi = {
     areaDefinition: 'Technical text',
     flowNotPublished: 'The workflow {flow} is not published.',
     residencyMismatch: 'The model processes data in {actual}, but the service requires {required}.',
+    gateRefused:
+      'The test edition is not measured after the last change, or does not meet a quality requirement. Run the test sets under Quality.',
     required: 'This field is required.',
   },
   serviceOverrides: {
@@ -215,6 +217,7 @@ export const serviceUi = {
     colAfter: 'After publishing',
     qualityHeading: 'Quality requirements',
     qualityStale: 'Measured before the last change. You can publish anyway.',
+    qualityStaleOnly: 'Measured before the last change.',
     qualityBelow: {
       one: 'Below the requirement on one point: {points}.',
       other: 'Below the requirement on {count} points: {points}.',
@@ -560,11 +563,11 @@ export const serviceUi = {
     wayDescription:
       'The ways of working come from the platform. The settings below follow the way of working you choose.',
     unknown:
-      'The setup uses the way of working <code>{unknown}</code>, which the portal does not recognise. It is kept as it is. Pick another way of working, or change it in Technical text under Technical.',
+      'The setup uses the way of working <code>{unknown}</code>, which the portal does not recognise. It is kept as it is. Pick another way of working, or change it in the YAML under Advanced.',
     pipelineLabel: 'How it runs',
     settings: 'Settings for the way of working',
-    otherValues: 'Other values in the technical text',
-    editInYaml: 'These are changed in Technical text under Technical.',
+    otherValues: 'Other values in the YAML',
+    editInYaml: 'These are changed in the YAML under Advanced.',
   },
   serviceDraft: {
     region: 'Saving',

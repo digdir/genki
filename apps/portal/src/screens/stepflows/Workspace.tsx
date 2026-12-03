@@ -53,6 +53,12 @@ export const Workspace = ({
   const [using, setUsing] = useState(false);
   useEffect(() => setFid(initialFlow), [initialFlow]);
   const flow = flows[fid] ?? Object.values(flows)[0];
+  const [published, setPublished] = useState<Record<string, Flow>>({});
+  const newer = Object.values(flows).filter(
+    (f) => !f.unsaved && published[f.id]?.version !== f.version,
+  );
+  if (newer.length)
+    setPublished((p) => ({ ...p, ...Object.fromEntries(newer.map((f) => [f.id, f])) }));
 
   const flashArea = (
     <div aria-live="polite" className="flash-area">
@@ -131,7 +137,7 @@ export const Workspace = ({
       <UseInService
         api={api}
         tenant={tenant}
-        flow={flow}
+        flow={published[flow.id] ?? { id: flow.id, version: flow.version, name: flow.name }}
         {...(service ? { service: service.id } : {})}
         onClose={() => setUsing(false)}
       />

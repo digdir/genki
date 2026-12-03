@@ -29,7 +29,7 @@ const fillers = Array.from({ length: 21 }, (_, i) => model(`m${String(i).padStar
 const catalog: CatalogModel[] = [
   ...fillers,
   model('aivar/borealis-27b', {
-    name: 'Borealis-27B',
+    name: 'Borealis 27B',
     maker: 'AIVAR',
     operator: { name: 'AI-gatewayen' },
     residency: 'norway',
@@ -70,7 +70,7 @@ describe('the model catalogue', () => {
 
   it('shows on a card where data is processed, the price in and out per 1M tokens, and the context window only when the API gives it', async () => {
     await at('#/building-blocks/models');
-    const card = (await screen.findByRole('link', { name: 'Borealis-27B' })).closest('li');
+    const card = (await screen.findByRole('link', { name: 'Borealis 27B' })).closest('li');
     fireEvent.click(screen.getByRole('button', { name: 'Vis flere' }));
     expect(within(card as HTMLElement).getByText('128 000 tokens')).toBeTruthy();
     expect(within(card as HTMLElement).getByText('Ikke priset')).toBeTruthy();
@@ -163,8 +163,8 @@ describe('the model catalogue', () => {
       target: { value: 'norge' },
     });
     await release();
-    expect(await screen.findByRole('link', { name: 'Borealis-27B' })).toBeTruthy();
-    expect(cardNames()).toEqual(['Borealis-27B']);
+    expect(await screen.findByRole('link', { name: 'Borealis 27B' })).toBeTruthy();
+    expect(cardNames()).toEqual(['Borealis 27B']);
   });
 
   it('searches by name, maker or where data is processed', async () => {
@@ -173,7 +173,7 @@ describe('the model catalogue', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Søk' }), {
       target: { value: 'norge' },
     });
-    expect(cardNames()).toEqual(['Borealis-27B']);
+    expect(cardNames()).toEqual(['Borealis 27B']);
   });
 
   it('filters by where a model runs and counts the models behind each option', async () => {
@@ -181,7 +181,7 @@ describe('the model catalogue', () => {
     const filters = await screen.findByRole('complementary', { name: 'Filtre' });
     const provider = within(filters).getByRole('group', { name: 'Kjører hos' });
     fireEvent.click(within(provider).getByRole('checkbox', { name: 'AI-gatewayen 1' }));
-    expect(cardNames()).toEqual(['Borealis-27B']);
+    expect(cardNames()).toEqual(['Borealis 27B']);
     expect(screen.getByText('Viser 1 av 1 modeller dere kan bruke')).toBeTruthy();
 
     fireEvent.click(within(filters).getByRole('button', { name: 'Nullstill' }));
@@ -214,7 +214,7 @@ describe('the model catalogue', () => {
 
   it('takes the status and the services that use a model from the building blocks', async () => {
     await at('#/building-blocks/models');
-    const card = (await screen.findByRole('link', { name: 'Borealis-27B' })).closest('li');
+    const card = (await screen.findByRole('link', { name: 'Borealis 27B' })).closest('li');
     expect(within(card as HTMLElement).getByText('I bruk')).toBeTruthy();
   });
 
@@ -225,7 +225,7 @@ describe('the model catalogue', () => {
     fireEvent.change(sort, { target: { value: 'price' } });
     expect(cardNames().slice(0, 2)).toEqual(['mistral-large', 'dear']);
     fireEvent.change(sort, { target: { value: 'newest' } });
-    expect(cardNames().slice(0, 2)).toEqual(['mistral-large', 'Borealis-27B']);
+    expect(cardNames().slice(0, 2)).toEqual(['mistral-large', 'Borealis 27B']);
   });
 
   it('compares two or three models in a table that marks the rows that differ', async () => {
@@ -235,7 +235,7 @@ describe('the model catalogue', () => {
     const bar = screen.getByRole('region', { name: 'Sammenligning' });
     const go = within(bar).getByRole('button', { name: 'Sammenlign modeller' });
     expect(go.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sammenlign Borealis-27B' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Sammenlign Borealis 27B' }));
     expect(within(bar).getByText('2 av 3 valgt:')).toBeTruthy();
     fireEvent.click(go);
 
@@ -279,7 +279,7 @@ describe('models in use', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('rowheader')).toBeNull();
     await release();
-    expect(await screen.findByRole('link', { name: 'Borealis-27B' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Borealis 27B' })).toBeTruthy();
   });
 
   it('lets a keyboard user reach the table scroll box and keeps model names on one line', async () => {
@@ -287,7 +287,7 @@ describe('models in use', () => {
     const box = await screen.findByRole('region', { name: 'Tabell over modellene' });
     expect(box.tabIndex).toBe(0);
     expect(within(box).getByRole('table')).toBeTruthy();
-    const name = within(box).getByRole('link', { name: 'Borealis-27B' }).closest('th');
+    const name = within(box).getByRole('link', { name: 'Borealis 27B' }).closest('th');
     expect(name?.classList.contains('mc-nowrap')).toBe(true);
   });
 
@@ -315,13 +315,13 @@ describe('models in use', () => {
     await at('#/building-blocks/models/in-use');
     const table = await screen.findByRole('table');
     const first = () => within(table).getAllByRole('rowheader')[0]?.textContent;
-    expect(first()).toBe('Borealis-27B');
+    expect(first()).toBe('Borealis 27B');
 
     fireEvent.click(within(table).getByRole('button', { name: 'Navn' }));
     expect(
       within(table).getByRole('columnheader', { name: 'Navn' }).getAttribute('aria-sort'),
     ).toBe('ascending');
-    expect(first()).toBe('Borealis-27B');
+    expect(first()).toBe('Borealis 27B');
     fireEvent.click(within(table).getByRole('button', { name: 'Navn' }));
     expect(first()).toBe('zeta');
   });
@@ -335,7 +335,7 @@ describe('models in use', () => {
       within(table)
         .getAllByRole('rowheader')
         .map((h) => h.textContent),
-    ).toEqual(['Borealis-27B']);
+    ).toEqual(['Borealis 27B']);
   });
 
   it('names three of the services that use a model and counts the rest, so the row stays short', async () => {
@@ -355,7 +355,7 @@ describe('models in use', () => {
       within(table)
         .getAllByRole('rowheader')
         .map((h) => h.textContent),
-    ).toEqual(['Borealis-27B']);
+    ).toEqual(['Borealis 27B']);
     expectAccessible();
   });
 });

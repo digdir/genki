@@ -314,6 +314,14 @@ describe('LinkTabs', () => {
     expect(tab('Innhold').tabIndex).toBe(-1);
   });
 
+  it('keeps the first tab reachable with Tab when no tab is current', () => {
+    render(<LinkTabs label="Tilsynsrapporter" tabs={tabs} current="" />);
+
+    expect(tab('Innhold').tabIndex).toBe(0);
+    expect(tab('Innlesinger').tabIndex).toBe(-1);
+    expect(screen.queryAllByRole('tab', { selected: true })).toHaveLength(0);
+  });
+
   it('moves to the next tab and its address with the arrow keys, wrapping at the ends', () => {
     render(<LinkTabs label="Tilsynsrapporter" tabs={tabs} current="settings" />);
 

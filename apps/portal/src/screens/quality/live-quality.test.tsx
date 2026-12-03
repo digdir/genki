@@ -169,7 +169,7 @@ describe('live Testsett', () => {
     const row = (await within(history).findAllByRole('row'))[1] as HTMLElement;
     expect(within(row).getByText('Publisert utgave')).toBeTruthy();
     expect(within(history).getByRole('columnheader', { name: 'Språkmodell' })).toBeTruthy();
-    expect(within(row).getByText('gpt-4o-2m-tps')).toBeTruthy();
+    expect(within(row).getByText('GPT-4o')).toBeTruthy();
     expect(within(row).getByText('2 av 3')).toBeTruthy();
     expect(within(row).getByText('67 %')).toBeTruthy();
     expect(within(row).getByText('ikke priset')).toBeTruthy();
@@ -637,7 +637,9 @@ describe('live Testsett', () => {
     expect(screen.queryByRole('button', { name: /merkede testtilfellene/ })).toBeNull();
     expect(screen.getByText('Kryss av testtilfeller for å kjøre bare dem.')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Hvor mange tilsyn hadde vi i 2025?' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Skriv et vedtak om tilskudd.' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Hvilken saksbehandler fikk flest klager i 2025?' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Kjør de 2 merkede testtilfellene' }));
     expect(
       await screen.findByRole('heading', { name: 'Kjøre bare de 2 merkede testtilfellene?' }),

@@ -5,6 +5,7 @@ import { App } from '../../App';
 import { mockAnsattporten } from '../../auth';
 import { strategyRoutes } from '../../mock/strategies';
 import { kari } from '../../test-utils';
+import { describeProblem } from './publish';
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
@@ -174,6 +175,17 @@ const publishFromHeader = async (fetch: typeof globalThis.fetch) => {
   return page;
 };
 
+describe('a quality requirement refusing the publish', () => {
+  it('is told in plain words when the API refuses in bokmål', () => {
+    const { message } = describeProblem({
+      path: 'spec.evaluation',
+      message: 'avvist av evalueringsportene (andel-bestatt); kjør testsettene først',
+    });
+    expect(message).toMatch(/Kjør testsettene under Kvalitet\.$/);
+    expect(message).not.toMatch(/avvist|andel-bestatt/);
+  });
+});
+
 describe('publishing the draft in live mode', () => {
   it('says users get everything in the test edition and goes back to Oppsett on Avbryt without publishing', async () => {
     const { fetch, posts } = platform({});
@@ -258,16 +270,21 @@ describe('publishing the draft in live mode', () => {
     expect(posts.some((p) => p.url.endsWith('/definitions'))).toBe(false);
   });
 
-  it('explains when the quality gates refuse the publish', async () => {
+  it('says in plain words that a quality requirement stops the publish, never the gate ids or subject', async () => {
     const { fetch } = platform({
-      publish: [{ path: 'spec.evaluation', message: 'refused by evaluation gates (sourceHit)' }],
+      publish: [
+        {
+          path: 'spec.evaluation',
+          message:
+            'refused by evaluation gates (andel-bestatt, ingen-tilbakegang); run the test sets with subject draft-rapport-3 first',
+        },
+      ],
     });
     const page = await publishFromHeader(fetch);
 
-    expect(
-      await within(page).findByText(/Kravene til kvalitet stoppet publiseringen/),
-    ).toBeTruthy();
-    expect(within(page).getByText(/refused by evaluation gates/)).toBeTruthy();
+    expect(await within(page).findByText('Et kvalitetskrav stopper publisering.')).toBeTruthy();
+    expect(within(page).getByText(/Kjør testsettene under Kvalitet/)).toBeTruthy();
+    expect(page.textContent).not.toMatch(/andel-bestatt|refused by|draft-rapport-3/);
     expect(screen.queryByText('Utgave 2 er publisert.')).toBeNull();
   });
 

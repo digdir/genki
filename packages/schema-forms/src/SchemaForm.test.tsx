@@ -358,6 +358,17 @@ describe('rules', () => {
     expect(screen.getByText(/Standard: 30./)).toBeTruthy();
   });
 
+  it('shows an empty number field with its default as placeholder and its allowed range', () => {
+    render(
+      <Harness
+        schema={one('rounds', { type: 'integer', minimum: 1, maximum: 30, default: 10 })}
+      />,
+    );
+    const input = screen.getByLabelText(/^Felt/) as HTMLInputElement;
+    expect(input.placeholder).toBe('10');
+    expect(screen.getByText('Standard: 10. Fra 1 til 30.')).toBeTruthy();
+  });
+
   it('lets a person with the right change an x-right field', () => {
     render(
       <Harness schema={fixtureSchemas['Plugin.example-block@1'] as UiSchema} can={() => true} />,
