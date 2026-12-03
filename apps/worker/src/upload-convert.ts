@@ -171,9 +171,10 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
         new TextEncoder().encode(JSON.stringify(reading)),
         'application/json',
       );
-      // A conversation deleted while the file was read keeps none of its text.
+      // A conversation deleted while the file was read keeps none of its text, nor its parts.
       if (!(await deps.blobs.head({ tenant, path: upload.path }))) {
         await deps.blobs.delete(readingKey);
+        await deps.blobs.delete({ tenant, path: `${folder}/${uploadPartsName}` });
         return;
       }
       deps.log?.('upload read', {

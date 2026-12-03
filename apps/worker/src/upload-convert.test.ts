@@ -419,6 +419,30 @@ describe('the parts of a conversation file', () => {
     expect(`${folder}/${uploadPartsName}`.startsWith(`${folder}/`)).toBe(true);
   });
 
+  it('a conversation deleted while its upload is read keeps none of its parts', async () => {
+    const blobs = new InMemoryBlobStore();
+    const docling: DocumentConverter = {
+      extensions: ['.pdf'],
+      convert: async () => {
+        for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        return {
+          pages: ['Driftsresultatet var 42 millioner.'],
+          output: new TextEncoder().encode('{"docling":"output"}'),
+          converter: { name: 'docling', version: '1', settings: {} },
+        };
+      },
+    };
+    const { run } = setup({
+      docling,
+      blobs,
+      parts: async () => [{ unit: 1, kind: 'page', parts: [] }] as never,
+    });
+
+    const { paths } = await run('arsrapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(paths).toEqual([]);
+  });
+
   it('a file read by the text layer keeps no parts', async () => {
     let asked = 0;
     const { run, blobs } = setup({
