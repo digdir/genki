@@ -1478,6 +1478,16 @@ const AssistantBody = ({
           <ProjectPage
             project={shown}
             threads={inside(shown.id)}
+            {...(a.projectDocuments
+              ? {
+                  documents: {
+                    items: a.projectDocuments.rowsOf(shown.id),
+                    maxBytes: a.projectDocuments.maxBytes,
+                    onUpload: (file: File) => a.projectDocuments?.upload(shown.id, file),
+                    onRemove: (id: string) => void a.projectDocuments?.remove(shown.id, id),
+                  },
+                }
+              : {})}
             created={view.created}
             threadHref={(thread) => a.hrefOf(thread.id)}
             onOpenThread={(thread) => a.leave(thread.id)}
@@ -1496,6 +1506,9 @@ const AssistantBody = ({
             threads={(looseThreads ?? [])
               .filter((row) => row.id !== (view.kind === 'new' ? view.thread : undefined))
               .toSorted((x, y) => time(y.updatedAt) - time(x.updatedAt))}
+            {...(a.projectDocuments && view.kind === 'new'
+              ? { documents: { maxBytes: a.projectDocuments.maxBytes } }
+              : {})}
             onSubmit={a.saveProject}
             onCancel={a.cancelProject}
             headingLevel={next || framed ? 2 : 1}

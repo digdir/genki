@@ -2,9 +2,11 @@ import { Alert, Button, Dialog, Heading, Paragraph } from '@digdir/designsysteme
 import { PencilIcon, TrashIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Composer } from '../composer/Composer.js';
+import type { OwnDocument } from '../documents/Documents.js';
 import { plainClick } from '../dom.js';
 import type { ThreadItem } from '../threads/types.js';
 import { useT } from './i18n.js';
+import { ProjectDocuments } from './ProjectDocuments.js';
 import type { ProjectItem } from './types.js';
 import { useWhen } from './when.js';
 
@@ -12,6 +14,18 @@ export interface ProjectPageProps {
   project: ProjectItem;
   /** «Tråder i prosjektet», newest first. */
   threads: readonly ThreadItem[];
+  /**
+   * «Egne dokumenter» between the goal and the threads: the project's documents, the largest file
+   * taken, and what «Last opp» and a row's «Fjern» do. Left out, not shown.
+   */
+  documents?:
+    | {
+        items: readonly OwnDocument[];
+        maxBytes: number;
+        onUpload: (file: File) => unknown;
+        onRemove: (id: string) => void;
+      }
+    | undefined;
   /** Just made: says so, over the goal. */
   created?: boolean | undefined;
   threadHref: (thread: ThreadItem) => string;
@@ -36,6 +50,7 @@ export interface ProjectPageProps {
 export const ProjectPage = ({
   project,
   threads,
+  documents,
   created,
   threadHref,
   onOpenThread,
@@ -82,6 +97,16 @@ export const ProjectPage = ({
             {project.goal}
           </Paragraph>
         </section>
+        {documents ? (
+          <ProjectDocuments
+            items={documents.items}
+            maxBytes={documents.maxBytes}
+            onUpload={documents.onUpload}
+            onRemove={documents.onRemove}
+            count={documents.items.length}
+            headingLevel={sub}
+          />
+        ) : null}
         <section className="uib-project-threads">
           <Heading level={sub} data-size="2xs" id={threadsId}>
             {t('projects.threadsHeading', { count: threads.length })}

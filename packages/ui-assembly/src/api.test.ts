@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AssistantApi,
   createGenkiApi,
+  DocumentUploadError,
   failureOf,
   filterSet,
   FilterTooLarge,
@@ -236,6 +237,157 @@ describe('a project’s last change', () => {
     const own = vi.fn(async () => json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.' }] }));
     const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
     expect(await sent.projects.list()).toEqual([{ id: 'p1', name: 'A', goal: 'Mål.' }]);
+  });
+});
+
+describe("a project's own documents", () => {
+  const kept = (over: Record<string, unknown> = {}) => ({
+    id: '0b6f3c1e-0000-4000-8000-000000000001',
+    name: 'Notat.pdf',
+    mediaType: 'application/pdf',
+    size: 400_000,
+    status: 'ready',
+    createdAt: '2026-12-01T10:00:00Z',
+    lastUsed: '2026-12-01T10:00:00Z',
+    ...over,
+  });
+  const problem = (status: number, code: string) =>
+    new Response(JSON.stringify({ type: 'about:blank', title: 'x', status, code }), {
+      status,
+      headers: { 'content-type': 'application/problem+json' },
+    });
+
+  it('counts a project’s documents when the server sends the count', async () => {
+    const own = vi.fn(async () =>
+      json({ projects: [{ id: 'p1', name: 'A', goal: 'Mål.', documents: 2 }] }),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    expect(await sent.projects.list()).toEqual([
+      { id: 'p1', name: 'A', goal: 'Mål.', documents: 2 },
+    ]);
+  });
+
+  it('lists, uploads and removes a project’s documents as rows, with the limit it was given', async () => {
+    const seen: string[] = [];
+    let body: BodyInit | null | undefined;
+    const own = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      seen.push(`${method} ${String(url)}`);
+      if (method === 'POST') {
+        body = init?.body;
+        return json(
+          kept({
+            id: 'd9',
+            name: 'Tall.docx',
+            status: 'reading',
+            mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            size: 1_200_000,
+          }),
+        );
+      }
+      if (method === 'DELETE') return new Response(null, { status: 202 });
+      return json({
+        data: [
+          kept({ status: 'reading' }),
+          kept({
+            id: 'd2',
+            name: 'Tom.txt',
+            mediaType: 'text/plain',
+            status: 'refused',
+            reason: 'document_no_text',
+          }),
+          kept({ id: 'd3', status: 'refused', reason: 'document_encrypted' }),
+          kept({ id: 'd4', status: 'refused', reason: 'document_conversion_timeout' }),
+          kept({ id: 'd5', status: 'refused', reason: 'unsupported_document_type' }),
+        ],
+      });
+    });
+    const docs = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+    }).projectDocuments({
+      maxBytes: 10 * 1024 * 1024,
+    });
+    expect(docs.maxBytes).toBe(10 * 1024 * 1024);
+    expect(await docs.list('p 1')).toEqual([
+      { id: kept().id, name: 'Notat.pdf', type: 'PDF', size: 400_000, status: 'reading' },
+      { id: 'd2', name: 'Tom.txt', type: 'TXT', size: 400_000, status: 'failed', error: 'no-text' },
+      {
+        id: 'd3',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'encrypted',
+      },
+      {
+        id: 'd4',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'timeout',
+      },
+      {
+        id: 'd5',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'wrong-type',
+      },
+    ]);
+    const file = new File(['b'], 'Tall.docx');
+    expect(await docs.upload('p 1', file)).toEqual({
+      id: 'd9',
+      name: 'Tall.docx',
+      type: 'Word',
+      size: 1_200_000,
+      status: 'reading',
+    });
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('file')).toBeInstanceOf(File);
+    await docs.remove('p 1', 'd9');
+    expect(seen).toEqual([
+      'GET /genki/api/projects/p%201/documents',
+      'POST /genki/api/projects/p%201/documents',
+      'DELETE /genki/api/projects/p%201/documents/d9',
+    ]);
+  });
+
+  it('names why an upload was refused, from the status and the code the server gives', async () => {
+    const answers = [
+      problem(413, 'document_too_large'),
+      problem(415, 'unsupported_document_type'),
+      problem(422, 'document_encrypted'),
+      problem(400, 'document_no_text'),
+      problem(503, 'kept_documents_unavailable'),
+      problem(404, 'project_not_found'),
+    ];
+    const own = vi.fn(async () => answers.shift() as Response);
+    const docs = createGenkiApi({
+      baseUrl: '/genki',
+      tenant: 'digdir',
+      fetch: own,
+    }).projectDocuments({
+      maxBytes: 1024,
+    });
+    const reasons: unknown[] = [];
+    for (let i = 0; i < 6; i += 1)
+      await docs
+        .upload('p1', new File(['a'], 'a.pdf'))
+        .catch((error: unknown) =>
+          reasons.push(error instanceof DocumentUploadError ? error.reason : error),
+        );
+    expect(reasons).toEqual([
+      'too-large',
+      'wrong-type',
+      'encrypted',
+      'no-text',
+      'unavailable',
+      'failed',
+    ]);
   });
 });
 

@@ -189,6 +189,7 @@ const AssistantPane = ({
   );
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
   const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
+  const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -201,6 +202,15 @@ const AssistantPane = ({
         ...(watching ? { onSignedOut: () => setSignedOut(true) } : {}),
       }),
     [shown, host.tenant, locale, session, watching],
+  );
+  // «Egne dokumenter» rides on the projects only where the interface gives its limit.
+  const projects = useMemo(
+    () =>
+      api &&
+      (ownDocuments
+        ? { ...api.projects, documents: api.projectDocuments(ownDocuments) }
+        : api.projects),
+    [api, ownDocuments],
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
@@ -264,7 +274,7 @@ const AssistantPane = ({
       onFeedback={api.sendFeedback}
       onRename={api.renameThread}
       onDelete={api.deleteThread}
-      projects={api.projects}
+      projects={projects}
       mainId={signedOutPage ? undefined : 'main'}
       signedOut={!!signedOutPage}
       draftOwner={session.person}

@@ -2,6 +2,7 @@
 // the wiring can be tested with a fake and run against genki through a host's proxy, or with the
 // person's own token from the host: a service key is never in the page.
 import { ApiError, createClient, type FilterSet, type StreamEvent } from '@genai/client';
+import { fileType } from '@genai/ui-blocks';
 import type {
   AnswerFailure,
   AnswerMarker,
@@ -11,10 +12,12 @@ import type {
   FilterField,
   FilterSelection,
   ModelRow,
+  OwnDocument,
   ProjectItem,
   SourceDocument,
   TextQuote,
   ThreadItem,
+  UploadError,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
@@ -74,6 +77,28 @@ export interface ProjectsApi {
   remove(id: string): Promise<{ threads: number }>;
   /** Moves a thread into a project, or out of it with `null`. */
   moveThread(threadId: string, projectId: string | null): Promise<void>;
+  /** «Egne dokumenter» (#1188), only where the service and the environment keep them. */
+  documents?: ProjectDocumentsApi | undefined;
+}
+
+/** A project's own documents, as rows for «Egne dokumenter». */
+export interface ProjectDocumentsApi {
+  /** The largest file taken, in bytes, as the service's interface gives it. */
+  maxBytes: number;
+  /** How often rows still being read are asked about again, in milliseconds; 3 s by default. */
+  pollMs?: number | undefined;
+  list(projectId: string): Promise<OwnDocument[]>;
+  /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
+  upload(projectId: string, file: File): Promise<OwnDocument>;
+  remove(projectId: string, id: string): Promise<void>;
+}
+
+/** An upload genki refused, with the reason a row shows. */
+export class DocumentUploadError extends Error {
+  constructor(readonly reason: UploadError) {
+    super(`upload refused: ${reason}`);
+    this.name = 'DocumentUploadError';
+  }
 }
 
 /** A collection and the tenant that owns it; without one, the host's. */
@@ -235,6 +260,8 @@ interface ApiProject {
   goal: string;
   /** When the name or the goal last changed. */
   updated?: number;
+  /** How many own documents it has; only where the environment keeps them. */
+  documents?: number;
 }
 
 const projectOf = (p: ApiProject): ProjectItem => ({
@@ -242,7 +269,46 @@ const projectOf = (p: ApiProject): ProjectItem => ({
   name: p.name,
   goal: p.goal,
   ...(typeof p.updated === 'number' ? { updatedAt: p.updated } : {}),
+  ...(typeof p.documents === 'number' ? { documents: p.documents } : {}),
 });
+
+interface KeptDocument {
+  id: string;
+  name: string;
+  mediaType: string;
+  size: number;
+  status: 'reading' | 'ready' | 'refused';
+  reason?: string;
+}
+
+const refusals: Partial<Record<string, UploadError>> = {
+  document_too_large: 'too-large',
+  unsupported_document_type: 'wrong-type',
+  document_encrypted: 'encrypted',
+  document_no_text: 'no-text',
+  document_conversion_timeout: 'timeout',
+};
+
+const ownDocumentOf = (d: KeptDocument): OwnDocument => ({
+  id: d.id,
+  name: d.name,
+  type: fileType(d.mediaType, d.name),
+  size: d.size,
+  ...(d.status === 'refused'
+    ? { status: 'failed', error: refusals[d.reason ?? ''] ?? 'failed' }
+    : { status: d.status }),
+});
+
+const refusedWith: Partial<Record<number, UploadError>> = {
+  413: 'too-large',
+  415: 'wrong-type',
+  422: 'encrypted',
+  503: 'unavailable',
+};
+
+/** Why genki refused an upload: its code first, else what its status means. */
+const uploadErrorOf = (error: HttpError): UploadError =>
+  (error.code ? refusals[error.code] : undefined) ?? refusedWith[error.status] ?? 'failed';
 
 interface WireSource {
   index?: number;
@@ -485,6 +551,8 @@ export interface GenkiApi extends AssistantApi {
   renameThread(thread: ThreadRow, title: string): Promise<void>;
   deleteThread(thread: ThreadRow): Promise<void>;
   projects: ProjectsApi;
+  /** «Egne dokumenter» in projects, for a service whose interface gives `ownDocuments`. */
+  projectDocuments(limits: { maxBytes: number }): ProjectDocumentsApi;
   documentFile(
     documentId: string,
     signal: AbortSignal,
@@ -620,6 +688,26 @@ export const createGenkiApi = ({
     },
     moveThread,
   };
+  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
+    maxBytes,
+    list: async (projectId) =>
+      (await getJson<{ data: KeptDocument[] }>(`${projectPath(projectId)}/documents`)).data.map(
+        ownDocumentOf,
+      ),
+    upload: async (projectId, file) => {
+      const body = new FormData();
+      body.append('file', file, file.name);
+      const response = await send(`${baseUrl}${projectPath(projectId)}/documents`, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body,
+      });
+      if (!response.ok) throw new DocumentUploadError(uploadErrorOf(await httpError(response)));
+      return ownDocumentOf((await response.json()) as KeptDocument);
+    },
+    remove: (projectId, id) =>
+      sendJson('DELETE', `${projectPath(projectId)}/documents/${encodeURIComponent(id)}`),
+  });
 
   const fileDataset = (documentId: string) => {
     const [qualifier, ...rest] = documentId.split('::');
@@ -658,6 +746,7 @@ export const createGenkiApi = ({
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
     projects,
+    projectDocuments,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
 

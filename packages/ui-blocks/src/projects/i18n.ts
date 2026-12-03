@@ -75,6 +75,17 @@ export const nbProjects = defineNamespace({
   movedOut: 'Tråden ligger ikke lenger i et prosjekt.',
   moveFailed: 'Klarte ikke å flytte tråden.',
   inProject: 'I prosjektet «{name}»',
+  documentCount: { one: '{count} dokument', other: '{count} dokumenter' },
+  documentsHeading: 'Egne dokumenter',
+  documentsHeadingCount: {
+    one: 'Egne dokumenter, {count}',
+    other: 'Egne dokumenter, {count}',
+  },
+  documentsLead: 'Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.',
+  documentsHint: 'PDF, Word eller tekst. Inntil {max} per fil.',
+  documentsUpload: 'Last opp',
+  documentsText: 'tekst',
+  documentRemoveFailed: 'Klarte ikke å fjerne «{name}».',
 });
 
 export const enProjects = {
@@ -154,6 +165,17 @@ export const enProjects = {
   movedOut: 'The thread is no longer in a project.',
   moveFailed: 'Could not move the thread.',
   inProject: 'In the project “{name}”',
+  documentCount: { one: '{count} document', other: '{count} documents' },
+  documentsHeading: 'Own documents',
+  documentsHeadingCount: {
+    one: 'Own documents, {count}',
+    other: 'Own documents, {count}',
+  },
+  documentsLead: 'The documents become sources in every thread of the project. Only you see them.',
+  documentsHint: 'PDF, Word or text. Up to {max} per file.',
+  documentsUpload: 'Upload',
+  documentsText: 'text',
+  documentRemoveFailed: 'Could not remove “{name}”.',
 } satisfies Translation<typeof nbProjects>;
 
 /** The projects' own catalogue, apart from the shared one, so a host loads only its words. */

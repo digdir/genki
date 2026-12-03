@@ -136,7 +136,14 @@ export interface ShownInterface {
   layout: AssistantLayout;
   blocks: Record<string, RefBlockPayload>;
   LookScope?: ComponentType<{ children: ReactNode }> | undefined;
+  /** «Egne dokumenter» in projects: only where the service has `uploads.kept` and genki keeps them. */
+  ownDocuments?: { maxBytes: number } | undefined;
 }
+
+const ownDocumentsOf = (given: unknown) => {
+  const maxBytes = (given as { maxBytes?: unknown } | null | undefined)?.maxBytes;
+  return typeof maxBytes === 'number' && maxBytes > 0 ? { maxBytes } : undefined;
+};
 
 /** The layout the service runs and its pinned blocks, read as the signed-in person through its first variant. */
 export const loadLayout = async (
@@ -154,10 +161,17 @@ export const loadLayout = async (
     layout?: AssistantLayout;
     blocks?: Record<string, RefBlockPayload>;
     looks?: InterfaceLooks | null;
+    ownDocuments?: unknown;
   }>(await fetcher(`/api/v1/models/${encodeURIComponent(model)}/interface`, { headers }));
   if (!shown?.layout) return undefined;
   const LookScope = shown.looks
     ? await (await import('./looks.js')).loadLook(shown.looks, document)
     : undefined;
-  return { layout: shown.layout, blocks: shown.blocks ?? {}, LookScope };
+  const ownDocuments = ownDocumentsOf(shown.ownDocuments);
+  return {
+    layout: shown.layout,
+    blocks: shown.blocks ?? {},
+    LookScope,
+    ...(ownDocuments ? { ownDocuments } : {}),
+  };
 };

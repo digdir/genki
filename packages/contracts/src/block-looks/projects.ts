@@ -132,5 +132,11 @@ export const projectsLook = {
     'projects.movedOut': [],
     'projects.moveFailed': [],
     'projects.inProject': ['name'],
+    'projects.documentsHeading': [],
+    'projects.documentsLead': [],
+    'projects.documentsHint': ['max'],
+    'projects.documentsUpload': [],
+    'projects.documentsText': [],
+    'projects.documentRemoveFailed': ['name'],
   },
 } satisfies BuiltInLookManifest;

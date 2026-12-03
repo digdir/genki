@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OwnDocument } from '../documents/Documents.js';
 import type { ThreadItem } from '../threads/types.js';
 import { MoveThread } from './MoveThread.js';
 import { ProjectForm } from './ProjectForm.js';
@@ -149,6 +150,38 @@ describe('the projects page, «Prosjektene dine»', () => {
     expect(screen.queryByText(/Sist brukt/)).toBeNull();
   });
 
+  it("a project card counts the project's documents", () => {
+    render(
+      <ProjectList
+        projects={[
+          { project: { ...utredning, documents: 2 }, threads: 4, changedAt: 0 },
+          { project: { ...tildeling, documents: 1 }, threads: 0, changedAt: 0 },
+          {
+            project: { id: 'p3', name: 'Tom', goal: 'Ingen.', documents: 0 },
+            threads: 1,
+            changedAt: 0,
+          },
+          { project: { id: 'p4', name: 'Uten', goal: 'Ingen.' }, threads: 2, changedAt: 0 },
+        ]}
+        now={now}
+        onOpenProject={() => {}}
+        onNewProject={() => {}}
+      />,
+    );
+    const [first, second, third, fourth] = screen.getAllByRole('listitem') as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(within(first).getByText('4 tråder · 2 dokumenter')).toBeTruthy();
+    expect(within(second).getByText('Ingen tråder · 1 dokument')).toBeTruthy();
+    expect(within(third).getByText('1 tråd')).toBeTruthy();
+    expect(within(fourth).getByText('2 tråder')).toBeTruthy();
+    expect(within(third).queryByText(/dokument/u)).toBeNull();
+    expect(within(fourth).queryByText(/dokument/u)).toBeNull();
+  });
+
   it('opens a project from its card, a button, as a project has no address yet', () => {
     const onOpen = vi.fn();
     render(
@@ -221,8 +254,66 @@ describe('the project form', () => {
         name: 'Utredning',
         goal: 'Svar i punkter.',
         threads: ['t1'],
+        files: [],
       }),
     );
+  });
+
+  it('offers «Egne dokumenter» with the limit it is given, and gives the picked files with the project', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <ProjectForm
+        documents={{ maxBytes: 20 * 1024 * 1024 }}
+        onSubmit={onSubmit}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Egne dokumenter' })).toBeTruthy();
+    expect(
+      screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
+    ).toBeTruthy();
+    expect(screen.getByText('PDF, Word eller tekst. Inntil 20 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('Velg filer')).toBeTruthy();
+    expect(screen.queryByText('Ny')).toBeNull();
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const notat = new File(['a'], 'Notat.pdf', { type: 'application/pdf' });
+    const tall = new File(['b'], 'Tall.docx');
+    const stor = new File(['c'], 'Stor.pdf', { type: 'application/pdf' });
+    Object.defineProperty(stor, 'size', { value: 21 * 1024 * 1024 });
+    fireEvent.change(input, { target: { files: [notat, tall, stor] } });
+    expect(await screen.findByText('Notat.pdf')).toBeTruthy();
+    expect(await screen.findByText('Filen er større enn 20 MB.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Tall.docx' }));
+    fireEvent.change(screen.getByLabelText('Navn på prosjektet'), {
+      target: { value: 'Utredning' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
+      target: { value: 'Svar i punkter.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        name: 'Utredning',
+        goal: 'Svar i punkter.',
+        threads: [],
+        files: [notat],
+      }),
+    );
+  });
+
+  it('offers no «Egne dokumenter» without document limits, nor when a project is changed', () => {
+    const { rerender } = render(<ProjectForm onSubmit={async () => {}} onCancel={() => {}} />);
+    expect(screen.queryByText(/Egne dokumenter/u)).toBeNull();
+    rerender(
+      <ProjectForm
+        project={utredning}
+        documents={{ maxBytes: 10 * 1024 * 1024 }}
+        onSubmit={async () => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/Egne dokumenter/u)).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
   it('asks «Hva skal du jobbe med?» and shows an example goal', () => {
@@ -288,6 +379,7 @@ describe('the project form', () => {
         name: 'Utredning 2027',
         goal: utredning.goal,
         threads: [],
+        files: [],
       }),
     );
   });
@@ -340,6 +432,70 @@ describe('the project page', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Endre' }));
     expect(onEdit).toHaveBeenCalled();
+  });
+
+  it("lists the project's own documents between the goal and the threads, each with its state", async () => {
+    const rows: OwnDocument[] = [
+      { id: 'd1', name: 'Notat.pdf', type: 'PDF', size: 400_000, status: 'reading' },
+      { id: 'd2', name: 'Tall.docx', type: 'Word', size: 1_200_000, status: 'ready' },
+      {
+        id: 'd3',
+        name: 'Skann.pdf',
+        type: 'PDF',
+        size: 2_000_000,
+        status: 'failed',
+        error: 'no-text',
+      },
+    ];
+    const onUpload = vi.fn(async () => {});
+    const onRemove = vi.fn();
+    render(
+      <ProjectPage
+        project={utredning}
+        threads={[]}
+        documents={{ items: rows, maxBytes: 10 * 1024 * 1024, onUpload, onRemove }}
+        threadHref={(t) => `/?t=${t.id}`}
+        onOpenThread={() => {}}
+        onAsk={() => {}}
+        onEdit={() => {}}
+        onDelete={async () => {}}
+      />,
+    );
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Målet med prosjektet',
+      'Egne dokumenter, 3',
+      'Tråder i prosjektet, 0',
+    ]);
+    expect(
+      screen.getByText('Dokumentene blir kilder i alle trådene i prosjektet. Bare du ser dem.'),
+    ).toBeTruthy();
+    expect(screen.getByText('PDF, Word eller tekst. Inntil 10 MB per fil.')).toBeTruthy();
+    expect(screen.getByText('Last opp')).toBeTruthy();
+    expect(screen.getByText('PDF · 400 kB · Leses')).toBeTruthy();
+    expect(screen.getByText('Word · 1,2 MB · Klar')).toBeTruthy();
+    expect(screen.getByText('Fant ingen tekst i filen.')).toBeTruthy();
+    const file = new File(['a'], 'Mer.pdf', { type: 'application/pdf' });
+    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [file] },
+    });
+    await waitFor(() => expect(onUpload).toHaveBeenCalledWith(file));
+    fireEvent.click(screen.getByRole('button', { name: 'Fjern Tall.docx' }));
+    expect(onRemove).toHaveBeenCalledWith('d2');
+  });
+
+  it('shows no «Egne dokumenter» on the page without documents', () => {
+    render(
+      <ProjectPage
+        project={utredning}
+        threads={[]}
+        threadHref={(t) => `/?t=${t.id}`}
+        onOpenThread={() => {}}
+        onAsk={() => {}}
+        onEdit={() => {}}
+        onDelete={async () => {}}
+      />,
+    );
+    expect(screen.queryByText(/Egne dokumenter/u)).toBeNull();
   });
 
   it('says «I går» for the day before also on the nights after the clocks change', () => {

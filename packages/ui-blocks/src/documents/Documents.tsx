@@ -18,6 +18,7 @@ import { useT } from './i18n.js';
 import { fileSize, limitText } from './uploadText.js';
 
 export * from './InScope.js';
+export { fileType } from './uploadText.js';
 
 /** A document behind the answer on screen, from the answer's `sources[]`. */
 export interface DocumentItem {
@@ -159,8 +160,12 @@ export const Documents = ({
   );
 };
 
-/** Why an upload failed: `unavailable` means there is no upload at all, not the reader's fault. */
-export type UploadError = 'too-large' | 'wrong-type' | 'failed' | 'unavailable';
+/**
+ * Why an upload failed: `unavailable` means there is no upload at all, not the reader's fault.
+ * `encrypted`, `no-text` and `timeout` are the intake's refusals of a file it took in.
+ */
+export type UploadError =
+  'too-large' | 'wrong-type' | 'failed' | 'unavailable' | 'encrypted' | 'no-text' | 'timeout';
 
 /** A document the reader uploaded. It belongs to the reader, not the thread. */
 export interface OwnDocument {
@@ -171,8 +176,9 @@ export interface OwnDocument {
   type: string;
   /** Bytes. */
   size: number;
-  status: 'uploading' | 'ready' | 'failed';
-  /** 0 to 100 while uploading. */
+  /** `picked` is chosen and not yet sent; `reading` is sent and being read, «Leses». */
+  status: 'picked' | 'uploading' | 'reading' | 'ready' | 'failed';
+  /** 0 to 100 while uploading; left out when the host cannot tell, and the row says «Laster opp …». */
   progress?: number | undefined;
   /** Set only when `status` is `failed`. */
   error?: UploadError | undefined;
@@ -189,7 +195,19 @@ export interface OwnDocumentsProps {
   types: readonly string[];
   /** The largest file taken, in bytes. */
   maxBytes: number;
-  headingLevel?: 3 | 4 | 5 | 6 | undefined;
+  /** The heading's text; «Dine dokumenter» without it. */
+  heading?: string | undefined;
+  /** A paragraph under the heading. */
+  lead?: string | undefined;
+  /** The picker's label; «Last opp egne dokumenter» without it. */
+  label?: string | undefined;
+  /** The zone's description while upload works, in place of «Slipp filer her …». */
+  hint?: string | undefined;
+  /** False leaves out the «Ny» or «Kommer snart» tag. */
+  tag?: boolean | undefined;
+  /** A ready row says «Klar», beside rows still being read. */
+  showReady?: boolean | undefined;
+  headingLevel?: 2 | 3 | 4 | 5 | 6 | undefined;
   className?: string | undefined;
 }
 
@@ -201,6 +219,12 @@ export const OwnDocuments = ({
   accept,
   types,
   maxBytes,
+  heading,
+  lead,
+  label,
+  hint,
+  tag = true,
+  showReady = false,
   headingLevel = 4,
   className,
 }: OwnDocumentsProps) => {
@@ -218,7 +242,46 @@ export const OwnDocuments = ({
       ? t('documents.tooLarge', { max })
       : code === 'wrong-type'
         ? t('documents.wrongType', { types: typeList })
-        : t(code === 'unavailable' ? 'documents.unavailable' : 'documents.failed');
+        : t(
+            code === 'unavailable'
+              ? 'documents.unavailable'
+              : code === 'encrypted'
+                ? 'documents.encrypted'
+                : code === 'no-text'
+                  ? 'documents.noText'
+                  : code === 'timeout'
+                    ? 'documents.timeout'
+                    : 'documents.failed',
+          );
+  const said = (item: OwnDocument) => {
+    switch (item.status) {
+      case 'picked':
+        return t('documents.picked', { name: item.name });
+      case 'uploading':
+        return t('documents.uploading', { name: item.name });
+      case 'reading':
+        return t('documents.readingName', { name: item.name });
+      case 'ready':
+        return t(showReady ? 'documents.readyName' : 'documents.uploaded', { name: item.name });
+      default:
+        return t('documents.notUploaded', {
+          name: item.name,
+          reason: errorText(item.error ?? 'failed'),
+        });
+    }
+  };
+  const state = (item: OwnDocument) =>
+    item.status === 'uploading'
+      ? ` · ${
+          item.progress === undefined
+            ? t('documents.sending')
+            : t('documents.progress', { percent: Math.round(item.progress) })
+        }`
+      : item.status === 'reading'
+        ? ` · ${t('documents.reading')}`
+        : item.status === 'ready' && showReady
+          ? ` · ${t('documents.ready')}`
+          : '';
 
   // What the live region says: taken in, there or refused, never the percentage (WCAG 4.1.3).
   const [seen, setSeen] = useState<ReadonlyMap<string, OwnDocument['status']>>();
@@ -229,16 +292,7 @@ export const OwnDocuments = ({
     const changed = documents.find((item) => seen.get(item.id) !== item.status);
     if (changed) {
       setSeen(now);
-      setAnnouncement(
-        changed.status === 'uploading'
-          ? t('documents.uploading', { name: changed.name })
-          : changed.status === 'ready'
-            ? t('documents.uploaded', { name: changed.name })
-            : t('documents.notUploaded', {
-                name: changed.name,
-                reason: errorText(changed.error ?? 'failed'),
-              }),
-      );
+      setAnnouncement(said(changed));
     }
   }
 
@@ -291,17 +345,20 @@ export const OwnDocuments = ({
     >
       <div className="uib-documents-own-heading">
         <Heading level={headingLevel} data-size="2xs">
-          {t('documents.own')}
+          {heading ?? t('documents.own')}
         </Heading>
         {/* «Ny» only where upload works. */}
-        <Tag data-color="info" data-size="sm">
-          {off ? t('documents.ownSoon') : t('documents.ownNew')}
-        </Tag>
+        {tag ? (
+          <Tag data-color="info" data-size="sm">
+            {off ? t('documents.ownSoon') : t('documents.ownNew')}
+          </Tag>
+        ) : null}
       </div>
+      {lead ? <Paragraph data-size="sm">{lead}</Paragraph> : null}
 
       {/* «Velg filer» is a span over the real file input; neutral when off, as read-only looks. */}
       <Field>
-        <Label>{t('documents.upload')}</Label>
+        <Label>{label ?? t('documents.upload')}</Label>
         <FileUpload
           data-size="sm"
           data-color={off ? 'neutral' : undefined}
@@ -312,7 +369,7 @@ export const OwnDocuments = ({
           <Field.Description>
             {off
               ? t('documents.uploadSoon', { types: typeList, max })
-              : t('documents.uploadHint', { types: typeList, max })}
+              : (hint ?? t('documents.uploadHint', { types: typeList, max }))}
           </Field.Description>
           {/* Off, `aria-disabled` marks it part of an inactive control, exempt from 1.4.3. */}
           <Button asChild variant="secondary" data-size="sm" aria-disabled={off || undefined}>
@@ -351,8 +408,7 @@ export const OwnDocuments = ({
                 {/* Progress as a number, not a bar: a bar takes a row. */}
                 <Paragraph data-size="xs" className="uib-documents-own-meta">
                   {item.type} · {fileSize(item.size, t.locale)}
-                  {item.status === 'uploading' &&
-                    ` · ${t('documents.progress', { percent: Math.round(item.progress ?? 0) })}`}
+                  {state(item)}
                 </Paragraph>
                 {item.status === 'failed' && (
                   <Paragraph data-size="xs" className="uib-documents-own-error">
