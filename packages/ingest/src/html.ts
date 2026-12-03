@@ -255,20 +255,24 @@ const maxColspan = 1000;
 /** The most slots a table's grid may have, rows times columns; a larger table keeps its flat text. */
 const maxSlots = 100_000;
 
-/** A tag's attributes up to its `>`, where a quoted `>` is part of a value, as in `tagPattern`. */
-const tagRest = `((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>`;
+/**
+ * A tag's attributes up to its `>`, where a quoted `>` is part of a value, as in `tagPattern`, or,
+ * when a quoted value holds a `<`, up to the first `>`.
+ */
+const tagRest = `(?:((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>|([^>]*)>)`;
 const rowOpen = new RegExp(`<tr\\b${tagRest}`, 'i');
 const cellOpen = new RegExp(`^t[dh]\\b${tagRest}`, 'i');
 const tableTag = new RegExp(`<(\\/?)table\\b${tagRest}`, 'gi');
 
 /**
  * A table without a table or a heading inside it as a Markdown table: the first row is the header,
- * a merged cell's text goes in its first slot and the slots it spans stay empty, and text in the
- * table outside its cells goes below it. Undefined for a table of one cell or none, of empty cells
- * only, or of more than `maxSlots` slots, which keeps today's text.
+ * a merged cell's text goes in its first slot and the slots it spans stay empty, text between or
+ * after its rows goes below it, and text before its first row, such as a caption, above it.
+ * Undefined for a table of one cell or none, of empty cells only, or of more than `maxSlots` slots,
+ * which keeps today's text.
  */
 const markdownTable = (inner: string) => {
-  const [before = '', ...rowParts] = inner.split(rowOpen).filter((_, i) => i % 2 === 0);
+  const [before = '', ...rowParts] = inner.split(rowOpen).filter((_, i) => i % 3 === 0);
   const outside: string[] = [];
   const rows = rowParts
     .map((part) => {
@@ -279,7 +283,7 @@ const markdownTable = (inner: string) => {
         const open = cellOpen.exec(cell);
         const [body = '', ...rest] = cell.slice(open?.[0].length ?? 0).split(/<\/t[dh]\b[^>]*>/i);
         outside.push(...rest);
-        return { attrs: open?.[1] ?? '', text: cellText(body) };
+        return { attrs: open?.[1] ?? open?.[2] ?? '', text: cellText(body) };
       });
       outside.push(...after);
       return parsed;

@@ -261,6 +261,14 @@ describe('web content', () => {
     ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
   });
 
+  it("a < in a cell's or row's quoted attribute stays out of its text", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td title="a<b">A</td><td>B</td></tr><tr title="x<y"><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
   it('text in a table outside its cells is kept below it', () => {
     expect(
       htmlToMarkdown(
