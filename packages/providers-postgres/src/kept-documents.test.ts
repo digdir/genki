@@ -90,6 +90,37 @@ describe('kept documents in Postgres', () => {
     expect(erased.rows).toEqual([{ reason: 'erased' }]);
   });
 
+  it('erases the content key before the row, so a delete stopped at the row is finished by the next try', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k8' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'Kari sin avtale.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    await stores.keptDocuments.markDeleting(digdir, user, id);
+    // The row's delete fails once, as a lost connection would.
+    await owner.query(`create or replace function kept_delete_fails() returns trigger
+       language plpgsql as $$ begin raise exception 'row delete failed'; end $$`);
+    await owner.query(`create trigger kept_delete_fails before delete on kept_documents
+       for each row when (old.id = '${id}') execute function kept_delete_fails()`);
+    try {
+      await expect(stores.keptDocuments.remove(digdir, id)).rejects.toThrow('row delete failed');
+    } finally {
+      await owner.query('drop trigger kept_delete_fails on kept_documents');
+    }
+    // The key is gone, so the name is too, and the row is still there for the retry.
+    expect(await stores.keptDocuments.find(digdir, id)).toMatchObject({
+      name: '',
+      status: 'deleting',
+    });
+    await stores.keptDocuments.remove(digdir, id);
+    expect(await stores.keptDocuments.find(digdir, id)).toBeUndefined();
+  });
+
   it('marks a run that read a kept document, once and only in its own organisation', async () => {
     const task = randomUUID();
     await stores.keptDocuments.markTurn(digdir, task);

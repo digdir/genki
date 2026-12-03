@@ -10,6 +10,13 @@ import {
   type UploadReading,
 } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
+import type { UnreadablePage } from '@genai/providers-documents';
+
+/** Logs a PDF page of a kept document that could not be read: its page and error, never its hash (ADR 0077). */
+export const unreadableKeptPage =
+  (log: (message: string, extra: Record<string, unknown>) => void) =>
+  ({ page, error }: UnreadablePage) =>
+    log('a PDF page of a kept document could not be read', { page, error });
 
 /** How a kept document's pages are cut: by paragraph within a page, so every chunk keeps its page. */
 export const keptChunking: ChunkDocumentConfig = {

@@ -13,7 +13,7 @@ import {
 } from '@genai/providers-pgvector';
 import { createPool } from '@genai/providers-postgres';
 import { stopPostgres } from '@genai/providers-postgres/testing';
-import { readKeptDocument, type KeptReadDeps } from './kept-documents.js';
+import { readKeptDocument, unreadableKeptPage, type KeptReadDeps } from './kept-documents.js';
 import { readUpload } from './upload-convert.js';
 
 const tenant = '991825827';
@@ -218,5 +218,23 @@ describe('reading a kept document', () => {
     await readKeptDocument(s.deps, { tenant, document: s.id }, signal);
     expect(await search(s.user, 'budsjettet 2027')).toEqual([]);
     expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
+  });
+});
+
+describe('logging a kept document', () => {
+  it("logs a kept document's unreadable page without its hash", () => {
+    const lines: [string, Record<string, unknown>][] = [];
+    const sha256 = 'ab'.repeat(32);
+
+    unreadableKeptPage((message, extra) => lines.push([message, extra]))({
+      sha256,
+      page: 4,
+      error: 'Error: bad xref',
+    });
+
+    expect(lines).toEqual([
+      ['a PDF page of a kept document could not be read', { page: 4, error: 'Error: bad xref' }],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(sha256);
   });
 });

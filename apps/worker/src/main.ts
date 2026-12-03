@@ -172,7 +172,7 @@ import {
 } from './knowledge-handlers.js';
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
-import { keptReadWork } from './kept-documents.js';
+import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
 import { readUpload, uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
@@ -684,9 +684,7 @@ const keptChunks =
     ? privateSpaceWriter(knowledgeServer.pools.writer, knowledgeServer.pools.owner)
     : undefined;
 const keptReader = createLocalConverter({
-  // The page and the error only: a kept document's hash is not logged (ADR 0077).
-  onUnreadablePage: ({ page, error }) =>
-    log('a PDF page of a kept document could not be read', { page, error }),
+  onUnreadablePage: unreadableKeptPage(log),
 });
 const keptEmbedBatch = 64;
 const keptWork =
