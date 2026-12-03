@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inChristmasSeason, saveChristmas } from './christmas';
 import { ChristmasLights, Snow } from './components/ChristmasDecor';
@@ -17,7 +17,14 @@ const prefersReducedMotion = (reduced: boolean) =>
       }) as unknown as MediaQueryList,
   );
 
-const julepynt = () => screen.findByRole('switch', { name: 'Julepynt' });
+const julepyntRow = async () => {
+  const features = await screen.findByRole('region', { name: 'Nye funksjoner' });
+  const heading = await within(features).findByRole('heading', { name: 'Julepynt' });
+  return heading.closest('li') as HTMLElement;
+};
+
+const julepynt = async () =>
+  within(await julepyntRow()).getByRole('switch', { name: 'Slå på for meg' });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -49,7 +56,7 @@ describe('Christmas theme', () => {
     expect(document.documentElement.hasAttribute('data-christmas')).toBe(true);
     expect(window.localStorage.getItem('genai.christmas')).toBe('on');
     expect(document.querySelector('.christmas-lights')).not.toBeNull();
-    expect(screen.getByText('Lagret i denne nettleseren')).toBeTruthy();
+    expect(within(await julepyntRow()).getByText('På for deg')).toBeTruthy();
   });
 
   it('turning it off restores the normal theme', async () => {
@@ -114,7 +121,26 @@ describe('Christmas theme', () => {
     vi.setSystemTime(new Date(2027, 6, 1, 12));
     await renderAt('#/profile');
     await screen.findByRole('radio', { name: 'Mørkt' });
-    expect(screen.queryByRole('switch', { name: 'Julepynt' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Julepynt' })).toBeNull();
     expect(document.querySelector('.christmas-lights')).toBeNull();
+  });
+
+  it('shows the Julepynt switch on Nye funksjoner only in season', async () => {
+    await renderAt('#/profile');
+    expect(await julepynt()).toBeTruthy();
+    cleanup();
+
+    vi.setSystemTime(new Date(2027, 0, 7, 12));
+    await renderAt('#/profile');
+    await screen.findByRole('radio', { name: 'Mørkt' });
+    expect(screen.queryByRole('heading', { name: 'Julepynt' })).toBeNull();
+  });
+
+  it('no longer shows Julepynt under Tema on Profil', async () => {
+    await renderAt('#/profile');
+    await julepynt();
+    const theme = screen.getByRole('region', { name: 'Tema' });
+    expect(within(theme).queryByRole('switch')).toBeNull();
+    expect(within(theme).queryByText('Julepynt')).toBeNull();
   });
 });

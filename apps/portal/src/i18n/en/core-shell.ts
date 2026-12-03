@@ -142,6 +142,7 @@ export const profile = {
   themeDark: 'Dark',
   themeAuto: 'Follow the system',
   christmas: 'Christmas decorations',
+  christmasText: 'Snow, lights and Santa hats until 6 January. Only in this browser.',
   savedHere: 'Saved in this browser',
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',
