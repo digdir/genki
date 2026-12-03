@@ -35,6 +35,7 @@ import { createRestAdapter, filterMapErrors } from '@genai/adapter-rest';
 import {
   createOpenAiAdapter,
   datasetOf,
+  uploadLimits,
   type CapabilityResolver,
   type ModelEntry,
   type ServiceDataset,
@@ -45,8 +46,10 @@ import {
   InMemoryConversationStore,
   InMemoryUserProjectStore,
   nanoId as conversationId,
+  userKey,
   userProjectRoutes,
   type ConversationStore,
+  type UserProjectDocuments,
   type UserProjectStore,
 } from '@genai/conversations';
 import {
@@ -98,6 +101,7 @@ import {
 import {
   gateQuota,
   InMemoryTraceDeliveries,
+  keptLoginOf,
   retentionFor,
   klarsprakChecklist,
   nynorskReference,
@@ -2233,6 +2237,36 @@ export const createPlatform = async (input: PlatformInput) => {
   };
   const conversations = input.conversations ?? new InMemoryConversationStore();
   const userProjects = input.userProjects ?? new InMemoryUserProjectStore();
+  /** Whether the caller owns the project, owned as its threads are: another user's is not found. */
+  const ownProject = async (principal: Principal, project: string) =>
+    principal.tenant !== undefined &&
+    (await userProjects.get({ tenant: principal.tenant, user: userKey(principal) }, project)) !==
+      undefined;
+  /** A project's own documents are kept documents with the project (#1188): counted and deleted here. */
+  const projectDocuments: UserProjectDocuments | undefined = input.kept
+    ? (() => {
+        const kept = input.kept;
+        const userOf = async (principal: Principal) => {
+          const login = keptLoginOf(principal);
+          const user = login && (await kept.store.userOf(login, false));
+          return login && user ? { tenant: login.tenant, user } : undefined;
+        };
+        return {
+          counts: async (principal) => {
+            const found = await userOf(principal);
+            return found ? kept.store.countProjects(found.tenant, found.user) : {};
+          },
+          remove: async (principal, project) => {
+            const found = await userOf(principal);
+            if (!found) return;
+            const ids = await kept.store.markProjectDeleting(found.tenant, found.user, project);
+            // A job lost here is sent again by the nightly retention, which finds the `deleting` row.
+            for (const document of ids)
+              await kept.sendDelete({ tenant: found.tenant, document }).catch(() => undefined);
+          },
+        };
+      })()
+    : undefined;
 
   const drafts = createDraftRunner({
     kernel,
@@ -2506,6 +2540,7 @@ export const createPlatform = async (input: PlatformInput) => {
     blobs: blobStore,
     uploads,
     ...(input.kept ? { kept: input.kept } : {}),
+    ownProject,
     prices,
     quota,
     tenantOperations,
@@ -3009,12 +3044,17 @@ export const createPlatform = async (input: PlatformInput) => {
             shown.theme,
             entry.environment ?? productionEnvironment,
           );
+          const spec = (found?.definition as Pick<ServiceDefinition, 'spec'> | undefined)?.spec;
           return {
             ...shown,
             theme,
             blocks,
             looks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
+            // «Egne dokumenter» in a project only where the service searches them (#1188, ADR 0053).
+            ...(input.kept && spec?.uploads?.kept
+              ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
+              : {}),
           };
         },
         serviceSchema: async (entry) => {
@@ -3137,6 +3177,7 @@ export const createPlatform = async (input: PlatformInput) => {
         projects: userProjects,
         conversations,
         auth: { authenticate: (request) => callerOf(request) },
+        ...(projectDocuments ? { documents: projectDocuments } : {}),
         // Ids and who, never the name or the goal: both are free text that can name a person.
         onEvent: async (event) => {
           await input.audit?.({

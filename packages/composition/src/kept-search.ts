@@ -74,8 +74,19 @@ const hitOf = (hit: PrivateHit): Hit => ({
 });
 
 /**
- * A knowledge port over the person's own kept documents, or undefined when this run may not read
- * them or they have none. Every read is scoped to the user id the verified login was given.
+ * The scopes this run may read: the person's own documents, and in a thread of one of their projects
+ * that project's documents too. `ctx.project` is set by the server only after it found the thread's
+ * project owned by the caller (#1188); a request never names it.
+ */
+export const keptScopesOf = (ctx: InvocationContext, user: string) => [
+  `user:${user}`,
+  ...(ctx.project === undefined ? [] : [`project:${ctx.project}`]),
+];
+
+/**
+ * A knowledge port over the person's own kept documents and their project's, or undefined when this
+ * run may not read them or they have none. Every read is scoped to the user id the verified login was
+ * given, and to the project of the caller's own thread.
  */
 export const keptKnowledge = async (
   ctx: InvocationContext,
@@ -87,7 +98,7 @@ export const keptKnowledge = async (
   if (!login) return undefined;
   const user = await deps.store.userOf(login, false);
   if (!user) return undefined;
-  const reach: PrivateReach = { tenant: login.tenant, scopes: [`user:${user}`] };
+  const reach: PrivateReach = { tenant: login.tenant, scopes: keptScopesOf(ctx, user) };
   const now = deps.now ?? (() => new Date());
   let marked = false;
   /**

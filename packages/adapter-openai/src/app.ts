@@ -183,6 +183,8 @@ export interface AskConversations {
         history: { role: string; text: string }[];
         /** The goal of the caller's own project the thread is in, read on the server. */
         instructions?: string;
+        /** The id of that project: its documents are searched in the turn, never one from the request. */
+        project?: string;
       }
     | { ok: false; code: string; message: string }
   >;
@@ -961,6 +963,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const attachments = read.map((d) => d.name);
     let conversationId: string | undefined;
     let userInstructions: string | undefined;
+    let project: string | undefined;
     let history = split.history;
     const fresh = typeof requestedConversation !== 'string';
     const discard = async () => {
@@ -978,6 +981,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       conversationId = opened.id;
       history = opened.history;
       userInstructions = opened.instructions;
+      project = opened.project;
     }
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
     if (read.length && options.documents)
@@ -1016,6 +1020,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           entryPoint: 'openai',
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
+          ...(project ? { project } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
         });
       } catch (error) {

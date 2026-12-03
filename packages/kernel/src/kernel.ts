@@ -202,6 +202,7 @@ interface Live {
   maxOutputTokens?: number;
   entryPoint?: string;
   userInstructions?: string;
+  project?: string;
   checkpoint?: unknown;
   responder?: Principal;
   lastSeq: number;
@@ -699,6 +700,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(l.task.thread === undefined ? {} : { thread: l.task.thread }),
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
       ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
+      ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
       state: {
@@ -859,6 +861,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(invokeOptions.userInstructions === undefined
         ? {}
         : { userInstructions: invokeOptions.userInstructions }),
+      ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),
       eventCount: 0,

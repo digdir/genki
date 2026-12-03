@@ -127,6 +127,7 @@ export const problems = {
     'The document is protected by a password. Remove the password and upload it again.',
   keptLockdown: 'You cannot upload your own documents while genki is locked down',
   keptErasePerson: "Give the person's login as issuer and subject",
+  keptProjectNotFound: 'Project not found',
   datasetDocumentNotFound: 'The dataset has no such document',
   datasetDocumentsFiltersNotObject: 'filters must be a JSON object',
   datasetDocumentsPeopleOnly: 'Only people can list the documents in a dataset',

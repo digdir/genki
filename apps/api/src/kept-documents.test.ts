@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
+import { keptKnowledge } from '@genai/composition';
 import { keptFolder, keptReadingMs, MemoryKeptDocuments, type KeptJob } from '@genai/jobs';
+import type { InvocationContext } from '@genai/kernel';
 import { envSecrets } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
 import { createAdmin } from './admin.js';
@@ -72,9 +74,14 @@ const pdf = () =>
     type: 'application/pdf',
   });
 
-const boot = async (options: { lockdown?: boolean; sendFails?: boolean } = {}) => {
+const boot = async (
+  options: { lockdown?: boolean; sendFails?: boolean; projectGone?: () => boolean } = {},
+) => {
   let now = new Date('2026-12-02T10:00:00Z');
-  const store = new MemoryKeptDocuments(() => now);
+  const store = new MemoryKeptDocuments(
+    () => now,
+    async () => !options.projectGone?.(),
+  );
   const blobs = new InMemoryBlobStore();
   const reads: KeptJob[] = [];
   const deletes: KeptJob[] = [];
@@ -128,10 +135,15 @@ const boot = async (options: { lockdown?: boolean; sendFails?: boolean } = {}) =
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
-  const upload = (as: string, file: File = pdf(), headers: Record<string, string> = {}) => {
+  const upload = (
+    as: string,
+    file: File = pdf(),
+    headers: Record<string, string> = {},
+    path = '/api/kept-documents',
+  ) => {
     const form = new FormData();
     form.append('file', file);
-    return app.request('/api/kept-documents', {
+    return app.request(path, {
       method: 'POST',
       headers: { authorization: `Bearer ${as}`, ...headers },
       body: form,
@@ -376,5 +388,229 @@ describe("the admin delete of one person's kept documents", () => {
     expect((await erase(b, 'admin-key', 'Kari har sluttet')).status).toBe(403);
     expect((await b.store.find(digdir, id))?.status).toBe('reading');
     expect(b.deletes).toEqual([]);
+  });
+});
+
+describe("a project's own documents (#1188)", () => {
+  type Booted = Awaited<ReturnType<typeof boot>>;
+  const makeProject = async (b: Booted, as = 'kari') => {
+    const res = await b.call('/api/projects', as, {
+      body: { name: 'Utredning', goal: 'Svar kort.' },
+    });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { project: { id: string } }).project.id;
+  };
+  const addTo = async (b: Booted, project: string, as = 'kari', file: File = pdf()) =>
+    b.upload(as, file, {}, `/api/projects/${project}/documents`);
+  const listIn = async (b: Booted, project: string, as = 'kari') =>
+    (
+      (await (await b.call(`/api/projects/${project}/documents`, as)).json()) as {
+        data: { id: string; name: string; status: string }[];
+      }
+    ).data;
+
+  it("adds a document to the project's list under the project's folder, reading first", async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const res = await addTo(b, project);
+    expect(res.status).toBe(202);
+    const { id, status } = (await res.json()) as { id: string; status: string };
+    expect(status).toBe('reading');
+    expect(b.reads).toEqual([{ tenant: digdir, document: id }]);
+    expect((await b.blobs.list(digdir, '')).map((f) => f.path)).toEqual([
+      `projects/${project}/${id}/Budsjett-2027-Kari.pdf`,
+    ]);
+    await b.store.settle(digdir, id, { status: 'ready' });
+    expect(await listIn(b, project)).toEqual([
+      expect.objectContaining({ id, status: 'ready', name: 'Budsjett 2027 Kari.pdf' }),
+    ]);
+    expect((await b.call(`/api/projects/${project}/documents/${id}/file`, 'kari')).status).toBe(
+      200,
+    );
+  });
+
+  it('«Dine dokumenter» never lists a project document', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const { id } = (await (await addTo(b, project)).json()) as { id: string };
+    expect(await list(b, 'kari')).toEqual([]);
+    expect((await b.call(`/api/kept-documents/${id}`, 'kari')).status).toBe(404);
+    expect((await b.call(`/api/kept-documents/${id}/file`, 'kari')).status).toBe(404);
+    expect((await b.call(`/api/kept-documents/${id}`, 'kari', { method: 'DELETE' })).status).toBe(
+      404,
+    );
+  });
+
+  it("another user in the same organisation gets 404 on a project document and finds none of the project's documents in a search", async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const { id } = (await (await addTo(b, project)).json()) as { id: string };
+    await b.store.settle(digdir, id, { status: 'ready' });
+    for (const [path, method] of [
+      [`/api/projects/${project}`, 'GET'],
+      [`/api/projects/${project}/documents`, 'GET'],
+      [`/api/projects/${project}/documents/${id}`, 'GET'],
+      [`/api/projects/${project}/documents/${id}/file`, 'GET'],
+      [`/api/projects/${project}/documents/${id}`, 'DELETE'],
+    ] as const) {
+      const res = await b.call(path, 'ingrid', { method });
+      expect(res.status, `${method} ${path}`).toBe(404);
+    }
+    expect((await addTo(b, project, 'ingrid')).status).toBe(404);
+    expect(await listIn(b, project)).toHaveLength(1);
+    expect(b.deletes).toEqual([]);
+
+    // Her own turn reaches her own scope only: Kari's project is never in it.
+    const reached: string[][] = [];
+    const ingridCtx = {
+      tenant: digdir,
+      principal: principals.ingrid,
+      task: 'task-ingrid',
+      thread: 'ingrids-thread',
+      entryPoint: 'openai',
+      capability: { id: `${digdir}/assistent/default`, version: '1' },
+    } as unknown as InvocationContext;
+    const port = await keptKnowledge(
+      ingridCtx,
+      { uploads: { kept: true } },
+      {
+        reads: {
+          search: async (reach) => {
+            reached.push(reach.scopes);
+            return reach.scopes.includes(`project:${project}`)
+              ? [
+                  {
+                    id: `${id}#0`,
+                    scope: `project:${project}`,
+                    document: id,
+                    position: 0,
+                    text: 'Budsjett 2027',
+                    score: 1,
+                  },
+                ]
+              : [];
+          },
+          fetch: async () => [],
+          range: async () => [],
+        },
+        store: b.store,
+      },
+    );
+    await b.store.userOf({ tenant: digdir, issuer, subject: 'ingrid' }, true);
+    const again = await keptKnowledge(
+      ingridCtx,
+      { uploads: { kept: true } },
+      {
+        reads: {
+          search: async (reach) => {
+            reached.push(reach.scopes);
+            return [];
+          },
+          fetch: async () => [],
+          range: async () => [],
+        },
+        store: b.store,
+      },
+    );
+    expect(port).toBeUndefined();
+    expect((await again?.search({ query: 'Budsjett 2027' }))?.hits).toEqual([]);
+    expect(reached.flat().some((scope) => scope.startsWith('project:'))).toBe(false);
+  });
+
+  it('gives an API key that names a user in x-user-id no project documents', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    await addTo(b, project);
+    const asKari = { 'x-user-id': 'kari' };
+    const listed = await b.call(`/api/projects/${project}/documents`, 'key', { headers: asKari });
+    expect([401, 403]).toContain(listed.status);
+    expect([401, 403]).toContain(
+      (await b.upload('key', pdf(), asKari, `/api/projects/${project}/documents`)).status,
+    );
+    expect(b.reads).toHaveLength(1);
+  });
+
+  it('an upload to a project deleted meanwhile answers 404 project_not_found', async () => {
+    let gone = false;
+    const b = await boot({ projectGone: () => gone });
+    const project = await makeProject(b);
+    // The route found the project; it went before the row was added.
+    gone = true;
+    const res = await addTo(b, project);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { code: string }).code).toBe('project_not_found');
+    expect(await b.blobs.list(digdir, '')).toEqual([]);
+    expect(b.store.documents.size).toBe(0);
+    expect(b.reads).toEqual([]);
+  });
+
+  it('deleting a project document leaves its list at once and sends the delete', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const { id } = (await (await addTo(b, project)).json()) as { id: string };
+    const res = await b.call(`/api/projects/${project}/documents/${id}`, 'kari', {
+      method: 'DELETE',
+    });
+    expect(res.status).toBe(202);
+    expect(await listIn(b, project)).toEqual([]);
+    expect(b.deletes).toEqual([{ tenant: digdir, document: id }]);
+  });
+
+  it("deleting a project deletes its documents, and keeps the person's own", async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const first = (await (await addTo(b, project)).json()) as { id: string };
+    const second = (await (await addTo(b, project)).json()) as { id: string };
+    const own = (await (await b.upload('kari')).json()) as { id: string };
+
+    expect((await b.call(`/api/projects/${project}`, 'kari', { method: 'DELETE' })).status).toBe(
+      200,
+    );
+
+    expect(new Set(b.deletes.map((d) => d.document))).toEqual(new Set([first.id, second.id]));
+    expect((await b.store.find(digdir, first.id))?.status).toBe('deleting');
+    expect(await list(b, 'kari')).toEqual([expect.objectContaining({ id: own.id })]);
+  });
+
+  it('erasing a person also deletes their project documents', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const inProject = (await (await addTo(b, project)).json()) as { id: string };
+    const own = (await (await b.upload('kari')).json()) as { id: string };
+    const res = await b.call(`/tenants/${digdir}/kept-documents/erase`, 'admin', {
+      body: { issuer, subject: 'kari' },
+      headers: { 'change-reason': encodeURIComponent('Har sluttet') },
+    });
+    expect(await res.json()).toEqual({ deleting: 2 });
+    expect(new Set(b.deletes.map((d) => d.document))).toEqual(new Set([inProject.id, own.id]));
+  });
+
+  it("the audit log never holds a project document's file name", async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const { id } = (await (await addTo(b, project)).json()) as { id: string };
+    const entries = (await b.audit()).filter((e) => e.action === 'platform.kept-document.add');
+    expect(entries).toEqual([
+      expect.objectContaining({ target: `kept-document:${id}`, outcome: 'applied' }),
+    ]);
+    expect(JSON.stringify(entries)).toContain(`project:${project}`);
+    expect(JSON.stringify(entries)).not.toMatch(/Budsjett|Kari\.pdf/);
+  });
+
+  it('lists each project with the number of its documents for the cards', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const empty = await makeProject(b);
+    await addTo(b, project);
+    await addTo(b, project);
+    const listed = (
+      (await (await b.call('/api/projects', 'kari')).json()) as {
+        projects: { id: string; documents: number }[];
+      }
+    ).projects;
+    expect(Object.fromEntries(listed.map((p) => [p.id, p.documents]))).toEqual({
+      [project]: 2,
+      [empty]: 0,
+    });
   });
 });

@@ -346,3 +346,85 @@ describe('searching kept documents in a run', () => {
     expect((await port?.search({ query: 'ferieplan', profile: 'title' }))?.hits).toEqual([]);
   });
 });
+
+describe("searching a project's documents in a run (#1188)", () => {
+  const project = 'pRoSjEkT1';
+  const projectChunk = (tenant = digdir): Chunk => ({
+    tenant,
+    scope: `project:${project}`,
+    document: '44444444-4444-4444-8444-444444444444',
+    position: 2,
+    page: 4,
+    text: 'Mandatet for utredningen sier at fristen er 1. mars',
+  });
+
+  const withProject = async () => {
+    const set = await setUp();
+    const { space, reads } = privateSpace([projectChunk()]);
+    return { ...set, deps: { ...set.deps, reads: space }, reads };
+  };
+
+  it("a thread in a project cites the project's documents", async () => {
+    const { deps, reads } = await withProject();
+    const ctx = context(kari, { thread: 'thread-1', project });
+
+    const hits = await searchFor(ctx, deps, kept, 'mandatet fristen');
+
+    expect(hits).toEqual([
+      {
+        id: '44444444-4444-4444-8444-444444444444#2',
+        score: 1,
+        text: 'Mandatet for utredningen sier at fristen er 1. mars',
+        title: keptTitle,
+        document: '44444444-4444-4444-8444-444444444444',
+        position: 2,
+        fields: { kept: true, keptDocument: '44444444-4444-4444-8444-444444444444', page: 4 },
+      },
+    ]);
+    expect(reads.at(-1)).toMatch(new RegExp(`,project:${project}$`));
+  });
+
+  it('a thread outside the project never finds its documents', async () => {
+    const { deps, reads } = await withProject();
+
+    const hits = await searchFor(context(kari, { thread: 'thread-2' }), deps, kept, 'mandatet');
+
+    expect(hits).toEqual([]);
+    expect(reads.at(-1)).not.toContain('project:');
+  });
+
+  it("an API key's run in a project thread searches no project documents", async () => {
+    const { deps, reads } = await withProject();
+    const key = person('key-1', digdir, {
+      kind: 'agency-system',
+      issuer: 'genai-legacy-key',
+      confinedTo: { tenant: digdir, service: 'assistent' },
+    });
+
+    const hits = await searchFor(context(key, { project }), deps, kept, 'mandatet');
+
+    expect(hits).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  it('a turn that reads a project document is hidden from operators and traces', async () => {
+    const { deps, marked, store } = await withProject();
+    const ctx = context(kari, { task: 'task-9', thread: 'thread-1', project });
+
+    await searchFor(ctx, deps, kept, 'mandatet');
+
+    expect(marked).toEqual(['task-9']);
+    expect(await store.keptTurns(digdir, [{ id: 'task-7', thread: 'thread-1' }])).toEqual(
+      new Set(['task-7']),
+    );
+  });
+
+  it('a service without uploads.kept neither shows nor searches project documents', async () => {
+    const { deps, reads } = await withProject();
+    const ctx = context(kari, { thread: 'thread-1', project });
+
+    expect(await keptKnowledge(ctx, { uploads: { kept: false } }, deps)).toBeUndefined();
+    expect(await keptKnowledge(ctx, {}, deps)).toBeUndefined();
+    expect(reads).toEqual([]);
+  });
+});

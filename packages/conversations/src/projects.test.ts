@@ -10,6 +10,7 @@ import {
   type ConversationCaller,
   type ConversationChanges,
   type Owner,
+  type UserProjectDocuments,
   type UserProjectEvent,
 } from './index.js';
 
@@ -25,8 +26,11 @@ const callers: Record<string, ConversationCaller> = {
 
 const AGENT = 'kunnskapsassistenten__default';
 
-const setup = (conversations = new InMemoryConversationStore()) => {
-  const projects = new InMemoryUserProjectStore();
+const setup = (
+  conversations = new InMemoryConversationStore(),
+  documents?: UserProjectDocuments,
+  projects = new InMemoryUserProjectStore(),
+) => {
   const events: UserProjectEvent[] = [];
   const auth = {
     authenticate: async (request: Request) => {
@@ -41,6 +45,7 @@ const setup = (conversations = new InMemoryConversationStore()) => {
       projects,
       conversations,
       auth,
+      ...(documents ? { documents } : {}),
       onEvent: async (event) => {
         events.push(event);
       },
@@ -295,5 +300,85 @@ describe('user projects', () => {
     const id = await project('kari');
     expect((await send('/api/projects', 'nobody')).status).toBe(401);
     expect((await send(`/api/projects/${id}`, 'kari', 'PUT', { colour: 'red' })).status).toBe(400);
+  });
+
+  it('deleting a project marks its documents deleting before the project goes', async () => {
+    const projects = new InMemoryUserProjectStore();
+    const steps: string[] = [];
+    const documents: UserProjectDocuments = {
+      counts: async () => ({}),
+      remove: async (principal, project) => {
+        const there = await projects.get(
+          { tenant: '991825827', user: `${principal.issuer}|${principal.subject}` },
+          project,
+        );
+        steps.push(`documents of ${project} while the project is ${there ? 'there' : 'gone'}`);
+      },
+    };
+    const { send, project } = setup(new InMemoryConversationStore(), documents, projects);
+    const id = await project('kari');
+
+    expect((await send(`/api/projects/${id}`, 'kari', 'DELETE')).status).toBe(200);
+
+    // Once before the project goes, and once after, for a document added while it went.
+    expect(steps).toEqual([
+      `documents of ${id} while the project is there`,
+      `documents of ${id} while the project is gone`,
+    ]);
+  });
+
+  it('another user deleting my project removes none of its documents', async () => {
+    const removed: string[] = [];
+    const documents: UserProjectDocuments = {
+      counts: async () => ({}),
+      remove: async (_principal, project) => {
+        removed.push(project);
+      },
+    };
+    const { send, project } = setup(new InMemoryConversationStore(), documents);
+    const id = await project('kari');
+
+    expect((await send(`/api/projects/${id}`, 'ola', 'DELETE')).status).toBe(404);
+    expect(removed).toEqual([]);
+  });
+
+  it("lists each project with its number of documents, counted for the caller's own projects", async () => {
+    const asked: string[] = [];
+    const documents: UserProjectDocuments = {
+      counts: async (principal) => {
+        asked.push(principal.subject);
+        return { [first]: 2 };
+      },
+      remove: async () => undefined,
+    };
+    const { send, project } = setup(new InMemoryConversationStore(), documents);
+    const first = await project('kari', 'Tilskudd');
+    await project('kari', 'Utredning');
+
+    const res = await send('/api/projects', 'kari');
+    const listed = ((await res.json()) as { projects: { name: string; documents?: number }[] })
+      .projects;
+
+    expect(Object.fromEntries(listed.map((p) => [p.name, p.documents]))).toEqual({
+      Utredning: 0,
+      Tilskudd: 2,
+    });
+    expect(asked).toEqual(['kari']);
+  });
+
+  it("a thread in a project opens with the id of the caller's own project, and outside it with none", async () => {
+    const { project, thread, move, turns, asking } = setup();
+    const id = await project('kari');
+    const inside = await thread('kari');
+    const outside = await thread('kari');
+    await move('kari', inside, id);
+
+    const opened = await turns.open(asking('kari'), { conversationId: inside, agentId: AGENT });
+    const other = await turns.open(asking('kari'), { conversationId: outside, agentId: AGENT });
+    const stranger = await turns.open(asking('ola'), { conversationId: inside, agentId: AGENT });
+
+    expect(opened.ok && opened.project).toBe(id);
+    expect(other.ok && other.project).toBeFalsy();
+    expect(stranger).toMatchObject({ ok: false, code: 'conversation_not_found' });
   });
 });

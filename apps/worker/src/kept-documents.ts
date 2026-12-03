@@ -1,6 +1,7 @@
 import { chunkDocument, type ChunkDocumentConfig } from '@genai/ingest';
 import {
-  keptFolder,
+  keptFolderOf,
+  keptScopeOf,
   keptReadingMs,
   keptReadQueue,
   queueWork,
@@ -77,7 +78,7 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
       reason: 'document_conversion_timeout',
     });
   if (now() >= deadline) return void (await timedOut());
-  const folder = `${keptFolder(document.user, document.id)}/`;
+  const folder = `${keptFolderOf(document)}/`;
   const upload = (await deps.blobs.list(job.tenant, folder)).find(
     (b) => !b.path.slice(folder.length).includes('/'),
   );
@@ -126,7 +127,7 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
   if ((await deps.store.find(job.tenant, job.document))?.status !== 'reading') return;
   await deps.chunks.replace({
     tenant: job.tenant,
-    scope: `user:${document.user}`,
+    scope: keptScopeOf(document),
     document: document.id,
     ...(embedded ? { model: embedded.model } : {}),
     chunks: pieces.map((piece, position) => ({

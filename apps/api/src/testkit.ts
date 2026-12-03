@@ -279,6 +279,8 @@ export const testService = (id: string, tenant?: string) => {
 
 export interface BootOptions {
   people?: Record<string, Principal>;
+  /** A person's kept documents and project documents (ADR 0077, #1188). */
+  kept?: import('./kept-documents.js').KeptDocumentsService;
   verifier?: ReturnType<typeof createTokenVerifier>;
   maskinportenIssuers?: string[];
   modules?: PlatformModuleFactory[];
@@ -349,6 +351,7 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.mediaOutput ? { mediaOutput: options.mediaOutput } : {}),
     ...(options.processorRecords ? { processorRecords: options.processorRecords } : {}),
     ...(options.blobStore ? { blobStore: options.blobStore } : {}),
+    ...(options.kept ? { kept: options.kept } : {}),
     ...(options.federatedTokens ? { federatedTokens: options.federatedTokens } : {}),
     ...(options.blockOrigin ? { blockOrigin: options.blockOrigin } : {}),
     ...(options.assembly ? { assembly: options.assembly } : {}),

@@ -1398,6 +1398,11 @@ const migrations: string[] = [
    end $$`,
   `create index if not exists conversations_project on conversations (tenant, project_id)
      where project_id is not null`,
+  // A login's project documents (#1188) are kept documents with a project. No foreign key: the id
+  // stays on a row being deleted after its project went, since its files and chunks are found by it.
+  `alter table kept_documents add column if not exists project_id text`,
+  `create index if not exists kept_documents_project on kept_documents (tenant, project_id)
+     where project_id is not null`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

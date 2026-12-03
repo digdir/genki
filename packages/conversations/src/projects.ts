@@ -115,10 +115,22 @@ export class InMemoryUserProjectStore implements UserProjectStore {
   }
 }
 
+/**
+ * A project's own documents (#1188), kept beside the project by the API. Only the caller's own projects
+ * reach it: the routes find the project owned by the caller first.
+ */
+export interface UserProjectDocuments {
+  /** How many documents each of the caller's projects has; a project without any may be left out. */
+  counts(principal: Principal): Promise<Record<string, number>>;
+  /** Marks the project's documents `deleting` and sends their deletes; may run again. */
+  remove(principal: Principal, project: string): Promise<void>;
+}
+
 export interface UserProjectRoutesOptions {
   projects: UserProjectStore;
   conversations: ConversationStore;
   auth: ConversationAuthenticator;
+  documents?: UserProjectDocuments;
   onEvent?: (event: UserProjectEvent) => Promise<void>;
 }
 
@@ -139,12 +151,13 @@ const textField = (value: unknown, name: keyof typeof userProjectLimits) => {
 
 const projectFields = new Set(['name', 'goal']);
 
-const publicProject = (p: UserProject) => ({
+const publicProject = (p: UserProject, documents?: number) => ({
   id: p.id,
   name: p.name,
   goal: p.goal,
   created: p.created,
   updated: p.updated,
+  ...(documents === undefined ? {} : { documents }),
 });
 
 /** The threads of a project, all of them: a project has no paging of its own. */
@@ -161,6 +174,7 @@ export const userProjectRoutes = ({
   projects,
   conversations,
   auth,
+  documents,
   onEvent,
 }: UserProjectRoutesOptions) => {
   const app = new Hono();
@@ -187,8 +201,12 @@ export const userProjectRoutes = ({
 
   app.get('/api/projects', async (c) => {
     try {
-      const { owner } = await caller(c);
-      return c.json({ projects: (await projects.list(owner)).map(publicProject) });
+      const { owner, principal } = await caller(c);
+      const listed = await projects.list(owner);
+      const counts = documents && listed.length > 0 ? await documents.counts(principal) : undefined;
+      return c.json({
+        projects: listed.map((p) => publicProject(p, counts && (counts[p.id] ?? 0))),
+      });
     } catch (error) {
       return fail(c, error, 'Failed to list projects');
     }
@@ -256,7 +274,10 @@ export const userProjectRoutes = ({
       const threads = await threadsIn(conversations, who.owner, id);
       for (const thread of threads)
         await conversations.update(who.owner, thread.id, { project: null });
+      // Its documents go before it, and once more after: an upload that raced the delete is caught.
+      await documents?.remove(who.principal, id);
       if (!(await projects.delete(who.owner, id))) throw notFound();
+      await documents?.remove(who.principal, id);
       await record(who, 'deleted', id);
       return c.json({ success: true, threads: threads.length });
     } catch (error) {

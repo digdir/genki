@@ -368,6 +368,8 @@ const channelPaths = {
     'POST /api/conversations',
     'GET /api/projects',
     'POST /api/projects',
+    'GET /api/projects/{project}/documents',
+    'POST /api/projects/{project}/documents',
   ],
   feedback: ['POST /api/feedback'],
   facets: ['GET /api/facets', 'GET /api/datasets', 'GET /api/datasets/{id}/documents/{doc}/file'],

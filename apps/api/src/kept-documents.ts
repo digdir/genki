@@ -3,9 +3,11 @@ import { extname } from 'node:path';
 import { checkContent, docxType, pdfType, uploadLimits } from '@genai/adapter-openai';
 import type { Principal } from '@genai/contracts';
 import {
-  keptFolder,
+  keptFolderOf,
   keptLoginOf,
+  KeptProjectGoneError,
   keptReadingMs,
+  keptScopeOf,
   type KeptDocument,
   type KeptDocumentStore,
   type KeptJob,
@@ -132,9 +134,26 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         });
       const limitBody = bodyLimit({ maxSize: maxRequestBytes, onError: tooLarge });
 
+      const projectGone = (c: Context) =>
+        problem(c, 404, t('problems.keptProjectNotFound'), { code: 'project_not_found' });
+
+      /**
+       * The caller's own project named in the path, or a 404 answer: another user's project answers the
+       * same as a missing one. Only after this does a route read, write or delete in its scope (#1188).
+       */
+      const ownProject = async (
+        c: Context,
+        g: { principal: Principal },
+      ): Promise<{ project: string } | { response: Response }> => {
+        const project = c.req.param('project') ?? '';
+        const owned = deps.ownProject ? await deps.ownProject(g.principal, project) : false;
+        return owned ? { project } : { response: projectGone(c) };
+      };
+
       const receive = async (
         c: Context,
         g: { principal: Principal; login: KeptLogin; kept: KeptDocumentsService },
+        project?: string,
       ) => {
         const form = await c.req.parseBody().catch(() => undefined);
         const file = form?.file;
@@ -162,14 +181,14 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           return problem(c, 503, t('problems.keptUnavailable'), { type: keptUnavailableType });
         const id = randomUUID();
         const tenant = g.login.tenant;
+        const owner = { user, id, ...(project === undefined ? {} : { project }) };
         // The file first, then its row, then the job: a job never finds a row without its file.
-        const path = `${keptFolder(user, id)}/${name}`;
+        const path = `${keptFolderOf(owner)}/${name}`;
         await deps.blobs.put({ tenant, path }, body, mediaType);
         let document: KeptDocument;
         try {
           document = await g.kept.store.add(tenant, {
-            id,
-            user,
+            ...owner,
             name: file.name.normalize('NFC').slice(0, 200),
             mediaType,
             size: body.byteLength,
@@ -177,6 +196,8 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         } catch (error) {
           // No row points at the file, so nothing would ever delete it (ADR 0077).
           await deps.blobs.delete({ tenant, path }).catch(() => undefined);
+          // The project was deleted after the route found it: the upload answers as for a missing one.
+          if (error instanceof KeptProjectGoneError) return projectGone(c);
           throw error;
         }
         try {
@@ -193,24 +214,28 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           'platform.kept-document.add',
           tenant,
           `kept-document:${id}`,
-          `user:${user}, ${mediaType}, ${body.byteLength} bytes`,
+          `${keptScopeOf(owner)}, ${mediaType}, ${body.byteLength} bytes`,
         );
         return c.json(keptView(document, now()), 202);
       };
 
-      app.post('/api/kept-documents', async (c) => {
+      const upload = async (c: Context, inProject: boolean) => {
         if (Number(c.req.header('content-length')) > maxRequestBytes) return tooLarge(c);
         const g = await own(c, false);
         if ('response' in g) return g.response;
+        const scope = inProject ? await ownProject(c, g) : undefined;
+        if (scope && 'response' in scope) return scope.response;
         // In lockdown a person who may not use models gets no document embedded for them.
         if (deps.modelAdmission && !deps.modelAdmission(g.principal))
           return problem(c, 403, t('problems.keptLockdown'), { code: 'model_use_refused' });
         let answer: Response | undefined;
         const refused = await limitBody(c, async () => {
-          answer = await receive(c, g);
+          answer = await receive(c, g, scope?.project);
         });
         return refused ?? answer ?? problem(c, 400, t('problems.keptOneFile'));
-      });
+      };
+
+      app.post('/api/kept-documents', (c) => upload(c, false));
 
       app.get('/api/kept-documents/:id', async (c) => {
         const g = await own(c, false);
@@ -222,21 +247,21 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         return c.json(keptView(found, now()));
       });
 
-      /** The original file, for the client to open at a cited page (`#page=N`); opening restarts its clock. */
-      app.get('/api/kept-documents/:id/file', async (c) => {
-        const g = await own(c, false);
-        if ('response' in g) return g.response;
-        const id = c.req.param('id') ?? '';
-        const found = g.user ? await g.kept.store.get(g.login.tenant, g.user, id) : undefined;
-        if (!found || !g.user) return problem(c, 404, 'Not found');
-        const folder = `${keptFolder(g.user, found.id)}/`;
-        const upload = (await deps.blobs.list(g.login.tenant, folder)).find(
+      /** A document's original file; opening it restarts its idle clock. */
+      const original = async (
+        c: Context,
+        tenant: string,
+        user: string,
+        found: KeptDocument,
+        store: KeptDocumentsService,
+      ) => {
+        const folder = `${keptFolderOf(found)}/`;
+        const upload = (await deps.blobs.list(tenant, folder)).find(
           (b) => !b.path.slice(folder.length).includes('/'),
         );
-        const stored =
-          upload && (await deps.blobs.get({ tenant: g.login.tenant, path: upload.path }));
+        const stored = upload && (await deps.blobs.get({ tenant, path: upload.path }));
         if (!stored) return problem(c, 404, 'Not found');
-        await g.kept.store.touch(g.login.tenant, g.user, [found.id], now().toISOString());
+        await store.store.touch(tenant, user, [found.id], now().toISOString());
         return c.body(stored.body.slice().buffer, 200, {
           'content-type': found.mediaType,
           'content-length': String(stored.body.byteLength),
@@ -245,6 +270,16 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           'content-security-policy': "sandbox; default-src 'none'",
           'cache-control': 'private, no-store',
         });
+      };
+
+      /** The original file, for the client to open at a cited page (`#page=N`); opening restarts its clock. */
+      app.get('/api/kept-documents/:id/file', async (c) => {
+        const g = await own(c, false);
+        if ('response' in g) return g.response;
+        const id = c.req.param('id') ?? '';
+        const found = g.user ? await g.kept.store.get(g.login.tenant, g.user, id) : undefined;
+        if (!found || !g.user) return problem(c, 404, 'Not found');
+        return original(c, g.login.tenant, g.user, found, g.kept);
       });
 
       app.delete('/api/kept-documents/:id', async (c) => {
@@ -257,6 +292,71 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
           (await g.kept.store.markDeleting(g.login.tenant, g.user, id));
         if (!marked) return problem(c, 404, 'Not found');
         // A job lost here is sent again by the nightly retention, which finds the `deleting` row.
+        await g.kept.sendDelete({ tenant: g.login.tenant, document: id }).catch(() => undefined);
+        return c.body(null, 202);
+      });
+
+      /** The caller's login, and their own project named in the path; else the answer. */
+      const inProject = async (c: Context) => {
+        const g = await own(c, false);
+        if ('response' in g) return g;
+        const scope = await ownProject(c, g);
+        if ('response' in scope) return scope;
+        return { ...g, project: scope.project };
+      };
+
+      /** A project's own documents (#1188): «Egne dokumenter» on the project's page. */
+      app.get('/api/projects/:project/documents', async (c) => {
+        const g = await inProject(c);
+        if ('response' in g) return g.response;
+        const documents = g.user
+          ? await g.kept.store.listProject(g.login.tenant, g.user, g.project)
+          : [];
+        const at = now();
+        return c.json({ data: documents.map((d) => keptView(d, at)) });
+      });
+
+      app.post('/api/projects/:project/documents', (c) => upload(c, true));
+
+      app.get('/api/projects/:project/documents/:id', async (c) => {
+        const g = await inProject(c);
+        if ('response' in g) return g.response;
+        const found = g.user
+          ? await g.kept.store.getProject(
+              g.login.tenant,
+              g.user,
+              g.project,
+              c.req.param('id') ?? '',
+            )
+          : undefined;
+        if (!found) return problem(c, 404, 'Not found');
+        return c.json(keptView(found, now()));
+      });
+
+      app.get('/api/projects/:project/documents/:id/file', async (c) => {
+        const g = await inProject(c);
+        if ('response' in g) return g.response;
+        const found = g.user
+          ? await g.kept.store.getProject(
+              g.login.tenant,
+              g.user,
+              g.project,
+              c.req.param('id') ?? '',
+            )
+          : undefined;
+        if (!found || !g.user) return problem(c, 404, 'Not found');
+        return original(c, g.login.tenant, g.user, found, g.kept);
+      });
+
+      app.delete('/api/projects/:project/documents/:id', async (c) => {
+        const g = await inProject(c);
+        if ('response' in g) return g.response;
+        const id = c.req.param('id') ?? '';
+        const marked =
+          g.user !== undefined &&
+          (await g.kept.store.getProject(g.login.tenant, g.user, g.project, id)) !== undefined &&
+          (await g.kept.store.markDeleting(g.login.tenant, g.user, id));
+        if (!marked) return problem(c, 404, 'Not found');
         await g.kept.sendDelete({ tenant: g.login.tenant, document: id }).catch(() => undefined);
         return c.body(null, 202);
       });
