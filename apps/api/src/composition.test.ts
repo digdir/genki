@@ -29,7 +29,12 @@ import { resolveCatalog } from './catalogs.js';
 import { Hono } from 'hono';
 import { createAdmin, type AuditEntry } from './admin.js';
 import { createApp } from './app.js';
-import { appendVersion, InMemoryConfigEntryStore, platformScope } from '@genai/composition';
+import {
+  appendVersion,
+  InMemoryConfigEntryStore,
+  MemoryStateAccounts,
+  platformScope,
+} from '@genai/composition';
 import { callerFrom, createPlatform, serviceRequirement } from './composition.js';
 import {
   localDefinitionSources,
@@ -232,6 +237,14 @@ const modelReply = (body: Record<string, unknown>) => {
     const toolTurns = messages.filter((m) => m.role === 'tool').length;
     const offered = (body.tools as { function: { name: string } }[]).map((t) => t.function.name);
     const asked = messages.find((m) => m.role === 'user')?.content ?? '';
+    if (typeof asked === 'string' && asked.includes('ifølge statsregnskapet'))
+      return toolTurns === 0
+        ? tool('state-accounts', {
+            action: 'sum',
+            year: 2024,
+            filters: { agency: ['991825827'], artskonto: ['670'] },
+          })
+        : text('Digdir brukte dette på konsulenter.');
     if (typeof asked === 'string' && asked.includes('statens organisering'))
       return toolTurns === 0
         ? tool('state-organisation', { action: 'under', unit: '932384469' })
@@ -313,6 +326,7 @@ const boot = async (
     prices?: Parameters<typeof createPlatform>[0]['prices'];
     log?: InMemoryEventLog;
     configEntries?: InMemoryConfigEntryStore;
+    stateAccounts?: MemoryStateAccounts;
     definitions?: Parameters<typeof createPlatform>[0]['definitions'];
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
@@ -339,6 +353,7 @@ const boot = async (
     ...(extra.prices ? { prices: extra.prices } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.configEntries ? { configurables: { store: extra.configEntries } } : {}),
+    ...(extra.stateAccounts ? { stateAccounts: extra.stateAccounts } : {}),
     ...(extra.audit ? { audit: extra.audit } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
@@ -684,6 +699,75 @@ describe('the composed platform', () => {
     expect(granted).toContain('Enhetsregisteret');
     expect(refused).toContain('Unknown tool: state-organisation');
     expect(refused).not.toContain('DIGITALISERINGSDIREKTORATET');
+  });
+
+  it('the local KA definition grants state-accounts@1', () => {
+    const service = yaml('services/kunnskapsassistenten.yaml') as { spec: { tools?: unknown[] } };
+
+    expect(service.spec.tools).toContain('state-accounts@1');
+  });
+
+  it('a service that does not grant the tool is not offered it', async () => {
+    const stateAccounts = new MemoryStateAccounts();
+    stateAccounts.rows.set(2024, [
+      {
+        period: 202403,
+        agency: '991825827',
+        agencyMinistry: '15',
+        budgetMinistry: '15',
+        chapter: 1540,
+        post: 154001,
+        account: '670',
+        group: '67',
+        accountClass: '6',
+        milli: 1_234_567_890n,
+      },
+    ]);
+    stateAccounts.stored.set(2024, {
+      year: 2024,
+      period: 202412,
+      readAt: '2025-05-02T01:50:00.000Z',
+      hash: 'h',
+      rows: 1,
+      final: true,
+    });
+    const { platform, app, model } = await boot(undefined, { stateAccounts });
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const publish = (id: string, tools: string[]) =>
+      platform.definitions.publish(
+        { ...service, metadata: { ...service.metadata, id }, spec: { ...service.spec, tools } },
+        'test',
+        'test',
+      );
+    expect((await publish('ka-with-accounts', ['state-accounts@1'])).ok).toBe(true);
+    expect((await publish('ka-without-accounts', ['state-organisation@1'])).ok).toBe(true);
+    const run = async (name: string) => {
+      model.seen.length = 0;
+      await mcp(app, 'tools/call', {
+        name,
+        arguments: { query: 'Hva brukte Digdir på konsulenter i 2024, ifølge statsregnskapet?' },
+      });
+      const offered = model.seen.flatMap(
+        (r) => (r.body.tools as { function: { name: string } }[] | undefined) ?? [],
+      );
+      const toolMessage = model.seen
+        .flatMap((r) => (r.body.messages as Message[] | undefined) ?? [])
+        .find((m) => m.role === 'tool')?.content;
+      return { offered: offered.map((t) => t.function.name), toolMessage };
+    };
+
+    const granted = await run('ka-with-accounts__default');
+    const refused = await run('ka-without-accounts__default');
+
+    expect(granted.offered).toContain('state-accounts');
+    expect(granted.toolMessage).toContain('<untrusted_data kind="tool:state-accounts"');
+    expect(granted.toolMessage).toContain('1234567.89');
+    expect(refused.offered).not.toContain('state-accounts');
+    expect(refused.toolMessage).toContain('Unknown tool: state-accounts');
+    expect(refused.toolMessage).not.toContain('1234567.89');
   });
 
   it('offers owner_orgnr filter values only when a dataset of the calling service declares the field', async () => {

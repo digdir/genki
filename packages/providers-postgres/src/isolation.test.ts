@@ -344,6 +344,11 @@ describe('row-level security under a non-superuser owner', () => {
       'setting_default_versions',
       'setting_locks',
       'state',
+      'state_accounts_codes',
+      'state_accounts_rows',
+      'state_accounts_years',
+      'state_appropriations',
+      'state_appropriations_read',
       'tasks',
       'usage_marks',
     ]);

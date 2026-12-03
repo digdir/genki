@@ -926,7 +926,13 @@ const runtime = await createRuntime({
   secrets,
   vault,
   settings,
-  ...(db ? { configEntries: db.configEntries, datasetDrops: db.datasetDrops } : {}),
+  ...(db
+    ? {
+        configEntries: db.configEntries,
+        datasetDrops: db.datasetDrops,
+        stateAccounts: db.stateAccounts,
+      }
+    : {}),
   definitions: (plugins, sharedSkill) =>
     db
       ? new PostgresDefinitionStore(
@@ -1202,6 +1208,7 @@ const stateLease = leases?.lease('genai-worker-state-register');
 const stateJob = db
   ? {
       configEntries: db.configEntries,
+      stateAccounts: db.stateAccounts,
       guard: stateRegisterGuard(),
       kudos: kudosClient({ profile: kudosProd }),
       log,

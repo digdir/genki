@@ -3056,6 +3056,7 @@
               'Fold an embedding catalogue and rerankers on an engine with an API from before ADR 0048 into the model catalogue, keeping ids, and move stored per-1,000-token prices to prices per kind and unit',
               'Log the model connections without a processor record at start, and warn or refuse typed calls on them by GENAI_PROCESSOR_RECORDS',
               'Compile published services into capabilities and quarantine invalid ones',
+              "Serve the built-in tools state-organisation@1 (ADR 0058) and state-accounts@1, which sums DFØ's state accounts and appropriations kept row by row; sync both nightly in the worker, where a bad read changes nothing (ADR 0082)",
               'Apply per-agency building-block settings (on/off, timeouts) to every service run, in the API and the worker',
               'Keep the config entry store, tenant secret vault and change feed contracts',
               'List the model connections again on one replica per interval, claimed in the store, and load what another replica listed when the change feed says so',
@@ -3078,6 +3079,9 @@
               'packages/composition/src/operation-descriptors.ts',
               'packages/composition/src/connection-migration.ts',
               'packages/composition/src/kept-search.ts',
+              'packages/composition/src/state-accounts-store.ts',
+              'packages/composition/src/state-accounts-rows.ts',
+              'packages/composition/src/state-accounts-tool.ts',
             ],
             input: 'Catalogs, secrets, definition and config stores, policy',
             output: 'A kernel with every strategy registered, and the registries behind it',
@@ -3135,7 +3139,7 @@
               },
               {
                 to: 'statsregnskapet',
-                label: 'Reads the state accounts to check the register',
+                label: 'Reads the state accounts and appropriations, every row, nightly',
                 kind: 'http',
                 target: 'http',
                 witness: {
@@ -11255,6 +11259,7 @@
               'Rate-limit windows shared by every API replica',
               'The last good model listing per connection and the claim on the next re-list',
               'A broadcast channel over LISTEN/NOTIFY that the live drafts of every API replica share (ADR 0075)',
+              "DFØ's state accounts and appropriations, every row, in platform tables without a tenant, replaced a year at a time in one transaction and summed under a statement timeout (ADR 0082)",
             ],
             files: [
               'packages/providers-postgres/src/block-drafts.ts',
@@ -11269,6 +11274,7 @@
               'packages/providers-postgres/src/job-runs.ts',
               'packages/providers-postgres/src/models.ts',
               'packages/providers-postgres/src/broadcast.ts',
+              'packages/providers-postgres/src/state-accounts.ts',
             ],
             input: 'Store calls',
             output: 'SQL',
@@ -11821,9 +11827,9 @@
             status: 'External',
             external: true,
             summary:
-              "DFØ's state accounts, which book each agency to its ministry; they check the register and give its history (ADR 0058).",
+              "DFØ's state accounts and appropriations; they check the register (ADR 0058) and are kept row by row for state-accounts@1 (ADR 0082).",
             description:
-              "DFØ's state accounts as zip files per year and month, read to check Enhetsregisteret and for each agency's ministry per year, under NLOD 2.0 (ADR 0058).",
+              "DFØ's state accounts as zip files per year and month, and Stortinget's appropriations from 2014 in one zip, under NLOD 2.0. Read to check Enhetsregisteret and for each agency's ministry per year (ADR 0058), and kept row by row in platform tables that state-accounts@1 sums (ADR 0082).",
             responsibilities: [],
             files: [],
             input: '',

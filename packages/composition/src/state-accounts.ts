@@ -86,7 +86,7 @@ const zipEntry = (zip: Uint8Array) => {
 };
 
 /** The zip's one CSV, inflated piece by piece, so a year's 130 MB never sit in memory at once. */
-async function* unzippedChunks(zip: Uint8Array): AsyncIterable<Buffer> {
+export async function* unzippedChunks(zip: Uint8Array): AsyncIterable<Buffer> {
   const entry = zipEntry(zip);
   let size = 0;
   let crc = 0;
@@ -185,7 +185,7 @@ export const readAccountsZip = async (
   };
 };
 
-const fetchZip = async (guard: GuardedRequest, url: string) => {
+export const fetchZip = async (guard: GuardedRequest, url: string) => {
   const response = await guard.request([accountsHost], url, {
     method: 'GET',
     maxResponseBytes: maxPackedBytes,
