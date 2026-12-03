@@ -177,9 +177,12 @@
               <li>
                 «Egne dokumenter» (genki#1188): a project's own documents, «Dokumentene blir kilder
                 i alle trådene i prosjektet. Bare du ser dem.» They are added with «Velg filer» or a
-                drop on the form, uploaded once the project is made, and with «Last opp» on the
-                project's page, where each shows «Leses», «Klar», or the intake's reason it was
-                refused. PDF, Word, text and Markdown of at most 10 MB, the intake's own limit.
+                drop on the form, uploaded once the project is made while its page opens, and with
+                «Last opp» on the project's page, where each shows «Leses», «Klar», or the intake's
+                reason it was refused. A file removed while it uploads is deleted once genki has it.
+                The note on a new project, «Legg i prosjekt» and the delete warning name the
+                documents too. PDF, Word, text and Markdown of at most 10 MB, the intake's own
+                limit.
               </li>
               <li>
                 Every turn in a thread of the project searches its documents beside the service's
@@ -190,10 +193,11 @@
               </li>
               <li>
                 They are kept documents with the project (ADR 0077): stored at
-                <code>projects/&lt;project-id&gt;/&lt;document-id&gt;/</code>, their chunks tagged
+                <code>projects/p-&lt;project-id&gt;/&lt;document-id&gt;/</code>, their chunks tagged
                 <code>project:&lt;project-id&gt;</code>, deleted in the kept documents' order, and
-                deleted after 365 days unused, as «Dine dokumenter» are, which never lists them.
-                Deleting the project deletes them. A card counts them, «2 tråder · 2 dokumenter».
+                deleted once <code>uploads.keptIdleDays</code> (365 by default) pass unused, as
+                «Dine dokumenter» are, which never lists them. Deleting the project deletes them. A
+                card counts them, «2 tråder · 2 dokumenter».
               </li>
               <li>
                 «Egne dokumenter» shows only where the service has <code>uploads.kept</code> on and
@@ -242,18 +246,21 @@
                 <code>created</code> for the note that it was just made, <code>threadHref</code> and
                 <code>onOpenThread</code>, <code>onAsk</code> with the question from the field,
                 <code>onEdit</code>, <code>onDelete</code>, <code>documents</code> for «Egne
-                dokumenter» (<code>items</code>, <code>maxBytes</code>, <code>onUpload</code> and
+                dokumenter» (<code>items</code>, <code>count</code> for the heading, the documents
+                genki keeps, <code>maxBytes</code>, <code>onUpload</code> and
                 <code>onRemove</code>), left out where the service has none,
                 <code>assistantName</code> for the line under the field, <code>showTitle</code>,
                 false when the host shows the name as the page's title,
                 <code>headingLevel</code> and <code>now</code>. <code>DeleteProjectDialog</code>:
                 <code>name</code>, undefined while nothing is asked, <code>threads</code>,
-                <code>onConfirm</code> and <code>onCancel</code>.
+                <code>documents</code>, how many are deleted with it, <code>onConfirm</code> and
+                <code>onCancel</code>.
               </li>
               <li>
                 <code>MoveThread</code>: <code>projects</code>, <code>currentProjectId</code>,
                 <code>onMove</code> with a project's id or <code>null</code> for «Ingen prosjekt»,
-                and <code>onNewProject</code>.
+                <code>onNewProject</code>, and <code>documents</code> where projects have documents,
+                so its note names them.
               </li>
             </ul>
             <h2>Related</h2>
@@ -552,6 +559,11 @@
                 one click away and the goals are on the cards. It replaces the left panel board's
                 single link (V1, V3).
               </li>
+              <li>
+                A chunk carries one scope, so a project's documents are kept documents of their own,
+                uploaded to the project, not links to «Dine dokumenter»: linking one needs a
+                document filter in the read functions first.
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
@@ -609,6 +621,17 @@
               <li>
                 Can a document be taken out of one thread only? Not built: every thread of the
                 project searches all its documents.
+              </li>
+              <li>
+                A run resumed after an interrupt searches no project documents, as it answers
+                without the goal: the project is read when a question is asked and is not kept with
+                the run.
+              </li>
+              <li>
+                The project is read when a question is asked, so a thread moved out of it, or a
+                project deleted, while an answer is being written still searches its documents until
+                that answer ends, as a deleted kept document does until the worker removes its
+                chunks.
               </li>
               <li>
                 The board heads the threads in the side panel «Siste tråder» with no line above. The
