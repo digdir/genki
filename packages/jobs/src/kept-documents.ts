@@ -125,6 +125,8 @@ export interface KeptDocumentStore {
   addConversationFile(tenant: string, file: NewConversationFile): Promise<KeptDocument>;
   /** A conversation's searched files, without those being deleted. */
   conversationFiles(tenant: string, conversation: string): Promise<KeptDocument[]>;
+  /** Marks one searched conversation file `deleting`, as its user asked; false when it is none (#1170). */
+  markConversationFileDeleting(tenant: string, id: string): Promise<boolean>;
   /** Marks every searched file of a conversation `deleting`, and gives their ids (#1170 Q1). */
   markConversationDeleting(
     tenant: string,

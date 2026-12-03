@@ -426,6 +426,36 @@ describe('files for a conversation, searched when too big', () => {
     expect(await store.conversationFiles(digdir, 'samtale-1')).toEqual([]);
     expect(await blobs.list(digdir)).toEqual([]);
   });
+
+  it('a question that is not asked deletes the chunks its searched files already have, by the one delete order', async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const deletes: KeptJob[] = [];
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      {
+        store,
+        serviceOf: async () => ({ budget: 100, searches: true }),
+        sendDelete: async (job) => void deletes.push(job),
+      },
+    );
+    const stored = await intake.store(
+      { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never,
+      [{ name: 'arsrapport.txt', mediaType: 'text/plain', body: new TextEncoder().encode(report) }],
+      `${digdir}/assistent/default`,
+      'samtale-1',
+    );
+    await stored.parts;
+    const [row] = await store.conversationFiles(digdir, 'samtale-1');
+    // The worker has written its chunks by the time the run fails.
+    await store.settle(digdir, row?.id ?? '', { status: 'ready' });
+
+    await stored.discard();
+
+    expect(await store.find(digdir, row?.id ?? '')).toMatchObject({ status: 'deleting' });
+    expect(deletes).toEqual([{ tenant: digdir, document: row?.id }]);
+  });
 });
 
 /** A file's parts as Docling's are kept: one page a unit, each heading with its path. */

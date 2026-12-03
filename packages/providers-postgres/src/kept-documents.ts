@@ -160,6 +160,18 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     });
   }
 
+  markConversationFileDeleting(tenant: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(false);
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rowCount } = await client.query(
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'user')
+         where tenant = $1 and id = $2 and conversation is not null`,
+        [tenant, id],
+      );
+      return (rowCount ?? 0) > 0;
+    });
+  }
+
   markConversationDeleting(
     tenant: string,
     conversation: string,

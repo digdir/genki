@@ -1695,6 +1695,7 @@ export const createPlatform = async (input: PlatformInput) => {
     input.kept
       ? {
           store: input.kept.store,
+          sendDelete: input.kept.sendDelete,
           // The model's window sets the whole-file budget; the strategy, whether a file is searched (#1170).
           serviceOf: async (capability) => {
             const registered = registry.all().find((c) => c.descriptor.id === capability);

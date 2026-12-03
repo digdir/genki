@@ -285,7 +285,12 @@ const searchedPart = (name: string): Part => ({
 
 /** What the intake needs to keep a conversation's files too big for the prompt (#1170). */
 export interface ConversationFiles {
-  store: Pick<KeptDocumentStore, 'addConversationFile' | 'conversationFiles' | 'remove'>;
+  store: Pick<
+    KeptDocumentStore,
+    'addConversationFile' | 'conversationFiles' | 'remove' | 'markConversationFileDeleting'
+  >;
+  /** Sends `kept.delete`, which removes a searched file's chunks, files and row (ADR 0077). */
+  sendDelete?(job: { tenant: string; document: string }): Promise<unknown>;
   /**
    * The question's whole-file budget, from its model's window, and whether its service searches
    * files: it takes them for the conversation and its strategy searches (#1170 Q5, Q6).
@@ -331,7 +336,11 @@ export const runtimeDocumentStore = (
     // The searched files this question added: a question that is not asked takes them back.
     let searchedHere: { id: string; name: string }[] = [];
     const discard = async () => {
-      for (const { id } of searchedHere.splice(0)) await files?.store.remove(tenant, id);
+      // Its chunks may be written already: the one delete order removes them, then the row (ADR 0077).
+      for (const { id } of searchedHere.splice(0))
+        if (files?.sendDelete && (await files.store.markConversationFileDeleting(tenant, id)))
+          await files.sendDelete({ tenant, document: id }).catch(() => undefined);
+        else await files?.store.remove(tenant, id);
       for (const folder of kept.splice(0))
         for (const b of await blobs.list(tenant, `${folder}/`))
           await blobs.delete({ tenant, path: b.path });

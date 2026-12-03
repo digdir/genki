@@ -73,6 +73,14 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     );
   }
 
+  markConversationFileDeleting(tenant: string, id: string) {
+    const d = this.documents.get(this.#key(tenant, id));
+    if (!d || d.conversation === undefined) return Promise.resolve(false);
+    if (d.status !== 'deleting') d.deletedBy = 'user';
+    d.status = 'deleting';
+    return Promise.resolve(true);
+  }
+
   markConversationDeleting(
     tenant: string,
     conversation: string,
