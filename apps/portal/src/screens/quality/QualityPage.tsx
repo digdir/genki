@@ -30,7 +30,7 @@ import {
   RunningCard,
   whenText,
 } from './QualityOverview';
-import { problemTitle, type SetFlash } from './shared';
+import { langOf, problemTitle, type SetFlash } from './shared';
 
 const pollMs = 2000;
 const feedbackDays = 30;
@@ -274,7 +274,7 @@ export const FeedbackSection = ({
   tenant: string;
   serviceId: string;
 }) => {
-  const { t, dateTime, date } = usePortalFormat();
+  const { t, date } = usePortalFormat();
   const [now] = useState(() => Math.floor(Date.now() / hourMs) * hourMs);
   const since = now - feedbackDays * 24 * 60 * 60 * 1000;
   const [filter, setFilter] = useState<FeedbackFilter>('all');
@@ -283,19 +283,7 @@ export const FeedbackSection = ({
       const items = (await api.listFeedback(tenant, serviceId, signal))
         .filter((item) => Date.parse(item.at) >= since)
         .sort((a, b) => b.at.localeCompare(a.at));
-      const questions = new Map<string, string>();
-      if (items.some((item) => item.task)) {
-        const tasks = await api
-          .tasks(
-            tenant,
-            { service: serviceId, from: new Date(since).toISOString(), limit: 500 },
-            signal,
-          )
-          .catch(() => undefined);
-        for (const task of tasks?.data ?? [])
-          if (task.excerpt && !task.erasure) questions.set(task.id, task.excerpt);
-      }
-      return { items, questions };
+      return { items };
     },
     [api, tenant, serviceId, since],
   );
@@ -372,12 +360,8 @@ export const FeedbackSection = ({
                   .filter(shown)
                   .slice(0, feedbackShown)
                   .map((item, i) => {
-                    const question = item.task ? state.data.questions.get(item.task) : undefined;
                     return (
-                      <li
-                        key={`${item.task ?? 'anon'}-${item.at}-${i}`}
-                        className="quality-feedback"
-                      >
+                      <li key={`${item.at}-${i}`} className="quality-feedback">
                         <Tag
                           data-size="sm"
                           data-color={item.rating === 'up' ? 'success' : 'warning'}
@@ -387,20 +371,16 @@ export const FeedbackSection = ({
                           )}
                         </Tag>
                         <span className="quality-feedback-text">
-                          {item.task ? (
-                            <Link href={`#/log/${encodeURIComponent(item.task)}`}>
-                              {question ?? t('qualityPage.openRun')}
-                            </Link>
+                          {item.question ? (
+                            <span lang={langOf(item.question)}>{item.question}</span>
                           ) : (
-                            <span className="meta">{t('qualityPage.hiddenQuestion')}</span>
+                            <span className="meta">{t('qualityPage.noQuestion')}</span>
                           )}
                           {item.comment ? (
                             <span className="quality-feedback-comment">«{item.comment}»</span>
                           ) : null}
                         </span>
-                        <span className="meta nowrap">
-                          {/^\d{4}-\d{2}-\d{2}$/.test(item.at) ? date(item.at) : dateTime(item.at)}
-                        </span>
+                        <span className="meta nowrap">{date(item.at.slice(0, 10))}</span>
                       </li>
                     );
                   })}

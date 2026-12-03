@@ -1,6 +1,12 @@
-// Refuses a breaking change to the public /v1 OpenAPI that docs/api/README.md does not announce.
+// Refuses a breaking change to the public /v1 OpenAPI that no entry in docs/api/changes announces.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import {
+  assembleChanges,
+  changesFolder,
+  type ChangeEntry,
+  readChangeEntries,
+} from './api-changes.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -280,6 +286,9 @@ const changesSection = (readme: string) => {
 
 const operationsNamed = /`(GET|PUT|POST|DELETE|OPTIONS|HEAD|PATCH|TRACE) (\/[^`\s?]*)/g;
 
+export const withChangeEntries = (readme: string, entries: ChangeEntry[]): string =>
+  ['## API changes', '', ...changesSection(readme), '', assembleChanges(entries), ''].join('\n');
+
 export const announcedOperations = (baseReadme: string, headReadme: string): Set<string> => {
   const before = new Map<string, number>();
   for (const line of changesSection(baseReadme)) before.set(line, (before.get(line) ?? 0) + 1);
@@ -321,6 +330,21 @@ const atRef = (ref: string, file: string) => {
   }
 };
 
+const entriesAt = (ref: string): ChangeEntry[] => {
+  let names: string[];
+  try {
+    names = execFileSync('git', ['ls-tree', '--name-only', `${ref}:${changesFolder}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .filter((name) => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(name));
+  } catch {
+    return [];
+  }
+  return names.map((file) => ({ file, text: atRef(ref, `${changesFolder}/${file}`) ?? '' }));
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = join(import.meta.dirname, '..');
   let base = process.argv[2] ?? '';
@@ -343,19 +367,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const findings = unannouncedChanges({
     baseSpec: JSON.parse(baseSpec) as Spec,
     headSpec: JSON.parse(readFileSync(join(root, specFile), 'utf8')) as Spec,
-    baseReadme: atRef(base, readmeFile) ?? '',
-    headReadme: readFileSync(join(root, readmeFile), 'utf8'),
+    baseReadme: withChangeEntries(atRef(base, readmeFile) ?? '', entriesAt(base)),
+    headReadme: withChangeEntries(
+      readFileSync(join(root, readmeFile), 'utf8'),
+      readChangeEntries(root),
+    ),
   });
   if (findings.length === 0) {
     console.log(`No unannounced breaking change to the /v1 OpenAPI since ${base}.`);
     process.exit(0);
   }
   console.error(
-    `Breaking changes to the /v1 OpenAPI since ${base} that ${readmeFile} does not announce:`,
+    `Breaking changes to the /v1 OpenAPI since ${base} that ${changesFolder} does not announce:`,
   );
   for (const f of findings) console.error(`  ${f.operation}  ${f.rule}  ${f.where}`);
   console.error(
-    `Announce each under "## API changes" in ${readmeFile} with a line naming the operation, like \`${findings[0]?.operation}\`, or keep the change compatible.`,
+    `Announce each in a new file under ${changesFolder} with a line naming the operation, like \`${findings[0]?.operation}\`, or keep the change compatible.`,
   );
   process.exit(1);
 }

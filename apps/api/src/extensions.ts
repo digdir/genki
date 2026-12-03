@@ -11,9 +11,10 @@ import type { ApiLog } from './failure-log.js';
 import { hidesInternalServices } from './internal-services.js';
 import { t } from './i18n/index.js';
 import { quotaRefused } from './rate-limit.js';
-import type { Event, Principal, Task, TaskStatus } from '@genai/contracts';
+import type { Event, Part, Principal, Task, TaskStatus } from '@genai/contracts';
 import {
   anonymousFeedback,
+  feedbackQuestion,
   basicPiiRedactor,
   candidateOrigins,
   candidateView,
@@ -28,6 +29,7 @@ import {
   type ComparableField,
   type TestCaseCandidate,
   type EvalRunStore,
+  type FeedbackRecord,
   type FeedbackStore,
   type TestSetStore,
 } from '@genai/eval';
@@ -500,6 +502,9 @@ export interface EvalDeps {
   feedback: FeedbackStore;
   candidates: CandidateStore;
   runnable?: (principal: Principal, capability: string) => Promise<boolean>;
+  /** Reads a run and its log without the kernel's owner check; the route decides who sees it. */
+  runOf?: (task: string) => Promise<Task | undefined>;
+  runEvents?: (task: string) => AsyncIterable<Event>;
 }
 
 export interface ExtensionRouteDeps {
@@ -1080,6 +1085,40 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
       return evalProblem(c, error);
     }
   });
+  const ownRun = async (tenant: string, task: string) => {
+    const run = await deps.eval.runOf?.(task);
+    return run?.tenant === tenant ? run : undefined;
+  };
+  const questionsOf = async (principal: Principal, tenant: string, records: FeedbackRecord[]) => {
+    const out = new Map<string, string>();
+    const { runEvents } = deps.eval;
+    if (!runEvents || !rightsOf(principal, tenant).has('manage-services')) return out;
+    await Promise.all(
+      records.map(async ({ task }) => {
+        if (!(await ownRun(tenant, task))) return;
+        for await (const e of runEvents(task)) {
+          if (e.type !== 'kernel.task.input') continue;
+          const data = (e.data ?? {}) as {
+            erased?: boolean;
+            input?: { data?: { query?: unknown }; parts?: Part[] };
+          };
+          if (data.erased === true) return;
+          const query = data.input?.data?.query;
+          const text =
+            typeof query === 'string'
+              ? query
+              : (data.input?.parts ?? [])
+                  .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
+                  .join(' ');
+          const shown = feedbackQuestion(text);
+          if (shown) out.set(task, shown);
+          return;
+        }
+      }),
+    );
+    return out;
+  };
+
   app.get('/tenants/:tenant/feedback', async (c) => {
     const tenant = param(c, 'tenant');
     const guard = await evalGuard(c, tenant);
@@ -1090,16 +1129,16 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
         const [owner, id] = record.capability.split('/');
         return owner !== undefined && hiddenService(owner, id);
       }
+      const run = await ownRun(tenant, record.task);
+      if (!run) return true;
       if (!deps.hiddenService || !hidesInternalServices()) return false;
-      try {
-        const task = await deps.eval.kernel.task(guard.principal, record.task);
-        const [owner, id] = task.service.capability.id.split('/');
-        return owner !== undefined && hiddenService(owner, id);
-      } catch {
-        return true;
-      }
+      const [owner, id] = run.service.capability.id.split('/');
+      return owner !== undefined && hiddenService(owner, id);
     });
-    if (!service) return c.json({ data: anonymousFeedback(records) });
+    if (!service)
+      return c.json({
+        data: anonymousFeedback(records, await questionsOf(guard.principal, tenant, records)),
+      });
     const prefix = `${tenant}/${service}/`;
     const kept = [];
     for (const record of records) {
@@ -1107,14 +1146,12 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
         if (record.capability.startsWith(prefix)) kept.push(record);
         continue;
       }
-      try {
-        const task = await deps.eval.kernel.task(guard.principal, record.task);
-        if (task.service.capability.id.startsWith(prefix)) kept.push(record);
-      } catch {
-        continue;
-      }
+      if ((await ownRun(tenant, record.task))?.service.capability.id.startsWith(prefix))
+        kept.push(record);
     }
-    return c.json({ data: anonymousFeedback(kept) });
+    return c.json({
+      data: anonymousFeedback(kept, await questionsOf(guard.principal, tenant, kept)),
+    });
   });
 
   const feedbackKernel = contentGatedKernel(deps.eval.kernel, deps.admin, {

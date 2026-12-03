@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import type { Principal } from '@genai/contracts';
+import type { Event, Principal, Task } from '@genai/contracts';
 import {
   InMemoryCandidateStore,
   InMemoryEvalRunStore,
@@ -14,6 +14,7 @@ import { KernelError, type Kernel } from '@genai/kernel';
 import { InMemoryConnections } from '@genai/providers-mcp-client';
 import type { Admin } from './admin.js';
 import { contentReasonRequiredType } from './content-reason.js';
+import { hidingInternalServicesFrom } from './internal-services.js';
 import {
   adminExtensions,
   InMemoryTenantSecrets,
@@ -134,6 +135,7 @@ const boot = async (options: { quotaExhausted?: boolean; contentReason?: string 
     tasks: async () => tracked.filter((t) => t.status === 'queued' || t.status === 'running'),
     allTasks: async () => tracked,
     catalogSkips: [],
+    hiddenService: async (_tenant, id) => id === 'intern',
     eval: {
       kernel,
       evalCapability: 'platform/eval',
@@ -141,6 +143,32 @@ const boot = async (options: { quotaExhausted?: boolean; contentReason?: string 
       runs: new InMemoryEvalRunStore(),
       feedback,
       candidates,
+      runOf: async (id: string) =>
+        ({
+          id,
+          tenant: id.startsWith('o') ? other : digdir,
+          principal: { kind: 'employee', id: JSON.stringify(['test', 'kari']) },
+          service: { capability: { id: `${digdir}/svar/default` } },
+        }) as Task,
+      runEvents: async function* (id: string) {
+        yield {
+          seq: 1,
+          ts: '2026-10-07T08:00:00.000Z',
+          task: id,
+          type: 'kernel.task.input',
+          audience: 'audit',
+          data: {
+            input: {
+              parts: [
+                {
+                  mime: 'text/plain',
+                  body: { kind: 'text', text: `Spørsmål fra Kari Nordmann ${id}` },
+                },
+              ],
+            },
+          },
+        } as Event;
+      },
     },
   });
   const call = async (
@@ -421,15 +449,66 @@ describe('feedback privacy', () => {
     const listed = await read(`/tenants/${digdir}/feedback?service=svar`);
 
     expect(saved.status).toBe(201);
-    expect(stored?.comment).toBe('Ring Ola på [phone], svaret var feil');
+    expect(stored?.comment).toBe('[name] på [phone], svaret var feil');
     expect(JSON.stringify(listed.body)).not.toContain('kari');
-    expect(listed.body).toEqual({ data: [{ rating: 'down', at: stored?.at.slice(0, 10) }] });
+    expect(listed.body).toEqual({
+      data: [
+        {
+          rating: 'down',
+          at: stored?.at.slice(0, 10),
+          question: 'Spørsmål fra [name] t1',
+          comment: stored?.comment,
+        },
+      ],
+    });
   });
 
-  it('shows comments only for ratings given at least five times', async () => {
+  it('the feedback list never gives a way back to the run or the person', async () => {
     const { read, feedback } = await boot();
-    for (const i of [1, 2, 3, 4, 5]) await feedback.save(given(i, 'up'));
-    await feedback.save(given(6, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(1, 'down', 'Feil svar'));
+    await feedback.save(given(2, 'up'));
+
+    const body = (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+      data: Record<string, unknown>[];
+    };
+    const text = JSON.stringify(body);
+
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('task');
+    expect(body.data.flatMap((f) => Object.keys(f))).not.toContain('by');
+    expect(text).not.toMatch(/"t[12]"/);
+    expect(text).not.toContain('ansatt');
+    expect(body.data.map((f) => f.question).sort()).toEqual([
+      'Spørsmål fra [name] t1',
+      'Spørsmål fra [name] t2',
+    ]);
+  });
+
+  it('lists feedback with the day only, never the time, so it cannot be matched to a run', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save({ ...given(1, 'up'), at: '2026-10-07T23:59:00.000Z' });
+    await feedback.save({ ...given(2, 'down'), at: '2026-10-07T00:01:00.000Z' });
+    await feedback.save({ ...given(3, 'up', 'b'), at: '2026-10-08T12:00:00.000Z' });
+    await feedback.save({ ...given(4, 'up', 'a'), at: '2026-10-08T03:00:00.000Z' });
+
+    const listed = (
+      (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
+        data: { at: string; rating: string; comment?: string }[];
+      }
+    ).data;
+
+    expect(listed.map((f) => [f.at, f.rating, f.comment])).toEqual([
+      ['2026-10-08', 'up', 'a'],
+      ['2026-10-08', 'up', 'b'],
+      ['2026-10-07', 'down', 'kommentar 2'],
+      ['2026-10-07', 'up', 'kommentar 1'],
+    ]);
+    expect(JSON.stringify(listed)).not.toMatch(/T\d{2}:\d{2}/);
+  });
+
+  it('lists every feedback whatever the count, with names removed from comments written before removal existed', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down', 'Per Hansen fikk feil svar'));
+    await feedback.save(given(2, 'down'));
 
     const listed = (
       (await read(`/tenants/${digdir}/feedback?service=svar`)).body as {
@@ -437,10 +516,66 @@ describe('feedback privacy', () => {
       }
     ).data;
 
-    expect(listed).toHaveLength(6);
-    expect(listed.filter((f) => f.rating === 'up' && f.comment)).toHaveLength(5);
-    expect(listed.find((f) => f.rating === 'down')).toEqual({ rating: 'down', at: '2026-10-07' });
+    expect(listed.map((f) => f.comment).sort()).toEqual(['[name] fikk feil svar', 'kommentar 2']);
+    expect(JSON.stringify(listed)).not.toContain('Per Hansen');
     expect(listed.some((f) => 'by' in f)).toBe(false);
+  });
+
+  it('a manager of the service sees the question on feedback for runs someone else made', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+
+    const asManager = (await read(`/tenants/${digdir}/feedback?service=svar`, 'per')).body as {
+      data: { question?: string }[];
+    };
+    const asUser = (await read(`/tenants/${digdir}/feedback?service=svar`, 'erik')).body as {
+      data: { question?: string }[];
+    };
+
+    expect(asManager.data.map((f) => f.question)).toEqual(['Spørsmål fra [name] t1']);
+    expect(asUser.data.map((f) => f.question)).toEqual([undefined]);
+  });
+
+  it('a manager still sees old feedback without a capability when internal services are hidden', async () => {
+    const { app, feedback } = await boot();
+    const old = given(1, 'down');
+    delete old.capability;
+    await feedback.save(old);
+    await feedback.save({ ...old, task: 'o2' });
+    const listed = async (path: string) => {
+      const res = await hidingInternalServicesFrom(
+        people.per,
+        () => app.request(path, { headers: { authorization: 'Bearer per' } }),
+        'portal',
+      );
+      return ((await res.json()) as { data: { question?: string }[] }).data;
+    };
+
+    expect((await listed(`/tenants/${digdir}/feedback`)).map((f) => f.question)).toEqual([
+      'Spørsmål fra [name] t1',
+    ]);
+    expect(
+      (await listed(`/tenants/${digdir}/feedback?service=svar`)).map((f) => f.question),
+    ).toEqual(['Spørsmål fra [name] t1']);
+  });
+
+  it('a manager of another organisation never sees the question', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+    await feedback.save({ ...given(2, 'up'), task: 'o2', tenant: digdir });
+    await feedback.save({ ...given(3, 'up'), task: 't3', tenant: other });
+
+    const elsewhere = await read(`/tenants/${digdir}/feedback`, 'ola');
+    const own = (await read(`/tenants/${other}/feedback`, 'ola')).body as {
+      data: { question?: string }[];
+    };
+    const here = (await read(`/tenants/${digdir}/feedback`, 'per')).body as {
+      data: { question?: string }[];
+    };
+
+    expect(elsewhere.status).toBe(404);
+    expect(own.data.map((f) => f.question)).toEqual([undefined]);
+    expect(here.data.map((f) => f.question).sort()).toEqual(['Spørsmål fra [name] t1', undefined]);
   });
 
   it("refuses an operator's feedback on an organisation's run until a reason is given for it today", async () => {

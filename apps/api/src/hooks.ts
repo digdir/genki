@@ -254,9 +254,9 @@ export const hooksModule: PlatformModuleFactory = (deps) => {
         'platform.hook.feedback',
         {
           tenant: feedback.tenant,
-          target: `task:${feedback.task}`,
+          target: 'hooks',
           records: outcome.records,
-          reason: `Tilbakemelding på ${feedback.task}: ${outcome.records
+          reason: `Tilbakemelding: ${outcome.records
             .map((r) => `${r.name} ${outcomeLabels[r.outcome]}${r.reason ? ` (${r.reason})` : ''}`)
             .join('; ')}`,
         },

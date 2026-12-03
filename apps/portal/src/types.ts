@@ -270,7 +270,7 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
-  task?: string;
+  question?: string;
   rating: 'up' | 'down';
   comment?: string;
   at: string;
