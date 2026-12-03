@@ -154,14 +154,20 @@
                 <code>onUpload</code>, called with one file at a time, and without which the zone
                 says «Kommer snart»; <code>onRemove</code> with a file's id; <code>accept</code> for
                 the file input; <code>types</code>, the types taken as a reader writes them, «PDF»
-                and «.docx»; <code>maxBytes</code>, the largest file; <code>headingLevel</code>, 4
-                by default; and <code>className</code>.
+                and «.docx»; <code>maxBytes</code>, the largest file; <code>heading</code>,
+                <code>lead</code>, <code>label</code> and <code>hint</code>, which a host such as a
+                project's «Egne dokumenter» sets in place of «Dine dokumenter»'s own texts;
+                <code>tag</code>, false to leave out «Ny»; <code>showReady</code>, which writes
+                «Klar» on a ready file; <code>headingLevel</code>, 4 by default; and
+                <code>className</code>.
               </li>
               <li>
                 A file is <code>id</code>, <code>name</code>, <code>type</code>,
-                <code>size</code> in bytes, <code>status</code> (uploading, ready or failed),
-                <code>progress</code> from 0 to 100 while uploading, and <code>error</code> when it
-                failed: too large, the wrong type, failed, or upload not available.
+                <code>size</code> in bytes, <code>status</code> (picked, not sent yet; uploading;
+                reading, «Leses»; ready; or failed), <code>progress</code> from 0 to 100 while
+                uploading, where a row without it reads «Laster opp …» with no number, and
+                <code>error</code> when it failed: too large, the wrong type, failed, upload not
+                available, or the intake's reasons: encrypted, no text, or read too long.
               </li>
               <li>
                 <code>DocumentsInScope</code>: <code>count</code>, the documents the next question
@@ -472,6 +478,13 @@
                 deletes them. A service with <code>uploads.kept</code> on searches them in the
                 reader's own chat turns, beside its datasets.
               </li>
+              <li>
+                A project's «Egne dokumenter» (<a href="projects.html">Projects</a>, genki#1188) is
+                <code>OwnDocuments</code> with the project's own heading, lead and hint, no «Ny»,
+                and «Klar» on a ready file. The hosted assistant maps the platform's
+                <code>reading</code> to «Leses» and <code>refused</code> to the intake's reason, and
+                reads the list again every 3 seconds while a file is being read.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -503,10 +516,8 @@
                 >). <code>GET /api/kept-documents</code> gives each document's <code>id</code>,
                 <code>name</code>, <code>mediaType</code>, <code>size</code> and a
                 <code>status</code> of <code>reading</code>, <code>ready</code> or
-                <code>refused</code> with a <code>reason</code>. The block's own
-                <code>status</code> is <code>uploading</code>, <code>ready</code> or
-                <code>failed</code>: does it get a reading state, or does the host map
-                <code>reading</code> to <code>uploading</code>?
+                <code>refused</code> with a <code>reason</code>, which the block now shows as
+                «Leses», ready and the reason, as a project's documents do.
               </li>
               <li>
                 A cited kept document is titled «Eget dokument» with its page, never its name.

@@ -207,9 +207,12 @@
             <ul>
               <li>
                 <code>ProjectItem</code>: <code>id</code>, <code>name</code>, <code>goal</code>, and
-                <code>updatedAt</code>, when the name or the goal last changed.
+                <code>updatedAt</code>, when the name or the goal last changed, and
+                <code>documents</code>, how many own documents it has, for the card.
                 <code>ProjectDraft</code>, what the form gives: <code>name</code>,
-                <code>goal</code> and the <code>threads</code> picked to move in.
+                <code>goal</code>, the <code>threads</code> picked to move in, and the
+                <code>files</code> picked under «Egne dokumenter», which the host uploads once the
+                project is made.
               </li>
               <li>
                 <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page;
@@ -228,19 +231,24 @@
               <li>
                 <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
                 <code>threads</code> in no project and how many of the newest to offer,
-                <code>latest</code> (5); <code>onSubmit</code>, a promise whose rejection keeps the
-                form with «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
+                <code>latest</code> (5); <code>documents</code> with <code>maxBytes</code>, which
+                shows «Egne dokumenter» on a new project, left out where the service has no own
+                documents; <code>onSubmit</code>, a promise whose rejection keeps the form with
+                «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
                 <code>now</code>, which «I dag» and «I går» are reckoned from.
               </li>
               <li>
                 <code>ProjectPage</code>: <code>project</code>, its <code>threads</code>,
                 <code>created</code> for the note that it was just made, <code>threadHref</code> and
                 <code>onOpenThread</code>, <code>onAsk</code> with the question from the field,
-                <code>onEdit</code>, <code>onDelete</code>, <code>assistantName</code> for the line
-                under the field, <code>showTitle</code>, false when the host shows the name as the
-                page's title, <code>headingLevel</code> and <code>now</code>.
-                <code>DeleteProjectDialog</code>: <code>name</code>, undefined while nothing is
-                asked, <code>threads</code>, <code>onConfirm</code> and <code>onCancel</code>.
+                <code>onEdit</code>, <code>onDelete</code>, <code>documents</code> for «Egne
+                dokumenter» (<code>items</code>, <code>maxBytes</code>, <code>onUpload</code> and
+                <code>onRemove</code>), left out where the service has none,
+                <code>assistantName</code> for the line under the field, <code>showTitle</code>,
+                false when the host shows the name as the page's title,
+                <code>headingLevel</code> and <code>now</code>. <code>DeleteProjectDialog</code>:
+                <code>name</code>, undefined while nothing is asked, <code>threads</code>,
+                <code>onConfirm</code> and <code>onCancel</code>.
               </li>
               <li>
                 <code>MoveThread</code>: <code>projects</code>, <code>currentProjectId</code>,
