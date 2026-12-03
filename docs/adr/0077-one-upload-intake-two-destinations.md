@@ -45,7 +45,7 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
 
 ### Storage
 
-- **Kept files** are stored at `users/<user-id>/<document-id>/<file>` in the organisation's own root of the blob store, where every path already sits under its tenant (`BlobStore` in `packages/port-blob`). A project's documents are at `projects/<project-id>/<document-id>/<file>` (#1188). `<document-id>` is random, and `<file>` is the file's name cleaned as `safeName` in `apps/api/src/runtime-documents.ts` does today. The path is built only from genki's own ids and that cleaned last segment.
+- **Kept files** are stored at `users/<user-id>/<document-id>/<file>` in the organisation's own root of the blob store, where every path already sits under its tenant (`BlobStore` in `packages/port-blob`). A project's documents are at `projects/p-<project-id>/<document-id>/<file>` (#1188): the `p-` keeps a segment from starting with the `-` or `_` a project id can start with. `<document-id>` is random, and `<file>` is the file's name cleaned as `safeName` in `apps/api/src/runtime-documents.ts` does today. The path is built only from genki's own ids and that cleaned last segment.
 - **Conversation files keep today's path,** `run-documents/<service>/conversations/c-<conversation>/<uuid>/<file>`, so `deleteConversationDocuments` and the nightly `purgeRunDocuments` keep working.
 - **A file's name can name a person.** It is kept with its document and deleted with it, and never written to logs, job data or the audit log.
 

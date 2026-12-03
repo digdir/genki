@@ -227,9 +227,22 @@ describe('the idle clock', () => {
 describe("a project's documents (#1188)", () => {
   const project = 'pRoSjEkT1';
 
+  it('keeps the files of a project whose id starts with - or _ in a folder the blob store takes', async () => {
+    const blobs = new InMemoryBlobStore();
+    for (const id of ['-starts-with-dash', '_starts_with_underscore']) {
+      const folder = keptFolderOf({ user: 'u1', id: randomUUID(), project: id });
+      await blobs.put(
+        { tenant, path: `${folder}/Budsjett.pdf` },
+        new Uint8Array([1]),
+        'application/pdf',
+      );
+      expect(await blobs.list(tenant, `${folder}/`)).toHaveLength(1);
+    }
+  });
+
   it('deleting a project document removes its chunks, then its file, then its row', async () => {
     const s = await setup(project);
-    expect(s.folder).toBe(`projects/${project}/${s.id}`);
+    expect(s.folder).toBe(`projects/p-${project}/${s.id}`);
     expect(await s.store.markProjectDeleting(tenant, s.user, project)).toEqual([s.id]);
     expect(await s.store.listProject(tenant, s.user, project)).toEqual([]);
 
@@ -242,7 +255,7 @@ describe("a project's documents (#1188)", () => {
       'audit:row-left',
       'row:chunks-gone:0',
     ]);
-    expect(await s.blobs.list(tenant, `projects/${project}/`)).toEqual([]);
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
     expect(s.audited).toEqual([
       {
         tenant,
@@ -262,7 +275,7 @@ describe("a project's documents (#1188)", () => {
     expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(true);
     expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(false);
     expect(s.audited).toHaveLength(1);
-    expect(await s.blobs.list(tenant, `projects/${project}/`)).toEqual([]);
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
   });
 
   it('a project document unused for 365 days is deleted by the nightly retention', async () => {
@@ -283,7 +296,7 @@ describe("a project's documents (#1188)", () => {
     expect(sent).toEqual([{ tenant, document: s.id }]);
     await finishKeptDelete(s.deps, sent[0] as KeptJob);
     expect(await s.store.find(tenant, s.id)).toBeUndefined();
-    expect(await s.blobs.list(tenant, `projects/${project}/`)).toEqual([]);
+    expect(await s.blobs.list(tenant, `projects/p-${project}/`)).toEqual([]);
   });
 
   it('«Dine dokumenter» never lists a project document, and a project lists only its own', async () => {

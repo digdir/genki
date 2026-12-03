@@ -179,11 +179,15 @@ export class KeptProjectGoneError extends Error {
 /** The folder of a kept document's files in the organisation's blob root: genki's ids only. */
 export const keptFolder = (user: string, document: string) => `users/${user}/${document}`;
 
-/** The folder of a document's files: its project's when it has one (ADR 0077), else its user's. */
+/**
+ * The folder of a document's files: its project's when it has one (ADR 0077), else its user's. A
+ * project id can start with `-` or `_`, which a blob path segment may not, so its segment is
+ * `p-<id>`.
+ */
 export const keptFolderOf = (document: { user: string; id: string; project?: string }) =>
   document.project === undefined
     ? keptFolder(document.user, document.id)
-    : `projects/${document.project}/${document.id}`;
+    : `projects/p-${document.project}/${document.id}`;
 
 /** The scope a document's chunks carry in the private space: `project:<id>` or `user:<id>`. */
 export const keptScopeOf = (document: { user: string; project?: string }) =>

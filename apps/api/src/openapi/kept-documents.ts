@@ -89,7 +89,7 @@ const projectDocumentRoutes: RouteConfig[] = [
     summary:
       'Add a document to one of your projects: one PDF, Word, text or Markdown file of at most 10 MiB',
     description:
-      "As `POST /api/kept-documents`, with the project as its scope: the file is stored at `projects/<project>/<document>/` and its chunks carry `project:<project>`. Audited with the project's scope, never the file name.",
+      "As `POST /api/kept-documents`, with the project as its scope: the file is stored at `projects/p-<project>/<document>/` and its chunks carry `project:<project>`. Audited with the project's scope, never the file name.",
     request: {
       params: projectParam,
       body: {

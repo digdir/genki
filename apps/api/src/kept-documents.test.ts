@@ -418,7 +418,7 @@ describe("a project's own documents (#1188)", () => {
     expect(status).toBe('reading');
     expect(b.reads).toEqual([{ tenant: digdir, document: id }]);
     expect((await b.blobs.list(digdir, '')).map((f) => f.path)).toEqual([
-      `projects/${project}/${id}/Budsjett-2027-Kari.pdf`,
+      `projects/p-${project}/${id}/Budsjett-2027-Kari.pdf`,
     ]);
     await b.store.settle(digdir, id, { status: 'ready' });
     expect(await listIn(b, project)).toEqual([
