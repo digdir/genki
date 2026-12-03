@@ -208,6 +208,21 @@ describe('a conversation file too big for the prompt', () => {
     expect((await ports.knowledge.search({ query: 'driftsresultat' })).hits).toHaveLength(1);
   });
 
+  it('embedding on the run is refused in lockdown for a login without model access, before any embedder opens', async () => {
+    const opened: unknown[] = [];
+    const embed = embedOnRun(
+      (ref) => {
+        opened.push(ref);
+        return { embed: async (texts) => ({ vectors: texts.map(() => [1]) }) };
+      },
+      () => 'small',
+      () => false,
+    );
+
+    await expect(embed(context(), ['Driftsresultatet'])).rejects.toThrow(/lockdown/);
+    expect(opened).toEqual([]);
+  });
+
   it("embedding a conversation file is metered on the run and the person's quota", async () => {
     const charged: unknown[] = [];
     const opened: { principal: unknown; task: string }[] = [];

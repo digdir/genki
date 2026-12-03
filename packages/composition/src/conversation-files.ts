@@ -8,7 +8,8 @@ import {
   type KeptDocumentStore,
   type KeptJob,
 } from '@genai/jobs';
-import type { InvocationContext, PortContext } from '@genai/kernel';
+import type { Principal } from '@genai/contracts';
+import { KernelError, type InvocationContext, type PortContext } from '@genai/kernel';
 import type { BlobStore } from '@genai/port-blob';
 import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
 import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
@@ -187,10 +188,13 @@ const embedBatch = 64;
  * on the run and the person's quota (#1170 Q10).
  */
 export const embedOnRun =
-  (open: OpenEmbedder, model: () => string | undefined) =>
+  (open: OpenEmbedder, model: () => string | undefined, admits?: (principal: Principal) => boolean) =>
   async (ctx: InvocationContext, texts: string[]) => {
     const id = model();
     if (!id) return undefined;
+    // The gate keeps embedders open, so lockdown is checked here, as for the run's model calls (#1170 Q10).
+    if (admits && !admits(ctx.principal))
+      throw new KernelError('forbidden', 'models are closed to this login in lockdown');
     const port = open(
       { kind: 'embedder', id },
       {

@@ -811,11 +811,13 @@ export const createRuntime = async (input: RuntimeInput) => {
           embed: embedOnRun(
             (ref, ctx) => loggedEmbedderRouter.open(ref, ctx),
             () => smallestEmbedder()?.id,
+            input.admitsModelUse,
           ),
           embedQuery: async (ctx, text) => {
             const embedded = await embedOnRun(
               (ref, portCtx) => loggedEmbedderRouter.open(ref, portCtx),
               () => smallestEmbedder()?.id,
+              input.admitsModelUse,
             )(ctx, [text]).catch(() => undefined);
             const vector = embedded?.vectors[0];
             return embedded && vector ? { model: embedded.model, vector } : undefined;
