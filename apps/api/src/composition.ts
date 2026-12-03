@@ -21,7 +21,14 @@ import {
   type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
-import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
+import {
+  inputFieldsSchema,
+  type PriceSpec,
+  type Principal,
+  type Task,
+  type Usage,
+} from '@genai/contracts';
+import { hiddenKeptTurns, keptTurnsIn } from './kept-turns.js';
 import { createA2aApp } from '@genai/adapter-a2a';
 import { createMcpApp } from '@genai/adapter-mcp';
 import { createRestAdapter, filterMapErrors } from '@genai/adapter-rest';
@@ -2716,6 +2723,19 @@ export const createPlatform = async (input: PlatformInput) => {
         allTasks: () => taskIndex.all(),
         catalogSkips: input.catalogSkips ?? [],
         hiddenService: (tenant, id) => isHiddenService(definitions, tenant, id),
+        // The feedback list shows a question only to whom may read its run (ADR 0077).
+        ...(input.kept
+          ? {
+              hiddenKept: async (viewer: Principal, runs: Task[]) => {
+                const capabilities = await definitions.capabilities();
+                return hiddenKeptTurns(keptTurnsIn(input.kept), viewer, runs, {
+                  managesServices: true,
+                  configOf: (id) =>
+                    capabilities.find((x) => x.capability.descriptor.id === id)?.capability.config,
+                });
+              },
+            }
+          : {}),
         names: actorNames(configEntries),
         secretUses: secretUses({
           configEntries,
@@ -2918,7 +2938,8 @@ export const createPlatform = async (input: PlatformInput) => {
       admin,
       consoleOperator,
       input.kept
-        ? (tenant, ids) => input.kept?.store.keptTurns(tenant, ids) ?? Promise.resolve(new Set())
+        ? (tenant, tasks) =>
+            input.kept?.store.keptTurns(tenant, tasks) ?? Promise.resolve(new Set())
         : undefined,
     );
     app.route(

@@ -32,6 +32,27 @@ const rrfK = 60;
 
 const privateColumns = `id text, scope text, doc_id text, "position" integer, page integer, text text, score double precision`;
 
+/** The statement `kn_private_fetch` runs, over its arguments' expressions (the plan tests explain it). */
+export const privateFetchSql = (tenant: string, scopes: string, ids: string) =>
+  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
+         from kn_private_chunks c
+         where c.tenant = ${tenant} and c.scope = any(${scopes}) and c.id = any(${ids})
+         order by c.doc_id, c.position`;
+
+/** The statement `kn_private_range` runs, over its arguments' expressions (the plan tests explain it). */
+export const privateRangeSql = (
+  tenant: string,
+  scopes: string,
+  doc: string,
+  from: string,
+  to: string,
+) =>
+  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
+         from kn_private_chunks c
+         where c.tenant = ${tenant} and c.scope = any(${scopes}) and c.doc_id = ${doc}
+           and c.position between ${from} and least(${to}, ${from} + ${privateSearchLimit})
+         order by c.position`;
+
 export const privateSpaceMigrations = (reader: string): string[] => [
   `create table if not exists kn_private_chunks (
      tenant text not null,
@@ -97,21 +118,14 @@ export const privateSpaceMigrations = (reader: string): string[] => [
      language plpgsql stable security definer set search_path = pg_catalog, public as $$
      begin
        perform kn_private_allowed(p_tenant, p_scopes);
-       return query select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
-         from kn_private_chunks c
-         where c.tenant = p_tenant and c.scope = any(p_scopes) and c.id = any(p_ids)
-         order by c.doc_id, c.position;
+       return query ${privateFetchSql('p_tenant', 'p_scopes', 'p_ids')};
      end $$`,
   `create or replace function kn_private_range(p_tenant text, p_scopes text[], p_doc text, p_from integer, p_to integer)
      returns table (${privateColumns})
      language plpgsql stable security definer set search_path = pg_catalog, public as $$
      begin
        perform kn_private_allowed(p_tenant, p_scopes);
-       return query select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
-         from kn_private_chunks c
-         where c.tenant = p_tenant and c.scope = any(p_scopes) and c.doc_id = p_doc
-           and c.position between p_from and least(p_to, p_from + ${privateSearchLimit})
-         order by c.position;
+       return query ${privateRangeSql('p_tenant', 'p_scopes', 'p_doc', 'p_from', 'p_to')};
      end $$`,
   `revoke execute on function ${[...privateReadFunctions, ...privateReadHelpers].join(', ')} from public`,
   `grant execute on function ${privateReadFunctions.join(', ')} to ${reader}`,

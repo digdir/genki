@@ -684,7 +684,9 @@ const keptChunks =
     ? privateSpaceWriter(knowledgeServer.pools.writer, knowledgeServer.pools.owner)
     : undefined;
 const keptReader = createLocalConverter({
-  onUnreadablePage: (page) => log('a PDF page of a kept document could not be read', { ...page }),
+  // The page and the error only: a kept document's hash is not logged (ADR 0077).
+  onUnreadablePage: ({ page, error }) =>
+    log('a PDF page of a kept document could not be read', { page, error }),
 });
 const keptEmbedBatch = 64;
 const keptWork =

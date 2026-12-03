@@ -243,6 +243,13 @@ describe('the kept-document routes', () => {
     expect(await list(b, 'kari')).toEqual([]);
   });
 
+  it('deletes the stored file when its row cannot be added', async () => {
+    const b = await boot();
+    b.store.add = () => Promise.reject(new Error('database down'));
+    expect((await b.upload('kari')).status).toBe(500);
+    expect(await b.blobs.list(digdir, 'users/')).toEqual([]);
+  });
+
   it('refuses a kept upload in lockdown from a person who may not use models', async () => {
     const b = await boot({ lockdown: true });
     const res = await b.upload('kari');

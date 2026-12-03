@@ -5,7 +5,9 @@ import { stopPostgres } from '@genai/providers-postgres/testing';
 import { migrateKnowledgeServer, openKnowledgePools, setUpKnowledgeServer } from './index.js';
 import { knowledgeRoles } from './knowledge-setup.js';
 import {
+  privateFetchSql,
   privatePartitionOf,
+  privateRangeSql,
   privateSpaceReads,
   privateSpaceWriter,
   type PrivateChunk,
@@ -244,6 +246,42 @@ describe('the private space on the knowledge server', () => {
     expect(plan).toMatch(
       /Index (Only )?Scan using \w+ on kn_private_chunks_t_\w+|Bitmap Index Scan/,
     );
+  });
+
+  it('plans a private fetch and range on the organisation partition and an index, never a sequential scan', async () => {
+    // Run after the search's plan test, which fills the partition with other users' chunks.
+    const owner = worker.pools.owner as pg.Pool;
+    await owner.query(`analyze kn_private_chunks`);
+    const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    const statements = {
+      fetch: privateFetchSql(literal(digdir), `array[${literal(kari)}]`, `array['other-3#7']`),
+      range: privateRangeSql(
+        literal(digdir),
+        `array[${literal(kari)}]`,
+        literal('other-3'),
+        '0',
+        '9',
+      ),
+    };
+    for (const [name, sql] of Object.entries(statements)) {
+      const client = await owner.connect();
+      let plan: string;
+      try {
+        await client.query('begin');
+        await client.query('set local enable_seqscan = off');
+        const explained = await client.query<{ 'QUERY PLAN': string }>(`explain ${sql}`);
+        plan = explained.rows.map((r) => r['QUERY PLAN']).join('\n');
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+      expect(plan, name).toContain(privatePartitionOf(digdir));
+      expect(plan, name).not.toContain(privatePartitionOf(nav));
+      expect(plan, name).not.toMatch(/Seq Scan/);
+      expect(plan, name).toMatch(
+        /Index (Only )?Scan using \w+ on kn_private_chunks_t_\w+|Bitmap Index Scan/,
+      );
+    }
   });
 });
 

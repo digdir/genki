@@ -163,14 +163,22 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const id = randomUUID();
         const tenant = g.login.tenant;
         // The file first, then its row, then the job: a job never finds a row without its file.
-        await deps.blobs.put({ tenant, path: `${keptFolder(user, id)}/${name}` }, body, mediaType);
-        const document = await g.kept.store.add(tenant, {
-          id,
-          user,
-          name: file.name.normalize('NFC').slice(0, 200),
-          mediaType,
-          size: body.byteLength,
-        });
+        const path = `${keptFolder(user, id)}/${name}`;
+        await deps.blobs.put({ tenant, path }, body, mediaType);
+        let document: KeptDocument;
+        try {
+          document = await g.kept.store.add(tenant, {
+            id,
+            user,
+            name: file.name.normalize('NFC').slice(0, 200),
+            mediaType,
+            size: body.byteLength,
+          });
+        } catch (error) {
+          // No row points at the file, so nothing would ever delete it (ADR 0077).
+          await deps.blobs.delete({ tenant, path }).catch(() => undefined);
+          throw error;
+        }
         try {
           await g.kept.sendRead({ tenant, document: id });
         } catch (error) {
