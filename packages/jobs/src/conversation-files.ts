@@ -16,6 +16,11 @@ export const conversationChunksName = 'reading/chunks.json';
  * it, so a file too big for the prompt is cut by section from them (#1170 Q20).
  */
 export const uploadPartsName = 'reading/parts.json';
+/**
+ * Written beside an upload once its question's turn is stored, so later turns read back only the
+ * files of questions that were asked, never one a refused question left behind (#1170).
+ */
+export const uploadAskedName = 'reading/asked.json';
 
 const piece = z.strictObject({
   text: z.string(),

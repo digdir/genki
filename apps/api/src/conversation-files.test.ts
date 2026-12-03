@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import {
@@ -351,6 +352,34 @@ describe('files for a conversation, searched when too big', () => {
 
     expect(later.status).toBe(200);
     expect(promptOf()).toContain('Fristen er 1. mai.');
+  });
+
+  it('a later turn reads only the files of questions that were stored, never one left by a question that was not', async () => {
+    const { send, promptOf, blobs } = await boot();
+    const first = await send(
+      '/v1/chat/completions',
+      'klarsprak',
+      ask('klarsprak', [textFile('notat.txt', 'Fristen er 1. mai.')]),
+    );
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+    const [kept] = await blobs.list(digdir, 'run-documents/');
+    // A file a refused question left in the conversation's folder before this release.
+    const folder = kept?.path.split('/').slice(0, -2).join('/') ?? '';
+    await blobs.put(
+      { tenant: digdir, path: `${folder}/${randomUUID()}/arsrapport.txt` },
+      new TextEncoder().encode(report),
+      'text/plain',
+    );
+
+    const later = await send(
+      '/v1/chat/completions',
+      'klarsprak',
+      ask('klarsprak', [], { id: conversation_id }, 'Når var fristen igjen?'),
+    );
+
+    expect(later.status).toBe(200);
+    expect(promptOf()).toContain('Fristen er 1. mai.');
+    expect(promptOf()).not.toContain('Driftsresultatet var 42 millioner.');
   });
 
   it("a conversation's file index is deleted with the conversation", async () => {

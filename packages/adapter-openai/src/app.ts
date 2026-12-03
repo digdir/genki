@@ -1076,6 +1076,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           };
         }
       asked = true;
+      if (conversationId) await stored?.asked?.().catch(() => undefined);
       return { run };
     };
     const refusedDocuments = async (problem: DocumentProblem) => {

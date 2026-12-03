@@ -24,6 +24,7 @@ import {
   uploadFolder,
   uploadPartsName,
   uploadReading,
+  uploadAskedName,
   uploadReadingName,
   uploadWaitMs,
   type UploadConvertJob,
@@ -417,6 +418,8 @@ export const runtimeDocumentStore = (
       const read: { at: string; file: ReadFile }[] = [];
       for (const [upload, stored] of byUpload) {
         if (searchedFolders.has(upload) || kept.includes(upload)) continue;
+        // Only a stored question's files: one a refused question left is never read (#1170).
+        if (!stored.some((b) => b.path === `${upload}/${uploadAskedName}`)) continue;
         const original = stored.find((b) => !b.path.slice(upload.length + 1).includes('/'));
         if (!original) continue;
         const name = original.path.slice(upload.length + 1);
@@ -586,6 +589,14 @@ export const runtimeDocumentStore = (
       reading,
       parts,
       discard,
+      asked: async () => {
+        for (const upload of kept)
+          await blobs.put(
+            { tenant, path: `${upload}/${uploadAskedName}` },
+            new TextEncoder().encode('{}'),
+            'application/json',
+          );
+      },
       // Once the run answered: whether each searched file was written in time (#1170 Q9).
       searchedDocuments: async () =>
         conversation && files

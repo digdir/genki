@@ -46,6 +46,8 @@ export interface StoredDocuments {
   searchedDocuments?(): Promise<SearchedDocument[]>;
   /** Deletes every file this question kept and their readings, for a caller that keeps none. */
   discard(): Promise<void>;
+  /** Marks this question's files as asked, once its turn is stored, so later turns read them (#1170). */
+  asked?(): Promise<void>;
 }
 
 export interface RuntimeDocumentStore {

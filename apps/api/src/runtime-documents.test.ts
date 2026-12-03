@@ -327,7 +327,8 @@ describe('documents an employee attaches to a question', () => {
   it('deleting a conversation deletes its uploaded documents', async () => {
     const { send, blobs } = await boot();
     const id = await converse(send, 'Fristen er 1. mars.');
-    expect(await blobs.list(digdir, runDocumentsFolder)).toHaveLength(1);
+    // The file, and the mark that its question was stored (#1170).
+    expect(await blobs.list(digdir, runDocumentsFolder)).toHaveLength(2);
 
     const deleted = await send(`/api/conversations/${id}`, 'frontend', undefined, 'DELETE');
 
@@ -402,8 +403,9 @@ describe('documents an employee attaches to a question', () => {
     await send(`/api/conversations/${gone}`, 'frontend', undefined, 'DELETE');
 
     const left = (await blobs.list(digdir, runDocumentsFolder)).map((b) => b.path);
-    expect(left).toHaveLength(2);
-    expect(left.filter((p) => p.includes(`/conversations/c-${kept}/`))).toHaveLength(1);
+    // The kept conversation's file and its asked mark (#1170), and the file sent without one.
+    expect(left).toHaveLength(3);
+    expect(left.filter((p) => p.includes(`/conversations/c-${kept}/`))).toHaveLength(2);
     expect(left.some((p) => p.includes(gone))).toBe(false);
     expect(await blobs.list('987654321', runDocumentsFolder)).toHaveLength(1);
   });
