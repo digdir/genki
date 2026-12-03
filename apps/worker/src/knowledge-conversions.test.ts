@@ -17,6 +17,7 @@ import {
   onePage,
   pipelineSpec,
   ResponseTooLarge,
+  textLayer as textLayerIdentity,
   type DocumentConverter,
   type PdfLayout,
   type PipelineSpec,
@@ -552,7 +553,7 @@ describe('stored conversions', () => {
       {
         sha256: await sha(report),
         converter: 'text-layer',
-        version: '1',
+        version: textLayerIdentity.version,
         settings: {},
         derivation: 'text-layer',
         derivation_version: 1,
@@ -1481,7 +1482,7 @@ describe('stored conversions', () => {
       {
         sha256: await sha(pdf),
         converter: 'text-layer',
-        version: '1',
+        version: textLayerIdentity.version,
         settings: {},
         derivation: { name: 'text-layer', version: 1 },
         pages: [],
@@ -1505,6 +1506,33 @@ describe('stored conversions', () => {
       [await sha(pdf)],
     );
     expect(rows).toEqual([{ failure: null }]);
+  }, 60_000);
+
+  it('a text-layer conversion stored by an earlier version is read as it is and not converted again', async () => {
+    await clearConvertJobs();
+    const s = await scenario();
+    const pdf = pdfBytes([['Fra den nye versjonen.']]);
+    await conversions.store(
+      {
+        sha256: await sha(pdf),
+        converter: 'text-layer',
+        version: '1',
+        settings: {},
+        derivation: textLayerDerivation,
+        pages: ['Fra versjon 1.'],
+      },
+      async () => null,
+    );
+    expect(textLayerIdentity.version).not.toBe('1');
+    await s.file('eldre.pdf', pdf);
+
+    const { sent } = await ingest(s);
+    await drain(s);
+
+    expect(sent.filter((j) => j.queue === 'knowledge.convert')).toEqual([]);
+    expect(s.converted).toEqual([]);
+    expect((await stored(await sha(pdf))).map((r) => r.version)).toEqual(['1']);
+    expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain('Fra versjon 1.');
   }, 60_000);
 
   it('a first run makes 20,000 records wait in one transaction', async () => {
@@ -1565,7 +1593,7 @@ describe('stored conversions', () => {
       conversionKey({
         sha256: await sha(pdf),
         converter: 'text-layer',
-        version: '1',
+        version: textLayerIdentity.version,
         settings: {},
       }),
     ]);
@@ -1639,13 +1667,18 @@ describe('stored conversions', () => {
     await ingest(s);
     await drain(s);
 
-    const key = { sha256: await sha(pdf), converter: 'text-layer', version: '1', settings: {} };
+    const key = {
+      sha256: await sha(pdf),
+      converter: 'text-layer',
+      version: textLayerIdentity.version,
+      settings: {},
+    };
     const path = nativeOutputEntry(key).path;
     expect((await stored(await sha(pdf)))[0]?.output_path).toBe(path);
     expect((await nativeOutputStore(container).get(key))?.output).toEqual(output);
     // The stored conversion's key hashes the settings as the Blob container names them.
     expect(conversionKey(key)).toBe(
-      `${key.sha256}:text-layer:1:${nativeOutputEntry(key).settingsHash}`,
+      `${key.sha256}:text-layer:${textLayerIdentity.version}:${nativeOutputEntry(key).settingsHash}`,
     );
   }, 60_000);
 });
@@ -2300,7 +2333,7 @@ describe('replacement runs', () => {
     expect(replacement?.replaces).toBe(run);
     expect((await conversionRows(await sha(report))).map((r) => [r.converter, r.version])).toEqual([
       ['docling', '2.146.0'],
-      ['text-layer', '1'],
+      ['text-layer', textLayerIdentity.version],
     ]);
     expect((await chunks(s.generation)).map((c) => c.text).join(' ')).toContain(
       'Docling leser rapporten etter fyllingen.',
@@ -2406,7 +2439,7 @@ describe('replacement runs', () => {
     expect(await replace(s, run)).toBeUndefined();
     expect((await conversionRows(file)).map((r) => [r.converter, r.version])).toEqual([
       ['docling', '2.123.1'],
-      ['text-layer', '1'],
+      ['text-layer', textLayerIdentity.version],
     ]);
     expect(server.requests()).toBe(0);
   }, 60_000);
@@ -4337,7 +4370,7 @@ describe('parts chunking (issue 635)', () => {
 
     expect(sent.map((j) => j.queue)).toEqual(['knowledge.convert']);
     expect(sent[0]?.data).toMatchObject({ file, parts: true });
-    const key = `${conversionKey({ sha256: file, converter: 'text-layer', version: '1', settings: {} })}:parts`;
+    const key = `${conversionKey({ sha256: file, converter: 'text-layer', version: textLayerIdentity.version, settings: {} })}:parts`;
     expect(sent[0]?.options?.key).toBe(key);
     expect(await conversions.waiting(key)).toHaveLength(1);
   }, 60_000);
@@ -4472,7 +4505,9 @@ describe('parts chunking (issue 635)', () => {
     const convert = sent.find((j) => j.queue === 'knowledge.convert');
     // The job and key a worker of the release before sends: no parts, and the key as it was.
     expect(Object.keys(convert?.data ?? {})).not.toContain('parts');
-    expect(convert?.options?.key).toBe(`${file}:text-layer:1:${settingsHash({})}`);
+    expect(convert?.options?.key).toBe(
+      `${file}:text-layer:${textLayerIdentity.version}:${settingsHash({})}`,
+    );
     await drain(s);
 
     expect(await conversions.waiting(convert?.options?.key as string)).toEqual([]);

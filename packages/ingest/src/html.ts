@@ -210,8 +210,14 @@ const collapseWhitespace = (html: string) =>
     .map((part, i) => (i % 2 === 1 ? part : part.replace(/\s+/g, ' ')))
     .join('');
 
-const plainText = (html: string) => decodeEntities(withoutTags(html)).replace(/\s+/g, ' ').trim();
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const plainText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// A heading's text is decoded and escaped again, so the outer pass decodes it once.
 const contentToMarkdown = (html: string) =>
   decodeEntities(
     withoutTags(
@@ -219,7 +225,7 @@ const contentToMarkdown = (html: string) =>
         .replace(
           /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
           (_, level: string, text: string) =>
-            `\n\n${'#'.repeat(Number(level))} ${plainText(text)}\n\n`,
+            `\n\n${'#'.repeat(Number(level))} ${escapeHtml(plainText(text))}\n\n`,
         )
         .replace(/<li\b[^>]*>/gi, '\n- ')
         .replace(/<(td|th)\b[^>]*>/gi, ' ')
