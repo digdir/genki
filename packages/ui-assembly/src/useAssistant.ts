@@ -143,6 +143,11 @@ export interface AssistantOptions {
   onDelete?: ((thread: ThreadRow) => Promise<void>) | undefined;
   /** The reader's own projects. Without it, «Prosjekter» is not drawn, whatever the layout says. */
   projects?: ProjectsApi | undefined;
+  /**
+   * False where a project's goal does not reach the answers, as in a design preview whose questions
+   * are playground runs: the project's page then says so. True by default.
+   */
+  projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
   onThreadChange?: ((id: string | undefined) => void) | undefined;
   /** An answer asked with steps came back with them, or without any. */
@@ -298,6 +303,7 @@ export const useAssistant = ({
   onRename,
   onDelete,
   projects: projectsApi,
+  projectGoalInAnswers = true,
   onThreadChange,
   onStepsReported,
   now = () => new Date(),
@@ -1606,6 +1612,7 @@ export const useAssistant = ({
     projectsFailed,
     reloadProjects,
     projectView: page === 'project' ? projectView : undefined,
+    projectGoalInAnswers,
     /** «Prosjekter»: the projects page, from the side panel or its icon on the rail. */
     showProjects: () => {
       setProjectView({ kind: 'list' });

@@ -651,3 +651,149 @@ describe('the draft API for the try view', () => {
     ]);
   });
 });
+
+describe("the draft API's projects, kept for the visit", () => {
+  const goal = 'Svar kort, i høyst to setninger.';
+
+  it("the preview keeps this visit's projects with their name and goal", async () => {
+    const { draftApi } = draft({ definition });
+    const first = await draftApi.projects.create({ name: 'Garasje', goal });
+    const second = await draftApi.projects.create({ name: 'Tilbygg', goal: 'Finn reglene.' });
+    expect(await draftApi.projects.list()).toEqual([
+      { id: second.id, name: 'Tilbygg', goal: 'Finn reglene.', updatedAt: now() },
+      { id: first.id, name: 'Garasje', goal, updatedAt: now() },
+    ]);
+    const changed = await draftApi.projects.update(first.id, { name: 'Carport', goal: 'Nytt mål' });
+    expect(changed).toEqual({ id: first.id, name: 'Carport', goal: 'Nytt mål', updatedAt: now() });
+    expect((await draftApi.projects.list())[1]).toEqual(changed);
+  });
+
+  it('a thread moved into a project lists with its project', async () => {
+    const { draftApi } = draft({ definition });
+    await ask(draftApi, 'Trenger jeg søknad for en garasje?');
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    await draftApi.projects.moveThread('draft-1', project.id);
+    expect((await draftApi.loadThreads())[0]).toMatchObject({
+      id: 'draft-1',
+      projectId: project.id,
+    });
+    await draftApi.projects.moveThread('draft-1', null);
+    expect((await draftApi.loadThreads())[0]?.projectId).toBeUndefined();
+  });
+
+  it('a thread started in a project is in the project from its first answer', async () => {
+    const { draftApi } = draft({ definition });
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    const events = await ask(draftApi, 'Trenger jeg søknad?', { projectId: project.id });
+    expect(events[0]).toEqual({ type: 'conversation', conversationId: 'draft-1' });
+    expect(await draftApi.loadThreads()).toEqual([
+      expect.objectContaining({ id: 'draft-1', projectId: project.id }),
+    ]);
+  });
+
+  it('a refused run leaves no thread in the project', async () => {
+    const { draftApi } = draft({ definition }, () => [failed]);
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    const failure = await ask(draftApi, 'Hei', { projectId: project.id }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(NotAsked);
+    expect(await draftApi.loadThreads()).toEqual([]);
+    expect(await draftApi.projects.remove(project.id)).toEqual({ threads: 0 });
+  });
+
+  it('deleting a project returns its threads and says how many', async () => {
+    const { draftApi } = draft({ definition });
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    await ask(draftApi, 'Første', { projectId: project.id });
+    await ask(draftApi, 'Andre', { projectId: project.id });
+    await ask(draftApi, 'Utenfor');
+    expect(await draftApi.projects.remove(project.id)).toEqual({ threads: 2 });
+    expect(await draftApi.projects.list()).toEqual([]);
+    expect((await draftApi.loadThreads()).map((t) => t.projectId)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('an unknown project is refused as on the server', async () => {
+    const { draftApi, requests } = draft({ definition });
+    const notFound = { status: 404, code: 'project_not_found' };
+    await expect(
+      draftApi.projects.update('ukjent', { name: 'A', goal: 'B' }),
+    ).rejects.toMatchObject(notFound);
+    await expect(draftApi.projects.remove('ukjent')).rejects.toMatchObject(notFound);
+    await ask(draftApi, 'Hei');
+    await expect(draftApi.projects.moveThread('draft-1', 'ukjent')).rejects.toMatchObject(notFound);
+    const asked = await ask(draftApi, 'Igjen', { projectId: 'ukjent' }).catch((e: unknown) => e);
+    expect(asked).toBeInstanceOf(HttpError);
+    expect(asked).toMatchObject(notFound);
+    expect(requests).toHaveLength(1);
+    expect(await draftApi.loadThreads()).toHaveLength(1);
+  });
+
+  it('moving an unknown thread is refused as on the server', async () => {
+    const { draftApi } = draft({ definition });
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    await expect(draftApi.projects.moveThread('draft-9', project.id)).rejects.toMatchObject({
+      status: 404,
+      code: 'conversation_not_found',
+    });
+    await expect(draftApi.projects.moveThread('draft-9', null)).rejects.toMatchObject({
+      status: 404,
+      code: 'conversation_not_found',
+    });
+  });
+
+  it("a project's name and goal are trimmed and held to the server's limits", async () => {
+    const { draftApi } = draft({ definition });
+    const made = await draftApi.projects.create({ name: '  Garasje ', goal: `\n${goal} ` });
+    expect(made).toMatchObject({ name: 'Garasje', goal });
+    const invalid = { status: 400, code: 'invalid_length' };
+    await expect(draftApi.projects.create({ name: '   ', goal })).rejects.toMatchObject(invalid);
+    await expect(draftApi.projects.create({ name: 'n'.repeat(101), goal })).rejects.toMatchObject(
+      invalid,
+    );
+    await expect(
+      draftApi.projects.update(made.id, { name: 'Garasje', goal: 'g'.repeat(4001) }),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      draftApi.projects.create({ name: 'n'.repeat(100), goal: 'g'.repeat(4000) }),
+    ).resolves.toMatchObject({ name: 'n'.repeat(100) });
+    expect(await draftApi.projects.list()).toHaveLength(2);
+  });
+
+  it("a new draft keeps this visit's projects", async () => {
+    let current: DraftSource = { definition };
+    const made = fake(answered('Svar'));
+    const draftApi = createDraftApi({
+      api: made.api,
+      tenant: 'eksempel',
+      source: () => current,
+      now,
+    });
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    await ask(draftApi, 'Hei', { projectId: project.id });
+    current = {
+      definition: { ...definition, spec: { ...definition.spec, model: { primary: 'modell-a' } } },
+    };
+    await ask(draftApi, 'Hei igjen', { conversationId: 'draft-1' });
+    expect(await draftApi.projects.list()).toEqual([expect.objectContaining({ id: project.id })]);
+    expect((await draftApi.loadThreads())[0]?.projectId).toBe(project.id);
+  });
+
+  it('projects are gone after the page is reloaded', async () => {
+    const before = draft({ definition });
+    await before.draftApi.projects.create({ name: 'Garasje', goal });
+    const after = draft({ definition });
+    expect(await after.draftApi.projects.list()).toEqual([]);
+  });
+
+  it("a preview question sends the project's goal nowhere", async () => {
+    const { draftApi, requests, paths } = draft({ definition });
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    await ask(draftApi, 'Trenger jeg søknad?', { projectId: project.id });
+    await ask(draftApi, 'Og for en carport?', { conversationId: 'draft-1' });
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify({ requests, paths })).not.toContain(goal);
+  });
+});

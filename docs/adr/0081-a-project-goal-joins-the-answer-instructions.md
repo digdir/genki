@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-12-01 (built)
 
-Left: «Om deg» in the order, the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run.
+Left: «Om deg» in the order, the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run, the goal in a playground run (the portal's preview keeps a visit's projects in memory and says on a project's page that the goal is not used there).
 
 ## Context
 

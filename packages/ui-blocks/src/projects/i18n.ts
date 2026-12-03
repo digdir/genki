@@ -54,6 +54,8 @@ export const nbProjects = defineNamespace({
   createdWithDocuments:
     'Prosjektet er opprettet. Nye tråder du starter her, får med seg målet og dokumentene.',
   goalHeading: 'Målet med prosjektet',
+  goalNotInPreview:
+    'I forhåndsvisningen brukes ikke målet i svarene. I den publiserte tjenesten gjør det det.',
   edit: 'Endre',
   threadsHeading: { one: 'Tråder i prosjektet, {count}', other: 'Tråder i prosjektet, {count}' },
   noThreads: 'Ingen tråder ennå.',
@@ -148,6 +150,8 @@ export const enProjects = {
   createdWithDocuments:
     'The project is created. New threads you start here take the goal and the documents with them.',
   goalHeading: 'The goal of the project',
+  goalNotInPreview:
+    'In the preview, the goal is not used in the answers. In the published service, it is.',
   edit: 'Edit',
   threadsHeading: {
     one: 'Threads in the project, {count}',

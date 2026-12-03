@@ -10,6 +10,7 @@ import {
   type AssistantProfile,
   type CorpusProfile,
   type FieldSpec,
+  type ProjectsApi,
   type ThreadRow,
   type Turn,
 } from '@genai/ui-assembly';
@@ -31,6 +32,7 @@ import type {
 import { withDraftService } from '../../../components/playground/PlaygroundPanel';
 import type { Problem } from '../../../types';
 import { initialSetup, sourcePageLink } from '../../../data/playground';
+import { projectLimits, type ProjectItem } from '@genai/ui-blocks';
 import { loadDatasetFilters } from './datasetFilters';
 import {
   draftServiceOf,
@@ -176,7 +178,31 @@ interface Kept {
   title: string;
   created: number;
   turns: Turn[];
+  /** The reader's project the thread is in, set only by a move or a question asked in it. */
+  projectId?: string | undefined;
 }
+
+interface KeptProject {
+  name: string;
+  goal: string;
+  updated: number;
+}
+
+// The server's answers, so the preview refuses what the hosted assistant would (ADR 0081).
+const projectNotFound = () => new HttpError(404, 'Project not found', 'project_not_found');
+const threadNotFound = () => new HttpError(404, 'Conversation not found', 'conversation_not_found');
+
+/** A name or goal as the server keeps it: trimmed, and 1 to its limit long. */
+const projectText = (value: string, name: keyof typeof projectLimits) => {
+  const text = value.trim();
+  if (text.length === 0 || text.length > projectLimits[name])
+    throw new HttpError(
+      400,
+      `The ${name} must be 1 to ${projectLimits[name]} characters`,
+      'invalid_length',
+    );
+  return text;
+};
 
 /** Each question's latest attempt, as the assembly reads genki's threads, copied from the store. */
 const latestAttempts = (turns: readonly Turn[]): Turn[] => {
@@ -202,6 +228,9 @@ export interface DraftApiOptions {
   now?: () => number;
 }
 
+/** An `AssistantApi` for a draft, with the reader's projects kept for the visit as its threads are. */
+export type DraftApi = AssistantApi & { projects: ProjectsApi };
+
 /** An `AssistantApi` for a draft: each question a playground run, the threads this visit's. */
 const facetsKeptMs = 60_000;
 
@@ -213,7 +242,7 @@ export const createDraftApi = ({
   onProblem,
   profile,
   now = () => Date.now(),
-}: DraftApiOptions): AssistantApi => {
+}: DraftApiOptions): DraftApi => {
   const service = draftServiceOf(source());
   // A layout's collections are JSON: only its own keys are read.
   const corpusProfile = (key: string | undefined): CorpusProfile | undefined => {
@@ -286,12 +315,72 @@ export const createDraftApi = ({
   const datasetOf = async (key: string) =>
     (await datasetsOf()).find((d) => (d['dataset-config-key'] ?? d.id) === key);
 
+  // The reader's projects, kept beside this visit's threads and gone with them. The goal is never
+  // sent: a playground run has no thread on the server for the guard to read it from.
+  const ownProjects = new Map<string, KeptProject>();
+  let projectsMinted = 0;
+  const projectItem = (id: string, p: KeptProject): ProjectItem => ({
+    id,
+    name: p.name,
+    goal: p.goal,
+    updatedAt: p.updated,
+  });
+  const projectFound = (id: string) => {
+    const found = ownProjects.get(id);
+    if (!found) throw projectNotFound();
+    return found;
+  };
+  const projects: ProjectsApi = {
+    list: async () => [...ownProjects.entries()].reverse().map(([id, p]) => projectItem(id, p)),
+    create: async (input) => {
+      const project = {
+        name: projectText(input.name, 'name'),
+        goal: projectText(input.goal, 'goal'),
+        updated: now(),
+      };
+      const id = `draft-project-${(projectsMinted += 1)}`;
+      ownProjects.set(id, project);
+      return projectItem(id, project);
+    },
+    update: async (id, input) => {
+      const found = projectFound(id);
+      const name = projectText(input.name, 'name');
+      const goal = projectText(input.goal, 'goal');
+      Object.assign(found, { name, goal, updated: now() });
+      return projectItem(id, found);
+    },
+    remove: async (id) => {
+      projectFound(id);
+      ownProjects.delete(id);
+      let moved = 0;
+      for (const thread of threads.values())
+        if (thread.projectId === id) {
+          thread.projectId = undefined;
+          moved += 1;
+        }
+      return { threads: moved };
+    },
+    moveThread: async (threadId, projectId) => {
+      const thread = threads.get(threadId);
+      if (!thread) throw threadNotFound();
+      if (projectId !== null) projectFound(projectId);
+      thread.projectId = projectId ?? undefined;
+    },
+  };
+
   return {
+    projects,
     loadModels: rowsOf,
 
     loadThreads: async (): Promise<ThreadRow[]> =>
       [...threads.entries()]
-        .map(([id, kept]) => ({ id, title: kept.title, updatedAt: kept.created, service }))
+        .map(([id, kept]) => ({
+          id,
+          title: kept.title,
+          updatedAt: kept.created,
+          service,
+          ...(kept.projectId ? { projectId: kept.projectId } : {}),
+        }))
         .reverse(),
 
     loadThread: async (id) => {
@@ -373,6 +462,9 @@ export const createDraftApi = ({
     loadAbout: async () => undefined,
 
     ask: async function* (params) {
+      // A new thread asked into a project the visit does not have asks nothing, as on the server.
+      const inProject = params.conversationId ? undefined : params.projectId;
+      if (inProject) projectFound(inProject);
       const id = params.conversationId ?? `draft-${(minted += 1)}`;
       const kept = threads.get(id) ?? {
         title: shortTitle(params.question),
@@ -472,6 +564,8 @@ export const createDraftApi = ({
               askedAt: asked,
             };
             kept.turns.push(turn);
+            // In its project before the reader sees it, unless the project went meanwhile.
+            if (inProject && ownProjects.has(inProject)) kept.projectId = inProject;
             threads.set(id, kept);
             if (!params.conversationId) yield { type: 'conversation', conversationId: id };
           }

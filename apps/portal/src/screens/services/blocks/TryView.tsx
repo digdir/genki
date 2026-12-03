@@ -3,7 +3,6 @@ import {
   profileOf,
   useLogOnly,
   useNotice,
-  type AssistantApi,
   type AssistantProfile,
   type RefBlocks,
 } from '@genai/ui-assembly';
@@ -15,7 +14,7 @@ import type { ApiClient } from '../../../api';
 import type { ElementLooks } from '../../../api/design';
 import { useT } from '../../../i18n';
 import { draftChannels } from './channels';
-import { createDraftApi } from './draftApi';
+import { createDraftApi, type DraftApi } from './draftApi';
 import { draftServiceOf, type DraftSource, type RunProblem } from './draftService';
 import { previewWidth } from './preview-size';
 import type { PinnedRef } from './layoutStore';
@@ -37,7 +36,7 @@ export interface TryRun {
 export type ReportProblem = (problem: RunProblem | undefined, thread?: string) => void;
 
 interface Kept {
-  api: AssistantApi;
+  api: DraftApi;
   source: DraftSource | undefined;
   profile: AssistantProfile | undefined;
   report: ReportProblem;
@@ -141,6 +140,10 @@ export const TryView = ({
         {...(run.looks ? { looks: run.looks } : {})}
         onThreadChange={onThreadChange}
         onFeedback={onFeedback}
+        // The visit's projects, the same object on every render; their goal reaches no preview
+        // answer, since a playground run has no thread on the server to read it from (ADR 0081).
+        projects={entry.api.projects}
+        projectGoalInAnswers={false}
         shellSizes={run.theme?.shell}
       />
       {notice}
