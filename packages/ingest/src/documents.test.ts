@@ -224,6 +224,63 @@ describe('web content', () => {
     ).toBe('Faktaboks\n\nMer tekst.\n\n- punkt');
   });
 
+  it('a table too large for a grid keeps its flat text', () => {
+    const wide = `<tr>${'<td>k</td>'.repeat(400)}</tr>`;
+    const markdown = htmlToMarkdown(`<table>${wide}${'<tr><td>r</td></tr>'.repeat(399)}</table>`);
+    expect(markdown).not.toContain('|');
+    expect(markdown.split('\n').filter((line) => line === 'r')).toHaveLength(399);
+  });
+
+  it('a cell of only a dash keeps it, and an empty list item adds no line', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><th>Post</th><th>2025</th></tr><tr><td>Tilskudd</td><td>-</td></tr><tr><td><ul><li>a</li><li></li></ul></td><td> - </td></tr></table>',
+      ),
+    ).toBe('| Post | 2025 |\n| --- | --- |\n| Tilskudd | - |\n| - a | - |');
+  });
+
+  it("a colspan or rowspan inside another attribute's name or value is no span", () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td data-colspan="3">A</td><td title="rowspan=2">B</td></tr><tr><td aria-colspan="3">1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it('a table of empty cells writes no table', () => {
+    expect(
+      htmlToMarkdown('<table><tr><td><img src=""></td><td><img src=""></td></tr></table>'),
+    ).toBe('');
+  });
+
+  it("a quoted > in a cell's or row's attributes stays out of its text", () => {
+    expect(
+      htmlToMarkdown(
+        '<table title="x > y"><tr title="a > b"><td title="a > b">A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |');
+  });
+
+  it('text in a table outside its cells is kept below it', () => {
+    expect(
+      htmlToMarkdown(
+        '<table><tr><td>A</td><td>B</td></tr>mellom<tr>før<td>1</td>inni<td>2</td></tr><tfoot>Fotnote</tfoot></table>',
+      ),
+    ).toBe('| A | B |\n| --- | --- |\n| 1 | 2 |\n\nmellom før inni Fotnote');
+    expect(htmlToMarkdown('<main><table><tr><td>a</td><td>b</td></tr><p>etter</p></main>')).toBe(
+      '| a | b |\n| --- | --- |\n\netter',
+    );
+  });
+
+  it('a table whose cells hold headings keeps its flat text, so its sections stay', () => {
+    const markdown = htmlToMarkdown(
+      '<table><tr><td><h2>Om oss</h2><p>Tekst en.</p></td><td><h2>Kontakt</h2><p>Tekst to.</p></td></tr></table>',
+    );
+    expect(markdown).toContain('## Om oss');
+    expect(markdown).toContain('## Kontakt');
+    expect(markdown).not.toContain('|');
+  });
+
   it('a website source yields the article text only and the page title instead of the URL tail', async () => {
     const html = await digdirPage();
     const { docs, chunks, result } = await ingest(

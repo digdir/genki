@@ -56,6 +56,16 @@ describe('ingestion parsers on adversarial input', () => {
     );
   });
 
+  it('writes tables in linear time when their spans or widths are hostile', () => {
+    const spans = `<table>${'<tr><td colspan="1000" rowspan="1000">a</td></tr>'.repeat(1000)}</table>`;
+    const columns = `<table>${`<tr>${'<td colspan="1000">a</td>'.repeat(100)}</tr>`.repeat(1000)}</table>`;
+    const ragged = `<table><tr>${'<td>k</td>'.repeat(5000)}</tr>${'<tr><td>r</td></tr>'.repeat(5000)}</table>`;
+    for (const html of [spans, columns, ragged]) {
+      expect(quickly(() => htmlToMarkdown(html))).toBeLessThan(1000);
+      expect(htmlToMarkdown(html).length).toBeLessThan(html.length);
+    }
+  });
+
   it('finds the citation PDF link in linear time', () => {
     expect(quickly(() => citationPdfUrl('citation_pdf_url"'.repeat(20_000)))).toBeLessThan(1000);
     expect(
