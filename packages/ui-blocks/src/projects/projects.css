@@ -286,7 +286,7 @@
     white-space: pre-wrap;
   }
   .uib-project-goal-note {
-    color: var(--ds-color-neutral-text-subtle);
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
   }
   .uib-project-threads {
     align-items: stretch;
