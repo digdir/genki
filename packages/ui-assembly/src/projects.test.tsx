@@ -140,9 +140,15 @@ const withProjects = (): AssistantLayout => {
   };
 };
 
-const draw = (given = fakes(), layout = withProjects(), onNotice?: (text: string) => void) => {
+const draw = (
+  given = fakes(),
+  layout = withProjects(),
+  onNotice?: (text: string) => void,
+  goalInAnswers?: boolean,
+) => {
   render(
     <Assistant
+      {...(goalInAnswers === undefined ? {} : { projectGoalInAnswers: goalInAnswers })}
       onNotice={onNotice}
       api={given.api}
       projects={given.projectsApi}
@@ -522,6 +528,23 @@ describe('projects in the hosted assistant', () => {
     await openProjects();
     expect(screen.queryByRole('button', { name: utredning.name })).toBeNull();
     expect(screen.getByText('Du har ingen prosjekter ennå.')).toBeTruthy();
+  });
+
+  it("the project's page in the preview says the goal is not used in answers", async () => {
+    draw(fakes(), withProjects(), undefined, false);
+    await openProject();
+    expect(
+      within(mainArea()).getByText(
+        'I forhåndsvisningen brukes ikke målet i svarene. I den publiserte tjenesten gjør det det.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("the hosted assistant's project page does not say it", async () => {
+    draw();
+    await openProject();
+    expect(within(mainArea()).getByText(utredning.goal)).toBeTruthy();
+    expect(within(mainArea()).queryByText(/I forhåndsvisningen/)).toBeNull();
   });
 });
 

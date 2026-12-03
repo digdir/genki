@@ -6,7 +6,7 @@
     <title>Projects · Components</title>
     <meta
       name="description"
-      content="Groups a reader's threads under a name and a goal. The goal is given to the model in every thread of the project, after the service's own instructions."
+      content="Groups a reader's threads under a name and a goal. In the published service the goal is given to the model in every thread of the project, after the service's own instructions."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -34,8 +34,9 @@
               ><span class="badge">Primary sidebar</span>
             </div>
             <p class="summary">
-              Groups a reader's threads under a name and a goal. The goal is given to the model in
-              every thread of the project, after the service's own instructions.
+              Groups a reader's threads under a name and a goal. In the published service the goal
+              is given to the model in every thread of the project, after the service's own
+              instructions.
             </p>
             <dl class="facts">
               <dt>UI name</dt>
@@ -169,6 +170,17 @@
                 the ids and who, never the name or the goal.
               </li>
               <li>
+                In Utforming's preview in the portal it works for the visit: the preview keeps the
+                reader's projects in memory beside the visit's threads, with the hosted API's rules
+                (trimmed name and goal, the same limits, an unknown project or thread refused with
+                the same 404), until the page is reloaded or closed. Nothing is saved. In the
+                preview, projects are per service, where hosted projects are the person's across
+                services. A preview question is a playground run, which has no thread on the server
+                for the goal to be read from, so the goal reaches no preview answer; the project's
+                page says so under the goal, «I forhåndsvisningen brukes ikke målet i svarene. I den
+                publiserte tjenesten gjør det det.»
+              </li>
+              <li>
                 The hosted assistant draws it only when the service's layout places it, «Tråder» is
                 on, and the host gives it genki's <code>/api/projects</code>. The projects page, the
                 form and a project's page load on the first click, as the settings pages do, so the
@@ -250,11 +262,13 @@
                 genki keeps, <code>maxBytes</code>, <code>onUpload</code> and
                 <code>onRemove</code>), left out where the service has none,
                 <code>assistantName</code> for the line under the field, <code>showTitle</code>,
-                false when the host shows the name as the page's title,
-                <code>headingLevel</code> and <code>now</code>. <code>DeleteProjectDialog</code>:
-                <code>name</code>, undefined while nothing is asked, <code>threads</code>,
-                <code>documents</code>, how many are deleted with it, <code>onConfirm</code> and
-                <code>onCancel</code>.
+                false when the host shows the name as the page's title, <code>headingLevel</code>,
+                <code>goalInAnswers</code>, false where the goal reaches no answer (the portal's
+                preview), which adds a line saying so under the goal, and <code>now</code>. The
+                assistant takes it as <code>projectGoalInAnswers</code>.
+                <code>DeleteProjectDialog</code>: <code>name</code>, undefined while nothing is
+                asked, <code>threads</code>, <code>documents</code>, how many are deleted with it,
+                <code>onConfirm</code> and <code>onCancel</code>.
               </li>
               <li>
                 <code>MoveThread</code>: <code>projects</code>, <code>currentProjectId</code>,
@@ -470,7 +484,8 @@
                   <td><code>--genai-projects-note-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
                   <td>
-                    the note under «Flytt tråden til», the projects page's lead and each card's line
+                    the note under «Flytt tråden til», the projects page's lead, each card's line,
+                    and the preview's line under a project's goal
                   </td>
                 </tr>
                 <tr>
@@ -595,6 +610,18 @@
                 A project spans services, but the cards, a project's page and the delete warning
                 count only the threads of the service the reader is in, so they can show fewer
                 threads than deleting the project puts back.
+              </li>
+              <li>
+                The goal reaches no answer in the portal's preview: giving it to a playground run
+                needs server work that keeps ADR 0081's order, masking and input checks.
+              </li>
+              <li>
+                In the preview, only the project's page says the goal is not used there. The block's
+                other texts about the goal still describe the published service: the move menu's
+                «Tråden får målet i prosjektet fra neste spørsmål.», the new-project form's lead and
+                goal hint, the form's hint for moving existing threads in («…så får de samme mål»),
+                the notice after a project is made, and the delete warning («…svarer uten målet fra
+                neste spørsmål»). Should they get preview wordings too?
               </li>
               <li>
                 A project has no retention of its own: it stays until its owner deletes it, also

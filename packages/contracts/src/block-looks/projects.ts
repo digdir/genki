@@ -116,6 +116,7 @@ export const projectsLook = {
     'projects.created': [],
     'projects.createdWithDocuments': [],
     'projects.goalHeading': [],
+    'projects.goalNotInPreview': [],
     'projects.edit': [],
     'projects.noThreads': [],
     'projects.startThread': [],

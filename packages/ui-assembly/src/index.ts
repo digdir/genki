@@ -12,6 +12,7 @@ export {
   type DatasetRef,
   type GenkiApi,
   type GenkiApiOptions,
+  type ProjectsApi,
   type ThreadRow,
   type Turn,
 } from './api.js';

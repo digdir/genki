@@ -44,6 +44,8 @@ export interface ProjectPageProps {
   showTitle?: boolean | undefined;
   /** The heading's level: 1 on a page of its own, 2 in a host's preview. */
   headingLevel?: 1 | 2 | undefined;
+  /** False where the goal does not reach the answers, as in a design preview: the page says so. */
+  goalInAnswers?: boolean | undefined;
   /** «I dag» and «I går» are reckoned from it; the clock by default. */
   now?: number | undefined;
 }
@@ -62,6 +64,7 @@ export const ProjectPage = ({
   assistantName,
   showTitle = true,
   headingLevel = 1,
+  goalInAnswers = true,
   now = Date.now(),
 }: ProjectPageProps) => {
   const t = useT();
@@ -98,6 +101,11 @@ export const ProjectPage = ({
           <Paragraph data-size="sm" className="uib-project-goal-text">
             {project.goal}
           </Paragraph>
+          {goalInAnswers ? null : (
+            <Paragraph data-size="xs" className="uib-project-goal-note">
+              {t('projects.goalNotInPreview')}
+            </Paragraph>
+          )}
         </section>
         {documents ? (
           <ProjectDocuments

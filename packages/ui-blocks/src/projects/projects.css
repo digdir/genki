@@ -285,6 +285,9 @@
   .uib-project-goal-text {
     white-space: pre-wrap;
   }
+  .uib-project-goal-note {
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
   .uib-project-threads {
     align-items: stretch;
     padding-block-start: var(--genai-projects-threads-gap, var(--ds-size-5));

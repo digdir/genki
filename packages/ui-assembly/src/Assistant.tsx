@@ -1496,6 +1496,7 @@ const AssistantBody = ({
             onEdit={() => a.editProject(shown.id)}
             onDelete={() => a.deleteProject(shown.id)}
             assistantName={name}
+            goalInAnswers={a.projectGoalInAnswers}
             // The next look names the project in the top bar.
             showTitle={!next}
             headingLevel={framed ? 2 : 1}
