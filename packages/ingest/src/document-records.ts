@@ -3,6 +3,7 @@ import type { EmbeddingPort } from '@genai/port-embedding';
 import { GenerationBusy } from '@genai/port-knowledge';
 import type {
   DocumentRecords,
+  IndexChunk,
   IndexDocument,
   IndexOutcome,
   IndexRecord,
@@ -349,7 +350,8 @@ type MixedPlace = PlacedPartsChunk | { text: number };
 
 /**
  * Places the chunks of a parts chunking: those from parts by their parts, those of its fallback by
- * matching their lines in their own texts only, so a line a PDF also holds never places them there.
+ * matching their lines in the one text they were cut from, so a line another file also holds never
+ * places them there, and one that matches no line stays in its own text.
  */
 const placeMixed = (
   doc: IndexDocument,
@@ -363,16 +365,24 @@ const placeMixed = (
     source.files ?? [],
     placed.filter(fromParts),
   );
-  const headingDoc = placeChunks(
-    { ...doc, chunks: doc.chunks.filter((_, i) => !fromParts(placed[i])) },
-    { ...source, texts: source.texts.map((t, i) => (source.files?.[i]?.parts ? '' : t)) },
-  );
   const fromPartsQueue = [...partsDoc.chunks];
-  const headingQueue = [...headingDoc.chunks];
+  const fromText = new Map<number, IndexChunk[]>();
+  for (const text of new Set(placed.flatMap((at) => (fromParts(at) ? [] : [at.text])))) {
+    const own = placeChunks(
+      {
+        ...doc,
+        chunks: doc.chunks.filter((_, i) => !fromParts(placed[i]) && placed[i]?.text === text),
+      },
+      { ...source, texts: source.texts.map((t, i) => (i === text ? t : '')) },
+      text,
+    );
+    fromText.set(text, [...own.chunks]);
+  }
   return {
     ...doc,
     chunks: doc.chunks.map((chunk, i) => {
-      const next = fromParts(placed[i]) ? fromPartsQueue.shift() : headingQueue.shift();
+      const at = placed[i];
+      const next = fromParts(at) ? fromPartsQueue.shift() : at && fromText.get(at.text)?.shift();
       if (!next) throw new Error(`chunk ${chunk.id} was not placed`);
       return next;
     }),
@@ -393,9 +403,13 @@ const partsChunksOf = (
 ) => {
   // One file at a time, so a file's chunker can be chosen for it.
   const chunker = strategy.kind === 'parts-section' ? partsSectionChunks : partsUnitChunks;
+  // Split at no more than the length filter keeps, as the page split does, so no section is dropped.
   const headings: ChunkDocumentConfig = {
     ...config,
-    strategy: { kind: 'header-based', splitMaxLength: strategy.splitMaxLength },
+    strategy: {
+      kind: 'header-based',
+      splitMaxLength: Math.min(strategy.splitMaxLength, config.maximumLength),
+    },
   };
   const chunks: Chunk[] = [];
   const placed: MixedPlace[] = [];
@@ -410,7 +424,11 @@ const partsChunksOf = (
   };
   const files = document.files ?? [];
   // Without the fallback, as before it: each file read from its parts, and a text without a file is not read.
-  const texts = config.fallback ? document.texts : files.map(() => '');
+  // Every file and every text: a file with parts past the texts is still read.
+  const texts = Array.from(
+    { length: Math.max(files.length, config.fallback ? document.texts.length : 0) },
+    (_, index) => (config.fallback ? (document.texts[index] ?? '') : ''),
+  );
   texts.forEach((text, index) => {
     const file = files[index];
     if (file?.parts) {

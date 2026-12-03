@@ -1049,9 +1049,21 @@ export const knowledgeWork = (
     outputPath?: string,
     jobKey?: string,
   ) {
-    let units: ConversionUnit[] | undefined;
+    const derived = deriveParts(target, derivation, derive);
+    return derived && storeDerived(conversions, target, derivation, derived, outputPath, jobKey);
+  }
+
+  /**
+   * A file's parts as derived: its units, a refusal for output that is not a `DoclingDocument`, or
+   * nothing for a bug in the derivation, which is logged.
+   */
+  function deriveParts(
+    target: ConversionTarget,
+    derivation: Derivation,
+    derive: () => ConversionUnit[],
+  ): { units: ConversionUnit[] } | { failure: 'conversion_failed' } | undefined {
     try {
-      units = derive();
+      return { units: derive() };
     } catch (error) {
       // Its name only: a parse error's message quotes the output.
       deps.log?.('parts could not be derived', {
@@ -1059,16 +1071,21 @@ export const knowledgeWork = (
         derivation: derivation.name,
         error: (error as Error).name,
       });
-      if (!(error instanceof NotDoclingDocument)) return undefined;
+      return error instanceof NotDoclingDocument ? { failure: 'conversion_failed' } : undefined;
     }
+  }
+
+  /** Stores parts as derived, or their refusal, which ends the waits on parts as parts do. */
+  function storeDerived(
+    conversions: StoredConversions,
+    target: ConversionTarget,
+    derivation: Derivation,
+    derived: { units: ConversionUnit[] } | { failure: string },
+    outputPath?: string,
+    jobKey?: string,
+  ) {
     return conversions.store(
-      {
-        ...target,
-        derivation,
-        pages: [],
-        ...(units ? { units } : { failure: 'conversion_failed' }),
-        ...(outputPath ? { outputPath } : {}),
-      },
+      { ...target, derivation, pages: [], ...derived, ...(outputPath ? { outputPath } : {}) },
       sendIndex,
       jobKey,
     );
@@ -1216,30 +1233,42 @@ export const knowledgeWork = (
         ? await deps.nativeOutputs.put(key, stored.output, stored.pages.length)
         : undefined;
     const outputPath = output?.path ?? stored.outputPath;
-    const madeParts = parts
-      ? await storeParts(conversions, key, parts.derivation, parts.derive, outputPath, partsKey)
-      : partsKey
-        ? // No parts come from this file: a refusal, or a file the text layer reads that is no
-          // PDF, such as a Word file. Stored as a parts refusal, which ends the waits on parts
-          // and which documents skip the file with (issue 635).
-          await conversions.store(
+    const derived = parts ? deriveParts(key, parts.derivation, parts.derive) : undefined;
+    // Parts are stored before the pages, so an index job their pages send finds both. A refusal of
+    // parts is stored after them (below): it ends the waits on parts, and the index job it sends
+    // reads a file without parts from its pages when its recipe names the fallback (issue 1275).
+    const refusal =
+      parts && derived && 'failure' in derived
+        ? { derivation: parts.derivation, failure: derived.failure, jobKey: partsKey }
+        : !parts && partsKey
+          ? // No parts come from this file: a refusal, or a file the text layer reads that is no
+            // PDF, such as a Word file. Stored as a parts refusal, which ends the waits on parts
+            // and which documents skip the file with unless they fall back (issues 635 and 1275).
             {
-              ...key,
               derivation:
                 key.converter === doclingIdentity.name
                   ? doclingPartsDerivation
                   : textLayerPartsDerivation,
-              pages: [],
               failure: stored.failure ?? 'unsupported_type',
-              ...(outputPath ? { outputPath } : {}),
-            },
-            sendIndex,
-            partsKey,
-          )
+              jobKey: partsKey,
+            }
+          : undefined;
+    let madeParts =
+      parts && derived && 'units' in derived
+        ? await storeDerived(conversions, key, parts.derivation, derived, outputPath, partsKey)
         : undefined;
     // After the parts that end the waits, so an index job never reads the version beside them first.
-    if (madeParts && parts?.beside)
-      await storeParts(conversions, key, parts.beside.derivation, parts.beside.derive, outputPath);
+    const storeBeside = async () => {
+      if (madeParts && parts?.beside)
+        await storeParts(
+          conversions,
+          key,
+          parts.beside.derivation,
+          parts.beside.derive,
+          outputPath,
+        );
+    };
+    await storeBeside();
     // A parts job ends the waits on pages only under the conversion's own key, and stores its pages
     // before it fails on its parts, so a Docling job's retry derives its parts from Blob and does
     // not call Docling again.
@@ -1254,6 +1283,11 @@ export const knowledgeWork = (
       sendIndex,
       partsKey ? undefined : jobKeyOf(job),
     );
+    if (refusal) {
+      const { derivation, failure, jobKey } = refusal;
+      madeParts = await storeDerived(conversions, key, derivation, { failure }, outputPath, jobKey);
+      await storeBeside();
+    }
     if (partsKey) endParts(madeParts);
     // A replacement run's text-layer fill sends its records on to Docling (issue 749).
     if (run.replaces && key.converter === textLayer.name && deps.docling) {

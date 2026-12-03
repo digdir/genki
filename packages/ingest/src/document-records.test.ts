@@ -735,6 +735,7 @@ describe('the heading split for files without parts (issue 1275)', () => {
     texts: string[],
     files: { name: string; sha256: string; pages: string[]; parts?: typeof pdf.parts }[],
     fallback: boolean,
+    maximumLength = 4000,
   ) => {
     const written: { chunks: WrittenChunk[] }[] = [];
     const stored: { chunks: number; parts?: string[]; fellBack?: number }[] = [];
@@ -772,7 +773,7 @@ describe('the heading split for files without parts (issue 1275)', () => {
       chunking: {
         strategy: { kind: 'parts-section', splitMaxLength: 4000 },
         minimumLength: 1,
-        maximumLength: 4000,
+        maximumLength,
         metadataStyle: 'pr',
         ...(fallback ? { fallback: 'header-based' as const } : {}),
       },
@@ -823,6 +824,57 @@ describe('the heading split for files without parts (issue 1275)', () => {
     expect(chunks.map((c) => c.position)).toEqual([0, 1, 2, 3]);
     expect(new Set(chunks.map((c) => c.id)).size).toBe(4);
     expect(stored).toEqual([{ chunks: 4, parts: ['docling-parts'], fellBack: 1 }]);
+  });
+
+  it('a section longer than the maximum length is split, not dropped', async () => {
+    const long = Array.from({ length: 60 }, (_, i) => `Avsnitt ${i} om tilskudd til skolene.`);
+    const text = `# Bakgrunn\n\n${long.join('\n\n')}`;
+    const { chunks } = await index([text], [{ ...wordFile, pages: [text] }], true, 1000);
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((c) => c.text.length <= 1000)).toBe(true);
+    expect(chunks.map((c) => c.text).join('\n\n')).toContain('Avsnitt 59 om tilskudd');
+  });
+
+  it('a fallback chunk is placed in its own file, not in an earlier file with the same first line', async () => {
+    const first = { name: 'sammendrag.docx', sha256: 'd'.repeat(64), pages: ['Sammendrag'] };
+    const second = {
+      name: 'rapport.docx',
+      sha256: 'e'.repeat(64),
+      pages: ['Sammendrag\n\nMidlene gikk til elever.'],
+    };
+    const { chunks } = await index(
+      [
+        'Tilskudd\n\nMidlene gikk til elever.',
+        'Sammendrag',
+        'Sammendrag\n\nMidlene gikk til elever.',
+      ],
+      [pdf, first, second],
+      true,
+    );
+
+    expect(chunks.map((c) => [c.text, c.file])).toEqual([
+      ['Tilskudd\n\nMidlene gikk til elever.', 'vedlegg.pdf'],
+      ['Sammendrag', 'sammendrag.docx'],
+      ['Sammendrag\n\nMidlene gikk til elever.', 'rapport.docx'],
+    ]);
+  });
+
+  it('a fallback chunk that matches no line of its text stays in its own file', async () => {
+    const odd = { name: 'notat.docx', sha256: 'f'.repeat(64), pages: ['---'] };
+    const { chunks } = await index(
+      ['Tilskudd\n\nMidlene gikk til elever.', '---'],
+      [pdf, odd],
+      true,
+    );
+
+    expect(chunks.map((c) => c.file)).toEqual(['vedlegg.pdf', 'notat.docx']);
+  });
+
+  it('a file with parts past the document texts is still chunked', async () => {
+    const { chunks } = await index([word], [wordFile, pdf], true);
+
+    expect(chunks.map((c) => c.file)).toContain('vedlegg.pdf');
   });
 
   it('a generation whose recipe names no fallback keeps refusing a file without parts', async () => {

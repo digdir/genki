@@ -4593,6 +4593,27 @@ describe('parts chunking (issue 635)', () => {
     expect(written.every((c) => c.conversion === null)).toBe(true);
   }, 60_000);
 
+  it('a Word file has its pages stored before its parts refusal, so the index job the refusal sends finds them', async () => {
+    await clearConvertJobs();
+    const s = await scenario({ chunking: partsChunking, include: ['**/*.docx'] });
+    const docx = docxBytes(['Brev om tilskudd', `Et brev ${randomBytes(8).toString('hex')}.`]);
+    await s.file('brev.docx', docx);
+
+    await ingest(s);
+    await drain(s);
+
+    // The refusal ends the wait on parts and sends the index job in its own transaction: an index
+    // job that runs before the pages are stored would skip the file for good.
+    const { rows } = await admin.query(
+      `select derivation, failure from src_conversions where sha256 = $1 order by id`,
+      [await sha(docx)],
+    );
+    expect(rows).toEqual([
+      { derivation: 'text-layer', failure: null },
+      { derivation: 'text-layer-parts', failure: 'unsupported_type' },
+    ]);
+  }, 60_000);
+
   it('a PDF waits for its parts before it is chunked', async () => {
     await clearConvertJobs();
     // Its pages are stored, which the fallback could read: the PDF still waits for its parts.

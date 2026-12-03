@@ -145,7 +145,8 @@ describe('the GenKI docs', () => {
   };
 
   it('the genki-docs seed keeps the heading split', () => {
-    // Named in the file: a seed that names no strategy would take the default by engine when saved.
+    // Named in the file, so it reads as it runs: reading a seed fills in the heading split for one that
+    // names none, before any default by engine.
     const files = readdirSync(join(local, 'pipelines')).filter((f) => f.endsWith('.yaml'));
     for (const file of files) {
       const raw = yaml(join('pipelines', file)) as {

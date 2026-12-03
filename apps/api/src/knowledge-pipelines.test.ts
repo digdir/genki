@@ -142,6 +142,11 @@ describe('pipelines into a dataset on the knowledge database', () => {
     });
   });
 
+  it('a pipeline with a null chunking is refused, not saved with a default strategy', async () => {
+    const saved = await boot().save(onKnowledge, 'docs', { chunking: null });
+    expect(saved.ok).toBe(false);
+  });
+
   it('a saved pipeline keeps the strategy it was saved with', async () => {
     const { service, save } = boot();
     const headings = { chunking: { strategy: { kind: 'header-based' } } };

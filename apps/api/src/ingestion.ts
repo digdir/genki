@@ -680,7 +680,9 @@ export class IngestionService {
   async #withStrategy(input: { scope: string; dataset: string; id: string; spec: unknown }) {
     const spec = input.spec;
     if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return spec;
-    const chunking = (spec as { chunking?: unknown }).chunking ?? {};
+    // Only a chunking left out takes a strategy: a null one is the schema's to refuse.
+    const given = (spec as { chunking?: unknown }).chunking;
+    const chunking = given === undefined ? {} : given;
     if (typeof chunking !== 'object' || chunking === null || Array.isArray(chunking)) return spec;
     if ((chunking as { strategy?: unknown }).strategy !== undefined) return spec;
     const previous = (
