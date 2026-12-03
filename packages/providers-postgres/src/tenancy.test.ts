@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { strategyKey, versionedRef, type PluginSchemas } from '@genai/definitions';
+import { UserProjectNotFoundError } from '@genai/conversations';
 import { apiKeyDigest, verifyApiKey } from '@genai/identity';
 import {
   ContentKeys,
@@ -22,8 +23,10 @@ import {
   PostgresTenants,
   PostgresTenantSecrets,
   PostgresTriggerRuns,
+  PostgresUserProjectStore,
   PostgresWebhookDeliveries,
   threadScope,
+  userProjectScope,
   withTenant,
 } from './index.js';
 import { stopPostgres } from './testing/index.js';
@@ -304,6 +307,91 @@ describe('postgres conversations', () => {
         deleted.id,
       ]),
     ).toMatchObject({ rowCount: 0 });
+  });
+});
+
+describe('postgres user projects', () => {
+  const kari = { tenant: ORG_A, user: 'https://ansattporten.no|kari' };
+  const ola = { tenant: ORG_A, user: 'https://ansattporten.no|ola' };
+
+  it('keeps a project\u2019s name and goal encrypted at rest and shows it only to its owner', async () => {
+    const projects = new PostgresUserProjectStore(runtime, new ContentKeys(runtime, wrapper));
+    const made = await projects.create(kari, { name: 'Saken om Ola', goal: 'Svar i punkter.' });
+    const raw = await admin.query<{ body: Buffer }>(
+      'select body from user_projects where id = $1',
+      [made.id],
+    );
+    expect(raw.rows[0]?.body.toString('latin1')).not.toMatch(/Saken om Ola|Svar i punkter/);
+    expect(await projects.get(kari, made.id)).toMatchObject({
+      name: 'Saken om Ola',
+      goal: 'Svar i punkter.',
+    });
+    expect((await projects.list(kari)).map((p) => p.id)).toContain(made.id);
+    expect(await projects.get(ola, made.id)).toBeUndefined();
+    expect(await projects.list(ola)).toEqual([]);
+    expect(await projects.update(ola, made.id, { goal: 'x' })).toBeUndefined();
+    expect(await projects.delete(ola, made.id)).toBe(false);
+    expect(await projects.get({ tenant: ORG_B, user: kari.user }, made.id)).toBeUndefined();
+    const changed = await projects.update(kari, made.id, { name: 'Ny', goal: 'Nytt mål.' });
+    expect(changed).toMatchObject({ name: 'Ny', goal: 'Nytt mål.' });
+    expect(await projects.get(kari, made.id)).toMatchObject({ name: 'Ny', goal: 'Nytt mål.' });
+  });
+
+  it('erases the project\u2019s key when it is deleted, and lets its threads go back to no project', async () => {
+    const keys = new ContentKeys(runtime, wrapper);
+    const projects = new PostgresUserProjectStore(runtime, keys);
+    const conversations = new PostgresConversationStore(runtime, keys);
+    const made = await projects.create(kari, { name: 'Prosjekt', goal: 'Mål.' });
+    const inside = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const loose = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    expect(await conversations.update(kari, inside.id, { project: made.id })).toMatchObject({
+      project: made.id,
+    });
+    expect(await conversations.get(kari, inside.id)).toMatchObject({ project: made.id });
+    const page = { pageSize: 100, pageIndex: 0 };
+    const ids = async (project: string | null) =>
+      (await conversations.list(kari, { ...page, project })).conversations.map((c) => c.id);
+    expect(await ids(made.id)).toEqual([inside.id]);
+    expect(await ids(null)).toContain(loose.id);
+    expect(await ids(null)).not.toContain(inside.id);
+
+    expect(await projects.delete(kari, made.id)).toBe(true);
+    expect(await conversations.get(kari, inside.id)).not.toHaveProperty('project');
+    expect(await ids(null)).toContain(inside.id);
+    expect(
+      await admin.query('select 1 from content_keys where tenant = $1 and scope = $2', [
+        ORG_A,
+        userProjectScope(made.id),
+      ]),
+    ).toMatchObject({ rowCount: 0 });
+  });
+
+  it('never leaves a thread in a project deleted while the thread was moved into it', async () => {
+    const keys = new ContentKeys(runtime, wrapper);
+    const projects = new PostgresUserProjectStore(runtime, keys);
+    const conversations = new PostgresConversationStore(runtime, keys);
+    const made = await projects.create(kari, { name: 'Prosjekt', goal: 'Mål.' });
+    const thread = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+
+    // The delete has cleared the project's threads but not committed when the move writes.
+    const deleting = await admin.connect();
+    try {
+      await deleting.query('begin');
+      await deleting.query('delete from user_projects where id = $1', [made.id]);
+      await deleting.query('update conversations set project_id = null where project_id = $1', [
+        made.id,
+      ]);
+      const move = conversations.update(kari, thread.id, { project: made.id }).then(
+        () => 'moved',
+        (error: unknown) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await deleting.query('commit');
+      expect(await move).toBeInstanceOf(UserProjectNotFoundError);
+    } finally {
+      deleting.release();
+    }
+    expect(await conversations.get(kari, thread.id)).not.toHaveProperty('project');
   });
 });
 

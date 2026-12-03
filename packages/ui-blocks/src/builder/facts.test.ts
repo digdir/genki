@@ -67,6 +67,7 @@ describe('the service facts', () => {
 describe('the blocks a service is offered', () => {
   it('offers kunnskapsassistenten every built block', () => {
     expect(offered('kunnskapsassistenten')).toEqual([
+      'projects',
       'threads',
       'settings',
       'chat',
@@ -121,7 +122,15 @@ describe('the blocks a service is offered', () => {
       planned: true,
       unmet: [],
     });
-    expect(offerOf('projects', facts('kunnskapsassistenten')).unmet).toEqual(['genki:projects']);
+  });
+
+  it('offers Projects only where the frontend keeps conversations, as Threads', () => {
+    const without = factsFromModels(models, 'kunnskapsassistenten', { channels: ['facets'] });
+    if (!without) throw new Error('no facts');
+    expect(offerOf('projects', without)).toMatchObject({
+      offered: false,
+      unmet: ['channel:conversations'],
+    });
   });
 });
 

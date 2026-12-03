@@ -130,6 +130,7 @@ export const settingLabels: Record<string, { label: string; cat: string; desc?: 
   'usage.tenantCallsPerMinute': { label: 'Kall per minutt for virksomheten', cat: 'Forbruk' },
   'retention.class': { label: 'Hvor lenge innhold beholdes', cat: 'Oppbevaring' },
   'retention.auditDays': { label: 'Dager revisjonsspor beholdes', cat: 'Oppbevaring' },
+  'uploads.keptIdleDays': { label: 'Dager et eget dokument beholdes ubrukt', cat: 'Oppbevaring' },
   'batch.approvalLimitNok': {
     label: 'Grense per massekjøring før godkjenning (kr)',
     cat: 'Forbruk',

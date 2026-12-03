@@ -164,6 +164,8 @@ export const adminActionRights: Readonly<
   'platform.knowledge.fields': 'manage-datasets',
   'platform.dataset.upload': 'manage-datasets',
   'platform.dataset.upload.delete': 'manage-datasets',
+  // An admin's delete of one person's kept documents (ADR 0077).
+  'platform.kept-document.erase': 'manage-services',
   'platform.dataset.delete': datasetWrite,
   'platform.dataset.enrichment.apply': 'manage-datasets',
   'platform.dataset.enrichment.revert': 'manage-datasets',

@@ -231,6 +231,15 @@ export const nativeSettings: PlatformSetting[] = [
     'retention',
     'Days the audit envelope of a task (ids, type, actor, usage, versions, times) is kept after it ends; never shorter than the content.',
   ),
+  // ADR 0077: 365 days is a proposal, not yet confirmed by the personvernombud; operators only until
+  // the upload policy (#36).
+  limit(
+    'uploads.keptIdleDays',
+    z.number().int().min(1).max(3650),
+    365,
+    'retention',
+    'Days a kept document («Dine dokumenter») lasts after it was last read into a turn or opened; the nightly retention job then deletes it.',
+  ),
   limit(
     'usage.tenantCallsPerMinute',
     z.number().int().min(1),

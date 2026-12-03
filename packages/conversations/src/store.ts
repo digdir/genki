@@ -15,6 +15,8 @@ export interface Conversation {
   topic: string;
   tags: string[];
   created: number;
+  /** The caller's own project the thread is in; set only by the server after checking both. */
+  project?: string;
 }
 
 export interface MessageChunk {
@@ -100,6 +102,15 @@ export interface Page {
   pageSize: number;
   pageIndex: number;
   tags?: string[];
+  /** A project's threads, `null` for threads in no project, left out for every thread. */
+  project?: string | null;
+}
+
+export interface ConversationChanges {
+  topic?: string;
+  tags?: string[];
+  /** Only the server sets it, after finding the project owned by the caller; `null` moves out. */
+  project?: string | null;
 }
 
 export interface ConversationStore {
@@ -107,11 +118,7 @@ export interface ConversationStore {
   list(owner: Owner, page: Page): Promise<{ conversations: Conversation[]; total: number }>;
   get(owner: Owner, id: string): Promise<Conversation | undefined>;
   messages(owner: Owner, id: string): Promise<Message[] | undefined>;
-  update(
-    owner: Owner,
-    id: string,
-    changes: { topic?: string; tags?: string[] },
-  ): Promise<Conversation | undefined>;
+  update(owner: Owner, id: string, changes: ConversationChanges): Promise<Conversation | undefined>;
   append(owner: Owner, id: string, message: NewMessage): Promise<Message | undefined>;
   delete(owner: Owner, id: string): Promise<boolean>;
 }
@@ -133,6 +140,9 @@ export const normalizeTags = (tags: unknown): string[] => {
 
 export const hasTags = (conversation: { tags: string[] }, required: string[] = []) =>
   required.every((t) => conversation.tags.includes(t));
+
+export const inProject = (conversation: { project?: string }, wanted: Page['project']) =>
+  wanted === undefined || (conversation.project ?? null) === wanted;
 
 export const defaultTopic = 'Ny tråd';
 
@@ -169,7 +179,7 @@ export class InMemoryConversationStore implements ConversationStore {
 
   async list(owner: Owner, page: Page) {
     const mine = [...this.#conversations.values()]
-      .filter((c) => this.#owns(owner, c) && hasTags(c, page.tags))
+      .filter((c) => this.#owns(owner, c) && hasTags(c, page.tags) && inProject(c, page.project))
       .sort((a, b) => b.created - a.created);
     const start = page.pageSize * page.pageIndex;
     return {
@@ -188,11 +198,13 @@ export class InMemoryConversationStore implements ConversationStore {
     return structuredClone(this.#messages.get(id) ?? []);
   }
 
-  async update(owner: Owner, id: string, changes: { topic?: string; tags?: string[] }) {
+  async update(owner: Owner, id: string, changes: ConversationChanges) {
     const found = this.#find(owner, id);
     if (!found) return undefined;
     if (changes.topic !== undefined) found.topic = changes.topic;
     if (changes.tags !== undefined) found.tags = normalizeTags(changes.tags);
+    if (changes.project === null) delete found.project;
+    else if (changes.project !== undefined) found.project = changes.project;
     return structuredClone(found);
   }
 

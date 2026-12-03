@@ -7,6 +7,8 @@ import { en, nb } from '../i18n.js';
 import {
   blockCatalogue,
   blockIds,
+  blockSpec,
+  blocksAllowedIn,
   coverKey,
   movableBlocks,
   nameKey,
@@ -191,11 +193,19 @@ describe('the block catalogue', () => {
     expect(settings?.slot).toBe('foot');
   });
 
-  it('marks Projects and Notes as not built', () => {
+  it('marks Notes as not built', () => {
     expect(blockCatalogue.filter((s) => s.status === 'planned').map((s) => s.id)).toEqual([
-      'projects',
       'notes',
     ]);
+  });
+
+  it('puts Projects first in the primary panel, above Threads', () => {
+    expect(blockSpec('projects')).toMatchObject({
+      status: 'built',
+      order: { primary: 0 },
+      needs: ['channel:conversations'],
+    });
+    expect(blocksAllowedIn('primary').slice(0, 2)).toEqual(['projects', 'threads']);
   });
 
   it('describes each block’s options as a JSON Schema with labels and defaults', () => {

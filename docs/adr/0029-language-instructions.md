@@ -1,13 +1,13 @@
 # 0029 Language instructions
 
-Status: accepted, 2026-10-12 (built). Proposed 2026-10-12
+Status: accepted, 2026-10-12 (built; a project's goal between the instructions and the house style, ADR 0081, 2026-12-01). Proposed 2026-10-12
 
 ## Decision
 
 A service can fine-tune how it answers in each language, through instructions and not by training models.
 
 - **The answer language is chosen as today.** The language of the question (bokmål, nynorsk or English), `answers.writtenStandard`, or a service's `language` guardrail decides it. A service lists the languages it answers in with `spec.languages` (default `[nb, en]`). A service that lists bokmål also answers in nynorsk, since the two are written standards of one language. A question detected as bokmål, nynorsk or English in a language the service does not list is answered in the service's first language, with one line saying so. A question whose language cannot be detected (short, names, JSON) never counts as unsupported, and structured output (fields, tables) never gets the line.
-- **Instructions are added, not replaced.** When the answer language is L, the model gets, in this order: the service's instructions, the house style for L, and the service's text for L. Each part is optional. The service's instructions stay the one source of truth, so three versions of a prompt cannot drift apart.
+- **Instructions are added, not replaced.** When the answer language is L, the model gets, in this order: the service's instructions, the goal of the user's project when the thread is in one (ADR 0081), the house style for L, and the service's text for L. Each part is optional. The service's instructions stay the one source of truth, so three versions of a prompt cannot drift apart.
 - **House style is a setting per language.** `answers.languageInstructions.nb`, `.nn` and `.en` are texts, settable at platform and tenant, and at service for a service that needs its own house style. The most specific layer wins, with the provenance and locks of ADR 0006. Digdir writes the platform texts, starting from today's "Svar på bokmål." and plain-language rules; an agency adds its own terms at tenant level. They cannot be set per call: a caller never adds instructions. The playground can force an answer language, through the draft's `language` guardrail.
 - **Service text per language is in the definition.** `strategy.config.languageInstructions` maps a language to text or a prompt file (`prompts/<name>.<lang>.md`). A variant can override it like any other config (`variants[].overrides.languageInstructions`).
 - **A full prompt per language is the exception.** `instructions` may be `{nb: ..., en: ...}` for a service whose languages need different prompts. Validation requires every listed language to have one.

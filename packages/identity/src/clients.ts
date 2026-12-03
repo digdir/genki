@@ -283,7 +283,12 @@ export const channelOf = (pathname: string): ClientChannel | undefined => {
   if (path === '/api/mcp') return 'mcp';
   if (path.startsWith('/v1/')) return 'openai';
   if (path.startsWith('/api/tools/')) return 'rest';
-  if (path === '/api/conversations' || path.startsWith('/api/conversations/'))
+  if (
+    path === '/api/conversations' ||
+    path.startsWith('/api/conversations/') ||
+    path === '/api/projects' ||
+    path.startsWith('/api/projects/')
+  )
     return 'conversations';
   if (path === '/api/feedback' || /^\/tasks\/[^/]+\/feedback$/.test(path)) return 'feedback';
   if (path === '/api/facets' || path === '/api/datasets' || path.startsWith('/api/datasets/'))

@@ -9,6 +9,7 @@ import {
   type ConfigEntryStore,
 } from './config-store.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
+import { hiddenKeptTurns, keptTurnsIn } from './kept-turns.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 
 export const resultReviewKind = 'task-result-review';
@@ -200,6 +201,14 @@ export const resultReviewsModule: PlatformModuleFactory = (deps) => {
             };
           const lacking = refusedRight(c, entered.principal, tenant, 'manage-services');
           if (lacking) return { response: lacking };
+          // A run that read a person's kept document shows only to whom may read it (ADR 0077).
+          const capabilities = await mountDeps.definitions.capabilities();
+          const hidden = await hiddenKeptTurns(keptTurnsIn(deps.kept), entered.principal, [task], {
+            managesServices: true,
+            configOf: (id) =>
+              capabilities.find((x) => x.capability.descriptor.id === id)?.capability.config,
+          });
+          if (hidden.has(task.id)) return { response: problem(c, 404, 'Fant ikke kjøringen') };
         }
         return { principal: entered.principal, tenant, task };
       };

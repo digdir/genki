@@ -264,6 +264,7 @@ const AssistantPane = ({
       onFeedback={api.sendFeedback}
       onRename={api.renameThread}
       onDelete={api.deleteThread}
+      projects={api.projects}
       mainId={signedOutPage ? undefined : 'main'}
       signedOut={!!signedOutPage}
       draftOwner={session.person}

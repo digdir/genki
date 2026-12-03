@@ -1,6 +1,7 @@
 import pg, { type Pool } from 'pg';
 import { createPool, withClientErrorListener, type PostgresPoolOptions } from './pool.js';
 import { PostgresConversationStore } from './conversations.js';
+import { PostgresUserProjectStore } from './user-projects.js';
 import type { KeyWrapper } from './crypto.js';
 import { PostgresEventLog } from './event-log.js';
 import { PostgresIdentities } from './identities.js';
@@ -29,6 +30,7 @@ import {
 import { PostgresBffSessions } from './bff-sessions.js';
 import { PostgresHostnameClaims } from './hostname-claims.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
+import { PostgresKeptDocuments } from './kept-documents.js';
 import { PostgresTenantSecrets } from './secrets.js';
 import { PostgresSettingsStore } from './settings.js';
 import { PostgresBroadcast } from './broadcast.js';
@@ -46,6 +48,7 @@ import {
 } from './retention.js';
 
 export { PostgresBlockDrafts } from './block-drafts.js';
+export { PostgresKeptDocuments, keptDocumentScope } from './kept-documents.js';
 export {
   createPool,
   defaultConnectionTimeoutMs,
@@ -112,6 +115,7 @@ export {
   type StoredKeyPolicy,
 } from './api-keys.js';
 export { PostgresConversationStore, threadScope } from './conversations.js';
+export { PostgresUserProjectStore, userProjectScope } from './user-projects.js';
 export { LocalKeyWrapper, type KeyWrapper, type MasterKey } from './crypto.js';
 export {
   rewrapContentKeys,
@@ -226,6 +230,7 @@ export const createPostgresStores = async (
     tasks: new PostgresTaskStore(pool, keys),
     state: new PostgresStateStore(pool, keys),
     conversations: new PostgresConversationStore(pool, keys),
+    userProjects: new PostgresUserProjectStore(pool, keys),
     identities: new PostgresIdentities(pool, keys),
     tenants: new PostgresTenants(pool),
     apiKeys: new PostgresApiKeys(pool),
@@ -236,6 +241,7 @@ export const createPostgresStores = async (
     bffSessions: new PostgresBffSessions(pool, keys),
     hostnameClaims: new PostgresHostnameClaims(pool),
     blockDrafts: new PostgresBlockDrafts(pool),
+    keptDocuments: new PostgresKeptDocuments(pool, keys),
     connections: new PostgresConnections(pool),
     eval: {
       testSets: new PostgresTestSetStore(pool),

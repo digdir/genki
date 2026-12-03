@@ -10,17 +10,20 @@ packages:
 summary: The conversation API KA uses today, keyed by tenant and full principal.
 description: CRUD on /api/conversations with an OpenAPI description. Threads are owned by tenant and
   principal; X-User-Id is honoured for legacy keys and for service keys bound to a service, so a
-  frontend names its end users (ADR 0008). Stored in
-  memory or Postgres with row-level security.
+  frontend names its end users (ADR 0008). A login's own projects on /api/projects group its
+  threads under a goal, which a turn reads from the thread's project and hands to the kernel.
+  Stored in memory or Postgres with row-level security.
 responsibilities:
   - Conversation routes with OpenAPI schema
   - Store interface with in-memory implementation
   - Ownership by tenant and principal
   - Messages keep a parent id; the active branch is the default list
+  - A login's own projects, and the goal of a thread's project on each turn
 files:
   - packages/conversations/src/routes.ts
   - packages/conversations/src/store.ts
   - packages/conversations/src/branches.ts
+  - packages/conversations/src/projects.ts
 input: Thread CRUD requests
 output: Threads and messages
 replaces:

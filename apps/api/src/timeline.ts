@@ -30,6 +30,8 @@ export interface TaskTimeline {
   units?: Record<string, number>;
   unpricedUnits?: Record<string, number>;
   erasure?: Erasure;
+  /** The run read the person's own kept document: its content is not shown to this viewer (ADR 0077). */
+  contentHidden?: 'kept-document';
   steps: TimelineStep[];
   omittedSteps?: number;
   stats: RunStats | Omit<RunStats, UsageStats>;

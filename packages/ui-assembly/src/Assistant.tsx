@@ -28,7 +28,9 @@ import {
   Filter,
   FilterBasis,
   FilterRead,
+  MoveThread,
   NotFoundState,
+  Projects,
   SettingsLinks,
   SettingsMenu,
   Shell,
@@ -63,7 +65,7 @@ import {
 } from '@genai/ui-blocks';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
-import { ArrowLeftIcon, FileTextIcon, PlusIcon } from '@navikt/aksel-icons';
+import { ArrowLeftIcon, FileTextIcon, FolderIcon, PlusIcon } from '@navikt/aksel-icons';
 import {
   lazy,
   startTransition,
@@ -98,6 +100,11 @@ const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).Se
 const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
 const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
 const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
+// The project screens open on a click, so they load then and stay out of the first load.
+const projectPages = () => import('./project-pages.js');
+const ProjectForm = lazy(async () => ({ default: (await projectPages()).ProjectForm }));
+const ProjectList = lazy(async () => ({ default: (await projectPages()).ProjectList }));
+const ProjectPage = lazy(async () => ({ default: (await projectPages()).ProjectPage }));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -878,15 +885,36 @@ const AssistantBody = ({
   );
 
   // ── Threads ──
+  // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
+  const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
+  // The folded panel's «Prosjekter»: `page` on the projects page, `true` on a project's page or form.
+  const projectsCurrent: 'page' | 'true' | undefined =
+    a.projectView?.kind === 'list' ? 'page' : a.projectView ? 'true' : undefined;
+  const onScreen = a.projectView;
+  // P1 to P3: «Prosjekter» over the reader's projects and «Nytt prosjekt», the one on screen marked.
+  const projectsLink = a.projectsOn ? (
+    <Projects
+      current={onScreen?.kind === 'list' ? 'page' : undefined}
+      onOpen={() => a.showProjects()}
+      projects={a.projectList ?? []}
+      currentProjectId={
+        onScreen?.kind === 'page' || onScreen?.kind === 'edit' ? onScreen.id : undefined
+      }
+      newCurrent={onScreen?.kind === 'new'}
+      onOpenProject={(project) => a.showProject(project.id)}
+      onNewProject={() => a.newProject()}
+    />
+  ) : undefined;
   const threadList = (
     <Threads
-      threads={a.threadRows}
+      threads={looseThreads}
       failed={a.threadsFailed}
       onRetry={a.reloadThreads}
       currentId={a.page === 'chat' ? a.currentId : undefined}
       threadHref={(thread) => a.hrefOf(thread.id)}
       onOpenThread={(thread) => a.leave(thread.id)}
       newThreadHref={a.hrefOf()}
+      {...(projectsLink ? { shortcuts: projectsLink } : {})}
       onNewThread={() => {
         // The next look stays on «Tråder»: its filter is to get a panel of its own.
         if (twoViews && !next) {
@@ -952,8 +980,7 @@ const AssistantBody = ({
     ? { foot: <ShellProfile {...profile} />, footPinned: true }
     : {};
 
-  // The folded threads panel in the next look: its button, then «Ny tråd» as a plus (dev-navbar).
-  const newThreadRail = (
+  const newThreadPlus = (
     <Tooltip content={t('threads.newThread')} placement="right">
       <Button asChild data-size="md" icon>
         <a
@@ -969,6 +996,29 @@ const AssistantBody = ({
         </a>
       </Button>
     </Tooltip>
+  );
+
+  // The folded panel (V4): «Ny tråd» as a plus, then «Prosjekter» as a folder.
+  const newThreadRail = (
+    <>
+      {newThreadPlus}
+      {a.projectsOn ? (
+        <Tooltip content={t('projects.heading')} placement="right">
+          <Button
+            variant="tertiary"
+            data-color="neutral"
+            data-size="md"
+            icon
+            className="uib-projects-rail"
+            aria-label={t('projects.heading')}
+            aria-current={projectsCurrent}
+            onClick={() => a.showProjects()}
+          >
+            <FolderIcon aria-hidden />
+          </Button>
+        </Tooltip>
+      ) : null}
+    </>
   );
 
   // ── Settings, from the primary panel's foot ──
@@ -1384,6 +1434,73 @@ const AssistantBody = ({
       ) : (
         <SettingsGeneral {...general} settingsNote={settingsNote} />
       );
+  } else if (a.page === 'project' && a.projectView) {
+    const view = a.projectView;
+    const rows = a.threadRows ?? [];
+    const threadsRead = a.threadRows !== undefined;
+    const time = (at: string | number | Date) => Number(new Date(at));
+    const inside = (id: string) =>
+      rows
+        .filter((row) => row.projectId === id)
+        .sort((x, y) => time(y.updatedAt) - time(x.updatedAt));
+    const shown =
+      view.kind === 'page' || view.kind === 'edit'
+        ? a.projectList?.find((p) => p.id === view.id)
+        : undefined;
+    if (view.kind === 'list') {
+      // A card counts threads, so it waits for them. «Sist brukt»: the later of the edit and newest thread.
+      main = (
+        <ProjectList
+          projects={(threadsRead ? a.projectList : undefined)?.map((project) => {
+            const threads = inside(project.id);
+            return {
+              project,
+              threads: threads.length,
+              changedAt: Math.max(
+                project.updatedAt ?? 0,
+                ...threads.map((row) => time(row.updatedAt)),
+              ),
+            };
+          })}
+          failed={a.projectsFailed || (a.threadsFailed && !threadsRead)}
+          onRetry={() => {
+            if (a.projectsFailed) a.reloadProjects();
+            if (!threadsRead) a.reloadThreads();
+          }}
+          onOpenProject={(project) => a.showProject(project.id)}
+          onNewProject={() => a.newProject()}
+          headingLevel={next || framed ? 2 : 1}
+        />
+      );
+    } else
+      main =
+        view.kind === 'page' && shown ? (
+          <ProjectPage
+            project={shown}
+            threads={inside(shown.id)}
+            created={view.created}
+            threadHref={(thread) => a.hrefOf(thread.id)}
+            onOpenThread={(thread) => a.leave(thread.id)}
+            onAsk={(question) => a.askInProject(shown.id, question)}
+            onEdit={() => a.editProject(shown.id)}
+            onDelete={() => a.deleteProject(shown.id)}
+            assistantName={name}
+            // The next look names the project in the top bar.
+            showTitle={!next}
+            headingLevel={framed ? 2 : 1}
+          />
+        ) : view.kind === 'page' ? null : (
+          <ProjectForm
+            key={view.kind === 'edit' ? view.id : 'new'}
+            project={shown}
+            threads={(looseThreads ?? [])
+              .filter((row) => row.id !== (view.kind === 'new' ? view.thread : undefined))
+              .toSorted((x, y) => time(y.updatedAt) - time(x.updatedAt))}
+            onSubmit={a.saveProject}
+            onCancel={a.cancelProject}
+            headingLevel={next || framed ? 2 : 1}
+          />
+        );
   } else if (a.page === 'settings' && settingsOn) {
     main = (
       <Settings
@@ -1498,15 +1615,44 @@ const AssistantBody = ({
   }
 
   const settingsPage = a.page === 'settings' && settingsOn;
+  const projectPage = a.page === 'project';
+  // The top bar's title on «Prosjekter»: the page, the project, or the form (P1, P2).
+  const onProject = projectPage ? a.projectView : undefined;
+  const projectTitle =
+    onProject?.kind === 'list'
+      ? t('projects.heading')
+      : onProject?.kind === 'new'
+        ? t('projects.newProject')
+        : onProject?.kind === 'edit'
+          ? t('projects.editHeading')
+          : onProject?.kind === 'page'
+            ? a.projectList?.find((p) => p.id === onProject.id)?.name
+            : undefined;
+  // P3: «Legg i prosjekt» over the conversation of a thread genki keeps.
+  const thread = a.currentId ? a.threadRows?.find((row) => row.id === a.currentId) : undefined;
+  const moveThread =
+    a.projectsOn && a.page === 'chat' && thread ? (
+      <MoveThread
+        projects={a.projectList ?? []}
+        currentProjectId={thread.projectId}
+        onMove={(project) => void a.moveThread(thread.id, project)}
+        onNewProject={() => a.newProject(thread.id)}
+      />
+    ) : undefined;
   return (
     <Shell
       primary={primary}
+      // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
+      {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
       secondary={nextSettings ? undefined : secondary}
       request={a.request}
       // The next look: cards, and the thread's title as the page's `h1` over the conversation.
       // «Innstillinger» keeps its own `h1` until it gets its own panels.
       {...(next
-        ? { frame: 'cards' as const, mainTitle: settingsPage ? undefined : a.threadTitle }
+        ? {
+            frame: 'cards' as const,
+            mainTitle: settingsPage ? undefined : projectPage ? projectTitle : a.threadTitle,
+          }
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both
       // panels stay open there.
@@ -1529,7 +1675,11 @@ const AssistantBody = ({
         ) : null
       }
     >
-      {settingsPage ? <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense> : main}
+      {settingsPage || projectPage ? (
+        <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>
+      ) : (
+        main
+      )}
     </Shell>
   );
 };

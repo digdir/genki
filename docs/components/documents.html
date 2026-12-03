@@ -465,6 +465,13 @@
                 seems to work that does not.
               </li>
               <li>The words are the block's own catalogue, in bokmål and English.</li>
+              <li>
+                Behind <code>OwnDocuments</code>, the platform keeps a reader's documents per
+                organisation: <code>/api/kept-documents</code> lists, uploads (PDF, Word, text and
+                Markdown, up to 10 MiB), opens at a cited page with <code>#page=N</code>, and
+                deletes them. A service with <code>uploads.kept</code> on searches them in the
+                reader's own chat turns, beside its datasets.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -488,21 +495,32 @@
             <h2>Open questions</h2>
             <ul>
               <li>
-                Where own documents live is decided, and only the conversation's intake is built (<a
+                The platform side of «Dine dokumenter» is built (<a
                   href="../adr/0077-one-upload-intake-two-destinations.md"
                   >ADR 0077</a
-                >): one upload intake with two destinations, the conversation and «Dine dokumenter»,
-                kept per reader in each organisation and searched by that reader only. Projects come
-                later as a third. <code>OwnDocuments</code> is the kept destination; the chat's
-                attachments are the conversation's.
+                >, <a href="https://github.com/digdir/genki/issues/1169">#1169</a>), the block is
+                not wired to it yet (<a href="https://github.com/digdir/genki/issues/1171">#1171</a
+                >). <code>GET /api/kept-documents</code> gives each document's <code>id</code>,
+                <code>name</code>, <code>mediaType</code>, <code>size</code> and a
+                <code>status</code> of <code>reading</code>, <code>ready</code> or
+                <code>refused</code> with a <code>reason</code>. The block's own
+                <code>status</code> is <code>uploading</code>, <code>ready</code> or
+                <code>failed</code>: does it get a reading state, or does the host map
+                <code>reading</code> to <code>uploading</code>?
               </li>
               <li>
-                How does <code>OwnDocuments</code> show that a file is still being read? PDF and
-                Word are converted by a worker job, so a file is uploaded before it is ready. Its
-                <code>status</code> has no reading state yet (<a
+                A cited kept document is titled «Eget dokument» with its page, never its name.
+                Should the reader see the name in the footnote, which only they may read, from
+                <code>GET /api/kept-documents/{id}</code>?
+              </li>
+              <li>
+                A reader signed in through the hosted assistant cannot reach
+                <code>/api/kept-documents</code> yet, since no client channel covers it, and the
+                platform login gives them another subject in each hosted client. Does the block get
+                a channel of its own, and one set of documents across hosted clients (<a
                   href="https://github.com/digdir/genki/issues/1171"
                   >#1171</a
-                >).
+                >)?
               </li>
             </ul>
           </div>

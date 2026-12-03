@@ -11,6 +11,7 @@ import type {
   FilterField,
   FilterSelection,
   ModelRow,
+  ProjectItem,
   SourceDocument,
   TextQuote,
   ThreadItem,
@@ -58,8 +59,22 @@ export interface Turn {
     | undefined;
 }
 
-/** A thread in the list, with the service it was made for. */
-export type ThreadRow = ThreadItem & { service?: string | undefined };
+/** A thread in the list, with the service it was made for and the reader's project it is in. */
+export type ThreadRow = ThreadItem & {
+  service?: string | undefined;
+  projectId?: string | undefined;
+};
+
+/** The reader's own projects (#1172): a name and a goal, and the threads in each. */
+export interface ProjectsApi {
+  list(): Promise<ProjectItem[]>;
+  create(input: { name: string; goal: string }): Promise<ProjectItem>;
+  update(id: string, input: { name: string; goal: string }): Promise<ProjectItem>;
+  /** Deletes the project; its threads go back to no project. */
+  remove(id: string): Promise<{ threads: number }>;
+  /** Moves a thread into a project, or out of it with `null`. */
+  moveThread(threadId: string, projectId: string | null): Promise<void>;
+}
 
 /** A collection and the tenant that owns it; without one, the host's. */
 export interface DatasetRef {
@@ -72,6 +87,8 @@ export interface AskParams {
   /** The model id: the service and its variant, `kunnskapsassistenten__default`. */
   model: string;
   conversationId?: string | undefined;
+  /** The project a new thread is made in, before its first question, so it has the goal. */
+  projectId?: string | undefined;
   filters?: FilterSet | undefined;
   /** The collection asked. Without it, a service that answers in a chat of its own. */
   dataset?: { tenant: string; key: string } | undefined;
@@ -208,7 +225,24 @@ interface ApiConversation {
   serviceId?: string;
   tags: string[];
   created: number;
+  /** Left out by a server from before projects. */
+  projectId?: string | null;
 }
+
+interface ApiProject {
+  id: string;
+  name: string;
+  goal: string;
+  /** When the name or the goal last changed. */
+  updated?: number;
+}
+
+const projectOf = (p: ApiProject): ProjectItem => ({
+  id: p.id,
+  name: p.name,
+  goal: p.goal,
+  ...(typeof p.updated === 'number' ? { updatedAt: p.updated } : {}),
+});
 
 interface WireSource {
   index?: number;
@@ -450,6 +484,7 @@ export interface GenkiApi extends AssistantApi {
   sendFeedback(feedback: AssistantFeedback): Promise<void>;
   renameThread(thread: ThreadRow, title: string): Promise<void>;
   deleteThread(thread: ThreadRow): Promise<void>;
+  projects: ProjectsApi;
   documentFile(
     documentId: string,
     signal: AbortSignal,
@@ -553,6 +588,38 @@ export const createGenkiApi = ({
   };
   const conversationPath = (thread: ThreadRow) =>
     `/api/conversations/${encodeURIComponent(thread.id)}`;
+  const sendForJson = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const response = await send(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw await httpError(response);
+    return (await response.json()) as T;
+  };
+  const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+  const moveThread = (threadId: string, projectId: string | null) =>
+    sendJson('PUT', `/api/conversations/${encodeURIComponent(threadId)}/project`, { projectId });
+  const projects: ProjectsApi = {
+    list: async () =>
+      (await getJson<{ projects: ApiProject[] }>('/api/projects')).projects.map(projectOf),
+    create: async (input) =>
+      projectOf(
+        (await sendForJson<{ project: ApiProject }>('POST', '/api/projects', input)).project,
+      ),
+    update: async (id, input) =>
+      projectOf(
+        (await sendForJson<{ project: ApiProject }>('PUT', projectPath(id), input)).project,
+      ),
+    remove: async (id) => {
+      const body = await sendForJson<{ threads?: number }>('DELETE', projectPath(id));
+      return { threads: body.threads ?? 0 };
+    },
+    moveThread,
+  };
 
   const fileDataset = (documentId: string) => {
     const [qualifier, ...rest] = documentId.split('::');
@@ -590,6 +657,7 @@ export const createGenkiApi = ({
     },
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
+    projects,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
 
@@ -615,6 +683,7 @@ export const createGenkiApi = ({
           updatedAt: c.created,
           ...(dataset ? { dataset } : {}),
           ...(c.serviceId ? { service: c.serviceId } : {}),
+          ...(c.projectId ? { projectId: c.projectId } : {}),
         };
       });
     },
@@ -758,11 +827,22 @@ export const createGenkiApi = ({
           }),
           signal: params.signal,
         });
-        // Not signed in stops here; any other failure asks without a thread.
-        if (response.status === 401) throw await httpError(response);
+        // Signed out, or a project without its thread, asks nothing; else it asks without one.
+        if (response.status === 401 || (!response.ok && params.projectId))
+          throw await httpError(response);
         if (response.ok) {
           const body = (await response.json()) as { conversation?: { id?: string } };
           conversationId = body.conversation?.id;
+          // Moved in before it shows; a failed move deletes it and asks nothing (ADR 0081).
+          if (conversationId && params.projectId) {
+            const made = conversationId;
+            await moveThread(made, params.projectId).catch(async (error: unknown) => {
+              await sendJson('DELETE', `/api/conversations/${encodeURIComponent(made)}`).catch(
+                () => undefined,
+              );
+              throw error;
+            });
+          }
           if (conversationId) yield { type: 'conversation', conversationId };
         }
       }

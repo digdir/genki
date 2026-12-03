@@ -8,7 +8,7 @@ export const nbBuilder = defineNamespace({
   planned: 'kommer',
 
   projects: 'Prosjekter',
-  projectsHelp: 'Samle samtaler med felles instrukser og dokumenter',
+  projectsHelp: 'Samle samtaler under et mål som assistenten tar med i hver av dem',
   threads: 'Tidligere samtaler',
   threadsHelp: 'Samtalene, gruppert etter dato',
   settings: 'Innstillinger',
@@ -103,7 +103,6 @@ export const nbBuilder = defineNamespace({
   needChannelFacets: 'Filtrering er ikke slått på for denne egne løsningen.',
   needChannelFeedback: 'Tilbakemelding er ikke slått på for denne egne løsningen.',
   needComponentSourcesOrDocumentView: 'Trenger Kilder eller Dokumentvisning.',
-  needGenkiProjects: 'GenKI kan ikke lagre prosjekter ennå.',
 });
 
 export const enBuilder = {
@@ -114,7 +113,7 @@ export const enBuilder = {
   planned: 'coming',
 
   projects: 'Projects',
-  projectsHelp: 'Group conversations with shared instructions and documents',
+  projectsHelp: 'Group conversations under a goal the assistant takes into each of them',
   threads: 'Previous chats',
   threadsHelp: 'The conversations, grouped by date',
   settings: 'Settings',
@@ -207,7 +206,6 @@ export const enBuilder = {
   needChannelFacets: 'Filtering is not turned on for this frontend.',
   needChannelFeedback: 'Feedback is not turned on for this frontend.',
   needComponentSourcesOrDocumentView: 'Needs Sources or Document view.',
-  needGenkiProjects: 'GenKI cannot store projects yet.',
 } satisfies Translation<typeof nbBuilder>;
 
 /** A key in the `builder` namespace of the package's catalogue. */

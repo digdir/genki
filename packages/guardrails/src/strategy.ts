@@ -25,7 +25,7 @@ import {
   type Language,
   type WrittenStandard,
 } from './language.js';
-import { modelGuard } from './model.js';
+import { modelGuard, projectGoalInstruction } from './model.js';
 import { createVault, findPii, redactPii, type PiiVault } from './pii.js';
 import {
   applyRules,
@@ -253,7 +253,9 @@ export const guardStrategy = <C>(
     const rules: CustomRule[] = options.rules
       ? await options.rules.resolve(ctx, entries)
       : entries.flatMap((e) => inlineRule(e) ?? []);
-    return { guardrails, provenance, guarded, primaryModel, decider, rules };
+    // The gate masks before the guard adds the goal, so the goal is masked here (ADR 0081).
+    const masked = (text: string) => (vault ? vault.mask(text) : text);
+    return { guardrails, provenance, guarded, primaryModel, decider, rules, masked };
   };
 
   const ruleRuntime = (ctx: InvocationContext, model: () => Promise<ModelPort>): RuleRuntime => ({
@@ -428,11 +430,14 @@ export const guardStrategy = <C>(
     stream: (scoped: InvocationContext, config: C) => AsyncIterable<Emitted>,
     purposeCleared = false,
   ): AsyncIterable<Emitted> {
-    const { guardrails, provenance, guarded, primaryModel, decider, rules } = await setup(
+    const { guardrails, provenance, guarded, primaryModel, decider, rules, masked } = await setup(
       ctx,
       config,
     );
     const question = questionOf(input);
+    // Input checks read the project's goal with the question (ADR 0081).
+    const goal = ctx.userInstructions?.trim();
+    const checkedText = goal ? `${goal}\n\n${question}` : question;
     const pii = guardrails.piiBeforeModel;
 
     const asked = detectLanguage(question).language;
@@ -475,16 +480,21 @@ export const guardStrategy = <C>(
     const notice =
       choice.fallback && writesText(config) ? `${say(defaultMessages.unsupported)}\n\n` : '';
 
-    if (pii?.action === 'refuse' && findPii(question, pii.categories).length > 0) {
+    if (pii?.action === 'refuse' && findPii(checkedText, pii.categories).length > 0) {
       yield* refusal(say(pii.message ?? defaultMessages.pii), told([]));
       return;
     }
 
-    const scoped = guarded(assembled.instruction);
+    // The goal goes after the service's instructions, before house style (ADR 0081).
+    const scoped = guarded(
+      [goal ? projectGoalInstruction(masked(goal)) : undefined, assembled.instruction]
+        .filter((text): text is string => Boolean(text))
+        .join('\n\n') || undefined,
+    );
     const runtime = ruleRuntime(ctx, () => primaryModel(scoped));
 
     if (rules.length > 0) {
-      const checked = await applyRules(rules, 'input', question, runtime);
+      const checked = await applyRules(rules, 'input', checkedText, runtime);
       if (checked.refused) {
         yield ruleEvent(checked.rule, 'input', 'refused');
         yield* refusal(say(checked.message ?? defaultMessages.rule), told([]));
@@ -492,7 +502,7 @@ export const guardStrategy = <C>(
       }
     }
 
-    if (await offTopic(guardrails, question, () => primaryModel(scoped))) {
+    if (await offTopic(guardrails, checkedText, () => primaryModel(scoped))) {
       yield* refusal(say(guardrails.refuseTopics?.message ?? defaultMessages.topic), told([]));
       return;
     }
@@ -502,7 +512,7 @@ export const guardStrategy = <C>(
       const checked = await checkPurpose(
         purposeRule,
         ctx.capability.description,
-        question,
+        checkedText,
         await decider(scoped, purposeRule.model),
       );
       yield checked.event;
@@ -523,7 +533,7 @@ export const guardStrategy = <C>(
           data: {
             id: 'purpose-review',
             reason: 'review',
-            prompt: [textPart(say(defaultMessages.purposeReview)), textPart(question)],
+            prompt: [textPart(say(defaultMessages.purposeReview)), textPart(checkedText)],
             responseSchema: {
               type: 'object',
               properties: { within: { type: 'boolean' }, reviewer: { type: 'string' } },

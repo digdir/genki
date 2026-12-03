@@ -1102,6 +1102,48 @@ describe('service summaries and run headers', () => {
     expect(byId(reader.data, 't1')).not.toHaveProperty('excerpt');
   });
 
+  it("hides a kept turn's question from colleagues in the run list, the run and the search, and shows it to the person", async () => {
+    Object.assign(principals, {
+      tove: {
+        kind: 'employee',
+        issuer: 'test',
+        subject: 'tove',
+        tenant: digdir,
+        authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+      },
+    });
+    // t1 is Kari's own run, and it read one of her kept documents.
+    const { send } = await prepare({
+      keptTurns: async (tenant, tasks) =>
+        new Set(tenant === digdir ? tasks.map((t) => t.id).filter((id) => id === 't1') : []),
+    });
+    const listOf = async (as: string, query = '') =>
+      (
+        await json<{ data: Record<string, unknown>[] }>(
+          await send(`/tenants/${digdir}/tasks${query}`, as),
+        )
+      ).data;
+
+    const colleague = await listOf('tove');
+    const own = await listOf('kari');
+    const one = await json<Record<string, unknown>>(
+      await send(`/tenants/${digdir}/tasks/t1`, 'tove'),
+    );
+
+    const t1 = colleague.find((r) => r.id === 't1');
+    expect(t1).toMatchObject({ contentHidden: 'kept-document' });
+    expect(t1).not.toHaveProperty('excerpt');
+    expect(colleague.find((r) => r.id === 't2')).toMatchObject({
+      excerpt: 'Hva er fristen for søknaden?',
+    });
+    expect(one).not.toHaveProperty('excerpt');
+    expect((await listOf('tove', '?q=fristen')).map((r) => r.id)).not.toContain('t1');
+    expect(own.find((r) => r.id === 't1')).toMatchObject({
+      excerpt: 'Hva er fristen for søknaden?',
+    });
+    expect((await listOf('kari', '?q=fristen')).map((r) => r.id)).toContain('t1');
+  });
+
   it('the run list marks erased runs instead of showing an empty input', async () => {
     const asked: [string, string[]][] = [];
     const { send } = await prepare({

@@ -19,7 +19,11 @@ description:
   is its own partition with its own HNSW and filter indexes, built standalone and attached; the catalog
   names the active one. There the API reads only through seven SECURITY DEFINER read functions that
   refuse a dataset the router did not allow, on a read pool that falls back to the primary when a
-  server lacks the generation or does not answer.
+  server lacks the generation or does not answer. Each organisation also has a private space for
+  people's kept documents (kn_private_chunks, one partition per organisation, each chunk scoped
+  user:<random id>), read only through three more SECURITY DEFINER functions (kn_private_search,
+  kn_private_fetch and kn_private_range) that refuse any scope the read transaction did not set in
+  app.scopes from the verified login (ADR 0077).
 responsibilities:
   - Text, vector and hybrid search
   - Filters, facets, fetch and range
@@ -27,6 +31,7 @@ responsibilities:
   - A per-generation advisory lock that writers take shared and VACUUM exclusively
   - Heavy work for the worker - builds, VACUUM, REINDEX, pg_prewarm, freeze ages and a recall sample
   - Stored conversions on the knowledge server - pages per file, converter and derivation, and the records waiting on them (ADR 0042)
+  - The private space of kept documents - its writer for the worker and its scoped read functions for the API (ADR 0077)
 files:
   - packages/providers-pgvector/src/engine.ts
   - packages/providers-pgvector/src/transaction.ts
@@ -41,6 +46,7 @@ files:
   - packages/providers-pgvector/src/heavy-work.ts
   - packages/providers-pgvector/src/knowledge-conversions.ts
   - packages/providers-pgvector/src/rederive.ts
+  - packages/providers-pgvector/src/private-space.ts
 input: Searches and index documents
 output: SQL
 replaces:

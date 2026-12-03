@@ -35,11 +35,13 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Ask, streamed                               | same with `"stream": true` (and `"genai_stream": "live"`)                                                       |
 | Stop an answer the person asked for         | `POST /v1/tasks/{task}/cancel` with the `genai-task` header value (see Stopping a run)                          |
 | Conversations                               | `GET/POST /api/conversations`, `GET/PUT/DELETE /api/conversations/{id}`                                         |
+| Projects of the caller                      | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{id}`, `PUT /api/conversations/{id}/project`            |
 | Datasets a service searches, with filters   | `_datasets` on `GET /v1/models` (see Datasets and filters)                                                      |
 | Datasets and the filter fields they declare | `GET /api/datasets`, `GET /api/datasets/{id}`                                                                   |
 | Facet values to build filters               | `GET /api/facets?tenant=&dataset-config-key=&fields=a,b&filter=<json>`                                          |
 | Feedback                                    | `POST /api/feedback` with `{ "task": "<genai-task header>", "rating": "up" or "down", "comment"?, "reasons"? }` |
 | Media an answer returned                    | `GET /v1/tasks/{task}/media/{id}`, the `url` of an item in `attachments` (see Media in an answer)               |
+| The person's own kept documents             | `GET/POST /api/kept-documents`, `GET/DELETE /api/kept-documents/{id}`, `GET /api/kept-documents/{id}/file`      |
 
 OpenAPI: the platform document is served at `/openapi.json`; the per-key tool document is at `/api/tools/openapi.json`. The `/v1` routes follow OpenAI's own schema, and the extensions are the fields listed here.
 
@@ -217,19 +219,37 @@ Older platforms without `_pickable` can fall back to `_chat || _default`.
 
 Shapes:
 
-| Call                             | Body                                                           | Answer                                                                        |
-| -------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `GET /api/conversations`         | query `page_size` (1 to 100, default 50), `page_index`, `tags` | `{ conversations: [Conversation], total, pageSize, pageIndex }`, newest first |
-| `POST /api/conversations`        | `{ "service"?, "title"?, "tags"? }`                            | `201 { conversation: Conversation }`                                          |
-| `GET /api/conversations/{id}`    |                                                                | `{ conversation: Conversation, messages: [Message] }`                         |
-| `PUT /api/conversations/{id}`    | `{ "title"?, "topic"?, "tags"? }`                              | `{ conversation: Conversation }`                                              |
-| `DELETE /api/conversations/{id}` |                                                                | `{ success: true }`                                                           |
+| Call                             | Body                                                                      | Answer                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `GET /api/conversations`         | query `page_size` (1 to 100, default 50), `page_index`, `tags`, `project` | `{ conversations: [Conversation], total, pageSize, pageIndex }`, newest first |
+| `POST /api/conversations`        | `{ "service"?, "title"?, "tags"? }`                                       | `201 { conversation: Conversation }`                                          |
+| `GET /api/conversations/{id}`    |                                                                           | `{ conversation: Conversation, messages: [Message] }`                         |
+| `PUT /api/conversations/{id}`    | `{ "title"?, "topic"?, "tags"? }`                                         | `{ conversation: Conversation }`                                              |
+| `DELETE /api/conversations/{id}` |                                                                           | `{ success: true }`                                                           |
 
 - `service` is a service id or a model `id`; `agent` and `agent-id` are accepted for headless-rag compatibility.
-- `Conversation` is `{ id, topic, serviceId, agentId, userId, tags, created }`; `agentId` is the same as `serviceId`, kept for compatibility; `created` is milliseconds since 1970.
+- `Conversation` is `{ id, topic, serviceId, agentId, userId, tags, created, projectId }`; `agentId` is the same as `serviceId`, kept for compatibility; `created` is milliseconds since 1970; `projectId` is the caller's project the conversation is in, or `null` (servers from before projects leave it out).
+- `project` on `GET /api/conversations` lists one project's conversations by its id, or those in no project with `none`; without it, every conversation.
 - `Message` is `{ id, role, text, created, tags, filterValue, chunks, sources?, markers?, task?, stopped?, runState?, attachments?, input? }`. `stopped: true` is on an assistant message whose run was cancelled: its `text` is the answer as far as it had come, with no sources. `role` is `user` or `assistant`; system prompts are never returned. On a user message, `input` holds the form values and `attachments` the attached file names. On an assistant message, `sources` are the sources as the answer gave them (`{ index?, title, url?, document_id?, excerpts, markers?, version?, published_at?, publisher?, document_type? }`, the same shape and rule as Citations and sources, so `[N]` in `text` is the source with `index: N`), `markers` is the answer's `markers` list when the service cites excerpts (ADR 0052), so `[N]` resolves to one excerpt as it did in the answer, and `task` is the id for feedback. A turn answered through MCP has no `sources`; when the service cites excerpts, its `markers` are the tool result's `structuredContent.markers`, and its `task` is the run's id, as on a `/v1` turn. Turns answered through MCP before that id was kept have no `task`. Messages stored before markers were kept have no `markers` list. `chunks` (`[{ chunkId, docTitle, docNum, contentMarkdown }]`) is the older per-chunk list, kept for headless-rag clients; use `sources`. Messages stored before `sources` existed have only `chunks`.
 - On a user message, `task` is the run that answers it, through `/v1` or MCP; questions stored before that have none. The last question on the active branch with no answer stored after it also carries `runState`. It is `running` while the run goes on, and after the run completed until the service's deadline, counted from the start of the run, since the answer may still be on its way to the store. It is `failed` when no answer will come: the run failed or stopped to wait for input, or the deadline has passed. It is `cancelled` when the run was cancelled. While it is `running`, read the thread again later. Only the key or signed-in person that asked gets `runState`, and only the state; it is absent when the answer is stored, when the run cannot be read, and on a question with no `task`.
 - `PUT` treats `title` and `topic` as the same field. Any other key answers `400 unknown_field`.
+
+### Projects
+
+A project groups the caller's own conversations under a name and a goal. On each turn of a conversation in a project, the platform reads the goal from the project and gives it to the model after the service's own instructions, and before the house style and the answer language. Nothing in the request sets it. A project is owned as a conversation is (Who owns a conversation): another owner's project answers `404 project_not_found`, as one that does not exist.
+
+| Call                                  | Body                              | Answer                                      |
+| ------------------------------------- | --------------------------------- | ------------------------------------------- |
+| `GET /api/projects`                   |                                   | `{ projects: [UserProject] }`, newest first |
+| `POST /api/projects`                  | `{ "name", "goal" }`              | `201 { project: UserProject }`              |
+| `GET /api/projects/{id}`              |                                   | `{ project: UserProject }`                  |
+| `PUT /api/projects/{id}`              | `{ "name"?, "goal"? }`            | `{ project: UserProject }`                  |
+| `DELETE /api/projects/{id}`           |                                   | `{ success: true, threads }`                |
+| `PUT /api/conversations/{id}/project` | `{ "projectId": string \| null }` | `{ conversation: Conversation }`            |
+
+- `UserProject` is `{ id, name, goal, created, updated }`. `name` is 1 to 100 characters and `goal` 1 to 4,000, after trimming; longer or empty answers `400 invalid_length`. `PUT` takes only `name` and `goal`; any other key answers `400 unknown_field`.
+- A conversation is in at most one project. `PUT /api/conversations/{id}/project` moves it into one of the caller's projects, or out with `null`; it gets the goal from its next question, and earlier answers do not change.
+- Deleting a project puts its conversations back in no project, and `threads` says how many. They answer without the goal from their next question.
 
 ### Who owns a conversation
 
@@ -257,6 +277,25 @@ Shapes:
 - Every strategy that answers from sources uses them: the RAG strategies and the agent loop give an attached document to the model as the first numbered sources, before the search results, and they are cited like other sources (`title` is the file name, `document_id` and chunk ids start with `attached:`). Such a source has no `url` and no entry in `citations`, since there is nothing to open. Plain chat gets the text in the prompt.
 - With a conversation, the user turn stores the file names, and `GET /api/conversations/{id}` returns them as `attachments` on that message. The `task` id for feedback is on the assistant message that answers it. The file content is not repeated in later turns; attach it again to ask about it again.
 - The files, and the text read from a PDF or Word file, are kept in tenant blob storage. Files sent with a conversation are deleted right away when the conversation is deleted (`DELETE /api/conversations/{id}`); otherwise the nightly retention job deletes them when the service's retention period has passed.
+
+### Kept documents («Dine dokumenter»)
+
+A person signed in with their own login keeps documents of their own in the organisation they act for, and a service with `uploads.kept` on searches them in that person's own chat turns, beside its datasets (ADR 0077). Nobody else gets them: not a colleague, not an API key (also one that names a user in `x-user-id`), not a Maskinporten client and not an operator, who all get `403` with type `urn:genai:problem:kept-documents-logins-only`. Another user's document answers the same `404` as one that does not exist. Every other error has type `urn:genai:problem:kept-documents` and a `code` where one applies.
+
+| Call                                | Send                                    | Get                                                                     |
+| ----------------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /api/kept-documents`           |                                         | `{ data: [KeptDocument] }`, newest first                                |
+| `POST /api/kept-documents`          | multipart, one file in the field `file` | `202 KeptDocument` with `status: reading`                               |
+| `GET /api/kept-documents/{id}`      |                                         | `KeptDocument`                                                          |
+| `GET /api/kept-documents/{id}/file` |                                         | the file as uploaded, inline; open a PDF at a cited page with `#page=N` |
+| `DELETE /api/kept-documents/{id}`   |                                         | `202`; it leaves the list at once                                       |
+
+- A `KeptDocument` is `{ id, name, mediaType, size, status, reason?, createdAt, lastUsed }`. `status` is `reading` while the worker reads it, `ready` once it is searched, or `refused` with a `reason`: `document_encrypted`, `document_no_text`, `unsupported_document_type` or `document_conversion_timeout` (still reading after 15 minutes). Poll the list while one is `reading`.
+- PDF, Word (`.docx`), text and Markdown, up to 10 MiB, checked by their content. Over the limit is `413` with code `document_too_large`, another type `415`, a Word file with a password `422` with type `urn:genai:problem:upload-encrypted`. In lockdown a person who may not use models gets `403` with code `model_use_refused`.
+- Where this genki keeps no documents (no database, worker or knowledge server), every call answers `503` with type `urn:genai:problem:kept-documents-unavailable`. Hide «Dine dokumenter» then.
+- A frontend signed in through a registered client, such as the hosted assistant, cannot reach these routes yet: no client channel covers them (#1171). Its person's turns still search the kept documents of that login.
+- Reading a document into an answer or opening its file restarts its clock: the nightly retention deletes one unused for `uploads.keptIdleDays` (365 days by default).
+- In an answer, a kept document is cited as «Eget dokument» with its page, never by its name. Its question and answer, and every turn of the same genki conversation (`conversation_id`), are shown to colleagues only when the service sets `uploads.keptTurns: visible`, and never to operators.
 
 ### Datasets and filters
 

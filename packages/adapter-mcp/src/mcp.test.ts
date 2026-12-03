@@ -63,6 +63,7 @@ const sources = [
 ];
 
 const histories: unknown[] = [];
+const goals: (string | undefined)[] = [];
 
 const tasks: string[] = [];
 
@@ -75,6 +76,7 @@ const strategies: Strategy[] = [
       tasks.push(ctx.task);
       const { query, history } = input.data as { query: string; history: unknown };
       histories.push(history);
+      goals.push(ctx.userInstructions);
       yield {
         type: 'kernel.notice',
         data: { event: 'agent/iteration-started', iteration: 1, 'max-iterations': 4 },
@@ -1248,6 +1250,24 @@ describe('MCP wire parity with headless-rag streams and KA', () => {
       ['stored-1', 'assistant', 'Svar på: hei'],
     ]);
     expect(turns[1]?.chunks).toHaveLength(3);
+  });
+
+  it('gives the run the goal of the project the stored thread is in, read by the store', async () => {
+    const { app } = setup({
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'stored-5',
+          history: [],
+          instructions: 'Svar i punkter.',
+        }),
+        append: async () => {},
+      },
+    });
+
+    await (await call(app, KA, { query: 'hei', conversation_id: 'stored-5' })).json();
+
+    expect(goals.at(-1)).toBe('Svar i punkter.');
   });
 
   it('stores the run id on the assistant turn, the id feedback on the answer names', async () => {

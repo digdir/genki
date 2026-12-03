@@ -12,6 +12,7 @@ const limits = [
   'usage.monthlyTokens',
   'batch.approvalLimitNok',
   'usage.tenantCallsPerMinute',
+  'uploads.keptIdleDays',
 ];
 
 const bundleOf = (settings: { values?: Json; pins?: Record<string, number> }) => ({

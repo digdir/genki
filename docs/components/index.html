@@ -31,6 +31,15 @@
         <h2 id="changelog">Change log</h2>
         <ul class="changelog">
           <li>
+            <strong>3 December 2026:</strong> <a href="projects.html">Projects</a> follows the
+            newest board (P1 to P3, «Prosjektene dine»): the side panel lists the reader's projects
+            under «Prosjekter» again, the cards get a folder, «Sist brukt» and a dashed «Nytt
+            prosjekt» card, the form dates the threads and searches older ones, and a project's page
+            dates its threads and asks a new thread's question in a field at its foot. In the next
+            look, <a href="shell.html">Shell</a> puts «Legg i prosjekt» on the line of the thread's
+            title.
+          </li>
+          <li>
             <strong>3 December 2026:</strong> <a href="approach.html">Approach</a>: the portal's v3
             service page, behind a flag, groups a run's steps by phase, and Avansert › Arbeidsmåte
             names the model each phase calls.
@@ -49,6 +58,12 @@
             one in the <code>tool</code> variant.
           </li>
           <li>
+            <strong>2 December 2026:</strong> <a href="documents.html">Documents</a>: the platform
+            keeps a reader's own documents for «Dine dokumenter» and searches them in their own chat
+            turns (ADR 0077). New open questions: how <code>OwnDocuments</code> shows a document
+            being read, and whether a footnote names a kept document.
+          </li>
+          <li>
             <strong>2 December 2026:</strong> <a href="approach.html">Approach</a> names the
             sentence check. With the agent loop's opt-in <code>strictAnswers</code>, it also shows
             the call that wrote the answer as its own step and warns when an answer was cut, and
@@ -56,11 +71,27 @@
             nowhere.
           </li>
           <li>
+            <strong>2 December 2026:</strong> <a href="projects.html">Projects</a> follows the left
+            panel board: «Prosjekter» is one link under «Ny tråd» and a folder in the folded panel,
+            and opens a projects page with each project as a card with its goal, how many threads
+            and when it changed. The side panel lists no projects.
+            <a href="threads.html">Threads</a>
+            gets a slot for such links under «Ny tråd».
+          </li>
+          <li>
             <strong>2 December 2026:</strong> <a href="footnotes.html">Footnotes</a> and
             <a href="approach.html">Fremgangsmåte</a>: an agent service with
             <code>verification: final</code> (ADR 0078) removes claims without support at the end
             and lists what is missing. New open question on Footnotes: whether the gap note should
             be drawn as its own part.
+          </li>
+          <li>
+            <strong>1 December 2026:</strong> <a href="projects.html">Projects</a> moves from Draft
+            to Building: a reader's own project with a name and a goal, above
+            <a href="threads.html">Threads</a> in the hosted assistant. The goal reaches the answer
+            calls in every thread of the project, after the service's instructions; a thread in a
+            project is listed on its page, and deleting the project puts its threads back. Own
+            documents in a project come later.
           </li>
           <li>
             <strong>1 December 2026:</strong> <a href="filter.html">Filter</a>: a collection's
@@ -754,9 +785,9 @@
                 <rect class="s-bar" x="36" y="85.5" width="48" height="5" rx="2.5" />
               </svg>
               <span class="stamp-name">Projects</span>
-              <span class="stamp-desc">Groups threads, documents and instructions.</span>
+              <span class="stamp-desc">Groups threads under a name and a goal.</span>
               <span class="badges"
-                ><span class="badge phase">Draft</span><span class="badge">Optional</span></span
+                ><span class="badge phase">Building</span><span class="badge">Optional</span></span
               >
             </a>
           </li>

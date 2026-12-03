@@ -198,6 +198,10 @@ export const settingSchemaLabels: SchemaLabels = {
       label: 'Grense per massekjøring før godkjenning (kr)',
       help: 'Kroner en massekjøring kan anslås å koste før noen med tjenesterett må godkjenne den med begrunnelse. 0 slår godkjenning av.',
     },
+    'uploads.keptIdleDays': {
+      label: 'Dager et eget dokument beholdes ubrukt',
+      help: 'Et dokument en person har lagt i «Dine dokumenter» slettes når det ikke er lest inn i et svar eller åpnet på så mange dager. Bare Digdir endrer det.',
+    },
     'retention.class': {
       label: 'Hvor lenge innhold beholdes',
       help: 'Hvor lenge spørsmål, svar og dokumenter beholdes etter at en kjøring er ferdig. Tjenester med høy risiko beholder dem minst 183 dager, begrenset risiko minst 30.',
@@ -407,6 +411,10 @@ export const settingSchemaLabels: SchemaLabels = {
     'batch.approvalLimitNok': {
       label: 'Limit per batch run before approval (NOK)',
       help: 'Kroner a batch run may be estimated to cost before someone who manages services must approve it with a reason. 0 turns approval off.',
+    },
+    'uploads.keptIdleDays': {
+      label: 'Days a kept document stays unused',
+      help: 'A document a person keeps in «Dine dokumenter» is deleted once it has not been read into an answer or opened for this many days. Only Digdir changes it.',
     },
     'retention.class': {
       label: 'How long content is kept',
@@ -717,6 +725,12 @@ export const settingSchemaLabels: SchemaLabels = {
       },
     },
     'retention.class': {
+      'x-group': {
+        nb: 'Oppbevaring',
+        en: 'Retention',
+      },
+    },
+    'uploads.keptIdleDays': {
       'x-group': {
         nb: 'Oppbevaring',
         en: 'Retention',

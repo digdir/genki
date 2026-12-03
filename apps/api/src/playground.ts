@@ -1001,8 +1001,13 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       | { parts: DraftInputPart[]; uploaded?: string }
       | { path: string; message: string; status?: 400 | 413 | 415 | 422 | 504 }
     > => {
-      const found =
-        typeof file === 'string' ? await deps.blobs.get({ tenant, path: file }) : undefined;
+      // Only a file the playground stored itself: never another place in the organisation's blobs,
+      // such as a person's kept documents under `users/` (ADR 0077).
+      const ours =
+        typeof file === 'string' &&
+        file.startsWith(`${uploadFolder}/`) &&
+        !file.split('/').some((segment) => segment === '..' || segment === '.' || segment === '');
+      const found = ours ? await deps.blobs.get({ tenant, path: file }) : undefined;
       if (typeof file === 'string' && !found)
         return { path: 'input.file', message: `no file ${file}` };
       const saved = found

@@ -7,9 +7,11 @@ import { documentViewLook } from './document-view.js';
 import { filterLook } from './filter.js';
 import { settingsLook } from './settings.js';
 import { sourcesLook } from './sources.js';
+import { projectsLook } from './projects.js';
 import { threadsLook } from './threads.js';
 
 export const builtInLooks: Partial<Record<BuiltInBlockId, BuiltInLookManifest>> = {
+  projects: projectsLook,
   threads: threadsLook,
   settings: settingsLook,
   chat: chatLook,

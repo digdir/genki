@@ -14,6 +14,7 @@ import * as shell from './shell/i18n.js';
 import * as sources from './sources/i18n.js';
 import * as states from './states/i18n.js';
 import * as threads from './threads/i18n.js';
+import * as projects from './projects/i18n.js';
 import * as variantPicker from './variant-picker/i18n.js';
 import * as welcome from './welcome/i18n.js';
 
@@ -32,6 +33,7 @@ export const nb = defineCatalogue({
   ...states.nb,
   ...variantPicker.nb,
   ...threads.nb,
+  ...projects.nb,
   ...composer.nb,
   ...welcome.nb,
   ...filter.nb,
@@ -51,6 +53,7 @@ export const en = {
   ...states.en,
   ...variantPicker.en,
   ...threads.en,
+  ...projects.en,
   ...composer.en,
   ...welcome.en,
   ...filter.en,

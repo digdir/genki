@@ -38,6 +38,7 @@ import { refuseOutsideTestRunnerScope } from './test-runner.js';
 import { requestTiming, type RequestTimingOptions } from './request-timing.js';
 import type { ServiceDrafts } from './service-drafts.js';
 import { kernelTaskReader, type TaskReader } from './timeline.js';
+import type { KeptTurnsOf } from './kept-turns.js';
 import {
   hidingInternalServices,
   hidingInternalTasks,
@@ -146,6 +147,8 @@ export type PlatformOptions = Authentication & {
   admin?: Admin;
   access?: Access;
   tasks?: TaskReader;
+  /** The runs that read a kept document, whose content others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   tenantDirectory?: PlatformApiOptions['tenantDirectory'];
   organisationName?: PlatformApiOptions['organisationName'];
   registeredName?: PlatformApiOptions['registeredName'];
@@ -350,6 +353,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
       admin,
       access,
       tasks,
+      ...(options.platform.keptTurns ? { keptTurns: options.platform.keptTurns } : {}),
       ...(options.platform.models ? { models: options.platform.models } : {}),
       ...(options.platform.tenantDirectory
         ? { tenantDirectory: options.platform.tenantDirectory }

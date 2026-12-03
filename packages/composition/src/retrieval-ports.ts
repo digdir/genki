@@ -4,6 +4,7 @@ import { combineKnowledge, type KnowledgePort } from '@genai/port-knowledge';
 import type { ModelPort } from '@genai/port-model';
 import type { RerankPort } from '@genai/port-rerank';
 import { fromFilterMap } from '@genai/retrieval';
+import { keptKnowledge, keptSource, searchesKept, type KeptSearchDeps } from './kept-search.js';
 
 interface KnowledgeConfig {
   datasets?: { dataset: string }[];
@@ -16,27 +17,48 @@ interface KnowledgeConfig {
 export interface RuntimeConfig {
   model?: { primary?: string; tenant?: string; roles?: { planner?: string } };
   knowledge?: KnowledgeConfig;
+  uploads?: { kept?: boolean };
 }
 
 export const hasDataset = (config: RuntimeConfig) => (config.knowledge?.datasets ?? []).length > 0;
+
+/** The service searches something: its datasets, or each person's own kept documents (ADR 0077). */
+export const searchesAnything = (config: RuntimeConfig) =>
+  hasDataset(config) || searchesKept(config);
+
+/** What a service with kept documents and no dataset searches when the caller has none it may read. */
+const nothing: KnowledgePort = {
+  info: () => ({ id: keptSource, residency: 'norway', filters: {}, profiles: ['content'] }),
+  search: async () => ({ hits: [], found: 0 }),
+  searchMany: async (requests) => requests.map(() => ({ hits: [], found: 0 })),
+  fetch: async () => [],
+  range: async () => [],
+  facets: async () => ({}),
+};
 
 export const openRetrievalPorts = async (
   ctx: InvocationContext,
   config: RuntimeConfig,
   request: { overrides?: Record<string, unknown> } = {},
+  kept?: KeptSearchDeps,
 ) => {
   const tenant = config.model?.tenant;
   const scoped = (kind: string, id: string): Ref => ({ kind, id, ...(tenant ? { tenant } : {}) });
   const datasets = [...new Set((config.knowledge?.datasets ?? []).map((d) => d.dataset))];
-  if (datasets.length === 0) throw new Error('the service has no dataset to search');
-  const sources = Object.fromEntries(
+  if (datasets.length === 0 && !searchesKept(config))
+    throw new Error('the service has no dataset to search');
+  const own = await keptKnowledge(ctx, config, kept);
+  const sources: Record<string, KnowledgePort> = Object.fromEntries(
     await Promise.all(
       datasets.map(
         async (d) => [d, await ctx.use<KnowledgePort>('knowledge', scoped('dataset', d))] as const,
       ),
     ),
   );
-  const knowledge = combineKnowledge(sources);
+  // The person's own documents are searched beside the service's datasets, under their own name.
+  // A dataset that happens to have the same id keeps it: the kept documents are then not searched.
+  if (own && !(keptSource in sources)) sources[keptSource] = own;
+  const knowledge = Object.keys(sources).length > 0 ? combineKnowledge(sources) : nothing;
   const rerank = config.knowledge?.reranker
     ? await ctx.use<RerankPort>('rerank', scoped('reranker', config.knowledge.reranker))
     : undefined;

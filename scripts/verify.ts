@@ -22,6 +22,31 @@ export interface Step {
   display: string;
 }
 
+// What `git rev-parse --local-env-vars` lists; git sets some of them for a hook.
+export const repoLocalGitVars = [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_PREFIX',
+  'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR',
+] as const;
+
+/** The environment without the variables that point git at the repository the caller is in. */
+export const withoutRepoGitVars = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const local = new Set<string>(repoLocalGitVars);
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !local.has(name)));
+};
+
 export const git = (root: string, args: string[], env?: NodeJS.ProcessEnv) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', env: env ?? process.env }).trim();
 
@@ -92,6 +117,48 @@ export const fileReadingTests = (root: string): string[] =>
 
 export const rerunsEverything = /(^|\/)(package\.json|(vitest|vite)\.config\.[cm]?[jt]s)$/;
 
+const startsBicep = /\[\s*['"]bicep['"]/;
+const listsDirectories = /\b(readdirSync|readdir|globSync)\(/;
+const namedDirectory = /['"`](?:\.\.\/)*(\.?[\w-]+)\//g;
+
+/** `reads` holds the top-level directories a Bicep test reads; a test without it always runs. */
+export interface DiskTest {
+  path: string;
+  reads?: string[];
+}
+
+export const placeTest = (path: string, source: string): DiskTest => {
+  if (!startsBicep.test(source) || listsDirectories.test(source)) return { path };
+  const named = [...source.matchAll(namedDirectory)].map((match) => match[1] ?? '');
+  const own = path.split('/')[0] ?? '';
+  return { path, reads: [...new Set(['infra', '.github', own, ...named])].sort() };
+};
+
+export const diskTests = (root: string): DiskTest[] =>
+  git(root, ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx'])
+    .split('\0')
+    .filter((path) => testRoots.test(path) && existsSync(join(root, path)))
+    .flatMap((path) => {
+      const source = readFileSync(join(root, path), 'utf8');
+      return readsFromDisk.test(source) || startsBicep.test(source)
+        ? [placeTest(path, source)]
+        : [];
+    });
+
+export const runsEveryDiskTest = (changed: string[]) =>
+  changed.some((path) => path.startsWith('.github/workflows/') || rerunsEverything.test(path));
+
+export const diskTestsToRun = (tests: DiskTest[], changed: string[], all: boolean): string[] =>
+  tests
+    .filter(
+      ({ reads }) =>
+        all ||
+        !reads ||
+        runsEveryDiskTest(changed) ||
+        changed.some((path) => reads.some((dir) => path.startsWith(`${dir}/`))),
+    )
+    .map(({ path }) => path);
+
 const npmStep = (name: string, args: string[]): Step => {
   const npm = npmCommand(args);
   return { name, ...npm, display: `npm ${args.join(' ')}` };
@@ -113,7 +180,10 @@ export const vitestWorkers = (load: number, cores: number) =>
 export const testReporter = './scripts/verify-reporter.ts';
 
 export const verifySteps = ({ scope, base, staticOnly, changedFiles, ...rest }: Plan): Step[] => {
-  const steps: Step[] = [npmStep('format', ['run', 'format:check'])];
+  const steps: Step[] = [
+    npmStep('format', ['run', 'format:check']),
+    npmStep('api changes', ['run', 'api:changes:check']),
+  ];
   if (scope.static)
     steps.push(
       npmStep('lint', ['run', 'lint']),
@@ -324,13 +394,21 @@ const main = () => {
   const changedFiles = changes
     .map((change) => change.path)
     .filter((path) => existsSync(join(root, path)));
+  const changedPaths = changes.map((change) => change.path);
+  const placed = staticOnly ? [] : diskTests(root);
+  const diskTestsRun = diskTestsToRun(placed, changedPaths, all);
+  const skipped = placed.length - diskTestsRun.length;
+  if (skipped)
+    console.log(
+      `\n${skipped} test file(s) that start Bicep left out: the change touches nothing they read (CI runs them).`,
+    );
   const cores = availableParallelism();
   const plan: Plan = {
     scope,
     base,
     staticOnly,
     changedFiles,
-    fileReadingTests: staticOnly ? [] : fileReadingTests(root),
+    fileReadingTests: diskTestsRun,
     maxWorkers: vitestWorkers(0, cores),
   };
   const passedOnRerun: string[] = [];

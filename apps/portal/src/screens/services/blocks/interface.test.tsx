@@ -401,7 +401,7 @@ describe('a layout kept in this browser before drafts held it', () => {
           { zone: 'primary', placed: { block: 'filter' } },
           { zone: 'secondary', placed: { block: 'filter' } },
           { zone: 'primary', placed: { block: 'nope' } },
-          { zone: 'primary', placed: { block: 'projects' } },
+          { zone: 'primary', placed: { block: 'notes' } },
           { zone: 'primary', placed: { block: 'threads', settings: { x: [1] } } },
           'filter',
         ],

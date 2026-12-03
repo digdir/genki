@@ -1,0 +1,356 @@
+/* After Designsystemet's layers, every token read through a --genai-projects-* variable. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  /* «Prosjekter» under «Ny tråd» (V1), tinted where the reader is. */
+  .uib-projects-link {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-projects-icon-gap, var(--ds-size-2));
+    inline-size: 100%;
+    padding: var(--genai-projects-link-padding-block, var(--ds-size-2))
+      var(--genai-projects-link-padding-inline, var(--ds-size-3));
+    border: 0;
+    border-radius: var(--genai-projects-link-radius, var(--ds-border-radius-xl));
+    background: none;
+    font: inherit;
+    font-weight: var(--genai-projects-link-weight, var(--ds-font-weight-medium));
+    text-align: start;
+    cursor: pointer;
+    color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
+  }
+  .uib-projects-link svg {
+    flex-shrink: 0;
+    font-size: var(--genai-projects-icon-size, var(--ds-font-size-5));
+    color: var(--genai-projects-icon-color, var(--ds-color-neutral-text-subtle));
+  }
+  /* Pinned to neutral, as the thread rows under it are. */
+  .uib-projects-link:hover {
+    background: var(--genai-projects-link-hover-background, var(--ds-color-neutral-surface-hover));
+  }
+  .uib-projects-link:focus-visible {
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
+  }
+  .uib-projects-link:is([aria-current='page'], [aria-current='true']) {
+    background: var(--genai-projects-current-background, var(--ds-color-background-tinted));
+    color: var(--genai-projects-current-color, var(--ds-color-text-default));
+  }
+  .uib-projects-link:is([aria-current='page'], [aria-current='true']) svg {
+    color: var(--genai-projects-current-color, var(--ds-color-text-default));
+  }
+
+  /* P1 to P3: «Prosjekter» as a small heading over the reader's projects and «Nytt prosjekt». */
+  .uib-projects {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-projects-list-gap, var(--ds-size-1));
+  }
+  .uib-projects-heading {
+    align-self: start;
+    padding: 0 var(--genai-projects-item-padding-inline, var(--ds-size-2));
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: var(--genai-projects-heading-size, var(--ds-font-size-1));
+    font-weight: var(--genai-projects-link-weight, var(--ds-font-weight-medium));
+    cursor: pointer;
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-projects-heading:hover {
+    text-decoration: underline;
+  }
+  .uib-projects-heading[aria-current='page'] {
+    color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
+  }
+  .uib-projects-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-projects-list-gap, var(--ds-size-1));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .uib-projects-item {
+    display: flex;
+    align-items: start;
+    gap: var(--genai-projects-icon-gap, var(--ds-size-2));
+    inline-size: 100%;
+    padding: var(--genai-projects-item-padding-block, var(--ds-size-1))
+      var(--genai-projects-item-padding-inline, var(--ds-size-2));
+    border: 0;
+    border-radius: var(--genai-projects-item-radius, var(--ds-border-radius-xl));
+    background: none;
+    font: inherit;
+    font-size: var(--genai-projects-note-size, var(--ds-font-size-2));
+    text-align: start;
+    cursor: pointer;
+    color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
+  }
+  .uib-projects-item svg {
+    flex-shrink: 0;
+    font-size: var(--genai-projects-icon-size, var(--ds-font-size-5));
+    color: var(--genai-projects-icon-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-projects-item:hover {
+    background: var(--genai-projects-link-hover-background, var(--ds-color-neutral-surface-hover));
+  }
+  .uib-projects-item[aria-current='page'] {
+    background: var(--genai-projects-item-current-surface, var(--ds-color-neutral-surface-active));
+  }
+  .uib-projects-heading:focus-visible,
+  .uib-projects-item:focus-visible {
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
+  }
+
+  /* The folded panel's «Prosjekter» (V4), tinted where the reader is, as the link above. */
+  .uib-projects-rail:is([aria-current='page'], [aria-current='true']) {
+    background: var(--genai-projects-current-background, var(--ds-color-background-tinted));
+    color: var(--genai-projects-current-color, var(--ds-color-text-default));
+  }
+
+  /* The projects page (V3): its heading and lead beside «Nytt prosjekt», then the cards. */
+  .uib-project-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-projects-page-gap, var(--ds-size-6));
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: var(--genai-projects-list-width, 60rem);
+    margin-inline: auto;
+    padding: var(--genai-projects-page-padding, var(--ds-size-6));
+    container-type: inline-size;
+  }
+  .uib-project-list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: var(--genai-projects-head-gap, var(--ds-size-4));
+  }
+  .uib-project-list-lead {
+    margin-block-start: var(--genai-projects-lead-gap, var(--ds-size-2));
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-project-list-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--genai-projects-section-gap, var(--ds-size-2));
+  }
+  /* Two columns, as the board draws them; one in a narrow column. */
+  .uib-project-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--genai-projects-cards-gap, var(--ds-size-4));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  @container (min-width: 36rem) {
+    .uib-project-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .uib-project-card {
+    position: relative;
+    block-size: 100%;
+  }
+  .uib-project-card-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    cursor: pointer;
+    color: inherit;
+  }
+  /* The whole card opens the project; the focus ring goes round the card. */
+  .uib-project-card-open::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .uib-project-card-open:focus-visible {
+    outline: none;
+  }
+  .uib-project-card:has(.uib-project-card-open:focus-visible) {
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
+  }
+  .uib-project-card:has(.uib-project-card-open:hover) {
+    background: var(--genai-projects-card-hover-background, var(--ds-color-surface-hover));
+  }
+  .uib-project-card-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--genai-projects-card-icon-size, 2.25rem);
+    block-size: var(--genai-projects-card-icon-size, 2.25rem);
+    border-radius: var(--genai-projects-card-icon-radius, var(--ds-border-radius-xl));
+    background: var(--genai-projects-card-icon-background, var(--ds-color-accent-surface-tinted));
+    color: var(--genai-projects-card-icon-color, var(--ds-color-accent-text-default));
+    font-size: var(--genai-projects-icon-size, var(--ds-font-size-5));
+  }
+  /* «+ Nytt prosjekt» as the last card, dashed (the projects board). */
+  .uib-project-card-new {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--genai-projects-section-gap, var(--ds-size-2));
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: var(--genai-projects-new-card-height, 11rem);
+    padding: var(--genai-projects-page-padding, var(--ds-size-6));
+    border: var(--genai-projects-new-card-border-width, var(--ds-border-width-focus)) dashed
+      var(--genai-projects-new-card-border-color, var(--ds-color-neutral-border-default));
+    border-radius: var(--genai-projects-new-card-radius, var(--ds-border-radius-xl));
+    background: none;
+    font: inherit;
+    cursor: pointer;
+    color: var(--genai-projects-new-card-color, var(--ds-color-accent-text-default));
+  }
+  .uib-project-card-new:hover {
+    background: var(--genai-projects-card-hover-background, var(--ds-color-surface-hover));
+  }
+  .uib-project-card-new:focus-visible {
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
+  }
+  .uib-project-card-new-name {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-projects-icon-gap, var(--ds-size-1));
+    font-weight: var(--genai-projects-link-weight, var(--ds-font-weight-medium));
+  }
+  .uib-project-card-new-hint {
+    font-size: var(--genai-projects-note-size, var(--ds-font-size-2));
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  /* A goal of up to 4,000 characters stands in three lines on its card. */
+  .uib-project-card-goal {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .uib-project-card-meta {
+    margin-block-start: auto;
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-project-page,
+  .uib-project-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-projects-page-gap, var(--ds-size-6));
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: var(--genai-projects-page-width, 44rem);
+    margin-inline: auto;
+    padding: var(--genai-projects-page-padding, var(--ds-size-6));
+  }
+  /* P2: the goal and the threads, then «Start en tråd i prosjektet …» at the foot of the column. */
+  .uib-project-page {
+    min-block-size: 100%;
+  }
+  .uib-project-page-body {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: var(--genai-projects-page-gap, var(--ds-size-6));
+  }
+  .uib-project-ask {
+    position: sticky;
+    inset-block-end: 0;
+    padding-block: var(--genai-projects-page-padding, var(--ds-size-6));
+    background: var(--genai-projects-ask-background, var(--ds-color-neutral-background-default));
+  }
+  .uib-project-goal,
+  .uib-project-threads {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: var(--genai-projects-section-gap, var(--ds-size-2));
+  }
+  .uib-project-goal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+  }
+  .uib-project-goal-text {
+    white-space: pre-wrap;
+  }
+  .uib-project-threads {
+    align-items: stretch;
+    padding-block-start: var(--genai-projects-threads-gap, var(--ds-size-5));
+    border-block-start: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
+      var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
+  }
+  .uib-project-threads ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* A thread's row: its name, and when it changed at the end (P2). */
+  .uib-project-thread {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--genai-projects-head-gap, var(--ds-size-3));
+    padding-block: var(--genai-projects-row-padding, var(--ds-size-3));
+    border-block-end: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
+      var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
+    text-decoration: none;
+    color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
+  }
+  .uib-project-thread:hover .uib-project-thread-name {
+    text-decoration: underline;
+  }
+  .uib-project-thread:focus-visible {
+    outline: var(--dsc-focus-outline);
+    outline-offset: var(--genai-projects-focus-offset, var(--ds-border-width-focus));
+  }
+  .uib-project-thread-name {
+    font-weight: var(--genai-projects-link-weight, var(--ds-font-weight-medium));
+  }
+  .uib-project-thread-when {
+    flex-shrink: 0;
+    font-size: var(--genai-projects-note-size, var(--ds-font-size-2));
+    white-space: nowrap;
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  /* P1: a thread to move in, with its date under it, over a thin line. */
+  .uib-project-form-thread {
+    padding-block: var(--genai-projects-item-padding-block, var(--ds-size-2));
+    border-block-end: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
+      var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
+  }
+  .uib-project-form-count {
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+  }
+  .uib-project-form-count:empty {
+    display: none;
+  }
+  .uib-project-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-projects-actions-gap, var(--ds-size-2));
+  }
+  /* «Nytt prosjekt» under a thin line in «Flytt tråden til» (P3). */
+  .uib-move-thread-new {
+    margin-block-start: var(--genai-projects-list-gap, var(--ds-size-1));
+    padding-block-start: var(--genai-projects-list-gap, var(--ds-size-1));
+    border-block-start: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
+      var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
+  }
+  .uib-move-thread-note {
+    margin: 0;
+    padding: var(--genai-projects-note-padding, var(--ds-size-2) var(--ds-size-3));
+    color: var(--genai-projects-note-color, var(--ds-color-neutral-text-subtle));
+    font-size: var(--genai-projects-note-size, var(--ds-font-size-2));
+  }
+}

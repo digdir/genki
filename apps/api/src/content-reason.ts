@@ -1,3 +1,4 @@
+import { keptTurnOf, type KeptTurnsOf } from './kept-turns.js';
 import type { Principal } from '@genai/contracts';
 import { KernelError, type Kernel } from '@genai/kernel';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -195,6 +196,7 @@ export const contentGatedKernel = (
   kernel: Kernel,
   admin: ContentReasons | undefined,
   reader: Principal,
+  keptTurns?: KeptTurnsOf,
 ): Kernel => {
   const check = async (principal: Principal, id: string, use: string) => {
     if (principal.kind !== 'operator') return;
@@ -203,6 +205,9 @@ export const contentGatedKernel = (
       task.principal.kind === 'operator' &&
       task.principal.id === JSON.stringify([principal.issuer, principal.subject]);
     if (own || !actsAsOperator(principal, task.tenant)) return;
+    // A run that read a person's own kept document is never an operator's to read (ADR 0077).
+    if (keptTurns && (await keptTurns(task.tenant, [keptTurnOf(task)])).has(id))
+      throw new KernelError('not_found', `task ${id} not found`);
     const given = admin?.contentReason(principal, task.tenant);
     if (!given) throw new KernelError('not_found', `task ${id} not found`);
     await admin?.recordContentRead(principal, task.tenant, given.reason, use);

@@ -32,7 +32,6 @@ export const needWords = [
   'channel:facets',
   'channel:feedback',
   'component:sources|document-view',
-  'genki:projects',
 ] as const;
 export type Need = (typeof needWords)[number];
 
@@ -118,13 +117,13 @@ export const blockCatalogue: readonly BlockSpec[] = [
   {
     id: 'projects',
     zones: ['primary'],
-    // Last in Venstre, under Innstillinger, while it is «kommer».
-    order: { primary: 4 },
-    members: [],
-    needs: ['genki:projects'],
+    // «Prosjekter» is one link under «Ny tråd» (V1), opening the projects page (V3).
+    order: { primary: 0 },
+    members: ['Projects', 'ProjectList', 'ProjectForm', 'ProjectPage', 'MoveThread'],
+    needs: ['channel:conversations'],
     covers: ['organise-work'],
     options: [],
-    status: 'planned',
+    status: 'built',
   },
   {
     id: 'threads',

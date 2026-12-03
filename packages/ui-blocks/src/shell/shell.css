@@ -167,6 +167,15 @@
       var(--genai-shell-border-color, var(--ds-color-neutral-border-default));
   }
 
+  /* The title and its controls on one line, the controls at its end (P3). */
+  .uib-shell-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--genai-shell-title-row-gap, var(--ds-size-3));
+  }
+
   /* The foot: under the scroller when pinned, at its end by default (kunnskapsassistenten#123). */
   .uib-shell-foot {
     flex: 0 0 auto;

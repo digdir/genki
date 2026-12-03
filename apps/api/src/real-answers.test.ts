@@ -85,6 +85,8 @@ interface World {
   events: Record<string, Event[]>;
   studio?: boolean;
   bareStore?: boolean;
+  /** Runs that read a person's kept document. */
+  kept?: string[];
 }
 
 const boot = (world: World) => {
@@ -127,6 +129,16 @@ const boot = (world: World) => {
     events: async function* (task: string) {
       yield* world.events[task] ?? [];
     },
+    ...(world.kept
+      ? {
+          kept: {
+            store: {
+              keptTurns: async (_tenant: string, tasks: { id: string }[]) =>
+                new Set(tasks.map((t) => t.id).filter((id) => world.kept?.includes(id))),
+            },
+          },
+        }
+      : {}),
   } as unknown as MountDeps;
   const viewed = {
     ...deps,
@@ -277,6 +289,21 @@ describe('real answers as stage data', () => {
 
     expect(body).not.toContain('systeminstruks');
     expect(body).not.toContain('system');
+  });
+
+  it("leaves out a colleague's run that read their kept document, and keeps the viewer's own", async () => {
+    const byIngrid = { principal: { kind: 'employee', id: JSON.stringify(['test', 'ingrid']) } };
+    const send = boot({
+      tasks: [run('t1', byIngrid), run('t2', byIngrid), run('t3')],
+      events: {
+        t1: answered('t1', 'Hva står i budsjettet mitt?', 'Det står 14 millioner'),
+        t2: answered('t2', 'Spørsmål', 'Svar'),
+        t3: answered('t3', 'Hva står i notatet mitt?', 'Svar fra notatet'),
+      },
+      kept: ['t1', 't3'],
+    });
+
+    expect((await read(await send('kari'))).data.map((r) => r.task).sort()).toEqual(['t2', 't3']);
   });
 
   it('leaves out runs whose content is erased', async () => {
