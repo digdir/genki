@@ -15,6 +15,7 @@ description: One runtime builder that both composition roots call. It builds the
   admin modules and platform strategies on top; the worker runs triggers on the same kernel.
 responsibilities:
   - Build routers, ports, strategies, registry and kernel from catalogs, secrets and stores
+  - Search a person's own kept documents beside the service's datasets, only in their own chat turns, and mark a turn that read one and its conversation (ADR 0077)
   - Create the one model gate, with lockdown admission, plug-in egress guards and the log for calls
     outside a run (outside-run:<tenant>:<day>)
   - Wrap every service strategy in settings, guardrails, hooks and document scope
@@ -53,6 +54,7 @@ files:
   - packages/composition/src/operation-governance.ts
   - packages/composition/src/operation-descriptors.ts
   - packages/composition/src/connection-migration.ts
+  - packages/composition/src/kept-search.ts
 input: Catalogs, secrets, definition and config stores, policy
 output: A kernel with every strategy registered, and the registries behind it
 replaces: []

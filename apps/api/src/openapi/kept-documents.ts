@@ -64,7 +64,7 @@ export const keptDocumentRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/api/kept-documents',
-    summary: 'List your own kept documents («Mine dokumenter») in the organisation you act for',
+    summary: 'List your own kept documents («Dine dokumenter») in the organisation you act for',
     description:
       'The tenant and the user come from your verified login only. Documents being deleted are not listed.',
     responses: {

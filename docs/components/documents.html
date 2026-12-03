@@ -513,6 +513,15 @@
                 Should the reader see the name in the footnote, which only they may read, from
                 <code>GET /api/kept-documents/{id}</code>?
               </li>
+              <li>
+                A reader signed in through the hosted assistant cannot reach
+                <code>/api/kept-documents</code> yet, since no client channel covers it, and the
+                platform login gives them another subject in each hosted client. Does the block get
+                a channel of its own, and one set of documents across hosted clients (<a
+                  href="https://github.com/digdir/genki/issues/1171"
+                  >#1171</a
+                >)?
+              </li>
             </ul>
           </div>
         </div>

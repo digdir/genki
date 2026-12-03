@@ -37,12 +37,14 @@ responsibilities:
   - End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold
   - Cancel a knowledge run whose document dead letters reach its pipeline's failure budget
   - Check that the knowledge server is bound to its platform server, and answer /readyz with 503 while it is not
+  - Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row (ADR 0077)
 files:
   - apps/worker/src/main.ts
   - apps/worker/src/worker.ts
   - apps/worker/src/follow.ts
   - apps/worker/src/boot-guard.ts
   - apps/worker/src/knowledge-binding.ts
+  - apps/worker/src/kept-documents.ts
   - apps/worker/src/platform-work.ts
   - apps/worker/src/knowledge-jobs.ts
   - apps/worker/src/reconciler.ts

@@ -226,7 +226,7 @@ export const serviceSpec = z.strictObject({
     })
     .default({ datasets: [], runtimeDocuments: false }),
   // Where a person's uploads go (ADR 0077). `kept`: the service searches each person's own kept
-  // documents («Mine dokumenter») beside its datasets. `keptTurns`: whether colleagues with
+  // documents («Dine dokumenter») beside its datasets. `keptTurns`: whether colleagues with
   // Administrere tjenester see the question and answer of a turn that read one; operators and trace
   // sinks never do.
   uploads: z

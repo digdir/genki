@@ -425,7 +425,7 @@ const serviceNb = {
   'spec.uploads': { label: 'Opplastinger' },
   'spec.uploads.kept': {
     label: 'Søk i brukerens egne dokumenter',
-    help: 'Hver person får svar fra dokumentene de selv har lagret under «Mine dokumenter».',
+    help: 'Hver person får svar fra dokumentene de selv har lagret under «Dine dokumenter».',
   },
   'spec.uploads.keptTurns': {
     label: 'Vis svar fra egne dokumenter til administratorer',
@@ -581,7 +581,7 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.uploads': { label: 'Uploads' },
   'spec.uploads.kept': {
     label: "Search the user's own documents",
-    help: 'Each person gets answers from the documents they kept under «Mine dokumenter».',
+    help: 'Each person gets answers from the documents they kept under «Your documents».',
   },
   'spec.uploads.keptTurns': {
     label: 'Show answers from own documents to admins',

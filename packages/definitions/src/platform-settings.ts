@@ -238,7 +238,7 @@ export const nativeSettings: PlatformSetting[] = [
     z.number().int().min(1).max(3650),
     365,
     'retention',
-    'Days a kept document («Mine dokumenter») lasts after it was last read into a turn or opened; the nightly retention job then deletes it.',
+    'Days a kept document («Dine dokumenter») lasts after it was last read into a turn or opened; the nightly retention job then deletes it.',
   ),
   limit(
     'usage.tenantCallsPerMinute',

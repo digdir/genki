@@ -88,7 +88,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   blobs: BlobStore;
   /** The one intake for files a person sends: checks, and PDF and Word read by the worker (ADR 0077). */
   uploads: RuntimeDocumentStore;
-  /** A person's kept documents («Mine dokumenter», ADR 0077); absent without a database and a worker. */
+  /** A person's kept documents («Dine dokumenter», ADR 0077); absent without a database and a worker. */
   kept?: KeptDocumentsService;
   prices: Record<string, ModelPrice>;
   quota?(

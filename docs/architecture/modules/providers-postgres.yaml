@@ -26,6 +26,7 @@ files:
   - packages/providers-postgres/src/crypto.ts
   - packages/providers-postgres/src/rewrap.ts
   - packages/providers-postgres/src/retention.ts
+  - packages/providers-postgres/src/kept-documents.ts
   - packages/providers-postgres/src/provider-objects.ts
   - packages/providers-postgres/src/job-runs.ts
   - packages/providers-postgres/src/models.ts
