@@ -885,11 +885,23 @@ const AssistantBody = ({
   // ── Threads ──
   // With «Prosjekter», a thread in a project is listed on its project's page only (#1172).
   const looseThreads = a.projectsOn ? a.threadRows?.filter((row) => !row.projectId) : a.threadRows;
-  // «Prosjekter» (V1): `page` on the projects page, `true` on a project's page or form.
+  // The folded panel's «Prosjekter»: `page` on the projects page, `true` on a project's page or form.
   const projectsCurrent: 'page' | 'true' | undefined =
     a.projectView?.kind === 'list' ? 'page' : a.projectView ? 'true' : undefined;
+  const onScreen = a.projectView;
+  // P1 to P3: «Prosjekter» over the reader's projects and «Nytt prosjekt», the one on screen marked.
   const projectsLink = a.projectsOn ? (
-    <Projects current={projectsCurrent} onOpen={() => a.showProjects()} />
+    <Projects
+      current={onScreen?.kind === 'list' ? 'page' : undefined}
+      onOpen={() => a.showProjects()}
+      projects={a.projectList ?? []}
+      currentProjectId={
+        onScreen?.kind === 'page' || onScreen?.kind === 'edit' ? onScreen.id : undefined
+      }
+      newCurrent={onScreen?.kind === 'new'}
+      onOpenProject={(project) => a.showProject(project.id)}
+      onNewProject={() => a.newProject()}
+    />
   ) : undefined;
   const threadList = (
     <Threads
@@ -1434,7 +1446,7 @@ const AssistantBody = ({
         ? a.projectList?.find((p) => p.id === view.id)
         : undefined;
     if (view.kind === 'list') {
-      // A card counts threads, so it waits for them. «Endret»: the later of the edit and newest thread.
+      // A card counts threads, so it waits for them. «Sist brukt»: the later of the edit and newest thread.
       main = (
         <ProjectList
           projects={(threadsRead ? a.projectList : undefined)?.map((project) => {
@@ -1455,7 +1467,7 @@ const AssistantBody = ({
           }}
           onOpenProject={(project) => a.showProject(project.id)}
           onNewProject={() => a.newProject()}
-          headingLevel={framed ? 2 : 1}
+          headingLevel={next || framed ? 2 : 1}
         />
       );
     } else
@@ -1467,9 +1479,12 @@ const AssistantBody = ({
             created={view.created}
             threadHref={(thread) => a.hrefOf(thread.id)}
             onOpenThread={(thread) => a.leave(thread.id)}
-            onNewThread={() => a.newThreadInProject(shown.id)}
+            onAsk={(question) => a.askInProject(shown.id, question)}
             onEdit={() => a.editProject(shown.id)}
             onDelete={() => a.deleteProject(shown.id)}
+            assistantName={name}
+            // The next look names the project in the top bar.
+            showTitle={!next}
             headingLevel={framed ? 2 : 1}
           />
         ) : view.kind === 'page' ? null : (
@@ -1481,7 +1496,7 @@ const AssistantBody = ({
               .toSorted((x, y) => time(y.updatedAt) - time(x.updatedAt))}
             onSubmit={a.saveProject}
             onCancel={a.cancelProject}
-            headingLevel={framed ? 2 : 1}
+            headingLevel={next || framed ? 2 : 1}
           />
         );
   } else if (a.page === 'settings' && settingsOn) {
@@ -1599,6 +1614,18 @@ const AssistantBody = ({
 
   const settingsPage = a.page === 'settings' && settingsOn;
   const projectPage = a.page === 'project';
+  // The top bar's title on «Prosjekter»: the page, the project, or the form (P1, P2).
+  const onProject = projectPage ? a.projectView : undefined;
+  const projectTitle =
+    onProject?.kind === 'list'
+      ? t('projects.heading')
+      : onProject?.kind === 'new'
+        ? t('projects.newProject')
+        : onProject?.kind === 'edit'
+          ? t('projects.editHeading')
+          : onProject?.kind === 'page'
+            ? a.projectList?.find((p) => p.id === onProject.id)?.name
+            : undefined;
   // P3: «Legg i prosjekt» over the conversation of a thread genki keeps.
   const thread = a.currentId ? a.threadRows?.find((row) => row.id === a.currentId) : undefined;
   const moveThread =
@@ -1613,7 +1640,8 @@ const AssistantBody = ({
   return (
     <Shell
       primary={primary}
-      {...(moveThread ? { mainPinned: moveThread } : {})}
+      // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
+      {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
       secondary={nextSettings ? undefined : secondary}
       request={a.request}
       // The next look: cards, and the thread's title as the page's `h1` over the conversation.
@@ -1621,7 +1649,7 @@ const AssistantBody = ({
       {...(next
         ? {
             frame: 'cards' as const,
-            mainTitle: settingsPage || projectPage ? undefined : a.threadTitle,
+            mainTitle: settingsPage ? undefined : projectPage ? projectTitle : a.threadTitle,
           }
         : {})}
       // Beside the filter's panel the conversation is 624 wide at 1720 (dev-filter-panel), so both

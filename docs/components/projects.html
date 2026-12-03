@@ -50,7 +50,10 @@
                 >
               </dd>
               <dt>Canvas</dt>
-              <dd>00-Venstre sidepanel (V1, V3, V4); 00-Prosjekter (P1 to P3, F8, SP7)</dd>
+              <dd>
+                00-Prosjekter (P1, P1b, P2, P3, «Prosjektene dine», F8, SP7); 00-Venstre sidepanel
+                (V4)
+              </dd>
             </dl>
           </div>
           <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
@@ -93,28 +96,38 @@
             <h2>Variants</h2>
             <ul>
               <li>
-                <code>Projects</code> (V1): «Prosjekter» in the side panel, one link with a folder
-                under «Ny tråd» and above the threads, over a thin line. The panel lists no
-                projects. The folded panel (V4) has «Prosjekter» as a folder under «Ny tråd».
+                <code>Projects</code> (P1 to P3): «Prosjekter» in the side panel under «Ny tråd»,
+                which opens the projects page, then the reader's projects, each with a folder, and
+                «Nytt prosjekt» last. The project on screen, or «Nytt prosjekt» while its form is,
+                is marked. Without the projects from the host it is one link with a folder. The
+                folded panel (V4) has «Prosjekter» as a folder under «Ny tråd».
               </li>
               <li>
-                <code>ProjectList</code> (V3): the projects page «Prosjekter» opens: what a project
-                is, «Nytt prosjekt», and each project as a card in two columns, with its name, its
-                goal and a line such as «2 tråder · Endret i dag».
+                <code>ProjectList</code> («Prosjektene dine»): the projects page «Prosjekter» opens:
+                what a project is, «Nytt prosjekt», and each project as a card in two columns, with
+                a folder, its name, its goal and the lines «2 tråder» and «Sist brukt i dag». A
+                dashed card «+ Nytt prosjekt», «Eller flytt en tråd inn i et prosjekt», comes last.
               </li>
               <li>
-                <code>ProjectForm</code> (P1): «Nytt prosjekt» with «Navn på prosjektet», «Hva er
-                målet med prosjektet?» and «Tråder du har fra før», the five newest threads in no
-                project. «Endre» opens the same form with the name and the goal filled in.
+                <code>ProjectForm</code> (P1, P1b): «Hva skal du jobbe med?» with «Navn på
+                prosjektet», «Hva er målet med prosjektet?» with an example goal, and «Tråder du har
+                fra før»: the five newest threads in no project, each with when it changed, a search
+                that finds older ones, and how many are picked. «Endre» opens the same form, «Endre
+                prosjektet», with the name and the goal filled in.
               </li>
               <li>
-                <code>ProjectPage</code> (P2): the goal with «Endre», «Tråder i prosjektet», «Start
-                en tråd i prosjektet» and «Slett prosjektet».
+                <code>ProjectPage</code> (P2): the goal with «Endre», «Tråder i prosjektet» with
+                each thread and when it changed («I dag», «I går» or the date), «Slett prosjektet»,
+                and a question field at the foot, «Start en tråd i prosjektet …», whose question
+                starts a new thread in the project. In the hosted assistant's next look the
+                project's name is the top bar's title; in the classic look it is the page's own
+                heading.
               </li>
               <li>
-                <code>MoveThread</code> (P3): «Legg i prosjekt» over the conversation, which lists
-                «Flytt tråden til» the other projects, «Nytt prosjekt», and «Ingen prosjekt» for a
-                thread in one.
+                <code>MoveThread</code> (P3): «Legg i prosjekt», on the line of the thread's title
+                in the next look and over the conversation in the classic look, which lists «Flytt
+                tråden til» the other projects, «Nytt prosjekt», and «Ingen prosjekt» for a thread
+                in one.
               </li>
             </ul>
             <h2>What it does</h2>
@@ -140,10 +153,10 @@
                 from its next question; earlier answers do not change.
               </li>
               <li>
-                A card's «Endret» is the later of when the name or the goal last changed and when
-                the project's newest thread was started: genki's API gives a thread no later time.
-                Moving a thread in or out changes it only through that start time; the move itself
-                is not counted. A card waits for the reader's threads before it counts them.
+                A card's «Sist brukt» is the later of when the name or the goal last changed and
+                when the project's newest thread was started: genki's API gives a thread no later
+                time. Moving a thread in or out changes it only through that start time; the move
+                itself is not counted. A card waits for the reader's threads before it counts them.
               </li>
               <li>
                 Deleting a project puts its threads back in «Tråder», where they answer without the
@@ -170,28 +183,33 @@
                 <code>goal</code> and the <code>threads</code> picked to move in.
               </li>
               <li>
-                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page
-                and <code>true</code> on a project's own page or its form; and <code>onOpen</code>.
+                <code>Projects</code>: <code>current</code>, <code>page</code> on the projects page;
+                <code>onOpen</code>; <code>projects</code>, the reader's projects, left out for the
+                link alone; <code>currentProjectId</code> and <code>newCurrent</code>, what is
+                marked; <code>onOpenProject</code> and <code>onNewProject</code>.
               </li>
               <li>
                 <code>ProjectList</code>: <code>projects</code>, undefined while they load, each a
                 <code>ProjectListEntry</code> of the <code>project</code>, how many
                 <code>threads</code> are in it and when it last <code>changedAt</code>;
                 <code>failed</code> and <code>onRetry</code>; <code>onOpenProject</code>;
-                <code>onNewProject</code>; <code>now</code>, which «Endret i dag» is reckoned from;
-                <code>headingLevel</code>, 1 by default.
+                <code>onNewProject</code>; <code>now</code>, which «Sist brukt i dag» is reckoned
+                from; <code>headingLevel</code>, 1 by default.
               </li>
               <li>
                 <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
                 <code>threads</code> in no project and how many of the newest to offer,
                 <code>latest</code> (5); <code>onSubmit</code>, a promise whose rejection keeps the
-                form with «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>.
+                form with «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
+                <code>now</code>, which «I dag» and «I går» are reckoned from.
               </li>
               <li>
                 <code>ProjectPage</code>: <code>project</code>, its <code>threads</code>,
                 <code>created</code> for the note that it was just made, <code>threadHref</code> and
-                <code>onOpenThread</code>, <code>onNewThread</code>, <code>onEdit</code>,
-                <code>onDelete</code> and <code>headingLevel</code>.
+                <code>onOpenThread</code>, <code>onAsk</code> with the question from the field,
+                <code>onEdit</code>, <code>onDelete</code>, <code>assistantName</code> for the line
+                under the field, <code>showTitle</code>, false when the host shows the name as the
+                page's title, <code>headingLevel</code> and <code>now</code>.
                 <code>DeleteProjectDialog</code>: <code>name</code>, undefined while nothing is
                 asked, <code>threads</code>, <code>onConfirm</code> and <code>onCancel</code>.
               </li>
@@ -236,9 +254,37 @@
                   <td>gap between the buttons under the form, the page and in the delete dialog</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-projects-ask-background</code></td>
+                  <td><code>--ds-color-neutral-background-default</code></td>
+                  <td>
+                    background of «Start en tråd i prosjektet», which stays at the foot of a
+                    project's page
+                  </td>
+                </tr>
+                <tr>
                   <td><code>--genai-projects-card-hover-background</code></td>
                   <td><code>--ds-color-surface-hover</code></td>
                   <td>a card under the pointer on the projects page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-background</code></td>
+                  <td><code>--ds-color-accent-surface-tinted</code></td>
+                  <td>tile behind the folder on a project's card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>the folder on a project's card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the folder's tile on a card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-card-icon-size</code></td>
+                  <td><code>2.25rem</code></td>
+                  <td>width and height of the folder's tile on a card</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-cards-gap</code></td>
@@ -271,6 +317,11 @@
                   <td>gap between the projects page's heading and «Nytt prosjekt»</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-projects-heading-size</code></td>
+                  <td><code>--ds-font-size-1</code></td>
+                  <td>«Prosjekter» over the projects in the side panel</td>
+                </tr>
+                <tr>
                   <td><code>--genai-projects-icon-color</code></td>
                   <td><code>--ds-color-neutral-text-subtle</code></td>
                   <td>the folder before «Prosjekter»</td>
@@ -284,6 +335,29 @@
                   <td><code>--genai-projects-icon-size</code></td>
                   <td><code>--ds-font-size-5</code></td>
                   <td>size of the folder</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-current-background</code></td>
+                  <td><code>--ds-color-neutral-surface-active</code></td>
+                  <td>
+                    the project in the side panel that is on screen, and «Nytt prosjekt» while its
+                    form is
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-padding-block</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>padding above and below a project in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-padding-inline</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>padding before and after a project in the side panel</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-item-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of a project in the side panel</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-lead-gap</code></td>
@@ -316,9 +390,39 @@
                   <td>its weight</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-projects-list-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>gap between the projects in the side panel</td>
+                </tr>
+                <tr>
                   <td><code>--genai-projects-list-width</code></td>
                   <td><code>60rem</code></td>
                   <td>widest the projects page gets</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-default</code></td>
+                  <td>dashed border of the «Nytt prosjekt» card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-border-width</code></td>
+                  <td><code>--ds-border-width-focus</code></td>
+                  <td>width of that dashed border</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-color</code></td>
+                  <td><code>--ds-color-accent-text-default</code></td>
+                  <td>«+ Nytt prosjekt» on its card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-height</code></td>
+                  <td><code>11rem</code></td>
+                  <td>least height of the «Nytt prosjekt» card</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-new-card-radius</code></td>
+                  <td><code>--ds-border-radius-xl</code></td>
+                  <td>corners of the «Nytt prosjekt» card</td>
                 </tr>
                 <tr>
                   <td><code>--genai-projects-note-color</code></td>
@@ -353,6 +457,16 @@
                   <td>widest a project's page and the form get</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-projects-row-border-color</code></td>
+                  <td><code>--ds-color-neutral-border-subtle</code></td>
+                  <td>line between the threads on a project's page</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-projects-row-padding</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>padding above and below a thread on a project's page</td>
+                </tr>
+                <tr>
                   <td><code>--genai-projects-section-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>
@@ -361,9 +475,9 @@
                   </td>
                 </tr>
                 <tr>
-                  <td><code>--genai-projects-threads-indent</code></td>
-                  <td><code>--ds-size-6</code></td>
-                  <td>indent of the list of the project's threads</td>
+                  <td><code>--genai-projects-threads-gap</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>space above «Tråder i prosjektet»</td>
                 </tr>
               </tbody>
             </table>
@@ -390,9 +504,10 @@
                 don't change.
               </li>
               <li>
-                The left panel board (V1, V3, V4) puts one «Prosjekter» link in the side panel and
-                the projects on a page of their own as cards with their goal, in place of a list of
-                names that grew with every project.
+                The newest board (P1 to P3, «Prosjektene dine») lists the projects under
+                «Prosjekter» in the side panel again, and keeps the cards page, so the projects are
+                one click away and the goals are on the cards. It replaces the left panel board's
+                single link (V1, V3).
               </li>
             </ul>
           </div>
@@ -433,7 +548,12 @@
               <li>
                 Own documents in a project (<a href="https://github.com/digdir/genki/issues/1188"
                   >genki#1188</a
-                >), and sharing a project with colleagues.
+                >), and sharing a project with colleagues. The board's «Egne dokumenter», «Last
+                opp», the field's «+» and a card's count of documents wait for them.
+              </li>
+              <li>
+                The board heads the threads in the side panel «Siste tråder» with no line above. The
+                panel keeps its hidden heading «Tidligere tråder» and the thin line for now.
               </li>
             </ul>
           </div>

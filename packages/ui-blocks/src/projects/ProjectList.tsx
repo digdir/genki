@@ -1,6 +1,6 @@
 import { Button, Card, Heading, Paragraph, Skeleton } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
-import { PlusIcon } from '@navikt/aksel-icons';
+import { FolderIcon, PlusIcon } from '@navikt/aksel-icons';
 import { useT } from './i18n.js';
 import type { ProjectItem } from './types.js';
 
@@ -9,7 +9,7 @@ export interface ProjectListEntry {
   project: ProjectItem;
   /** How many of the reader's threads are in it. */
   threads: number;
-  /** When it last changed, in milliseconds; 0 or less leaves «Endret» out. */
+  /** When it was last used, in milliseconds; 0 or less leaves «Sist brukt» out. */
   changedAt: number;
 }
 
@@ -24,13 +24,13 @@ export interface ProjectListProps {
   onOpenProject: (project: ProjectItem) => void;
   /** «Nytt prosjekt», which opens the form. */
   onNewProject: () => void;
-  /** «Endret i dag» is reckoned from it; the clock by default. */
+  /** «Sist brukt i dag» is reckoned from it; the clock by default. */
   now?: number | undefined;
   /** The heading's level: 1 on a page of its own, 2 under a host's own title. */
   headingLevel?: 1 | 2 | undefined;
 }
 
-/** V3: «Prosjekter», what a project is, «Nytt prosjekt», and each project as a card. */
+/** «Prosjektene dine»: what a project is, «Nytt prosjekt», and each project as a card. */
 export const ProjectList = ({
   projects,
   failed,
@@ -43,10 +43,10 @@ export const ProjectList = ({
   const t = useT();
   const f = useFormat();
   const sub = (headingLevel + 1) as 2 | 3;
-  const changed = (at: number) =>
+  const used = (at: number) =>
     f.date(at, 'short') === f.date(now, 'short')
-      ? t('projects.changedToday')
-      : t('projects.changedOn', { date: f.date(at, 'short') });
+      ? t('projects.usedToday')
+      : t('projects.usedOn', { date: f.date(at, 'short') });
   const threads = (count: number) =>
     count === 0 ? t('projects.noThreadsCount') : t('projects.threadCount', { count });
 
@@ -55,14 +55,11 @@ export const ProjectList = ({
       <div className="uib-project-list-head">
         <div>
           <Heading level={headingLevel} data-size="md">
-            {t('projects.heading')}
+            {t('projects.listHeading')}
           </Heading>
           <Paragraph className="uib-project-list-lead">{t('projects.listLead')}</Paragraph>
         </div>
-        <Button onClick={onNewProject}>
-          <PlusIcon aria-hidden="true" />
-          {t('projects.newProject')}
-        </Button>
+        <Button onClick={onNewProject}>{t('projects.newProject')}</Button>
       </div>
       {failed ? (
         <div className="uib-project-list-failed">
@@ -77,13 +74,14 @@ export const ProjectList = ({
         <div aria-busy="true" aria-label={t('projects.loading')}>
           <Skeleton variant="rectangle" height="6rem" />
         </div>
-      ) : projects.length === 0 ? (
-        <Paragraph>{t('projects.noProjects')}</Paragraph>
       ) : (
         <ul className="uib-project-cards">
           {projects.map(({ project, threads: count, changedAt }) => (
             <li key={project.id}>
               <Card data-color="neutral" data-variant="default" className="uib-project-card">
+                <span className="uib-project-card-icon" aria-hidden="true">
+                  <FolderIcon />
+                </span>
                 <Heading level={sub} data-size="2xs">
                   {/* The button covers the card, so the whole card opens the project. */}
                   <button
@@ -98,18 +96,31 @@ export const ProjectList = ({
                   {project.goal}
                 </Paragraph>
                 <Paragraph data-size="xs" className="uib-project-card-meta">
-                  {changedAt > 0
-                    ? t('projects.cardMeta', {
-                        threads: threads(count),
-                        changed: changed(changedAt),
-                      })
-                    : threads(count)}
+                  {threads(count)}
+                  {changedAt > 0 ? (
+                    <>
+                      <br />
+                      {used(changedAt)}
+                    </>
+                  ) : null}
                 </Paragraph>
               </Card>
             </li>
           ))}
+          <li>
+            <button type="button" className="uib-project-card-new" onClick={onNewProject}>
+              <span className="uib-project-card-new-name">
+                <PlusIcon aria-hidden="true" />
+                {t('projects.newProject')}
+              </span>
+              <span className="uib-project-card-new-hint">{t('projects.newCardHint')}</span>
+            </button>
+          </li>
         </ul>
       )}
+      {projects?.length === 0 && !failed ? (
+        <Paragraph data-size="sm">{t('projects.noProjects')}</Paragraph>
+      ) : null}
     </article>
   );
 };

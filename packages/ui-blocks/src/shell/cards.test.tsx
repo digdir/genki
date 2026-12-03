@@ -74,6 +74,16 @@ describe('the cards frame', () => {
     expect(main.querySelector('.uib-shell-column h1')).toBeNull();
   });
 
+  it('puts the main column’s title actions on the title’s line, after the title', () => {
+    draw({ mainActions: <button type="button">Legg i prosjekt</button> });
+    const title = screen.getByRole('heading', { level: 1, name: 'Hindre for KI i staten' });
+    const action = screen.getByRole('button', { name: 'Legg i prosjekt' });
+    const row = title.parentElement;
+    expect(row?.classList.contains('uib-shell-title-row')).toBe(true);
+    expect(row?.contains(action)).toBe(true);
+    expect(title.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('keeps the main column’s title in the reading width in the flush frame', () => {
     draw({ frame: 'flush' });
     expect(screen.getByRole('main').querySelector('.uib-shell-column h1')?.textContent).toBe(

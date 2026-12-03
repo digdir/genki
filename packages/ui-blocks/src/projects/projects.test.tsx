@@ -32,29 +32,68 @@ const utredning: ProjectItem = {
 const tildeling: ProjectItem = { id: 'p2', name: 'Tildelingsbrev 2025', goal: 'Svar kort.' };
 
 describe('«Prosjekter» in the side panel', () => {
-  it('is one link to the projects page, with no list of projects in the panel', () => {
+  it('lists the reader’s projects under «Prosjekter», with «Nytt prosjekt» last, and opens what is clicked', () => {
     const onOpen = vi.fn();
-    render(<Projects onOpen={onOpen} />);
+    const onOpenProject = vi.fn();
+    const onNewProject = vi.fn();
+    render(
+      <Projects
+        onOpen={onOpen}
+        projects={[utredning, tildeling]}
+        onOpenProject={onOpenProject}
+        onNewProject={onNewProject}
+      />,
+    );
     const link = screen.getByRole('button', { name: 'Prosjekter' });
     expect(link.getAttribute('aria-current')).toBeNull();
-    expect(screen.queryByRole('list')).toBeNull();
+    const items = within(screen.getByRole('list', { name: 'Prosjekter' })).getAllByRole('button');
+    expect(items.map((item) => item.textContent)).toEqual([
+      utredning.name,
+      tildeling.name,
+      'Nytt prosjekt',
+    ]);
     fireEvent.click(link);
+    fireEvent.click(screen.getByRole('button', { name: tildeling.name }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nytt prosjekt' }));
     expect(onOpen).toHaveBeenCalled();
+    expect(onOpenProject).toHaveBeenCalledWith(tildeling);
+    expect(onNewProject).toHaveBeenCalled();
   });
 
-  it('is marked as the page on the projects page, and as the place on a project’s own page', () => {
-    const { rerender } = render(<Projects current="page" onOpen={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Prosjekter' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
-    rerender(<Projects current="true" onOpen={() => {}} />);
-    expect(screen.getByRole('button', { name: 'Prosjekter' }).getAttribute('aria-current')).toBe(
-      'true',
-    );
+  it('names «Prosjekter» once for a screen reader: on the link and its list, with no region of its own', () => {
+    render(<Projects onOpen={() => {}} projects={[utredning]} onOpenProject={() => {}} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Prosjekter' })).toBeTruthy();
+  });
+
+  it('is one link to the projects page while the host gives no projects', () => {
+    render(<Projects onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Prosjekter' })).toBeTruthy();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('marks «Prosjekter» on the projects page, and the project or «Nytt prosjekt» where the reader is', () => {
+    const props = {
+      onOpen: () => {},
+      projects: [utredning],
+      onOpenProject: () => {},
+      onNewProject: () => {},
+    };
+    const current = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-current');
+    const { rerender } = render(<Projects {...props} current="page" />);
+    expect(current('Prosjekter')).toBe('page');
+    expect(current(utredning.name)).toBeNull();
+    rerender(<Projects {...props} currentProjectId="p1" />);
+    expect(current('Prosjekter')).toBeNull();
+    expect(current(utredning.name)).toBe('page');
+    rerender(<Projects {...props} newCurrent />);
+    expect(current('Nytt prosjekt')).toBe('page');
+    expect(current(utredning.name)).toBeNull();
   });
 });
 
-describe('the «Prosjekter» page', () => {
+describe('the projects page, «Prosjektene dine»', () => {
   const entries: ProjectListEntry[] = [
     { project: utredning, threads: 2, changedAt: now - 60_000 },
     { project: tildeling, threads: 1, changedAt: Date.parse('2026-11-26T12:00:00Z') },
@@ -65,34 +104,39 @@ describe('the «Prosjekter» page', () => {
     },
   ];
 
-  it('has the heading, the lead and «Nytt prosjekt»', () => {
+  it('has the heading, the lead, «Nytt prosjekt», and a last card that makes a project', () => {
     const onNew = vi.fn();
     render(
       <ProjectList projects={entries} now={now} onOpenProject={() => {}} onNewProject={onNew} />,
     );
-    expect(screen.getByRole('heading', { level: 1, name: 'Prosjekter' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Prosjektene dine' })).toBeTruthy();
     expect(
-      screen.getByText('Et prosjekt samler tråder som hører sammen, med et felles mål.'),
+      screen.getByText('Samle tråder som hører sammen. Alle tråder i et prosjekt deler målet.'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Nytt prosjekt' }));
-    expect(onNew).toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /^Nytt prosjekt\s*Eller flytt en tråd inn i et prosjekt$/,
+      }),
+    );
+    expect(onNew).toHaveBeenCalledTimes(2);
   });
 
-  it('shows each project as a card with its name, its goal, how many threads and when it changed', () => {
+  it('shows each project as a card with its name, its goal, how many threads and when it was last used', () => {
     render(
       <ProjectList projects={entries} now={now} onOpenProject={() => {}} onNewProject={() => {}} />,
     );
     const cards = screen.getAllByRole('listitem');
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(4);
     const [first, second, third] = cards as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(first).getByRole('heading', { level: 2, name: utredning.name })).toBeTruthy();
     expect(within(first).getByText(utredning.goal)).toBeTruthy();
-    expect(within(first).getByText('2 tråder · Endret i dag')).toBeTruthy();
-    expect(within(second).getByText('1 tråd · Endret 26.11.2026')).toBeTruthy();
-    expect(within(third).getByText('Ingen tråder · Endret 04.03.2025')).toBeTruthy();
+    expect(within(first).getByText(/^2 tråder\s*Sist brukt i dag$/)).toBeTruthy();
+    expect(within(second).getByText(/^1 tråd\s*Sist brukt 26\.11\.2026$/)).toBeTruthy();
+    expect(within(third).getByText(/^Ingen tråder\s*Sist brukt 04\.03\.2025$/)).toBeTruthy();
   });
 
-  it('leaves «Endret» out of a card when it does not know when the project changed', () => {
+  it('leaves «Sist brukt» out of a card when it does not know when the project was used', () => {
     render(
       <ProjectList
         projects={[{ project: tildeling, threads: 0, changedAt: 0 }]}
@@ -102,7 +146,7 @@ describe('the «Prosjekter» page', () => {
       />,
     );
     expect(screen.getByText('Ingen tråder')).toBeTruthy();
-    expect(screen.queryByText(/Endret/)).toBeNull();
+    expect(screen.queryByText(/Sist brukt/)).toBeNull();
   });
 
   it('opens a project from its card, a button, as a project has no address yet', () => {
@@ -181,6 +225,45 @@ describe('the project form', () => {
     );
   });
 
+  it('asks «Hva skal du jobbe med?» and shows an example goal', () => {
+    render(<ProjectForm onSubmit={async () => {}} onCancel={() => {}} />);
+    expect(screen.getByRole('heading', { name: 'Hva skal du jobbe med?' })).toBeTruthy();
+    expect(
+      screen.getByLabelText(/Hva er målet med prosjektet/).getAttribute('placeholder'),
+    ).toMatch(/^For eksempel: /);
+  });
+
+  it('dates each offered thread, finds older ones by search, and counts the picked ones', () => {
+    const threads = [
+      thread('t0', 'Hindre for KI i årsrapportene', 60_000),
+      thread('t1', 'Retningslinjer for generativ KI', 24 * 3_600_000),
+      ...Array.from({ length: 4 }, (_, i) =>
+        thread(`t${i + 2}`, `Tråd ${i + 2}`, (i + 3) * 24 * 3_600_000),
+      ),
+      thread('t9', 'Nkoms ressursbruk 2020–2023', 30 * 24 * 3_600_000),
+    ];
+    render(
+      <ProjectForm threads={threads} now={now} onSubmit={async () => {}} onCancel={() => {}} />,
+    );
+    const first = screen.getByRole('checkbox', { name: 'Hindre for KI i årsrapportene' });
+    expect(first.closest('.ds-field')?.textContent).toContain('I dag');
+    expect(
+      screen.getByRole('checkbox', { name: 'Retningslinjer for generativ KI' }).closest('.ds-field')
+        ?.textContent,
+    ).toContain('I går');
+    expect(screen.queryByRole('checkbox', { name: 'Nkoms ressursbruk 2020–2023' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i trådene dine' }), {
+      target: { value: 'nkom' },
+    });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Nkoms ressursbruk 2020–2023' }));
+    expect(screen.getByText('1 tråd valgt')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Søk i trådene dine' }), {
+      target: { value: 'finnes ikke' },
+    });
+    expect(screen.getByText('Ingen tråder passer søket.')).toBeTruthy();
+  });
+
   it('«Endre» fills the form with the name and the goal and saves both', async () => {
     const onSubmit = vi.fn(async () => undefined);
     render(
@@ -226,28 +309,101 @@ describe('the project form', () => {
 });
 
 describe('the project page', () => {
-  it('shows the goal with «Endre», the threads in it, and «Start en tråd i prosjektet»', () => {
+  it('shows the goal with «Endre», and each thread in it with when it changed', () => {
     const onEdit = vi.fn();
-    const onNewThread = vi.fn();
     render(
       <ProjectPage
         project={utredning}
-        threads={[thread('t1', 'Hindre for KI i årsrapportene')]}
+        threads={[
+          thread('t1', 'Hindre for KI i årsrapportene', 60_000),
+          thread('t2', 'Retningslinjer for generativ KI', 24 * 3_600_000),
+          thread('t3', 'Tall på gevinster', 9 * 24 * 3_600_000),
+        ]}
+        now={now}
         threadHref={(t) => `/?t=${t.id}`}
         onOpenThread={() => {}}
-        onNewThread={onNewThread}
+        onAsk={() => {}}
         onEdit={onEdit}
         onDelete={async () => {}}
       />,
     );
     expect(screen.getByRole('heading', { level: 1, name: utredning.name })).toBeTruthy();
     expect(screen.getByText(utredning.goal)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Tråder i prosjektet, 1' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Hindre for KI i årsrapportene' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Tråder i prosjektet, 3' })).toBeTruthy();
+    const rows = within(screen.getByRole('list', { name: 'Tråder i prosjektet, 3' }))
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(rows).toEqual([
+      'Hindre for KI i årsrapportene I dag',
+      'Retningslinjer for generativ KI I går',
+      'Tall på gevinster 22.11.2026',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Endre' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start en tråd i prosjektet' }));
     expect(onEdit).toHaveBeenCalled();
-    expect(onNewThread).toHaveBeenCalled();
+  });
+
+  it('says «I går» for the day before also on the nights after the clocks change', () => {
+    const rowsAt = (at: string, threads: [string, string][]) => {
+      cleanup();
+      render(
+        <ProjectPage
+          project={utredning}
+          threads={threads.map(([id, when]) => ({ id, title: id, updatedAt: Date.parse(when) }))}
+          now={Date.parse(at)}
+          threadHref={(t) => `/?t=${t.id}`}
+          onOpenThread={() => {}}
+          onAsk={() => {}}
+          onEdit={() => {}}
+          onDelete={async () => {}}
+        />,
+      );
+      return screen.getAllByRole('link').map((link) => link.textContent);
+    };
+    // 00:30 in Oslo on 29 March 2027, the night after the 23-hour day.
+    expect(rowsAt('2027-03-28T22:30:00Z', [['spring', '2027-03-28T10:00:00Z']])).toEqual([
+      'spring I går',
+    ]);
+    // 23:30 in Oslo on 31 October 2027, the 25-hour day.
+    expect(rowsAt('2027-10-31T22:30:00Z', [['autumn', '2027-10-30T10:00:00Z']])).toEqual([
+      'autumn I går',
+    ]);
+  });
+
+  it('asks what is written in its field in a new thread in the project', () => {
+    const onAsk = vi.fn();
+    render(
+      <ProjectPage
+        project={utredning}
+        threads={[]}
+        threadHref={(t) => `/?t=${t.id}`}
+        onOpenThread={() => {}}
+        onAsk={onAsk}
+        onEdit={() => {}}
+        onDelete={async () => {}}
+      />,
+    );
+    const field = screen.getByRole('textbox', { name: 'Start en tråd i prosjektet' });
+    expect(field.getAttribute('placeholder')).toBe('Start en tråd i prosjektet …');
+    fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(onAsk).toHaveBeenCalledWith('Hva er fristen?');
+  });
+
+  it('leaves the project’s name to the host when the host shows it as the page’s title', () => {
+    render(
+      <ProjectPage
+        project={utredning}
+        threads={[]}
+        showTitle={false}
+        threadHref={(t) => `/?t=${t.id}`}
+        onOpenThread={() => {}}
+        onAsk={() => {}}
+        onEdit={() => {}}
+        onDelete={async () => {}}
+      />,
+    );
+    expect(screen.queryByRole('heading', { name: utredning.name })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Målet med prosjektet' })).toBeTruthy();
   });
 
   it('says how many threads go back to «Tråder» before it deletes the project', async () => {
@@ -258,7 +414,7 @@ describe('the project page', () => {
         threads={[thread('t1', 'En'), thread('t2', 'To')]}
         threadHref={(t) => `/?t=${t.id}`}
         onOpenThread={() => {}}
-        onNewThread={() => {}}
+        onAsk={() => {}}
         onEdit={() => {}}
         onDelete={onDelete}
       />,

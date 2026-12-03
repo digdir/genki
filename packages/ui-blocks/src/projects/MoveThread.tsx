@@ -14,7 +14,7 @@ export interface MoveThreadProps {
   onNewProject: () => void;
 }
 
-/** P3: «Legg i prosjekt» › «Flytt tråden til», over the conversation. */
+/** P3: «Legg i prosjekt» › «Flytt tråden til», on the line of the thread's title. */
 export const MoveThread = ({
   projects,
   currentProjectId,
@@ -37,10 +37,11 @@ export const MoveThread = ({
           {current ? t('projects.inProject', { name: current.name }) : t('projects.moveTrigger')}
         </Dropdown.Trigger>
         <Dropdown
+          data-color="neutral"
           open={open}
           onOpen={() => setOpen(true)}
           onClose={() => setOpen(false)}
-          placement="bottom-start"
+          placement="bottom-end"
           data-size="sm"
         >
           <Dropdown.Heading>{t('projects.moveHeading')}</Dropdown.Heading>
@@ -55,7 +56,7 @@ export const MoveThread = ({
                   </Dropdown.Button>
                 </Dropdown.Item>
               ))}
-            <Dropdown.Item>
+            <Dropdown.Item className="uib-move-thread-new">
               <Dropdown.Button onClick={() => choose(onNewProject)}>
                 <FolderPlusIcon aria-hidden="true" />
                 {t('projects.newProject')}
