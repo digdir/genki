@@ -629,10 +629,11 @@ export const chunkPartsColumns = [
 
 /**
  * The full-text rule of a generation's chunks that have a context line (issue 636): the line is
- * searched with the text. With no line it gives the same words and positions as `to_tsvector(config,
- * text)`, the rule of `kn_chunks` and of generations made before it.
+ * searched with the text. With no line it is `to_tsvector(config, text)`, the rule of `kn_chunks`
+ * and of generations made before it: no space is put before the text, since a leading space changes
+ * how the parser reads a text that starts with a sign such as `~`.
  */
-export const contextChunkTsv = `to_tsvector(config, coalesce(context_line, '') || ' ' || text)`;
+export const contextChunkTsv = `to_tsvector(config, coalesce(context_line || ' ', '') || text)`;
 
 /** Whether the table's `tsv` searches its context line. */
 const searchesContextLine = async (client: PoolClient, table: string) => {
@@ -647,9 +648,9 @@ const searchesContextLine = async (client: PoolClient, table: string) => {
 };
 
 /**
- * Gives a generation table that is not attached the full-text rule of the context line. Only a
- * table not yet attached is changed: on `kn_chunks` it would rewrite every attached generation, and
- * an attached generation keeps its index as it was built (ADR 0055).
+ * Gives an empty generation table that is not attached the full-text rule of the context line.
+ * Only such a table is changed: a new rule rewrites a table with rows under its lock, on `kn_chunks`
+ * every attached generation, and a generation keeps the index it was built with (ADR 0055).
  */
 const searchContextLine = (client: PoolClient, table: string) =>
   client.query(`alter table ${table} alter column tsv set expression as (${contextChunkTsv})`);
@@ -663,7 +664,9 @@ const chunkColumnsLockTimeoutMs = 1000;
  * server's migration, which every knowledge use waits for: adding a column to the partitioned
  * parent locks every attached partition, which searches read all day, so only a parts index job
  * waits for it. One statement a table, so the lock is taken once; nullable columns with no default
- * change only the catalog. Tables that have the columns take no lock, so it is cheap to run before
+ * change only the catalog. A generation table that is still empty is also given the context line's
+ * full-text rule (issue 636), which is cheap there; one with rows keeps its rule, since a new one
+ * would rewrite it. Tables that have the columns take no lock, so it is cheap to run before
  * every parts write: a generation prepared while it ran gets its columns from the next run. False
  * when a lock was not had in `lockTimeoutMs`, 1 s by default, or another step holds its turn;
  * nothing is changed then.
@@ -698,8 +701,12 @@ export const addChunkColumns = async (
       if (rows.length === 0) continue;
       const has = new Set(rows.map((r) => r.name));
       const missing = chunkPartsColumns.filter(([name]) => !has.has(name));
-      // A generation being filled searches its context line too; the parent keeps its rule.
-      const search = table !== 'kn_chunks' && !(await searchesContextLine(client, table));
+      // A generation not yet filled searches its context line too. The parent keeps its rule, and
+      // a table with rows keeps it as well: a new rule would rewrite it under its lock.
+      const search =
+        table !== 'kn_chunks' &&
+        !(await searchesContextLine(client, table)) &&
+        (await client.query(`select 1 from ${table} limit 1`)).rowCount === 0;
       if (missing.length > 0 || search) changes.push({ table, missing, search });
     }
     // One step at a time waits on a table lock, so searches queue behind one ALTER at most; another

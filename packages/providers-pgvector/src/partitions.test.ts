@@ -595,6 +595,14 @@ describe('generations as partitions on the knowledge server', () => {
           [generation],
         )
       ).rows;
+    const columnsOfTable = async (table: string) =>
+      (
+        await admin.query<{ name: string }>(
+          `select attname as name from pg_attribute
+            where attrelid = to_regclass($1) and attnum > 0 and not attisdropped`,
+          [table],
+        )
+      ).rows.map((r) => r.name);
     const fileOf = async (table: string) =>
       (
         await admin.query<{ file: string }>(
@@ -619,13 +627,17 @@ describe('generations as partitions on the knowledge server', () => {
       expect(await addChunkColumns(owner)).toBe(true);
       const d = dataset('digdir/seksjoner-uten-linje', 8);
 
-      await fill(d, 'g-20261203-0201', [sectionDoc('a'), doc('b', 8, {})]);
+      // A leading `~` is a word of its own only at the start of the text.
+      const tilde = doc('c', 8, {});
+      tilde.chunks = tilde.chunks.map((chunk) => ({ ...chunk, text: `~${chunk.text}` }));
+
+      await fill(d, 'g-20261203-0201', [sectionDoc('a'), doc('b', 8, {}), tilde]);
 
       const { rows } = await admin.query<{ same: boolean }>(
         `select tsv = to_tsvector(config, text) as same from kn_chunks where generation = $1`,
         ['g-20261203-0201'],
       );
-      expect(rows.map((r) => r.same)).toEqual([true, true, true, true]);
+      expect(rows.map((r) => r.same)).toEqual([true, true, true, true, true, true]);
       expect(await titleHits('g-20261203-0201')).toEqual([]);
     });
 
@@ -650,12 +662,11 @@ describe('generations as partitions on the knowledge server', () => {
       expect(await tsvRule('kn_chunks')).not.toContain('context_line');
     });
 
-    it('a generation still being filled gets the context line column and its search rule', async () => {
+    it('a generation prepared before the column and still empty gets the context line column and its search rule', async () => {
       await withoutColumns();
       const d = dataset('digdir/seksjoner-fylles', 8);
       const writer = writerFor();
       await writer.prepare(d, 'g-20261203-0401');
-      await writer.store(d, 'g-20261203-0401', doc('a', 8, {}));
       const table = partitionOf('kn_chunks', 'g-20261203-0401');
       expect(await tsvRule(table)).not.toContain('context_line');
 
@@ -665,6 +676,23 @@ describe('generations as partitions on the knowledge server', () => {
 
       expect(await tsvRule(table)).toContain('context_line');
       expect((await titleHits('g-20261203-0401')).map((h) => h.id)).toEqual(['b#0', 'b#1']);
+    });
+
+    it('a generation being filled when the column comes keeps its search rule and is not rewritten', async () => {
+      await withoutColumns();
+      const d = dataset('digdir/seksjoner-sider', 8);
+      const writer = writerFor();
+      await writer.prepare(d, 'g-20261203-0501');
+      await writer.store(d, 'g-20261203-0501', doc('a', 8, {}));
+      const table = partitionOf('kn_chunks', 'g-20261203-0501');
+      const rule = await tsvRule(table);
+      const file = await fileOf(table);
+
+      expect(await addChunkColumns(owner)).toBe(true);
+
+      expect(await tsvRule(table)).toBe(rule);
+      expect(await fileOf(table)).toBe(file);
+      expect(await columnsOfTable(table)).toContain('context_line');
     });
   });
 

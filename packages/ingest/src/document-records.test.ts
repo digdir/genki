@@ -556,7 +556,7 @@ describe('chunks by section from conversion parts (issue 636)', () => {
   const index = async (
     specs: Spec[],
     options: {
-      kind?: 'parts-section' | 'parts-unit';
+      kind?: 'parts-section' | 'parts-unit' | 'page';
       title?: string;
       held?: Map<string, number[]>;
     } = {},
@@ -687,5 +687,11 @@ describe('chunks by section from conversion parts (issue 636)', () => {
     ]);
     expect(chunks.every((c) => c.contextLine === undefined)).toBe(true);
     expect(embedded).toEqual(chunks.map((c) => c.text));
+
+    const pages = await index(report, { kind: 'page' });
+
+    expect(pages.chunks.map((c) => c.text)).toEqual(['ikke lest']);
+    expect(pages.chunks.every((c) => c.contextLine === undefined)).toBe(true);
+    expect(pages.embedded).toEqual(pages.chunks.map((c) => c.text));
   });
 });

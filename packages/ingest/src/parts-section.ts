@@ -126,7 +126,8 @@ const separatorLine = /^[\s|:-]*-[\s|:-]*$/;
 /**
  * A table block over the limit as runs of rows between rows, each at most `max` where one row
  * allows it. Each run after the first starts with the table's header row and separator line. A
- * caption before the table is in the first run, one after it in the last. Undefined when the
+ * caption before the table is in the first run, one after it in the last, and counts against its
+ * limit: the last run gives up rows to a run before it until the caption fits. Undefined when the
  * table has fewer than two rows to cut between.
  */
 const tablePieces = (block: Body[], max: number): Segment[][] | undefined => {
@@ -145,33 +146,34 @@ const tablePieces = (block: Body[], max: number): Segment[][] | undefined => {
   const header = hasHeader ? table.text.slice(0, second[1]) : undefined;
   const rows = hasHeader ? lines.slice(2) : lines;
   if (rows.length < 2) return undefined;
+  const last = rows.length - 1;
+  /** Rows `first` to `to` as one run; the first run starts at the table's start, header and all. */
+  const runOf = (first: number, to: number): Segment =>
+    first === 0
+      ? { part: table, from: 0, to: (rows[to] as [number, number])[1] }
+      : {
+          part: table,
+          from: (rows[first] as [number, number])[0],
+          to: (rows[to] as [number, number])[1],
+          ...(header ? { header } : {}),
+        };
   const pieces: Segment[][] = [];
-  let open: Segment[] = [];
-  let run: Segment | undefined;
-  const close = () => {
-    if (run) open.push(run);
-    pieces.push(open);
+  let open: Segment[] = before;
+  let start = 0;
+  for (let row = 1; row <= last; row++) {
+    if (lengthOf([...open, runOf(start, row)]) <= max) continue;
+    pieces.push([...open, runOf(start, row - 1)]);
     open = [];
-    run = undefined;
-  };
-  for (const [rowFrom, rowTo] of rows) {
-    if (!run) {
-      run =
-        pieces.length === 0
-          ? { part: table, from: 0, to: rowTo }
-          : { part: table, from: rowFrom, to: rowTo, ...(header ? { header } : {}) };
-      if (pieces.length === 0) open.push(...before);
-      continue;
-    }
-    const grown = { ...run, to: rowTo };
-    if (lengthOf([...open, grown]) > max) {
-      close();
-      run = { part: table, from: rowFrom, to: rowTo, ...(header ? { header } : {}) };
-    } else run = grown;
+    start = row;
   }
-  if (run) open.push(run);
-  open.push(...after);
-  pieces.push(open);
+  let cut = start;
+  const fits = () => lengthOf([...(cut === start ? open : []), runOf(cut, last), ...after]) <= max;
+  while (after.length > 0 && cut < last && !fits()) cut++;
+  if (cut > start) {
+    pieces.push([...open, runOf(start, cut - 1)]);
+    open = [];
+  }
+  pieces.push([...open, runOf(cut, last), ...after]);
   return pieces;
 };
 
@@ -180,12 +182,14 @@ const tablePieces = (block: Body[], max: number): Segment[][] | undefined => {
  *
  * - A chunk starts at each `section_header` or `title` part of level 1 to 3 (no level counts as 1),
  *   unless the open chunk holds only headings: a heading with nothing after it yet stays with what
- *   follows. Parts before the first heading are a chunk of their own.
+ *   follows, unless what follows does not fit with it, as in the chunking research's build: then the
+ *   heading is a chunk alone. Parts before the first heading are a chunk of their own.
  * - A section over `splitMaxLength` goes on in a new chunk at a part boundary. Every piece carries
  *   the section's heading path, its own heading included, and the pages of its own parts.
  * - A caption directly before or after a table stays with it. A table over the limit is cut
  *   between rows, and each piece after the first repeats its header row and separator line, which
- *   lie outside the piece's span. Any other part over the limit is a chunk of its own.
+ *   lie outside the piece's span; a caption after it counts against the last piece's limit. Any
+ *   other part over the limit is a chunk of its own.
  *
  * A chunk's text is its span of the conversion's text, apart from a repeated table header. Each
  * chunk asks for the context line, the document title and its heading path, which is embedded and

@@ -159,6 +159,38 @@ describe('parts-section', () => {
     expect(chunks.at(-1)?.text.endsWith('kroner |\n\nTabell 2: Etter')).toBe(true);
   });
 
+  it('a caption after a table over the limit counts against the limit of the last piece', () => {
+    const caption = words(40, 'kilde');
+    const { chunks } = chunk(
+      [heading('Tall', 1), table(40), { kind: 'caption', text: caption }],
+      400,
+    );
+    for (const c of chunks) expect(c.text.length).toBeLessThanOrEqual(400);
+    expect(chunks.at(-1)?.text.endsWith(`kroner |\n\n${caption}`)).toBe(true);
+    const rows = chunks.flatMap((c) => c.text.split('\n').filter((l) => l.includes('Etat nummer')));
+    expect(rows).toEqual(
+      Array.from({ length: 40 }, (_, i) => `| Etat nummer ${i + 1} | ${1000 + i} kroner |`),
+    );
+  });
+
+  it('a table that fits only without its caption after it is cut so the caption fits', () => {
+    const caption = 'Kilde: Digdir';
+    const { chunks } = chunk(
+      [heading('Tall', 2), table(5), { kind: 'caption', text: caption }],
+      200,
+    );
+    for (const c of chunks) expect(c.text.length).toBeLessThanOrEqual(200);
+    expect(chunks.filter((c) => c.text.includes('Etat nummer')).length).toBe(2);
+    expect(chunks.at(-1)?.text.endsWith(`kroner |\n\n${caption}`)).toBe(true);
+  });
+
+  it('a heading is a chunk alone when what follows does not fit with it, as in the research build', () => {
+    const { chunks } = chunk([heading('Tall', 1), table(40)], 400);
+    expect(chunks[0]?.text).toBe('Tall');
+    expect(chunks[1]?.text.startsWith('| Etat | Tildeling |')).toBe(true);
+    expect(chunks[1]?.headingPath).toEqual(['Tall']);
+  });
+
   it('a document index counts as a table', () => {
     const index = { ...table(20), kind: 'document_index' as const };
     const { chunks } = chunk([heading('Innhold', 1), index], 300);
