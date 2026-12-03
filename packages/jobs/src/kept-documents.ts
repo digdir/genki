@@ -91,6 +91,8 @@ export interface NewConversationFile {
   conversation: string;
   /** Its upload folder, `run-documents/<service>/conversations/c-<conversation>/<upload>`. */
   folder: string;
+  /** When its upload was stored, if before now: its `createdAt`, which its retention counts from. */
+  uploadedAt?: string;
   name: string;
   mediaType: string;
   size: number;

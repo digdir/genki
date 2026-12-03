@@ -130,8 +130,8 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
       const key = await this.keys.get(tenant, keptDocumentScope(file.id), true, client);
       if (!key) throw new Error('no content key');
       const { rows } = await client.query<Row>(
-        `insert into kept_documents (tenant, id, conversation, folder, name, media_type, size, status)
-         values ($1, $2, $3, $4, $5, $6, $7, 'reading') returning ${columns}`,
+        `insert into kept_documents (tenant, id, conversation, folder, name, media_type, size, status, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, 'reading', coalesce($8::timestamptz, now())) returning ${columns}`,
         [
           tenant,
           file.id,
@@ -140,6 +140,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
           seal(key, Buffer.from(file.name), aad(tenant, file.id)),
           file.mediaType,
           file.size,
+          file.uploadedAt ?? null,
         ],
       );
       const [row] = rows;

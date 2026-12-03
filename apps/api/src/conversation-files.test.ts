@@ -459,6 +459,37 @@ describe('files for a conversation, searched when too big', () => {
     expect(await blobs.list(digdir)).toEqual([]);
   });
 
+  it("a file searched only from a later turn on keeps its upload's time, so its retention counts from upload", async () => {
+    const blobs = new InMemoryBlobStore();
+    // The row is made a day after the upload, when the service's new model has a smaller window.
+    const store = new MemoryKeptDocuments(() => new Date(Date.now() + 86_400_000));
+    let budget = 100;
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const capability = `${digdir}/assistent/default`;
+    const first = await intake.store(
+      principal,
+      [{ name: 'notat.txt', mediaType: 'text/plain', body: new TextEncoder().encode('Kort notat.') }],
+      capability,
+      'samtale-1',
+    );
+    await first.parts;
+    await first.asked?.();
+    const [upload] = await blobs.list(digdir, 'run-documents/');
+    budget = 5;
+
+    const later = await intake.store(principal, [], capability, 'samtale-1');
+    await later.parts;
+
+    const rows = await store.conversationFiles(digdir, 'samtale-1');
+    const note = rows.find((r) => r.name === 'notat.txt');
+    expect(note?.createdAt).toBe(upload?.createdAt);
+  });
+
   it('a question that is not asked deletes the chunks its searched files already have, by the one delete order', async () => {
     const blobs = new InMemoryBlobStore();
     const store = new MemoryKeptDocuments();

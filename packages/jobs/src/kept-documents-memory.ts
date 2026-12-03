@@ -59,7 +59,14 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
 
   addConversationFile(tenant: string, file: NewConversationFile) {
     const at = this.now().toISOString();
-    const row: KeptDocument = { tenant, ...file, status: 'reading', createdAt: at, lastUsed: at };
+    const { uploadedAt, ...rest } = file;
+    const row: KeptDocument = {
+      tenant,
+      ...rest,
+      status: 'reading',
+      createdAt: uploadedAt ?? at,
+      lastUsed: at,
+    };
     this.documents.set(this.#key(tenant, file.id), row);
     return Promise.resolve({ ...row });
   }

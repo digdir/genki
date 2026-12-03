@@ -201,6 +201,8 @@ interface ReadFile {
   size: number;
   /** Its upload folder in the blob store. */
   folder: string;
+  /** When an earlier turn's file was uploaded: a searched file's retention counts from then. */
+  uploadedAt?: string;
   parts: Part[];
   skipped?: SkippedDocument;
 }
@@ -437,7 +439,7 @@ export const runtimeDocumentStore = (
           mediaType: original.contentType.split(';')[0] ?? '',
           size: original.size,
           folder: upload,
-          at: original.createdAt,
+          uploadedAt: original.createdAt,
         };
         const readingBlob = stored.find((b) => b.path === `${upload}/${uploadReadingName}`);
         if (readingBlob) {
@@ -447,7 +449,7 @@ export const runtimeDocumentStore = (
             uploadReading.safeParse(JSON.parse(new TextDecoder().decode(found.body)) as unknown);
           if (!parsed || !parsed.success || 'refused' in parsed.data) continue;
           read.push({
-            at: base.at,
+            at: base.uploadedAt,
             file: { ...base, parts: pagesOf(parsed.data, name, original) },
           });
           continue;
@@ -458,7 +460,7 @@ export const runtimeDocumentStore = (
         const part = readablePart(original, body.body);
         if (part.body.kind !== 'text') continue;
         read.push({
-          at: base.at,
+          at: base.uploadedAt,
           file: { ...base, parts: [{ ...part, meta: { ...part.meta, [attachedMeta]: true } }] },
         });
       }
@@ -580,6 +582,7 @@ export const runtimeDocumentStore = (
             name: file.name,
             mediaType: file.mediaType,
             size: file.size,
+            ...(file.uploadedAt ? { uploadedAt: file.uploadedAt } : {}),
           });
           searchedHere = [...searchedHere, { id: row.id, name: file.name }];
         }
