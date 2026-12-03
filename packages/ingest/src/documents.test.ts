@@ -135,6 +135,13 @@ describe('web content', () => {
     expect(htmlToMarkdown('<h2>Om <a href="/x"><strong>oss</strong></a> &amp; dem</h2>')).toBe(
       '## Om oss & dem',
     );
+    expect(htmlToMarkdown('<h2><p>Om</p> <div>oss</div></h2><p>x</p>')).toBe('## Om oss\n\nx');
+  });
+
+  it('a line-break entity in a heading keeps the heading on one line', () => {
+    expect(htmlToMarkdown('<h2>Linje&#10;to&#x0A;tre&#13;fire</h2><p>x</p>')).toBe(
+      '## Linje to tre fire\n\nx',
+    );
   });
 
   it('a website source yields the article text only and the page title instead of the URL tail', async () => {

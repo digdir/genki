@@ -214,9 +214,12 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 const plainText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
 
-// A heading's text is decoded once, by the outer decodeEntities, after every tag is gone,
-// as body text is: decoding it here first would turn `&lt;…&gt;` into a tag the outer
-// withoutTags then removes.
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// A heading's text is decoded here, so a line-break entity becomes whitespace oneLine
+// collapses, then escaped again: the outer withoutTags must not see `&lt;…&gt;` as a tag,
+// and the outer decodeEntities decodes it once, as body text is.
 const contentToMarkdown = (html: string) =>
   decodeEntities(
     withoutTags(
@@ -224,7 +227,7 @@ const contentToMarkdown = (html: string) =>
         .replace(
           /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi,
           (_, level: string, text: string) =>
-            `\n\n${'#'.repeat(Number(level))} ${oneLine(withoutTags(text))}\n\n`,
+            `\n\n${'#'.repeat(Number(level))} ${escapeHtml(plainText(text))}\n\n`,
         )
         .replace(/<li\b[^>]*>/gi, '\n- ')
         .replace(/<(td|th)\b[^>]*>/gi, ' ')
