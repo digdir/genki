@@ -1230,6 +1230,29 @@
             },
             "description": "Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077)."
           },
+          "searched_documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "searched",
+                    "reading"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "state"
+              ]
+            },
+            "description": "The conversation's files too big to read whole, which the run searched instead: `searched` once its text could be searched, `reading` when it was still being read and the answer was made without it; a later question then searches it (ADR 0077, #1170). A stream sends it in a chunk just before the one with `finish_reason: stop`."
+          },
           "no_answer": {
             "type": "boolean"
           },
