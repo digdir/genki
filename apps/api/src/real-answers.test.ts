@@ -133,8 +133,8 @@ const boot = (world: World) => {
       ? {
           kept: {
             store: {
-              keptTurns: async (_tenant: string, ids: string[]) =>
-                new Set(ids.filter((id) => world.kept?.includes(id))),
+              keptTurns: async (_tenant: string, tasks: { id: string }[]) =>
+                new Set(tasks.map((t) => t.id).filter((id) => world.kept?.includes(id))),
             },
           },
         }

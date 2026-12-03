@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { defineQueue, queueWork, type QueueWork } from './job-queue.js';
 
 /**
- * A person's kept documents («Mine dokumenter», ADR 0077): private to one login in one organisation,
+ * A person's kept documents («Dine dokumenter», ADR 0077): private to one login in one organisation,
  * read by a worker job into the organisation's private space, and deleted in one order whoever
  * deletes them.
  */
@@ -38,13 +38,15 @@ export interface KeptLogin {
 
 /**
  * The login a person's kept documents belong to, or undefined. Only an employee or citizen genki
- * verified from their own login has kept documents: never an API key (also one that names a user in
- * `x-user-id`), a Maskinporten client, or an operator acting in an organisation (ADR 0077, #1168 Q9).
+ * verified from their own login has kept documents, also one signed in through a registered client
+ * such as the hosted assistant (confined to its service): never an API key (also one that names a
+ * user in `x-user-id`; keys are never employees or citizens), a Maskinporten client, or an operator
+ * acting in an organisation (ADR 0077, #1168 Q9, #1169 Q3).
  */
 export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undefined => {
   if (!principal) return undefined;
   if (principal.kind !== 'employee' && principal.kind !== 'citizen') return undefined;
-  if (principal.actor || principal.confinedTo || !principal.tenant) return undefined;
+  if (principal.actor || !principal.tenant) return undefined;
   return { tenant: principal.tenant, issuer: principal.issuer, subject: principal.subject };
 };
 
@@ -99,12 +101,21 @@ export interface KeptDocumentStore {
   deleting(tenant: string): Promise<string[]>;
   /** Restarts the idle clock of the user's documents. */
   touch(tenant: string, user: string, ids: string[], at: string): Promise<void>;
-  /** Deletes the row and the content key its name was sealed with: the delete's last step. */
+  /** Deletes the content key its name was sealed with, then the row: the delete's last step. */
   remove(tenant: string, id: string): Promise<void>;
-  /** Marks a run that read a kept document, so its question and answer are hidden from others. */
-  markTurn(tenant: string, task: string): Promise<void>;
-  /** Of these runs, the ones that read a kept document. */
-  keptTurns(tenant: string, tasks: string[]): Promise<Set<string>>;
+  /**
+   * Marks a run that read a kept document, and its conversation, so its question and answer are
+   * hidden from others, and so is every turn of that conversation: their history holds the answer.
+   */
+  markTurn(tenant: string, task: string, thread?: string): Promise<void>;
+  /** Of these runs, the ones that read a kept document or are in a conversation one of which did. */
+  keptTurns(tenant: string, tasks: KeptTurn[]): Promise<Set<string>>;
+}
+
+/** A run as the kept-turn check needs it: its id, and its conversation when it has one. */
+export interface KeptTurn {
+  id: string;
+  thread?: string;
 }
 
 const segment = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/, 'a tenant');
@@ -144,7 +155,7 @@ export const keptFolder = (user: string, document: string) => `users/${user}/${d
 export type KeptDeleter = 'user' | 'admin' | 'retention';
 
 export interface KeptAudit {
-  /** Written once per document, after its row is gone: never its name, text or hash. */
+  /** Written once per document, before its row goes (again if that try stops): never its name, text or hash. */
   deleted(entry: {
     tenant: string;
     document: string;
@@ -168,8 +179,9 @@ export interface KeptDeleteDeps {
 }
 
 /**
- * Steps 2 to 4: chunks, then files, then the row and its key, then the audit event. Each step can run
- * again, so a delete stopped halfway is finished by the next try.
+ * Steps 2 to 4: chunks, then files, then the audit event, then the key and the row. Each step can run
+ * again, and the row goes last, so a delete stopped halfway, also at its audit write, is finished by
+ * the next try. A try stopped after the audit write writes the event once more.
  */
 export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   const document = await deps.store.find(job.tenant, job.document);
@@ -178,7 +190,6 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   const folder = `${keptFolder(document.user, document.id)}/`;
   for (const blob of await deps.blobs.list(job.tenant, folder))
     await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
-  await deps.store.remove(job.tenant, job.document);
   await deps.audit.deleted({
     tenant: job.tenant,
     document: document.id,
@@ -187,6 +198,7 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
     size: document.size,
     by: document.deletedBy ?? 'user',
   });
+  await deps.store.remove(job.tenant, job.document);
   return true;
 };
 

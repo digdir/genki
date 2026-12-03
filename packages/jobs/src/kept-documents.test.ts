@@ -91,8 +91,8 @@ describe('deleting a kept document', () => {
       'chunks:2',
       'file:chunks-gone',
       'file:chunks-gone',
+      'audit:row-left',
       'row:chunks-gone:0',
-      'audit:row-gone',
     ]);
   });
 
@@ -145,6 +145,21 @@ describe('deleting a kept document', () => {
     await finishKeptDelete(s.deps, sent[0] as KeptJob);
     expect(await s.store.find(tenant, s.id)).toBeUndefined();
     expect(await s.blobs.list(tenant, 'users/')).toEqual([]);
+  });
+
+  it('writes the audit event before the row goes, so a failed audit write is written on the next try', async () => {
+    const s = await setup();
+    await s.store.markDeleting(tenant, s.user, s.id);
+    const failing = {
+      ...s.deps,
+      audit: { deleted: () => Promise.reject(new Error('audit log down')) },
+    };
+    await expect(finishKeptDelete(failing, { tenant, document: s.id })).rejects.toThrow();
+    expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
+
+    expect(await finishKeptDelete(s.deps, { tenant, document: s.id })).toBe(true);
+    expect(s.audited).toHaveLength(1);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
   });
 
   it('a handler run twice leaves the same result', async () => {

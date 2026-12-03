@@ -791,7 +791,6 @@ export const createRuntime = async (input: RuntimeInput) => {
             const [vector] = (await port.embed([text]).catch(() => ({ vectors: [] }))).vectors;
             return vector ? { model, vector } : undefined;
           },
-          onRead: (ctx) => keptStore.markTurn(ctx.tenant, ctx.task),
           ...(input.now ? { now: input.now } : {}),
         }
       : undefined;

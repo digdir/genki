@@ -181,7 +181,8 @@ const boot = async (kept: string[] = [], keptTurns: 'hidden' | 'visible' = 'hidd
     authenticate: async (request) =>
       people[request.headers.get('authorization')?.replace('Bearer ', '') ?? ''],
     access: tenantAccess,
-    keptTurns: async (_tenant, ids) => new Set(ids.filter((id) => kept.includes(id))),
+    keptTurns: async (_tenant, tasks) =>
+      new Set(tasks.map((t) => t.id).filter((id) => kept.includes(id))),
   });
   const send = async (
     method: string,

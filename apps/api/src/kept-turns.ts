@@ -1,8 +1,16 @@
 import type { Principal, Task } from '@genai/contracts';
+import type { KeptTurn } from '@genai/jobs';
 import type { TaskTimeline } from './timeline.js';
 
-/** Of these runs in one organisation, the ones that read a kept document. */
-export type KeptTurnsOf = (tenant: string, tasks: string[]) => Promise<Set<string>>;
+/**
+ * Of these runs in one organisation, the ones that read a kept document, or are in a conversation
+ * one turn of which did: a later turn carries that answer in its history.
+ */
+export type KeptTurnsOf = (tenant: string, tasks: KeptTurn[]) => Promise<Set<string>>;
+
+/** A run as the kept-turn check needs it. */
+export const keptTurnOf = (task: Pick<Task, 'id' | 'thread'>): KeptTurn =>
+  task.thread === undefined ? { id: task.id } : { id: task.id, thread: task.thread };
 
 /** The kept turns of the kept-document store, when this environment keeps documents. */
 export const keptTurnsIn = (
@@ -34,12 +42,12 @@ export const readsKeptTurn = (
 export const hiddenKeptTurns = async (
   keptTurns: KeptTurnsOf | undefined,
   viewer: Principal,
-  tasks: Pick<Task, 'id' | 'tenant' | 'principal' | 'service'>[],
+  tasks: Pick<Task, 'id' | 'tenant' | 'principal' | 'service' | 'thread'>[],
   options: { managesServices: boolean; configOf: (capability: string) => unknown },
 ): Promise<Set<string>> => {
   if (!keptTurns || tasks.length === 0) return new Set();
-  const byTenant = new Map<string, string[]>();
-  for (const t of tasks) byTenant.set(t.tenant, [...(byTenant.get(t.tenant) ?? []), t.id]);
+  const byTenant = new Map<string, KeptTurn[]>();
+  for (const t of tasks) byTenant.set(t.tenant, [...(byTenant.get(t.tenant) ?? []), keptTurnOf(t)]);
   const kept = new Set<string>();
   for (const [tenant, ids] of byTenant) for (const id of await keptTurns(tenant, ids)) kept.add(id);
   return new Set(

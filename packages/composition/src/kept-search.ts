@@ -18,14 +18,13 @@ export interface KeptSearchDeps {
     fetch(reach: PrivateReach, ids: string[]): Promise<PrivateHit[]>;
     range(reach: PrivateReach, document: string, from: number, to: number): Promise<PrivateHit[]>;
   };
-  store: Pick<KeptDocumentStore, 'userOf' | 'touch'>;
+  /** `markTurn` hides the run, and its conversation, from others once it read a kept chunk. */
+  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn'>;
   /** The question's vector with the model kept documents are embedded with, through the gate. */
   embed?(
     ctx: InvocationContext,
     text: string,
   ): Promise<{ model: string; vector: number[] } | undefined>;
-  /** Called once per run that read a kept chunk, so its turn is hidden from others. */
-  onRead?(ctx: InvocationContext): Promise<void>;
   now?: () => Date;
 }
 
@@ -91,7 +90,10 @@ export const keptKnowledge = async (
   const reach: PrivateReach = { tenant: login.tenant, scopes: [`user:${user}`] };
   const now = deps.now ?? (() => new Date());
   let marked = false;
-  /** Restarts the idle clock of the documents read into this turn, and marks the turn as kept. */
+  /**
+   * Restarts the idle clock of the documents read into this turn, and marks the turn and its
+   * conversation as kept: a later turn carries this one's answer in its history.
+   */
   const used = async (hits: PrivateHit[]) => {
     if (hits.length === 0) return;
     await deps.store.touch(
@@ -100,9 +102,10 @@ export const keptKnowledge = async (
       [...new Set(hits.map((h) => h.document))],
       now().toISOString(),
     );
+    // Marked once per run, and only once the mark is stored: a failed mark is tried on the next read.
     if (!marked) {
+      await deps.store.markTurn(ctx.tenant, ctx.task, ctx.thread);
       marked = true;
-      await deps.onRead?.(ctx);
     }
   };
   const search = async (request: { query: string; limit?: number }) => {

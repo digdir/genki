@@ -315,7 +315,8 @@ describe('runs read through the kernel outside the tenant routes', () => {
         reads.push(`${tenant}: ${given}`);
       },
     } as unknown as Parameters<typeof contentGatedKernel>[1];
-    const keptTurns = async (_tenant: string, ids: string[]) => new Set(kept ? ids : []);
+    const keptTurns = async (_tenant: string, tasks: { id: string }[]) =>
+      new Set(kept ? tasks.map((t) => t.id) : []);
     return { kernel: contentGatedKernel(kernel, admin, reader, keptTurns), reads };
   };
 

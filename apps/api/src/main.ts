@@ -9,6 +9,7 @@ import {
 import { failureFields, memberNameLogins, memberNames, memberNamesOn } from './member-names.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
+import { keptTurnOf } from './kept-turns.js';
 import { binderTrustFrom, recorderTrustFrom } from './binder-token.js';
 import { recorderJobFrom } from './demo-recorder-job.js';
 import { hostnameSetupFrom } from './hostname-claims.js';
@@ -479,7 +480,7 @@ const traces = process.env.TRACES_ENDPOINT
         ...(db
           ? {
               withoutContent: async (task) =>
-                (await db.keptDocuments.keptTurns(task.tenant, [task.id])).has(task.id),
+                (await db.keptDocuments.keptTurns(task.tenant, [keptTurnOf(task)])).has(task.id),
             }
           : {}),
       },
@@ -777,7 +778,9 @@ const platform = await createPlatform({
   blobStore: new FileSystemBlobStore(process.env.BLOB_DIR ?? join(dataDir, 'blobs')),
   // Without a database there is no queue to the worker, so PDF and Word are refused (ADR 0077).
   ...(jobRuns ? { uploadConvert: jobRuns.uploadConvert } : {}),
-  ...(db && jobRuns
+  // The worker reads kept documents into the knowledge server's private space: without one, an
+  // upload would stay `reading` until it times out, so the routes answer 503 instead (ADR 0077).
+  ...(db && jobRuns && knowledgeServer
     ? {
         kept: {
           store: db.keptDocuments,

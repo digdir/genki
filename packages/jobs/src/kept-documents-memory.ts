@@ -4,6 +4,7 @@ import type {
   KeptDocumentStore,
   KeptLogin,
   KeptRefusal,
+  KeptTurn,
   NewKeptDocument,
 } from './kept-documents.js';
 
@@ -11,6 +12,7 @@ import type {
 export class MemoryKeptDocuments implements KeptDocumentStore {
   readonly users = new Map<string, string>();
   readonly turns = new Set<string>();
+  readonly threads = new Set<string>();
   readonly documents = new Map<string, KeptDocument>();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -125,14 +127,23 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return Promise.resolve();
   }
 
-  markTurn(tenant: string, task: string) {
+  markTurn(tenant: string, task: string, thread?: string) {
     this.turns.add(JSON.stringify([tenant, task]));
+    if (thread !== undefined) this.threads.add(JSON.stringify([tenant, thread]));
     return Promise.resolve();
   }
 
-  keptTurns(tenant: string, tasks: string[]) {
+  keptTurns(tenant: string, tasks: KeptTurn[]) {
     return Promise.resolve(
-      new Set(tasks.filter((t) => this.turns.has(JSON.stringify([tenant, t])))),
+      new Set(
+        tasks
+          .filter(
+            (t) =>
+              this.turns.has(JSON.stringify([tenant, t.id])) ||
+              (t.thread !== undefined && this.threads.has(JSON.stringify([tenant, t.thread]))),
+          )
+          .map((t) => t.id),
+      ),
     );
   }
 }

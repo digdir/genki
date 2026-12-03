@@ -94,10 +94,37 @@ describe('kept documents in Postgres', () => {
     const task = randomUUID();
     await stores.keptDocuments.markTurn(digdir, task);
     await stores.keptDocuments.markTurn(digdir, task);
-    expect(await stores.keptDocuments.keptTurns(digdir, [task, randomUUID()])).toEqual(
-      new Set([task]),
-    );
-    expect(await stores.keptDocuments.keptTurns(nav, [task])).toEqual(new Set());
+    expect(
+      await stores.keptDocuments.keptTurns(digdir, [{ id: task }, { id: randomUUID() }]),
+    ).toEqual(new Set([task]));
+    expect(await stores.keptDocuments.keptTurns(nav, [{ id: task }])).toEqual(new Set());
+  });
+
+  it('hides every turn of a conversation one turn of which read a kept document', async () => {
+    const [read, later, elsewhere] = [randomUUID(), randomUUID(), randomUUID()];
+    const thread = `conv-${randomUUID()}`;
+    await stores.keptDocuments.markTurn(digdir, read, thread);
+    expect(
+      await stores.keptDocuments.keptTurns(digdir, [
+        { id: later, thread },
+        { id: elsewhere, thread: `conv-${randomUUID()}` },
+      ]),
+    ).toEqual(new Set([later]));
+    expect(await stores.keptDocuments.keptTurns(nav, [{ id: later, thread }])).toEqual(new Set());
+  });
+
+  it('answers nothing for an id that is not a kept document id', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k7' }, true)) ?? '';
+    for (const id of ['not-a-uuid', "1' or '1'='1", ''])
+      expect(
+        [
+          await stores.keptDocuments.get(digdir, user, id),
+          await stores.keptDocuments.find(digdir, id),
+          await stores.keptDocuments.markDeleting(digdir, user, id),
+        ],
+        id,
+      ).toEqual([undefined, undefined, false]);
   });
 
   it('answers only the owner, never another user in the same organisation', async () => {

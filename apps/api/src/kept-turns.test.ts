@@ -1,7 +1,8 @@
 import type { Event, Principal, Task } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { readsKeptTurn } from './kept-turns.js';
+import { MemoryKeptDocuments } from '@genai/jobs';
+import { hiddenKeptTurns, keptTurnsIn, readsKeptTurn } from './kept-turns.js';
 import { auth, digdir, files, klarsprak, plugins, principals, setup } from './testkit.js';
 
 const answer = 'Ferien din er i uke 28 og 29';
@@ -70,8 +71,10 @@ const boot = async (keptTurns: 'hidden' | 'visible' | undefined, kept = true) =>
         task: async (id) => (id === task.id ? task : undefined),
         events: async () => events,
       },
-      keptTurns: async (tenant, ids) =>
-        new Set(kept && tenant === digdir ? ids.filter((id) => id === task.id) : []),
+      keptTurns: async (tenant, tasks) =>
+        new Set(
+          kept && tenant === digdir ? tasks.map((t) => t.id).filter((id) => id === task.id) : [],
+        ),
     },
   });
   const timeline = async (as: string) => {
@@ -123,6 +126,29 @@ describe('a run that read a kept document', () => {
         managesServices: true,
       }),
     ).toBe(false);
+  });
+
+  it('hides a later turn of a conversation that read a kept document, also one that read none', async () => {
+    const store = new MemoryKeptDocuments();
+    const run = (id: string, thread?: string) =>
+      ({
+        id,
+        tenant: digdir,
+        ...(thread ? { thread } : {}),
+        principal: { kind: 'employee', id: JSON.stringify(['test', 'kari']) },
+        service: { capability: { id: `${digdir}/assistent/default`, version: '1' } },
+      }) as Task;
+    // t1 read Kari's document; t2 in the same conversation said "takk" and read nothing.
+    await store.markTurn(digdir, 't1', 'conv-1');
+
+    const hidden = await hiddenKeptTurns(
+      keptTurnsIn({ store }),
+      principals.tove as Principal,
+      [run('t1', 'conv-1'), run('t2', 'conv-1'), run('t3', 'conv-2'), run('t4')],
+      { managesServices: true, configOf: () => ({}) },
+    );
+
+    expect(hidden).toEqual(new Set(['t1', 't2']));
   });
 
   it('shows a run that read no kept document to colleagues as before', async () => {

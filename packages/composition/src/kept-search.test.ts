@@ -105,10 +105,13 @@ const setUp = async () => {
   const marked: string[] = [];
   const deps: KeptSearchDeps = {
     reads: space,
-    store,
-    onRead: async (ctx) => {
-      marked.push(ctx.task);
-      await store.markTurn(ctx.tenant, ctx.task);
+    store: {
+      userOf: (login, create) => store.userOf(login, create),
+      touch: (...args) => store.touch(...args),
+      markTurn: async (tenant, task, thread) => {
+        marked.push(task);
+        await store.markTurn(tenant, task, thread);
+      },
     },
     now: () => now,
   };
@@ -234,6 +237,19 @@ describe('searching kept documents in a run', () => {
     expect(reads).toEqual([]);
   });
 
+  it('a person signed in through the hosted assistant or a registered client searches their own kept documents', async () => {
+    const { deps } = await setUp();
+    // A login through a registered client, such as the hosted assistant, is confined to its service.
+    const hosted = person('kari', digdir, {
+      client: 'ka-web',
+      confinedTo: { tenant: digdir, service: 'assistent', client: 'ka-web' },
+    });
+
+    expect((await searchFor(context(hosted), deps)).map((h) => h.text)).toEqual([
+      'Ferieplanen for juli',
+    ]);
+  });
+
   it("a shared service searches the caller's organisation's kept documents, not the owner's", async () => {
     const { deps } = await setUp();
     // A service Digdir owns and shares with Nav: Kari, signed in for Nav, reads her Nav documents.
@@ -272,7 +288,45 @@ describe('searching kept documents in a run', () => {
     expect(before).toBe(now.toISOString());
     expect((await store.find(digdir, kariDoc.id))?.lastUsed).toBe(later.toISOString());
     expect(marked).toEqual(['task-1']);
-    expect(await store.keptTurns(digdir, ['task-1', 'task-2'])).toEqual(new Set(['task-1']));
+    expect(await store.keptTurns(digdir, [{ id: 'task-1' }, { id: 'task-2' }])).toEqual(
+      new Set(['task-1']),
+    );
+  });
+
+  it('marks the turn on a later read when the first mark failed', async () => {
+    const { deps, store, kariDoc } = await setUp();
+    let tries = 0;
+    const port = await keptKnowledge(context(kari), kept, {
+      ...deps,
+      store: {
+        ...deps.store,
+        markTurn: async (tenant, task) => {
+          tries += 1;
+          if (tries === 1) throw new Error('database down');
+          await store.markTurn(tenant, task);
+        },
+      },
+    });
+
+    await expect(port?.search({ query: 'ferieplan' })).rejects.toThrow('database down');
+    await port?.fetch([`${kariDoc.id}#0`]);
+
+    expect(await store.keptTurns(digdir, [{ id: 'task-1' }])).toEqual(new Set(['task-1']));
+  });
+
+  it('marks a kept turn with its conversation, so its later turns are hidden too', async () => {
+    const { deps, store } = await setUp();
+
+    await searchFor(context(kari, { thread: 'conv-1' }), deps);
+
+    // A later turn in the same conversation reads no kept chunk, but its history holds the answer.
+    expect(
+      await store.keptTurns(digdir, [
+        { id: 'task-2', thread: 'conv-1' },
+        { id: 'task-3', thread: 'conv-2' },
+        { id: 'task-4' },
+      ]),
+    ).toEqual(new Set(['task-2']));
   });
 
   it('a search that finds no kept chunk neither touches the clock nor marks the turn', async () => {

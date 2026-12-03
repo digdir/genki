@@ -137,7 +137,14 @@ const boot = async (kept = false) => {
   const deps = {
     configEntries,
     ...(kept
-      ? { kept: { store: { keptTurns: async (_t: string, ids: string[]) => new Set(ids) } } }
+      ? {
+          kept: {
+            store: {
+              keptTurns: async (_t: string, tasks: { id: string }[]) =>
+                new Set(tasks.map((t) => t.id)),
+            },
+          },
+        }
       : {}),
   } as unknown as ModuleDeps;
   const module = taskExportModule(deps);

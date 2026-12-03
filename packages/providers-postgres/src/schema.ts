@@ -1368,9 +1368,13 @@ const migrations: string[] = [
   `create table if not exists kept_turns (
      tenant text not null,
      task text not null,
+     thread text,
      created_at timestamptz not null default now(),
      primary key (tenant, task)
    )`,
+  // The conversation of a kept turn: its later turns carry the answer in their history (ADR 0077).
+  `alter table kept_turns add column if not exists thread text`,
+  `create index if not exists kept_turns_thread on kept_turns (tenant, thread) where thread is not null`,
   ...tenantIsolation('kept_turns'),
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).

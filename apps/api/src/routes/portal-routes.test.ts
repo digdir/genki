@@ -1114,8 +1114,8 @@ describe('service summaries and run headers', () => {
     });
     // t1 is Kari's own run, and it read one of her kept documents.
     const { send } = await prepare({
-      keptTurns: async (tenant, ids) =>
-        new Set(tenant === digdir ? ids.filter((id) => id === 't1') : []),
+      keptTurns: async (tenant, tasks) =>
+        new Set(tenant === digdir ? tasks.map((t) => t.id).filter((id) => id === 't1') : []),
     });
     const listOf = async (as: string, query = '') =>
       (

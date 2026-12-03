@@ -6,6 +6,7 @@ import type {
   KeptLogin,
   KeptRefusal,
   KeptStatus,
+  KeptTurn,
   NewKeptDocument,
 } from '@genai/jobs';
 import type { Pool, PoolClient } from 'pg';
@@ -34,6 +35,9 @@ const columns =
   'tenant, id, user_id, name, media_type, size, status, reason, deleted_by, created_at, last_used';
 
 const aad = (tenant: string, id: string) => `kept-document:${tenant}\u0000${id}`;
+
+/** A kept document's id is a UUID: anything else names no document, and never reaches the uuid column. */
+const documentId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class PostgresKeptDocuments implements KeptDocumentStore {
   constructor(
@@ -117,6 +121,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   }
 
   get(tenant: string, user: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(undefined);
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<Row>(
         `select ${columns} from kept_documents
@@ -128,6 +133,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   }
 
   find(tenant: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(undefined);
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<Row>(
         `select ${columns} from kept_documents where tenant = $1 and id = $2`,
@@ -153,6 +159,7 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   }
 
   markDeleting(tenant: string, user: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(false);
     return withTenant(this.pool, tenant, async (client) => {
       const { rowCount } = await client.query(
         `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'user')
@@ -207,29 +214,39 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
   }
 
   async remove(tenant: string, id: string) {
+    // The key first: a row whose key is gone shows no name, and a retry still finds the row.
+    await this.keys.erase(tenant, keptDocumentScope(id), 'erased');
     await withTenant(this.pool, tenant, async (client) => {
       await client.query('delete from kept_documents where tenant = $1 and id = $2', [tenant, id]);
     });
-    await this.keys.erase(tenant, keptDocumentScope(id), 'erased');
   }
 
-  async markTurn(tenant: string, task: string) {
+  async markTurn(tenant: string, task: string, thread?: string) {
     await withTenant(this.pool, tenant, (client) =>
-      client.query('insert into kept_turns (tenant, task) values ($1, $2) on conflict do nothing', [
-        tenant,
-        task,
-      ]),
-    );
-  }
-
-  async keptTurns(tenant: string, tasks: string[]) {
-    if (tasks.length === 0) return new Set<string>();
-    const { rows } = await withTenant(this.pool, tenant, (client) =>
-      client.query<{ task: string }>(
-        'select task from kept_turns where tenant = $1 and task = any($2::text[])',
-        [tenant, tasks],
+      client.query(
+        `insert into kept_turns (tenant, task, thread) values ($1, $2, $3)
+         on conflict (tenant, task) do update set thread = coalesce(kept_turns.thread, excluded.thread)`,
+        [tenant, task, thread ?? null],
       ),
     );
-    return new Set(rows.map((r) => r.task));
+  }
+
+  async keptTurns(tenant: string, tasks: KeptTurn[]) {
+    if (tasks.length === 0) return new Set<string>();
+    const threads = [...new Set(tasks.flatMap((t) => (t.thread === undefined ? [] : [t.thread])))];
+    const { rows } = await withTenant(this.pool, tenant, (client) =>
+      client.query<{ task: string; thread: string | null }>(
+        `select task, thread from kept_turns
+         where tenant = $1 and (task = any($2::text[]) or thread = any($3::text[]))`,
+        [tenant, tasks.map((t) => t.id), threads],
+      ),
+    );
+    const turns = new Set(rows.map((r) => r.task));
+    const keptThreads = new Set(rows.flatMap((r) => (r.thread === null ? [] : [r.thread])));
+    return new Set(
+      tasks
+        .filter((t) => turns.has(t.id) || (t.thread !== undefined && keptThreads.has(t.thread)))
+        .map((t) => t.id),
+    );
   }
 }
