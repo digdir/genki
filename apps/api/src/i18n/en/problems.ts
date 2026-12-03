@@ -97,6 +97,9 @@ export const problems = {
   noFileAtAll: 'no file',
   fileTypeNotTaken: '{name}: the service takes no {type} files',
   fileLargerThan: '{name} is larger than {maxBytes} bytes',
+  filesTooLong: 'The files hold {total} characters of text; a question can take at most {budget}.',
+  filesTooLongNoConversation:
+    'The files hold {total} characters of text; a question can take at most {budget}. Send genai_conversation: true to keep the files in a conversation, where a file too long to read whole is searched.',
   exists: '{id} exists',
   noKindId: 'no {kind} {id}',
   reasonTooShortTitle: 'The reason is too short',

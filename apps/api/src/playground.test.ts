@@ -984,6 +984,26 @@ describe('the playground', () => {
       expect(await refusal('nb')).toContain('data.csv: tjenesten tar ikke filer av typen text/csv');
       expect(await refusal('en')).toContain('data.csv: the service takes no text/csv files');
     });
+
+    it("a file too long to read whole is refused in the caller's language", async () => {
+      const { app } = await boot();
+      const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer kari',
+          'accept-language': 'nb',
+        },
+        body: JSON.stringify({
+          setup: draft(takingFiles()),
+          input: { text: 'Hva står her?', files: [file('stor.txt', 'x'.repeat(100_001))] },
+        }),
+      });
+
+      expect(JSON.stringify(await res.json())).toContain(
+        'Filene har 100001 tegn tekst, og et spørsmål kan ta høyst 100000.',
+      );
+    });
   });
 
   it('a PDF tried in the playground is read through the same intake as a question', async () => {
