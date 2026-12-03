@@ -7,7 +7,7 @@ import {
   Switch,
   Tag,
 } from '@digdir/designsystemet-react';
-import { strategySearchesFiles, takesConversationFiles } from '@genai/definitions';
+import { strategySearchesFiles, takesConversationFiles } from '@genai/definitions/uploads';
 import { SchemaForm, type UiSchema, type Value } from '@genai/schema-forms';
 import {
   blockSpec,

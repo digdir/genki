@@ -9,6 +9,11 @@
       "source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./uploads": {
+      "source": "./src/uploads.ts",
+      "types": "./dist/uploads.d.ts",
+      "default": "./dist/uploads.js"
     }
   },
   "scripts": {

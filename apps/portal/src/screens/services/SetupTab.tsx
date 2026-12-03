@@ -1,4 +1,4 @@
-import { takesConversationFiles } from '@genai/definitions';
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
 import type { FlowInputCheck } from '../../data/flow-inputs';
 import {

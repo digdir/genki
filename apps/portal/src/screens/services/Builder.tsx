@@ -9,7 +9,7 @@ import {
   TabsPanel,
   TabsTab,
 } from '@digdir/designsystemet-react';
-import { takesConversationFiles } from '@genai/definitions';
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import {
   ExternalLinkIcon,
   MenuElipsisHorizontalIcon,

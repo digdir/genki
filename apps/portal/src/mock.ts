@@ -1,4 +1,4 @@
-import { takesConversationFiles } from '@genai/definitions';
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import { buildExampleUsage, exampleProjects, quotaTokensPerMonth } from './data/usage';
 import { newServiceResidency } from './data/service-form';
 import { platformStepBlocks } from './mock/step-blocks';

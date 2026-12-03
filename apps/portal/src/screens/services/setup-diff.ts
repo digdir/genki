@@ -1,4 +1,4 @@
-import { takesConversationFiles } from '@genai/definitions';
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import type { ServiceDefinition, ServiceSpec } from '../../data/service-definition';
 import { datasetsOf, toolRefsOf } from '../../data/service-form';
 import { sharedInstructionsOf } from '../../data/service-languages';
