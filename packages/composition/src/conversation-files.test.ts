@@ -135,6 +135,63 @@ describe('a conversation file too big for the prompt', () => {
     );
   });
 
+  it('another service in the same conversation searches none of the files the first one took', async () => {
+    const { deps, store, space, embedded } = await setUp();
+    await conversationKnowledge(context(), config, deps);
+    // The same person goes on in samtale-1 with another service, which takes a file of its own.
+    const other = '55555555-5555-4555-8555-555555555555';
+    const otherFolder = `run-documents/${digdir}.annen.default/conversations/c-samtale-1/u2`;
+    await store.addConversationFile(digdir, {
+      id: other,
+      conversation: 'samtale-1',
+      folder: otherFolder,
+      name: 'budsjett.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    await store.settle(digdir, other, { status: 'ready' });
+    space.push({
+      tenant: digdir,
+      id: `${other}#0`,
+      scope: 'conversation:samtale-1',
+      document: other,
+      position: 0,
+      text: 'Budsjettet er 7 millioner.',
+      score: 1,
+    });
+    deps.reads.fetch = async (reach) =>
+      space.filter((c) => c.tenant === reach.tenant && reach.scopes.includes(c.scope));
+    deps.reads.range = async (reach, document) =>
+      space.filter(
+        (c) =>
+          c.tenant === reach.tenant && reach.scopes.includes(c.scope) && c.document === document,
+      );
+    embedded.length = 0;
+
+    const annen = await conversationKnowledge(
+      context({ capability: { id: `${digdir}/annen/default`, version: '1' } as never }),
+      config,
+      deps,
+    );
+    const titles = async (port: typeof annen) => ({
+      search: ((await port?.search({ query: 'millioner' }))?.hits ?? []).map((h) => h.title),
+      fetch: ((await port?.fetch([`${file}#0`, `${other}#0`])) ?? []).map((h) => h.title),
+      range: ((await port?.range?.(file, 0, 9)) ?? []).map((h) => h.title),
+    });
+
+    expect(await titles(annen)).toEqual({
+      search: ['budsjett.pdf'],
+      fetch: ['budsjett.pdf'],
+      range: [],
+    });
+    expect(embedded).toEqual([]);
+    expect(await titles(await conversationKnowledge(context(), config, deps))).toEqual({
+      search: ['arsrapport-2024.pdf'],
+      fetch: ['arsrapport-2024.pdf'],
+      range: ['arsrapport-2024.pdf'],
+    });
+  });
+
   it('a file not yet written is still being read, and a later turn searches it', async () => {
     const { deps, store, written, space } = await setUp({ workerWrites: false });
     const first = await conversationKnowledge(context(), config, deps);

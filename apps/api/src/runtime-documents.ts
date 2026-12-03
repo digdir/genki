@@ -437,7 +437,11 @@ export const runtimeDocumentStore = (
     /** The files earlier turns of the conversation kept, in the order they came (#1170 Q8). */
     const earlierFiles = async (): Promise<{ read: ReadFile[]; searched: KeptDocument[] }> => {
       if (!conversation || !conversationName) return { read: [], searched: [] };
-      const searched = (await files?.store.conversationFiles(tenant, conversation)) ?? [];
+      // Only this service's own: a conversation is not bound to one service, and another service's
+      // file is neither searched nor named here (#1170).
+      const searched = ((await files?.store.conversationFiles(tenant, conversation)) ?? []).filter(
+        (f) => f.folder?.startsWith(`${folder}/`),
+      );
       const searchedFolders = new Set(searched.map((f) => f.folder));
       const byUpload = new Map<string, BlobInfo[]>();
       for (const blob of await blobs.list(tenant, `${folder}/`)) {
@@ -632,10 +636,12 @@ export const runtimeDocumentStore = (
       // Once the run answered: whether each searched file was written in time (#1170 Q9).
       searchedDocuments: async () =>
         conversation && files
-          ? (await files.store.conversationFiles(tenant, conversation)).map((f) => ({
-              name: f.name,
-              state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),
-            }))
+          ? (await files.store.conversationFiles(tenant, conversation))
+              .filter((f) => f.folder?.startsWith(`${folder}/`))
+              .map((f) => ({
+                name: f.name,
+                state: f.status === 'ready' ? ('searched' as const) : ('reading' as const),
+              }))
           : [],
     };
   },

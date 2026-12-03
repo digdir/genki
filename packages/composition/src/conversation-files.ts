@@ -7,6 +7,7 @@ import {
   type KeptDocument,
   type KeptDocumentStore,
   type KeptJob,
+  runDocumentFolder,
 } from '@genai/jobs';
 import type { Principal } from '@genai/contracts';
 import { KernelError, type InvocationContext, type PortContext } from '@genai/kernel';
@@ -117,7 +118,14 @@ export const conversationKnowledge = async (
   if (!deps || !takesConversationFiles(config)) return undefined;
   const conversation = conversationOfRun(ctx);
   if (!conversation) return undefined;
-  let files = await deps.store.conversationFiles(ctx.tenant, conversation);
+  // A conversation is not bound to one service: a run searches only the files its own service took,
+  // as it reads again only its own service's whole files.
+  const own = `${runDocumentFolder(ctx.capability.id)}/`;
+  const ownFiles = async () =>
+    (await deps.store.conversationFiles(ctx.tenant, conversation)).filter((f) =>
+      f.folder?.startsWith(own),
+    );
+  let files = await ownFiles();
   if (files.length === 0) return undefined;
   // Waited for only when its job was sent: a file with nothing to write is not waited on.
   const sent = new Set<string>();
@@ -129,10 +137,11 @@ export const conversationKnowledge = async (
   const waiting = () => files.some((f) => f.status === 'reading' && sent.has(f.id));
   while (waiting() && now() < until && !ctx.signal.aborted) {
     await sleep(deps.pollMs ?? 1000);
-    files = await deps.store.conversationFiles(ctx.tenant, conversation);
+    files = await ownFiles();
   }
   const names = new Map(files.map((f) => [f.id, f.name]));
   const reach: PrivateReach = { tenant: ctx.tenant, scopes: [`conversation:${conversation}`] };
+  const ofOwn = (hit: PrivateHit) => names.has(hit.document);
   const hitOf = (hit: PrivateHit): Hit => ({
     id: hit.id,
     score: hit.score,
@@ -152,7 +161,8 @@ export const conversationKnowledge = async (
       ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
       ...(request.limit === undefined ? {} : { limit: request.limit }),
     });
-    return { hits: hits.map(hitOf), found: hits.length };
+    const kept = hits.filter(ofOwn);
+    return { hits: kept.map(hitOf), found: kept.length };
   };
   return {
     info: () => ({
@@ -167,9 +177,11 @@ export const conversationKnowledge = async (
       Promise.all(
         requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
       ),
-    fetch: async (ids) => (await deps.reads.fetch(reach, ids)).map(hitOf),
+    fetch: async (ids) => (await deps.reads.fetch(reach, ids)).filter(ofOwn).map(hitOf),
     range: async (document, from, to) =>
-      (await deps.reads.range(reach, document, from, to)).map(hitOf),
+      names.has(document)
+        ? (await deps.reads.range(reach, document, from, to)).filter(ofOwn).map(hitOf)
+        : [],
     facets: async () => ({}),
   };
 };

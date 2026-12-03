@@ -560,6 +560,36 @@ describe('files for a conversation, searched when too big', () => {
     expect(note?.createdAt).toBe(upload?.createdAt);
   });
 
+  it('another service in the same conversation is not told of the files the first one searched', async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      { store, serviceOf: async () => ({ budget: 5, searches: true }) },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const first = await intake.store(
+      principal,
+      [
+        {
+          name: 'arsrapport.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Driftsresultatet var 42 millioner.'),
+        },
+      ],
+      `${digdir}/assistent/default`,
+      'samtale-1',
+    );
+    expect(await first.parts).toMatchObject({ searched: ['arsrapport.txt'] });
+    await first.asked?.();
+
+    const other = await intake.store(principal, [], `${digdir}/annen/default`, 'samtale-1');
+
+    expect(await other.parts).toMatchObject({ searched: [] });
+    expect((await other.searchedDocuments?.()) ?? []).toEqual([]);
+  });
+
   it("a question that is not asked keeps an earlier turn's file it found too big to read whole", async () => {
     const blobs = new InMemoryBlobStore();
     const store = new MemoryKeptDocuments();
