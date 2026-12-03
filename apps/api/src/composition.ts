@@ -73,6 +73,7 @@ import {
   type ServiceDefinition,
   type FlowFinder,
   type SkillFinder,
+  flowSearchesFiles,
   strategySearchesFiles,
   takesConversationFiles,
 } from '@genai/definitions';
@@ -1705,10 +1706,20 @@ export const createPlatform = async (input: PlatformInput) => {
             const window = model
               ? models.describe().find((m) => m.id === model)?.contextWindow
               : undefined;
+            const strategy = registered?.strategy.id;
+            // A step flow searches only through a step that does (#1170).
+            const flowRef = (config as { strategy?: { flow?: unknown } } | undefined)?.strategy?.flow;
+            const flowSearches =
+              strategy !== 'step-flow' ||
+              (typeof flowRef === 'string' &&
+                flowSearchesFiles(
+                  (await runtime.stepFlowOf(flowRef, capability.split('/')[0] ?? ''))?.spec.steps,
+                ));
             return {
               budget: wholeFileBudget(window),
               searches:
-                strategySearchesFiles(registered?.strategy.id) &&
+                strategySearchesFiles(strategy) &&
+                flowSearches &&
                 takesConversationFiles({ uploads: config?.uploads, knowledge: config?.knowledge }),
             };
           },

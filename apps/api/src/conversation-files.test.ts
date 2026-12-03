@@ -84,6 +84,7 @@ const boot = async (
   const keys = new InMemoryApiKeys();
   keys.add(key('assistent', 'assistent'));
   keys.add(key('klarsprak', 'klarsprak'));
+  keys.add(key('flyt', 'flyt'));
   const authenticator = createAuthenticator({ apiKeys: keys });
   const settings = new SettingsRegistry(platformSettings);
   const blobs = new InMemoryBlobStore();
@@ -149,6 +150,21 @@ const boot = async (
       return found && callerFrom(found);
     },
   });
+  // A step flow that reads files only whole: no step of it searches (#1170).
+  await platform.definitions.publish(
+    {
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant: digdir, id: 'bare-modell', name: 'Bare modell' },
+      spec: {
+        purpose: 'Svar med modellen alene',
+        steps: [{ id: 'svar', block: 'model@1', input: { prompt: '{{input.query}}' } }],
+      },
+    } as never,
+    'test',
+    'test',
+    {},
+  );
   for (const [id, strategy] of [
     [
       'assistent',
@@ -159,6 +175,7 @@ const boot = async (
       },
     ],
     ['klarsprak', undefined],
+    ['flyt', { id: 'step-flow', version: 1, config: { flow: 'bare-modell@1' } }],
   ] as const) {
     const definition = klarsprak({ id });
     await platform.definitions.publish(
@@ -175,7 +192,7 @@ const boot = async (
       },
       'test',
       'test',
-      files,
+      id === 'flyt' ? {} : files,
     );
   }
   const admin = createAdmin({
@@ -313,6 +330,21 @@ describe('files for a conversation, searched when too big', () => {
       '/v1/chat/completions',
       'klarsprak',
       ask('klarsprak', [textFile('arsrapport.txt', report)]),
+    );
+
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      'document_too_long',
+    );
+    expect(store.documents.size).toBe(0);
+  });
+
+  it('a too-big file on a step flow with no step that searches is refused with document_too_long', async () => {
+    const { send, store } = await boot();
+    const res = await send(
+      '/v1/chat/completions',
+      'flyt',
+      ask('flyt', [textFile('arsrapport.txt', report)]),
     );
 
     expect(res.status).toBe(422);

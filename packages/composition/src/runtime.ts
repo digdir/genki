@@ -858,19 +858,21 @@ export const createRuntime = async (input: RuntimeInput) => {
     platformTenant,
     'shared-once',
   );
+  /** A service's step flow by its reference, `<id>@<major>`, as its owner reaches it. */
+  const stepFlowOf = async (ref: string, owner: string) => {
+    const at = ref.lastIndexOf('@');
+    const id = at < 0 ? ref : ref.slice(0, at);
+    const major = at < 0 ? undefined : Number(ref.slice(at + 1).split('.')[0]);
+    const found = await late.store?.get('StepFlow', owner, id, major);
+    return (
+      (found?.definition as StepFlowDefinition | undefined) ??
+      (major === undefined ? undefined : await keptRecipe(owner, id, major))
+    );
+  };
   const stepFlow = usingRetrievalPorts(
     createStepFlow({
       blocks,
-      flows: async (ref, owner) => {
-        const at = ref.lastIndexOf('@');
-        const id = at < 0 ? ref : ref.slice(0, at);
-        const major = at < 0 ? undefined : Number(ref.slice(at + 1).split('.')[0]);
-        const found = await late.store?.get('StepFlow', owner, id, major);
-        return (
-          (found?.definition as StepFlowDefinition | undefined) ??
-          (major === undefined ? undefined : await keptRecipe(owner, id, major))
-        );
-      },
+      flows: stepFlowOf,
       retrieval: async (ctx, config) =>
         createRagRetrieval(
           await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch, conversationFiles),
@@ -1302,6 +1304,7 @@ export const createRuntime = async (input: RuntimeInput) => {
   return {
     kernel,
     gate,
+    stepFlowOf,
     modelDiscovery,
     learnModelCapabilities,
     registry,

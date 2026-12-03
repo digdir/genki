@@ -11,6 +11,23 @@ export const conversationSearchStrategies: readonly string[] = [
   'step-flow',
 ];
 
+/** The step-flow blocks that search the service's knowledge, and so a conversation's files. */
+export const searchingFlowBlocks: readonly string[] = ['retrieve', 'agent'];
+
+/**
+ * True when a step flow's steps search: one of them, or one inside a repeat, is a block that does.
+ * A step flow without one reads files only whole, so it cannot search a file too big for the prompt.
+ */
+export const flowSearchesFiles = (steps: unknown): boolean =>
+  Array.isArray(steps) &&
+  steps.some((step: { block?: unknown; repeat?: { steps?: unknown } } | null) => {
+    const block = typeof step?.block === 'string' ? step.block.split('@')[0] : undefined;
+    return (
+      (block !== undefined && searchingFlowBlocks.includes(block)) ||
+      flowSearchesFiles(step?.repeat?.steps)
+    );
+  });
+
 interface SpecShape {
   knowledge?: { runtimeDocuments?: unknown };
   uploads?: { conversation?: unknown };
