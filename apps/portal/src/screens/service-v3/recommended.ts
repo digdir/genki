@@ -30,9 +30,6 @@ const requiredWithoutDefault = (recipe: Recipe) => {
 
 export const startsWithoutChoices = (recipe: Recipe) => requiredWithoutDefault(recipe).length === 0;
 
-export const searchesDocuments = (recipe: Recipe) =>
-  recipe.steps.some((step) => String(step.block ?? '').startsWith('retrieve@'));
-
 export const firstReadyRecipe = (recipes: Recipe[]): Recipe | undefined =>
   recipes.find((r) => r.origin === 'shared' && startsWithoutChoices(r)) ??
   recipes.find(startsWithoutChoices) ??

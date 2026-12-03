@@ -116,16 +116,6 @@
   overflow-wrap: anywhere;
 }
 
-.v3-overview-facts[data-side] {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  font-size: inherit;
-}
-
-.v3-overview-facts[data-side] dt:not(:first-child) {
-  margin-block-start: var(--ds-size-3);
-}
-
 .v3-overview :is(td, th):first-child {
   white-space: nowrap;
 }

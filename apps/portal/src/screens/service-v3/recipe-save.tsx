@@ -15,7 +15,7 @@ import { useT } from '../../i18n';
 import { toDefinition } from '../stepflows/model';
 import { withPromptFiles } from '../services/SetupTab';
 import { useServiceV3 } from './context';
-import { fillSelfHref } from './new-proposal';
+import { recipesHref } from '../catalogue/entries';
 import { useFlow } from './step-composer';
 import { agentStepFor, citesSources, freeId, recipeDefinition, shownElsewhere } from './step-flow';
 
@@ -132,7 +132,7 @@ const RecipeSaveForm = ({ onClose }: { onClose: () => void }) => {
         <>
           <Alert data-color="success" data-size="sm">
             {t('v3Advanced.recipeSaved', { name: done.name })}{' '}
-            <Link href={fillSelfHref}>{t('v3Advanced.recipeFind')}</Link>
+            <Link href={recipesHref()}>{t('v3Advanced.recipeFind')}</Link>
           </Alert>
           <Button variant="secondary" className="align-start" onClick={onClose}>
             {t('v3Advanced.recipeClose')}

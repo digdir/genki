@@ -29,7 +29,6 @@ import { ExplainList } from './run-explain-list';
 import { v3Href } from './tabs';
 import { testSetIdFor, useTestQuestions } from './try-cases';
 import { changeSummary, differences } from './try-diff';
-import { handoffScope, SuggestedChips, useSuggestedQuestions } from './builder-handoff';
 import { askTry, type TryEdition } from './try-run';
 import {
   previousAnswer,
@@ -107,7 +106,6 @@ export const TryPane = () => {
     ? allQuestions.filter((q) => q.set === runSet || q.set === testSetIdFor(id))
     : allQuestions;
   const saved = new Set(allQuestions.map((q) => questionKey(q.input)));
-  const suggested = useSuggestedQuestions(handoffScope(tenant, id), saved);
   const canSave = useRights().has('manage-services') && cases.status === 'ready';
   const modelName = useModelName();
 
@@ -491,8 +489,7 @@ export const TryPane = () => {
             </button>
           ) : null}
         </div>
-        <SuggestedChips questions={suggested} onAsk={ask} />
-        {canSave && !questions.length && !suggested.length ? (
+        {canSave && !questions.length ? (
           <p className="v3-run-meta">{t('v3Try.noQuestions')}</p>
         ) : null}
         {cases.status === 'error' ? (

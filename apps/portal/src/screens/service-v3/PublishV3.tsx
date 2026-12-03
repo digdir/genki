@@ -1,8 +1,10 @@
 import {
   Button,
+  Fieldset,
   Heading,
   Link,
   Paragraph,
+  Radio,
   Textarea,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
@@ -10,7 +12,9 @@ import { XMarkOctagonIcon } from '@navikt/aksel-icons';
 import { useRef, useState } from 'react';
 import { BackLink } from '../../components/BackLink';
 import { BusyButton } from '../../components/BusyButton';
+import { audienceIds, offeredAudiences, riskClasses, withRisk } from '../../data/service-form';
 import { Icon } from '../../components/Icon';
+import { riskConfirmedFor } from '../services/SetupTab';
 import { reasonProblem } from '../../components/ReasonField';
 import { usePortalFormat } from '../../format';
 import { useQualityStore } from './compare-store';
@@ -33,9 +37,23 @@ interface Blocker {
   action?: { label: string; href?: string; onClick?: () => void };
 }
 
+const audienceKeys = {
+  employees: 'setup.audienceEmployees',
+  agencies: 'setup.audienceAgencies',
+  public: 'setup.audiencePublic',
+} as const;
+
+const riskText = {
+  minimal: ['setup.riskMinimal', 'setup.riskMinimalDesc'],
+  limited: ['setup.riskLimited', 'setup.riskLimitedDesc'],
+  high: ['setup.riskHigh', 'setup.riskHighDesc'],
+} as const;
+
 export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const { t, f } = usePortalFormat();
-  const { definition, routeId, changes, changeNames, id } = useServiceV3();
+  const { definition, routeId, changes, changeNames, id, patch } = useServiceV3();
+  const riskClass = definition.spec.riskClass;
+  const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
   const kr = useKr();
   const priceOf = useRunPrice(store);
@@ -246,14 +264,49 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
           {anyway ? <BasisLine text={t('v3Publish.publishAnyway')} /> : null}
         </section>
 
-        {setup.risk ? (
-          <section aria-labelledby="v3-publish-risk" className="v3-publish-section">
-            <Heading level={2} data-size="xs" id="v3-publish-risk">
-              {t('setupList.areaRisk')}
-            </Heading>
-            {setup.risk}
-          </section>
-        ) : null}
+        <section aria-labelledby="v3-publish-audience" className="v3-publish-section">
+          <Heading level={2} data-size="xs" id="v3-publish-audience">
+            {t('v3Publish.audienceTitle')}
+          </Heading>
+          <Fieldset aria-labelledby="v3-publish-audience">
+            {audienceIds
+              .filter((id) => offeredAudiences.has(id))
+              .map((id) => (
+                <Radio
+                  key={id}
+                  name="v3-publish-audience"
+                  label={t(audienceKeys[id])}
+                  checked={audience[0] === id}
+                  onChange={() => patch({ audience: [id as 'employees'] })}
+                />
+              ))}
+          </Fieldset>
+        </section>
+
+        <section aria-labelledby="v3-publish-risk" className="v3-publish-section">
+          <Heading level={2} data-size="xs" id="v3-publish-risk">
+            {t('setupList.areaRisk')}
+          </Heading>
+          {setup.risk ?? (
+            <>
+              <Fieldset aria-labelledby="v3-publish-risk">
+                {riskClasses.map((rc) => (
+                  <Radio
+                    key={rc}
+                    name="v3-publish-risk"
+                    label={t(riskText[rc][0])}
+                    description={t(riskText[rc][1])}
+                    checked={riskClass === rc}
+                    onChange={() => patch(withRisk(rc))}
+                  />
+                ))}
+              </Fieldset>
+              {riskClass && riskConfirmedFor(definition.spec) ? (
+                <Paragraph data-size="sm">{t('v3Publish.riskConfirmed')}</Paragraph>
+              ) : null}
+            </>
+          )}
+        </section>
 
         {setup.problems}
 

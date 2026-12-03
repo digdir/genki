@@ -6,7 +6,6 @@ import { v3Quality } from './service-v3/quality';
 import { v3Publish } from './service-v3/publish';
 import { v3Log } from './service-v3/log';
 import { v3Advanced } from './service-v3/advanced';
-import { v3New } from './service-v3/new';
 import { v3Overview } from './service-v3/overview';
 
 export const serviceV3Ui = {
@@ -18,6 +17,5 @@ export const serviceV3Ui = {
   v3Publish,
   v3Log,
   v3Advanced,
-  v3New,
   v3Overview,
 } as const;

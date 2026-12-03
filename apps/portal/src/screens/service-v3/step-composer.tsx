@@ -28,7 +28,6 @@ import {
 import { InOut, StepRow, type StepMove } from './step-row';
 import { PhaseSettings } from './phase-settings';
 import type { UiSchema } from '@genai/schema-forms';
-import { setupAnchor, v3Href } from './tabs';
 
 type Raw = Record<string, unknown>;
 
@@ -51,10 +50,10 @@ const outputText = (t: T, kind: string | undefined, sources: boolean | undefined
 
 export const StrategyWay = () => {
   const t = useT();
-  const { definition, readOnly, patch, routeId, edition } = useServiceV3();
+  const { definition, readOnly, patch } = useServiceV3();
   const sid = definition.spec.strategy.id;
   const strategy = strategyFor(sid, t);
-  const { schema, loading, uncoveredOnSetup } = useSettingsSchema(sid);
+  const { schema, loading } = useSettingsSchema(sid);
   const modelName = useModelName();
   const model = modelName(definition.spec.model.primary);
   const phaseModels = strategyEntry(sid)?.phases?.map((phase) =>
@@ -110,17 +109,7 @@ export const StrategyWay = () => {
       ) : (
         <p className="v3-note">{loading ? t('v3Advanced.loading') : t('v3Advanced.noSettings')}</p>
       )}
-      <p className="v3-note">
-        {t('v3Advanced.metaFixed')}
-        {uncoveredOnSetup ? (
-          <>
-            {' '}
-            <Link href={v3Href(routeId, 'setup', edition, `/${setupAnchor('guards')}`)}>
-              {t('v3Advanced.uncoveredOnSetup')}
-            </Link>
-          </>
-        ) : null}
-      </p>
+      <p className="v3-note">{t('v3Advanced.metaFixed')}</p>
     </>
   );
 };

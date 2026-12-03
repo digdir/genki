@@ -122,7 +122,7 @@ export const explainSteps = (steps: TimelineStep[], t: T, ctx: ExplainContext): 
         lines.push({
           text: sentence(step.title, step.summary),
           deciding: true,
-          link: { href: href('setup', '/sources'), label: t('v3Try.linkSourceRule') },
+          link: { href: href('advanced', '/config'), label: t('v3Try.linkSourceRule') },
         });
         break;
       case 'tool':

@@ -21,8 +21,7 @@ import { listedServiceCount, rememberServiceNames } from '../listed-services';
 import { modelLabel } from '../models';
 import { StrategyCatalogue } from '../strategy-catalogue';
 import { useFlag, useFlags } from '../flags';
-import { NewServiceV3 } from './service-v3/NewServiceV3';
-import { NewServiceAssistant } from './service-v3/NewServiceProposal';
+import { saveRecommendedDraft } from './service-v3/new-draft';
 import { ServiceLoading } from './service/ServiceLoading';
 import { productionEnvironment } from '../api/environments';
 import { availableSections, editionOf, editionView, locate, servicePath } from './service/sections';
@@ -436,6 +435,50 @@ const StartDraft = ({ api, tenant }: Pick<ScreenProps, 'api' | 'tenant'>) => {
   return <Loading label={t('servicesScreen.loadingStart')} shape="form" />;
 };
 
+/** Saves a draft with the recommended setup and opens its Oppsett. */
+const StartRecommendedDraft = ({
+  api,
+  tenant,
+  start,
+}: Pick<ScreenProps, 'api' | 'tenant'> & { start: string | undefined }) => {
+  const t = useT();
+  const reason = t('services.draftSavedReason');
+  const started = useRef<{ tenant: string; id: Promise<string> }>(undefined);
+  const opened = useRef(tenant);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [state, retry] = useAsync(() => {
+    if (tenant !== opened.current) return new Promise<string>(() => undefined);
+    if (started.current?.tenant !== tenant)
+      started.current = {
+        tenant,
+        id: saveRecommendedDraft({
+          api,
+          tenant,
+          start,
+          locale: t.locale,
+          reason,
+          stillOpen: () => mounted.current,
+        }),
+      };
+    const current = started.current;
+    return current.id.catch((error: unknown) => {
+      if (started.current === current) started.current = undefined;
+      throw error;
+    });
+  }, [api, tenant]);
+  useEffect(() => {
+    if (state.status === 'ready') window.location.replace(`#${servicePath(state.data, 'setup')}`);
+  }, [state]);
+  if (state.status === 'error') return <ErrorState error={state.error} onRetry={retry} />;
+  return <Loading label={t('servicesScreen.loadingStart')} shape="form" />;
+};
+
 const ServiceScreens = (props: ScreenProps) => {
   const t = useT();
   const canCreate = useRights().has('manage-services');
@@ -468,12 +511,10 @@ const ServiceScreens = (props: ScreenProps) => {
     );
   if (building) {
     const start = route.query.get('start');
-    if (props.live && v3 && start === null && route.query.get('fill') !== 'self')
-      return <NewServiceAssistant api={props.api} tenant={props.tenant} />;
     if (props.live && v3 && start !== 'blank')
       return (
-        <NewServiceV3
-          key={start ?? ''}
+        <StartRecommendedDraft
+          key={`${route.query.get('org') ?? ''}-${start ?? ''}`}
           api={props.api}
           tenant={props.tenant}
           start={start ?? undefined}

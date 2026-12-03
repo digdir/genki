@@ -18,6 +18,8 @@ import { useAsync, type AsyncState } from '../../hooks';
 import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import {
+  SettingButton,
+  SettingCard,
   SetupSection,
   TypeTile,
   undoOf,
@@ -324,8 +326,9 @@ export const ModelSection = ({
       : guess !== undefined
         ? t('v3Setup.costFromList', { cost: kroner(guess) })
         : t('v3Setup.notMeasured');
+  const model = catalog.status === 'ready' ? catalog.data.find((m) => m.id === current) : undefined;
   const facts = [
-    residency ? text.where(residency) : '',
+    residency ? t('v3Setup.modelWhere', { where: text.where(residency) }) : '',
     price,
     changed ? other.text(nameOf(inUseModel)) : '',
   ].filter(Boolean);
@@ -333,12 +336,11 @@ export const ModelSection = ({
     <SetupSection
       id="omrade-model"
       title={t('v3Setup.modelTitle')}
-      lead={t('v3Setup.modelLead')}
       question={t('v3Setup.modelAsk')}
       marker={marker}
     >
-      <Card data-color="neutral" className="v3-setup-card">
-        {isOpen && !readOnly ? (
+      {isOpen && !readOnly ? (
+        <Card data-color="neutral" className="v3-setup-card">
           <Picker
             rows={rows}
             current={current}
@@ -357,27 +359,32 @@ export const ModelSection = ({
             }}
             onClose={close}
           />
-        ) : (
-          <div className="v3-setup-model">
-            <TypeTile icon={CpuIcon} />
-            <div className="v3-setup-model-text">
-              <span className="v3-setup-model-title">{nameOf(current)}</span>
-              {facts.length ? (
-                <span className="v3-setup-model-facts">
-                  {facts.map((fact) => (
-                    <span key={fact}>{fact}</span>
-                  ))}
-                </span>
-              ) : null}
-            </div>
-            {readOnly ? null : (
-              <Button variant="secondary" data-size="sm" aria-expanded={false} onClick={openIt}>
-                {t('v3Setup.switchModel')}
-              </Button>
-            )}
-          </div>
-        )}
-      </Card>
+        </Card>
+      ) : (
+        <SettingCard
+          icon={CpuIcon}
+          title={nameOf(current)}
+          explain={t('v3Setup.modelExplain')}
+          facts={facts}
+          details={[
+            { label: t('v3Setup.detailModelId'), value: <code>{current}</code> },
+            ...(model?.maker ? [{ label: t('v3Setup.detailMaker'), value: model.maker }] : []),
+            ...(model?.operator
+              ? [
+                  {
+                    label: t('v3Setup.detailOperator'),
+                    value: [model.operator.name, model.operator.region].filter(Boolean).join(', '),
+                  },
+                ]
+              : []),
+            ...(residency
+              ? [{ label: t('v3Setup.detailResidency'), value: <code>{residency}</code> }]
+              : []),
+          ]}
+          detailsLink={<Link href={modelBlockHref(current)}>{t('v3Setup.aboutModel')}</Link>}
+          action={<SettingButton label={t('v3Setup.switchModel')} onClick={openIt} open={false} />}
+        />
+      )}
     </SetupSection>
   );
 };

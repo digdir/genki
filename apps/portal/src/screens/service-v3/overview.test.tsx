@@ -292,7 +292,8 @@ describe('Oversikt on the v3 service page', () => {
   it('the header does not repeat Oversikt’s numbers', async () => {
     await renderLive('#/services/rapportassistenten', v3On);
     const answers = await settledValue('Svar');
-    const head = document.querySelector('.v3-head') as HTMLElement;
+    const head = (document.querySelector('.v3-head') as HTMLElement).cloneNode(true) as HTMLElement;
+    head.querySelector('.v3-edition-fact')?.remove();
     expect(head.textContent).not.toMatch(/svar/i);
     expect(head.textContent).not.toContain(answers);
   });

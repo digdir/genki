@@ -206,7 +206,7 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
             <h3 className="v3-try-explain-title">{t('v3Try.explainTitle')}</h3>
             <ExplainList lines={lines} label={t('v3Try.explainTitle')} />
             <div className="v3-run-drawer-links">
-              <Link href={v3Href(routeId, 'setup', runEdition, '/sources')}>
+              <Link href={v3Href(routeId, 'advanced', runEdition, '/config')}>
                 {t('v3Try.changeSourceRule')}
               </Link>
               {question && saveState === 'done' ? (

@@ -6,7 +6,6 @@ export const v3Tabs = ['overview', 'setup', 'interface', 'quality', 'log', 'adva
 export type V3Tab = (typeof v3Tabs)[number];
 
 const setupAnchors: Record<string, string> = {
-  guards: 'source-rule',
   risk: 'risk-class',
   how: 'way-of-working',
   tools: 'tool-use',
