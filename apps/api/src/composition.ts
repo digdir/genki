@@ -74,6 +74,7 @@ import {
   type FlowFinder,
   type SkillFinder,
   flowSearchesFiles,
+  flowSubflows,
   strategySearchesFiles,
   takesConversationFiles,
 } from '@genai/definitions';
@@ -1710,12 +1711,19 @@ export const createPlatform = async (input: PlatformInput) => {
             // A step flow searches only through a step that does (#1170).
             const flowRef = (config as { strategy?: { flow?: unknown } } | undefined)?.strategy
               ?.flow;
+            const owner = capability.split('/')[0] ?? '';
+            // Its own steps, then its subflows' steps, a few levels deep.
+            const searchesIn = async (ref: string, depth: number): Promise<boolean> => {
+              const steps = (await runtime.stepFlowOf(ref, owner))?.spec.steps;
+              if (flowSearchesFiles(steps)) return true;
+              if (depth >= 3) return false;
+              for (const sub of flowSubflows(steps))
+                if (await searchesIn(sub, depth + 1)) return true;
+              return false;
+            };
             const flowSearches =
               strategy !== 'step-flow' ||
-              (typeof flowRef === 'string' &&
-                flowSearchesFiles(
-                  (await runtime.stepFlowOf(flowRef, capability.split('/')[0] ?? ''))?.spec.steps,
-                ));
+              (typeof flowRef === 'string' && (await searchesIn(flowRef, 0)));
             return {
               budget: wholeFileBudget(window),
               searches:

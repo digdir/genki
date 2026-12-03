@@ -14,19 +14,46 @@ export const conversationSearchStrategies: readonly string[] = [
 /** The step-flow blocks that search the service's knowledge, and so a conversation's files. */
 export const searchingFlowBlocks: readonly string[] = ['retrieve', 'agent'];
 
+interface StepShape {
+  block?: unknown;
+  subflow?: unknown;
+  repeat?: { steps?: unknown };
+  forEach?: { steps?: unknown };
+  cases?: unknown;
+  else?: unknown;
+}
+
+/** A step's own steps: inside repeat, forEach, each case and else. */
+const innerSteps = (step: StepShape | null): unknown[] => [
+  step?.repeat?.steps,
+  step?.forEach?.steps,
+  ...(Array.isArray(step?.cases) ? (step.cases as { steps?: unknown }[]).map((c) => c?.steps) : []),
+  step?.else,
+];
+
+const stepsOf = (steps: unknown): (StepShape | null)[] =>
+  Array.isArray(steps) ? (steps as (StepShape | null)[]) : [];
+
 /**
- * True when a step flow's steps search: one of them, or one inside a repeat, is a block that does.
- * A step flow without one reads files only whole, so it cannot search a file too big for the prompt.
+ * True when a step flow's own steps search: one of them, at any depth, is a block that does. A
+ * step flow without one reads files only whole, so it cannot search a file too big for the prompt.
+ * Its subflows are separate flows: `flowSubflows` names them, for the caller to look up.
  */
 export const flowSearchesFiles = (steps: unknown): boolean =>
-  Array.isArray(steps) &&
-  steps.some((step: { block?: unknown; repeat?: { steps?: unknown } } | null) => {
+  stepsOf(steps).some((step) => {
     const block = typeof step?.block === 'string' ? step.block.split('@')[0] : undefined;
     return (
       (block !== undefined && searchingFlowBlocks.includes(block)) ||
-      flowSearchesFiles(step?.repeat?.steps)
+      innerSteps(step).some(flowSearchesFiles)
     );
   });
+
+/** The subflows a step flow's steps call, at any depth. */
+export const flowSubflows = (steps: unknown): string[] =>
+  stepsOf(steps).flatMap((step) => [
+    ...(typeof step?.subflow === 'string' ? [step.subflow] : []),
+    ...innerSteps(step).flatMap(flowSubflows),
+  ]);
 
 interface SpecShape {
   knowledge?: { runtimeDocuments?: unknown };
