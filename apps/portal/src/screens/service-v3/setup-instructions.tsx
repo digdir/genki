@@ -1,4 +1,14 @@
-import { Button, Heading, Link, Paragraph, Switch, Textarea } from '@digdir/designsystemet-react';
+import {
+  Button,
+  Details,
+  Field,
+  Heading,
+  Label,
+  Link,
+  Paragraph,
+  Switch,
+  Textarea,
+} from '@digdir/designsystemet-react';
 import { useContext, useRef, useState } from 'react';
 import type { ServiceDefinition } from '../../data/service-definition';
 import { flowOf } from '../../data/service-form';
@@ -15,6 +25,9 @@ import { DiffLines } from '../quality/DiffLines';
 import { defaultInstructions, promptFileOf } from '../services/SetupTab';
 import { useServiceV3 } from './context';
 import { useRecipeLine } from './recipe-line';
+import { stepName, useStepBlocks } from './setup-how';
+import { useFlow } from './step-composer';
+import type { Step } from '../../data/stepflows';
 import { ComparedEdition, SetupSection, useOtherEdition } from './setup-parts';
 import { v3Href } from './tabs';
 
@@ -134,44 +147,95 @@ const useOwnInstructions = () => {
   return { text, before, set };
 };
 
-const OwnInstructions = ({ recipe }: { recipe: string }) => {
+const builtInFor: Record<string, string> = {
+  synthesize: 'rag-single-shot',
+  agent: 'agent-loop',
+};
+
+const promptParams = ['instructions', 'generationPrompt', 'systemPrompt', 'system', 'prompt'];
+
+interface InstructionStep {
+  id: string;
+  name: string;
+  text: string;
+}
+
+const flatSteps = (steps: Step[]): Step[] =>
+  steps.flatMap((step) =>
+    step.kind === 'repeat' || step.kind === 'foreach'
+      ? [step, ...flatSteps(step.steps)]
+      : step.kind === 'branch'
+        ? [step, ...step.cases.flatMap((c) => flatSteps(c.steps)), ...flatSteps(step.else)]
+        : [step],
+  );
+
+const useInstructionSteps = (): InstructionStep[] => {
+  const t = useT();
+  const { definition } = useServiceV3();
+  const locale = t.locale === 'en' ? 'en' : 'nb';
+  const [flow] = useFlow(flowOf(definition.spec) || undefined);
+  const steps = flow.status === 'ready' ? (flow.data?.flow.steps ?? []) : [];
+  const blocks = useStepBlocks(steps.length > 0);
+  return flatSteps(steps).flatMap((step) => {
+    if (step.kind !== 'block') return [];
+    const name = step.block.split('@')[0] ?? '';
+    const schema = blocks.find((b) => b.name === name);
+    const props = (schema?.params as { properties?: Record<string, unknown> } | undefined)
+      ?.properties;
+    const keys = promptParams.filter((k) => props?.[k] !== undefined);
+    const agent = step.p.agent as { instructions?: unknown } | undefined;
+    const literal = [...keys.map((k) => step.p[k]), agent?.instructions].find(
+      (v): v is string => typeof v === 'string' && v.trim() !== '' && !v.includes('{{'),
+    );
+    const builtIn = builtInFor[name]
+      ? defaultInstructionsOf(builtInFor[name], t.locale)?.text
+      : undefined;
+    if (!keys.length && !builtIn) return [];
+    return [{ id: step.id, name: stepName(step, blocks, locale), text: literal ?? builtIn ?? '' }];
+  });
+};
+
+const OwnInstructions = () => {
   const t = useT();
   const { readOnly, routeId, edition } = useServiceV3();
   const { text, before, set } = useOwnInstructions();
-  const [adding, setAdding] = useState(false);
-  if (text === undefined && !adding)
-    return (
-      <Paragraph data-size="sm">
-        {t('v3Setup.instructionsInSteps', { name: recipe })}
-        {readOnly ? null : (
-          <>
-            {' '}
-            <Button variant="tertiary" data-size="sm" onClick={() => setAdding(true)}>
-              {t('v3Setup.instructionsAddOwn')}
-            </Button>
-          </>
-        )}
-      </Paragraph>
-    );
+  const steps = useInstructionSteps();
   const value = text ?? '';
   return (
     <>
-      <Paragraph data-size="sm">{t('v3Setup.instructionsStepsFollow', { name: recipe })}</Paragraph>
+      {steps.map((step) =>
+        step.text ? (
+          <Details
+            key={step.id}
+            data-size="sm"
+            className="v3-setting-details v3-setup-instr-builtin"
+          >
+            <Details.Summary>
+              {t('v3Setup.instructionsBuiltIn', { name: step.name })}
+            </Details.Summary>
+            <Details.Content>
+              <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
+                {step.text}
+              </div>
+            </Details.Content>
+          </Details>
+        ) : null,
+      )}
       {readOnly ? (
         <div className="v3-setup-instr v3-setup-instr-read" tabIndex={0}>
           {value}
         </div>
       ) : (
-        <Textarea
-          className="v3-setup-instr"
-          aria-label={t('v3Setup.instructionsTitle')}
-          rows={8}
-          value={value}
-          onChange={(e) => {
-            setAdding(true);
-            set(e.target.value);
-          }}
-        />
+        <Field>
+          <Label>{t('v3Setup.instructionsOwnText')}</Label>
+          <Field.Description>{t('v3Setup.instructionsOwnDesc')}</Field.Description>
+          <Textarea
+            className="v3-setup-instr"
+            rows={6}
+            value={value}
+            onChange={(e) => set(e.target.value)}
+          />
+        </Field>
       )}
       <div className="v3-setup-instr-foot">
         <Meta text={value} before={before} />
@@ -211,7 +275,7 @@ export const InstructionsSection = ({
       improve={!fixed}
     >
       {recipe && !classic ? (
-        <OwnInstructions recipe={recipe.name} />
+        <OwnInstructions />
       ) : note ? (
         <Paragraph data-size="sm">
           {note}

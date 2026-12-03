@@ -14,7 +14,13 @@ import {
   type RailPane,
   type ServiceV3Value,
 } from './context';
-import { ServiceV3Frame, ServiceV3Header, ServiceV3Tabs, type FrameStatus } from './Frame';
+import {
+  EditionSwitch,
+  ServiceV3Frame,
+  ServiceV3Header,
+  ServiceV3Tabs,
+  type FrameStatus,
+} from './Frame';
 import { LogV3 } from './LogV3';
 import { OverviewV3 } from './OverviewV3';
 import { PublishV3 } from './PublishV3';
@@ -54,7 +60,7 @@ const useGateNames = (base: ServiceV3Base): ChangeNames => {
   };
 };
 
-const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how', 'guards', 'risk']);
+const setupSections = new Set(['purpose', 'sources', 'model', 'tools', 'how', 'risk']);
 
 export const changeHref = (id: string, c: DraftChange) =>
   c.topic === 'gate'
@@ -65,8 +71,8 @@ export const changeHref = (id: string, c: DraftChange) =>
         ? v3Href(id, 'interface')
         : c.topic === 'instructions' || c.topic === 'examples' || c.topic === 'languages'
           ? v3Href(id, 'setup', 'test', '/instructions')
-          : c.topic === 'sourceRule'
-            ? v3Href(id, 'setup', 'test', `/${setupAnchor('guards')}`)
+          : c.topic === 'sourceRule' || c.area === 'guards'
+            ? v3Href(id, 'advanced', 'test', '/config')
             : setupSections.has(c.area)
               ? v3Href(id, 'setup', 'test', `/${setupAnchor(c.area)}`)
               : c.area === 'other'
@@ -267,18 +273,6 @@ export const ServiceV3Page = ({
           <ServiceV3Header
             id={routeId}
             name={name}
-            edition={edition}
-            onEdition={
-              switchable && tab !== 'overview'
-                ? (next) => {
-                    railChoice.set(routeId, open);
-                    navigate(
-                      `${v3Path(routeId, tab === 'log' ? 'setup' : tab, tab !== 'log' && base.detail && base.detail !== 'publish' ? `/${base.detail}` : '')}${next === 'inUse' ? '?edition=in-use' : ''}`,
-                    );
-                  }
-                : undefined
-            }
-            editionSpace={switchable}
             status={status}
             railOpen={open}
             onTry={() => (open ? close() : show('try'))}
@@ -298,6 +292,21 @@ export const ServiceV3Page = ({
             name={name}
             current={publish ? undefined : tab}
             edition={tab === 'overview' ? (chosenEdition.get(routeId) ?? 'test') : edition}
+            aside={
+              <EditionSwitch
+                edition={edition}
+                onEdition={
+                  switchable && tab !== 'overview'
+                    ? (next) => {
+                        railChoice.set(routeId, open);
+                        navigate(
+                          `${v3Path(routeId, tab === 'log' ? 'setup' : tab, tab !== 'log' && base.detail && base.detail !== 'publish' ? `/${base.detail}` : '')}${next === 'inUse' ? '?edition=in-use' : ''}`,
+                        );
+                      }
+                    : undefined
+                }
+              />
+            }
           />
         }
         notices={notices}

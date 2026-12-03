@@ -45,7 +45,7 @@ const whereOf = ({ area, topic }: DraftChange): [V3Tab, string] =>
   topic === 'design'
     ? ['interface', '']
     : topic === 'sourceRule'
-      ? ['setup', '']
+      ? ['advanced', '/config']
       : area === 'how' || area === 'tools' || area === 'variants' || area === 'limits'
         ? ['advanced', `/${area}`]
         : area === 'channels'

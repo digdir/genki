@@ -3,6 +3,7 @@ import {
   Dropdown,
   Heading,
   Link,
+  Paragraph,
   Popover,
   ToggleGroup,
 } from '@digdir/designsystemet-react';
@@ -10,7 +11,11 @@ import { ChatElipsisIcon, MenuElipsisHorizontalIcon, SidebarRightIcon } from '@n
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { LinkTabs } from '../../components/LinkTabs';
+import { useAsync } from '../../hooks';
+import { usePortalFormat } from '../../format';
 import { useT } from '../../i18n';
+import { useServiceAddress } from '../service/service-address';
+import { useServiceV3 } from './context';
 import type { Edition } from '../service/sections';
 import { v3Href, v3TabLabels, v3Tabs, type V3Tab } from './tabs';
 import './edition.css';
@@ -22,12 +27,74 @@ export interface FrameStatus {
   changeLinks?: Readonly<Record<string, string>>;
 }
 
+const useInUseFacts = () => {
+  const { t, f } = usePortalFormat();
+  const { api, tenant, id, live, isNew, inUse, inUseVersion } = useServiceV3();
+  const published = !isNew && inUse !== undefined && inUseVersion !== undefined;
+  const [history] = useAsync(
+    async (signal) =>
+      live && published ? (await api.getDefinition(tenant, 'Service', id, signal)).versions : [],
+    [api, tenant, id, live, published, inUseVersion],
+  );
+  if (!published) return undefined;
+  const publishedAt =
+    history.status === 'ready'
+      ? history.data.find((v) => v.version === inUseVersion)?.publishedAt
+      : undefined;
+  return {
+    short: t('v3Frame.inUseShort', { version: inUseVersion }),
+    full: publishedAt
+      ? t('v3Frame.inUseFactDate', { version: inUseVersion, date: f.date(publishedAt, 'medium') })
+      : t('v3Frame.inUseFact', { version: inUseVersion }),
+  };
+};
+
+const ServiceAddress = () => {
+  const { api, tenant, id, live, isNew, inUse } = useServiceV3();
+  const { address } = useServiceAddress(api, tenant, id, live && !isNew && inUse !== undefined);
+  if (!address) return null;
+  return (
+    <Link href={address} target="_blank" rel="noopener noreferrer" className="v3-address">
+      {address.replace(/^https:\/\//, '').replace(/\/$/, '')}
+    </Link>
+  );
+};
+
+export const EditionSwitch = ({
+  edition,
+  onEdition,
+}: {
+  edition: Edition;
+  onEdition: ((edition: Edition) => void) | undefined;
+}) => {
+  const t = useT();
+  const facts = useInUseFacts();
+  if (!onEdition)
+    return facts ? (
+      <Paragraph data-size="sm" className="v3-edition-fact" title={facts.full}>
+        {facts.full}
+      </Paragraph>
+    ) : null;
+  return (
+    <ToggleGroup
+      data-size="sm"
+      aria-label={t('v3Frame.editionLabel')}
+      value={edition}
+      onChange={(v) => onEdition(v as Edition)}
+      className="v3-edition"
+    >
+      <ToggleGroup.Item value="test">{t('v3Frame.editionTest')}</ToggleGroup.Item>
+      <ToggleGroup.Item value="inUse" title={facts?.full}>
+        {t('v3Frame.editionInUse')}
+        {facts ? <span className="v3-edition-version">{facts.short}</span> : null}
+      </ToggleGroup.Item>
+    </ToggleGroup>
+  );
+};
+
 export const ServiceV3Header = ({
   id,
   name,
-  edition,
-  onEdition,
-  editionSpace = false,
   status,
   railOpen,
   onTry,
@@ -38,9 +105,6 @@ export const ServiceV3Header = ({
 }: {
   id: string;
   name: string;
-  edition: Edition;
-  onEdition: ((edition: Edition) => void) | undefined;
-  editionSpace?: boolean;
   status: FrameStatus;
   railOpen: boolean;
   onTry: () => void;
@@ -58,37 +122,14 @@ export const ServiceV3Header = ({
         <span className="v3-tile" aria-hidden="true">
           <Icon icon={ChatElipsisIcon} />
         </span>
-        <Heading level={1} data-size="sm" className="v3-name">
-          {name}
-        </Heading>
+        <div className="v3-title-text">
+          <Heading level={1} data-size="sm" className="v3-name">
+            {name}
+          </Heading>
+          <ServiceAddress />
+        </div>
       </div>
       <div className="v3-controls">
-        {onEdition ? (
-          <ToggleGroup
-            data-size="sm"
-            aria-label={t('v3Frame.editionLabel')}
-            value={edition}
-            onChange={(v) => onEdition(v as Edition)}
-            className="v3-edition"
-          >
-            <ToggleGroup.Item value="test">{t('v3Frame.editionTest')}</ToggleGroup.Item>
-            <ToggleGroup.Item value="inUse">{t('v3Frame.editionInUse')}</ToggleGroup.Item>
-          </ToggleGroup>
-        ) : editionSpace ? (
-          <div
-            className="ds-toggle-group v3-edition"
-            data-size="sm"
-            data-placeholder
-            aria-hidden="true"
-          >
-            <span className="ds-button" data-size="sm">
-              {t('v3Frame.editionTest')}
-            </span>
-            <span className="ds-button" data-size="sm">
-              {t('v3Frame.editionInUse')}
-            </span>
-          </div>
-        ) : null}
         {status.changes?.length ? (
           <Popover.TriggerContext>
             <Popover.Trigger
@@ -225,25 +266,34 @@ export const ServiceV3Tabs = ({
   name,
   current,
   edition,
+  aside,
 }: {
   id: string;
   name: string;
   current: V3Tab | undefined;
   edition: Edition;
+  aside?: ReactNode;
 }) => {
   const t = useT();
+  const { isNew, inUse } = useServiceV3();
+  const published = !isNew && inUse !== undefined;
   return (
-    <LinkTabs
-      label={t('v3Frame.tabsLabel', { name })}
-      className="v3-tabs"
-      focusFirstWhenNone
-      current={current ?? ''}
-      tabs={v3Tabs.map((tab) => ({
-        key: tab,
-        label: t(v3TabLabels[tab]),
-        href: v3Href(id, tab, tab === 'log' || tab === 'overview' ? 'test' : edition),
-      }))}
-    />
+    <div className="v3-tab-row">
+      <LinkTabs
+        label={t('v3Frame.tabsLabel', { name })}
+        className="v3-tabs"
+        focusFirstWhenNone
+        current={current ?? ''}
+        tabs={v3Tabs
+          .filter((tab) => published || tab !== 'quality')
+          .map((tab) => ({
+            key: tab,
+            label: t(v3TabLabels[tab]),
+            href: v3Href(id, tab, tab === 'log' || tab === 'overview' ? 'test' : edition),
+          }))}
+      />
+      {aside}
+    </div>
   );
 };
 

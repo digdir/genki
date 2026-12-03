@@ -39,6 +39,8 @@ export const v3Publish = defineNamespace({
     one: 'Fix what is listed under «Must be fixed before publishing» first.',
     other: 'Fix the {count} things under «Must be fixed before publishing» first.',
   },
+  audienceTitle: 'Who is the service for',
+  riskConfirmed: 'The risk level is confirmed.',
   reasonTitle: 'Why are you publishing?',
   reasonHelp: 'Suggested from the changes. Shown in Log.',
   cancel: 'Cancel',

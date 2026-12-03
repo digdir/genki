@@ -18,7 +18,6 @@ import { ProposalTrial, useProposalTrial } from './ask-trial';
 import { useServiceV3 } from './context';
 import { scrollRailToEnd } from './run-answer';
 import { useTestQuestions } from './try-cases';
-import { BuilderTalk, handoffScope, useHandoff } from './builder-handoff';
 import './run-drawer.css';
 import './ask.css';
 
@@ -142,7 +141,6 @@ export const AskPane = () => {
     rail,
   } = useServiceV3();
   const { state: cases } = useTestQuestions(api, tenant, id, live);
-  const handedOver = useHandoff(handoffScope(tenant, id)).talk.length > 0;
   const [text, setText] = useState('');
   const [flowFailed, setFlowFailed] = useState<string[]>([]);
   const end = useRef<HTMLDivElement>(null);
@@ -254,8 +252,7 @@ export const AskPane = () => {
   return (
     <div className="v3-ask" data-size="sm">
       <div className="v3-ask-log" aria-live="polite">
-        <BuilderTalk scope={handoffScope(tenant, id)} />
-        {!entries.length && !handedOver && improve.status === 'idle' ? (
+        {!entries.length && improve.status === 'idle' ? (
           <div className="v3-ask-start">
             <p className="v3-ask-intro">{t('v3Ask.intro')}</p>
             {readOnly ? null : (

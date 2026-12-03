@@ -35,6 +35,8 @@ export const v3Publish = defineNamespace({
     one: 'Rett opp det som står under «Må fikses før publisering» først.',
     other: 'Rett opp de {count} punktene under «Må fikses før publisering» først.',
   },
+  audienceTitle: 'Hvem er tjenesten for',
+  riskConfirmed: 'Risikonivået er bekreftet.',
   reasonTitle: 'Hvorfor publiserer du?',
   reasonHelp: 'Foreslått ut fra endringene. Vises i Logg.',
   cancel: 'Avbryt',

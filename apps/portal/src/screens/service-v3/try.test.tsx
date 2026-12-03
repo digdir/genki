@@ -763,7 +763,7 @@ describe('Forklar', () => {
     );
     const guard = lines.find((l) => l.text.startsWith('Kildesjekk'));
     expect(guard?.deciding).toBe(true);
-    expect(guard?.link?.href).toBe('#/services/kudos/setup/sources');
+    expect(guard?.link?.href).toBe('#/services/kudos/advanced/config');
     expect(lines.at(-1)?.text).toBe('Skriv svaret: Opus.');
   });
 

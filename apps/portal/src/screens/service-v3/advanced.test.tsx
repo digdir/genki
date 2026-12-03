@@ -369,10 +369,10 @@ describe('Lagre som oppskrift', () => {
     expect(step.params.agent).toMatchObject({ instructions: 'Svar kort.', maxIterations: 4 });
   });
 
-  it('a recipe saved for us is listed under Ny tjeneste as from us', async () => {
+  it('a recipe saved for us is listed in Katalog as from us', async () => {
     await openRecipeForm();
     fill();
-    const find = await screen.findByRole('link', { name: 'Se den under Ny tjeneste' });
+    const find = await screen.findByRole('link', { name: 'Se den i Katalog' });
     window.location.hash = find.getAttribute('href') ?? '';
     const card = (await screen.findByRole('heading', { name: 'Søk og svar' })).closest(
       'li',
@@ -399,7 +399,7 @@ describe('Lagre som oppskrift', () => {
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Compare documents' } });
     fireEvent.change(screen.getByLabelText('Passer når'), { target: { value: 'Sammenligning' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lagre oppskrift' }));
-    await screen.findByRole('link', { name: 'Se den under Ny tjeneste' });
+    await screen.findByRole('link', { name: 'Se den i Katalog' });
     expect(published).toHaveLength(1);
     expect(published[0]).not.toBe('compare-documents');
   });

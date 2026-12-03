@@ -1,11 +1,4 @@
-import {
-  Button,
-  Heading,
-  Paragraph,
-  Search,
-  Switch,
-  Textfield,
-} from '@digdir/designsystemet-react';
+import { Button, Heading, Paragraph, Search } from '@digdir/designsystemet-react';
 import { ChevronUpIcon, DatabaseIcon, PlusIcon, WrenchIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
@@ -13,18 +6,15 @@ import { tools as builtInTools } from '../../data/services';
 import {
   datasetsOf,
   filterText,
-  guardOn,
   toolRefsOf,
   withDatasets,
-  withGuard,
   withTool,
 } from '../../data/service-form';
 import type { ServiceSpec } from '../../data/service-definition';
-import type { EffectiveSetting } from '../../types';
 import { useT } from '../../i18n';
 import { datasetName } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
-import { SetupRow, SetupSection, useOpenRow, type SectionMarker } from './setup-parts';
+import { SetupRow, SetupSection, useOpenRow } from './setup-parts';
 
 export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description'>) =>
   tool.description || tool.name;
@@ -259,144 +249,6 @@ export const SourcesSection = () => {
             {picker.isOpen ? <Picker /> : null}
           </div>
         )}
-      </div>
-    </SetupSection>
-  );
-};
-
-const tree = (v: unknown): Record<string, unknown> =>
-  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
-
-export const RulesSection = ({
-  effective,
-  schemaKeys,
-  marker,
-}: {
-  effective: Record<string, EffectiveSetting> | undefined;
-  schemaKeys: Set<string>;
-  marker?: SectionMarker | undefined;
-}) => {
-  const t = useT();
-  const { definition, inUse, patch } = useServiceV3();
-  const s = definition.spec;
-  const claims = guardOn(s, 'require-sources');
-  const claimText = (spec: ServiceSpec) =>
-    guardOn(spec, 'require-sources') ? t('v3Setup.claimOn') : t('v3Setup.claimOff');
-  const shownText = (spec: ServiceSpec) =>
-    (
-      showLock
-        ? effective?.['answers.showSources']?.value === true
-        : spec.output.withSources === true
-    )
-      ? t('v3Setup.showOn')
-      : t('v3Setup.showOff');
-  const uncoveredText = (spec: ServiceSpec) => {
-    const c = tree(spec.strategy.config);
-    return typeof c.noAnswerText === 'string' && c.noAnswerText
-      ? t('v3Setup.uncoveredFixed')
-      : c.noToolCallRetry === true
-        ? t('v3Setup.uncoveredRetry')
-        : t('v3Setup.uncoveredSay');
-  };
-  const showLock = effective?.['answers.showSources']?.locked;
-  const shown = showLock
-    ? effective?.['answers.showSources']?.value === true
-    : s.output.withSources === true;
-  const config = tree(s.strategy.config);
-  const retry = config.noToolCallRetry === true;
-  const fixed = typeof config.noAnswerText === 'string' ? config.noAnswerText : '';
-  const setConfig = (key: string, value: unknown) =>
-    patch((cur) => {
-      const rest = Object.fromEntries(
-        Object.entries(cur.spec.strategy.config).filter(([k]) => k !== key),
-      );
-      return {
-        strategy: {
-          ...cur.spec.strategy,
-          config: value === undefined ? rest : { ...rest, [key]: value },
-        },
-      };
-    });
-  const uncovered = schemaKeys.has('noToolCallRetry') || schemaKeys.has('noAnswerText');
-  return (
-    <SetupSection
-      id="omrade-guards"
-      title={t('v3Setup.rulesTitle')}
-      lead={t('v3Setup.rulesLead')}
-      question={t('v3Setup.rulesAsk')}
-      marker={marker}
-    >
-      <div className="v3-setup-rows">
-        {s.output.kind === 'fields' ? null : (
-          <SetupRow
-            rowKey="claims"
-            label={t('v3Setup.claimRow')}
-            value={claimText(s)}
-            inUseValue={inUse ? claimText(inUse.spec) : undefined}
-            meta={
-              marker?.matches === false
-                ? t('v3Setup.recommendedValue', { value: marker.target })
-                : undefined
-            }
-            editor={
-              <Switch
-                aria-label={t('v3Setup.claimRow')}
-                checked={claims}
-                onChange={() => patch((cur) => withGuard(cur.spec, 'require-sources', !claims))}
-              />
-            }
-          />
-        )}
-        {s.output.kind === 'answer' ? (
-          <SetupRow
-            rowKey="show-sources"
-            label={t('v3Setup.showRow')}
-            value={shownText(s)}
-            inUseValue={inUse ? shownText(inUse.spec) : undefined}
-            locked={!!showLock}
-            editor={
-              <Switch
-                label={t('v3Setup.showSwitch')}
-                checked={shown}
-                onChange={() =>
-                  patch((cur) => ({
-                    output: {
-                      ...cur.spec.output,
-                      withSources: cur.spec.output.withSources !== true,
-                    },
-                  }))
-                }
-              />
-            }
-          />
-        ) : null}
-        {uncovered ? (
-          <SetupRow
-            rowKey="uncovered"
-            label={t('v3Setup.uncoveredRow')}
-            value={uncoveredText(s)}
-            inUseValue={inUse ? uncoveredText(inUse.spec) : undefined}
-            meta={fixed ? `«${fixed}»` : undefined}
-            editor={
-              <div className="v3-setup-editor-stack">
-                {schemaKeys.has('noToolCallRetry') ? (
-                  <Switch
-                    label={t('v3Setup.retrySwitch')}
-                    checked={retry}
-                    onChange={() => setConfig('noToolCallRetry', retry ? undefined : true)}
-                  />
-                ) : null}
-                {schemaKeys.has('noAnswerText') ? (
-                  <Textfield
-                    label={t('v3Setup.fixedText')}
-                    value={fixed}
-                    onChange={(e) => setConfig('noAnswerText', e.target.value || undefined)}
-                  />
-                ) : null}
-              </div>
-            }
-          />
-        ) : null}
       </div>
     </SetupSection>
   );

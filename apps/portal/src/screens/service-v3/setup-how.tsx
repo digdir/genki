@@ -1,5 +1,15 @@
-import { Button, Card, Link, Radio, Tag, Textarea, Textfield } from '@digdir/designsystemet-react';
-import { LayersIcon } from '@navikt/aksel-icons';
+import {
+  Button,
+  Field,
+  Label,
+  Link,
+  Radio,
+  Select,
+  Tag,
+  Textarea,
+  Textfield,
+} from '@digdir/designsystemet-react';
+import { LayersIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
 import type { UiSchema } from '@genai/schema-forms';
 import type { ServiceSpec } from '../../data/service-definition';
 import {
@@ -20,9 +30,11 @@ import { entryHref, recipesHref } from '../catalogue/entries';
 import { useCostPerAnswer, useKr } from './money';
 import {
   AdvancedLink,
+  SettingButton,
+  SettingCard,
   SetupRow,
   SetupSection,
-  TypeTile,
+  useOpenRow,
   useOtherEdition,
   type SectionMarker,
 } from './setup-parts';
@@ -30,6 +42,7 @@ import { flowRefParts } from './step-flow';
 import { useFlow } from './step-composer';
 import { v3Href } from './tabs';
 import { wayName } from './way-name';
+import { wayDefaults, type WayDefault } from './way-defaults';
 
 const ownKeys = new Set(['instructions', 'languageInstructions', 'examples', 'promptSections']);
 
@@ -98,7 +111,7 @@ export const stepName = (step: Step, blocks: StepBlockSchema[], locale: 'nb' | '
   return block?.title[locale] || step.label || step.id;
 };
 
-const useStepBlocks = (wanted: boolean) => {
+export const useStepBlocks = (wanted: boolean) => {
   const { api, tenant } = useServiceV3();
   const [state] = useAsync(
     async (signal) =>
@@ -108,70 +121,188 @@ const useStepBlocks = (wanted: boolean) => {
   return state.status === 'ready' && Array.isArray(state.data) ? state.data : [];
 };
 
+const wayExplainKeys: Record<string, PlainKey> = {
+  'agent-loop': 'v3Setup.wayExplainAgent',
+  'rag-single-shot': 'v3Setup.wayExplainSearch',
+  'single-call': 'v3Setup.wayExplainSingle',
+  'step-flow': 'v3Setup.wayExplainFlow',
+};
+
 const WayCard = ({
   name,
   recommended,
   phases,
   changeLine,
   inUseName,
+  defaults,
 }: {
   name: string;
   recommended: boolean;
   phases: string[];
   changeLine: string | undefined;
   inUseName: string | undefined;
+  defaults: WayDefault[];
 }) => {
   const t = useT();
   const other = useOtherEdition();
   const kroner = useKr();
-  const { id, definition, isNew, readOnly } = useServiceV3();
+  const { id, routeId, definition, edition, readOnly } = useServiceV3();
   const cost = useCostPerAnswer();
   const s = definition.spec;
   const recipe = s.strategy.id === 'step-flow' ? flowRefParts(flowOf(s)).id : '';
-  const service = isNew ? undefined : id;
+  const explainKey = wayExplainKeys[s.strategy.id];
+  const explain = explainKey ? t(explainKey) : (strategyFor(s.strategy.id, t)?.description ?? '');
   const facts = [
     cost
       ? cost.measured
         ? t('v3Setup.wayCostMeasured', { cost: kroner(cost.perAnswer) })
         : t('v3Setup.costFromList', { cost: kroner(cost.perAnswer) })
       : '',
-    changeLine ?? '',
     other.shown && inUseName && inUseName !== name ? other.text(inUseName) : '',
   ].filter(Boolean);
+  const details = [
+    ...(phases.length ? [{ label: t('v3Setup.detailSteps'), value: phases.join(' → ') }] : []),
+    {
+      label: t('v3Setup.detailStrategy'),
+      value: <code>{s.strategy.id || t('v3Setup.notSet')}</code>,
+    },
+    ...(recipe ? [{ label: t('v3Setup.recipeRow'), value: <code>{recipe}</code> }] : []),
+    ...(changeLine ? [{ label: t('v3Setup.detailChanges'), value: changeLine }] : []),
+  ];
   return (
-    <Card data-color="neutral" className="v3-setup-card">
-      <div className="v3-setup-model v3-setup-way">
-        <TypeTile icon={LayersIcon} />
-        <div className="v3-setup-model-text">
-          <span className="v3-setup-way-title">
-            <span className="v3-setup-model-title">{name}</span>
-            {recommended ? (
-              <Tag data-size="sm" data-color="success" className="v3-setup-way-tag">
-                {t('v3Setup.markRecommended')}
-              </Tag>
-            ) : null}
-          </span>
-          {phases.length ? <span className="v3-setup-way-phases">{phases.join(' · ')}</span> : null}
-          {facts.length ? (
-            <span className="v3-setup-model-facts">
-              {facts.map((fact) => (
-                <span key={fact}>{fact}</span>
-              ))}
-            </span>
-          ) : null}
-        </div>
-        <span className="v3-setup-way-actions">
-          {readOnly || !service ? null : (
-            <Button asChild variant="secondary" data-size="sm">
-              <a href={recipesHref(service)}>{t('v3Setup.switchWay')}</a>
-            </Button>
-          )}
-          <Link href={recipe ? entryHref({ kind: 'recipe', id: recipe }, service) : recipesHref()}>
+    <SettingCard
+      icon={LayersIcon}
+      title={name}
+      tag={
+        recommended ? (
+          <Tag data-size="sm" data-color="success" className="v3-setup-way-tag">
+            {t('v3Setup.markRecommended')}
+          </Tag>
+        ) : null
+      }
+      explain={explain}
+      facts={facts}
+      summary={{ title: t('v3Setup.wayDefaultsTitle'), rows: defaults }}
+      details={details}
+      detailsLink={
+        <span className="v3-setting-links">
+          <Link href={recipe ? entryHref({ kind: 'recipe', id: recipe }, id) : recipesHref()}>
             {t('v3Setup.openInCatalogue')}
           </Link>
+          {readOnly ? null : (
+            <Link href={v3Href(routeId, 'advanced', edition, '/how')}>
+              {t('v3Setup.stepsEdit')}
+            </Link>
+          )}
         </span>
-      </div>
-    </Card>
+      }
+      action={
+        <Button asChild variant="secondary" data-size="sm">
+          <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+        </Button>
+      }
+    />
+  );
+};
+
+const DepthSection = ({ field }: { field: UiSchema }) => {
+  const t = useT();
+  const { definition, inUse, patch, isNew } = useServiceV3();
+  const { isOpen, toggle } = useOpenRow('depth');
+  const other = useOtherEdition();
+  const valueOf = (spec: ServiceSpec) => {
+    const v = spec.strategy.config.maxIterations;
+    return typeof v === 'number' ? v : undefined;
+  };
+  const textOf = (spec: ServiceSpec) => {
+    const v = valueOf(spec);
+    return v === undefined ? t('v3Setup.lengthDefault') : t('v3Setup.depthValue', { count: v });
+  };
+  const value = valueOf(definition.spec);
+  const set = (next: number | undefined) =>
+    patch((cur) => {
+      const rest = Object.fromEntries(
+        Object.entries(cur.spec.strategy.config).filter(([k]) => k !== 'maxIterations'),
+      );
+      return {
+        strategy: {
+          ...cur.spec.strategy,
+          config: next === undefined ? rest : { ...rest, maxIterations: next },
+        },
+      };
+    });
+  const editor = <DepthSelect field={field} value={value} onChange={set} />;
+  const inUseText = inUse ? textOf(inUse.spec) : undefined;
+  const range =
+    field.minimum !== undefined && field.maximum !== undefined
+      ? t('v3Setup.detailRangeValue', { min: field.minimum, max: field.maximum })
+      : undefined;
+  return (
+    <SetupSection id="omrade-depth" title={t('v3Setup.depthRow')} question={t('v3Setup.depthAsk')}>
+      {isNew ? (
+        editor
+      ) : (
+        <SettingCard
+          icon={MagnifyingGlassIcon}
+          title={textOf(definition.spec)}
+          explain={t('v3Setup.depthExplain')}
+          facts={
+            other.shown && inUseText && inUseText !== textOf(definition.spec)
+              ? [other.text(inUseText)]
+              : []
+          }
+          details={[
+            {
+              label: t('v3Setup.detailSetting'),
+              value: <code>maxIterations: {value ?? t('v3Setup.notSet')}</code>,
+            },
+            ...(range ? [{ label: t('v3Setup.detailRange'), value: range }] : []),
+            ...(typeof field.default === 'number'
+              ? [{ label: t('v3Setup.detailDefault'), value: String(field.default) }]
+              : []),
+          ]}
+          action={<SettingButton label={t('v3Setup.edit')} open={isOpen} onClick={toggle} />}
+          editor={isOpen ? editor : null}
+        />
+      )}
+    </SetupSection>
+  );
+};
+
+const depthChoices = [2, 4, 8, 12, 20];
+
+const DepthSelect = ({
+  field,
+  value,
+  onChange,
+}: {
+  field: UiSchema;
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+}) => {
+  const t = useT();
+  const min = typeof field.minimum === 'number' ? field.minimum : 1;
+  const max = typeof field.maximum === 'number' ? field.maximum : 20;
+  const choices = [...new Set([...depthChoices, ...(value !== undefined ? [value] : [])])]
+    .filter((n) => n >= min && n <= max)
+    .sort((a, b) => a - b);
+  return (
+    <Field>
+      <Label>{t('v3Setup.depthLabel')}</Label>
+      <Field.Description>{t('v3Setup.depthExplain')}</Field.Description>
+      <Select
+        value={value === undefined ? '' : String(value)}
+        onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+        className="v3-setup-number"
+      >
+        <Select.Option value="">{t('v3Setup.lengthDefault')}</Select.Option>
+        {choices.map((n) => (
+          <Select.Option key={n} value={String(n)}>
+            {t('v3Setup.depthValue', { count: n })}
+          </Select.Option>
+        ))}
+      </Select>
+    </Field>
   );
 };
 
@@ -187,7 +318,7 @@ export const HowSection = ({
   recommended?: boolean;
 }) => {
   const t = useT();
-  const { definition, inUse, patch, routeId, edition, readOnly } = useServiceV3();
+  const { definition, inUse, patch, routeId, edition, readOnly, datasets } = useServiceV3();
   const locale = t.locale === 'en' ? 'en' : 'nb';
   const s = definition.spec;
   const strategy = strategyFor(s.strategy.id, t);
@@ -209,6 +340,14 @@ export const HowSection = ({
     : changedNames.length
       ? t('v3Setup.recipeChangedList', { names: changedNames.join(', ') })
       : undefined;
+  const defaults = wayDefaults({
+    spec: s,
+    t,
+    steps: flowSteps,
+    flowSettings: flow.status === 'ready' ? flow.data?.flow.settings : undefined,
+    blocks,
+    datasetNames: new Map((datasets ?? []).map((d) => [d.id, d.name])),
+  });
   const props = schema?.properties ?? {};
   const numberOf = (key: string) => {
     const v = s.strategy.config[key];
@@ -266,22 +405,24 @@ export const HowSection = ({
   if (!classic) {
     const cardMarks = recommended && marker?.matches;
     return (
-      <SetupSection
-        id="omrade-how"
-        title={t('v3Setup.howTitle')}
-        lead={t('v3Setup.howLead')}
-        question={t('v3Setup.howAsk')}
-        marker={cardMarks ? undefined : marker}
-      >
-        <WayCard
-          name={wayOf(s, recipe)}
-          recommended={recommended}
-          phases={stepNames}
-          changeLine={changeLine}
-          inUseName={inUse ? wayOf(inUse.spec, inUseRecipe) : undefined}
-        />
-        {depthRow ? <div className="v3-setup-rows">{depthRow}</div> : null}
-      </SetupSection>
+      <>
+        <SetupSection
+          id="omrade-how"
+          title={t('v3Setup.howTitle')}
+          question={t('v3Setup.howAsk')}
+          marker={cardMarks ? undefined : marker}
+        >
+          <WayCard
+            name={wayOf(s, recipe)}
+            recommended={recommended}
+            phases={stepNames}
+            changeLine={changeLine}
+            inUseName={inUse ? wayOf(inUse.spec, inUseRecipe) : undefined}
+            defaults={defaults}
+          />
+        </SetupSection>
+        {props.maxIterations ? <DepthSection field={props.maxIterations} /> : null}
+      </>
     );
   }
   return (
@@ -356,7 +497,7 @@ const riskKeys: Record<string, [PlainKey, PlainKey]> = {
 
 export const AboutSection = () => {
   const t = useT();
-  const { definition, inUse, patch, rename } = useServiceV3();
+  const { definition, inUse, patch, rename, isNew } = useServiceV3();
   const s = definition.spec;
   const audience = (s.audience ?? []) as string[];
   const audienceText = (spec: ServiceSpec) =>
@@ -367,6 +508,27 @@ export const AboutSection = () => {
     const found = spec.riskClass ? riskKeys[spec.riskClass] : undefined;
     return found ? t(found[0]) : t('v3Setup.notSet');
   };
+  if (isNew)
+    return (
+      <SetupSection id="omrade-purpose" title={t('v3Setup.aboutTitle')}>
+        <div className="v3-setup-form">
+          <Textfield
+            label={t('v3Setup.nameRow')}
+            value={definition.metadata.name ?? ''}
+            onChange={(e) => rename(e.target.value)}
+          />
+          <Field>
+            <Label>{t('v3Setup.purposeRow')}</Label>
+            <Field.Description>{t('v3Setup.purposeDesc')}</Field.Description>
+            <Textarea
+              rows={3}
+              value={s.purpose}
+              onChange={(e) => patch({ purpose: e.target.value })}
+            />
+          </Field>
+        </div>
+      </SetupSection>
+    );
   return (
     <SetupSection id="omrade-purpose" title={t('v3Setup.aboutTitle')} lead={t('v3Setup.aboutLead')}>
       <div className="v3-setup-rows">
@@ -443,28 +605,5 @@ export const AboutSection = () => {
         />
       </div>
     </SetupSection>
-  );
-};
-
-export const NeighbourRows = () => {
-  const t = useT();
-  const { routeId, edition } = useServiceV3();
-  return (
-    <nav className="v3-setup-jump" aria-label={t('v3Setup.sideElsewhere')}>
-      <span className="v3-setup-jump-title">{t('v3Setup.sideElsewhere')}</span>
-      <ul>
-        {(
-          [
-            ['v3Setup.lookRow', 'v3Setup.lookLink', v3Href(routeId, 'interface', edition)],
-            ['v3Setup.techRow', 'v3Setup.techLink', v3Href(routeId, 'advanced', edition)],
-          ] as const
-        ).map(([label, link, href]) => (
-          <li key={label} className="v3-setup-neighbour">
-            <a href={href}>{t(link)}</a>
-            <span className="v3-setup-neighbour-meta">{t(label)}</span>
-          </li>
-        ))}
-      </ul>
-    </nav>
   );
 };

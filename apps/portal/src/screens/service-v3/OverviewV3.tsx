@@ -28,7 +28,6 @@ import {
 } from '../service/overview-parts';
 import { channelText } from '../service/OverviewSection';
 import { PausedBanner } from '../service/PausedBanner';
-import { useServiceAddress } from '../service/service-address';
 import { useQualityStore } from './compare-store';
 import { measuredAt } from './compare';
 import { useServiceV3 } from './context';
@@ -97,18 +96,6 @@ const periodKeys: Record<AnswerPeriod, PlainKey> = {
 };
 
 const usageDays: Record<AnswerPeriod, number> = { today: 1, week: 7, month: 30, all: 190 };
-
-const audienceKeys: Record<string, PlainKey> = {
-  employees: 'setup.audienceEmployees',
-  agencies: 'setup.audienceAgencies',
-  public: 'setup.audiencePublic',
-};
-
-const riskKeys: Record<string, PlainKey> = {
-  minimal: 'setup.riskMinimal',
-  limited: 'setup.riskLimited',
-  high: 'setup.riskHigh',
-};
 
 interface Need {
   key: string;
@@ -350,15 +337,13 @@ const Needs = ({ needs }: { needs: Need[] }) => {
   );
 };
 
-const About = ({ versions, side = false }: { versions: VersionSummary[]; side?: boolean }) => {
+const About = () => {
   const { t, f, actor } = usePortalFormat();
-  const { api, tenant, id, live, isNew, definition, inUse, inUseVersion, edition, datasets } =
-    useServiceV3();
+  const { api, tenant, id, live, isNew, definition, inUse, edition, datasets } = useServiceV3();
   const modelName = useModelName();
   const published = !isNew && inUse !== undefined;
   const s = (inUse ?? definition).spec;
   const recipe = useRecipeLine(s);
-  const { address } = useServiceAddress(api, tenant, id, live && published);
   const [where] = useAsync(
     async (signal) =>
       live
@@ -380,11 +365,6 @@ const About = ({ versions, side = false }: { versions: VersionSummary[]; side?: 
     );
   });
   const consent = s.riskConfirmation;
-  const publishedAt = versions.find((v) => v.version === inUseVersion)?.publishedAt;
-  const audience = ((s.audience ?? []) as string[])
-    .map((a) => (audienceKeys[a] ? t(audienceKeys[a]) : a))
-    .join(', ');
-  const risk = s.riskClass ? riskKeys[s.riskClass] : undefined;
   const testModel = definition.spec.model.primary;
   const inUseModel = inUse?.spec.model.primary;
   const model =
@@ -405,41 +385,12 @@ const About = ({ versions, side = false }: { versions: VersionSummary[]; side?: 
     true,
   ).map((key) => t(key));
   return (
-    <V3Section
-      titleId="v3-overview-about"
-      title={t('v3Overview.aboutTitle')}
-      size={side ? '2xs' : 'xs'}
-    >
-      <dl className="v3-overview-facts" data-side={side || undefined}>
+    <V3Section titleId="v3-overview-about" title={t('v3Overview.aboutTitle')}>
+      <dl className="v3-overview-facts">
         <dt>{t('v3Overview.purpose')}</dt>
         <dd>{s.purpose || notSet}</dd>
-        <dt>{t('v3Overview.audience')}</dt>
-        <dd>{audience || notSet}</dd>
-        <dt>{t('v3Overview.risk')}</dt>
-        <dd>{risk ? t(risk) : notSet}</dd>
         <dt>{t('v3Overview.startsFrom')}</dt>
         <dd>{starts.length ? starts.join(', ') : notSet}</dd>
-        {address ? (
-          <>
-            <dt>{t('v3Overview.address')}</dt>
-            <dd>
-              <Link href={address} target="_blank" rel="noopener noreferrer">
-                {address.replace(/^https:\/\//, '').replace(/\/$/, '')}
-              </Link>
-            </dd>
-          </>
-        ) : null}
-        <dt>{t('v3Overview.inUse')}</dt>
-        <dd>
-          {!published || inUseVersion === undefined
-            ? t('v3Overview.notPublished')
-            : publishedAt
-              ? t('v3Overview.inUseVersion', {
-                  version: inUseVersion,
-                  date: f.date(publishedAt, 'medium'),
-                })
-              : t('serviceHealth.versionN', { n: inUseVersion })}
-        </dd>
         <dt>{t('v3Overview.model')}</dt>
         <dd>
           {model}
@@ -832,10 +783,8 @@ export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => 
       {published ? (
         <>
           <V3Layout
-            sideLabel={t('v3Overview.aboutTitle')}
             side={
               <>
-                <About versions={versions} side />
                 <Who who={health.who} />
                 <Published versions={versions} loading={history.status === 'loading'} />
               </>
@@ -848,7 +797,7 @@ export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => 
       ) : (
         <>
           <Paragraph className="v3-overview-empty">{t('v3Overview.notPublishedYet')}</Paragraph>
-          <About versions={versions} />
+          <About />
         </>
       )}
     </section>

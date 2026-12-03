@@ -109,16 +109,9 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(within(how).getByText('Agent (søker selv)')).toBeTruthy();
   });
 
-  it('orders the landing view as what the service does, its sources, how it works, its model and its rules', async () => {
+  it('orders the landing view as what the service does, its sources, how it works and its model', async () => {
     await openSetup();
-    const order = [
-      'Om tjenesten',
-      'Instruksjoner',
-      'Slår opp i',
-      'Arbeidsmåte',
-      'Modell',
-      'Kildekrav',
-    ];
+    const order = ['Om tjenesten', 'Instruksjoner', 'Slår opp i', 'Arbeidsmåte', 'Modell'];
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
     expect(titles.filter((title) => order.includes(title))).toEqual(order);
   });
@@ -160,34 +153,6 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(
       (within(table).getByRole('radio', { name: 'Velg GPT-4.1' }) as HTMLInputElement).checked,
     ).toBe(true);
-  });
-
-  it('shows a source rule the organisation locked as «Låst av virksomheten» without a control', async () => {
-    await openSetup('#/services/rapportassistenten/setup', (url) =>
-      /\/settings\/effective\?service=/.test(url)
-        ? json({
-            'answers.showSources': {
-              key: 'answers.showSources',
-              value: true,
-              source: 'tenant',
-              defaultVersion: 1,
-              overridden: [],
-              rejected: [],
-              locked: 'Kilder skal alltid vises',
-            },
-          })
-        : undefined,
-    );
-    const rules = (await screen.findByRole('heading', { level: 2, name: 'Kildekrav' })).closest(
-      'section',
-    ) as HTMLElement;
-    const row = (await within(rules).findByText('Låst av virksomheten')).closest(
-      '.v3-setup-row',
-    ) as HTMLElement;
-    expect(within(row).getByText('Kilder i svaret')).toBeTruthy();
-    expect(within(row).queryByRole('button')).toBeNull();
-    expect(within(row).queryByRole('switch')).toBeNull();
-    expect(within(rules).getByRole('button', { name: 'Endre Krav om kilde' })).toBeTruthy();
   });
 
   it('shows no editable controls in the I bruk view', async () => {
@@ -237,14 +202,6 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     const button = screen.getByRole('button', { name: 'Spør om Instruksjoner' });
     expect(button.textContent).toBe('Spør');
     expect(screen.queryByRole('button', { name: /^Forbedre/ })).toBeNull();
-  });
-
-  it('keeps the row name in the name of the button that closes a Kildekrav row', async () => {
-    await openSetup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Endre Krav om kilde' }));
-    const close = screen.getByRole('button', { name: 'Skjul Krav om kilde' });
-    expect(close.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('switch', { name: 'Krav om kilde' })).toBeTruthy();
   });
 
   it('names a Katalog tool by what it does, groups it apart and moves focus to the next item after «Legg til»', async () => {
@@ -369,7 +326,6 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   it("?oppsett=a keeps today's Oppsett and the default is the section layout", async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
     await section('Arbeidsmåte');
-    expect(screen.getByRole('heading', { level: 2, name: 'Kildekrav' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Vis alle innstillinger' })).toBeNull();
     expect(
       screen.queryByRole('heading', { level: 2, name: /^Endret fra arbeidsmåten/ }),
@@ -390,10 +346,8 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
 
   it('every section of a new service from the recommended recipe says «Anbefalt», Arbeidsmåte on its card', async () => {
     await fromRecommendedRecipe();
-    for (const name of ['Modell', 'Kildekrav']) {
-      const found = await section(name);
-      await waitFor(() => expect(markerOf(found)).toBe('Anbefalt'));
-    }
+    const model = await section('Modell');
+    await waitFor(() => expect(markerOf(model)).toBe('Anbefalt'));
     const how = await section('Arbeidsmåte');
     await waitFor(() => expect(wayCardTag(how)).toBe('Anbefalt'));
     expect(markerOf(how)).toBe('');
@@ -403,31 +357,16 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   });
 
   it('a changed section says «Endret fra anbefalt» and Tilbakestill resets only that section', async () => {
-    await fromRecommendedRecipe();
-    const rules = await section('Kildekrav');
+    await openRecipeService('annen-modell', {}, 'foundry-openai/gpt-4.1');
     const model = await section('Modell');
-    await waitFor(() => expect(markerOf(rules)).toBe('Anbefalt'));
-    fireEvent.click(within(model).getByRole('button', { name: 'Bytt modell' }));
-    const table = await within(model).findByRole('table');
-    const other = (await within(table).findAllByRole('radio')).find(
-      (r) => !(r as HTMLInputElement).checked && !(r as HTMLInputElement).disabled,
-    ) as HTMLElement;
-    fireEvent.click(other);
-    fireEvent.click(within(rules).getByRole('button', { name: 'Endre Krav om kilde' }));
-    fireEvent.click(within(rules).getByRole('switch', { name: 'Krav om kilde' }));
-    await waitFor(() => expect(markerOf(rules)).toMatch(/^Endret fra anbefalt/));
-    expect(markerOf(model)).toMatch(/^Endret fra anbefalt/);
-    fireEvent.click(
-      within(rules).getByRole('button', { name: 'Tilbakestill Kildekrav til Påkrevd' }),
-    );
-    await waitFor(() => expect(markerOf(rules)).toBe('Anbefalt'));
-    expect(
-      (within(rules).getByRole('switch', { name: 'Krav om kilde' }) as HTMLInputElement).checked,
-    ).toBe(true);
-    expect(markerOf(model)).toMatch(/^Endret fra anbefalt/);
-    expect(wayCardTag(await section('Arbeidsmåte'))).toBe('Anbefalt');
+    const how = await section('Arbeidsmåte');
+    await waitFor(() => expect(markerOf(model)).toMatch(/^Endret fra anbefalt/));
+    const instructions = (await section('Instruksjoner')).textContent;
+    fireEvent.click(within(model).getByRole('button', { name: /^Tilbakestill Modell til / }));
+    await waitFor(() => expect(markerOf(model)).toBe('Anbefalt'));
+    expect(wayCardTag(how)).toBe('Anbefalt');
+    expect((await section('Instruksjoner')).textContent).toBe(instructions);
   });
-
   it('Modell shows name, region and the price with what it rests on', async () => {
     await renderLive(
       '#/services/rapportassistenten/setup',
@@ -454,12 +393,12 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
       ),
     );
     const model = await section('Modell');
-    const card = model.querySelector('.v3-setup-model') as HTMLElement;
+    const card = model.querySelector('.v3-setting') as HTMLElement;
     await within(card).findByText(
       /^ca\. 0,10\skr per svar, målt 2\. des\. 2026 på 42 testspørsmål$/,
     );
     expect(within(card).getByText('Borealis 27B')).toBeTruthy();
-    expect(within(card).getByText('Norge')).toBeTruthy();
+    expect(within(card).getByText('Behandles i Norge')).toBeTruthy();
   });
 
   it('says «Ikke målt» on the model card when the service has no measurement of its model', async () => {
@@ -468,23 +407,22 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
       v3On,
       withCatalog((url) => (/\/eval-runs$/.test(url) ? json({ data: [] }) : undefined)),
     );
-    const card = (await section('Modell')).querySelector('.v3-setup-model') as HTMLElement;
+    const card = (await section('Modell')).querySelector('.v3-setting') as HTMLElement;
     expect(await within(card).findByText('Ikke målt')).toBeTruthy();
   });
 
   it('Endre opens one row at a time', async () => {
     await openSetup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Endre Krav om kilde' }));
-    expect(screen.getByRole('switch', { name: 'Krav om kilde' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre Formål' }));
+    expect(screen.getByRole('button', { name: 'Skjul Formål' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Endre Navn' }));
     expect(screen.getByRole('button', { name: 'Skjul Navn' }).getAttribute('aria-expanded')).toBe(
       'true',
     );
-    expect(screen.queryByRole('switch', { name: 'Krav om kilde' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Skjul Formål' })).toBeNull();
     const main = document.querySelector('.v3-setup') as HTMLElement;
     expect(main.querySelectorAll('[aria-expanded="true"]')).toHaveLength(1);
   });
-
   it('shows no expert settings on Oppsett', async () => {
     await openSetup();
     await section('Arbeidsmåte');
@@ -664,7 +602,7 @@ describe('Oppsett helpers', () => {
   });
 });
 
-const openRecipeService = async (id: string, config: Record<string, unknown>) => {
+const openRecipeService = async (id: string, config: Record<string, unknown>, model?: string) => {
   const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
   const puts: string[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -690,6 +628,9 @@ const openRecipeService = async (id: string, config: Record<string, unknown>) =>
         metadata: { tenant: '999888777', id, name: 'Med oppskrift' },
         spec: {
           ...template.spec,
+          ...(model
+            ? { model: { ...(template.spec.model as Record<string, unknown>), primary: model } }
+            : {}),
           strategy: {
             id: 'step-flow',
             version: 1,
@@ -727,33 +668,27 @@ describe('Instruksjoner for a recipe service', { timeout: 30_000 }, () => {
     });
     const found = await section('Instruksjoner');
     const box = (await within(found).findByRole('textbox', {
-      name: 'Instruksjoner',
+      name: /^Egne instruksjoner/,
     })) as HTMLTextAreaElement;
     expect(box.value).toBe('Svar kort om avfall.');
-    expect(within(found).getByText('Følges av stegene i «Svar kort med kilder».')).toBeTruthy();
     fireEvent.change(box, { target: { value: 'Svar kort om avfall og gjenvinning.' } });
     await waitFor(
       () => expect(savedInstruction(puts)).toEqual({ nb: 'Svar kort om avfall og gjenvinning.' }),
       { timeout: 10_000 },
     );
   });
-
-  it('a recipe service without own text keeps the steps line and can add its own', async () => {
+  it('a recipe service without own text offers an empty field for its own', async () => {
     const puts = await openRecipeService('uten-tekst', {});
     const found = await section('Instruksjoner');
-    expect(
-      await within(found).findByText('Følger instruksjonene i stegene i «Svar kort med kilder».'),
-    ).toBeTruthy();
-    expect(within(found).queryByRole('textbox')).toBeNull();
-    fireEvent.click(within(found).getByRole('button', { name: 'Skriv egne instruksjoner' }));
-    fireEvent.change(within(found).getByRole('textbox', { name: 'Instruksjoner' }), {
-      target: { value: 'Bruk enkelt språk.' },
-    });
+    const box = (await within(found).findByRole('textbox', {
+      name: /^Egne instruksjoner/,
+    })) as HTMLTextAreaElement;
+    expect(box.value).toBe('');
+    fireEvent.change(box, { target: { value: 'Bruk enkelt språk.' } });
     await waitFor(() => expect(savedInstruction(puts)).toEqual({ nb: 'Bruk enkelt språk.' }), {
       timeout: 10_000,
     });
   });
-
   it('?oppsett=a keeps the steps line for a recipe service', async () => {
     await openRecipeService('kort-oppsett', { languageInstructions: { nb: 'Svar kort.' } });
     window.location.hash = '#/services/kort-oppsett/setup?oppsett=a';
@@ -791,7 +726,7 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
             : undefined,
       ),
     );
-    const card = (await section('Modell')).querySelector('.v3-setup-model') as HTMLElement;
+    const card = (await section('Modell')).querySelector('.v3-setting') as HTMLElement;
     expect(
       await within(card).findByText(
         /^ca\. 0,10\skr per svar, målt 2\. des\. 2026 på 42 av 46 testspørsmål$/,
@@ -851,25 +786,15 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
   });
 
   it('Tilbakestill names the value it resets to', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    await waitFor(() => expect(markerOf(rules)).not.toBe(''));
-    const button = within(rules).getByRole('button', {
-      name: 'Tilbakestill Kildekrav til Påkrevd',
+    await openRecipeService('annen-modell', {}, 'foundry-openai/gpt-4.1');
+    const model = await section('Modell');
+    const button = await within(model).findByRole('button', {
+      name: /^Tilbakestill Modell til /,
     });
-    expect(button.textContent).toBe('Tilbakestill til Påkrevd');
+    const value = (button.getAttribute('aria-label') ?? '').replace('Tilbakestill Modell til ', '');
+    expect(value).not.toBe('');
+    expect(button.textContent).toBe(`Tilbakestill til ${value}`);
   });
-
-  it('labels the Kildekrav switch with the action and keeps the value on the row', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    const row = within(rules).getByText('Krav om kilde').closest('.v3-setup-row') as HTMLElement;
-    const value = row.querySelector('.v3-setup-row-main')?.textContent;
-    fireEvent.click(within(rules).getByRole('button', { name: 'Endre Krav om kilde' }));
-    expect(within(row).getByRole('switch', { name: 'Krav om kilde' })).toBeTruthy();
-    expect(row.querySelector('.v3-setup-row-main')?.textContent).toBe(value);
-  });
-
   it('hides «Endre i Avansert» in the I bruk view', async () => {
     await openSetup('#/services/rapportassistenten/setup?edition=in-use');
     await section('Arbeidsmåte');
@@ -928,12 +853,14 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
   it('names recipe steps in Norwegian from the step blocks', async () => {
     await openRecipeService('norske-steg', {});
     const how = await section('Arbeidsmåte');
-    const phases = await waitFor(() => {
-      const line = how.querySelector('.v3-setup-way-phases');
-      expect(line?.textContent).toMatch(/Søk/);
-      return line as HTMLElement;
+    const steps = await waitFor(() => {
+      const row = [...how.querySelectorAll('.v3-setting-dl-tech dt')].find(
+        (dt) => dt.textContent === 'Steg',
+      );
+      expect(row?.nextElementSibling?.textContent).toMatch(/Søk/);
+      return row?.nextElementSibling as HTMLElement;
     });
-    expect(phases.textContent).not.toMatch(/retrieve|rerank|synthesize/);
+    expect(steps.textContent).not.toMatch(/retrieve|rerank|synthesize/);
   });
 });
 
@@ -979,61 +906,30 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
   });
 
   it('Tilbakestill moves focus to the section heading, announces it and offers «Angre»', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    const button = await within(rules).findByRole('button', {
-      name: 'Tilbakestill Kildekrav til Påkrevd',
-    });
+    await openRecipeService('annen-modell', {}, 'foundry-openai/gpt-4.1');
+    const model = await section('Modell');
+    const button = await within(model).findByRole('button', { name: /^Tilbakestill Modell til / });
+    const value = (button.getAttribute('aria-label') ?? '').replace('Tilbakestill Modell til ', '');
     fireEvent.click(button);
-    await waitFor(() => expect(markerOf(rules)).toBe('Anbefalt'));
-    expect(document.activeElement).toBe(within(rules).getByRole('heading', { level: 2 }));
-    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
-      'Tilbakestilt til Påkrevd',
+    await waitFor(() => expect(markerOf(model)).toBe('Anbefalt'));
+    expect(document.activeElement).toBe(within(model).getByRole('heading', { level: 2 }));
+    expect(document.querySelector('.v3-setup [aria-live="polite"]')?.textContent).toBe(
+      `Tilbakestilt til ${value}`,
     );
-    fireEvent.click(within(rules).getByRole('button', { name: 'Angre' }));
-    await waitFor(() => expect(markerOf(rules)).toMatch(/^Endret fra anbefalt/));
+    fireEvent.click(within(model).getByRole('button', { name: 'Angre' }));
+    await waitFor(() => expect(markerOf(model)).toMatch(/^Endret fra anbefalt/));
   });
-
-  it('sums up at the top which sections differ from the recommendation, each moving to its section on the page', async () => {
-    await openSetup();
-    const summary = await waitFor(() => {
-      const el = document.querySelector('.v3-setup-summary');
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
-    });
-    expect(summary.textContent).toMatch(/^Endret fra anbefalt:/);
-    const before = window.location.hash;
-    fireEvent.click(within(summary).getByRole('link', { name: 'Kildekrav' }));
-    expect(window.location.hash).toBe(before);
-    expect(document.activeElement?.closest('#omrade-guards')).not.toBeNull();
-    expect(within(summary).queryByRole('link', { name: 'Modell' })).toBeNull();
-    expect(summary.textContent).not.toMatch(/Kvalitet|krav før publisering/);
-  });
-
-  it('says «Alt følger anbefalt oppsett» when nothing differs', async () => {
-    await fromRecommendedRecipe();
-    await section('Arbeidsmåte');
-    expect(await screen.findByText('Alt følger anbefalt oppsett.')).toBeTruthy();
-  });
-
   it('a changed row in the testutgave says what I bruk has', async () => {
     await openSetup();
-    const rules = await section('Kildekrav');
-    const row = within(rules).getByText('Krav om kilde').closest('.v3-setup-row') as HTMLElement;
-    const state = () => ({
-      value: row.querySelector('.v3-setup-row-main')?.textContent ?? '',
-      inUse: within(row).queryByText(/^I bruk: /)?.textContent,
-    });
-    const first = state();
-    fireEvent.click(within(rules).getByRole('button', { name: 'Endre Krav om kilde' }));
-    fireEvent.click(within(row).getByRole('switch', { name: 'Krav om kilde' }));
-    await waitFor(() => expect(state().value).not.toBe(first.value));
-    const second = state();
-    const [changed, same] = first.inUse ? [first, second] : [second, first];
-    expect(changed.inUse).toBe(`I bruk: ${same.value}`);
-    expect(same.inUse).toBeUndefined();
+    const about = await section('Om tjenesten');
+    const row = within(about).getByText('Navn').closest('.v3-setup-row') as HTMLElement;
+    expect(within(row).queryByText(/^I bruk: /)).toBeNull();
+    fireEvent.click(within(about).getByRole('button', { name: 'Endre Navn' }));
+    fireEvent.change(within(row).getByRole('textbox'), { target: { value: 'Rapporthjelpen' } });
+    await waitFor(() =>
+      expect(within(row).getByText(/^I bruk: /).textContent).toBe('I bruk: Rapportassistenten'),
+    );
   });
-
   it('the instruction change count opens the text with the changed lines marked', async () => {
     await openSetup();
     const found = await section('Instruksjoner');
@@ -1049,22 +945,15 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     await openSetup();
     const how = await section('Arbeidsmåte');
     expect(within(how).getByText('Agenten søker selv i flere runder')).toBeTruthy();
-    expect(how.querySelector('.v3-setup-way-phases')?.textContent).toBeTruthy();
-    expect(within(how).queryByText('Steg')).toBeNull();
-    const summary = await screen.findByText(/^Endret fra anbefalt:/);
-    expect(summary.textContent).not.toMatch(/Arbeidsmåte/);
+    const steps = [...how.querySelectorAll('.v3-setting-dl-tech dt')].find(
+      (dt) => dt.textContent === 'Steg',
+    );
+    expect(steps?.nextElementSibling?.textContent).toBeTruthy();
+    expect(steps?.closest('details')?.open).toBe(false);
     expect(markerOf(how)).toBe('');
     expect(within(how).queryByRole('button', { name: /^Tilbakestill/ })).toBeNull();
     expect(how.querySelector('.v3-setup-row-icon')).toBeNull();
   });
-
-  it('writes «Si fra», never «Sier ifra»', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    expect(within(rules).getByText('Si fra')).toBeTruthy();
-    expect(rules.textContent).not.toMatch(/ifra/);
-  });
-
   it("«Bytt arbeidsmåte» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
     await openSetup();
     const how = await section('Arbeidsmåte');
@@ -1073,7 +962,7 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
       '#/building-blocks?type=recipe&service=rapportassistenten',
     );
     expect(within(how).getByRole('link', { name: 'Åpne i Katalog' })).toBeTruthy();
-    expect(within(how).getByText('Grundighet')).toBeTruthy();
+    expect(await section('Grundighet')).toBeTruthy();
     expect(within(how).queryByText('Fremgangsmåte')).toBeNull();
     expect(within(how).queryByText('Faser')).toBeNull();
 
@@ -1120,47 +1009,6 @@ describe('the header list of unpublished changes', { timeout: 30_000 }, () => {
 const withQuality = { features: { ...v3On.features, quality: { example: true } } };
 
 describe('the I bruk view says what the testutgave changed', { timeout: 30_000 }, () => {
-  it('the I bruk view names what the testutgave changed and counts its lines from I bruk', async () => {
-    await renderLive(
-      '#/services/rapportassistenten/setup?edition=in-use',
-      withQuality,
-      withCatalog(),
-    );
-    const summary = await screen.findByText(/^Testutgaven har endret:/, undefined, {
-      timeout: 15_000,
-    });
-    expect(within(summary).getByRole('link', { name: 'Instruksjoner' })).toBeTruthy();
-    expect(
-      await screen.findByRole('button', { name: '1 linje lagt til i testutgaven' }),
-    ).toBeTruthy();
-    expect(screen.queryByText(/siden I bruk/)).toBeNull();
-  });
-
-  it('the I bruk view counts changed requirements before publishing in the same line, linking to them in Kvalitet', async () => {
-    await renderLive(
-      '#/services/rapportassistenten/setup?edition=in-use',
-      withQuality,
-      withCatalog(),
-    );
-    const summary = await screen.findByText(/^Testutgaven har endret:/, undefined, {
-      timeout: 15_000,
-    });
-    const gates = within(summary).getByRole('link', { name: /^\d+ krav før publisering$/ });
-    expect(gates.getAttribute('href')).toBe(
-      '#/services/rapportassistenten/quality/krav?edition=in-use',
-    );
-    expect(summary.textContent).toMatch(/^Testutgaven har endret: Instruksjoner, \d+ krav/);
-    expect(document.querySelector('.v3-setup-marker')).toBeNull();
-  });
-
-  it('the source requirement switch has no visible label of its own', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    fireEvent.click(within(rules).getByRole('button', { name: /Krav om kilde/ }));
-    const toggle = within(rules).getByRole('switch', { name: 'Krav om kilde' });
-    expect(toggle.closest('label')?.textContent ?? '').toBe('');
-  });
-
   it('Avansert names the agent way once, in the decided words, beside its actions', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
     const heading = await screen.findByRole(
@@ -1254,7 +1102,7 @@ describe('prices and source rules are named per edition', { timeout: 30_000 }, (
   it('the I bruk view shows a measured price or none on the model card, never an estimate', async () => {
     await renderLive('#/services/rapportassistenten/setup?edition=in-use', withQuality);
     const model = await section('Modell');
-    const card = model.querySelector('.v3-setup-model') as HTMLElement;
+    const card = model.querySelector('.v3-setting') as HTMLElement;
     await waitFor(() => expect(card.textContent).toMatch(/per svar, målt|Ikke målt/));
     expect(card.textContent).not.toMatch(/beregnet/);
   });
@@ -1280,26 +1128,13 @@ describe('prices and source rules are named per edition', { timeout: 30_000 }, (
     expect(other?.querySelectorAll('td')[3]?.textContent).toMatch(/beregnet$/);
   });
 
-  it('Kildekrav names the recommended value on the row that differs and never claims a fixed message beside «Si fra»', async () => {
-    await openSetup();
-    const rules = await section('Kildekrav');
-    await waitFor(() => expect(within(rules).getByText('Anbefalt: Påkrevd')).toBeTruthy());
-    fireEvent.click(within(rules).getByRole('button', { name: /^Tilbakestill/ }));
-    await waitFor(() => expect(within(rules).queryByText('Anbefalt: Påkrevd')).toBeNull());
-    expect(rules.textContent).not.toMatch(/fast melding/);
-  });
-
-  it('Avansert leaves «Når kildene ikke dekker» to Oppsett and links there', async () => {
+  it('Avansert › Arbeidsmåte sets «Når kildene ikke dekker», since Oppsett has no Kildekrav', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
-    const link = await screen.findByRole(
-      'link',
-      { name: /^Når kildene ikke dekker/ },
-      { timeout: 15_000 },
-    );
-    expect(link.getAttribute('href')).toBe('#/services/rapportassistenten/setup/source-rule');
-    expect(screen.queryByLabelText(/Svar når kildene ikke dekker/)).toBeNull();
+    expect(
+      await screen.findByLabelText(/Svar når kildene ikke dekker/, undefined, { timeout: 15_000 }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^Når kildene ikke dekker/ })).toBeNull();
   });
-
   it('«Angre» stays after a tab switch until the setup changes again', async () => {
     await openSetup();
     const table = await openPicker();

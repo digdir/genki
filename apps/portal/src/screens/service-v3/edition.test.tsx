@@ -290,7 +290,10 @@ describe('the edition on the v3 service page', () => {
       { timeout: 12000 },
     );
     expect(open.getAttribute('href')).toBe(`https://${host}/`);
-    const item = screen.getByRole('link', { name: host }).closest('li') as HTMLElement;
+    const item = screen
+      .getAllByRole('link', { name: host })
+      .map((link) => link.closest('li'))
+      .find(Boolean) as HTMLElement;
     expect(within(item).getByText('I bruk')).toBeTruthy();
     const rail = screen.getByRole('complementary', { name: 'Prøv og Spør' });
     expect(within(rail).getByText('Testutgave')).toBeTruthy();

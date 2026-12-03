@@ -1,4 +1,4 @@
-import { Button, Paragraph } from '@digdir/designsystemet-react';
+import { Button, Card, Details, Paragraph } from '@digdir/designsystemet-react';
 import { ChatIcon, ChevronRightIcon } from '@navikt/aksel-icons';
 import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Icon, type IconComponent } from '../../components/Icon';
@@ -150,7 +150,7 @@ export const SetupSection = ({
 }: {
   id: string;
   title: string;
-  lead: string;
+  lead?: string;
   question?: string;
   improve?: boolean;
   marker?: SectionMarker | undefined;
@@ -278,5 +278,120 @@ export const SetupRow = ({
         </div>
       ) : null}
     </div>
+  );
+};
+
+export interface SettingDetail {
+  label: string;
+  value: ReactNode;
+}
+
+export const SettingCard = ({
+  icon,
+  title,
+  tag,
+  explain,
+  facts = [],
+  summary,
+  details = [],
+  detailsLink,
+  action,
+  editor,
+}: {
+  icon: IconComponent;
+  title: ReactNode;
+  tag?: ReactNode;
+  explain: ReactNode;
+  facts?: string[];
+  summary?: { title: string; rows: SettingDetail[] } | undefined;
+  details?: SettingDetail[];
+  detailsLink?: ReactNode;
+  action?: ReactNode;
+  editor?: ReactNode;
+}) => {
+  const t = useT();
+  const { readOnly } = useServiceV3();
+  return (
+    <Card data-color="neutral" className="v3-setup-card">
+      <div className="v3-setting">
+        <div className="v3-setting-head">
+          <TypeTile icon={icon} />
+          <div className="v3-setting-text">
+            <span className="v3-setting-title">
+              <span className="v3-setup-model-title">{title}</span>
+              {tag}
+            </span>
+            <span className="v3-setting-explain">{explain}</span>
+            {facts.length ? (
+              <span className="v3-setup-model-facts">
+                {facts.map((fact) => (
+                  <span key={fact}>{fact}</span>
+                ))}
+              </span>
+            ) : null}
+          </div>
+          {action && !readOnly ? <span className="v3-setting-action">{action}</span> : null}
+        </div>
+        {editor && !readOnly ? <div className="v3-setting-editor">{editor}</div> : null}
+        {summary?.rows.length || details.length ? (
+          <Details data-size="sm" className="v3-setting-details">
+            <Details.Summary>
+              {summary?.rows.length ? summary.title : t('v3Setup.details')}
+            </Details.Summary>
+            <Details.Content>
+              {summary?.rows.length ? (
+                <dl className="v3-setting-dl">
+                  {summary.rows.map((d) => (
+                    <div key={d.label}>
+                      <dt>{d.label}</dt>
+                      <dd>{d.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {summary?.rows.length && details.length ? (
+                <span className="v3-setting-tech-title">{t('v3Setup.details')}</span>
+              ) : null}
+              {details.length ? (
+                <dl className="v3-setting-dl v3-setting-dl-tech">
+                  {details.map((d) => (
+                    <div key={d.label}>
+                      <dt>{d.label}</dt>
+                      <dd>{d.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {detailsLink}
+            </Details.Content>
+          </Details>
+        ) : null}
+      </div>
+    </Card>
+  );
+};
+
+export const SettingButton = ({
+  label,
+  open,
+  onClick,
+  controls,
+}: {
+  label: string;
+  open?: boolean;
+  onClick: () => void;
+  controls?: string;
+}) => {
+  const t = useT();
+  return (
+    <Button
+      variant="secondary"
+      data-size="sm"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onClick}
+    >
+      {open ? t('v3Setup.close') : label}
+    </Button>
   );
 };

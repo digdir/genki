@@ -1,6 +1,9 @@
 import { defineNamespace } from '@genai/i18n';
 
 export const v3Frame = defineNamespace({
+  inUseFact: 'In use: version {version}',
+  inUseFactDate: 'In use: version {version} · {date}',
+  inUseShort: 'v{version}',
   tabSetup: 'Setup',
   tabInterface: 'Design',
   tabQuality: 'Quality',

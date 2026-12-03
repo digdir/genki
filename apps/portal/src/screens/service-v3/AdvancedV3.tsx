@@ -36,7 +36,7 @@ const itemLeads: Partial<Record<V3AdvancedItem, PlainKey>> = {
 
 const HowItem = () => {
   const t = useT();
-  const { definition, routeId, edition, readOnly, id, isNew } = useServiceV3();
+  const { definition, routeId, edition, readOnly, id } = useServiceV3();
   const recommendation = useRecommendation();
   const rec = recommendation.status === 'ready' ? recommendation.data : undefined;
   const ref = flowOf(definition.spec);
@@ -99,11 +99,9 @@ const HowItem = () => {
       action={
         readOnly ? undefined : (
           <>
-            {isNew ? null : (
-              <Button asChild variant="tertiary" data-size="sm">
-                <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
-              </Button>
-            )}
+            <Button asChild variant="tertiary" data-size="sm">
+              <a href={recipesHref(id)}>{t('v3Setup.switchWay')}</a>
+            </Button>
             <Button variant="secondary" data-size="sm" onClick={openRecipeSave}>
               {t('v3Advanced.saveRecipe')}
             </Button>

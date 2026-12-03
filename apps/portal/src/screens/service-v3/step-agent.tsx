@@ -8,8 +8,6 @@ import { shownElsewhere } from './step-flow';
 
 type Raw = Record<string, unknown>;
 
-export const setOnSetup = new Set(['noAnswerText', 'noToolCallRetry']);
-
 const isRaw = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export const useSettingsSchema = (strategy: string) => {
@@ -21,16 +19,13 @@ export const useSettingsSchema = (strategy: string) => {
         ? {
             ...schema,
             properties: Object.fromEntries(
-              Object.entries(schema.properties).filter(
-                ([key]) => !shownElsewhere.has(key) && !setOnSetup.has(key),
-              ),
+              Object.entries(schema.properties).filter(([key]) => !shownElsewhere.has(key)),
             ),
           }
         : schema,
     [schema],
   );
-  const uncoveredOnSetup = Object.keys(schema?.properties ?? {}).some((key) => setOnSetup.has(key));
-  return { schema: shown, loading, uncoveredOnSetup };
+  return { schema: shown, loading };
 };
 
 export const hasSettings = (schema: UiSchema | undefined) =>
