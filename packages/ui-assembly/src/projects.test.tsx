@@ -156,6 +156,8 @@ const projectsLink = () => within(nav()).findByRole('button', { name: 'Prosjekte
 /** «Prosjekter» in the side panel, then the projects page it opens. */
 const openProjects = async () => {
   fireEvent.click(await projectsLink());
+  // The page's own heading too: the projects page loads on the first click.
+  await screen.findByRole('heading', { level: 2, name: 'Prosjektene dine' });
   return screen.findByRole('heading', { level: 1, name: 'Prosjekter' });
 };
 /** A project's page, from its card on the projects page. */

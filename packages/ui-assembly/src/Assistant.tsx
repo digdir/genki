@@ -30,9 +30,6 @@ import {
   FilterRead,
   MoveThread,
   NotFoundState,
-  ProjectForm,
-  ProjectList,
-  ProjectPage,
   Projects,
   SettingsLinks,
   SettingsMenu,
@@ -103,6 +100,11 @@ const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).Se
 const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
 const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
 const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
+// The project screens open on a click, so they load then and stay out of the first load.
+const projectPages = () => import('./project-pages.js');
+const ProjectForm = lazy(async () => ({ default: (await projectPages()).ProjectForm }));
+const ProjectList = lazy(async () => ({ default: (await projectPages()).ProjectList }));
+const ProjectPage = lazy(async () => ({ default: (await projectPages()).ProjectPage }));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -1673,7 +1675,11 @@ const AssistantBody = ({
         ) : null
       }
     >
-      {settingsPage ? <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense> : main}
+      {settingsPage || projectPage ? (
+        <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>
+      ) : (
+        main
+      )}
     </Shell>
   );
 };
