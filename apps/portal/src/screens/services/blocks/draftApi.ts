@@ -315,8 +315,7 @@ export const createDraftApi = ({
   const datasetOf = async (key: string) =>
     (await datasetsOf()).find((d) => (d['dataset-config-key'] ?? d.id) === key);
 
-  // The reader's projects, kept beside this visit's threads and gone with them. The goal is never
-  // sent: a playground run has no thread on the server for the guard to read it from.
+  // The reader's projects, gone with this visit's threads; the goal is never sent (ADR 0081).
   const ownProjects = new Map<string, KeptProject>();
   let projectsMinted = 0;
   const projectItem = (id: string, p: KeptProject): ProjectItem => ({
@@ -565,9 +564,7 @@ export const createDraftApi = ({
               askedAt: asked,
             };
             kept.turns.push(turn);
-            // In its project before the reader sees it, unless the project went meanwhile: then the
-            // preview still answers, with the thread outside any project. The hosted client moves
-            // the thread in before it streams, so a project gone by then asks nothing there.
+            // Into its project unless it went meanwhile; the hosted client would then ask nothing.
             if (inProject && ownProjects.has(inProject)) kept.projectId = inProject;
             threads.set(id, kept);
             if (!params.conversationId) yield { type: 'conversation', conversationId: id };

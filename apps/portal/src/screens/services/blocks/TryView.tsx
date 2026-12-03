@@ -141,8 +141,7 @@ export const TryView = ({
         onThreadChange={onThreadChange}
         onFeedback={onFeedback}
         onNotice={say}
-        // The visit's projects, the same object on every render; their goal reaches no preview
-        // answer, since a playground run has no thread on the server to read it from (ADR 0081).
+        // The visit's projects, one object across renders; the goal reaches no answer (ADR 0081).
         projects={entry.api.projects}
         projectGoalInAnswers={false}
         shellSizes={run.theme?.shell}
