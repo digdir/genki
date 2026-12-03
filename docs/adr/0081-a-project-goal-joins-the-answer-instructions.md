@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-12-01 (built)
 
-Left: «Om deg» in the order, the goal in step-flow model steps that do not stream and in live-session, own documents in a project (genki#1188), sharing a project, the goal on a resumed run.
+Left: «Om deg» in the order, the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run.
 
 ## Context
 

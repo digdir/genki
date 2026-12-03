@@ -12,17 +12,17 @@ genki aims to keep each organisation's services, data and secrets apart from eve
 
 ### Assets
 
-| Asset                              | Why it matters                                                                                                              |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Prompts, answers and conversations | Personal data, and possibly case documents under offentleglova ([ADR 0011](../adr/0011-retention-erasure-and-archiving.md)) |
-| Uploaded documents and datasets    | An organisation's own content, sometimes not public                                                                         |
-| A user's kept documents            | Private to that user, also inside the organisation ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md))          |
-| Tenant secrets                     | Credentials for an organisation's own tools, models and databases ([ADR 0015](../adr/0015-tenant-tools-and-secrets.md))     |
-| Platform secrets                   | Model keys, the Altinn and Maskinporten keys, and the content master key, all in Key Vault                                  |
-| API keys and access tokens         | They act for an organisation or a person                                                                                    |
-| Service definitions                | They decide which model, data and tools a service uses, and who may reach it                                                |
-| The audit log                      | It shows who changed what and why ([ADR 0010](../adr/0010-admin-operations-and-audit.md))                                   |
-| Model budget                       | Every model call costs money                                                                                                |
+| Asset                              | Why it matters                                                                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Prompts, answers and conversations | Personal data, and possibly case documents under offentleglova ([ADR 0011](../adr/0011-retention-erasure-and-archiving.md))                                                    |
+| Uploaded documents and datasets    | An organisation's own content, sometimes not public                                                                                                                            |
+| A user's kept documents            | Private to that user, also inside the organisation, and a project's own documents to its owner and its threads ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md)) |
+| Tenant secrets                     | Credentials for an organisation's own tools, models and databases ([ADR 0015](../adr/0015-tenant-tools-and-secrets.md))                                                        |
+| Platform secrets                   | Model keys, the Altinn and Maskinporten keys, and the content master key, all in Key Vault                                                                                     |
+| API keys and access tokens         | They act for an organisation or a person                                                                                                                                       |
+| Service definitions                | They decide which model, data and tools a service uses, and who may reach it                                                                                                   |
+| The audit log                      | It shows who changed what and why ([ADR 0010](../adr/0010-admin-operations-and-audit.md))                                                                                      |
+| Model budget                       | Every model call costs money                                                                                                                                                   |
 
 ### Actors
 
@@ -110,6 +110,8 @@ Tables the API reads directly have forced row-level security on `app.tenant`, se
 ### People in one organisation
 
 One person's kept documents («Dine dokumenter») are never read for another person in the same organisation ([ADR 0077](../adr/0077-one-upload-intake-two-destinations.md), built in [#1169](https://github.com/digdir/genki/issues/1169)). Every route and run takes the organisation and a random user id from the verified login, never from the request, and only an employee or citizen login has kept documents, never an API key, also one that names a user in `x-user-id`. On the knowledge server they live in a private space per organisation, read only through `kn_private_search`, `kn_private_fetch` and `kn_private_range`, which refuse any scope the read transaction did not set in `app.scopes`. A run that read one, and every turn of its genki conversation, hides its question and answer from colleagues unless the service shows them, and always from operators and trace sinks. Tests: "another user in the same organisation never gets my documents in a search" and "the private read function refuses a scope its connection did not set" ([`packages/providers-pgvector/src/private-space.test.ts`](../../packages/providers-pgvector/src/private-space.test.ts)), "answers 404 for another user's kept document in the same organisation" and "gives an API key that names a user in x-user-id no kept documents" ([`apps/api/src/kept-documents.test.ts`](../../apps/api/src/kept-documents.test.ts)).
+
+A project's own documents ([#1188](https://github.com/digdir/genki/issues/1188)) are kept documents with the project's scope, `project:<project-id>`, and the same boundary holds: a route reaches them only after it found the project owned by the caller, and a turn reads the scope only when the server found the thread's project owned by the caller, so a thread outside the project, another person in the organisation and an API key never get them. Tests: "another user in the same organisation gets 404 on a project document and finds none of the project's documents in a search" and "gives an API key that names a user in x-user-id no project documents" ([`apps/api/src/kept-documents.test.ts`](../../apps/api/src/kept-documents.test.ts)), "the read function refuses a project scope its connection did not set" ([`packages/providers-pgvector/src/private-space.test.ts`](../../packages/providers-pgvector/src/private-space.test.ts)), "a thread outside the project never finds its documents" ([`packages/composition/src/kept-search.test.ts`](../../packages/composition/src/kept-search.test.ts)).
 
 ### Input validation
 

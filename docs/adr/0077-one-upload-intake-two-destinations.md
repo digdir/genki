@@ -1,8 +1,8 @@
 # 0077 One upload intake, two destinations, and kept documents per user
 
-Status: accepted, 2026-11-30 (partly built, 2026-12-01: the one intake for files sent with a question and for the playground, `upload.convert`, and the password, no-text, too-long and timeout refusals, [#796](https://github.com/digdir/genki/issues/796); kept documents, their search in a person's own chat turns, retention and delete, [#1169](https://github.com/digdir/genki/issues/1169), 2026-12-02; conversation search not built)
+Status: accepted, 2026-11-30 (partly built, 2026-12-01: the one intake for files sent with a question and for the playground, `upload.convert`, and the password, no-text, too-long and timeout refusals, [#796](https://github.com/digdir/genki/issues/796); kept documents, their search in a person's own chat turns, retention and delete, [#1169](https://github.com/digdir/genki/issues/1169), 2026-12-02; a project's own documents as the third destination, [#1188](https://github.com/digdir/genki/issues/1188), 2026-12-03; conversation search not built)
 
-Left: projects as a third destination ([#1172](https://github.com/digdir/genki/issues/1172)), rules on sensitivity labels ([#36](https://github.com/digdir/genki/issues/36)), and a way for an outside system to pass its user's own token. This record decides the shape every upload path takes and the boundary kept documents need. The issues that build it are listed under Consequences.
+Left: adding a document from «Dine dokumenter» to a project (it needs a document filter in the read functions, since a chunk has one scope), rules on sensitivity labels ([#36](https://github.com/digdir/genki/issues/36)), and a way for an outside system to pass its user's own token. This record decides the shape every upload path takes and the boundary kept documents need. The issues that build it are listed under Consequences.
 
 ## Context
 
@@ -45,7 +45,7 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
 
 ### Storage
 
-- **Kept files** are stored at `users/<user-id>/<document-id>/<file>` in the organisation's own root of the blob store, where every path already sits under its tenant (`BlobStore` in `packages/port-blob`). Projects later get `projects/<project-id>/<document-id>/<file>`. `<document-id>` is random, and `<file>` is the file's name cleaned as `safeName` in `apps/api/src/runtime-documents.ts` does today. The path is built only from genki's own ids and that cleaned last segment.
+- **Kept files** are stored at `users/<user-id>/<document-id>/<file>` in the organisation's own root of the blob store, where every path already sits under its tenant (`BlobStore` in `packages/port-blob`). A project's documents are at `projects/<project-id>/<document-id>/<file>` (#1188). `<document-id>` is random, and `<file>` is the file's name cleaned as `safeName` in `apps/api/src/runtime-documents.ts` does today. The path is built only from genki's own ids and that cleaned last segment.
 - **Conversation files keep today's path,** `run-documents/<service>/conversations/c-<conversation>/<uuid>/<file>`, so `deleteConversationDocuments` and the nightly `purgeRunDocuments` keep working.
 - **A file's name can name a person.** It is kept with its document and deleted with it, and never written to logs, job data or the audit log.
 
@@ -61,9 +61,10 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
 
 ### Search
 
-- **One private space per organisation on the knowledge server** holds the chunks of every kept document and of every conversation file too big for the prompt. Each chunk carries its scope: `user:<user-id>` or `conversation:<conversation-id>`, later `project:<project-id>`. The worker writes it with the writer role, and the API reads it with the reader role, as for datasets (ADR 0042).
-- **The API reads it only through a read function of its own.** Like the dataset read functions, it first refuses every scope that is not in a session setting the connection sets once per transaction (`app.scopes`, beside `app.datasets`). The connection takes the scopes from the verified principal: the user's own `user:` scope, and a `conversation:` scope only after the conversation route has found the conversation owned by the caller. A scope from a request is never passed through.
+- **One private space per organisation on the knowledge server** holds the chunks of every kept document and of every conversation file too big for the prompt. Each chunk carries one scope: `user:<user-id>`, `project:<project-id>` or `conversation:<conversation-id>`. The worker writes it with the writer role, and the API reads it with the reader role, as for datasets (ADR 0042).
+- **The API reads it only through a read function of its own.** Like the dataset read functions, it first refuses every scope that is not in a session setting the connection sets once per transaction (`app.scopes`, beside `app.datasets`). The connection takes the scopes from the verified principal: the user's own `user:` scope, a `project:` scope only after the turn has found the thread's project owned by the caller, and a `conversation:` scope only after the conversation route has found the conversation owned by the caller. A scope from a request is never passed through.
 - **Built in #1169** as `kn_private_chunks`, list-partitioned per organisation, with the read functions `kn_private_search`, `kn_private_fetch` and `kn_private_range` (`packages/providers-pgvector/src/private-space.ts`), which check `app.tenant` and `app.scopes` (ADR 0042). A kept document is read by its own queue, `kept.read`, not `upload.convert`, since no question waits for it: the upload answers `reading`, and a document still reading after 15 minutes is refused with `document_conversion_timeout`. The worker embeds its chunks with the smallest embedding model, and a question's vector is compared only with chunks of the same model; the query embedding is not metered to the run.
+- **A project's documents (#1188)** are kept documents with the project: a `kept_documents` row with `project_id`, read by `kept.read` and deleted by `kept.delete` like the rest, under the owner's own login. They are added and listed through `/api/projects/{project}/documents`, which find the project owned by the caller first, and «Dine dokumenter» never lists them. On each chat turn the API reads the thread's project from the caller's own thread (`conversationTurns().open`, as the goal of ADR 0081) and gives its id to the run beside the goal; the kept search then reads `user:<user-id>` and `project:<project-id>`, so a thread outside the project never finds its documents. They follow `uploads.kept` and its idle clock, and the hosted assistant shows «Egne dokumenter» only where the service's interface says `ownDocuments`. Only chat turns through `/v1` and the hosted assistant search them: an MCP thread gets the goal but not the documents (open, below).
 - **A user's set is searched exactly.** It is small next to a dataset, so the search ranks every matching chunk, as filtered searches of up to 250,000 chunks already are (ADR 0042), and needs no vector index per user.
 
 ### Retention
@@ -73,7 +74,7 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
 
 ### Delete
 
-- **One order for a kept document or a searched conversation file, whoever deletes it:** the user, an admin, the retention job, or a conversation's delete.
+- **One order for a kept document, a project's document or a searched conversation file, whoever deletes it:** the user, an admin, the retention job, a project's delete, or a conversation's delete.
   1. The document's row is marked `deleting`, and it leaves the user's list. Steps 2 to 4 run as a job, sent with step 1 and tried again until they are done.
   2. Its chunks leave the private space, so search stops finding it.
   3. Its files leave the blob store: the upload and its converted text.
@@ -132,15 +133,17 @@ How twelve products and public-sector assistants handle uploads, with their sour
   - [#1170](https://github.com/digdir/genki/issues/1170): the service setting for conversation files, the prompt budget and the conversation's search;
   - [#1169](https://github.com/digdir/genki/issues/1169): kept documents: the user table, storage, the private space and its read function, retention, the admin delete, the delete order and the audit events;
   - [#1171](https://github.com/digdir/genki/issues/1171): «Dine dokumenter» in the hosted assistant, and saving a chat file;
-  - [#1172](https://github.com/digdir/genki/issues/1172): projects as the third destination.
+  - [#1172](https://github.com/digdir/genki/issues/1172) and [#1188](https://github.com/digdir/genki/issues/1188): projects, and a project's own documents as the third destination.
 - **Each rule gets its test, named for it,** when it is built, for example "answers 404 for another user's kept document in the same organisation", "gives an API key that names a user in x-user-id no kept documents", "the private read function refuses a scope its connection did not set", "a private upload neither reads nor writes the shared conversion cache", "deletes a kept document's chunks before its files, and its row last" and "refuses a file that needs a password with its own reason". When #1169 is built, its boundary test becomes an invariant in `.github/review-security.md`.
 - **Kept documents need the knowledge server** in every environment where a service switches them on, and the reader role's grants on the new read function.
 - **Every private upload is converted and embedded on its own,** at the cost of Docling time and embedding calls a shared cache would have saved, and ingestion converts with a few Docling replicas fewer, so `upload.convert` always has room.
+- **Deleting a project deletes its documents (#1188).** The route marks them `deleting` and sends their deletes before the project row goes, and once more after, since adding a project document holds the project's row (`for key share`) until its own row is in: an upload that raced the delete is either refused with 404 `project_not_found` or marked by the second pass. A delete stopped between the project and its documents is finished by the nightly retention, which also marks the documents of a project that is gone.
 - **Open, with who decides:**
   - Whether an operator's content reads (ADR 0072) reach kept documents: answered «never» in #1169 and built so. Its confirmation by Digdir's platform owner, with Digdir's personvernombud, is not recorded here.
   - The default of `uploads.keptIdleDays`: 365 days is built, to be confirmed with the personvernombud, as ADR 0011's retention periods must be.
   - Which of the five rights deletes another person's kept documents: Administrere tjenester, decided and built in #1169.
   - Whether a person keeps one set of kept documents across the hosted clients: the platform login gives each hosted client its own subject, so each has its own set today. Decided with #1171.
+  - Whether an MCP thread in a project searches the project's documents: kept search runs only for `/v1` and the hosted assistant today. Decided with the MCP clients' need.
   - How a stateless `/v1` turn whose `messages` carry an earlier kept answer is hidden: it has no conversation to link it to the kept turn, so colleagues can see it today.
   - Whether uploads need a Docling app of their own after all, if the wait for the kept room is too long or a dataset's file that kills replicas reaches uploads: Digdir's platform owner, from a measured wait. #796 set the 2 replicas without one; measuring it in test is still open.
 - **A service with `uploads` is published only once every replica runs #1169.** The service schema is strict, so a replica from before it skips a published service that has `uploads`; a rollback past #1169 does too, until `uploads` is taken out of that service.

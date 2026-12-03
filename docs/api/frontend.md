@@ -19,7 +19,7 @@ The rules for these routes are in the [Frontend contract](../frontend-contract.m
 4. `POST /v1/chat/completions` with `"genai_conversation": true` and `"stream": true`.
    When the person stops the answer, `POST /v1/tasks/{task}/cancel` with the `genai-task` header value. Closing the stream does not stop the run.
 5. `GET /api/conversations` and `GET /api/conversations/{id}` to list and reopen.
-   For «Dine dokumenter», `GET/POST /api/kept-documents`: only a person's own login keeps documents, and a service with `uploads.kept` on searches them in that person's turns (see the Frontend contract, Kept documents).
+   For «Dine dokumenter», `GET/POST /api/kept-documents`: only a person's own login keeps documents, and a service with `uploads.kept` on searches them in that person's turns (see the Frontend contract, Kept documents). A project's own documents are at `GET/POST /api/projects/{project}/documents`, searched in the project's conversations (Frontend contract, A project's own documents).
 6. `POST /api/feedback` with the `genai-task` header value and `rating: "up"` or `"down"`.
 
 ## A hosted assistant
