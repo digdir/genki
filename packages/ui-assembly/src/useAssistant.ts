@@ -1579,11 +1579,7 @@ export const useAssistant = ({
       onNotice?.(name ? t('projects.moved', { name }) : t('projects.movedOut'));
       reloadThreads();
     },
-    /**
-     * A question from the project's page: asked in a new thread, made in the project by it. The
-     * view is new at once, so a thread before that failed to load does not drop the question, and
-     * failed models or collections are tried again, as `send` does.
-     */
+    /** A question from the project's page, asked in a new thread made in the project. */
     askInProject: (id: string, question: string) => {
       setSelection({});
       leave(undefined);

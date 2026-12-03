@@ -8,8 +8,7 @@ export const useWhen = (now: number) => {
   const t = useT();
   const f = useFormat();
   const today = f.date(now, 'short');
-  // The day before is the first other date going back from now an hour at a time: a day has 23
-  // to 25 hours where the clocks change, so `now` minus 24 hours can miss it.
+  // Back an hour at a time: a day has 23 to 25 hours where the clocks change.
   let back = now - hour;
   while (f.date(back, 'short') === today) back -= hour;
   const yesterday = f.date(back, 'short');
