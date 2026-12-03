@@ -343,9 +343,10 @@ export const createDraftApi = ({
       return projectItem(id, project);
     },
     update: async (id, input) => {
-      const found = projectFound(id);
+      // The fields first, then the project, in the server's order.
       const name = projectText(input.name, 'name');
       const goal = projectText(input.goal, 'goal');
+      const found = projectFound(id);
       Object.assign(found, { name, goal, updated: now() });
       return projectItem(id, found);
     },
@@ -564,7 +565,9 @@ export const createDraftApi = ({
               askedAt: asked,
             };
             kept.turns.push(turn);
-            // In its project before the reader sees it, unless the project went meanwhile.
+            // In its project before the reader sees it, unless the project went meanwhile: then the
+            // preview still answers, with the thread outside any project. The hosted client moves
+            // the thread in before it streams, so a project gone by then asks nothing there.
             if (inProject && ownProjects.has(inProject)) kept.projectId = inProject;
             threads.set(id, kept);
             if (!params.conversationId) yield { type: 'conversation', conversationId: id };

@@ -6,7 +6,7 @@
     <title>Projects · Components</title>
     <meta
       name="description"
-      content="Groups a reader's threads under a name and a goal. The goal is given to the model in every thread of the project, after the service's own instructions."
+      content="Groups a reader's threads under a name and a goal. In the published service the goal is given to the model in every thread of the project, after the service's own instructions."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -34,8 +34,9 @@
               ><span class="badge">Primary sidebar</span>
             </div>
             <p class="summary">
-              Groups a reader's threads under a name and a goal. The goal is given to the model in
-              every thread of the project, after the service's own instructions.
+              Groups a reader's threads under a name and a goal. In the published service the goal
+              is given to the model in every thread of the project, after the service's own
+              instructions.
             </p>
             <dl class="facts">
               <dt>UI name</dt>
@@ -172,11 +173,12 @@
                 In Utforming's preview in the portal it works for the visit: the preview keeps the
                 reader's projects in memory beside the visit's threads, with the hosted API's rules
                 (trimmed name and goal, the same limits, an unknown project or thread refused with
-                the same 404), until the page is reloaded or closed. Nothing is saved. A preview
-                question is a playground run, which has no thread on the server for the goal to be
-                read from, so the goal reaches no preview answer; the project's page says so under
-                the goal, «I forhåndsvisningen brukes ikke målet i svarene. I den publiserte
-                tjenesten gjør det det.»
+                the same 404), until the page is reloaded or closed. Nothing is saved. In the
+                preview, projects are per service, where hosted projects are the person's across
+                services. A preview question is a playground run, which has no thread on the server
+                for the goal to be read from, so the goal reaches no preview answer; the project's
+                page says so under the goal, «I forhåndsvisningen brukes ikke målet i svarene. I den
+                publiserte tjenesten gjør det det.»
               </li>
               <li>
                 The hosted assistant draws it only when the service's layout places it, «Tråder» is
@@ -612,6 +614,13 @@
               <li>
                 The goal reaches no answer in the portal's preview: giving it to a playground run
                 needs server work that keeps ADR 0081's order, masking and input checks.
+              </li>
+              <li>
+                In the preview, only the project's page says the goal is not used there. The block's
+                other texts about the goal still describe the published service: the move menu's
+                «Tråden får målet i prosjektet fra neste spørsmål.», the new-project form's lead and
+                goal hint, and the notice after a project is made. Should they get preview wordings
+                too?
               </li>
               <li>
                 A project has no retention of its own: it stays until its owner deletes it, also

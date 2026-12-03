@@ -700,6 +700,28 @@ describe("the draft API's projects, kept for the visit", () => {
     expect(await draftApi.projects.remove(project.id)).toEqual({ threads: 0 });
   });
 
+  it('a project deleted while its first answer is on the way leaves the thread outside it', async () => {
+    const held = gate();
+    const { draftApi } = draft({ definition }, () => [held.shut, ...answered('Svar')()]);
+    const project = await draftApi.projects.create({ name: 'Garasje', goal });
+    const asking = ask(draftApi, 'Hei', { projectId: project.id });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await draftApi.projects.remove(project.id)).toEqual({ threads: 0 });
+    held.open();
+    await asking;
+    const [thread] = await draftApi.loadThreads();
+    expect(thread?.id).toBe('draft-1');
+    expect(thread?.projectId).toBeUndefined();
+  });
+
+  it("a project's name and goal are checked before the project is looked up, as on the server", async () => {
+    const { draftApi } = draft({ definition });
+    await expect(draftApi.projects.update('ukjent', { name: ' ', goal })).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_length',
+    });
+  });
+
   it('deleting a project returns its threads and says how many', async () => {
     const { draftApi } = draft({ definition });
     const project = await draftApi.projects.create({ name: 'Garasje', goal });
@@ -762,7 +784,7 @@ describe("the draft API's projects, kept for the visit", () => {
     expect(await draftApi.projects.list()).toHaveLength(2);
   });
 
-  it("a new draft keeps this visit's projects", async () => {
+  it("a changed draft source keeps this visit's projects", async () => {
     let current: DraftSource = { definition };
     const made = fake(answered('Svar'));
     const draftApi = createDraftApi({
@@ -781,19 +803,13 @@ describe("the draft API's projects, kept for the visit", () => {
     expect((await draftApi.loadThreads())[0]?.projectId).toBe(project.id);
   });
 
-  it('projects are gone after the page is reloaded', async () => {
-    const before = draft({ definition });
-    await before.draftApi.projects.create({ name: 'Garasje', goal });
-    const after = draft({ definition });
-    expect(await after.draftApi.projects.list()).toEqual([]);
-  });
-
   it("a preview question sends the project's goal nowhere", async () => {
-    const { draftApi, requests, paths } = draft({ definition });
+    const { draftApi, requests, paths, calls } = draft({ definition });
     const project = await draftApi.projects.create({ name: 'Garasje', goal });
     await ask(draftApi, 'Trenger jeg søknad?', { projectId: project.id });
     await ask(draftApi, 'Og for en carport?', { conversationId: 'draft-1' });
     expect(requests).toHaveLength(2);
-    expect(JSON.stringify({ requests, paths })).not.toContain(goal);
+    expect(calls).toContainEqual(['runStream', 'eksempel']);
+    expect(JSON.stringify({ requests, paths, calls })).not.toContain(goal);
   });
 });

@@ -140,6 +140,7 @@ export const TryView = ({
         {...(run.looks ? { looks: run.looks } : {})}
         onThreadChange={onThreadChange}
         onFeedback={onFeedback}
+        onNotice={say}
         // The visit's projects, the same object on every render; their goal reaches no preview
         // answer, since a playground run has no thread on the server to read it from (ADR 0081).
         projects={entry.api.projects}
