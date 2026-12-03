@@ -656,6 +656,23 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
     ]);
   });
 
+  it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {
+    const long = 'Driftsresultatet var 42 millioner kroner i året. '.repeat(170);
+    const page = { mime: 'text/plain', body: { kind: 'text' as const, text: long }, meta: { page: 1 } };
+    const { pieces } = conversationPiecesOf({ name: 'arsrapport.pdf', parts: [page] });
+
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) {
+      const [line, ...rest] = piece.text.split('\n\n');
+      expect(line).toBe('arsrapport.pdf');
+      expect(rest.join('\n\n').length).toBeLessThanOrEqual(conversationPieceLength);
+      expect(piece.page).toBe(1);
+    }
+    expect(pieces.map((p) => p.text.split('\n\n').slice(1).join('')).join('').replace(/\s/g, '')).toBe(
+      long.replace(/\s/g, ''),
+    );
+  });
+
   it('a Word file without parts gets the heading split at 4,000 characters', () => {
     const text = `# Innledning\n\n${'Kort om året. '.repeat(20)}\n\n# Økonomi\n\n${'Driftsresultatet var 42 millioner. '.repeat(300)}`;
     const word = { mime: 'text/markdown', body: { kind: 'text' as const, text }, meta: {} };

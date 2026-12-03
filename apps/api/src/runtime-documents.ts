@@ -225,6 +225,22 @@ const textLength = (parts: Part[]) =>
  * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
  * starts with the line «file > heading path».
  */
+/**
+ * A section's text in slices of at most `max` characters, cut at the last space before the limit
+ * when there is one: the section chunker keeps a part longer than its limit whole (#1170).
+ */
+const slicesOf = (text: string, max: number): string[] => {
+  const slices: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    const space = rest.lastIndexOf(' ', max);
+    const at = space > max / 2 ? space : max;
+    slices.push(rest.slice(0, at));
+    rest = rest.slice(at).trimStart();
+  }
+  return rest ? [...slices, rest] : slices;
+};
+
 export const conversationPiecesOf = (
   file: Pick<ReadFile, 'name' | 'parts'>,
   units?: readonly ConversionUnit[],
@@ -244,10 +260,12 @@ export const conversationPiecesOf = (
     return {
       pieces: partsSectionChunks(fromParts, { splitMaxLength: conversationPieceLength })
         .filter((chunk) => chunk.text.trim() !== '')
-        .map((chunk) => ({
-          text: `${[file.name, ...chunk.headingPath].join(' > ')}\n\n${chunk.text}`,
-          page: chunk.pageFrom,
-        })),
+        .flatMap((chunk) =>
+          slicesOf(chunk.text, conversationPieceLength).map((slice) => ({
+            text: `${[file.name, ...chunk.headingPath].join(' > ')}\n\n${slice}`,
+            page: chunk.pageFrom,
+          })),
+        ),
     };
   // A file with no parts, Word or text, is cut at its headings (#1170 Q18).
   const text = texts.map((t) => t.text).join('\n\n');
