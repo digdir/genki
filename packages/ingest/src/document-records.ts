@@ -393,7 +393,8 @@ const placeMixed = (
  * A document's chunks from its files' stored parts (ADR 0055, "Chunks and reads"): no length filter
  * drops one, and no search phrases are made. A text with no parts behind it, such as a Word file, a
  * Markdown file or a database row, is chunked with the heading split when the chunking names that
- * fallback (issue 1275), at the strategy's `splitMaxLength` and with its length filter; without it,
+ * fallback (issue 1275), at the strategy's `splitMaxLength`, or `maximumLength` when that is
+ * smaller, and with its length filter; without it,
  * every file must have parts.
  */
 const partsChunksOf = (
