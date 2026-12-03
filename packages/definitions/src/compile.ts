@@ -115,6 +115,7 @@ export const toCapabilities = (
         knowledge: variantFilters(variant)
           ? { ...spec.knowledge, filters: variantFilters(variant) }
           : spec.knowledge,
+        ...(spec.uploads ? { uploads: spec.uploads } : {}),
         tools: spec.tools.map(toolRef),
         guardrails: spec.guardrails,
         ...(spec.riskConfirmation?.unmaskedInput?.length

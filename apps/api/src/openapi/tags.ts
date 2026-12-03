@@ -53,7 +53,7 @@ const rules: [RegExp, ApiTag][] = [
   ],
   [/^\/tenants\/\{tenant\}\/(datasets|knowledge|catalog)(\/|$)/, 'Datasets and knowledge'],
   [
-    /^\/tenants\/\{tenant\}\/(access|api-keys|api-key-policies|clients|maskinporten-clients|design-connector|me|flags|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
+    /^\/tenants\/\{tenant\}\/(access|kept-documents|api-keys|api-key-policies|clients|maskinporten-clients|design-connector|me|flags|integrations|tool-connections|secrets|connectors|private-networks|building-blocks|plugins|hooks|tracing)(\/|$)/,
     'Access and extensions',
   ],
   [

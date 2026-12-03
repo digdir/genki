@@ -16,6 +16,13 @@ const people: Record<string, Principal> = {
     tenant: digdir,
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
   },
+  tove: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'tove',
+    tenant: digdir,
+    authorizedFor: [{ org: digdir, actions: ['use-services', 'manage-services'] }],
+  },
 };
 
 const table = {
@@ -51,10 +58,17 @@ const task = (id: string, owner: string, status: Task['status'] = 'completed'): 
     createdAt: '2026-10-08T10:14:00.000Z',
   }) as unknown as Task;
 
-const boot = () => {
+const boot = (kept: string[] = []) => {
   const tasks = [task('t1', 'kari'), task('t2', 'kari', 'running')];
   const module = resultReviewsModule({
     configEntries: new InMemoryConfigEntryStore(),
+    // The runs that read a person's own kept document (ADR 0077).
+    kept: {
+      store: {
+        keptTurns: async (_t: string, runs: { id: string }[]) =>
+          new Set(runs.map((r) => r.id).filter((id) => kept.includes(id))),
+      },
+    },
   } as unknown as ModuleDeps);
   const app = new Hono();
   const audit: { action: string; reason: string; target: string; outcome: string }[] = [];
@@ -80,6 +94,7 @@ const boot = () => {
     authenticate: async (request: Request) =>
       people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''],
     access: tenantAccess,
+    definitions: { capabilities: async () => [] },
     task: async (id: string) => tasks.find((t) => t.id === id),
     events: async function* (id: string) {
       if (id !== 't1') return;
@@ -131,6 +146,15 @@ describe('reviewing a table result', () => {
       edits: [],
       approval: { status: 'draft' },
     });
+  });
+
+  it("never shows a kept turn's result review to a colleague while kept turns are hidden", async () => {
+    const { call } = boot(['t1']);
+
+    expect((await call('t1/review', 'tove')).status).toBe(404);
+    expect((await call('t1/review', 'kari')).status).toBe(200);
+    // A run that read no kept document shows as before.
+    expect((await boot().call('t1/review', 'tove')).status).toBe(200);
   });
 
   it('returns the form values the run was started with, so the table can show them later', async () => {

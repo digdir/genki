@@ -1067,6 +1067,24 @@ export const createAdmin = (options: AdminOptions) => {
         target: `content:${target}`,
         reason,
       }),
+    /** A person's change to their own data, such as a kept document added: audited, with no right to check. */
+    recordOwnChange: (
+      principal: Principal,
+      action: string,
+      tenant: string,
+      target: string,
+      reason: string,
+    ) =>
+      records.appendAudit({
+        task: newId(),
+        tenant,
+        action,
+        actor: auditActorOf(principal, tenant),
+        at: now().toISOString(),
+        outcome: 'applied',
+        target,
+        reason,
+      }),
     tenantNames: async () =>
       new Map((await (options.tenants?.() ?? [])).map((t) => [t.orgNumber, t.name])),
     check,

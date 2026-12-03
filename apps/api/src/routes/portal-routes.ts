@@ -66,6 +66,7 @@ import {
 import { rightBeyondHolder } from '../key-policies.js';
 import { timedStep } from '../request-timing.js';
 import { answersApproval } from '../tenant-run-approval.js';
+import { hiddenKeptTurns, type KeptTurnsOf } from '../kept-turns.js';
 
 export type TaskChannel = 'api-key' | 'interface' | 'api' | 'playground' | 'batch';
 
@@ -214,6 +215,8 @@ export interface PortalRouteDeps {
   usageEvents?(tasks: string[]): Promise<{ task: string; data: unknown }[]>;
   eventsOfType?(tasks: string[], type: string): Promise<Event[]>;
   erasures?(tenant: string, tasks: string[]): Promise<TaskErasure[]>;
+  /** The runs that read a kept document, whose question others may not read (ADR 0077). */
+  keptTurns?: KeptTurnsOf;
   apiKeys: TenantApiKeys;
   connections: ConnectionRegistry;
   requirementFor(tenant: string, service: string): ServiceRequirement;
@@ -1061,13 +1064,21 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     );
   };
 
+  const configIn = (caps: CompiledCapability[]) => (capability: string) =>
+    caps.find((c) => c.capability.descriptor.id === capability)?.capability.config;
+
   const taskViews = async (
     tenant: string,
     caps: CompiledCapability[],
     tasks: Task[],
     withInput: boolean,
     withUsage: boolean,
+    viewer: Principal,
   ) => {
+    const hidden = await hiddenKeptTurns(deps.keptTurns, viewer, tasks, {
+      managesServices: withInput,
+      configOf: configIn(caps),
+    });
     const keys = tasks.some((t) => refOf(t.principal.id)[0] === LEGACY_KEY_ISSUER)
       ? await keysOf(tenant)
       : new Map<string, TenantApiKey>();
@@ -1099,12 +1110,14 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     return tasks.map((t) => {
       const base = taskBase(caps, t);
       const erasure = erasures.get(t.id);
-      const excerpt = withInput && !erasure ? excerptOf(inputs.get(t.id) ?? '') : '';
+      const excerpt =
+        withInput && !erasure && !hidden.has(t.id) ? excerptOf(inputs.get(t.id) ?? '') : '';
       return {
         ...(withUsage ? taskRow(caps, t, usage.get(t.id)) : base),
         serviceName: names.get(base.service) ?? base.service,
         ...(excerpt ? { excerpt } : {}),
         ...(erasure ? { erasure } : {}),
+        ...(hidden.has(t.id) ? { contentHidden: 'kept-document' as const } : {}),
         actor: actors.get(t.id) ?? { kind: 'system' as const },
         channel: channels.get(t.id) ?? null,
         ...(frontendOf(t, tenant) ? { frontend: frontendOf(t, tenant) } : {}),
@@ -1139,9 +1152,20 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     candidates: Task[],
     needle: string,
     withInput: boolean,
+    viewer: Principal,
+    caps: CompiledCapability[],
   ) => {
     const byRun = candidates.filter((t) => t.id.toLowerCase().includes(needle));
-    const rest = candidates.filter((t) => !t.id.toLowerCase().includes(needle));
+    // A kept turn's question is not searched for a viewer who may not read it.
+    const hidden = withInput
+      ? await hiddenKeptTurns(deps.keptTurns, viewer, candidates, {
+          managesServices: withInput,
+          configOf: configIn(caps),
+        })
+      : new Set<string>();
+    const rest = candidates.filter(
+      (t) => !t.id.toLowerCase().includes(needle) && !hidden.has(t.id),
+    );
     const [inputs, erased] = withInput
       ? await Promise.all([
           inputTexts(rest.map((t) => t.id)),
@@ -1972,6 +1996,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
           rows.slice(0, taskSearchWindow).map((r) => byId.get(r.id) as Task),
           needle,
           requireRight(g.principal, g.tenant, 'manage-services').ok,
+          g.principal,
+          caps,
         )
       : rows;
     const shown = matching.slice(offset, offset + limit).map((r) => byId.get(r.id) as Task);
@@ -1983,6 +2009,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
           shown,
           requireRight(g.principal, g.tenant, 'manage-services').ok,
           requireRight(g.principal, g.tenant, 'view-usage').ok,
+          g.principal,
         ),
         failuresOf(shown.filter((t) => t.status === 'failed').map((t) => t.id)),
       ]),
@@ -2080,6 +2107,7 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
         [found],
         requireRight(g.principal, g.tenant, 'manage-services').ok,
         requireRight(g.principal, g.tenant, 'view-usage').ok,
+        g.principal,
       ),
       failuresOf(found.status === 'failed' ? [found.id] : []),
     ]);

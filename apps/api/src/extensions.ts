@@ -519,6 +519,8 @@ export interface ExtensionRouteDeps {
   eval: EvalDeps;
   platformTenant?: string;
   hiddenService?: (tenant: string, service: string) => Promise<boolean>;
+  /** Of these runs, the ones that read a person's kept document and are hidden from this viewer (ADR 0077). */
+  hiddenKept?: (viewer: Principal, runs: Task[]) => Promise<Set<string>>;
   names?: Pick<ActorNames, 'namesOf'>;
   secretUses?: (tenant: string, name: string) => Promise<{ kind: string; id: string }[]>;
   platformSecretUses?: (name: string) => Promise<{ kind: string; id: string }[]>;
@@ -1093,9 +1095,13 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
     const out = new Map<string, string>();
     const { runEvents } = deps.eval;
     if (!runEvents || !rightsOf(principal, tenant).has('manage-services')) return out;
+    const runs = (await Promise.all(records.map(({ task }) => ownRun(tenant, task)))).filter(
+      (run): run is Task => run !== undefined,
+    );
+    const hidden = (await deps.hiddenKept?.(principal, runs)) ?? new Set<string>();
     await Promise.all(
-      records.map(async ({ task }) => {
-        if (!(await ownRun(tenant, task))) return;
+      runs.map(async ({ id: task }) => {
+        if (hidden.has(task)) return;
         for await (const e of runEvents(task)) {
           if (e.type !== 'kernel.task.input') continue;
           const data = (e.data ?? {}) as {

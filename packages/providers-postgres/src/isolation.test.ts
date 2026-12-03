@@ -69,6 +69,19 @@ const tenantRows: Record<string, (tenant: string, key: string) => [string, unkno
      values ($1, $2, 'd', 1, '{}')`,
     [tenant, key],
   ],
+  kept_users: (tenant, key) => [
+    `insert into kept_users (tenant, issuer, subject, id) values ($1, 'https://issuer', $2, gen_random_uuid())`,
+    [tenant, key],
+  ],
+  kept_documents: (tenant, key) => [
+    `insert into kept_documents (tenant, id, user_id, name, media_type, size, status)
+     values ($1, gen_random_uuid(), gen_random_uuid(), convert_to($2, 'UTF8'), 'application/pdf', 1, 'reading')`,
+    [tenant, key],
+  ],
+  kept_turns: (tenant, key) => [
+    'insert into kept_turns (tenant, task) values ($1, $2)',
+    [tenant, key],
+  ],
   conversations: (tenant, key) => [
     `insert into conversations (id, tenant, owner_hash, agent_id, created, body)
      values ($2, $1, 'h', 'a', 0, '\\x00')`,

@@ -620,6 +620,8 @@ const settingDefs = defineNamespace({
     'Kall per minutt virksomheten kan gjøre, samlet for alle API-nøkler og personer.',
   batch_approvalLimitNok_desc:
     'Kroner en massekjøring kan anslås å koste før en som administrerer tjenester må godkjenne den med en begrunnelse. 0 slår av godkjenning.',
+  uploads_keptIdleDays_desc:
+    'Et dokument en person har lagt i «Dine dokumenter» slettes når det ikke er lest inn i et svar eller åpnet på så mange dager. Bare Digdir endrer det.',
   cat_Oppbevaring: 'Oppbevaring',
   retention_class_label: 'Hvor lenge innhold beholdes',
   retention_class_desc:

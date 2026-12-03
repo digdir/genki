@@ -34,6 +34,8 @@ export interface ExporterDeps {
   /** The Langfuse dataset of the run's test set: every experiment span names it (ADR 0040). */
   dataset?: string;
   sampleRateFor?: (tenant: string) => number | undefined;
+  /** True for a run whose content is never sent, also when content is on: one that read a kept document. */
+  withoutContent?: (task: Task) => Promise<boolean>;
 }
 
 interface Open {
@@ -136,6 +138,8 @@ export const createTraceExporter = (
       return;
     }
     const userId = await pseudonym(task);
+    const content =
+      config.content && !(task && deps.withoutContent && (await deps.withoutContent(task)));
     rootOfTrace.set(traceIdFor(rootTask), rootTask);
     enqueue(
       buildSpans({
@@ -148,7 +152,7 @@ export const createTraceExporter = (
         events: state.events,
         firstTs: state.firstTs,
         terminal,
-        content: config.content,
+        content,
         ...(config.fields ? { fields: config.fields } : {}),
         ...(config.environment ? { environment: config.environment } : {}),
         ...(userId ? { userId } : {}),

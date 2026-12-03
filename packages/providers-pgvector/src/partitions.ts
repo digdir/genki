@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { KnowledgeError, kindsOf, type DatasetConfig } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
 import { knowledgeRoles } from './knowledge-setup.js';
+import { privateSpaceMigrations } from './private-space.js';
 import { readFunctionMigrations } from './read-functions.js';
 
 export interface PartitionOptions {
@@ -214,6 +215,8 @@ const migrations: string[] = [
   `revoke execute on function kn_int(jsonb), kn_text(jsonb) from public`,
   `grant execute on function kn_int(jsonb), kn_text(jsonb) to ${knowledgeRoles.writer}`,
   ...readFunctionMigrations(knowledgeRoles.reader),
+  // Kept documents' chunks, one partition per organisation (ADR 0077).
+  ...privateSpaceMigrations(knowledgeRoles.reader),
 ];
 
 const relationExists = `select to_regclass($1) is not null as applied`;

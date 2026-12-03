@@ -50,6 +50,8 @@ files:
   - apps/api/src/bff/acting.ts
   - apps/api/src/projects.ts
   - apps/api/src/task-export.ts
+  - apps/api/src/kept-documents.ts
+  - apps/api/src/kept-turns.ts
   - apps/api/src/operation-governance.ts
   - apps/api/src/operation-descriptors.ts
   - apps/api/src/step-operations.ts

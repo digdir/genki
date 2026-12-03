@@ -13,6 +13,9 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'DELETE /tenants/:tenant/design-connector/request': 'personal',
   'PUT /tenants/:tenant/blocks/:publisher/:id/draft/presence': 'personal',
   'POST /api/conversations': 'personal',
+  // A person's own kept documents (ADR 0077).
+  'POST /api/kept-documents': 'personal',
+  'DELETE /api/kept-documents/:id': 'personal',
   'PUT /api/conversations/:id': 'personal',
   'DELETE /api/conversations/:id': 'personal',
   'POST /api/mcp': 'run',

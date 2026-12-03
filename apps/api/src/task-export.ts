@@ -7,6 +7,7 @@ import { actorOf, type AdminHandler } from './admin.js';
 import { stageAttribution } from './diagnostics.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
+import { hiddenKeptTurns, keptTurnsIn } from './kept-turns.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { resultReviews } from './result-reviews.js';
 
@@ -85,6 +86,14 @@ export const taskExportModule: PlatformModuleFactory = (deps) => {
         const task = await mountDeps.task(c.req.param('task') ?? '');
         if (!task || task.tenant !== tenant)
           return problem(c, 404, t('problems.taskExportNotFound'));
+        // A run that read a person's kept document is exported only to whom may read it (ADR 0077).
+        const capabilities = await mountDeps.definitions.capabilities();
+        const hidden = await hiddenKeptTurns(keptTurnsIn(deps.kept), principal, [task], {
+          managesServices: true,
+          configOf: (id) =>
+            capabilities.find((x) => x.capability.descriptor.id === id)?.capability.config,
+        });
+        if (hidden.has(task.id)) return problem(c, 404, t('problems.taskExportNotFound'));
         const reason = changeReasonOf(c)?.trim() ?? '';
         if (!isReasonLongEnough(reason))
           return problem(c, 400, reasonTooShort, [

@@ -58,7 +58,9 @@ const tracked = [
   { task: 'c', tenant: other, status: 'queued', at: '2026-10-12T11:00:00Z' },
 ];
 
-const boot = async (options: { quotaExhausted?: boolean; contentReason?: string } = {}) => {
+const boot = async (
+  options: { quotaExhausted?: boolean; contentReason?: string; kept?: string[] } = {},
+) => {
   const testSets = new InMemoryTestSetStore();
   await testSets.put(testSet('svar-sporsmal'));
   await testSets.put(testSet('annet-sett'));
@@ -136,6 +138,9 @@ const boot = async (options: { quotaExhausted?: boolean; contentReason?: string 
     allTasks: async () => tracked,
     catalogSkips: [],
     hiddenService: async (_tenant, id) => id === 'intern',
+    // The runs that read a person's own kept document, hidden from this viewer (ADR 0077).
+    hiddenKept: async (_viewer, runs) =>
+      new Set(runs.map((r) => r.id).filter((id) => options.kept?.includes(id))),
     eval: {
       kernel,
       evalCapability: 'platform/eval',
@@ -534,6 +539,22 @@ describe('feedback privacy', () => {
 
     expect(asManager.data.map((f) => f.question)).toEqual(['Spørsmål fra [name] t1']);
     expect(asUser.data.map((f) => f.question)).toEqual([undefined]);
+  });
+
+  it("never shows a kept turn's question in the feedback list while kept turns are hidden", async () => {
+    const { read, feedback } = await boot({ kept: ['t1'] });
+    await feedback.save(given(1, 'down'));
+    await feedback.save(given(2, 'up'));
+
+    const listed = (await read(`/tenants/${digdir}/feedback?service=svar`, 'per')).body as {
+      data: { question?: string; rating: string }[];
+    };
+
+    expect(listed.data.map((f) => [f.rating, f.question]).sort()).toEqual([
+      ['down', undefined],
+      ['up', 'Spørsmål fra [name] t2'],
+    ]);
+    expect(JSON.stringify(listed)).not.toContain('t1');
   });
 
   it('a manager still sees old feedback without a capability when internal services are hidden', async () => {

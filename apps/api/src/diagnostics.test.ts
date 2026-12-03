@@ -24,6 +24,7 @@ const people: Record<string, Principal> = {
     authorizedFor: [{ org: tenant, actions: ['use-services'] }],
   },
   per: { kind: 'employee', issuer: 'test', subject: 'per', tenant: other },
+  ingrid: { kind: 'employee', issuer: 'test', subject: 'ingrid', tenant },
 };
 
 const compiled = (
@@ -31,6 +32,7 @@ const compiled = (
   id: string,
   knowledge: Record<string, unknown>,
   strategy: Record<string, unknown> = {},
+  extra: Record<string, unknown> = {},
 ): CompiledCapability =>
   ({
     capability: {
@@ -41,6 +43,7 @@ const compiled = (
         settings: {},
         model: { primary: 'test/model', tenant: owner },
         knowledge,
+        ...extra,
       },
       grants: [],
     },
@@ -60,7 +63,7 @@ const noticeEvent = (seq: number, data: Record<string, unknown>): Event => ({
   actor: { kind: 'strategy', id: 'agent-loop' } as Event['actor'],
 });
 
-const boot = async () => {
+const boot = async (kept: string[] = [], keptTurns: 'hidden' | 'visible' = 'hidden') => {
   const engine = memoryEngine();
   const knowledge = new KnowledgeRouter({
     catalog: {
@@ -101,6 +104,7 @@ const boot = async () => {
       id: 't1',
       tenant,
       service: { capability: { id: `${tenant}/svar/default`, version: '3' } },
+      principal: { kind: 'employee', id: JSON.stringify(['test', 'ingrid']) },
     } as Task,
     t2: {
       id: 't2',
@@ -162,6 +166,7 @@ const boot = async () => {
             retrieval: { maxPerDocument: 2, autoFilter: { enabled: false } },
           },
           { search: { displayLimit: 2 } },
+          { uploads: { kept: true, keptTurns } },
         ),
         compiled(other, 'hemmelig-svar', { datasets: [{ dataset: `${other}/hemmelig` }] }),
       ],
@@ -176,6 +181,8 @@ const boot = async () => {
     authenticate: async (request) =>
       people[request.headers.get('authorization')?.replace('Bearer ', '') ?? ''],
     access: tenantAccess,
+    keptTurns: async (_tenant, tasks) =>
+      new Set(tasks.map((t) => t.id).filter((id) => kept.includes(id))),
   });
   const send = async (
     method: string,
@@ -350,6 +357,22 @@ describe('operator diagnostics', () => {
     expect(ours.status).toBe(404);
     expect(throughOwn.status).toBe(404);
     expect(throughOwn.body).not.toHaveProperty('read');
+  });
+
+  it('attribution never shows an operator a run that read a kept document', async () => {
+    const { send } = await boot(['t1'], 'visible');
+    const res = await send('GET', `/tenants/${tenant}/diagnostics/tasks/t1/attribution`);
+    expect(res.status).toBe(404);
+  });
+
+  it('attribution shows a run that read a kept document to its starter, and to a colleague only when the service shows kept turns', async () => {
+    const path = `/tenants/${tenant}/diagnostics/tasks/t1/attribution`;
+    const hidden = await boot(['t1']);
+    const visible = await boot(['t1'], 'visible');
+
+    expect((await hidden.send('GET', path, { who: 'ingrid' })).status).toBe(200);
+    expect((await hidden.send('GET', path, { who: 'kari' })).status).toBe(404);
+    expect((await visible.send('GET', path, { who: 'kari' })).status).toBe(200);
   });
 
   it('attribution refuses a task from another tenant', async () => {

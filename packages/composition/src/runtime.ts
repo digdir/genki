@@ -29,7 +29,12 @@ import {
   type PiiCategory,
 } from '@genai/guardrails';
 import { withHooks } from '@genai/hooks';
-import { batchCapabilityFor, batchStrategy, serviceLifecycleKind } from '@genai/jobs';
+import {
+  batchCapabilityFor,
+  batchStrategy,
+  serviceLifecycleKind,
+  type KeptDocumentStore,
+} from '@genai/jobs';
 import {
   CapabilityRegistry,
   checkCapability,
@@ -114,7 +119,7 @@ import {
   openAiModels,
 } from '@genai/providers-openai';
 import { OpenApiToolSource } from '@genai/providers-openapi-tools';
-import { pgvectorEngine, type KnowledgePools } from '@genai/providers-pgvector';
+import { pgvectorEngine, privateSpaceReads, type KnowledgePools } from '@genai/providers-pgvector';
 import {
   createAgentRetrieval,
   createRagRetrieval,
@@ -184,11 +189,12 @@ import {
 } from './knowledge-context.js';
 import { sharedRecipeFinder } from './recipe-shares.js';
 import {
-  hasDataset,
   openRetrievalPorts,
+  searchesAnything,
   usingRetrievalPorts,
   type RuntimeConfig,
 } from './retrieval-ports.js';
+import type { KeptSearchDeps } from './kept-search.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
 import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
@@ -341,6 +347,8 @@ export interface RuntimeInput {
   discoveredModels?: DiscoveredModelStore;
   modelDiscovery?: ModelDiscoverySettings;
   knowledgeServer?: KnowledgePools;
+  /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
+  keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn'>;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -567,6 +575,8 @@ export const createRuntime = async (input: RuntimeInput) => {
       )
     : embedders;
   const embeddingModels = new Set(embedders.describe().map((e) => e.id));
+  const smallestEmbedder = () =>
+    embedders.describe().sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
   const embeddingResidency = (model: string) =>
     embedders.describe().find((e) => e.id === model)?.residency;
   const residencyOf = (dataset: string) => knowledge.datasets().get(dataset)?.residency;
@@ -756,6 +766,34 @@ export const createRuntime = async (input: RuntimeInput) => {
         ...(lastImport ? { lastImport: () => lastImport(id) } : {}),
       };
     });
+  const keptReader = input.knowledgeServer?.read ?? input.knowledgeServer?.reader;
+  const keptStore = input.keptDocuments;
+  const keptSearch: KeptSearchDeps | undefined =
+    keptStore && keptReader
+      ? {
+          reads: privateSpaceReads(keptReader),
+          store: keptStore,
+          embed: async (ctx, text) => {
+            // The same embedder the worker embeds kept documents with; a vector of another is not compared.
+            const model = smallestEmbedder()?.id;
+            if (!model) return undefined;
+            const port = loggedEmbedderRouter.open(
+              { kind: 'embedder', id: model },
+              {
+                tenant: ctx.tenant,
+                principal: ctx.principal,
+                task: ctx.task,
+                capability: ctx.capability.id,
+                signal: ctx.signal,
+                meter: async () => undefined,
+              },
+            );
+            const [vector] = (await port.embed([text]).catch(() => ({ vectors: [] }))).vectors;
+            return vector ? { model, vector } : undefined;
+          },
+          ...(input.now ? { now: input.now } : {}),
+        }
+      : undefined;
   const agentLoop = usingRetrievalPorts(
     createAgentLoop({
       serviceFacts: serviceFactsLookup({
@@ -764,8 +802,8 @@ export const createRuntime = async (input: RuntimeInput) => {
         organisationName: input.organisationName,
       }),
       retrieval: async (ctx, config, request) => {
-        if (!hasDataset(config as RuntimeConfig)) return undefined;
-        const ports = await openRetrievalPorts(ctx, config as RuntimeConfig, request);
+        if (!searchesAnything(config as RuntimeConfig)) return undefined;
+        const ports = await openRetrievalPorts(ctx, config as RuntimeConfig, request, keptSearch);
         return {
           ...createAgentRetrieval(ports),
           sourceFacts: (facts, signal) =>
@@ -795,7 +833,7 @@ export const createRuntime = async (input: RuntimeInput) => {
         );
       },
       retrieval: async (ctx, config) =>
-        createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig)),
+        createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig, {}, keptSearch)),
       agent: agentLoop as Strategy<unknown>,
       agentSettings: agentStepSettings(settings),
       describedOperations: true,
@@ -810,7 +848,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     usingRetrievalPorts(
       createRagSingleShot({
         retrieval: async (ctx, config, request) =>
-          createRagRetrieval(await openRetrievalPorts(ctx, config as RuntimeConfig, request)),
+          createRagRetrieval(
+            await openRetrievalPorts(ctx, config as RuntimeConfig, request, keptSearch),
+          ),
       }),
     ) as Strategy,
     stepFlow,
@@ -1108,15 +1148,9 @@ export const createRuntime = async (input: RuntimeInput) => {
     input.logger?.('model prices moved to prices per kind and unit', { prices: pricesMoved });
     await catalog.refresh();
   }
-  const smallestEmbedder = embedders
-    .describe()
-    .sort((a, b) => a.dimensions - b.dimensions || a.id.localeCompare(b.id))[0];
-  const defaultEmbedding = smallestEmbedder
-    ? {
-        model: smallestEmbedder.id,
-        dimensions: smallestEmbedder.dimensions,
-        residency: smallestEmbedder.residency,
-      }
+  const smallest = smallestEmbedder();
+  const defaultEmbedding = smallest
+    ? { model: smallest.id, dimensions: smallest.dimensions, residency: smallest.residency }
     : undefined;
   const unrecorded = await connectionsWithoutProcessorRecord(
     governance,

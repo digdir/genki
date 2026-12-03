@@ -1,0 +1,232 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPostgresStores, keptDocumentScope, LocalKeyWrapper } from './index.js';
+import { stopPostgres } from './testing/index.js';
+
+let container: StartedPostgreSqlContainer;
+let owner: pg.Pool;
+let stores: Awaited<ReturnType<typeof createPostgresStores>>;
+const digdir = '991825827';
+const nav = '889640782';
+const issuer = 'https://test.ansattporten.no';
+
+beforeAll(async () => {
+  container = await new PostgreSqlContainer('postgres:16-alpine').start();
+  owner = new pg.Pool({ connectionString: container.getConnectionUri() });
+  stores = await createPostgresStores(owner, new LocalKeyWrapper(randomBytes(32)));
+}, 120_000);
+
+afterAll(async () => {
+  await stores?.close();
+  await stopPostgres(container, [stores?.runtimePool, owner].filter(Boolean) as pg.Pool[]);
+});
+
+describe('kept documents in Postgres', () => {
+  it('gives one random user id to a login, also when two replicas create it at once', async () => {
+    const kari = { tenant: digdir, issuer, subject: 'kari-sub' };
+    const ids = await Promise.all(
+      Array.from({ length: 8 }, () => stores.keptDocuments.userOf(kari, true)),
+    );
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ids[0]).not.toContain('kari');
+    // The same person in another organisation is another user.
+    const inNav = await stores.keptDocuments.userOf({ ...kari, tenant: nav }, true);
+    expect(inNav).not.toBe(ids[0]);
+    expect(
+      await stores.keptDocuments.userOf({ ...kari, subject: 'nobody' }, false),
+    ).toBeUndefined();
+  });
+
+  it('seals the file name, and erases its content key when the document is deleted', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k2' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'Lønnsavtale Kari Nordmann.pdf',
+      mediaType: 'application/pdf',
+      size: 42,
+    });
+    const raw = await owner.query<{ name: Buffer }>(
+      'select name from kept_documents where id = $1',
+      [id],
+    );
+    expect(raw.rows[0]?.name.toString('latin1')).not.toContain('Kari');
+    expect((await stores.keptDocuments.get(digdir, user, id))?.name).toBe(
+      'Lønnsavtale Kari Nordmann.pdf',
+    );
+    const keys = () =>
+      owner.query('select 1 from content_keys where tenant = $1 and scope = $2', [
+        digdir,
+        keptDocumentScope(id),
+      ]);
+    expect((await keys()).rowCount).toBe(1);
+    await stores.keptDocuments.markDeleting(digdir, user, id);
+    await stores.keptDocuments.remove(digdir, id);
+    expect((await keys()).rowCount).toBe(0);
+    expect(await stores.keptDocuments.find(digdir, id)).toBeUndefined();
+  });
+
+  it("erases a kept document's content key when it is deleted", async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k3' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'a.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    await stores.keptDocuments.remove(digdir, id);
+    const erased = await owner.query(
+      'select reason from erased_scopes where tenant = $1 and scope = $2',
+      [digdir, keptDocumentScope(id)],
+    );
+    expect(erased.rows).toEqual([{ reason: 'erased' }]);
+  });
+
+  it('erases the content key before the row, so a delete stopped at the row is finished by the next try', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k8' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'Kari sin avtale.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    await stores.keptDocuments.markDeleting(digdir, user, id);
+    // The row's delete fails once, as a lost connection would.
+    await owner.query(`create or replace function kept_delete_fails() returns trigger
+       language plpgsql as $$ begin raise exception 'row delete failed'; end $$`);
+    await owner.query(`create trigger kept_delete_fails before delete on kept_documents
+       for each row when (old.id = '${id}') execute function kept_delete_fails()`);
+    try {
+      await expect(stores.keptDocuments.remove(digdir, id)).rejects.toThrow('row delete failed');
+    } finally {
+      await owner.query('drop trigger kept_delete_fails on kept_documents');
+    }
+    // The key is gone, so the name is too, and the row is still there for the retry.
+    expect(await stores.keptDocuments.find(digdir, id)).toMatchObject({
+      name: '',
+      status: 'deleting',
+    });
+    await stores.keptDocuments.remove(digdir, id);
+    expect(await stores.keptDocuments.find(digdir, id)).toBeUndefined();
+  });
+
+  it('marks a run that read a kept document, once and only in its own organisation', async () => {
+    const task = randomUUID();
+    await stores.keptDocuments.markTurn(digdir, task);
+    await stores.keptDocuments.markTurn(digdir, task);
+    expect(
+      await stores.keptDocuments.keptTurns(digdir, [{ id: task }, { id: randomUUID() }]),
+    ).toEqual(new Set([task]));
+    expect(await stores.keptDocuments.keptTurns(nav, [{ id: task }])).toEqual(new Set());
+  });
+
+  it('hides every turn of a conversation one turn of which read a kept document', async () => {
+    const [read, later, elsewhere] = [randomUUID(), randomUUID(), randomUUID()];
+    const thread = `conv-${randomUUID()}`;
+    await stores.keptDocuments.markTurn(digdir, read, thread);
+    expect(
+      await stores.keptDocuments.keptTurns(digdir, [
+        { id: later, thread },
+        { id: elsewhere, thread: `conv-${randomUUID()}` },
+      ]),
+    ).toEqual(new Set([later]));
+    expect(await stores.keptDocuments.keptTurns(nav, [{ id: later, thread }])).toEqual(new Set());
+  });
+
+  it('answers nothing for an id that is not a kept document id', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k7' }, true)) ?? '';
+    for (const id of ['not-a-uuid', "1' or '1'='1", ''])
+      expect(
+        [
+          await stores.keptDocuments.get(digdir, user, id),
+          await stores.keptDocuments.find(digdir, id),
+          await stores.keptDocuments.markDeleting(digdir, user, id),
+        ],
+        id,
+      ).toEqual([undefined, undefined, false]);
+  });
+
+  it('answers only the owner, never another user in the same organisation', async () => {
+    const kari =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k4' }, true)) ?? '';
+    const ingrid =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'i4' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user: kari,
+      name: 'k.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    expect(await stores.keptDocuments.get(digdir, ingrid, id)).toBeUndefined();
+    expect(await stores.keptDocuments.list(digdir, ingrid)).toEqual([]);
+    expect(await stores.keptDocuments.markDeleting(digdir, ingrid, id)).toBe(false);
+    expect(await stores.keptDocuments.get(nav, kari, id)).toBeUndefined();
+    expect((await stores.keptDocuments.list(digdir, kari)).map((d) => d.id)).toEqual([id]);
+  });
+
+  it('settles a reading once, and lists a document being deleted no more', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k5' }, true)) ?? '';
+    const id = randomUUID();
+    await stores.keptDocuments.add(digdir, {
+      id,
+      user,
+      name: 'b.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    expect(
+      await stores.keptDocuments.settle(digdir, id, {
+        status: 'refused',
+        reason: 'document_encrypted',
+      }),
+    ).toBe(true);
+    expect(await stores.keptDocuments.settle(digdir, id, { status: 'ready' })).toBe(false);
+    expect(await stores.keptDocuments.get(digdir, user, id)).toMatchObject({
+      status: 'refused',
+      reason: 'document_encrypted',
+    });
+    await stores.keptDocuments.markDeleting(digdir, user, id);
+    expect(await stores.keptDocuments.list(digdir, user)).toEqual([]);
+    expect(await stores.keptDocuments.deleting(digdir)).toContain(id);
+  });
+
+  it('marks idle documents deleting, and touching restarts the clock', async () => {
+    const user =
+      (await stores.keptDocuments.userOf({ tenant: digdir, issuer, subject: 'k6' }, true)) ?? '';
+    const [a, b] = [randomUUID(), randomUUID()];
+    for (const id of [a, b])
+      await stores.keptDocuments.add(digdir, {
+        id,
+        user,
+        name: 'c.pdf',
+        mediaType: 'application/pdf',
+        size: 1,
+      });
+    const future = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    await stores.keptDocuments.touch(digdir, user, [a], future);
+    const marked = await stores.keptDocuments.markIdleDeleting(
+      digdir,
+      new Date(Date.now() + 5 * 86_400_000).toISOString(),
+    );
+    expect(marked).toContain(b);
+    expect(marked).not.toContain(a);
+    expect(await stores.keptDocuments.markUserDeleting(digdir, user)).toEqual(
+      expect.arrayContaining([a, b]),
+    );
+  });
+});

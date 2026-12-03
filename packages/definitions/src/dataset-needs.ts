@@ -3,11 +3,15 @@ import type { ValidationError } from './validate.js';
 
 type StrategyRef = ServiceDefinition['spec']['strategy'];
 
+/** A service searches something: a dataset, or each person's own kept documents (ADR 0077). */
+const searchesSomething = (service: ServiceDefinition) =>
+  service.spec.knowledge.datasets.length > 0 || service.spec.uploads?.kept === true;
+
 export const missingDatasetProblems = (
   service: ServiceDefinition,
   needsDataset: (strategy: StrategyRef) => boolean,
 ): ValidationError[] => {
-  if (service.spec.knowledge.datasets.length > 0) return [];
+  if (searchesSomething(service)) return [];
   const strategies = [
     { strategy: service.spec.strategy, path: 'spec.strategy' },
     ...service.spec.variants.flatMap((v, i) =>
@@ -42,7 +46,7 @@ export const flowDatasetProblems = async (
   needsDataset: (block: string) => boolean,
   flowOf: (ref: string) => Promise<StepFlowDefinition | undefined>,
 ): Promise<ValidationError[]> => {
-  if (service.spec.knowledge.datasets.length > 0) return [];
+  if (searchesSomething(service)) return [];
   const seen = new Set<string>([ref]);
   const problems: ValidationError[] = [];
   const visit = async (current: StepFlowDefinition, at: string) => {

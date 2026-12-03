@@ -21,7 +21,14 @@ import {
   type KnowledgeOrphans,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
-import { inputFieldsSchema, type PriceSpec, type Principal, type Usage } from '@genai/contracts';
+import {
+  inputFieldsSchema,
+  type PriceSpec,
+  type Principal,
+  type Task,
+  type Usage,
+} from '@genai/contracts';
+import { hiddenKeptTurns, keptTurnsIn } from './kept-turns.js';
 import { createA2aApp } from '@genai/adapter-a2a';
 import { createMcpApp } from '@genai/adapter-mcp';
 import { createRestAdapter, filterMapErrors } from '@genai/adapter-rest';
@@ -169,6 +176,7 @@ import { datasetDeleteModule } from './dataset-delete.js';
 import { datasetSearchModule } from './dataset-search.js';
 import { datasetReaderCounts, datasetReaders } from './dataset-readers.js';
 import { datasetUploadsModule } from './dataset-uploads.js';
+import { keptDocumentsModule, type KeptDocumentsService } from './kept-documents.js';
 import { documentOriginals } from './document-originals.js';
 import { type ApiLog } from './failure-log.js';
 import {
@@ -494,6 +502,7 @@ export const platformModules: PlatformModuleFactory[] = [
   strategyCatalogueModule,
   definitionCompletionModule,
   datasetUploadsModule,
+  keptDocumentsModule,
   datasetDeleteModule,
   datasetSearchModule,
   datasetEnrichmentModule,
@@ -605,6 +614,8 @@ export interface PlatformInput {
   blobStore?: BlobStore;
   /** Sends `upload.convert`, so the worker reads a PDF or Word file sent with a question (ADR 0077). */
   uploadConvert?: (job: UploadConvertJob) => Promise<void>;
+  /** A person's kept documents: their rows, and the worker's read and delete jobs (ADR 0077). */
+  kept?: KeptDocumentsService;
   blockDrafts?: BlockDraftStore;
   mediaOutput?: MediaOutputConfig;
   egress?: EgressOptions;
@@ -1603,6 +1614,7 @@ export const createPlatform = async (input: PlatformInput) => {
         }),
       ),
     ...(input.knowledgeServer ? { knowledgeServer: input.knowledgeServer } : {}),
+    ...(input.kept ? { keptDocuments: input.kept.store } : {}),
     ...(input.knowledgeEngines ? { knowledgeEngines: input.knowledgeEngines } : {}),
     ...(input.embeddingAdapters ? { embeddingAdapters: input.embeddingAdapters } : {}),
     ...(input.rerankAdapters ? { rerankAdapters: input.rerankAdapters } : {}),
@@ -2485,6 +2497,7 @@ export const createPlatform = async (input: PlatformInput) => {
     connections,
     blobs: blobStore,
     uploads,
+    ...(input.kept ? { kept: input.kept } : {}),
     prices,
     quota,
     tenantOperations,
@@ -2710,6 +2723,19 @@ export const createPlatform = async (input: PlatformInput) => {
         allTasks: () => taskIndex.all(),
         catalogSkips: input.catalogSkips ?? [],
         hiddenService: (tenant, id) => isHiddenService(definitions, tenant, id),
+        // The feedback list shows a question only to whom may read its run (ADR 0077).
+        ...(input.kept
+          ? {
+              hiddenKept: async (viewer: Principal, runs: Task[]) => {
+                const capabilities = await definitions.capabilities();
+                return hiddenKeptTurns(keptTurnsIn(input.kept), viewer, runs, {
+                  managesServices: true,
+                  configOf: (id) =>
+                    capabilities.find((x) => x.capability.descriptor.id === id)?.capability.config,
+                });
+              },
+            }
+          : {}),
         names: actorNames(configEntries),
         secretUses: secretUses({
           configEntries,
@@ -2753,6 +2779,7 @@ export const createPlatform = async (input: PlatformInput) => {
                 taskStore.erasures?.(tenant, ids) ?? Promise.resolve([]),
             }
           : {}),
+        ...(input.kept ? { keptTurns: input.kept.store.keptTurns.bind(input.kept.store) } : {}),
         apiKeys,
         connections,
         requirementFor:
@@ -2906,7 +2933,15 @@ export const createPlatform = async (input: PlatformInput) => {
         );
       return c.json({ data });
     });
-    const edgeKernel = contentGatedKernel(kernel, admin, consoleOperator);
+    const edgeKernel = contentGatedKernel(
+      kernel,
+      admin,
+      consoleOperator,
+      input.kept
+        ? (tenant, tasks) =>
+            input.kept?.store.keptTurns(tenant, tasks) ?? Promise.resolve(new Set())
+        : undefined,
+    );
     app.route(
       '/',
       createMcpApp({

@@ -35,6 +35,7 @@ import {
   tracesContent,
   tracingEgress,
   withBlockSettings,
+  withModelAdmission,
   organisationNameFrom,
 } from '@genai/composition';
 import {
@@ -63,6 +64,8 @@ import {
   type TriggerBinding,
   defaultMarkerTimeoutMs,
   InMemoryJobQueue,
+  keptDeleteQueue,
+  keptDeleteWork,
   workQueues,
   type RunJobs,
 } from '@genai/jobs';
@@ -116,6 +119,7 @@ import {
   knowledgeConversionsOf,
   knowledgeHeavyWork,
   prepareGeneration,
+  privateSpaceWriter,
 } from '@genai/providers-pgvector';
 import {
   createPostgresStores,
@@ -168,7 +172,8 @@ import {
 } from './knowledge-handlers.js';
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
-import { uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
+import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
+import { readUpload, uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
 import { runProgress } from './run-progress.js';
@@ -673,6 +678,79 @@ const knowledgeHandlers =
         },
       })
     : undefined;
+// A person's kept documents (ADR 0077): read into the private space, and deleted in one order.
+const keptChunks =
+  knowledgeServer?.pools.writer && knowledgeServer.pools.owner
+    ? privateSpaceWriter(knowledgeServer.pools.writer, knowledgeServer.pools.owner)
+    : undefined;
+const keptReader = createLocalConverter({
+  onUnreadablePage: unreadableKeptPage(log),
+});
+const keptEmbedBatch = 64;
+const keptWork =
+  db && keptChunks
+    ? [
+        keptReadWork({
+          store: db.keptDocuments,
+          blobs: uploadBlobs,
+          read: (bytes, deadline, signal) =>
+            readUpload(
+              {
+                blobs: uploadBlobs,
+                ...(uploadDocling ? { docling: uploadDocling } : {}),
+                converter: keptReader,
+                pdfNeedsPassword,
+                concurrency: 1,
+                log,
+              },
+              bytes,
+              deadline,
+              signal,
+              Date.now,
+            ),
+          // Embedded as the organisation, as knowledge jobs are, through the model gate.
+          embed: async (tenant, texts, signal) => {
+            const runtime = runtimeFor('embed a kept document');
+            const embedding = runtime.defaultEmbedding;
+            if (!embedding) return undefined;
+            const principal = withModelAdmission({
+              kind: 'agency-system',
+              issuer: 'platform',
+              subject: 'kept-documents',
+              tenant,
+            });
+            const port = runtime.embedders.open(
+              { kind: 'embedder', id: embedding.model },
+              { tenant, principal, task: `kept:${tenant}`, signal, meter: async () => undefined },
+            );
+            const vectors: number[][] = [];
+            for (let i = 0; i < texts.length; i += keptEmbedBatch)
+              vectors.push(...(await port.embed(texts.slice(i, i + keptEmbedBatch))).vectors);
+            return { model: embedding.model, vectors };
+          },
+          chunks: keptChunks,
+          log,
+        }),
+        keptDeleteWork({
+          store: db.keptDocuments,
+          chunks: keptChunks,
+          blobs: uploadBlobs,
+          audit: {
+            deleted: (entry) =>
+              db.adminRecords.appendAudit({
+                task: randomUUID(),
+                tenant: entry.tenant,
+                action: 'platform.kept-document.delete',
+                actor: `platform:kept-documents:${entry.by}`,
+                at: new Date().toISOString(),
+                outcome: 'applied',
+                target: `kept-document:${entry.document}`,
+                reason: `${entry.scope}, ${entry.mediaType}, ${entry.size} bytes, deleted by ${entry.by}`,
+              }),
+          },
+        }),
+      ]
+    : [];
 const workerJobs = db
   ? await openWorkerJobs({
       platform: { owner: db.pool, worker: db.runtimePool },
@@ -684,6 +762,7 @@ const workerJobs = db
       markerTimeoutMs: Number(process.env.MARKER_TIMEOUT_MS ?? defaultMarkerTimeoutMs),
       work: [
         ...work,
+        ...keptWork,
         ...(knowledgeHandlers?.platform ?? []),
         ...(knowledgeServer?.pools.owner
           ? [
@@ -1036,6 +1115,14 @@ const retention = db
       documents: blob,
       tenants: async () => (await db.tenants.list()).map((t) => t.orgNumber),
       deliveries: db.traceDeliveries,
+      ...(keptChunks
+        ? {
+            kept: {
+              store: db.keptDocuments,
+              sendDelete: (job) => openedJobs().platform.send(keptDeleteQueue, job),
+            },
+          }
+        : {}),
       ...(retentionLease ? { active: () => retentionLease.tryAcquire() } : {}),
       onRun: (run) => {
         log('retention purged', {
@@ -1044,6 +1131,8 @@ const retention = db
           conversations: run.conversations,
           documents: run.documents,
           outsideRunDays: run.outsideRunDays,
+          keptExpired: run.keptExpired,
+          keptResent: run.keptResent,
           groups: run.groups.length,
           traceDeletes: run.traceDeletes,
         });

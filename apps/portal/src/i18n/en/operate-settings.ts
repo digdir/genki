@@ -627,6 +627,8 @@ const settingDefs = {
     'Calls per minute the organisation may make, across all its API keys and people.',
   batch_approvalLimitNok_desc:
     'Kroner a batch run may be estimated to cost before someone who manages services must approve it with a reason. 0 turns approval off.',
+  uploads_keptIdleDays_desc:
+    'A document a person keeps in «Dine dokumenter» is deleted once it has not been read into an answer or opened for this many days. Only Digdir changes it.',
   cat_Oppbevaring: 'Retention',
   retention_class_label: 'How long content is kept',
   retention_class_desc:
