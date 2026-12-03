@@ -88,11 +88,7 @@ export class ConversionPending extends Error {
   }
 }
 
-/**
- * The PDF text layer and the local readers of other types, which run inside the platform. Version 2
- * keeps a heading's text in angle brackets (issue 1279). A document still reads the newest stored
- * conversion of any version (ADR 0042), so a new version converts no stored file again by itself.
- */
+/** The PDF text layer and local readers of other types; version 2 keeps heading text (ADR 0042). */
 export const textLayer: ConverterIdentity = { name: 'text-layer', version: '2', settings: {} };
 
 /** A conversion of one page, as a converter without pages returns it. */

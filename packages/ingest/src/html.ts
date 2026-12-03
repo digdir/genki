@@ -217,9 +217,7 @@ const plainText = (html: string) => oneLine(decodeEntities(withoutTags(html)));
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// A heading's text is decoded here, so a line-break entity becomes whitespace oneLine
-// collapses, then escaped again: the outer withoutTags must not see `&lt;…&gt;` as a tag,
-// and the outer decodeEntities decodes it once, as body text is.
+// A heading's text is decoded and escaped again, so the outer pass decodes it once.
 const contentToMarkdown = (html: string) =>
   decodeEntities(
     withoutTags(
