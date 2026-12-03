@@ -10,6 +10,7 @@ import {
   conversationPiecesName,
   MemoryKeptDocuments,
   uploadFolder,
+  uploadPartsName,
   uploadReadingName,
   wholeFileBudget,
   type KeptJob,
@@ -18,11 +19,16 @@ import {
 } from '@genai/jobs';
 import { envSecrets, InMemoryEventLog, InMemoryTaskStore } from '@genai/kernel';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import type { ConversionPart, ConversionUnit } from '@genai/port-knowledge';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { pdfType } from '@genai/adapter-openai';
 import { createAdmin } from './admin.js';
 import { createApp } from './app.js';
-import { runtimeDocumentStore } from './runtime-documents.js';
+import {
+  conversationPieceLength,
+  conversationPiecesOf,
+  runtimeDocumentStore,
+} from './runtime-documents.js';
 import { callerFrom, createPlatform } from './composition.js';
 import { digdir, files, klarsprak } from './testkit.js';
 
@@ -49,7 +55,13 @@ const smallWindow = 1000;
  * `assistent` searches (agent loop) on a model with a small window; `klarsprak` cannot search
  * (single call). Both take files for the conversation.
  */
-const boot = async (options: { worker?: (job: UploadConvertJob) => UploadReading } = {}) => {
+const boot = async (
+  options: {
+    worker?: (job: UploadConvertJob) => UploadReading;
+    /** The conversion parts the worker keeps beside the upload when Docling read it. */
+    parts?: ConversionUnit[];
+  } = {},
+) => {
   const model = await fakeHttp(() => ({
     status: 200,
     json: {
@@ -81,6 +93,14 @@ const boot = async (options: { worker?: (job: UploadConvertJob) => UploadReading
     blobStore: blobs,
     uploadConvert: async (job: UploadConvertJob) => {
       const reading = options.worker?.(job);
+      if (reading && options.parts)
+        await blobs.put(
+          { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadPartsName}` },
+          new TextEncoder().encode(
+            JSON.stringify({ derivation: 'docling-parts', units: options.parts }),
+          ),
+          'application/json',
+        );
       if (reading)
         await blobs.put(
           { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadReadingName}` },
@@ -376,5 +396,158 @@ describe('files for a conversation, searched when too big', () => {
 
     expect(await store.conversationFiles(digdir, 'samtale-1')).toEqual([]);
     expect(await blobs.list(digdir)).toEqual([]);
+  });
+});
+
+/** A file's parts as Docling's are kept: one page a unit, each heading with its path. */
+const doclingUnits = (pages: { heading: [string, number]; text: string }[]): ConversionUnit[] => {
+  let length = 0;
+  let seq = 0;
+  const path: [string, number][] = [];
+  return pages.map(({ heading, text }, i) => {
+    const unit = i + 1;
+    while ((path.at(-1)?.[1] ?? 0) >= heading[1]) path.pop();
+    const headingPath = path.map(([h]) => h);
+    path.push(heading);
+    const part = (kind: ConversionPart['kind'], body: string, level: number | null) => {
+      const start = length > 0 ? length + 2 : 0;
+      length = start + body.length;
+      return {
+        seq: seq++,
+        kind,
+        layer: 'body' as const,
+        level,
+        headingPath: kind === 'section_header' ? headingPath : [...headingPath, heading[0]],
+        text: body,
+        start,
+        end: length,
+        regions: [{ unit, start, end: length }],
+        native: `#/texts/${seq}`,
+      };
+    };
+    const parts = [part('section_header', heading[0], heading[1]), part('text', text, null)];
+    return {
+      unit,
+      kind: 'page' as const,
+      label: null,
+      width: 600,
+      height: 800,
+      textStart: parts[0]?.start ?? null,
+      textEnd: parts[1]?.end ?? null,
+      unitTo: unit,
+      seqFrom: parts[0]?.seq ?? 0,
+      seqTo: parts[1]?.seq ?? 0,
+      parts,
+    };
+  });
+};
+
+const pdf = (name: string) => ({
+  name,
+  media_type: pdfType,
+  data: encoded('%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n'),
+});
+
+const piecesOf = async (
+  blobs: InMemoryBlobStore,
+  store: MemoryKeptDocuments,
+  conversation: string,
+) => {
+  const [row] = await store.conversationFiles(digdir, conversation);
+  const found = await blobs.get({
+    tenant: digdir,
+    path: `${row?.folder}/${conversationPiecesName}`,
+  });
+  return (
+    JSON.parse(new TextDecoder().decode(found?.body)) as {
+      pieces: { text: string; page?: number }[];
+    }
+  ).pieces;
+};
+
+describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
+  const pages = [
+    {
+      heading: ['Årsrapport 2024', 1] as [string, number],
+      text: 'Innledning om året. '.repeat(160),
+    },
+    {
+      heading: ['Økonomi', 2] as [string, number],
+      text: 'Driftsresultatet var 42 millioner. '.repeat(90),
+    },
+  ];
+
+  it('a too-big PDF is chunked into sections from its Docling parts, each chunk keeping its page', async () => {
+    const { send, blobs, store } = await boot({
+      worker: () => ({
+        pages: pages.map((p, i) => ({ page: i + 1, text: `${p.heading[0]}\n\n${p.text}` })),
+        skipped: { pages: [], images: 0 },
+      }),
+      parts: doclingUnits(pages),
+    });
+    const res = await send(
+      '/v1/chat/completions',
+      'assistent',
+      ask('assistent', [pdf('arsrapport.pdf')]),
+    );
+    const { conversation_id } = (await res.json()) as { conversation_id: string };
+
+    expect(res.status).toBe(200);
+    const pieces = await piecesOf(blobs, store, conversation_id);
+    expect(pieces.map((p) => [p.text.split('\n')[0], p.page])).toEqual([
+      ['arsrapport.pdf > Årsrapport 2024', 1],
+      ['arsrapport.pdf > Årsrapport 2024 > Økonomi', 2],
+    ]);
+  });
+
+  it("a chunk's text starts with the file and heading path line, then the section's own text", async () => {
+    const [, economy] = conversationPiecesOf(
+      { name: 'arsrapport.pdf', parts: [] },
+      doclingUnits(pages),
+    ).pieces;
+
+    expect(
+      economy?.text.startsWith(
+        'arsrapport.pdf > Årsrapport 2024 > Økonomi\n\nØkonomi\n\nDriftsresultatet',
+      ),
+    ).toBe(true);
+  });
+
+  it('a text-layer PDF is chunked from one part a page', async () => {
+    const { send, blobs, store } = await boot({
+      worker: () => ({
+        pages: pages.map((p, i) => ({ page: i + 1, text: p.text })),
+        skipped: { pages: [], images: 0 },
+      }),
+    });
+    const res = await send(
+      '/v1/chat/completions',
+      'assistent',
+      ask('assistent', [pdf('arsrapport.pdf')]),
+    );
+    const { conversation_id } = (await res.json()) as { conversation_id: string };
+
+    const pieces = await piecesOf(blobs, store, conversation_id);
+    expect(pieces.map((p) => [p.text.split('\n')[0], p.page])).toEqual([
+      ['arsrapport.pdf', 1],
+      ['arsrapport.pdf', 2],
+    ]);
+  });
+
+  it('a Word file without parts gets the heading split at 4,000 characters', () => {
+    const text = `# Innledning\n\n${'Kort om året. '.repeat(20)}\n\n# Økonomi\n\n${'Driftsresultatet var 42 millioner. '.repeat(300)}`;
+    const word = { mime: 'text/markdown', body: { kind: 'text' as const, text }, meta: {} };
+    const { pieces } = conversationPiecesOf({ name: 'notat.docx', parts: [word] });
+
+    expect(pieces.length).toBeGreaterThan(2);
+    expect(pieces[0]?.text.startsWith('notat.docx > Innledning\n\nKort om året.')).toBe(true);
+    expect(pieces[0]?.text).not.toContain('Driftsresultatet');
+    for (const piece of pieces.slice(1)) {
+      expect(piece.text.startsWith('notat.docx > Økonomi\n\n')).toBe(true);
+      expect(piece.text.length).toBeLessThanOrEqual(
+        'notat.docx > Økonomi\n\n'.length + conversationPieceLength,
+      );
+      expect(piece.page).toBeUndefined();
+    }
   });
 });

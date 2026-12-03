@@ -11,6 +11,11 @@ import { z } from 'zod';
 export const conversationPiecesName = 'reading/pieces.json';
 /** The pieces with their vectors, which the worker writes into the private space. */
 export const conversationChunksName = 'reading/chunks.json';
+/**
+ * The upload's conversion parts, which `upload.convert` keeps beside its reading when Docling read
+ * it, so a file too big for the prompt is cut by section from them (#1170 Q20).
+ */
+export const uploadPartsName = 'reading/parts.json';
 
 const piece = z.strictObject({
   text: z.string(),

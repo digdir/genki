@@ -10,7 +10,8 @@ import {
   type SkippedDocument,
 } from '@genai/adapter-openai';
 import type { Part } from '@genai/contracts';
-import { chunkDocument, type ChunkDocumentConfig } from '@genai/ingest';
+import { partsSectionChunks, splitIntoChunksByHeaders, textLayerParts } from '@genai/ingest';
+import type { ConversionUnit } from '@genai/port-knowledge';
 import { attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
 import {
   conversationPiecesName,
@@ -21,6 +22,7 @@ import {
   runDocumentFolder,
   runDocumentsFolder,
   uploadFolder,
+  uploadPartsName,
   uploadReading,
   uploadReadingName,
   uploadWaitMs,
@@ -204,16 +206,8 @@ interface ReadFile {
 
 type Read = ReadFile | DocumentProblem;
 
-/**
- * How a too-big conversation file is cut, until the section chunker from its parts (#636) is built
- * in: by paragraph within a page, so every piece keeps its page, as kept documents are.
- */
-const pageChunking: ChunkDocumentConfig = {
-  strategy: { kind: 'page', splitMaxLength: 1500 },
-  minimumLength: 1,
-  maximumLength: 4000,
-  metadataStyle: 'pr',
-};
+/** The longest piece a too-big conversation file is cut into, in characters (#1170). */
+export const conversationPieceLength = 4000;
 
 const textLength = (parts: Part[]) =>
   parts.reduce(
@@ -222,21 +216,64 @@ const textLength = (parts: Part[]) =>
     0,
   );
 
-/** A file's pieces for the search, each starting with the file's name and keeping its page. */
+/**
+ * A too-big file's pieces for the search (#1170 Q17 to Q19): by section from its conversion parts,
+ * Docling's when it read the file, or one part a page from a PDF's text layer, keeping the page a
+ * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
+ * starts with the line «file > heading path».
+ */
 export const conversationPiecesOf = (
   file: Pick<ReadFile, 'name' | 'parts'>,
-): ConversationPieces => ({
-  pieces: file.parts.flatMap((part) => {
-    if (part.body.kind !== 'text') return [];
-    const page = typeof part.meta?.page === 'number' ? part.meta.page : undefined;
-    return chunkDocument(file.name, [part.body.text], pageChunking)
-      .filter((chunk) => chunk.content_markdown.trim() !== '')
-      .map((chunk) => ({
-        text: `${file.name}\n\n${chunk.content_markdown}`,
-        ...(page === undefined ? {} : { page }),
-      }));
-  }),
-});
+  units?: readonly ConversionUnit[],
+): ConversationPieces => {
+  const texts = file.parts.flatMap((part) =>
+    part.body.kind === 'text'
+      ? [{ text: part.body.text, page: typeof part.meta?.page === 'number' ? part.meta.page : 0 }]
+      : [],
+  );
+  // A PDF's reading has a page on every part; its text layer is one part a page.
+  const paged = texts.length > 0 && texts.every((t) => t.page > 0);
+  const pages: string[] = [];
+  if (!units && paged) for (const t of texts) pages[t.page - 1] = t.text;
+  const fromParts =
+    units ?? (paged ? textLayerParts(Array.from(pages, (p) => p ?? '')) : undefined);
+  if (fromParts)
+    return {
+      pieces: partsSectionChunks(fromParts, { splitMaxLength: conversationPieceLength })
+        .filter((chunk) => chunk.text.trim() !== '')
+        .map((chunk) => ({
+          text: `${[file.name, ...chunk.headingPath].join(' > ')}\n\n${chunk.text}`,
+          page: chunk.pageFrom,
+        })),
+    };
+  // A file with no parts, Word or text, is cut at its headings (#1170 Q18).
+  const text = texts.map((t) => t.text).join('\n\n');
+  return {
+    pieces: splitIntoChunksByHeaders(
+      { minimumLength: 1, splitMaxLength: conversationPieceLength },
+      text,
+    )
+      .filter((chunk) => chunk.content.trim() !== '')
+      .map((chunk) => {
+        const path = [...chunk.metadata.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, heading]) => heading);
+        return { text: `${[file.name, ...path].join(' > ')}\n\n${chunk.content}` };
+      }),
+  };
+};
+
+/** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
+const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {
+  const found = await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` });
+  if (!found) return undefined;
+  try {
+    const kept = JSON.parse(new TextDecoder().decode(found.body)) as { units?: unknown };
+    return Array.isArray(kept.units) ? (kept.units as ConversionUnit[]) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** The marker the run gets for a file it searches rather than reads whole (#1170). */
 const searchedPart = (name: string): Part => ({
@@ -517,7 +554,11 @@ export const runtimeDocumentStore = (
         for (const file of tooBig) {
           await blobs.put(
             { tenant, path: `${file.folder}/${conversationPiecesName}` },
-            new TextEncoder().encode(JSON.stringify(conversationPiecesOf(file))),
+            new TextEncoder().encode(
+              JSON.stringify(
+                conversationPiecesOf(file, await keptUnits(blobs, tenant, file.folder)),
+              ),
+            ),
             'application/json',
           );
           const row = await files.store.addConversationFile(tenant, {

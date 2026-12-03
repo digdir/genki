@@ -5,6 +5,7 @@ import {
   queueWork,
   uploadConvertQueue,
   uploadFolder,
+  uploadPartsName,
   uploadReadingName,
   uploadWaitMs,
   type QueueWork,
@@ -53,7 +54,7 @@ export interface UploadConvertDeps {
 }
 
 /** The parts' path in the upload's folder, beside its reading, so they go with the upload. */
-export const uploadPartsName = 'reading/parts.json';
+export { uploadPartsName };
 
 /**
  * Starts `start` and resolves to its result, or to undefined once `ms` have passed or `signal`
