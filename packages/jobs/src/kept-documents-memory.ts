@@ -203,6 +203,22 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return ids;
   }
 
+  markConversationFilesExpired(tenant: string, cutoff: (folder: string) => string) {
+    const ids = this.#of(tenant)
+      .filter(
+        (d) =>
+          d.conversation !== undefined &&
+          d.status !== 'deleting' &&
+          d.createdAt < cutoff(d.folder ?? ''),
+      )
+      .map((d) => {
+        d.deletedBy = 'retention';
+        d.status = 'deleting';
+        return d.id;
+      });
+    return Promise.resolve(ids);
+  }
+
   deleting(tenant: string) {
     return Promise.resolve(
       this.#of(tenant)

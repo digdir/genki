@@ -312,6 +312,26 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     });
   }
 
+  markConversationFilesExpired(tenant: string, cutoff: (folder: string) => string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string; folder: string | null; created_at: Date }>(
+        `select id, folder, created_at from kept_documents
+         where tenant = $1 and conversation is not null and status <> 'deleting'`,
+        [tenant],
+      );
+      const expired = rows
+        .filter((r) => r.created_at.toISOString() < cutoff(r.folder ?? ''))
+        .map((r) => r.id);
+      if (expired.length === 0) return [];
+      const marked = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting', deleted_by = 'retention'
+         where tenant = $1 and id = any($2::uuid[]) and status <> 'deleting' returning id`,
+        [tenant, expired],
+      );
+      return marked.rows.map((r) => r.id);
+    });
+  }
+
   deleting(tenant: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const { rows } = await client.query<{ id: string }>(

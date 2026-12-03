@@ -271,6 +271,47 @@ describe("purging a purged conversation's files", () => {
     expect((await store.find(tenant, kept.id))?.status).toBe('reading');
     expect(sent).toContainEqual({ tenant, document: file.id });
   });
+
+  it("a searched file is deleted once the service's retention period has passed since upload, also in a conversation still in use", async () => {
+    const svar = capability('svar', 'minimal');
+    const { deps, settings } = await setup([], [svar]);
+    const days = retentionFor(settings, tenant, svar).payloadDays;
+    const folder = runDocumentFolder(svar.capability.descriptor.id);
+    let at = new Date(daysAgo(days + 1));
+    const store = new MemoryKeptDocuments(() => at);
+    const old = await store.addConversationFile(tenant, {
+      id: '77777777-7777-4777-8777-777777777777',
+      conversation: 'levende-samtale',
+      folder: `${folder}/conversations/c-levende-samtale/u1`,
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    at = new Date(daysAgo(days - 1));
+    const recent = await store.addConversationFile(tenant, {
+      id: '88888888-8888-4888-8888-888888888888',
+      conversation: 'levende-samtale',
+      folder: `${folder}/conversations/c-levende-samtale/u2`,
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const sent: unknown[] = [];
+    // The conversation has had a message today, so the thread purge removes nothing.
+    const threads = { agents: async () => ['svar'], purge: async () => 0 };
+
+    const run = await purgeExpired({
+      ...deps,
+      threads,
+      kept: { store, sendDelete: async (job) => void sent.push(job) },
+    });
+
+    expect((await store.find(tenant, old.id))?.status).toBe('deleting');
+    expect((await store.find(tenant, old.id))?.deletedBy).toBe('retention');
+    expect((await store.find(tenant, recent.id))?.status).toBe('reading');
+    expect(sent).toEqual([{ tenant, document: old.id }]);
+    expect(run.keptExpired).toBe(1);
+  });
 });
 
 describe('purging the outside-run audit log', () => {

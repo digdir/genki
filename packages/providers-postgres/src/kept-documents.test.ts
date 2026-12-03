@@ -274,6 +274,42 @@ describe('kept documents in Postgres', () => {
     expect(await store.conversationFiles(digdir, 'samtale-a')).toEqual([]);
     expect((await store.find(digdir, other.id))?.status).toBe('reading');
   });
+
+  it("marks searched files deleting by their upload folder's cutoff, only in their own organisation", async () => {
+    const store = stores.keptDocuments;
+    const add = (tenant: string, service: string, conversation: string) =>
+      store.addConversationFile(tenant, {
+        id: randomUUID(),
+        conversation,
+        folder: `run-documents/${service}/conversations/c-${conversation}/u1`,
+        name: 'arsrapport.pdf',
+        mediaType: 'application/pdf',
+        size: 10,
+      });
+    const short = await add(digdir, 'kort', 'samtale-kort');
+    const long = await add(digdir, 'lang', 'samtale-lang');
+    const elsewhere = await add(nav, 'kort', 'samtale-nav');
+    const cutoffs: Record<string, string> = {
+      'run-documents/kort': '2999-01-01T00:00:00Z',
+      'run-documents/lang': '2000-01-01T00:00:00Z',
+    };
+
+    const marked = await store.markConversationFilesExpired(
+      digdir,
+      (folder) => cutoffs[folder.split('/').slice(0, 2).join('/')] ?? '',
+    );
+
+    expect(marked).toEqual([short.id]);
+    expect(await store.find(digdir, short.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    expect((await store.find(digdir, long.id))?.status).toBe('reading');
+    expect((await store.find(nav, elsewhere.id))?.status).toBe('reading');
+    const later = await store.markConversationFilesExpired(digdir, () => '2999-01-01T00:00:00Z');
+    expect(later).toContain(long.id);
+    expect(later).not.toContain(short.id);
+  });
 });
 
 describe("a project's documents in Postgres (#1188)", () => {

@@ -146,6 +146,11 @@ export interface KeptDocumentStore {
    * gone (a project delete stopped before its documents were marked), and gives their ids.
    */
   markIdleDeleting(tenant: string, before: string): Promise<string[]>;
+  /**
+   * Marks the tenant's searched conversation files uploaded before the cutoff of their upload folder
+   * `deleting`, by the retention job, and gives their ids (ADR 0077, #1170).
+   */
+  markConversationFilesExpired(tenant: string, cutoff: (folder: string) => string): Promise<string[]>;
   /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
   deleting(tenant: string): Promise<string[]>;
   /** Restarts the idle clock of the user's documents. */
@@ -296,6 +301,11 @@ export interface KeptRetentionDeps {
   tenants: () => Promise<string[]>;
   /** The organisation's `uploads.keptIdleDays`. */
   idleDays: (tenant: string) => number;
+  /**
+   * When a searched conversation file in this upload folder was uploaded too long ago to keep: its
+   * service's retention period, counted from upload (ADR 0077, ADR 0011).
+   */
+  uploadCutoff?: (tenant: string, folder: string) => string;
   /** Sends `kept.delete`; the nightly run finishes a delete whose job was lost. */
   sendDelete: (job: KeptJob) => Promise<unknown>;
   now?: () => Date;
@@ -312,6 +322,11 @@ export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
   for (const tenant of await deps.tenants()) {
     const before = new Date(now.getTime() - deps.idleDays(tenant) * 86_400_000).toISOString();
     expired += (await deps.store.markIdleDeleting(tenant, before)).length;
+    const cutoff = deps.uploadCutoff;
+    if (cutoff)
+      expired += (
+        await deps.store.markConversationFilesExpired(tenant, (folder) => cutoff(tenant, folder))
+      ).length;
     for (const document of await deps.store.deleting(tenant)) {
       await deps.sendDelete({ tenant, document });
       resent += 1;

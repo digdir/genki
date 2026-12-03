@@ -89,7 +89,7 @@ None of them reads PDF or Word in a chat, and none keeps a user's own documents.
   3. Its files leave the blob store: the upload and its converted text.
   4. The audit event is written, then the content key its name was sealed with is erased and its row deleted, so a try stopped at the audit write is finished by the next one (which may write the event twice).
 
-  A conversation's delete, and the nightly purge of an expired conversation, mark its searched files `deleting` and send their deletes (#1170); the conversation's folder delete removes their pieces, chunks and parts with the upload.
+  A conversation's delete, and the nightly purge of an expired conversation, mark its searched files `deleting` and send their deletes (#1170); the conversation's folder delete removes their pieces, chunks and parts with the upload. The nightly retention job also marks a searched file `deleting` once its service's retention period has passed since upload, also in a conversation still in use, and sends its delete (`markConversationFilesExpired`, `purgeKeptDocuments`), as `purgeRunDocuments` deletes the upload itself then.
 
   A delete stopped halfway leaves a `deleting` row, which the job's next try or the nightly retention job finds and finishes. Stray files are possible only while that row exists.
 
