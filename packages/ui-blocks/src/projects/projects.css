@@ -96,10 +96,7 @@
     background: var(--genai-projects-link-hover-background, var(--ds-color-neutral-surface-hover));
   }
   .uib-projects-item[aria-current='page'] {
-    background: var(
-      --genai-projects-item-current-background,
-      var(--ds-color-neutral-surface-active)
-    );
+    background: var(--genai-projects-item-current-surface, var(--ds-color-neutral-surface-active));
   }
   .uib-projects-heading:focus-visible,
   .uib-projects-item:focus-visible {
@@ -291,7 +288,7 @@
   .uib-project-threads {
     align-items: stretch;
     padding-block-start: var(--genai-projects-threads-gap, var(--ds-size-5));
-    border-block-start: var(--ds-border-width-default) solid
+    border-block-start: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
       var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
   }
   .uib-project-threads ul {
@@ -305,7 +302,7 @@
     justify-content: space-between;
     gap: var(--genai-projects-head-gap, var(--ds-size-3));
     padding-block: var(--genai-projects-row-padding, var(--ds-size-3));
-    border-block-end: var(--ds-border-width-default) solid
+    border-block-end: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
       var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
     text-decoration: none;
     color: var(--genai-projects-color, var(--ds-color-neutral-text-default));
@@ -329,7 +326,7 @@
   /* P1: a thread to move in, with its date under it, over a thin line. */
   .uib-project-form-thread {
     padding-block: var(--genai-projects-item-padding-block, var(--ds-size-2));
-    border-block-end: var(--ds-border-width-default) solid
+    border-block-end: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
       var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
   }
   .uib-project-form-count {
@@ -347,7 +344,7 @@
   .uib-move-thread-new {
     margin-block-start: var(--genai-projects-list-gap, var(--ds-size-1));
     padding-block-start: var(--genai-projects-list-gap, var(--ds-size-1));
-    border-block-start: var(--ds-border-width-default) solid
+    border-block-start: var(--genai-projects-row-border-width, var(--ds-border-width-default)) solid
       var(--genai-projects-row-border-color, var(--ds-color-neutral-border-subtle));
   }
   .uib-move-thread-note {

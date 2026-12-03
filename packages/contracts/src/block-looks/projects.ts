@@ -31,7 +31,7 @@ export const projectsLook = {
     '--genai-projects-icon-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-projects-icon-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-icon-size': { type: 'fontSize', default: 'font-size.5' },
-    '--genai-projects-item-current-background': {
+    '--genai-projects-item-current-surface': {
       type: 'surfaceColor',
       default: 'color.neutral.surface-active',
     },
@@ -73,6 +73,7 @@ export const projectsLook = {
       type: 'borderColor',
       default: 'color.neutral.border-subtle',
     },
+    '--genai-projects-row-border-width': { type: 'borderWidth', default: 'border-width.default' },
     '--genai-projects-row-padding': { type: 'size', default: 'size.3' },
     '--genai-projects-section-gap': { type: 'size', default: 'size.2' },
     '--genai-projects-threads-gap': { type: 'size', default: 'size.5' },
