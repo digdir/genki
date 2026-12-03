@@ -46,7 +46,7 @@ The data is open and the same for every organisation, so the tables have no tena
 `syncAccountRows` (`packages/composition/src/state-accounts-rows.ts`) runs in the worker's state register job (ADR 0058), after the ministry map, every night:
 
 - **Which years.** Every year from 2014 to the latest month's year that is not final. A year is final once a read made on or after 1 May (UTC) the year after, of a file that has December, is stored, since DFØ confirms December at the end of April. Until then it is read every night and marked preliminary.
-- **A changed file.** A year is replaced when its zip's sha256 differs from the stored one, not only when its last month changed, so DFØ's later corrections are kept. The same file only moves the read time, and makes the year final after 1 May.
+- **A changed file.** A year is replaced when its zip's sha256 differs from the stored one, not only when its last month changed, so DFØ's later corrections are kept. The same file only moves the read time, and makes the year final after 1 May when it has December.
 - **One transaction.** A year's rows are deleted and inserted in one transaction under an advisory lock, streamed from the zip in batches of 2,000. The row check runs inside it, so a read that fails stops before commit and leaves the stored rows:
   - a failed download, a zip that fails its checksum or is cut short;
   - a changed layout: a column the reader needs is missing;
