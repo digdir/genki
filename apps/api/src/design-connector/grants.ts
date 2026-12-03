@@ -30,6 +30,7 @@ export interface Handoff {
   selection: string[];
   text: string;
   createdAt: number;
+  readAt?: number;
   answered?: { edition: number; at: number };
 }
 
@@ -70,6 +71,11 @@ const opaque = /^[A-Za-z0-9_-]{43}$/;
 
 const handoffKey = (principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) =>
   hash('handoff', `${personKey(principal)}\u0000${tenant}`);
+
+const linkKey = (principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) =>
+  hash('link', `${personKey(principal)}\u0000${tenant}`);
+
+const keptLinks = 20;
 
 const parse = <T>(payload: string): T | undefined => {
   try {
@@ -112,7 +118,44 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
     };
   };
 
+  const linked = async (principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) => {
+    const found = await store.get(partition, linkKey(principal, tenant));
+    return found?.client === 'link'
+      ? (parse<{ grants: string[] }>(found.payload)?.grants ?? [])
+      : [];
+  };
+
+  const liveGrant = async (grantId: string) => {
+    const found = await store.get(partition, hash('grant', grantId));
+    const grant = found?.client === 'grant' ? parse<Grant>(found.payload) : undefined;
+    return grant && grant.expiresAt > now() ? grant : undefined;
+  };
+
+  /** Indexes a grant under its person and organisation, so the studio can tell whether Claude is authorised. */
+  const link = async (grantId: string, grant: Grant) => {
+    const key = linkKey(grant.principal, grant.tenant);
+    const kept: string[] = [];
+    for (const id of await linked(grant.principal, grant.tenant))
+      if (kept.length < keptLinks - 1 && (await liveGrant(id))) kept.push(id);
+    const next = row('link', grant.expiresAt, { grants: [grantId, ...kept] }, [
+      personKey(grant.principal),
+    ]);
+    if (!(await store.claim(partition, key, next)))
+      await store.update(partition, key, async () => next);
+  };
+
   return {
+    /** Until when the person's latest live grant in this organisation lasts, if they have one. */
+    async authorizedUntil(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
+      let until: number | undefined;
+      for (const id of await linked(principal, tenant)) {
+        const grant = await liveGrant(id);
+        if (grant && grant.tenant === tenant && (until === undefined || grant.expiresAt > until))
+          until = grant.expiresAt;
+      }
+      return until;
+    },
+
     async openRequest(request: PendingRequest) {
       const id = randomToken();
       await store.create(
@@ -214,6 +257,7 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
         hash('grant', grantId),
         row('grant', grant.expiresAt, grant, [personKey(grant.principal)]),
       );
+      await link(grantId, grant);
       return { ...(await issueTokens(grantId, grant)), refresh, grant };
     },
 
@@ -319,6 +363,18 @@ export const connectorGrants = (store: BffSessionStore, partition: string, now: 
           payload: JSON.stringify({ ...handoff, answered: { edition, at: now() } }),
         };
       });
+    },
+    async readHandoff(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
+      const found = await this.handoff(principal, tenant);
+      if (!found || found.readAt !== undefined) return found;
+      const readAt = now();
+      await store.update(partition, handoffKey(principal, tenant), async (current) => {
+        const handoff = parse<Handoff>(current.payload);
+        if (current.client !== 'handoff' || handoff?.id !== found.id || handoff.readAt)
+          return current;
+        return { ...current, payload: JSON.stringify({ ...handoff, readAt }) };
+      });
+      return { ...found, readAt };
     },
     async dropHandoff(principal: Pick<Principal, 'issuer' | 'subject'>, tenant: string) {
       await store.delete(partition, handoffKey(principal, tenant));

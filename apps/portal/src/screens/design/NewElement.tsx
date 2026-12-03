@@ -1,4 +1,12 @@
-import { Button, Heading, Tag } from '@digdir/designsystemet-react';
+import {
+  Button,
+  Details,
+  Fieldset,
+  Heading,
+  Tag,
+  Textfield,
+  ToggleGroup,
+} from '@digdir/designsystemet-react';
 import type { BlockZone } from '@genai/contracts/blocks';
 import { XMarkIcon } from '@navikt/aksel-icons';
 import { useEffect, useRef, useState } from 'react';
@@ -76,6 +84,8 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
   const [html, setHtml] = useState('');
   const [zone, setZone] = useState<BlockZone>('main');
   const [waiting, setWaiting] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [withHtml, setWithHtml] = useState(false);
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
@@ -87,8 +97,9 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
     [shot],
   );
   useNewArrival(api, tenant, waiting, arrive);
-  const prompt = newElementPrompt(t, zone, what, { shot: Boolean(shot), html });
-  const given = Boolean(shot || what.trim() || html.trim());
+  const usedHtml = withHtml ? html : '';
+  const prompt = newElementPrompt(t, zone, what, { shot: Boolean(shot), html: usedHtml });
+  const given = Boolean(shot || what.trim() || usedHtml.trim());
   const pick = (file: File | undefined) => {
     if (file && /^image\/(png|jpeg)$/.test(file.type))
       setShot({ name: file.name, url: URL.createObjectURL(file) });
@@ -139,17 +150,14 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
         </>
       ) : (
         <>
-          <div className="studio-sec">
-            <div className="studio-fld">
-              <label htmlFor="studio-new-what">{t('studio.newWhat')}</label>
-              <input
-                id="studio-new-what"
-                className="studio-cin"
-                value={what}
-                placeholder={t('studio.newWhatHint')}
-                onChange={(e) => setWhat(e.target.value)}
-              />
-            </div>
+          <div className="studio-sec studio-new">
+            <Textfield
+              label={t('studio.newWhat')}
+              data-size="sm"
+              value={what}
+              placeholder={t('studio.newWhatHint')}
+              onChange={(e) => setWhat(e.target.value)}
+            />
             {shot ? (
               <div className="studio-shot">
                 <img src={shot.url} alt={t('studio.shotAlt', { name: shot.name })} />
@@ -166,9 +174,8 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
                   pick(e.dataTransfer.files[0]);
                 }}
               >
-                <strong>{t('studio.shotDrop')}</strong>
-                <span className="studio-sub">{t('studio.shotPaste')}</span>
-                <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+                <span className="studio-grow">{t('studio.shotDrop')}</span>
+                <Button variant="secondary" data-size="sm" onClick={() => fileRef.current?.click()}>
                   {t('studio.shotPick')}
                 </Button>
                 <input
@@ -181,43 +188,54 @@ export const NewElement = ({ api, tenant }: { api: ApiClient; tenant: string }) 
                 />
               </div>
             )}
-            <div className="studio-fld">
-              <label htmlFor="studio-new-html">{t('studio.newHtml')}</label>
-              <textarea
-                id="studio-new-html"
-                className="studio-cin"
-                rows={3}
-                value={html}
-                onChange={(e) => setHtml(e.target.value)}
-              />
-            </div>
-            <div className="studio-fld">
-              <span className="studio-lbl" id="studio-new-zone">
-                {t('studio.newWhere')}
-              </span>
-              <div className="studio-seg" role="group" aria-labelledby="studio-new-zone">
+            <Details
+              data-size="sm"
+              open={withHtml}
+              onToggle={(e) => setWithHtml((e.currentTarget as HTMLDetailsElement).open)}
+            >
+              <Details.Summary>{t('studio.newHtmlAsk')}</Details.Summary>
+              <Details.Content>
+                {withHtml ? (
+                  <Textfield
+                    label={t('studio.newHtml')}
+                    data-size="sm"
+                    multiline
+                    rows={3}
+                    value={html}
+                    onChange={(e) => setHtml(e.target.value)}
+                  />
+                ) : null}
+              </Details.Content>
+            </Details>
+            <Fieldset data-size="sm">
+              <Fieldset.Legend>{t('studio.newWhere')}</Fieldset.Legend>
+              <ToggleGroup
+                data-size="sm"
+                variant="primary"
+                value={zone}
+                onChange={(v) => setZone(v as BlockZone)}
+              >
                 {places.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    aria-pressed={zone === p}
-                    onClick={() => setZone(p)}
-                  >
+                  <ToggleGroup.Item key={p} value={p}>
                     {t(zoneKey[p])}
-                  </button>
+                  </ToggleGroup.Item>
                 ))}
-              </div>
-            </div>
-            <span className="studio-sub">
-              {t('studio.newHint')} <a href="#/design/import">{t('studio.pasteInstead')}</a>
-            </span>
+              </ToggleGroup>
+            </Fieldset>
           </div>
-          <div className="studio-sec studio-row studio-end">
-            <Button variant="secondary" onClick={close}>
+          <div className="studio-sec studio-row studio-new-foot">
+            <a href="#/design/import" className="studio-grow">
+              {t('studio.pasteInstead')}
+            </a>
+            {tried && !given ? <span className="studio-sub">{t('studio.newNeedsOne')}</span> : null}
+            <Button variant="secondary" data-size="sm" onClick={close}>
               {t('design.archiveCancel')}
             </Button>
-            {given ? null : <span className="studio-sub">{t('studio.newNeedsOne')}</span>}
-            <Button aria-disabled={!given || undefined} onClick={() => given && setWaiting(true)}>
+            <Button
+              data-size="sm"
+              aria-disabled={!given || undefined}
+              onClick={() => (given ? setWaiting(true) : setTried(true))}
+            >
               {t('studio.makeInClaude')}
             </Button>
           </div>
