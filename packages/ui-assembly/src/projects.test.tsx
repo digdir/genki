@@ -659,6 +659,64 @@ describe("a project's own documents in the hosted assistant", () => {
     expect(within(card()).getByText(/^1 tråd · 1 dokument(?!er)/u)).toBeTruthy();
   });
 
+  it('a file removed while it uploads stays gone when genki refuses it', async () => {
+    const given = withDocuments();
+    const sent = later<OwnDocument>();
+    vi.mocked(given.documents.upload).mockReturnValueOnce(sent.promise);
+    draw(given);
+    await openProject();
+    await screen.findByRole('heading', { name: 'Egne dokumenter, 1' });
+    pick(new File(['a'], 'Sein.pdf', { type: 'application/pdf' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fjern Sein.pdf' }));
+    sent.refuse(new DocumentUploadError('too-large'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText('Sein.pdf')).toBeNull();
+    expect(screen.queryByText('Filen er større enn 10 MB.')).toBeNull();
+  });
+
+  it('a list asked before an upload lands does not take the new file off the page', async () => {
+    const given = withDocuments();
+    const sent = later<OwnDocument>();
+    const listed = later<OwnDocument[]>();
+    vi.mocked(given.documents.upload).mockReturnValueOnce(sent.promise);
+    const list = given.documents.list;
+    let first = true;
+    given.documents.list = vi.fn((project: string) => {
+      if (project !== 'p2' || !first) return list(project);
+      first = false;
+      return listed.promise;
+    });
+    draw(given);
+    await openProjects();
+    fireEvent.click(within(mainArea()).getByRole('button', { name: 'Nytt prosjekt' }));
+    fireEvent.change(await screen.findByLabelText('Navn på prosjektet'), {
+      target: { value: 'Tildelingsbrev 2025' },
+    });
+    fireEvent.change(screen.getByLabelText(/Hva er målet med prosjektet/), {
+      target: { value: 'Svar kort.' },
+    });
+    pick(new File(['a'], 'Mandat.pdf', { type: 'application/pdf' }));
+    await screen.findByText('Mandat.pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'Opprett prosjekt' }));
+    await screen.findByRole('heading', { level: 1, name: 'Tildelingsbrev 2025' });
+    await waitFor(() => expect(given.documents.list).toHaveBeenCalledWith('p2'));
+    const mandat: OwnDocument = {
+      id: 'n9',
+      name: 'Mandat.pdf',
+      type: 'PDF',
+      size: 1,
+      status: 'reading',
+    };
+    given.rows.p2 = [mandat];
+    sent.give(mandat);
+    expect(await screen.findByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
+    // The list asked as the page opened, before genki had the file.
+    listed.give([]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('Mandat.pdf')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Egne dokumenter, 1' })).toBeTruthy();
+  });
+
   it('a list that answers after a remove does not bring the removed document back', async () => {
     const given = withDocuments({ p1: [{ ...notat, status: 'reading' }] });
     const stale = later<OwnDocument[]>();
