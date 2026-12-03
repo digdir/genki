@@ -1,5 +1,6 @@
 import type { EmbeddingPort } from '@genai/port-embedding';
 import { describe, expect, it, vi } from 'vitest';
+import { heading, para, unitsOf, type Spec } from './parts.test-utils.js';
 import {
   indexRecord,
   ingestListing,
@@ -530,5 +531,161 @@ describe('the index job', () => {
       expect(moved?.vector).toEqual(held?.vector);
       expect(again.embedded).toHaveLength(1);
     });
+  });
+});
+
+describe('chunks by section from conversion parts (issue 636)', () => {
+  const record = {
+    number: '7',
+    dataset: 'digdir/kudos-seksjoner',
+    id: 'kudos:s',
+    record: { uuid: 's' },
+    state: null,
+    change: 1,
+    gone: 0,
+  };
+  interface WrittenChunk {
+    text: string;
+    vector?: number[];
+    contextLine?: string;
+    headingPath?: string[];
+    textStart?: number;
+  }
+
+  /** Indexes one PDF's parts with `kind`, as `title`, and answers what was embedded and written. */
+  const index = async (
+    specs: Spec[],
+    options: {
+      kind?: 'parts-section' | 'parts-unit';
+      title?: string;
+      held?: Map<string, number[]>;
+    } = {},
+  ) => {
+    const embedded: string[] = [];
+    const written: { chunks: WrittenChunk[] }[] = [];
+    const records = {
+      find: async () => record,
+      heldVectors: async () => options.held ?? new Map(),
+      replace: async (
+        _r: unknown,
+        _g: string,
+        result: { document?: { chunks: WrittenChunk[] } },
+      ) => {
+        if (result.document) written.push(result.document);
+        return true;
+      },
+      fail: async () => undefined,
+      writable: async () => true,
+    } as unknown as DocumentRecords;
+    const title = options.title ?? 'Årsrapport for Lånekassen';
+    await indexRecord({
+      records,
+      listing: {
+        deletes: 'listed',
+        load: async () => ({
+          key: 'kudos:s',
+          docNum: 'kudos:s',
+          texts: ['ikke lest'],
+          files: [
+            {
+              name: 'rapport.pdf',
+              sha256: 'a'.repeat(64),
+              pages: ['ikke lest'],
+              parts: { conversion: '9', derivation: 'docling-parts', units: unitsOf(specs) },
+            },
+          ],
+          stored: () => ({ id: 'kudos:s', title }),
+          storedChunks: (chunks) => chunks.map((c) => ({ ...c })),
+        }),
+      },
+      dataset: 'digdir/kudos-seksjoner',
+      run: 'run-1',
+      record: '7',
+      generation: 'g-1',
+      chunking: {
+        strategy: { kind: options.kind ?? 'parts-section', splitMaxLength: 4000 },
+        minimumLength: 1,
+        maximumLength: 4000,
+        metadataStyle: 'pr',
+      },
+      embedder: {
+        info: () => ({ id: 'fake', dimensions: 2 }),
+        embed: async (inputs: string[]) => {
+          embedded.push(...inputs);
+          return { vectors: inputs.map((t) => [t.length, embedded.length]) };
+        },
+      } as unknown as EmbeddingPort,
+    });
+    const [doc] = written;
+    if (!doc) throw new Error('nothing written');
+    return { embedded, chunks: doc.chunks };
+  };
+  const report = [
+    para('Forord.'),
+    heading('Tilskudd', 1),
+    heading('Fordeling', 2),
+    para('Midlene gikk til elever.'),
+  ];
+
+  it('the context line is embedded and searched but not shown', async () => {
+    const { embedded, chunks } = await index(report);
+
+    expect(chunks.map((c) => [c.text, c.contextLine])).toEqual([
+      ['Forord.', 'Årsrapport for Lånekassen'],
+      [
+        'Tilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+        'Årsrapport for Lånekassen > Tilskudd > Fordeling',
+      ],
+    ]);
+    expect(embedded).toEqual([
+      'Årsrapport for Lånekassen\n\nForord.',
+      'Årsrapport for Lånekassen > Tilskudd > Fordeling\n\nTilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+    ]);
+    expect(chunks[1]?.headingPath).toEqual(['Tilskudd', 'Fordeling']);
+  });
+
+  it('a chunk whose context line changed is embedded again', async () => {
+    const first = await index(report);
+    const held = new Map(
+      first.chunks.map((c) => [`${c.contextLine}\n\n${c.text}`, c.vector as number[]]),
+    );
+
+    const same = await index(report, { held });
+    const renamed = await index(report, { held, title: 'Årsmelding for Lånekassen' });
+
+    expect(same.embedded).toEqual([]);
+    expect(same.chunks.map((c) => c.vector)).toEqual(first.chunks.map((c) => c.vector));
+    expect(renamed.embedded).toHaveLength(2);
+    expect(renamed.embedded.every((t) => t.startsWith('Årsmelding for Lånekassen'))).toBe(true);
+  });
+
+  it('two chunks with the same text under different headings get their own vectors', async () => {
+    // A part over the limit ends each section's first chunk, so the same paragraph follows alone.
+    const long = Array.from({ length: 800 }, () => 'tekst').join(' ');
+    const { chunks } = await index([
+      heading('Drift', 1),
+      para(long),
+      para('Ingen avvik.'),
+      heading('Investeringer', 1),
+      para(long),
+      para('Ingen avvik.'),
+    ]);
+
+    const same = chunks.filter((c) => c.text === 'Ingen avvik.');
+    expect(same.map((c) => c.contextLine)).toEqual([
+      'Årsrapport for Lånekassen > Drift',
+      'Årsrapport for Lånekassen > Investeringer',
+    ]);
+    expect(same[0]?.vector).not.toEqual(same[1]?.vector);
+  });
+
+  it('a pipeline with the page or parts-unit strategy chunks as before', async () => {
+    const { embedded, chunks } = await index(report, { kind: 'parts-unit' });
+
+    expect(chunks.map((c) => c.text)).toEqual([
+      'Forord.\n\nTilskudd\n\nFordeling\n\nMidlene gikk til elever.',
+    ]);
+    expect(chunks.every((c) => c.contextLine === undefined)).toBe(true);
+    expect(embedded).toEqual(chunks.map((c) => c.text));
   });
 });

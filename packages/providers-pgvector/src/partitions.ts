@@ -407,6 +407,13 @@ export const prepareGeneration = (
           `grant select, insert, update, delete on ${name} to ${knowledgeRoles.writer}`,
         );
       }
+      // `like` copies the parent's rule; the empty table takes the context line's at once.
+      const chunks = partitionOf('kn_chunks', generation);
+      const { rowCount } = await client.query(
+        `select 1 from pg_attribute where attrelid = to_regclass($1) and attname = 'context_line' and not attisdropped`,
+        [chunks],
+      );
+      if (rowCount) await searchContextLine(client, chunks);
       await client.query(
         `create index ${partitionOf('kn_chunks', generation)}_doc on ${partitionOf('kn_chunks', generation)} (generation, doc_id, position)`,
       );
@@ -617,7 +624,35 @@ export const chunkPartsColumns = [
   ['seq_to', 'integer'],
   ['text_start', 'integer'],
   ['text_end', 'integer'],
+  ['context_line', 'text'],
 ] as const;
+
+/**
+ * The full-text rule of a generation's chunks that have a context line (issue 636): the line is
+ * searched with the text. With no line it gives the same words and positions as `to_tsvector(config,
+ * text)`, the rule of `kn_chunks` and of generations made before it.
+ */
+export const contextChunkTsv = `to_tsvector(config, coalesce(context_line, '') || ' ' || text)`;
+
+/** Whether the table's `tsv` searches its context line. */
+const searchesContextLine = async (client: PoolClient, table: string) => {
+  const { rows } = await client.query<{ expr: string }>(
+    `select pg_get_expr(d.adbin, d.adrelid) as expr
+       from pg_attrdef d
+       join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+      where d.adrelid = to_regclass($1) and a.attname = 'tsv'`,
+    [table],
+  );
+  return rows[0]?.expr.includes('context_line') ?? false;
+};
+
+/**
+ * Gives a generation table that is not attached the full-text rule of the context line. Only a
+ * table not yet attached is changed: on `kn_chunks` it would rewrite every attached generation, and
+ * an attached generation keeps its index as it was built (ADR 0055).
+ */
+const searchContextLine = (client: PoolClient, table: string) =>
+  client.query(`alter table ${table} alter column tsv set expression as (${contextChunkTsv})`);
 
 /** How long the chunk columns step waits for its lock: searches queue behind it while it waits. */
 const chunkColumnsLockTimeoutMs = 1000;
@@ -649,7 +684,11 @@ export const addChunkColumns = async (
     // The parent last: its lock holds every attached partition, which searches read, so it is
     // taken only once every table being written has its columns.
     const tables = [...standalone.map((g) => partitionOf('kn_chunks', g.generation)), 'kn_chunks'];
-    const changes: { table: string; missing: (typeof chunkPartsColumns)[number][] }[] = [];
+    const changes: {
+      table: string;
+      missing: (typeof chunkPartsColumns)[number][];
+      search: boolean;
+    }[] = [];
     for (const table of tables) {
       const { rows } = await client.query<{ name: string }>(
         `select attname as name from pg_attribute
@@ -659,7 +698,9 @@ export const addChunkColumns = async (
       if (rows.length === 0) continue;
       const has = new Set(rows.map((r) => r.name));
       const missing = chunkPartsColumns.filter(([name]) => !has.has(name));
-      if (missing.length > 0) changes.push({ table, missing });
+      // A generation being filled searches its context line too; the parent keeps its rule.
+      const search = table !== 'kn_chunks' && !(await searchesContextLine(client, table));
+      if (missing.length > 0 || search) changes.push({ table, missing, search });
     }
     // One step at a time waits on a table lock, so searches queue behind one ALTER at most; another
     // step answers false at once and its job gives way.
@@ -672,12 +713,15 @@ export const addChunkColumns = async (
         return false;
       }
     }
-    for (const { table, missing } of changes)
-      await client.query(
-        `alter table ${table} ${missing
-          .map(([name, type]) => `add column if not exists ${name} ${type}`)
-          .join(', ')}`,
-      );
+    for (const { table, missing, search } of changes) {
+      if (missing.length > 0)
+        await client.query(
+          `alter table ${table} ${missing
+            .map(([name, type]) => `add column if not exists ${name} ${type}`)
+            .join(', ')}`,
+        );
+      if (search) await searchContextLine(client, table);
+    }
     await client.query('commit');
     return true;
   } catch (error) {

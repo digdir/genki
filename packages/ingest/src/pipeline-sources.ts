@@ -98,6 +98,15 @@ const chunkStrategy = z.discriminatedUnion('kind', [
     kind: z.literal('parts-unit'),
     splitMaxLength: z.number().int().positive(),
   }),
+  /**
+   * A chunk from each heading of level 1 to 3, from the file's stored conversion parts, split on
+   * part boundaries and between table rows when longer than the limit, and embedded and searched
+   * with the line "document title > heading path" (ADR 0055, "Chunks and reads", issue 636).
+   */
+  z.strictObject({
+    kind: z.literal('parts-section'),
+    splitMaxLength: z.number().int().positive(),
+  }),
 ]);
 
 export const pipelineSpec = z.strictObject({
@@ -446,8 +455,8 @@ const metadataStyles: Record<PipelineSpec['chunking']['metadataStyle'], Metadata
 };
 
 const strategyOf = (spec: PipelineSpec['chunking']['strategy']): ChunkStrategy =>
-  spec.kind === 'parts-unit'
-    ? { kind: 'parts-unit', splitMaxLength: spec.splitMaxLength }
+  spec.kind === 'parts-unit' || spec.kind === 'parts-section'
+    ? { kind: spec.kind, splitMaxLength: spec.splitMaxLength }
     : spec.kind === 'page'
       ? {
           kind: 'page',

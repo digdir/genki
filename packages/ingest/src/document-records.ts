@@ -16,6 +16,7 @@ import type {
 } from '@genai/port-knowledge';
 import type { Chunk, ChunkDocumentConfig } from './chunk-document.js';
 import { placeChunks, placePartsChunks, type PlacedPartsChunk } from './chunk-places.js';
+import { partsSectionChunks } from './parts-section.js';
 import { partsUnitChunks } from './parts-unit.js';
 import { ConversionPending, type DocumentFile } from './converter.js';
 import { copiedDocument, type CopiedSource } from './copy-listing.js';
@@ -307,7 +308,10 @@ const writeRecord = async (
     return 'skipped';
   }
   const strategy = options.chunking.strategy;
-  const parts = strategy.kind === 'parts-unit' ? partsChunksOf(document, strategy) : undefined;
+  const parts =
+    strategy.kind === 'parts-unit' || strategy.kind === 'parts-section'
+      ? partsChunksOf(document, strategy)
+      : undefined;
   const prepared = parts ?? (await prepareDocument(document, options.chunking, 'pipeline'));
   // Text that chunks to nothing leaves nothing to find, so it is a skip, not a stored document.
   if (prepared.chunks.length === 0) {
@@ -345,12 +349,17 @@ const writeRecord = async (
  * drops one, and no search phrases are made. Every file must have parts: a parts chunking reads no
  * pages.
  */
-const partsChunksOf = (document: SourceDocument, strategy: { splitMaxLength: number }) => {
+const partsChunksOf = (
+  document: SourceDocument,
+  strategy: { kind: 'parts-unit' | 'parts-section'; splitMaxLength: number },
+) => {
+  // One file at a time, so a file's chunker can be chosen for it.
+  const chunker = strategy.kind === 'parts-section' ? partsSectionChunks : partsUnitChunks;
   const chunks: Chunk[] = [];
   const placed: PlacedPartsChunk[] = [];
   (document.files ?? []).forEach((file, index) => {
     if (!file.parts) throw new Error('a parts chunking read a file with no stored parts');
-    for (const chunk of partsUnitChunks(file.parts.units, strategy)) {
+    for (const chunk of chunker(file.parts.units, strategy)) {
       chunks.push({
         chunk_id: `${document.docNum}#${chunks.length}`,
         content_markdown: chunk.text,
