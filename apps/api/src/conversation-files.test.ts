@@ -560,6 +560,49 @@ describe('files for a conversation, searched when too big', () => {
     expect(note?.createdAt).toBe(upload?.createdAt);
   });
 
+  it("a question that is not asked keeps an earlier turn's file it found too big to read whole", async () => {
+    const blobs = new InMemoryBlobStore();
+    const store = new MemoryKeptDocuments();
+    const deletes: KeptJob[] = [];
+    let budget = 100;
+    const intake = runtimeDocumentStore(
+      blobs,
+      {},
+      {
+        store,
+        serviceOf: async () => ({ budget, searches: true }),
+        sendDelete: async (job) => void deletes.push(job),
+      },
+    );
+    const principal = { kind: 'api-key', issuer: 'genki', subject: 'k', tenant: digdir } as never;
+    const capability = `${digdir}/assistent/default`;
+    const first = await intake.store(
+      principal,
+      [
+        {
+          name: 'notat.txt',
+          mediaType: 'text/plain',
+          body: new TextEncoder().encode('Kort notat.'),
+        },
+      ],
+      capability,
+      'samtale-1',
+    );
+    await first.parts;
+    await first.asked?.();
+    const before = (await blobs.list(digdir, 'run-documents/')).map((b) => b.path);
+    budget = 5;
+    const later = await intake.store(principal, [], capability, 'samtale-1');
+    await later.parts;
+
+    await later.discard();
+
+    expect(deletes).toEqual([]);
+    expect((await blobs.list(digdir, 'run-documents/')).map((b) => b.path)).toEqual(
+      expect.arrayContaining(before),
+    );
+  });
+
   it('a question that is not asked deletes the chunks its searched files already have, by the one delete order', async () => {
     const blobs = new InMemoryBlobStore();
     const store = new MemoryKeptDocuments();

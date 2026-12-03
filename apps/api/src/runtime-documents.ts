@@ -220,12 +220,6 @@ const textLength = (parts: Part[]) =>
   );
 
 /**
- * A too-big file's pieces for the search (#1170 Q17 to Q19): by section from its conversion parts,
- * Docling's when it read the file, or one part a page from a PDF's text layer, keeping the page a
- * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
- * starts with the line «file > heading path».
- */
-/**
  * A section's text in slices of at most `max` characters, cut at the last space before the limit
  * when there is one: the section chunker keeps a part longer than its limit whole (#1170).
  */
@@ -241,6 +235,12 @@ const slicesOf = (text: string, max: number): string[] => {
   return rest ? [...slices, rest] : slices;
 };
 
+/**
+ * A too-big file's pieces for the search (#1170 Q17 to Q19): by section from its conversion parts,
+ * Docling's when it read the file, or one part a page from a PDF's text layer, keeping the page a
+ * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
+ * starts with the line «file > heading path».
+ */
 export const conversationPiecesOf = (
   file: Pick<ReadFile, 'name' | 'parts'>,
   units?: readonly ConversionUnit[],
@@ -354,11 +354,13 @@ export const runtimeDocumentStore = (
     // What this question kept, so a caller that keeps nothing, or a failure, can delete it.
     const kept: string[] = [];
     // The searched files this question added: a question that is not asked takes them back.
-    let searchedHere: { id: string; name: string }[] = [];
+    let searchedHere: { id: string; name: string; folder: string }[] = [];
     const discard = async () => {
       // Its chunks may be written already: the one delete order removes them, then the row (ADR 0077).
-      for (const { id } of searchedHere.splice(0))
-        if (files?.sendDelete && (await files.store.markConversationFileDeleting(tenant, id)))
+      // An earlier turn's file that this question found too big stays: it is the conversation's.
+      for (const { id, folder } of searchedHere.splice(0))
+        if (!kept.includes(folder)) continue;
+        else if (files?.sendDelete && (await files.store.markConversationFileDeleting(tenant, id)))
           await files.sendDelete({ tenant, document: id }).catch(() => undefined);
         else await files?.store.remove(tenant, id);
       for (const folder of kept.splice(0))
@@ -602,7 +604,7 @@ export const runtimeDocumentStore = (
             size: file.size,
             ...(file.uploadedAt ? { uploadedAt: file.uploadedAt } : {}),
           });
-          searchedHere = [...searchedHere, { id: row.id, name: file.name }];
+          searchedHere = [...searchedHere, { id: row.id, name: file.name, folder: file.folder }];
         }
       }
       const searchedNames = [
