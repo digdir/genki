@@ -144,6 +144,7 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.demo.delete': 'audit.actionDemoDelete',
   'platform.demo.draft': 'audit.actionDemoDraft',
   'platform.demo.recording.finish': 'audit.actionDemoRecordingFinish',
+  'platform.demo.app-session': 'audit.actionDemoAppSession',
   'platform.demo.recording.start': 'audit.actionDemoRecordingStart',
   'platform.demo.save': 'audit.actionDemoSave',
   'platform.design-connector.connect': 'audit.actionDesignConnectorConnect',

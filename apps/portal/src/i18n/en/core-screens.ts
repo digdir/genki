@@ -238,6 +238,7 @@ export const changes = {
   demoDraft: 'asked the demo writer for a draft',
   demoDelete: 'deleted a demo and its recordings',
   demoRecordingFinish: 'finished a recording of a demo',
+  demoAppSession: "signed the recorder in to a service's app",
   descriptorUpload: 'uploaded an operation descriptor',
   descriptorStatus: 'changed the status of an operation descriptor',
   descriptorWithdraw: 'withdrew an operation descriptor',

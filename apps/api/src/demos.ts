@@ -41,7 +41,8 @@ export const recordingKind = 'demo-recording';
 export const demoSeedActor = 'platform:seed';
 export const recorderActor = 'recorder';
 
-export const demoApps = ['portal', 'console'] as const;
+export const demoApps = ['portal', 'console', 'service-app'] as const;
+export const platformDemoApps = ['portal', 'console'] as const;
 export const demoAudiences = ['municipality', 'state-agency', 'internal'] as const;
 export const recordingStatuses = ['queued', 'running', 'recorded', 'failed', 'cancelled'] as const;
 export const settingsKind = 'demo-settings';
@@ -256,6 +257,7 @@ export const demoFields = z.strictObject({
     .tuple([z.number().int().min(320).max(3840), z.number().int().min(320).max(3840)])
     .optional(),
   app: z.enum(demoApps),
+  service: z.string().regex(definitionIdPattern, 'service is the id of a service').optional(),
   path: z
     .string()
     .regex(/^\/\S*$/, 'path starts with / and has no spaces')
@@ -284,6 +286,25 @@ export const demoFields = z.strictObject({
 });
 
 export const demoSpec = demoFields.superRefine((spec, ctx) => {
+  if (spec.app === 'service-app' && spec.service === undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['service'],
+      message: "a demo of a service's app names the service",
+    });
+  if (spec.app !== 'service-app' && spec.service !== undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['service'],
+      message: "only a demo of a service's app names a service",
+    });
+  if (spec.app === 'service-app' && spec.exampleData)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['exampleData'],
+      message:
+        "a service's app has no example data mode; it is recorded against the service itself",
+    });
   const ids = spec.steps.flatMap((s) => (s.id ? [s.id] : []));
   if (new Set(ids).size !== ids.length)
     ctx.addIssue({ code: 'custom', path: ['steps'], message: 'each scene id is used once' });
@@ -497,20 +518,26 @@ export const latestVoiceSample = async (store: ConfigEntryStore, voice: string) 
   (await store.history(voiceSampleKind, platformScope, voice)).at(-1) as
     ConfigEntry<VoiceSampleSpec> | undefined;
 
-export const demoDraftRequest = z.strictObject({
-  description: z
-    .string()
-    .trim()
-    .min(1)
-    .max(demoBriefMaxChars)
-    .refine(
-      (text) => !secretPathIn(text),
-      'this looks like a key or token; keys belong in Key Vault, never in a demo',
-    ),
-  app: z.enum(demoApps).optional(),
-  demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
-  minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
-});
+export const demoDraftRequest = z
+  .strictObject({
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(demoBriefMaxChars)
+      .refine(
+        (text) => !secretPathIn(text),
+        'this looks like a key or token; keys belong in Key Vault, never in a demo',
+      ),
+    app: z.enum(demoApps).optional(),
+    service: z.string().regex(definitionIdPattern, 'service is the id of a service').optional(),
+    demo: z.string().regex(demoIdPattern, 'a demo id is a lowercase slug').optional(),
+    minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
+  })
+  .refine((r) => (r.app === 'service-app') === (r.service !== undefined), {
+    message: "a draft of a service's app names the service, and only it does",
+    path: ['service'],
+  });
 
 const listMark = /^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+/;
 
@@ -542,6 +569,7 @@ export const draftDemo = (
   const lines = draftLinesOf(request.description);
   const app = request.app ?? (consoleWords.test(request.description) ? 'console' : 'portal');
   return {
+    ...(app === 'service-app' && request.service ? { service: request.service } : {}),
     title: titleOf(lines[0] ?? request.description),
     description: request.description.slice(0, 1000),
     audience: [],
@@ -583,7 +611,7 @@ export const problemsOf = (error: z.ZodError): DemoProblem[] =>
   error.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message }));
 
 const appOfHost = (host: string): DemoApp | undefined =>
-  demoApps.find((app) => host.split('.')[0] === app);
+  platformDemoApps.find((app) => host.split('.')[0] === app);
 
 const fromStart = (raw: Record<string, unknown>) => {
   const { start, ...rest } = raw;

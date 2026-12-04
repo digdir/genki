@@ -50,6 +50,8 @@ import {
 import {
   canRecord,
   clock,
+  ServiceAppPicker,
+  startPathOf,
   editHref,
   editionsOf,
   failureText,
@@ -105,6 +107,7 @@ const lengths = [
 const apps = [
   { label: 'studio.appPortal', app: 'portal' },
   { label: 'studio.appConsole', app: 'console' },
+  { label: 'studio.appServiceApp', app: 'service-app' },
 ] as const;
 
 const sceneChips = ['studio.chipShorter', 'studio.chipPlainer', 'studio.chipFormal'] as const;
@@ -171,6 +174,15 @@ const Head = ({
   );
 };
 
+const RecordsOn = ({ target }: { target: NonNullable<DemoDetail['serviceApp']> }) => {
+  const t = useT();
+  return 'hostname' in target ? (
+    <span className="dstudio-host">{t('demos.recordsOn', { hostname: target.hostname })}</span>
+  ) : (
+    <span className="dstudio-host is-bad">{target.message}</span>
+  );
+};
+
 const EmptyBoard = () => {
   const t = useT();
   return (
@@ -191,6 +203,8 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
   const f = useFormat();
   const [length, setLength] = useState<number | undefined>(undefined);
   const [app, setApp] = useState<DemoSpec['app']>('portal');
+  const [service, setService] = useState<string>();
+  const needsService = app === 'service-app' && !service;
   const [items, setItems] = useState<ChatItem[]>([
     { key: 'hello', role: 'director', text: t('studio.ideaHello') },
   ]);
@@ -221,11 +235,13 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
     setBusy(true);
     const brief = `${idea}${briefSuffix}`;
     try {
+      const forService = app === 'service-app' && service ? { service } : {};
       const draft = await api.draftDemo(brief, {
         app,
+        ...forService,
         ...(length && length >= 60 ? { minutes: Math.round(length / 60) } : {}),
       });
-      const spec = { ...draft.spec, app, path: app === 'console' ? '/' : '/#/' };
+      const spec = { ...draft.spec, app, ...forService, path: startPathOf(app) };
       const saved = await save(spec);
       const seconds = spec.steps.reduce((sum, s) => sum + spokenSeconds(s.say), 0);
       handoff.set(saved.id, [
@@ -280,7 +296,7 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           items={items}
           chips={chips}
           placeholder={t('studio.ideaPlaceholder')}
-          busy={busy}
+          busy={busy || needsService}
           allowEmpty
           maxChars={demoBriefMaxChars - briefSuffix.length}
           onSend={(text) => void send(text)}
@@ -294,6 +310,14 @@ export const NewStudio = ({ api }: { api: ApiClient }) => {
           onClearScope={() => undefined}
         />
         <section className="dcanvas" aria-label={t('studio.canvas')}>
+          {app === 'service-app' ? (
+            <ServiceAppPicker
+              api={api}
+              id="dstudio-service"
+              value={service}
+              onChange={setService}
+            />
+          ) : null}
           <EmptyBoard />
         </section>
       </div>
@@ -1042,7 +1066,12 @@ const StudioView = ({
       <Head
         title={demo.title}
         stage={stage}
-        look={<Look demo={demo} busy={pending} onSave={saveLook} />}
+        look={
+          <>
+            {demo.serviceApp ? <RecordsOn target={demo.serviceApp} /> : null}
+            <Look demo={demo} busy={pending} onSave={saveLook} />
+          </>
+        }
         actions={
           <>
             {primary}

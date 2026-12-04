@@ -146,6 +146,7 @@ export const audit = defineNamespace({
   actionDemoDelete: 'Slettet demo og opptakene av den',
   actionDemoDraft: 'Ba demoregissøren om et utkast',
   actionDemoRecordingFinish: 'Avsluttet et opptak av en demo',
+  actionDemoAppSession: 'Logget opptakeren inn i en tjenestes app',
   actionDemoRecordingStart: 'Startet et opptak av en demo',
   actionDemoSave: 'Lagret en demo',
   actionDesignConnectorConnect: 'Koblet Claude til Utforming',

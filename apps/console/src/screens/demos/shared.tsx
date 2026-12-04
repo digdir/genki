@@ -1,5 +1,5 @@
-import { Link, Paragraph, Tag } from '@digdir/designsystemet-react';
-import { useFormat } from '@genai/i18n/react';
+import { Label, Link, Paragraph, Select, Skeleton, Tag } from '@digdir/designsystemet-react';
+import { useFormat, useLocale } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ApiError,
@@ -8,9 +8,11 @@ import {
   type DemoApp,
   type DemoAudience,
   type DemoRecording,
+  type DemoServiceApp,
   type DemoSpec,
   type RecorderMode,
 } from '../../api';
+import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
 import { personOf } from '../queue/lanes';
 import { DialogError, useFlash } from '../../ui';
@@ -36,6 +38,60 @@ const stateColor: Record<DemoState, 'success' | 'warning' | 'danger' | 'neutral'
 export const appLabel: Record<DemoApp, PlainKey> = {
   portal: 'demos.appPortal',
   console: 'demos.appConsole',
+  'service-app': 'demos.appServiceApp',
+};
+
+export const startPathOf = (app: DemoApp) => (app === 'portal' ? '/#/' : '/');
+
+const nameOf = (name: DemoServiceApp['name'], locale: string) =>
+  typeof name === 'string' ? name : locale === 'en' ? name.en : name.nb;
+
+/** Picks the service whose hosted app a demo records, and says which hostname it records on. */
+export const ServiceAppPicker = ({
+  api,
+  id,
+  value,
+  onChange,
+}: {
+  api: ApiClient;
+  id: string;
+  value: string | undefined;
+  onChange: (service: string) => void;
+}) => {
+  const t = useT();
+  const { locale } = useLocale();
+  const [apps] = useAsync((signal) => api.demoServiceApps(signal), [api]);
+  if (apps.status === 'loading')
+    return (
+      <Skeleton variant="rectangle" height="40px" aria-label={t('demos.serviceAppsLoading')} />
+    );
+  if (apps.status === 'error') return null;
+  const { tenant, signIn, data } = apps.data;
+  const note = !signIn
+    ? t('demos.serviceAppsOff')
+    : !tenant
+      ? t('demos.serviceAppsNoTenant')
+      : data.length === 0
+        ? t('demos.serviceAppsNone')
+        : undefined;
+  if (note) return <Paragraph data-size="sm">{note}</Paragraph>;
+  const chosen = data.find((a) => a.service === value);
+  return (
+    <div className="field">
+      <Label htmlFor={id}>{t('demos.fieldService')}</Label>
+      <Select id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+        {chosen ? null : <Select.Option value="">{''}</Select.Option>}
+        {data.map((a) => (
+          <Select.Option key={a.service} value={a.service}>
+            {nameOf(a.name, locale)}
+          </Select.Option>
+        ))}
+      </Select>
+      {chosen ? (
+        <Paragraph data-size="sm">{t('demos.recordsOn', { hostname: chosen.hostname })}</Paragraph>
+      ) : null}
+    </div>
+  );
 };
 
 export const audienceLabel: Record<DemoAudience, PlainKey> = {
@@ -320,6 +376,7 @@ export const specOnly = (spec: DemoSpec): DemoSpec => ({
   voice: spec.voice,
   ...(spec.viewport ? { viewport: spec.viewport } : {}),
   app: spec.app,
+  ...(spec.app === 'service-app' && spec.service ? { service: spec.service } : {}),
   path: spec.path,
   ...(spec.signedIn !== undefined ? { signedIn: spec.signedIn } : {}),
   ...(spec.ready ? { ready: spec.ready } : {}),
