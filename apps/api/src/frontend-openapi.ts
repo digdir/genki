@@ -254,7 +254,7 @@ const AnswerMarker = z.object({
 
 const FigureText = z.object({ nb: z.string(), en: z.string() });
 
-const AnswerFigure = z
+export const AnswerFigure = z
   .object({
     title: FigureText,
     table: z.object({

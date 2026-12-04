@@ -29,6 +29,8 @@ A playground run whose model or step fails answers `502` as `application/problem
 
 A playground run on a published version that no longer fits the platform, for example one whose strategy version is gone, answers `422` with `type: urn:genai:problem:definition-outdated`, `setup`, `service`, `version`, `latestVersion` and the validation `errors`. The title names the first problem and points to the newest version, in bokmål or English.
 
+A playground result carries `figures` when the run's tools gave data to show, at most 5 and read as `/v1` reads them, so the answer's «(figur N)» points at figure N ([ADR 0085](../adr/0085-figures-come-from-a-tools-data.md)). The streamed `result` event carries the same.
+
 ## Playground changes on top of a service version
 
 A playground setup with `service` runs that version's definition. `model`, `instructions` and `datasets` in the same setup change it for that run only; genki never writes the change to the service, a version or a draft. The changed definition is validated and checked against the building block policy like any other.

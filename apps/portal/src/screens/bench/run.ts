@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts/figures';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { CatItem } from '../../mock/catalogue-v4';
 import type { Tx } from '../techniques/text';
@@ -30,6 +31,7 @@ export interface StepRun {
 export interface Result {
   text: string;
   hits?: Hit[];
+  figures?: Figure[];
   request?: string;
   steps?: StepRun[];
   metrics?: Metrics;

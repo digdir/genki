@@ -11,6 +11,7 @@ import {
 } from '@digdir/designsystemet-react';
 import { ChatIcon, ChevronDownIcon, SparklesIcon } from '@navikt/aksel-icons';
 import { Fragment, useState, type ReactNode } from 'react';
+import { AnswerFigures } from '../../components/AnswerFigures';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { saveEdit, type CatItem } from '../../mock/catalogue-v4';
@@ -272,6 +273,7 @@ export const Answer = ({
           {typing}
         </p>
       ) : null}
+      <AnswerFigures figures={r.figures} headingLevel={4} />
       {r.error ? (
         <Alert data-color="danger" data-size="sm">
           {r.error}
