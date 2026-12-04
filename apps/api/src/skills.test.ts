@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, SettingsRegistry } from '@genai/definitions';
 import { envSecrets } from '@genai/kernel';
-import { InMemoryBlobStore } from '@genai/port-blob';
+import { InMemoryBlobStore, storeZip } from '@genai/port-blob';
 import type { ModelCatalog } from '@genai/port-model';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import { createAdmin } from './admin.js';
@@ -1148,5 +1148,176 @@ describe('skill test cases and fixes', () => {
     expect(
       (await send('DELETE', `${base}/klarsprak/testcases/0`, 'operator', undefined, reason)).status,
     ).toBe(200);
+  });
+});
+
+describe("skill attachments stay in the skill's own folder", () => {
+  // A person's kept documents and a project's documents, where genki keeps them (ADR 0077).
+  const keptDocument = 'users/kari/documents/0f8fad5b-d9cb-469f-a165-70867728950e/Sykmelding.pdf';
+  const projectDocument =
+    'projects/p-AbC_d-123/documents/0f8fad5b-d9cb-469f-a165-70867728950e/Sykmelding.pdf';
+  const secret = 'hemmelig innhold';
+  const keep = async (blobs: InMemoryBlobStore, path: string, owner = tenant) =>
+    blobs.put({ tenant: owner, path }, new TextEncoder().encode(secret), 'application/pdf');
+  const withAttachment = (blob: string) => {
+    const definition = skill();
+    definition.spec.attachments = [{ name: 'Sykmelding.pdf', blob }] as never[];
+    return definition;
+  };
+  const planted = (owner: string, blob: string) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Skill',
+    metadata: { tenant: owner, id: 'klarsprak', name: 'Klarspråk' },
+    spec: withAttachment(blob).spec,
+  });
+  // A draft saved before the folder rule, written past the routes.
+  const plantDraft = async (
+    platform: Awaited<ReturnType<typeof boot>>['platform'],
+    blob: string,
+  ) =>
+    appendVersion(platform.configEntries, {
+      kind: 'skill-draft',
+      scope: tenant,
+      id: 'klarsprak',
+      spec: { definition: planted(tenant, blob) },
+      deleted: false,
+      by: 'test',
+      reason: 'a draft saved before attachments had to sit in their own folder',
+    });
+
+  it("refuses a skill attachment outside the skill's own folder when it is saved", async () => {
+    const { send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+
+    const created = await send('POST', base, 'kari', {
+      id: 'annen',
+      definition: withAttachment(keptDocument),
+    });
+    const saved = await send('PUT', `${base}/klarsprak`, 'kari', {
+      definition: withAttachment(projectDocument),
+    });
+    const otherSkill = await send('PUT', `${base}/klarsprak`, 'kari', {
+      definition: withAttachment('skills/annen/Sykmelding.pdf'),
+    });
+
+    for (const refused of [created, saved, otherSkill]) {
+      expect(refused.status).toBe(400);
+      expect(refused.body).toMatchObject({
+        errors: [expect.objectContaining({ path: 'spec.attachments.0.blob' })],
+      });
+    }
+  });
+
+  it("refuses a path that climbs out of the skill's folder", async () => {
+    const { send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+
+    const statuses = [];
+    for (const blob of [
+      `skills/klarsprak/../../${keptDocument}`,
+      `skills/klarsprak/./../../${keptDocument}`,
+      `skills//klarsprak/../../${keptDocument}`,
+      `skills/klarsprak/%2e%2e/%2e%2e/${keptDocument}`,
+    ])
+      statuses.push(
+        (await send('PUT', `${base}/klarsprak`, 'kari', { definition: withAttachment(blob) }))
+          .status,
+      );
+
+    expect(statuses).toEqual([400, 400, 400, 400]);
+  });
+
+  it("refuses a skill attachment outside the skill's own folder when it is copied", async () => {
+    const { platform, send, blobs } = await boot();
+    await keep(blobs, keptDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    const published = await platform.definitions.publish(
+      planted(tenant, keptDocument),
+      'kari',
+      'a version published before attachments had to sit in their own folder',
+    );
+    expect(published).toMatchObject({ ok: true });
+    await send('POST', `${base}/klarsprak/share`, 'kari', { confirm: true }, reason);
+    await send(
+      'POST',
+      `/operator/skills/shares/${tenant}-klarsprak/decision`,
+      'operator',
+      { approve: true },
+      { 'change-reason': 'Godkjent for felles katalog' },
+    );
+
+    const copied = await send(
+      'POST',
+      `/tenants/${other}/skills/klarsprak/copy`,
+      'kari',
+      { owner: tenant },
+      { 'change-reason': 'Kopi til egen bruk' },
+    );
+    const leaked = await blobs.list(other, 'skills/');
+
+    expect(copied.status).toBe(400);
+    expect(copied.body).toMatchObject({
+      errors: [expect.objectContaining({ path: 'spec.attachments.0.blob' })],
+    });
+    expect(leaked).toEqual([]);
+  });
+
+  it("refuses a skill attachment outside the skill's own folder when it is imported", async () => {
+    const { app, blobs } = await boot();
+    const zip = storeZip([
+      {
+        name: 'klarsprak/SKILL.md',
+        data: new TextEncoder().encode('---\nname: klarsprak\ndescription: x\n---\nGjør det.'),
+      },
+      { name: `klarsprak/assets/../../../${keptDocument}`, data: new TextEncoder().encode('x') },
+    ]);
+
+    const imported = await app.request(`/tenants/${other}/skills/import`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer kari', 'content-type': 'application/zip' },
+      body: zip,
+    });
+    const written = (await blobs.list(other, '')).map((b) => b.path);
+    const detail = (await imported.json()) as SkillDetail;
+
+    expect(written.every((path) => path.startsWith('skills/klarsprak/'))).toBe(true);
+    expect(
+      (detail.draft?.definition as { spec: { attachments: { blob: string }[] } }).spec.attachments,
+    ).toEqual([]);
+  });
+
+  it("never reads a stored attachment outside the skill's folder for its size", async () => {
+    const { platform, send, blobs } = await boot();
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    await plantDraft(platform, projectDocument);
+
+    const detail = await send('GET', `${base}/klarsprak`, 'kari');
+
+    expect(detail.status).toBe(200);
+    expect((detail.body as unknown as SkillDetail).attachmentSizes).toEqual({});
+  });
+
+  it("never reads a stored attachment outside the skill's folder for an export", async () => {
+    const { platform, app, send, blobs } = await boot();
+    await keep(blobs, projectDocument);
+    await send('POST', base, 'kari', { id: 'klarsprak', definition: skill() });
+    await platform.definitions.publish(
+      planted(tenant, projectDocument),
+      'kari',
+      'a version published before attachments had to sit in their own folder',
+    );
+    await plantDraft(platform, projectDocument);
+
+    const exported = await app.request(`${base}/klarsprak/export`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    const zip = Buffer.from(await exported.arrayBuffer());
+
+    expect(exported.status).toBe(200);
+    expect(zip.includes(Buffer.from(secret))).toBe(false);
   });
 });
