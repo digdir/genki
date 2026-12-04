@@ -579,6 +579,7 @@ export const qualityErrors = {
   skillIncomplete: 'the skill is not complete',
   invalidAttachment: 'Invalid attachment',
   fileNeedsName: 'the file needs a name',
+  attachmentOutsideSkills: 'an attachment is a file in skills/<id>/',
   fileLarge: 'the file is too large',
   onlyOperatorsShares: 'only operators decide skill shares',
   onlyOperatorsShareRecipes: 'only operators share recipes',
