@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
+  acceptedHtmlParts,
   blankEndOf,
+  htmlConverter,
   shortEnd,
   type AcceptedConverter,
   type StoredConversion,
@@ -39,17 +41,37 @@ const filledPages = async (
 };
 
 /**
+ * Where an index job keeps an HTML page for its convert job (issue 1306): the page's bytes in Blob
+ * storage, under its sha256, and that sha256 on the record, as its first fetch at the record's
+ * change.
+ */
+export interface HtmlPages {
+  /** The most bytes a page's parts are derived from: a larger page is read as text, and not kept. */
+  maxBytes: number;
+  /** The sha256 the record's first fetch of the page at its current change had, when one was kept. */
+  first(): Promise<string | undefined>;
+  keep(sha256: string, bytes: Uint8Array): Promise<void>;
+}
+
+/**
  * The converter an index job reads with (ADR 0042, "Ingestion runs"): it never converts, but reads
  * the stored conversion of each file by its sha256, and throws `ConversionPending` for a file with
  * none, so the job makes its record wait and sends the convert job instead. With `fallback`, a file
  * whose accepted conversion is a refusal, such as a Word file's parts, is read from the first of
  * those converters it has pages from (issue 1275); a file with no conversion still waits.
+ *
+ * With `html`, for a generation whose recipe names `html-parts`, an HTML page is read from its parts
+ * (issue 1306): those of the bytes the record's first fetch had, when they are stored, so a page that
+ * changes on every fetch does not wait for ever; else those of the bytes it has now. A page with
+ * none keeps its bytes for the convert job and waits; a page whose parts were refused is read as
+ * text.
  */
 export const storedConverter = (
   inner: Pick<DocumentConverter, 'extensions'>,
   conversions: Pick<StoredConversions, 'find'>,
   accepted: readonly AcceptedConverter[],
   fallback?: readonly AcceptedConverter[],
+  html?: HtmlPages,
 ): DocumentConverter => {
   const stored: NonNullable<DocumentConverter['stored']> = async (file) => {
     const first = await conversions.find(file.sha256, accepted);
@@ -79,8 +101,41 @@ export const storedConverter = (
     }
     return { pages: await filledPages(found, conversions, reading), converter };
   };
+  const partsOf = (found: StoredConversion) => {
+    if (!found.id || !found.units) throw new Error('a stored parts conversion has no number');
+    return {
+      conversion: found.id,
+      derivation: found.derivation.name,
+      units: found.units,
+      sha256: found.sha256,
+    };
+  };
+  /** Parts as stored for a fetch: undefined when refused, so the page is read as text. */
+  const readable = (found: StoredConversion | undefined) =>
+    // A copy that its convert job could not read from Blob storage is kept again.
+    found && found.failure !== 'unreachable'
+      ? { parts: found.failure ? undefined : partsOf(found) }
+      : undefined;
+  const htmlParts: DocumentConverter['html'] = html
+    ? async (file) => {
+        // A page too large for parts is read as text, and its bytes are not kept.
+        if (file.bytes.byteLength > html.maxBytes) return undefined;
+        const first = await html.first();
+        const kept =
+          first && first !== file.sha256
+            ? readable(await conversions.find(first, acceptedHtmlParts))
+            : undefined;
+        const found = kept ?? readable(await conversions.find(file.sha256, acceptedHtmlParts));
+        if (found) return found.parts;
+        await html.keep(file.sha256, file.bytes);
+        throw new ConversionPending([
+          { name: file.name, sha256: file.sha256, converter: htmlConverter.converter },
+        ]);
+      }
+    : undefined;
   return {
     ...(inner.extensions ? { extensions: inner.extensions } : {}),
+    ...(htmlParts ? { html: htmlParts } : {}),
     stored,
     convert: (file) =>
       stored({ name: file.name, sha256: createHash('sha256').update(file.bytes).digest('hex') }),

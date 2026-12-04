@@ -19,6 +19,8 @@ export const uploadTypes: Record<string, string> = {
   '.md': 'text/markdown',
   '.html': 'text/html',
   '.htm': 'text/html',
+  // Read as HTML, so an XHTML file such as an EU act from CELLAR gets parts (issue 1306).
+  '.xhtml': 'application/xhtml+xml',
   // A table for a parquet pipeline on the same dataset to read; an upload pipeline leaves it out.
   '.parquet': 'application/vnd.apache.parquet',
 };

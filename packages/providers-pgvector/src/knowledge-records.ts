@@ -234,6 +234,24 @@ export const knowledgeRecordsOf = (writer: Pool): DocumentRecords => ({
     if ((await write()).rowCount === 0) await write();
   },
 
+  firstFetch: async (record) => {
+    const { rows } = await writer.query<{ sha256: string | null }>(
+      `select first_fetch ->> 'sha256' as sha256 from src_documents
+        where number = $1::bigint and first_fetch ->> 'change' = change::text`,
+      [record.number],
+    );
+    return rows[0]?.sha256 ?? undefined;
+  },
+
+  keepFirstFetch: async (record, sha256) => {
+    // Only at the change the job read: a record written again since keeps none.
+    await writer.query(
+      `update src_documents set first_fetch = jsonb_build_object('sha256', $2::text, 'change', change::text)
+        where number = $1::bigint and change = $3::bigint`,
+      [record.number, sha256, record.change],
+    );
+  },
+
   owned: async (dataset, pipeline, generation) => {
     const { rows } = await writer.query<{
       number: string;

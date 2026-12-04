@@ -43,7 +43,8 @@ const datasets = {
   notAvailable: 'Not available',
   skipNoText:
     'The file has no text we can read, such as a scanned document. Save it as a searchable PDF (OCR) or as text, and upload it again.',
-  skipUnsupported: 'The file type is not supported. Use PDF, Word (docx), text, Markdown or HTML.',
+  skipUnsupported:
+    'The file type is not supported. Use PDF, Word (docx), text, Markdown, HTML or XHTML.',
   skipNoChunks: 'The document has text, but no part long enough to be searchable.',
   skipConversion: 'Could not read the document.',
   skipOutsideAccess: 'The document is outside what the platform has access to.',
@@ -184,7 +185,7 @@ const datasets = {
   whereFrom: 'Where do the documents come from?',
   choiceKudosDesc: 'Reports from state agencies in the Kudos report archive.',
   liveChoiceWebDesc: 'Pages on a public website, read from the sitemap.',
-  liveChoiceUploadDesc: 'Documents you have yourself: PDF, Word, text, Markdown or HTML.',
+  liveChoiceUploadDesc: 'Documents you have yourself: PDF, Word, text, Markdown, HTML or XHTML.',
   excludeHelpLive: 'For example /sok and /logg-inn.',
   chosenFiles: 'Chosen files',
   canRead: 'Can be read',

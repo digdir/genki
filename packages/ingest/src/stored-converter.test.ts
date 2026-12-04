@@ -1,11 +1,15 @@
 import {
   acceptedConverters,
+  acceptedPartsConverters,
   doclingPagesDerivation,
+  htmlConverter,
+  htmlPartsDerivation,
   textLayerDerivation,
   type StoredConversion,
 } from '@genai/port-knowledge';
 import { describe, expect, it } from 'vitest';
-import { storedConverter } from './stored-converter.js';
+import { ConversionPending } from './converter.js';
+import { storedConverter, type HtmlPages } from './stored-converter.js';
 
 const sha256 = 'a'.repeat(64);
 
@@ -96,5 +100,78 @@ describe('storedConverter', () => {
     const conversion = await read([docling(['# Innledning', '', 'Tabell 3', ''])]);
 
     expect(conversion?.pages).toEqual(['# Innledning', '', 'Tabell 3', '']);
+  });
+});
+
+describe('storedConverter for HTML parts (issue 1306)', () => {
+  const first = 'f'.repeat(64);
+  const now = 'b'.repeat(64);
+  const htmlParts = (sha: string, failure?: string): StoredConversion => ({
+    sha256: sha,
+    ...htmlConverter,
+    derivation: htmlPartsDerivation,
+    pages: [],
+    ...(failure
+      ? { failure }
+      : {
+          id: '7',
+          units: [
+            {
+              unit: 1,
+              kind: 'section',
+              label: null,
+              width: null,
+              height: null,
+              textStart: 0,
+              textEnd: 5,
+              unitTo: 1,
+              seqFrom: 0,
+              seqTo: 0,
+              parts: [],
+            },
+          ],
+        }),
+  });
+  /** The record's first fetch had `first`; the kept pages, as `keep` was called. */
+  const pagesOf = (firstFetch: string | undefined, maxBytes = 1000) => {
+    const kept: string[] = [];
+    const pages: HtmlPages = {
+      maxBytes,
+      first: async () => firstFetch,
+      keep: async (sha) => {
+        kept.push(sha);
+      },
+    };
+    return { pages, kept };
+  };
+  const readHtml = (stored: StoredConversion[], pages: HtmlPages, bytes = 'x') =>
+    storedConverter({}, conversionsOf(stored), acceptedPartsConverters, undefined, pages).html?.({
+      name: 'side.html',
+      bytes: new TextEncoder().encode(bytes),
+      sha256: now,
+    });
+
+  it("a changing page whose first fetch's parts were refused is read as text, not kept again", async () => {
+    const { pages, kept } = pagesOf(first);
+
+    await expect(readHtml([htmlParts(first, 'too_large')], pages)).resolves.toBeUndefined();
+    expect(kept).toEqual([]);
+  });
+
+  it("a changing page's parts name the first fetch's sha256, the bytes they came from", async () => {
+    const { pages } = pagesOf(first);
+
+    const parts = await readHtml([htmlParts(first)], pages);
+    expect(parts).toMatchObject({ conversion: '7', sha256: first });
+  });
+
+  it('a page over the parts limit is read as text and never kept in Blob storage', async () => {
+    const { pages, kept } = pagesOf(undefined, 10);
+
+    await expect(readHtml([], pages, 'x'.repeat(11))).resolves.toBeUndefined();
+    expect(kept).toEqual([]);
+    // One at the limit is kept and waits on its parts.
+    await expect(readHtml([], pages, 'x'.repeat(10))).rejects.toThrow(ConversionPending);
+    expect(kept).toEqual([now]);
   });
 });
