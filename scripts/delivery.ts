@@ -293,35 +293,49 @@ const servicesNote =
 const maxSections = 3;
 const minGenkiPoints = 4;
 const maxGenkiPoints = 6;
+const busyWeekPrs = 60;
+const maxBusySections = 4;
+const maxBusyGenkiPoints = 10;
 const maxServicePoints = 2;
 const fewPrs = 10;
 const pointTarget = 160;
 
+export const genkiLimits = (prCount: number) =>
+  prCount >= busyWeekPrs
+    ? { sections: maxBusySections, points: maxBusyGenkiPoints }
+    : { sections: maxSections, points: maxGenkiPoints };
+
 export const biggestFirst = (prs: Pr[]) => [...prs].sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
 
-export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
-  system: [
-    'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
-    untrustedNote,
-    'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én hel setning"]}], "services": [{"name": "tjenestens navn", "points": ["én hel setning"]}]}.',
-    `sections handler om genki. En vanlig uke gir ${minGenkiPoints} til ${maxGenkiPoints} punkter til sammen, fordelt på 2 eller ${maxSections} grupper med en kort overskrift, og aldri mer enn ${maxGenkiPoints} punkter i høyst ${maxSections} grupper. Skriv færre bare når uka hadde få endringer folk merker, for eksempel under ${fewPrs} pull requests.`,
-    'Nye funksjoner kommer før feilrettinger. Hvert punkt nevner den konkrete tingen folk nå kan gjøre, eller hva som er endret for dem. Slå sammen det som hører sammen, så hvert punkt er én nyhet. Hopp over det bare de som drifter genki merker.',
-    `genki-listen er sortert med de største endringene først. Etter de ${limits.bodies} første står bare tittelen.`,
-    ...(services.length ? [servicesNote] : []),
-    `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt, både i sections og services, er én hel setning på høyst ${pointTarget} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
-    'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
-    'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
-    'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
-    'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
-  ].join('\n'),
-  user: [
-    `Pull requests deployet til genki denne uka:\n${prData(biggestFirst(publicPrs(prs)))}`,
-    ...services.map(
-      (service) =>
-        `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
-    ),
-  ].join('\n\n'),
-});
+export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => {
+  const week = genkiLimits(publicPrs(prs).length);
+  return {
+    system: [
+      'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
+      untrustedNote,
+      'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én hel setning"]}], "services": [{"name": "tjenestens navn", "points": ["én hel setning"]}]}.',
+      week.points > maxGenkiPoints
+        ? `sections handler om genki. Dette er en travel uke med ${busyWeekPrs} eller flere pull requests, så den gir opptil ${week.points} punkter til sammen, fordelt på opptil ${week.sections} grupper med en kort overskrift. Aldri mer enn ${week.points} punkter i høyst ${week.sections} grupper.`
+        : `sections handler om genki. En vanlig uke gir ${minGenkiPoints} til ${maxGenkiPoints} punkter til sammen, fordelt på 2 eller ${maxSections} grupper med en kort overskrift, og aldri mer enn ${maxGenkiPoints} punkter i høyst ${maxSections} grupper. Skriv færre bare når uka hadde få endringer folk merker, for eksempel under ${fewPrs} pull requests.`,
+      'Dekk bredden i uka: én gruppe per område folk merker, for eksempel tjenester og design, samtaler og filer, kunnskap og søk, og drift. La aldri ett område ta alle punktene, selv om det hadde flest endringer.',
+      'Nye funksjoner kommer før feilrettinger. Hvert punkt nevner den konkrete tingen folk nå kan gjøre, eller hva som er endret for dem. Slå sammen det som hører sammen, så hvert punkt er én nyhet. Hopp over det bare de som drifter genki merker.',
+      `genki-listen er sortert med de største endringene først. Etter de ${limits.bodies} første står bare tittelen.`,
+      ...(services.length ? [servicesNote] : []),
+      `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt, både i sections og services, er én hel setning på høyst ${pointTarget} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
+      'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
+      'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
+      'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
+      'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
+    ].join('\n'),
+    user: [
+      `Pull requests deployet til genki denne uka:\n${prData(biggestFirst(publicPrs(prs)))}`,
+      ...services.map(
+        (service) =>
+          `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
+      ),
+    ].join('\n\n'),
+  };
+};
 
 const jsonIn = (text: string): Record<string, unknown> | null => {
   const start = text.indexOf('{');
@@ -395,13 +409,18 @@ export interface WeeklyAnswer {
   tooLong: number;
 }
 
-export const parseWeekly = (text: string, names: string[] = []): WeeklyAnswer | null => {
+export const parseWeekly = (
+  text: string,
+  names: string[] = [],
+  prCount = 0,
+): WeeklyAnswer | null => {
   const value = jsonIn(text);
-  let room = maxGenkiPoints;
+  const week = genkiLimits(prCount);
+  let room = week.points;
   const tooLong = { count: 0 };
   const sections: Section[] = [];
   for (const item of itemsOf(value?.sections)) {
-    if (sections.length >= maxSections || room <= 0) break;
+    if (sections.length >= week.sections || room <= 0) break;
     const points = pointsOf(item.points, room, tooLong);
     if (!points.length) continue;
     room -= points.length;
@@ -765,6 +784,7 @@ export const collectWeek = async (deps: {
           parseWeekly(
             text,
             services.map((s) => s.name),
+            publicPrs(prs).length,
           ),
         )
       : null;

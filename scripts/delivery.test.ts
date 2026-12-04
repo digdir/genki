@@ -612,6 +612,71 @@ describe('the weekly window', () => {
     expect(system).not.toContain('En rolig uke gir få punkter');
   });
 
+  it('allows 10 points in 4 groups in a busy week and says so in the prompt', () => {
+    const prs = Array.from({ length: 60 }, (_, i) => ({
+      number: i + 1,
+      title: `Change ${i + 1}`,
+      url: '',
+      body: '',
+      area: 'portal' as const,
+    }));
+    const { system } = weeklyPrompt(prs);
+    expect(system).toContain('opptil 10 punkter til sammen, fordelt på opptil 4 grupper');
+    expect(system).toContain('Dekk bredden i uka');
+    expect(system).toContain('La aldri ett område ta alle punktene');
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: ['A', 'B', 'C', 'D', 'E'].map((h) => ({
+          heading: h,
+          points: ['Ett.', 'To.', 'Tre.'],
+        })),
+      }),
+      [],
+      prs.length,
+    );
+    expect(answer?.sections).toHaveLength(4);
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(10);
+  });
+
+  it('keeps a normal week at 6 points in 3 groups', () => {
+    const prs = changelog().prs;
+    expect(weeklyPrompt(prs).system).toContain('En vanlig uke gir 4 til 6 punkter');
+    expect(weeklyPrompt(prs).system).not.toContain('travel uke');
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: ['A', 'B', 'C', 'D'].map((h) => ({
+          heading: h,
+          points: ['Ett.', 'To.'],
+        })),
+      }),
+      [],
+      59,
+    );
+    expect(answer?.sections).toHaveLength(3);
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(6);
+  });
+
+  it('keeps a recorded 9-point answer for a busy week', () => {
+    const sections = [
+      ['Tjenester og design', 3],
+      ['Samtaler og filer', 2],
+      ['Kunnskap og søk', 3],
+      ['Drift', 1],
+    ] as const;
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: sections.map(([heading, n]) => ({
+          heading,
+          points: Array.from({ length: n }, (_, i) => `Punkt ${heading} ${i + 1}.`),
+        })),
+      }),
+      [],
+      140,
+    );
+    expect(answer?.sections.map((s) => s.heading)).toEqual(sections.map(([h]) => h));
+    expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(9);
+  });
+
   it('gives the model the same length for every point, genki and services alike', () => {
     expect(weeklyPrompt(changelog().prs).system).toContain(
       'Hvert punkt, både i sections og services, er én hel setning på høyst 160 tegn',
