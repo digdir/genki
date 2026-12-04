@@ -318,6 +318,22 @@ describe('the ids of input form fields', () => {
     expect(screen.getByRole('link', { name: '«År» trenger minst ett valg.' })).toBeTruthy();
     expect(screen.getAllByText('Feil')).toHaveLength(1);
   });
+
+  it('a service may still have an input field with the id files', () => {
+    render(
+      <InputFormEditor
+        fields={[field('Filer', 'files'), field('Spørsmål', 'query')]}
+        datasets={[]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Id-en «files» er reservert for plattformen.' })).toBe(
+      null,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Id-en «query» er reservert for plattformen.' }),
+    ).toBeTruthy();
+  });
 });
 
 const dataset = `${tenant}/kudos`;

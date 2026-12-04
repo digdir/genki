@@ -313,6 +313,18 @@ export const serviceUi = {
     draftNoOperations:
       'Prøveområdet under kjører utkastet. Steg som kaller en operasjon, blir avvist der.',
     queryRequired: 'Skriv noe tjenesten skal svare på.',
+    queryOrFile: 'Skriv noe tjenesten skal svare på, eller legg ved en fil.',
+    fileTooMany: 'Du kan sende høyst {max} filer med ett spørsmål.',
+    fileTooLarge: 'En av filene er større enn tjenesten tar imot.',
+    fileWrongType:
+      'Tjenesten tar ikke imot denne filtypen, eller innholdet er ikke den typen filen sier.',
+    fileEncrypted: 'En av filene er låst med passord. Fjern passordet og send den igjen.',
+    fileNoText: 'Fant ingen tekst å lese i filen, for eksempel i en skannet PDF.',
+    fileTooLong: 'Filene har mer tekst enn tjenesten kan lese med ett spørsmål.',
+    fileTimeout: 'Filen ble ikke lest ferdig innen to minutter. Prøv igjen.',
+    filesInvalid: 'Filene kunne ikke sendes slik de er, eller det var for mange.',
+    filesNotTaken: 'Tjenesten tar ikke imot filer av denne typen.',
+    filesTooBig: 'Filene er for store til å sendes sammen.',
     runsLive: 'Kjører utgaven i bruk én gang.',
     runsDraft: 'Kjører utkastet én gang uten å publisere det.',
     costNote:

@@ -314,6 +314,19 @@ export const serviceUi = {
     draftNoOperations:
       'The playground below runs the draft. Steps that call an operation are refused there.',
     queryRequired: 'Write something for the service to answer.',
+    queryOrFile: 'Write something for the service to answer, or attach a file.',
+    fileTooMany: 'You can send at most {max} files with one question.',
+    fileTooLarge: 'One of the files is larger than the service takes.',
+    fileWrongType:
+      'The service does not take this file type, or the content is not the type the file says.',
+    fileEncrypted:
+      'One of the files is locked with a password. Remove the password and send it again.',
+    fileNoText: 'Found no text to read in the file, such as in a scanned PDF.',
+    fileTooLong: 'The files hold more text than the service can read with one question.',
+    fileTimeout: 'The file was not read within two minutes. Try again.',
+    filesInvalid: 'The files could not be sent as they are, or there were too many.',
+    filesNotTaken: 'The service does not take files of this type.',
+    filesTooBig: 'The files are too large to send together.',
     runsLive: 'Runs the edition in use once.',
     runsDraft: 'Runs the draft once without publishing it.',
     costNote:

@@ -8,6 +8,10 @@ const byExtension: Record<string, string> = {
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   wav: 'audio/wav',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
 };
 
 const shortNames: Record<string, string> = {
@@ -18,15 +22,19 @@ const shortNames: Record<string, string> = {
   'audio/mpeg': 'MP3',
   'audio/mp4': 'M4A',
   'audio/wav': 'WAV',
+  'image/png': 'PNG',
+  'image/jpeg': 'JPEG',
+  'image/webp': 'WebP',
 };
 
-const extensionOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
+export const extensionOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
 
 export const mediaTypeOf = (file: Pick<File, 'name' | 'type'>) =>
   file.type || byExtension[extensionOf(file.name)] || '';
 
-export const typeList = (limits: InputLimits) =>
-  limits.accepts.map((type) => shortNames[type] ?? type).join(', ');
+export const typeName = (type: string) => shortNames[type] ?? type;
+
+export const typeList = (limits: InputLimits) => limits.accepts.map(typeName).join(', ');
 
 export const fileProblem = (file: Pick<File, 'name' | 'type' | 'size'>, limits: InputLimits) =>
   !limits.accepts.includes(mediaTypeOf(file))
@@ -35,7 +43,7 @@ export const fileProblem = (file: Pick<File, 'name' | 'type' | 'size'>, limits: 
       ? ('size' as const)
       : undefined;
 
-const dataUrl = (file: Blob) =>
+export const dataUrl = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
