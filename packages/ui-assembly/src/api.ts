@@ -25,6 +25,7 @@ import type {
   OwnDocument,
   ProjectItem,
   SourceDocument,
+  AnswerReading,
   TextQuote,
   ThreadItem,
   UploadError,
@@ -51,6 +52,8 @@ export interface AnswerData {
   runId?: string | undefined;
   /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
   searched?: readonly SearchedDocument[] | undefined;
+  /** The files sent with the question that genki reads before the run starts, since when (#1316). */
+  reading?: AnswerReading | undefined;
 }
 
 export interface Turn {

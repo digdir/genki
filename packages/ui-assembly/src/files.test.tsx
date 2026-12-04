@@ -219,3 +219,54 @@ describe('files for a conversation', () => {
     expect(screen.getByText('vedlegg.pdf leses fortsatt')).toBeTruthy();
   });
 });
+
+describe('the reading line while a file sent with a question is read (#1316)', () => {
+  /** An ask that says it reads the file, then waits until `go` before the run starts. */
+  const waitingApi = (after: (StreamEvent | Error)[]) => {
+    let go = () => {};
+    const started = new Promise<void>((done) => (go = done));
+    const { api } = fakeApi();
+    api.ask = async function* (params): AsyncGenerator<StreamEvent, void> {
+      if (!params.conversationId) yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'reading', documents: ['rapport.pdf'] };
+      await started;
+      for (const event of after) {
+        if (event instanceof Error) throw event;
+        yield event;
+      }
+    };
+    return { api, go };
+  };
+  const done: StreamEvent = {
+    type: 'done',
+    answer: { id: 'a1', text: 'Fristen er 1. mars.', sources: [], citations: [], noAnswer: false },
+  };
+
+  it('the hosted assistant shows «Leser <file> · N s» from send until the first step or text', async () => {
+    const { api, go } = waitingApi([{ type: 'text', text: 'Fristen er 1. mars.' }, done]);
+    draw(api);
+    await sendWith('Hva sier rapporten?', [pdf('rapport.pdf')]);
+
+    expect(await screen.findByText(/^Leser rapport\.pdf · \d+ s$/)).toBeTruthy();
+    // The seconds count up while the file is read.
+    await waitFor(() => expect(screen.getByText('Leser rapport.pdf · 1 s')).toBeTruthy(), {
+      timeout: 2_500,
+    });
+
+    await act(async () => go());
+
+    expect(await screen.findByText('Fristen er 1. mars.')).toBeTruthy();
+    expect(screen.queryByText(/^Leser rapport\.pdf/)).toBeNull();
+  });
+
+  it('the reading line goes when the question is refused or fails', async () => {
+    const { api, go } = waitingApi([new Error('rapport.pdf could not be read in 120 seconds.')]);
+    draw(api);
+    await sendWith('Hva sier rapporten?', [pdf('rapport.pdf')]);
+    expect(await screen.findByText(/^Leser rapport\.pdf · \d+ s$/)).toBeTruthy();
+
+    await act(async () => go());
+
+    await waitFor(() => expect(screen.queryByText(/^Leser rapport\.pdf/)).toBeNull());
+  });
+});

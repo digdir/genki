@@ -65,6 +65,12 @@ const retryPrompt = /(?:Prøv igjen(?: om litt)?|Please try again|Try again)\s*(
  */
 export type AnswerTarget = { citation: number } | { document: SourceTarget };
 
+/** The files genki reads before the run starts, and since when, in milliseconds (#1316). */
+export interface AnswerReading {
+  documents: readonly string[];
+  since: number;
+}
+
 export interface AnswerProps {
   /** The answer as the service wrote it: Markdown, with `[N]` footnotes. */
   text: string;
@@ -110,6 +116,11 @@ export interface AnswerProps {
    * again only when that can help. Keep it with the turn, so a reload says the same.
    */
   failure?: AnswerFailure | undefined;
+  /**
+   * The files sent with the question that genki still reads: «Leser rapport.pdf · 23 s» in place
+   * of the skeleton, counting up, until the first step or word (#1316).
+   */
+  reading?: AnswerReading | undefined;
   /** The row under a finished answer, such as copying and feedback. */
   actions?: ReactNode;
   /** Who answered, for a screen reader. Without it, the AI assistant. */
@@ -246,6 +257,31 @@ const Lost = ({ n }: { n: number }) => {
   );
 };
 
+/** «Leser rapport.pdf · 23 s»: the seconds count up while the files are read (#1316). */
+const ReadingLine = ({ reading }: { reading: AnswerReading }) => {
+  const t = useT();
+  const f = useFormat();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const names = f.list([...reading.documents]);
+  const seconds = Math.max(0, Math.floor((now - reading.since) / 1000));
+  return (
+    <>
+      {/* Said once in words; the counting line is for the eye. */}
+      <span role="status" className="ds-sr-only">
+        {t('answer.readingFiles', { names })}
+      </span>
+      <p aria-hidden="true" className="uib-answer-reading">
+        <Spinner aria-hidden="true" data-size="xs" />
+        {t('answer.readingSeconds', { names, seconds })}
+      </p>
+    </>
+  );
+};
+
 export const AnswerSkeleton = () => (
   <div aria-hidden="true" className="uib-answer-skeleton">
     {skeletonLines.map((characters) => (
@@ -284,6 +320,7 @@ export const Answer = ({
   closingQuestion = false,
   onRegenerate,
   failure,
+  reading,
   actions,
   assistantName,
   headingLevel = 3,
@@ -563,7 +600,13 @@ export const Answer = ({
         <span className="ds-sr-only">
           {assistantName ? t('answer.said', { name: assistantName }) : t('answer.saidUnnamed')}
         </span>
-        {empty && streaming ? <AnswerSkeleton /> : null}
+        {empty && streaming ? (
+          reading?.documents.length ? (
+            <ReadingLine reading={reading} />
+          ) : (
+            <AnswerSkeleton />
+          )
+        ) : null}
         {unsourced ? (
           <Paragraph data-size="sm" className="uib-answer-note">
             <InformationSquareIcon aria-hidden className="uib-answer-note-icon" />

@@ -90,6 +90,7 @@ import {
   kudosFileDownloader,
   kudosProd,
   type CopyIds,
+  type DoclingTaskEvent,
   doclingParts,
   readDoclingOutput,
 } from '@genai/ingest';
@@ -175,7 +176,12 @@ import {
 import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
 import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
-import { readUpload, uploadConvertConcurrencyOf, uploadConvertWork } from './upload-convert.js';
+import {
+  readUpload,
+  uploadConvertConcurrencyOf,
+  uploadConvertWork,
+  uploadDoclingOptions,
+} from './upload-convert.js';
 import { startQueueStats } from './queue-stats.js';
 import { reconcileKnowledgeRuns } from './reconciler.js';
 import { runProgress } from './run-progress.js';
@@ -255,23 +261,19 @@ const docling = process.env.DOCLING_URL
       onTask: (task) => log('docling task', { ...task }),
     })
   : undefined;
-// Files sent with a question get a Docling client of their own for each job: a question waits 2
-// minutes, so the server is asked to stop a task by then and the client polls often (ADR 0077).
-// `convert` takes no signal, so once the worker gives the try up for the text layer, the client's
-// clock jumps past every deadline it keeps: it stops at its next poll or busy wait instead of
-// asking for a replica for up to 50 minutes. Its task line then shows that jump in its times.
-const givenUpMs = 7 * 24 * 60 * 60 * 1000;
+// Files sent with a question get a Docling client of their own for each job (ADR 0077, #1316).
 const uploadDocling = process.env.DOCLING_URL
-  ? (gaveUp: () => boolean) =>
-      doclingConverter({
-        url: process.env.DOCLING_URL ?? '',
-        credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
-        documentTimeoutSeconds: 100,
-        pollIntervalMs: 3_000,
-        now: () => new Date(Date.now() + (gaveUp() ? givenUpMs : 0)),
-        countPages: pdfPageCount,
-        onTask: (task) => log('docling upload task', { ...task, gaveUp: gaveUp() }),
-      })
+  ? (gaveUp: () => boolean, told: (task: DoclingTaskEvent) => void) =>
+      doclingConverter(
+        uploadDoclingOptions({
+          url: process.env.DOCLING_URL ?? '',
+          key: async () => process.env.DOCLING_API_KEY ?? '',
+          gaveUp,
+          log,
+          told,
+          countPages: pdfPageCount,
+        }),
+      )
   : undefined;
 /** A PDF's parts from Docling's output and the PDF's layout: `docling-parts` 3, for its sections. */
 const uploadParts = async (output: Uint8Array, bytes: Uint8Array) =>

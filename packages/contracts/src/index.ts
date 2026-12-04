@@ -312,6 +312,26 @@ export interface ServiceProvenance {
 }
 
 /** Which eval run, case and repeat a task answers, and where its trace goes. Audit only. */
+/**
+ * The files a question waited on before its run started (#1316), recorded beside the run's input,
+ * never in it: the run's timeline shows them as its reading step, counted from the question.
+ */
+export interface QuestionReading {
+  /** From the question until the run started. */
+  waitedMs: number;
+  files: {
+    name: string;
+    /** Who read the file, when the worker said: Docling, the PDF's text layer, or mammoth for Word. */
+    by?: 'docling' | 'text-layer' | 'mammoth';
+    /** From the upload until the worker took it. */
+    queuedMs?: number;
+    /** From then until the reading was ready. */
+    readMs?: number;
+    /** Busy answers from Docling before a replica took the file. */
+    busyWaits?: number;
+  }[];
+}
+
 export interface EvaluationContext {
   run: { id: string; name: string };
   case: {

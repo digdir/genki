@@ -248,9 +248,48 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
       scale: { minReplicas: number; rules: { tcp?: { metadata: Record<string, string> } }[] };
     };
     expect(scale.minReplicas).toBe(0);
-    expect(scale.rules).toEqual([
-      { name: 'connections', tcp: { metadata: { concurrentConnections: '1' } } },
-    ]);
+    expect(scale.rules).toContainEqual({
+      name: 'connections',
+      tcp: { metadata: { concurrentConnections: '1' } },
+    });
+  });
+
+  it('Docling keeps one replica warm on weekdays 07-17 Oslo time and none outside them, in every environment', () => {
+    const { scale } = docling().properties.template as {
+      scale: { minReplicas: number; rules: Record<string, unknown>[] };
+    };
+    // A file sent with a question in working hours finds Docling up, not 70 s from zero (#1316).
+    expect(scale.rules).toContainEqual({
+      name: 'working-hours',
+      custom: {
+        type: 'cron',
+        metadata: {
+          timezone: 'Europe/Oslo',
+          start: '0 7 * * 1-5',
+          end: '0 17 * * 1-5',
+          desiredReplicas: '1',
+        },
+      },
+    });
+    // Outside those hours none waits: the rule is in the module, not a parameter an environment sets.
+    expect(scale.minReplicas).toBe(0);
+    expect(JSON.stringify(scale.rules)).not.toContain('parameters(');
+  });
+
+  it("Docling's start-up and readiness probes run every 2 s within the same 300 s budget", () => {
+    const [container] = (
+      docling().properties.template as {
+        containers: {
+          probes: { type: string; periodSeconds: number; failureThreshold?: number }[];
+        }[];
+      }
+    ).containers;
+    const probe = (type: string) => container?.probes.find((p) => p.type === type);
+    // A replica that is ready is used within 2 s, not up to 10 (#1316).
+    expect(probe('Startup')).toMatchObject({ periodSeconds: 2, failureThreshold: 150 });
+    expect(probe('Readiness')).toMatchObject({ periodSeconds: 2 });
+    const startup = probe('Startup');
+    expect((startup?.periodSeconds ?? 0) * (startup?.failureThreshold ?? 0)).toBe(300);
   });
 
   it("sets DOCLING_URL on the worker to the Docling app's name, which reaches its TCP ingress", () => {

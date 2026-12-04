@@ -182,10 +182,39 @@ const secondsText = (ms: number) =>
     maximumFractionDigits: 1,
   }).format(ms / 1000);
 export const nbCount = (n: number) => numberFormat().format(n);
+/** Milliseconds as whole seconds, or tenths under ten: 78000 is «78», 400 is «0,4». */
+const readingSeconds = (ms: number) =>
+  new Intl.NumberFormat(intlLocale(requestLocale()), {
+    maximumFractionDigits: ms < 10_000 ? 1 : 0,
+  }).format(ms / 1000);
 const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
 
 const plain = t as unknown as (key: ApiKey) => string;
+
+const readers = {
+  docling: 'steps.readingByDocling',
+  'text-layer': 'steps.readingByTextLayer',
+  mammoth: 'steps.readingByMammoth',
+} as const;
+
+/** How the worker read one file, as its `took.json` said; an old worker said nothing. */
+const howRead = (file: Data) => {
+  const by = str(file.by);
+  const reader = by && by in readers ? readers[by as keyof typeof readers] : undefined;
+  if (!reader) return plain('steps.readingByWorker');
+  const readMs = num(file.readMs);
+  const queuedMs = num(file.queuedMs);
+  const busy = num(file.busyWaits) ?? 0;
+  return [
+    plain(reader),
+    ...(readMs === undefined ? [] : [`${readingSeconds(readMs)} s`]),
+    ...(queuedMs === undefined
+      ? []
+      : [t('steps.readingQueued', { seconds: readingSeconds(queuedMs) })]),
+    ...(busy > 0 ? [t('steps.readingBusy', { count: busy })] : []),
+  ].join(' · ');
+};
 
 const round = (seconds: number) => Math.max(0, Math.round(seconds * 100) / 100);
 
@@ -636,6 +665,7 @@ export class RunMapper {
         break;
       case 'kernel.task.input':
         this.input(e, data);
+        this.reading(e, ts, data);
         break;
       case 'kernel.notice':
         this.notice(e, ts, prev, data);
@@ -809,6 +839,47 @@ export class RunMapper {
       at: 0,
       blocks,
     });
+  }
+
+  /**
+   * The files the question waited on before its run started (#1316): one step at 0 s, as long as
+   * the wait, and the run's steps after it, so the timeline counts from the question. The run's
+   * own start and length, which Logg's list shows, stay as they are. An erased run names no file.
+   */
+  private reading(e: Event, ts: number, data: Data) {
+    const reading = record(data.reading);
+    const waitedMs = num(reading.waitedMs);
+    const files = Array.isArray(reading.files) ? reading.files.map(record) : [];
+    if (waitedMs === undefined || waitedMs < 0 || !files.length) return;
+    this.start = (this.start ?? ts) - waitedMs;
+    if (this.trigger) {
+      this.trigger.at = round(this.trigger.at + waitedMs / 1000);
+      this.emit(this.trigger);
+    }
+    const only = !this.erased && files.length === 1 ? str(files[0]?.name) : undefined;
+    const step: TimelineStep = {
+      id: `e${e.seq}-reading`,
+      type: 'reading',
+      title: only
+        ? t('steps.readingFile', { name: only })
+        : t('steps.readingFiles', { count: files.length }),
+      summary: t('steps.readingWaited', {
+        seconds: readingSeconds(waitedMs),
+        count: files.length,
+      }),
+      at: 0,
+      durationSeconds: round(waitedMs / 1000),
+      blocks: this.erased
+        ? []
+        : [
+            {
+              kind: 'kv',
+              rows: files.map((f): [string, string] => [str(f.name) ?? '', howRead(f)]),
+            },
+          ],
+    };
+    this.steps.splice(this.trigger ? this.steps.indexOf(this.trigger) : 0, 0, step);
+    this.emit(step);
   }
 
   private unreadable(e: Event, ts: number) {

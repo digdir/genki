@@ -581,6 +581,13 @@
               </li>
               <li>Typical answers are long, about one A4 page. Test the layout with that.</li>
               <li>
+                A file sent with a question waited 80 s before its run started on genki-test, 69 of
+                them for Docling to start from zero, while the answer showed only grey lines. The
+                person reloaded and sent it again, so the thread got two answers. A wait needs words
+                and a count, «Leser rapport.pdf · 23 s», and Docling now keeps one replica in
+                working hours (#1316).
+              </li>
+              <li>
                 Files for a conversation (#1170): the hosted assistant reads the file to text with
                 the question, so a chip is ready as soon as it is picked; nothing uploads before the
                 question is sent. A type or size the service does not take is refused on the chip
@@ -624,9 +631,10 @@
                 answer lists pages it could not read in <code>skipped_documents</code>. In the
                 portal, Oppsett › Inndata offers text alone or text with PDF and Word, the latter by
                 default. The hosted assistant shows what the answer says of a file too long to read
-                whole under the answer (<code>searched_documents</code>), not on a chip. The chips
-                still have no state for <code>genai_reading</code> or
-                <code>skipped_documents</code>.
+                whole under the answer (<code>searched_documents</code>), not on a chip. While the
+                file is read, the answer shows «Leser rapport.pdf · 23 s» from
+                <code>genai_reading</code>, counting up, until the first step or word (#1316). The
+                chips still have no state for <code>skipped_documents</code>.
               </li>
               <li>
                 A file the API refuses after sending (<code>document_too_long</code>,

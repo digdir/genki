@@ -7,14 +7,18 @@ import {
   uploadFolder,
   uploadReading,
   uploadReadingName,
+  uploadTook,
+  uploadTookName,
   type UploadConvertJob,
 } from '@genai/jobs';
 import { docxBytes, InMemoryBlobStore, storeZip, type BlobStore } from '@genai/port-blob';
+import { doclingBusyWaitMs } from '@genai/ingest';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
 import {
   uploadConvertConcurrencyOf,
   uploadConvertWork,
+  uploadDoclingOptions,
   uploadPartsName,
   type UploadConvertDeps,
 } from './upload-convert.js';
@@ -27,6 +31,8 @@ const setup = (
     docling?: DocumentConverter;
     /** Told whether the worker gave the Docling try up, as the worker's own client is. */
     onDocling?: (gaveUp: () => boolean) => void;
+    /** Busy waits the Docling client tells of its task, as the worker's own client does. */
+    busyWaits?: number;
     concurrency?: number;
     now?: () => number;
     pdfNeedsPassword?: (bytes: Uint8Array) => Promise<boolean>;
@@ -47,9 +53,17 @@ const setup = (
     ...(options.now ? { now: options.now } : {}),
     ...(options.docling
       ? {
-          docling: (gaveUp: () => boolean) => {
+          docling: (gaveUp: () => boolean, told?: (task: { busyWaits: number }) => void) => {
             options.onDocling?.(gaveUp);
-            return options.docling as DocumentConverter;
+            const docling = options.docling as DocumentConverter;
+            return {
+              ...docling,
+              convert: async (file) => {
+                const done = await docling.convert(file);
+                told?.({ busyWaits: options.busyWaits ?? 0 });
+                return done;
+              },
+            };
           },
         }
       : {}),
@@ -219,8 +233,14 @@ describe('upload.convert reads a file sent with a question', () => {
     const { paths, folder } = await convert('brev.pdf', pdfWithBrokenPages(['x'], []));
 
     expect(asked).toEqual([]);
-    // Only the upload and its reading, in the upload's own folder: nothing kept by the file's sha256.
-    expect(paths.sort()).toEqual([`${folder}/${uploadReadingName}`, `${folder}/brev.pdf`].sort());
+    // Only the upload, its reading and how it was read, in the upload's own folder: nothing kept by the file's sha256.
+    expect(paths.sort()).toEqual(
+      [
+        `${folder}/${uploadReadingName}`,
+        `${folder}/${uploadTookName}`,
+        `${folder}/brev.pdf`,
+      ].sort(),
+    );
   });
 
   it('a file that is neither PDF nor Word is not read', async () => {
@@ -455,5 +475,93 @@ describe('the parts of a conversation file', () => {
 
     expect(asked).toBe(0);
     expect(await blobs.get({ tenant, path: `${folder}/${uploadPartsName}` })).toBeUndefined();
+  });
+});
+
+describe('how a file sent with a question was read (#1316)', () => {
+  const doclingReads: DocumentConverter = {
+    extensions: ['.pdf'],
+    convert: async () => ({
+      pages: ['Mål'],
+      converter: { name: 'docling', version: '1', settings: {} },
+    }),
+  };
+  const tookOf = async (blobs: BlobStore, folder: string) => {
+    const found = await blobs.get({ tenant, path: `${folder}/${uploadTookName}` });
+    return found ? uploadTook.parse(JSON.parse(new TextDecoder().decode(found.body))) : undefined;
+  };
+
+  it('the worker writes how a file was read to reading/took.json: by Docling or the text layer, its seconds and busy waits', async () => {
+    const byDocling = setup({ docling: doclingReads, busyWaits: 2 });
+    const { folder } = await byDocling.convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+    const took = await tookOf(byDocling.blobs, folder);
+    expect(took).toMatchObject({ by: 'docling', busyWaits: 2 });
+    expect(took?.queuedMs).toBeGreaterThanOrEqual(0);
+    expect(took?.readMs).toBeGreaterThanOrEqual(0);
+
+    const failing: DocumentConverter = {
+      convert: async () => {
+        throw new Error('docling is down');
+      },
+    };
+    const byText = setup({ docling: failing });
+    const read = await byText.convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
+    expect(await tookOf(byText.blobs, read.folder)).toMatchObject({
+      by: 'text-layer',
+      busyWaits: 0,
+    });
+
+    const wordFile = setup();
+    const docx = await wordFile.convert('notat.docx', docxBytes(['Avsnitt']));
+    expect(await tookOf(wordFile.blobs, docx.folder)).toMatchObject({
+      by: 'mammoth',
+      busyWaits: 0,
+    });
+  });
+
+  it('the worker writes took.json before the reading, so the API finds both once the reading is there', async () => {
+    const inner = new InMemoryBlobStore();
+    const written: string[] = [];
+    const blobs: BlobStore = {
+      list: (...args) => inner.list(...args),
+      get: (...args) => inner.get(...args),
+      head: (...args) => inner.head(...args),
+      delete: (...args) => inner.delete(...args),
+      put: (...args) => {
+        written.push(args[0].path.split('/').slice(-2).join('/'));
+        return inner.put(...args);
+      },
+    } as BlobStore;
+    const { convert } = setup({ docling: doclingReads, blobs });
+
+    await convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(written.indexOf(uploadTookName)).toBeGreaterThanOrEqual(0);
+    expect(written.indexOf(uploadTookName)).toBeLessThan(written.indexOf(uploadReadingName));
+  });
+
+  it('a refused file writes no took.json', async () => {
+    const { run, blobs } = setup();
+    const { folder } = await run('notat.txt', new TextEncoder().encode('tekst'));
+    expect(await tookOf(blobs, folder)).toBeUndefined();
+  });
+
+  it('the upload client asks a busy Docling again after 3 s', () => {
+    const options = uploadDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      gaveUp: () => false,
+      log: () => undefined,
+      told: () => undefined,
+    });
+    expect(options.busyWaitMs).toBe(3_000);
+    // The question's own limits stay: the server stops a task at 100 s, and the client polls every 3.
+    expect(options.documentTimeoutSeconds).toBe(100);
+    expect(options.pollIntervalMs).toBe(3_000);
+  });
+
+  it('dataset ingestion still waits 15 s on a busy Docling', () => {
+    // The ingestion client sets no busy wait of its own, so it keeps the client's default.
+    expect(doclingBusyWaitMs).toBe(15_000);
   });
 });

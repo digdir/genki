@@ -1,5 +1,11 @@
 import { SettingError } from '@genai/composition';
-import { ConversionRefused, readDoclingOutput, type DocumentConverter } from '@genai/ingest';
+import {
+  ConversionRefused,
+  readDoclingOutput,
+  type DoclingOptions,
+  type DoclingTaskEvent,
+  type DocumentConverter,
+} from '@genai/ingest';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import {
   queueWork,
@@ -7,9 +13,11 @@ import {
   uploadFolder,
   uploadPartsName,
   uploadReadingName,
+  uploadTookName,
   uploadWaitMs,
   type QueueWork,
   type UploadReading,
+  type UploadTook,
 } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
 
@@ -32,9 +40,13 @@ export interface UploadConvertDeps {
   blobs: Pick<BlobStore, 'list' | 'get' | 'put' | 'head' | 'delete'>;
   /**
    * Docling for one job, when the worker has a server. `gaveUp` turns true once the worker reads
-   * the file with the text layer instead, so the client stops asking for a replica.
+   * the file with the text layer instead, so the client stops asking for a replica. `told` hears
+   * of each task as it ends, for the busy waits in the upload's `took.json` (#1316).
    */
-  docling?: (gaveUp: () => boolean) => DocumentConverter;
+  docling?: (
+    gaveUp: () => boolean,
+    told: (task: Pick<DoclingTaskEvent, 'busyWaits'>) => void,
+  ) => DocumentConverter;
   /** The text layer for PDFs and mammoth for Word. */
   converter: DocumentConverter;
   pdfNeedsPassword(bytes: Uint8Array): Promise<boolean>;
@@ -55,6 +67,43 @@ export interface UploadConvertDeps {
 
 /** The parts' path in the upload's folder, beside its reading, so they go with the upload. */
 export { uploadPartsName };
+
+/**
+ * How long the upload client waits before it asks a busy Docling again: 3 seconds, since a person
+ * waits on the file, where dataset ingestion keeps the client's 15 (#1316).
+ */
+export const uploadDoclingBusyWaitMs = 3_000;
+
+/** How far the client's clock jumps once the worker gave the try up: past every deadline it keeps. */
+const givenUpMs = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * The Docling client of one upload job. A question waits 2 minutes, so the server is asked to stop
+ * a task by then and the client polls often (ADR 0077). `convert` takes no signal, so once the
+ * worker gives the try up for the text layer, the client's clock jumps past every deadline it
+ * keeps: it stops at its next poll or busy wait instead of asking for a replica for up to 50
+ * minutes. Its task line then shows that jump in its times.
+ */
+export const uploadDoclingOptions = (o: {
+  url: string;
+  key: () => Promise<string>;
+  gaveUp: () => boolean;
+  log: (msg: string, extra?: Record<string, unknown>) => void;
+  told: (task: DoclingTaskEvent) => void;
+  countPages?: DoclingOptions['countPages'];
+}): DoclingOptions => ({
+  url: o.url,
+  credential: { kind: 'api-key', key: o.key },
+  documentTimeoutSeconds: 100,
+  pollIntervalMs: 3_000,
+  busyWaitMs: uploadDoclingBusyWaitMs,
+  now: () => new Date(Date.now() + (o.gaveUp() ? givenUpMs : 0)),
+  ...(o.countPages ? { countPages: o.countPages } : {}),
+  onTask: (task) => {
+    o.log('docling upload task', { ...task, gaveUp: o.gaveUp() });
+    o.told(task);
+  },
+});
 
 /**
  * Starts `start` and resolves to its result, or to undefined once `ms` have passed or `signal`
@@ -150,11 +199,37 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const stored = await deps.blobs.get({ tenant, path: upload.path });
       if (!stored) return;
       const readingKey = { tenant, path: `${folder}/${uploadReadingName}` };
+      const tookKey = { tenant, path: `${folder}/${uploadTookName}` };
+      const started = now();
       let output: Uint8Array | undefined;
-      const reading = await readUpload(deps, stored.body, deadline, job.signal, now, (o) => {
-        output = o;
-      });
+      let how: Pick<UploadTook, 'by' | 'busyWaits'> | undefined;
+      const reading = await readUpload(
+        deps,
+        stored.body,
+        deadline,
+        job.signal,
+        now,
+        (o) => {
+          output = o;
+        },
+        (h) => {
+          how = h;
+        },
+      );
       if (!reading || job.signal.aborted) return;
+      // Written before the reading, as the parts are: a question that finds the reading finds how it was read.
+      if (how) {
+        const took: UploadTook = {
+          ...how,
+          queuedMs: Math.max(0, Math.round(started - Date.parse(upload.createdAt))),
+          readMs: Math.max(0, Math.round(now() - started)),
+        };
+        await deps.blobs.put(
+          tookKey,
+          new TextEncoder().encode(JSON.stringify(took)),
+          'application/json',
+        );
+      }
       // Written before the reading: a question that finds the reading finds the parts too.
       const units =
         output && deps.parts
@@ -174,6 +249,7 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       // A conversation deleted while the file was read keeps none of its text, nor its parts.
       if (!(await deps.blobs.head({ tenant, path: upload.path }))) {
         await deps.blobs.delete(readingKey);
+        await deps.blobs.delete(tookKey);
         await deps.blobs.delete({ tenant, path: `${folder}/${uploadPartsName}` });
         return;
       }
@@ -197,6 +273,8 @@ export const readUpload = async (
   now: () => number,
   /** Given Docling's own output, when Docling read the file. */
   onDoclingOutput?: (output: Uint8Array) => void,
+  /** Told who read a file that gave text, and Docling's busy waits on the way (#1316). */
+  told?: (how: Pick<UploadTook, 'by' | 'busyWaits'>) => void,
 ): Promise<UploadReading | undefined> => {
   const pdf = isPdf(bytes);
   if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
@@ -213,7 +291,15 @@ export const readUpload = async (
   // Docling first when the worker has it, until the text layer's share of the wait; whatever it
   // cannot do in that time, the text layer reads.
   let gaveUp = false;
-  const docling = pdf ? deps.docling?.(() => gaveUp) : undefined;
+  let busyWaits = 0;
+  const docling = pdf
+    ? deps.docling?.(
+        () => gaveUp,
+        (task) => {
+          busyWaits += task.busyWaits;
+        },
+      )
+    : undefined;
   const doclingMs = deadline - (deps.textLayerMs ?? 20_000) - now();
   const viaDocling = docling
     ? await within(() => docling.convert(file), doclingMs, signal).then(
@@ -246,6 +332,7 @@ export const readUpload = async (
     text: text.trim(),
   }));
   if (pages.every((p) => p.text === '')) return { refused: 'document_no_text' };
+  told?.({ by: viaDocling ? 'docling' : pdf ? 'text-layer' : 'mammoth', busyWaits });
   return {
     pages: pages.filter((p) => p.text !== ''),
     skipped: {

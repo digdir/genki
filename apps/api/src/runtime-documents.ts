@@ -9,7 +9,7 @@ import {
   type RuntimeDocumentStore,
   type SkippedDocument,
 } from '@genai/adapter-openai';
-import type { Part } from '@genai/contracts';
+import type { Part, QuestionReading } from '@genai/contracts';
 import { documentPieceLength, documentPiecesOf } from '@genai/ingest';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import { attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
@@ -26,6 +26,8 @@ import {
   uploadReading,
   uploadAskedName,
   uploadReadingName,
+  uploadTook,
+  uploadTookName,
   uploadWaitMs,
   type UploadConvertJob,
   type UploadReading,
@@ -191,6 +193,8 @@ interface ReadFile {
   uploadedAt?: string;
   parts: Part[];
   skipped?: SkippedDocument;
+  /** Read by the worker while the question waited, and how, when the worker said (#1316). */
+  waited?: QuestionReading['files'][number];
 }
 
 type Read = ReadFile | DocumentProblem;
@@ -341,6 +345,20 @@ export const runtimeDocumentStore = (
         },
       }));
 
+    /** How the worker read an upload, from the `took.json` it writes before the reading; none from an old worker. */
+    const tookOf = async (job: UploadConvertJob) => {
+      const found = await blobs.get({ tenant, path: `${uploadFolder(job)}/${uploadTookName}` });
+      if (!found) return {};
+      try {
+        const parsed = uploadTook.safeParse(JSON.parse(new TextDecoder().decode(found.body)));
+        if (!parsed.success) return {};
+        const { by, queuedMs, readMs, busyWaits } = parsed.data;
+        return { by, queuedMs, readMs, busyWaits };
+      } catch {
+        return {};
+      }
+    };
+
     const readByWorker = async (
       d: RuntimeDocument,
       job: UploadConvertJob,
@@ -366,6 +384,7 @@ export const runtimeDocumentStore = (
             folder: uploadFolder(job),
             parts: pagesOf(reading, d.name, info),
             ...(pages.length || images ? { skipped: { name: d.name, pages, images } } : {}),
+            waited: { name: d.name, ...(await tookOf(job)) },
           };
         }
         if (now() >= until)
@@ -563,6 +582,9 @@ export const runtimeDocumentStore = (
         parts: [...whole.flatMap((f) => f.parts), ...asIs, ...searchedNames.map(searchedPart)],
         skipped: [...fresh, ...earlier.read].flatMap((r) => (r.skipped ? [r.skipped] : [])),
         searched: searchedNames,
+        ...(fresh.some((r) => r.waited)
+          ? { read: fresh.flatMap((r) => (r.waited ? [r.waited] : [])) }
+          : {}),
       };
     })();
     return {

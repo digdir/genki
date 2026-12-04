@@ -1436,15 +1436,20 @@ export const useAssistant = ({
             go(event.conversationId, true);
           }
           reloadThreads();
-        } else if (event.type === 'step') {
+        } else if (event.type === 'reading')
+          update((a) => ({ ...a, reading: { documents: event.documents, since: Date.now() } }));
+        else if (event.type === 'step') {
           frames += 1;
           const frame = event.step as StepFrame;
+          // The run has started: its files are read (#1316).
+          update((a) => (a.reading ? { ...a, reading: undefined } : a));
           change((t) =>
             t.approach
               ? { ...t, approach: { ...t.approach, frames: [...t.approach.frames, frame] } }
               : t,
           );
-        } else if (event.type === 'text') update((a) => ({ ...a, text: a.text + event.text }));
+        } else if (event.type === 'text')
+          update((a) => ({ ...a, reading: undefined, text: a.text + event.text }));
         else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
         else if (event.type === 'sources') {
@@ -1456,6 +1461,7 @@ export const useAssistant = ({
             withMarkers(
               {
                 ...a,
+                reading: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
@@ -1508,6 +1514,7 @@ export const useAssistant = ({
       finish();
       update((a) => ({
         ...a,
+        reading: undefined,
         status: aborted ? 'aborted' : 'failed',
         error: (error as Error).message,
         ...(aborted
@@ -1571,6 +1578,7 @@ export const useAssistant = ({
                   ...(answer.plan ? { plan: answer.plan } : {}),
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
+                  ...(answer.reading ? { reading: answer.reading } : {}),
                   ...scopeOf(),
                   ...(answer.status === 'complete' ? { createdAt: answer.created } : {}),
                 },

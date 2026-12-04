@@ -681,6 +681,7 @@ export const Conversation = ({
           closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
+          reading={turn.reading}
           actions={rowFor(turn)}
           assistantName={assistantName}
           headingLevel={headingLevel}
