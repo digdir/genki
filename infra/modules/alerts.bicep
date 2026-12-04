@@ -220,11 +220,11 @@ var appLogAlerts = [
   {
     key: 'worker-jobs'
     title: 'Worker jobs failing or waiting'
-    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register is stale (ADR 0058), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
+    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register or the state accounts are stale (ADR 0058, ADR 0082), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
     severity: 3
     frequency: 'PT15M'
     window: 'PT1H'
-    query: 'let lines = ${consoleLogs} | where Log has_any (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\', \'state register stale\', \'queue stats\') | extend entry = parse_json(Log) | extend msg = tostring(entry.msg); let waiting = toscalar(lines | where msg == \'queue stats\' | mv-expand q = entry.queues | where tostring(q.queue) !in (${bulkQueueList}) and toint(q.oldestQueuedSeconds) > ${thresholds.queueWaitMinutes * 60} | count); lines | summarize failures = countif(msg in (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\')), stale = countif(msg == \'state register stale\') | extend problems = iff(failures >= ${thresholds.workerFailures} or stale > 0 or waiting > 0, 1, 0)'
+    query: 'let lines = ${consoleLogs} | where Log has_any (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\', \'state register stale\', \'state accounts stale\', \'queue stats\') | extend entry = parse_json(Log) | extend msg = tostring(entry.msg); let waiting = toscalar(lines | where msg == \'queue stats\' | mv-expand q = entry.queues | where tostring(q.queue) !in (${bulkQueueList}) and toint(q.oldestQueuedSeconds) > ${thresholds.queueWaitMinutes * 60} | count); lines | summarize failures = countif(msg in (\'ingestion run failed\', \'knowledge job refused\', \'knowledge server unreachable\', \'knowledge reconciler failed\')), stale = countif(msg in (\'state register stale\', \'state accounts stale\')) | extend problems = iff(failures >= ${thresholds.workerFailures} or stale > 0 or waiting > 0, 1, 0)'
     measure: 'problems'
     aggregation: 'Maximum'
     threshold: 1

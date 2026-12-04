@@ -201,6 +201,8 @@ import type { KeptSearchDeps } from './kept-search.js';
 import { embedOnRun, type ConversationFileDeps } from './conversation-files.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
 import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
+import { MemoryStateAccounts, type StateAccountsStore } from './state-accounts-store.js';
+import { stateAccountsTool, stateAccountsToolRef } from './state-accounts-tool.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
   agentStepSettings,
@@ -355,6 +357,8 @@ export interface RuntimeInput {
   keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'conversationFiles'>;
   /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
   sendKeptRead?: (job: KeptJob) => Promise<unknown>;
+  /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
+  stateAccounts?: StateAccountsStore;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -736,6 +740,7 @@ export const createRuntime = async (input: RuntimeInput) => {
       },
     }),
   );
+  tools.register(stateAccountsTool({ store: input.stateAccounts ?? new MemoryStateAccounts() }));
   const connections = input.connections ?? new InMemoryConnections();
   const toolSourceOptions = {
     registry: connections,
@@ -963,6 +968,7 @@ export const createRuntime = async (input: RuntimeInput) => {
       [sourceFactsToolRef, zod.strictObject({})],
       [serviceFactsToolRef, zod.strictObject({})],
       [stateOrganisationToolRef, zod.strictObject({})],
+      [stateAccountsToolRef, zod.strictObject({})],
     ]),
     guardrails: guardrailSchemas,
     blocks: new Set(blocks.refs()),

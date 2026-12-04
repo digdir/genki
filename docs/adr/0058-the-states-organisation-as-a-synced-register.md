@@ -1,6 +1,6 @@
 # 0058 The state's organisation as a synced register
 
-Status: proposed, 2026-11-16 (register built; org numbers on KUDOS documents, 2026-11-16; tool built, 2026-11-17)
+Status: proposed, 2026-11-16 (register built; org numbers on KUDOS documents, 2026-11-16; tool built, 2026-11-17; every row of the accounts kept for `state-accounts@1`, ADR 0082, 2026-12-03)
 
 Left: ownership of state companies and health trusts (issue 622), "tilknyttet", which no authority defines, and an answer to what changed in the organisation over time.
 
@@ -29,8 +29,9 @@ The platform keeps a copy of the state's organisation, read from the authorities
   1. It reads the register.
   2. It reads the latest month of the state accounts and keeps it when its period is new.
   3. It reads each year from 2014 to the latest month's year that is not yet stored with December, so a year read before DFØ closed it is read again until it holds December. In January the new year has no file yet, so it waits.
-  4. It reads KUDOS's actors through KUDOS's own rate limiter.
-  5. It compares the latest month with the register.
+  4. It keeps every row of each year that is not final, and the appropriations, in the platform tables of ADR 0082, for `state-accounts@1`. At start, with a register stored, one replica under the lease reads the years those tables lack.
+  5. It reads KUDOS's actors through KUDOS's own rate limiter.
+  6. It compares the latest month with the register.
 - **History.** A unit's ministry on a date before the first sync comes from that year's state accounts. A ministry renamed during a year keeps its old name on its own row there, so its code maps to the org number the latest month gives it. On a date after the first sync, it comes from the register version current on that date. A body the register places under Stortinget, SMK, the courts or Sametinget gets no answer from the accounts, which book it under a ministry for the budget only.
 - **The monthly check.** Each agency in the latest month is compared with its top unit in the register:
   - **Same:** the accounts give the same ministry.
@@ -58,7 +59,7 @@ The platform keeps a copy of the state's organisation, read from the authorities
   - It adds outside calls while a user waits, two to four of them, since the tree must be walked.
   - It has no history, and no second authority to check against.
   - It would expose the whole API to the model, including `/roller`, which returns an agency head's name and birth date.
-- **Configuration entries rather than tables.** The precedent is the USD/NOK rate (ADR 0040). Entries are append-only and versioned, so the change history needs no table of its own and no migration. A reorganisation is rare: the register patched `overordnetEnhet` five times across all ORGL from September 2025 to November 2026.
+- **Configuration entries rather than tables.** The precedent is the USD/NOK rate (ADR 0040). Entries are append-only and versioned, so the change history needs no table of its own and no migration. A reorganisation is rare: the register patched `overordnetEnhet` five times across all ORGL from September 2025 to November 2026. The accounts' rows are a different shape, three million typed rows re-read while a year is open, and live in platform tables instead (ADR 0082).
 - **A full read rather than the change feed.** The full read is three calls a night and heals itself: a missed night is caught by the next. The change feed must never miss an event, and it carries the field that changed only since September 2025.
 - **The ministry is not stamped on documents.** A document is filtered by its organisations' org numbers, and the ministry is looked up when the question is asked. That way a reorganisation needs no re-ingest, and an old document is not given today's ministry.
 
@@ -70,3 +71,4 @@ The platform keeps a copy of the state's organisation, read from the authorities
 - Built since (issue 620): KUDOS documents keep `owner_orgnr` and `recipient_orgnr`, and an operator fills them on stored documents with `knowledge.fields` (ADR 0042). A dataset declares both as filters to search by them.
 - Built since (issue 621): the tool `state-organisation@1` and the kept org-number filter. A service uses it by granting it; its instructions should let the model treat the register as a source.
 - The tool cannot tell what changed in the organisation over time; that needs its own action.
+- Built since (issue 1284): the worker keeps every row of the state accounts and the appropriations, and `state-accounts@1` sums them (ADR 0082). Its agency filters take the org numbers this tool's `find` gives.

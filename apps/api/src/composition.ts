@@ -19,6 +19,7 @@ import {
   createFlags,
   type DatasetDrops,
   type KnowledgeOrphans,
+  type StateAccountsStore,
 } from '@genai/composition';
 import type { FlagKey } from '@genai/contracts/flags';
 import {
@@ -692,6 +693,8 @@ export interface PlatformInput {
   configurables?: ConfigurablesInput;
   /** Finished drops of deleted datasets on the knowledge database, which free their ids (issue 250). */
   datasetDrops?: DatasetDrops;
+  /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
+  stateAccounts?: StateAccountsStore;
   /** Data on the knowledge server the catalog has never known, as the nightly check lists it (issue 250). */
   knowledgeOrphans?: Pick<KnowledgeOrphans, 'list'>;
   knowledgeServer?: KnowledgePools;
@@ -1548,6 +1551,7 @@ export const createPlatform = async (input: PlatformInput) => {
     vault,
     configEntries,
     ...(input.datasetDrops ? { datasetDrops: input.datasetDrops } : {}),
+    ...(input.stateAccounts ? { stateAccounts: input.stateAccounts } : {}),
     settings,
     definitions: input.definitions,
     policy: ({ namesOf, catalog }) =>
