@@ -208,8 +208,11 @@
                       <code>suggestions</code>, <code>followUps</code> (the current look only),
                       <code>disclaimer</code>, <code>copy</code>, <code>feedback</code> (off; needs
                       <code>channel:feedback</code>), <code>variantPicker</code> (needs
-                      <code>service:variants</code>), <code>attachments</code> (kommer; needs
-                      <code>service:documents</code>)
+                      <code>service:variants</code>), <code>attachments</code> («Filer i samtalen»:
+                      not a layout setting but the definition's
+                      <code>spec.uploads.conversation</code>, offered where the strategy searches:
+                      <code>agent-loop</code>, <code>rag-single-shot</code> and
+                      <code>step-flow</code>)
                     </td>
                   </tr>
                   <tr>
@@ -497,6 +500,16 @@
                 a block or an option on, whether it is coming, and the needs that are not met, for
                 the reason beside it. <code>needMet</code> answers one need.
               </li>
+              <li>
+                An option with <code>definition</code> is a field of the service definition, which
+                the host's builder writes, and never in force from the layout. Chat's
+                <code>attachments</code> is the first: the portal draws it as «Filer i samtalen»
+                under «Valg for Samtale», on with <code>uploads.conversation</code> or the old
+                <code>knowledge.runtimeDocuments</code> (<code>takesConversationFiles</code> in
+                <code>@genai/definitions</code>), and writes <code>uploads.conversation</code>;
+                turned off, it turns the old field off too. Where the strategy cannot search, it
+                says so instead of a switch.
+              </li>
             </ul>
           </div>
           <div class="wide">
@@ -519,6 +532,19 @@
               <li>
                 No block imports the catalogue, and a test keeps it so: a host that draws one block
                 takes no builder along.
+              </li>
+              <li>
+                Files in a conversation are a setting of the service, not of its layout: the
+                assistant shows «+» from what <code>/v1/models</code> says the service takes, so a
+                layout switch beside it would say nothing (#1170).
+              </li>
+              <li>
+                The preview offers «+» too, from the draft's own
+                <code>uploads.conversation</code> and <code>input.accepts</code>, and the playground
+                reads its files through the same intake as a question's. It keeps no conversation,
+                so it reads every file whole, sends a thread's files again with each question, and
+                refuses one too long to read whole with <code>document_too_long</code> instead of
+                searching it (#1170).
               </li>
             </ul>
           </div>

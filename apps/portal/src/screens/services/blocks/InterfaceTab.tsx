@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { ApiClient } from '../../../api';
 import { useT } from '../../../i18n';
 import { useServiceAddress } from '../../service/service-address';
+import { conversationFilesOf, type ConversationFiles } from './BlocksPanel';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
 import { usePreviewTheme } from './previewTheme';
@@ -41,6 +42,7 @@ export const InterfaceTab = ({
   files,
   narrow,
   onLayout,
+  onConversationFiles,
   fullscreen,
   backHref,
   adding,
@@ -62,6 +64,8 @@ export const InterfaceTab = ({
   narrow: boolean;
   /** Writes a layout into the draft; without it the builder changes nothing that is kept. */
   onLayout?: ((layout: AssistantLayout) => void) | undefined;
+  /** Writes Chat's files switch into the draft (`spec.uploads.conversation`, #1170). */
+  onConversationFiles?: ((on: boolean) => void) | undefined;
   /** The preview on its own, larger. */
   fullscreen: boolean;
   backHref: string;
@@ -171,6 +175,9 @@ export const InterfaceTab = ({
       shown={shown}
       pinned={pinned}
       readOnly={readOnly}
+      conversationFiles={
+        onConversationFiles ? conversationFilesOf(definition, onConversationFiles) : undefined
+      }
       refs={
         actions ? (
           <FromLibrary
@@ -251,6 +258,7 @@ const InterfaceBuilder = ({
   pinned,
   readOnly,
   refs,
+  conversationFiles,
 }: {
   start: BlocksStart | undefined;
   facts: ServiceFacts | undefined;
@@ -269,6 +277,7 @@ const InterfaceBuilder = ({
   pinned: readonly PinnedRef[];
   readOnly: boolean;
   refs?: ReactNode;
+  conversationFiles?: ConversationFiles | undefined;
 }) => {
   const [first] = useState(start);
   const pins = useRef(pinned);
@@ -316,6 +325,7 @@ const InterfaceBuilder = ({
       onFullscreen={onFullscreen}
       refs={refs}
       readOnly={readOnly}
+      conversationFiles={conversationFiles}
     />
   );
 };

@@ -170,6 +170,7 @@ export class PostgresThreadRetention implements ThreadRetentionStore {
     );
     for (const { id } of removed.rows)
       await this.keys.erase(cutoff.tenant, threadScope(id), 'retention');
+    if (removed.rows.length) await cutoff.onRemoved?.(removed.rows.map((r) => r.id));
     return removed.rows.length;
   }
 }

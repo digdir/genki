@@ -8,6 +8,7 @@ import {
   type KeptRefusal,
   type KeptStatus,
   type KeptTurn,
+  type NewConversationFile,
   type NewKeptDocument,
 } from '@genai/jobs';
 import type { Pool, PoolClient } from 'pg';
@@ -21,8 +22,10 @@ export const keptDocumentScope = (id: string) => `kept-document:${id}`;
 interface Row {
   tenant: string;
   id: string;
-  user_id: string;
+  user_id: string | null;
   project_id: string | null;
+  conversation: string | null;
+  folder: string | null;
   name: Buffer;
   media_type: string;
   size: string;
@@ -34,7 +37,7 @@ interface Row {
 }
 
 const columns =
-  'tenant, id, user_id, project_id, name, media_type, size, status, reason, deleted_by, created_at, last_used';
+  'tenant, id, user_id, project_id, conversation, folder, name, media_type, size, status, reason, deleted_by, created_at, last_used';
 
 const aad = (tenant: string, id: string) => `kept-document:${tenant}\u0000${id}`;
 
@@ -59,8 +62,10 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
     return {
       tenant: row.tenant,
       id: row.id,
-      user: row.user_id,
+      ...(row.user_id === null ? {} : { user: row.user_id }),
       ...(row.project_id === null ? {} : { project: row.project_id }),
+      ...(row.conversation === null ? {} : { conversation: row.conversation }),
+      ...(row.folder === null ? {} : { folder: row.folder }),
       name,
       mediaType: row.media_type,
       size: Number(row.size),
@@ -117,6 +122,69 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
       const [row] = rows;
       if (!row) throw new Error('the kept document was not added');
       return this.#document(row, client);
+    });
+  }
+
+  addConversationFile(tenant: string, file: NewConversationFile) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const key = await this.keys.get(tenant, keptDocumentScope(file.id), true, client);
+      if (!key) throw new Error('no content key');
+      const { rows } = await client.query<Row>(
+        `insert into kept_documents (tenant, id, conversation, folder, name, media_type, size, status, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, 'reading', coalesce($8::timestamptz, now())) returning ${columns}`,
+        [
+          tenant,
+          file.id,
+          file.conversation,
+          file.folder,
+          seal(key, Buffer.from(file.name), aad(tenant, file.id)),
+          file.mediaType,
+          file.size,
+          file.uploadedAt ?? null,
+        ],
+      );
+      const [row] = rows;
+      if (!row) throw new Error('the conversation file was not added');
+      return this.#document(row, client);
+    });
+  }
+
+  conversationFiles(tenant: string, conversation: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<Row>(
+        `select ${columns} from kept_documents
+         where tenant = $1 and conversation = $2 and status <> 'deleting'
+         order by created_at, id`,
+        [tenant, conversation],
+      );
+      return Promise.all(rows.map((row) => this.#document(row, client)));
+    });
+  }
+
+  markConversationFileDeleting(tenant: string, id: string) {
+    if (!documentId.test(id)) return Promise.resolve(false);
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rowCount } = await client.query(
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, 'user')
+         where tenant = $1 and id = $2 and conversation is not null`,
+        [tenant, id],
+      );
+      return (rowCount ?? 0) > 0;
+    });
+  }
+
+  markConversationDeleting(
+    tenant: string,
+    conversation: string,
+    by: Exclude<KeptDeleter, 'admin'>,
+  ) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting', deleted_by = coalesce(deleted_by, $3)
+         where tenant = $1 and conversation = $2 returning id`,
+        [tenant, conversation, by],
+      );
+      return rows.map((r) => r.id);
     });
   }
 
@@ -247,13 +315,33 @@ export class PostgresKeptDocuments implements KeptDocumentStore {
         `update kept_documents k
            set status = 'deleting',
                deleted_by = case when k.last_used < $2 then 'retention' else 'user' end
-         where k.tenant = $1 and k.status <> 'deleting'
+         where k.tenant = $1 and k.status <> 'deleting' and k.conversation is null
            and (k.last_used < $2 or (k.project_id is not null and not exists (
              select 1 from user_projects p where p.tenant = k.tenant and p.id = k.project_id)))
          returning k.id`,
         [tenant, before],
       );
       return rows.map((r) => r.id);
+    });
+  }
+
+  markConversationFilesExpired(tenant: string, cutoff: (folder: string) => string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const { rows } = await client.query<{ id: string; folder: string | null; created_at: Date }>(
+        `select id, folder, created_at from kept_documents
+         where tenant = $1 and conversation is not null and status <> 'deleting'`,
+        [tenant],
+      );
+      const expired = rows
+        .filter((r) => r.created_at.toISOString() < cutoff(r.folder ?? ''))
+        .map((r) => r.id);
+      if (expired.length === 0) return [];
+      const marked = await client.query<{ id: string }>(
+        `update kept_documents set status = 'deleting', deleted_by = 'retention'
+         where tenant = $1 and id = any($2::uuid[]) and status <> 'deleting' returning id`,
+        [tenant, expired],
+      );
+      return marked.rows.map((r) => r.id);
     });
   }
 

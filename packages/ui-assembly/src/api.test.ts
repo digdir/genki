@@ -103,6 +103,56 @@ describe("the host's fetch", () => {
   });
 });
 
+describe('files sent with a question (#1170)', () => {
+  it('sends the question’s files to genki as genai_documents, in base64', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+        : json({}),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question: 'Hva sier notatet?',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: false,
+      files: [new File(['hei'], 'notat.txt', { type: 'text/plain' })],
+      signal: new AbortController().signal,
+    }))
+      void _;
+    const [, init] =
+      own.mock.calls.find(([url]) => String(url).endsWith('/chat/completions')) ?? [];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      conversation_id: 't1',
+      genai_documents: [{ name: 'notat.txt', media_type: 'text/plain', data: 'aGVp' }],
+    });
+  });
+
+  it('reads the names of the files a stored question was sent with', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Rapporten', tags: [], created: 1 },
+          messages: [
+            {
+              id: 'q',
+              role: 'user',
+              text: 'Hva sier rapporten?',
+              created: 1,
+              chunks: [],
+              attachments: ['rapport.pdf', 7],
+            },
+            { id: 'a', role: 'assistant', text: 'Fristen er 1. mars.', created: 2, chunks: [] },
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns[0]?.attachments).toEqual(['rapport.pdf']);
+  });
+});
+
 describe('projects', () => {
   it('moves a thread made from a project\u2019s page into the project before its first question', async () => {
     const seen: { method: string; url: string; body?: unknown }[] = [];

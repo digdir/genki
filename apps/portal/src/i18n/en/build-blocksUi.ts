@@ -25,6 +25,7 @@ export const blocksUi = {
     panelMainShort: 'Middle',
     panelRightShort: 'Right',
     plannedNote: '{block} is coming later.',
+    noFileSearch: '{option}: the service’s strategy cannot search files.',
     optionsFor: 'Options for {block}',
     templatesIntro:
       'The templates are common combinations of the design elements. A template fills the areas in the preview, and you can keep building with the design elements. Changing template replaces the layout you have now.',

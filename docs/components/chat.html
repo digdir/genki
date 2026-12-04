@@ -102,9 +102,16 @@
                 questions under it.
               </li>
               <li>
-                <strong>Attachments</strong> (built): a paperclip and drop on the field where the
-                service takes files, the paperclip switched off with «Kommer snart» where uploading
-                is coming, and nothing where the host has no attachments.
+                <strong>Attachments</strong> (built, in the hosted assistant since #1170): «+»
+                (Aksel <code>Plus</code>), named and titled «Last opp dokumenter», and drop on the
+                field where the service takes files; «+» switched off with «Kommer snart» where
+                uploading is coming, and nothing where the host has no attachments. In
+                <code>ui-assembly</code> «+» shows only when the service's row in
+                <code>/v1/models</code> has <code>_documents</code>: picked files are chips until
+                the question is sent, go with it as <code>genai_documents</code>, and their names
+                then stand under the question, also after a reload. Under the answer, each file too
+                long to read whole says «Søkte i rapport.pdf: for lang til å leses hel.», or
+                «rapport.pdf leses fortsatt» while it is still being read.
               </li>
             </ul>
           </div>
@@ -140,14 +147,16 @@
               </li>
               <li>
                 <code>variant</code>: <code>stacked</code>, the default, puts the field over its
-                buttons with a paperclip and a paper plane. <code>inline</code> is the dev-chat
-                boards' (dev-chat-ny-trad and dev-chat-samtale), which the next look of
-                <code>ui-assembly</code> draws: one row with «+» (Aksel <code>Plus</code>) to upload
-                at the start and send, an arrow up (Aksel <code>ArrowUp</code>), at the end, on a
-                frame with a shadow. Its send button is neutral and quiet until there is something
-                to send, then the action's primary button. A question longer than a line goes over
-                the buttons in full width, «+» left and send right, and the field scrolls after six
-                lines. Inline, nothing is drawn for an upload that is coming but not there.
+                buttons with «+» bottom left and a paper plane bottom right. The next look of
+                <code>ui-assembly</code> draws it on the start page, named «Still et spørsmål» with
+                «Skriv her …» in it. <code>inline</code> is the dev-chat boards' (dev-chat-ny-trad
+                and dev-chat-samtale), which the next look of <code>ui-assembly</code> draws in a
+                conversation: one row with «+» (Aksel <code>Plus</code>) to upload at the start and
+                send, an arrow up (Aksel <code>ArrowUp</code>), at the end, on a frame with a
+                shadow. Its send button is neutral and quiet until there is something to send, then
+                the action's primary button. A question longer than a line goes over the buttons in
+                full width, «+» left and send right, and the field scrolls after six lines. Inline,
+                nothing is drawn for an upload that is coming but not there.
               </li>
               <li>
                 <code>label</code>: the field's accessible name, for a host that names it itself, as
@@ -169,8 +178,8 @@
                 <code>actions</code> is where the variant picker goes: kunnskapsassistenten decided
                 on 6 October 2026 that the choice of who answers sits in the question field, like
                 the model choice in claude.ai, not in the conversation's head. Its list opens above
-                the field, a long name ends in an ellipsis, and on a narrow field the paperclip
-                drops «Kommer snart» first.
+                the field, a long name ends in an ellipsis, and on a narrow field the switched-off
+                «+» drops «Kommer snart» first.
               </li>
               <li>
                 The field is controlled, so the draft is the host's: it passes <code>value</code>
@@ -505,13 +514,13 @@
               <li>
                 <strong>Ported, with tests:</strong> Enter sends and Shift+Enter breaks the line,
                 never mid-word in an input method; «Avbryt» in words while the answer comes; nothing
-                is sent while a file uploads, and the block says why; the paperclip, the hidden
-                picker and drop on the field; the switched-off paperclip where uploading is coming;
-                chips from uploading to ready or failed, with «Prøv igjen» only where it can help;
-                three announcements per file and none per percent; focus back in the field after
-                remove, retry and cancel; Ctrl+/ and Cmd+/; «Bla til bunnen», which hands the
-                keyboard on and leaves a tap alone; the greeting as one heading; the suggestions,
-                which fill the field and do not send.
+                is sent while a file uploads, and the block says why; the upload button (a paperclip
+                there, «+» here), the hidden picker and drop on the field; the switched-off button
+                where uploading is coming; chips from uploading to ready or failed, with «Prøv
+                igjen» only where it can help; three announcements per file and none per percent;
+                focus back in the field after remove, retry and cancel; Ctrl+/ and Cmd+/; «Bla til
+                bunnen», which hands the keyboard on and leaves a tap alone; the greeting as one
+                heading; the suggestions, which fill the field and do not send.
               </li>
               <li>
                 <strong>Moved into the block:</strong> focus after cancel and after «Bla til
@@ -564,6 +573,12 @@
               </li>
               <li>Typical answers are long, about one A4 page. Test the layout with that.</li>
               <li>
+                Files for a conversation (#1170): the hosted assistant reads the file to text with
+                the question, so a chip is ready as soon as it is picked; nothing uploads before the
+                question is sent. A type or size the service does not take is refused on the chip
+                before anything is sent, with the types as a reader knows them (PDF, Word, TXT).
+              </li>
+              <li>
                 What the sources don't say is a finding in itself. It gets its own section after the
                 answer,
                 <span class="sample gap" lang="nb">Ikke funnet i kildene</span>, with actions such
@@ -590,8 +605,16 @@
                 >, #796): a stream says <code>genai_reading</code> while the file is read, and the
                 answer lists pages it could not read in <code>skipped_documents</code>. In the
                 portal, Oppsett › Inndata offers text alone or text with PDF and Word, the latter by
-                default. How do the attachment chips show the reading and that warning? The block
-                has no state for either yet.
+                default. The hosted assistant shows what the answer says of a file too long to read
+                whole under the answer (<code>searched_documents</code>), not on a chip. The chips
+                still have no state for <code>genai_reading</code> or
+                <code>skipped_documents</code>.
+              </li>
+              <li>
+                A file the API refuses after sending (<code>document_too_long</code>,
+                <code>document_encrypted</code> and the rest) fails the answer with the API's
+                message; the chip is gone by then. Should the file come back to the field with the
+                message on its chip? The chip's error takes only the block's own reasons today.
               </li>
             </ul>
           </div>

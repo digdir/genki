@@ -175,15 +175,20 @@ const Preview = ({
       {mode === 'try' && problem ? (
         <Alert data-color="warning" data-size="sm">
           <Paragraph data-size="sm">
-            {problem.errors.length > 0
-              ? t('builderBlocks.tryNotReady', {
-                  problems: problem.errors
-                    .map((e) => describeProblem({ ...e, path: e.path.replace(/^setup\./, '') }, t))
-                    .map((p) => `${p.section}: ${p.message}`)
-                    .join(' '),
-                  notStored: t('playground.notStored'),
-                })
-              : titled(problem.title, problem.detail)}
+            {problem.errors.length > 0 && problem.errors.every((e) => e.path.startsWith('input.'))
+              ? // A refused file or question has its own reason; the setup is fine (#1170).
+                problem.errors.map((e) => e.message).join(' ')
+              : problem.errors.length > 0
+                ? t('builderBlocks.tryNotReady', {
+                    problems: problem.errors
+                      .map((e) =>
+                        describeProblem({ ...e, path: e.path.replace(/^setup\./, '') }, t),
+                      )
+                      .map((p) => `${p.section}: ${p.message}`)
+                      .join(' '),
+                    notStored: t('playground.notStored'),
+                  })
+                : titled(problem.title, problem.detail)}
           </Paragraph>
         </Alert>
       ) : null}

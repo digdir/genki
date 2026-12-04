@@ -1,4 +1,5 @@
 export {
+  base64Of,
   createGenkiApi,
   failureOf,
   filterSet,

@@ -25,6 +25,7 @@ export const blocksUi = {
     panelMainShort: 'Midten',
     panelRightShort: 'Høyre',
     plannedNote: '{block} kommer senere.',
+    noFileSearch: '{option}: fremgangsmåten tjenesten bruker, kan ikke søke i filer.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'Malene er vanlige sammensetninger av designelementene. Malen fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte mal erstatter oppsettet du har nå.',

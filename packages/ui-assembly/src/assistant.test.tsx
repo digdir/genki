@@ -1829,11 +1829,12 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     expect(followUp.getAttribute('placeholder')).toBe('Spør videre …');
   });
 
-  it('draws the dev-chat boards’ field, one row with send as an arrow, one line high in a conversation', async () => {
+  it('draws the big field on the start page, and in a conversation one row with send as an arrow, one line high', async () => {
     drawNext();
     await opened();
     const frame = () => document.querySelector('.uib-composer-frame');
-    expect(frame()?.getAttribute('data-variant')).toBe('inline');
+    // #1170 Q13: the start page's field is the stacked one, with «+» and send under it.
+    expect(frame()?.getAttribute('data-variant')).toBe('stacked');
     const chat = () => document.querySelector<HTMLElement>('.uia-chat');
     expect(chat()?.style.getPropertyValue('--genai-composer-field-min-block-size')).toBe('');
     await ask();

@@ -82,7 +82,11 @@ export const draftServiceOf = (capabilityId: string): string | undefined => {
   return parts.length === 3 ? parts[1] : undefined;
 };
 
-export type DraftInputPart = { kind: 'text'; text: string } | { kind: 'file'; blob: string };
+export type DraftInputPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'file'; blob: string }
+  /** A file sent with the question, already read by the intake as a real question's is (#1170). */
+  | { kind: 'read'; part: Part };
 
 export interface DraftRunInput {
   principal: Principal;
@@ -318,6 +322,10 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
     for (const [i, part] of parts.entries()) {
       if (part.kind === 'text') {
         out.push(textPart(part.text));
+        continue;
+      }
+      if (part.kind === 'read') {
+        out.push(part.part);
         continue;
       }
       const info = await deps.blobs.head({ tenant, path: part.blob });

@@ -902,6 +902,110 @@ describe('the playground', () => {
     expect(JSON.stringify(model.seen.at(-1))).toContain('Lagret i lekeplassen');
   });
 
+  describe("a question's files in the builder's preview (#1170)", () => {
+    const takingFiles = () => {
+      const definition = service('svar', 'Svar på bokmål.');
+      return { ...definition, spec: { ...definition.spec, uploads: { conversation: true } } };
+    };
+    const draft = (definition: unknown) => ({
+      service: { id: 'svar', version: 'draft', definition },
+      output: 'text',
+    });
+    const file = (name: string, text: string, mediaType = 'text/plain') => ({
+      name,
+      mediaType,
+      data: Buffer.from(text).toString('base64'),
+    });
+
+    it('are read whole into the run beside the question, and none is kept', async () => {
+      const { blobs, model, run } = await boot();
+
+      const res = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hvem søker?', files: [file('søknad.txt', 'Søker: Eksempel IL')] },
+      });
+
+      expect(res.status).toBe(200);
+      const prompt = JSON.stringify(model.seen.at(-1));
+      expect(prompt).toContain('Hvem søker?');
+      expect(prompt).toContain('Søker: Eksempel IL');
+      expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
+    });
+
+    it('a file too long to read whole is refused with document_too_long, as without a conversation', async () => {
+      const { model, run } = await boot();
+      const asked = model.seen.length;
+
+      const res = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hva står her?', files: [file('stor.txt', 'x'.repeat(100_001))] },
+      });
+
+      expect(res.status).toBe(422);
+      expect(JSON.stringify(res.body)).toContain('100001 characters');
+      expect(model.seen.length).toBe(asked);
+    });
+
+    it('a draft that takes no files, or not this type, refuses them', async () => {
+      const { model, run } = await boot();
+      const asked = model.seen.length;
+
+      const none = await run({
+        setup: draft(service('svar', 'Svar på bokmål.')),
+        input: { text: 'Hvem søker?', files: [file('søknad.txt', 'Søker: Eksempel IL')] },
+      });
+      const wrongType = await run({
+        setup: draft(takingFiles()),
+        input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+      });
+
+      expect([none.status, wrongType.status]).toEqual([415, 415]);
+      expect(model.seen.length).toBe(asked);
+    });
+
+    it("a refused file is named in the caller's language", async () => {
+      const { app } = await boot();
+      const refusal = async (language: string) => {
+        const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer kari',
+            'accept-language': language,
+          },
+          body: JSON.stringify({
+            setup: draft(takingFiles()),
+            input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+          }),
+        });
+        return JSON.stringify(await res.json());
+      };
+
+      expect(await refusal('nb')).toContain('data.csv: tjenesten tar ikke filer av typen text/csv');
+      expect(await refusal('en')).toContain('data.csv: the service takes no text/csv files');
+    });
+
+    it("a file too long to read whole is refused in the caller's language", async () => {
+      const { app } = await boot();
+      const res = await app.request(`/tenants/${tenant}/playground/runs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer kari',
+          'accept-language': 'nb',
+        },
+        body: JSON.stringify({
+          setup: draft(takingFiles()),
+          input: { text: 'Hva står her?', files: [file('stor.txt', 'x'.repeat(100_001))] },
+        }),
+      });
+
+      expect(JSON.stringify(await res.json())).toContain(
+        'Filene har 100001 tegn tekst, og et spørsmål kan ta høyst 100000.',
+      );
+    });
+  });
+
   it('a PDF tried in the playground is read through the same intake as a question', async () => {
     const { model, run } = await boot();
     const pdf = (text: string) =>

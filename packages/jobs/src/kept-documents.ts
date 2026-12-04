@@ -53,8 +53,15 @@ export const keptLoginOf = (principal: Principal | undefined): KeptLogin | undef
 export interface KeptDocument {
   tenant: string;
   id: string;
-  /** The random user id the login was given; never a name, a subject or an identity number. */
-  user: string;
+  /**
+   * The random user id the login was given; never a name, a subject or an identity number. A
+   * searched conversation file has none: it belongs to its conversation (#1170).
+   */
+  user?: string;
+  /** A conversation file too big for the prompt: its conversation, whose scope its chunks carry (#1170). */
+  conversation?: string;
+  /** A conversation file's upload folder in the blob store, deleted with the file. */
+  folder?: string;
   name: string;
   /** The login's own project the document belongs to; without one it is in «Dine dokumenter». */
   project?: string;
@@ -73,6 +80,19 @@ export interface NewKeptDocument {
   user: string;
   /** The caller's own project, found by the route; `add` refuses one deleted meanwhile. */
   project?: string;
+  name: string;
+  mediaType: string;
+  size: number;
+}
+
+/** A conversation file too big for the prompt, searched in its conversation only (ADR 0077, #1170). */
+export interface NewConversationFile {
+  id: string;
+  conversation: string;
+  /** Its upload folder, `run-documents/<service>/conversations/c-<conversation>/<upload>`. */
+  folder: string;
+  /** When its upload was stored, if before now: its `createdAt`, which its retention counts from. */
+  uploadedAt?: string;
   name: string;
   mediaType: string;
   size: number;
@@ -103,6 +123,18 @@ export interface KeptDocumentStore {
   markProjectDeleting(tenant: string, user: string, project: string): Promise<string[]>;
   /** Any document of the tenant, for the worker; `deleting` ones too. */
   find(tenant: string, id: string): Promise<KeptDocument | undefined>;
+  /** Adds a searched conversation file, `reading` until the worker has written its chunks (#1170). */
+  addConversationFile(tenant: string, file: NewConversationFile): Promise<KeptDocument>;
+  /** A conversation's searched files, without those being deleted. */
+  conversationFiles(tenant: string, conversation: string): Promise<KeptDocument[]>;
+  /** Marks one searched conversation file `deleting`, as its user asked; false when it is none (#1170). */
+  markConversationFileDeleting(tenant: string, id: string): Promise<boolean>;
+  /** Marks every searched file of a conversation `deleting`, and gives their ids (#1170 Q1). */
+  markConversationDeleting(
+    tenant: string,
+    conversation: string,
+    by: Exclude<KeptDeleter, 'admin'>,
+  ): Promise<string[]>;
   /** Ends a reading; false when the document is no longer `reading`. */
   settle(
     tenant: string,
@@ -118,6 +150,14 @@ export interface KeptDocumentStore {
    * gone (a project delete stopped before its documents were marked), and gives their ids.
    */
   markIdleDeleting(tenant: string, before: string): Promise<string[]>;
+  /**
+   * Marks the tenant's searched conversation files uploaded before the cutoff of their upload folder
+   * `deleting`, by the retention job, and gives their ids (ADR 0077, #1170).
+   */
+  markConversationFilesExpired(
+    tenant: string,
+    cutoff: (folder: string) => string,
+  ): Promise<string[]>;
   /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
   deleting(tenant: string): Promise<string[]>;
   /** Restarts the idle clock of the user's documents. */
@@ -184,14 +224,32 @@ export const keptFolder = (user: string, document: string) => `users/${user}/${d
  * project id can start with `-` or `_`, which a blob path segment may not, so its segment is
  * `p-<id>`.
  */
-export const keptFolderOf = (document: { user: string; id: string; project?: string }) =>
-  document.project === undefined
-    ? keptFolder(document.user, document.id)
-    : `projects/p-${document.project}/${document.id}`;
+export const keptFolderOf = (document: {
+  user?: string;
+  id: string;
+  project?: string;
+  /** A searched conversation file's upload folder, deleted with the file (#1170). */
+  folder?: string;
+}) =>
+  document.folder ??
+  (document.project === undefined
+    ? keptFolder(document.user ?? '', document.id)
+    : `projects/p-${document.project}/${document.id}`);
 
-/** The scope a document's chunks carry in the private space: `project:<id>` or `user:<id>`. */
-export const keptScopeOf = (document: { user: string; project?: string }) =>
-  document.project === undefined ? `user:${document.user}` : `project:${document.project}`;
+/**
+ * The scope a document's chunks carry in the private space: `conversation:<id>` for a searched
+ * conversation file (#1170), else `project:<id>` or `user:<id>`.
+ */
+export const keptScopeOf = (document: {
+  user?: string;
+  project?: string;
+  conversation?: string;
+}) =>
+  document.conversation !== undefined
+    ? `conversation:${document.conversation}`
+    : document.project === undefined
+      ? `user:${document.user ?? ''}`
+      : `project:${document.project}`;
 
 /** Who deleted a kept document, as the audit log names it. */
 export type KeptDeleter = 'user' | 'admin' | 'retention';
@@ -254,6 +312,11 @@ export interface KeptRetentionDeps {
   tenants: () => Promise<string[]>;
   /** The organisation's `uploads.keptIdleDays`. */
   idleDays: (tenant: string) => number;
+  /**
+   * When a searched conversation file in this upload folder was uploaded too long ago to keep: its
+   * service's retention period, counted from upload (ADR 0077, ADR 0011).
+   */
+  uploadCutoff?: (tenant: string, folder: string) => string;
   /** Sends `kept.delete`; the nightly run finishes a delete whose job was lost. */
   sendDelete: (job: KeptJob) => Promise<unknown>;
   now?: () => Date;
@@ -270,6 +333,11 @@ export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
   for (const tenant of await deps.tenants()) {
     const before = new Date(now.getTime() - deps.idleDays(tenant) * 86_400_000).toISOString();
     expired += (await deps.store.markIdleDeleting(tenant, before)).length;
+    const cutoff = deps.uploadCutoff;
+    if (cutoff)
+      expired += (
+        await deps.store.markConversationFilesExpired(tenant, (folder) => cutoff(tenant, folder))
+      ).length;
     for (const document of await deps.store.deleting(tenant)) {
       await deps.sendDelete({ tenant, document });
       resent += 1;

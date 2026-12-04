@@ -681,7 +681,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           ) +
           skillCatalog(skills) +
           (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
-          attachedNote(workspace.attached, Boolean(searchable)) +
+          attachedNote(workspace.attached, Boolean(searchable), input) +
           `\n\n${untrustedDataNote(config.languages)}`,
       },
       ...history.map((h) => ({ role: h.role, content: h.text })),

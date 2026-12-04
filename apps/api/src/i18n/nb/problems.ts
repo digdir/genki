@@ -94,6 +94,11 @@ export const problems = defineNamespace({
   noSuchService: 'tjenesten finnes ikke',
   noFile: 'ingen fil {file}',
   noFileAtAll: 'ingen fil',
+  fileTypeNotTaken: '{name}: tjenesten tar ikke filer av typen {type}',
+  fileLargerThan: '{name} er større enn {maxBytes} byte',
+  filesTooLong: 'Filene har {total} tegn tekst, og et spørsmål kan ta høyst {budget}.',
+  filesTooLongNoConversation:
+    'Filene har {total} tegn tekst, og et spørsmål kan ta høyst {budget}. Send genai_conversation: true for å ha filene i en samtale, der en fil som er for lang til å leses hel, blir søkt i.',
   exists: '{id} finnes',
   noKindId: 'ingen {kind} {id}',
   reasonTooShortTitle: 'Begrunnelsen er for kort',

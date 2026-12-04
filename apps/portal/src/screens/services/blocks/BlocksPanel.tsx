@@ -7,6 +7,7 @@ import {
   Switch,
   Tag,
 } from '@digdir/designsystemet-react';
+import { strategySearchesFiles, takesConversationFiles } from '@genai/definitions/uploads';
 import { SchemaForm, type UiSchema, type Value } from '@genai/schema-forms';
 import {
   blockSpec,
@@ -107,6 +108,33 @@ const groups: { zone: Zone; legend: PlainKey }[] = [
 
 const reasons = (t: T, needs: readonly Need[]) => needs.map((need) => t(needKey(need))).join(' ');
 
+/** Chat's «Filer i samtalen»: the definition's `spec.uploads.conversation`, not a layout setting. */
+export interface ConversationFiles {
+  on: boolean;
+  /** The service's strategy searches, so a file too long to read whole can be searched (#1170 Q6). */
+  offered: boolean;
+  onChange: (on: boolean) => void;
+}
+
+/** The switch as a draft has it: on with the new field or the old `knowledge.runtimeDocuments`. */
+export const conversationFilesOf = (
+  definition: Record<string, unknown>,
+  onChange: (on: boolean) => void,
+): ConversationFiles => {
+  const spec = (definition.spec ?? {}) as { strategy?: { id?: unknown } };
+  return {
+    on: takesConversationFiles(spec),
+    offered: strategySearchesFiles(spec.strategy?.id),
+    onChange,
+  };
+};
+
+/** An option the definition holds, which the layout's settings do not draw. */
+const inDefinition = (id: BlockId, option: string) => {
+  const spec = blockSpec(id).options.find((o) => o.id === option);
+  return spec?.kind === 'switch' && spec.definition !== undefined;
+};
+
 /** The person's choice of a block the draft cannot back yet, let go: it stays off. */
 const release = (state: BuilderState, id: BlockId, zone: Zone): BuilderState => {
   const held = (state.held ?? []).filter((e) => !(e.zone === zone && e.placed.block === id));
@@ -119,16 +147,21 @@ const BlockOptions = ({
   state,
   facts,
   onChange,
+  conversationFiles,
 }: {
   id: BlockId;
   state: BuilderState;
   facts: ServiceFacts | undefined;
   onChange: (next: BuilderState) => void;
+  conversationFiles: ConversationFiles | undefined;
 }) => {
   const t = useT();
-  const options = blockSpec(id).options;
+  const options = blockSpec(id).options.filter((o) => !inDefinition(id, o.id));
   const offered = options.filter((o) => optionOfferOf(id, o.id, facts).offered);
   const value = settingsOf(state.layout, id);
+  // Where nothing writes the definition, such as the playground, its switches are not drawn.
+  const files = id === 'chat' ? conversationFiles : undefined;
+  const filesLabel = t(optionKey('chat', 'attachments'));
   const notes = options.flatMap((option) => {
     const offer = optionOfferOf(id, option.id, facts);
     const label = t(optionKey(id, option.id));
@@ -165,6 +198,18 @@ const BlockOptions = ({
             }
           />
         ) : null}
+        {files?.offered ? (
+          <Switch
+            label={filesLabel}
+            description={t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)}
+            checked={files.on}
+            onChange={() => files.onChange(!files.on)}
+          />
+        ) : files ? (
+          <Paragraph data-size="sm" className="meta">
+            {t('builderBlocks.noFileSearch', { option: filesLabel })}
+          </Paragraph>
+        ) : null}
         {notes.map((note) => (
           <Paragraph key={note} data-size="sm" className="meta">
             {note}
@@ -179,11 +224,14 @@ export const BlocksPanel = ({
   state,
   facts,
   onChange,
+  conversationFiles,
 }: {
   state: BuilderState;
   /** What the draft can back; without it every built block is offered. */
   facts?: ServiceFacts | undefined;
   onChange: (next: BuilderState) => void;
+  /** Chat's files switch, where the builder writes the draft's definition. */
+  conversationFiles?: ConversationFiles | undefined;
 }) => {
   const t = useT();
   return (
@@ -238,7 +286,13 @@ export const BlocksPanel = ({
                     onChange={() => onChange(toggled())}
                   />
                   {here && at[0] === zone && spec.options.length > 0 ? (
-                    <BlockOptions id={id} state={state} facts={facts} onChange={onChange} />
+                    <BlockOptions
+                      id={id}
+                      state={state}
+                      facts={facts}
+                      onChange={onChange}
+                      conversationFiles={conversationFiles}
+                    />
                   ) : null}
                 </Fragment>
               );

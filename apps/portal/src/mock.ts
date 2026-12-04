@@ -1,3 +1,4 @@
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import { buildExampleUsage, exampleProjects, quotaTokensPerMonth } from './data/usage';
 import { newServiceResidency } from './data/service-form';
 import { platformStepBlocks } from './mock/step-blocks';
@@ -813,10 +814,9 @@ const readableTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/j
 const mockFileInput = (definition: unknown) => {
   const spec = (definition as { spec?: ServiceSpec } | undefined)?.spec;
   const accepts = spec?.input.accepts ?? [];
-  const documents =
-    spec?.knowledge?.runtimeDocuments === true
-      ? accepts.filter((type) => readableTypes.includes(type))
-      : [];
+  const documents = takesConversationFiles(spec)
+    ? accepts.filter((type) => readableTypes.includes(type))
+    : [];
   const media = accepts.filter((type) => type.startsWith('audio/') || type.startsWith('image/'));
   return {
     documents: documents.length ? { accepts: documents, maxBytes: 2097152, maxCount: 5 } : null,

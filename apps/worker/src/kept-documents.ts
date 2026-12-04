@@ -1,8 +1,10 @@
 import { chunkDocument, type ChunkDocumentConfig } from '@genai/ingest';
 import {
+  conversationChunks,
+  conversationChunksName,
   keptFolderOf,
-  keptScopeOf,
   keptReadingMs,
+  keptScopeOf,
   keptReadQueue,
   queueWork,
   type KeptDocumentStore,
@@ -77,8 +79,11 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
       status: 'refused',
       reason: 'document_conversion_timeout',
     });
-  if (now() >= deadline) return void (await timedOut());
   const folder = `${keptFolderOf(document)}/`;
+  // The run cut and embedded a conversation file already; a later turn may send it long after upload.
+  if (document.conversation !== undefined)
+    return writeConversationFile(deps, job, document.conversation, folder);
+  if (now() >= deadline) return void (await timedOut());
   const upload = (await deps.blobs.list(job.tenant, folder)).find(
     (b) => !b.path.slice(folder.length).includes('/'),
   );
@@ -146,6 +151,54 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
     return;
   }
   deps.log?.('kept document read', { tenant: job.tenant, chunks: pieces.length });
+};
+
+/**
+ * Writes a searched conversation file's chunks, which its run cut and embedded (#1170), into its
+ * conversation's scope, then `ready`. Without them yet, the job is tried again.
+ */
+const writeConversationFile = async (
+  deps: KeptReadDeps,
+  job: KeptJob,
+  conversation: string,
+  folder: string,
+) => {
+  const stored = await deps.blobs.get({
+    tenant: job.tenant,
+    path: `${folder}${conversationChunksName}`,
+  });
+  if (!stored) throw new Error('the conversation file is not embedded yet');
+  const read = conversationChunks.safeParse(
+    JSON.parse(new TextDecoder().decode(stored.body)) as unknown,
+  );
+  if (!read.success) {
+    await deps.store.settle(job.tenant, job.document, {
+      status: 'refused',
+      reason: 'unsupported_document_type',
+    });
+    return;
+  }
+  const { model, chunks } = read.data;
+  await deps.chunks.replace({
+    tenant: job.tenant,
+    scope: `conversation:${conversation}`,
+    document: job.document,
+    ...(model ? { model } : {}),
+    chunks: chunks.map((chunk, position) => ({
+      id: `${job.document}#${position}`,
+      position,
+      text: chunk.text,
+      ...(chunk.page === undefined ? {} : { page: chunk.page }),
+      ...(chunk.vector ? { vector: chunk.vector } : {}),
+    })),
+  });
+  if (!(await deps.store.settle(job.tenant, job.document, { status: 'ready' }))) {
+    const current = await deps.store.find(job.tenant, job.document);
+    if (!current || current.status === 'deleting')
+      await deps.chunks.remove(job.tenant, job.document);
+    return;
+  }
+  deps.log?.('conversation file written', { tenant: job.tenant, chunks: chunks.length });
 };
 
 export const keptReadWork = (deps: KeptReadDeps, concurrency = 2): QueueWork =>

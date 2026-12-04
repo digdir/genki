@@ -35,6 +35,8 @@ import {
   type BlockId,
   type Channel,
   type ColorScheme,
+  type ComposerAttachment,
+  type ComposerAttachments,
   type ConversationScope,
   type ConversationTarget,
   type ConversationTurn,
@@ -181,6 +183,48 @@ interface Asking {
   fromField?: boolean | undefined;
   /** Asked in Dokumentvisning, about this document, as the block hands it over. */
   about?: DocumentQuestion | undefined;
+  /** Files sent with it, from the field's chips (#1170). */
+  files?: readonly File[] | undefined;
+}
+
+/** What `/v1/models` says the service takes with a question (`_documents`), when it takes files. */
+interface FileUploads {
+  accepts: readonly string[];
+  maxBytes: number;
+  maxCount: number;
+}
+
+const uploadsOf = (row: ModelRow | undefined): FileUploads | undefined => {
+  const raw = row?._documents;
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { accepts, max_bytes: maxBytes, max_count: maxCount } = raw as Record<string, unknown>;
+  const types = Array.isArray(accepts)
+    ? accepts.filter((type): type is string => typeof type === 'string')
+    : [];
+  if (types.length === 0) return undefined;
+  return {
+    accepts: types,
+    // genki's limits for every file sent with a question (ADR 0077) when the row says none.
+    maxBytes: typeof maxBytes === 'number' ? maxBytes : 10 * 1024 * 1024,
+    maxCount: typeof maxCount === 'number' ? maxCount : 5,
+  };
+};
+
+// A type as a reader knows it: PDF, Word, TXT.
+const typeNames: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word',
+  'text/plain': 'TXT',
+  'text/markdown': 'Markdown',
+  'text/csv': 'CSV',
+  'application/json': 'JSON',
+};
+const typeName = (type: string) => typeNames[type] ?? (type.split('/')[1] ?? type).toUpperCase();
+
+/** A file in the field before it is sent: ready to go with the question, or refused and why. */
+interface PickedFile {
+  item: ComposerAttachment;
+  file?: File | undefined;
 }
 
 /** An answer on its way, with the turns of the thread it was asked in. */
@@ -1079,6 +1123,44 @@ export const useAssistant = ({
   }, [signedOut, draftOwner, draft, service]);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const [focusField, setFocusField] = useState(0);
+
+  // Files for the next question (#1170): sent with it, as the service's `_documents` allows.
+  const uploads = useMemo(
+    () => uploadsOf((models ?? []).find((row) => row.id === model)),
+    [models, model],
+  );
+  const [picked, setPicked] = useState<readonly PickedFile[]>([]);
+  const pickedCount = useRef(0);
+  const addFiles = (files: File[]) => {
+    if (!uploads) return;
+    setPicked((before) => {
+      let ready = before.filter((one) => one.file).length;
+      const added = files.map((file): PickedFile => {
+        pickedCount.current += 1;
+        const id = `file-${pickedCount.current}`;
+        const refused = (error: ComposerAttachment['error']) => ({
+          item: { id, name: file.name, status: 'failed' as const, error },
+        });
+        if (!uploads.accepts.includes(file.type)) return refused('wrong-type');
+        if (file.size > uploads.maxBytes) return refused('too-large');
+        // More than the service takes with one question: the upload is refused as failed.
+        if (ready >= uploads.maxCount) return refused('failed');
+        ready += 1;
+        return { item: { id, name: file.name, status: 'ready' }, file };
+      });
+      return [...before, ...added];
+    });
+  };
+  const attachments: ComposerAttachments | undefined = uploads
+    ? {
+        items: picked.map((one) => one.item),
+        onAdd: addFiles,
+        onRemove: (id) => setPicked((before) => before.filter((one) => one.item.id !== id)),
+        accept: uploads.accepts.join(','),
+        types: uploads.accepts.map(typeName),
+        maxBytes: uploads.maxBytes,
+      }
+    : undefined;
   useEffect(() => {
     if (focusField > 0) fieldRef.current?.focus();
   }, [focusField]);
@@ -1094,7 +1176,12 @@ export const useAssistant = ({
    * fails, the question waits in the field, under the failure.
    */
   const send = (question: string, options: Omit<Asking, 'question'> = {}) => {
-    const asking = { question, ...options };
+    // A question from the field takes the field's files with it, and the field is cleared of them.
+    const files = options.fromField
+      ? picked.flatMap((one) => (one.file ? [one.file] : []))
+      : undefined;
+    if (options.fromField && picked.length) setPicked([]);
+    const asking = { question, ...options, ...(files?.length ? { files } : {}) };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
       return;
@@ -1113,7 +1200,7 @@ export const useAssistant = ({
     // `start` is new on every render; what it waits for is what starts it.
   }, [waiting, models, modelsFailed, ownerKnown, ownerLost, working, view]);
 
-  const start = async ({ question: typed, replaces, fromField, about }: Asking) => {
+  const start = async ({ question: typed, replaces, fromField, about, files }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
     // Taken once: a new thread is made in the project only by the question that makes it.
@@ -1163,6 +1250,7 @@ export const useAssistant = ({
       id,
       question,
       askedAt: Date.now(),
+      ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {
@@ -1211,6 +1299,7 @@ export const useAssistant = ({
         filters: filtersOf(),
         dataset: corpusKey ? { tenant: corpusTenant || tenant, key: corpusKey } : undefined,
         steps: approachOn,
+        ...(files?.length ? { files } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -1238,6 +1327,7 @@ export const useAssistant = ({
           );
         } else if (event.type === 'text') update((a) => ({ ...a, text: a.text + event.text }));
         else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
+        else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
         else if (event.type === 'sources') {
           update((a) => withMarkers({ ...a, sources: event.sources.map(fromWire) }, event.markers));
           offerSources(event.sources.length);
@@ -1253,6 +1343,9 @@ export const useAssistant = ({
                 status: 'complete',
                 created: Date.now(),
                 ...(event.answer.taskId ? { runId: event.answer.taskId } : {}),
+                ...(event.answer.searchedDocuments
+                  ? { searched: event.answer.searchedDocuments }
+                  : {}),
               },
               event.answer.markers,
             ),
@@ -1276,6 +1369,16 @@ export const useAssistant = ({
           setTurns(turns);
           if (!run.thread && turns.length === 0) setView('new');
           if (fromField) setDraft((draft) => (draft.trim() ? draft : typed));
+          // Its files go back in the field too.
+          if (fromField && files?.length)
+            setPicked((now) =>
+              now.length
+                ? now
+                : files.map((file, at) => ({
+                    item: { id: `file-back-${at}`, name: file.name, status: 'ready' as const },
+                    file,
+                  })),
+            );
         }
         return;
       }
@@ -1323,7 +1426,14 @@ export const useAssistant = ({
         const answer = turn.answer;
         return [
           ...(turn.question
-            ? [{ kind: 'question' as const, id: `${turn.id}-q`, text: turn.question }]
+            ? [
+                {
+                  kind: 'question' as const,
+                  id: `${turn.id}-q`,
+                  text: turn.question,
+                  ...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
+                },
+              ]
             : []),
           ...(answer
             ? [
@@ -1562,6 +1672,8 @@ export const useAssistant = ({
     variants,
     model,
     setModel,
+    // The field's files, when the service takes files with a question (#1170).
+    attachments,
     // collection and filter
     corpus,
     corpora,

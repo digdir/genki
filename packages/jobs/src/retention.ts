@@ -13,7 +13,7 @@ import {
   purgeKeptDocuments,
   type KeptRetentionDeps,
 } from './kept-documents.js';
-import { purgeRunDocuments } from './run-documents.js';
+import { purgeRunDocuments, runDocumentFolder } from './run-documents.js';
 import type { TraceDeliveryStore } from './trace-deliveries.js';
 import { schedule, type Clock, type ScheduledJob } from './scheduler.js';
 
@@ -91,10 +91,25 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
           tenant,
           serviceNamed(capabilities, tenant, agent),
         );
+        const kept = deps.kept;
         conversations += await deps.threads.purge({
           tenant,
           agent,
           before: new Date(now.getTime() - policy.payloadDays * dayMs),
+          // A purged conversation's searched files go by the one delete order (ADR 0077, #1170 Q1).
+          ...(kept
+            ? {
+                onRemoved: async (ids: string[]) => {
+                  for (const conversation of ids)
+                    for (const document of await kept.store.markConversationDeleting(
+                      tenant,
+                      conversation,
+                      'retention',
+                    ))
+                      await kept.sendDelete({ tenant, document }).catch(() => undefined);
+                },
+              }
+            : {}),
         });
       }
   }
@@ -121,6 +136,17 @@ export const purgeExpired = async (deps: RetentionDeps): Promise<RetentionRun> =
         idleDays: (tenant) =>
           (deps.settings.effective(tenant)['uploads.keptIdleDays']?.value as number | undefined) ??
           keptIdleDaysDefault,
+        // A searched conversation file lasts its service's retention period from upload, as the
+        // upload itself does in `purgeRunDocuments`, also while its conversation is in use (ADR 0077).
+        uploadCutoff: (tenant, folder) => {
+          const service = folder.split('/').slice(0, 2).join('/');
+          const policy = retentionFor(
+            deps.settings,
+            tenant,
+            capabilities.find((c) => runDocumentFolder(c.capability.descriptor.id) === service),
+          );
+          return new Date(now.getTime() - policy.payloadDays * dayMs).toISOString();
+        },
         now: () => now,
       })
     : { expired: 0, resent: 0 };

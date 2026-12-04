@@ -1,9 +1,11 @@
 import { SettingError } from '@genai/composition';
 import { ConversionRefused, readDoclingOutput, type DocumentConverter } from '@genai/ingest';
+import type { ConversionUnit } from '@genai/port-knowledge';
 import {
   queueWork,
   uploadConvertQueue,
   uploadFolder,
+  uploadPartsName,
   uploadReadingName,
   uploadWaitMs,
   type QueueWork,
@@ -43,7 +45,16 @@ export interface UploadConvertDeps {
   /** The end of the wait kept for the text layer when Docling is too slow: 20 seconds. */
   textLayerMs?: number;
   now?: () => number;
+  /**
+   * The parts of a PDF Docling read (`docling-parts` 3, with the PDF's layout), kept beside the
+   * upload so a file too big for the prompt is cut by its sections (ADR 0077, #1170 Q20). A file
+   * the text layer or mammoth read has none.
+   */
+  parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
 }
+
+/** The parts' path in the upload's folder, beside its reading, so they go with the upload. */
+export { uploadPartsName };
 
 /**
  * Starts `start` and resolves to its result, or to undefined once `ms` have passed or `signal`
@@ -139,16 +150,31 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       const stored = await deps.blobs.get({ tenant, path: upload.path });
       if (!stored) return;
       const readingKey = { tenant, path: `${folder}/${uploadReadingName}` };
-      const reading = await readUpload(deps, stored.body, deadline, job.signal, now);
+      let output: Uint8Array | undefined;
+      const reading = await readUpload(deps, stored.body, deadline, job.signal, now, (o) => {
+        output = o;
+      });
       if (!reading || job.signal.aborted) return;
+      // Written before the reading: a question that finds the reading finds the parts too.
+      const units =
+        output && deps.parts
+          ? await deps.parts(output, stored.body).catch(() => undefined)
+          : undefined;
+      if (units)
+        await deps.blobs.put(
+          { tenant, path: `${folder}/${uploadPartsName}` },
+          new TextEncoder().encode(JSON.stringify({ derivation: 'docling-parts', units })),
+          'application/json',
+        );
       await deps.blobs.put(
         readingKey,
         new TextEncoder().encode(JSON.stringify(reading)),
         'application/json',
       );
-      // A conversation deleted while the file was read keeps none of its text.
+      // A conversation deleted while the file was read keeps none of its text, nor its parts.
       if (!(await deps.blobs.head({ tenant, path: upload.path }))) {
         await deps.blobs.delete(readingKey);
+        await deps.blobs.delete({ tenant, path: `${folder}/${uploadPartsName}` });
         return;
       }
       deps.log?.('upload read', {
@@ -169,6 +195,8 @@ export const readUpload = async (
   deadline: number,
   signal: AbortSignal,
   now: () => number,
+  /** Given Docling's own output, when Docling read the file. */
+  onDoclingOutput?: (output: Uint8Array) => void,
 ): Promise<UploadReading | undefined> => {
   const pdf = isPdf(bytes);
   if (!pdf && !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]))
@@ -204,6 +232,7 @@ export const readUpload = async (
     : undefined;
   // Docling's try, if it still runs, is given up: its client stops asking for a replica.
   if (!viaDocling) gaveUp = true;
+  if (viaDocling?.output) onDoclingOutput?.(viaDocling.output);
   if (signal.aborted) return undefined;
   const conversion =
     viaDocling ??

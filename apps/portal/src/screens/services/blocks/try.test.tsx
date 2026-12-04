@@ -192,6 +192,27 @@ describe('a draft the playground cannot run yet', () => {
     expect(notice.closest('.service-preview-frame')).toBeNull();
   });
 
+  it('shows a refused file by its own reason, not as a setup that is not ready', async () => {
+    const client = fakeClient(() => {
+      throw new ApiError(422, {
+        type: 'about:blank',
+        title: 'Invalid input',
+        status: 422,
+        errors: [
+          {
+            path: 'input.files.0',
+            message: 'Filene har 100001 tegn tekst, og et spørsmål kan ta høyst 100000.',
+          },
+        ],
+      });
+    });
+    render(preview(client, fromTemplate('knowledge-assistant-next').layout));
+    await ask('Hva står her?');
+
+    await screen.findByText(/Filene har 100001 tegn tekst/);
+    expect(screen.queryByText(/Oppsettet er ikke klart/)).toBeNull();
+  });
+
   it('shows only the refusal’s reason: no failed answer, no missing thread, and no thread kept', async () => {
     const client = fakeClient(() => {
       throw new ApiError(422, {

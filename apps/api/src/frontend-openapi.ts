@@ -334,6 +334,17 @@ const ChatResponse = z
       .describe(
         'Pages of an attached PDF with no text, such as scanned ones, and pictures, which the answer did not read (ADR 0077).',
       ),
+    searched_documents: z
+      .array(
+        z.object({
+          name: z.string(),
+          state: z.enum(['searched', 'reading']),
+        }),
+      )
+      .optional()
+      .describe(
+        "The conversation's files too big to read whole, which the run searched instead: `searched` once its text could be searched, `reading` when it was still being read and the answer was made without it; a later question then searches it (ADR 0077, #1170). A stream sends it in a chunk just before the one with `finish_reason: stop`.",
+      ),
     no_answer: z.boolean().optional(),
     notice: z.string().optional(),
     table: z

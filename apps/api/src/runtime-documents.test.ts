@@ -30,6 +30,7 @@ import {
   runtimeDocumentStore,
   runtimeDocumentTypes,
 } from './runtime-documents.js';
+import { documentTypes, modelRowsFromDefinition } from '@genai/ui-blocks/builder';
 import { digdir, files, klarsprak } from './testkit.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
 
@@ -193,6 +194,47 @@ describe('documents an employee attaches to a question', () => {
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
   });
 
+  it("the builder's preview offers the same file types the API takes", () => {
+    const spec = {
+      uploads: { conversation: true },
+      exposure: { chat: true },
+      input: { accepts: [...documentTypes, 'image/png', 'audio/mpeg'] },
+    };
+    const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
+
+    expect(row?._documents).toEqual({ accepts: runtimeDocumentTypes(spec) });
+  });
+
+  it('a service on the old documents field still takes documents', async () => {
+    const accepts = ['text/plain', 'application/pdf'];
+    expect(
+      runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
+    ).toEqual(accepts);
+    // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
+    const { send, model } = await boot();
+    const res = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'brev.txt', media_type: 'text/plain', data: encoded('Fristen er 1. mai.') }]),
+    );
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('Fristen er 1. mai.');
+  });
+
+  it('uploads.conversation true takes documents as runtimeDocuments did', () => {
+    const accepts = ['text/plain', 'application/pdf', 'image/png'];
+    expect(
+      runtimeDocumentTypes({
+        uploads: { conversation: true, kept: false },
+        knowledge: { runtimeDocuments: false },
+        input: { accepts },
+      }),
+    ).toEqual(runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }));
+    expect(runtimeDocumentTypes({ uploads: { conversation: false }, input: { accepts } })).toEqual(
+      [],
+    );
+  });
+
   it('lists the document types and limits in /v1/models for a service that takes documents', async () => {
     const { send } = await boot();
     const body = (await (await send('/v1/models', 'frontend')).json()) as {
@@ -285,7 +327,8 @@ describe('documents an employee attaches to a question', () => {
   it('deleting a conversation deletes its uploaded documents', async () => {
     const { send, blobs } = await boot();
     const id = await converse(send, 'Fristen er 1. mars.');
-    expect(await blobs.list(digdir, runDocumentsFolder)).toHaveLength(1);
+    // The file, and the mark that its question was stored (#1170).
+    expect(await blobs.list(digdir, runDocumentsFolder)).toHaveLength(2);
 
     const deleted = await send(`/api/conversations/${id}`, 'frontend', undefined, 'DELETE');
 
@@ -360,8 +403,9 @@ describe('documents an employee attaches to a question', () => {
     await send(`/api/conversations/${gone}`, 'frontend', undefined, 'DELETE');
 
     const left = (await blobs.list(digdir, runDocumentsFolder)).map((b) => b.path);
-    expect(left).toHaveLength(2);
-    expect(left.filter((p) => p.includes(`/conversations/c-${kept}/`))).toHaveLength(1);
+    // The kept conversation's file and its asked mark (#1170), and the file sent without one.
+    expect(left).toHaveLength(3);
+    expect(left.filter((p) => p.includes(`/conversations/c-${kept}/`))).toHaveLength(2);
     expect(left.some((p) => p.includes(gone))).toBe(false);
     expect(await blobs.list('987654321', runDocumentsFolder)).toHaveLength(1);
   });

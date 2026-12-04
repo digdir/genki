@@ -1364,6 +1364,12 @@ const migrations: string[] = [
    )`,
   `create index if not exists kept_documents_user on kept_documents (tenant, user_id, created_at)`,
   `create index if not exists kept_documents_status on kept_documents (tenant, status, last_used)`,
+  // A conversation file too big for the prompt, searched in its conversation only, has a row too:
+  // its conversation and upload folder, and no user (#1170). Added, so an older replica reads on.
+  `alter table kept_documents add column if not exists conversation text`,
+  `alter table kept_documents add column if not exists folder text`,
+  `alter table kept_documents alter column user_id drop not null`,
+  `create index if not exists kept_documents_conversation on kept_documents (tenant, conversation) where conversation is not null`,
   ...tenantIsolation('kept_documents'),
   // The runs that read a kept document: their content is hidden from everyone but the person.
   `create table if not exists kept_turns (

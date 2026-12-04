@@ -44,8 +44,9 @@ export const nbBuilder = defineNamespace({
   chatFeedbackHelp: 'Tommel opp eller ned på hvert svar',
   chatVariantPicker: 'Velg variant',
   chatVariantPickerHelp: 'Leseren velger mellom tjenestens varianter',
-  chatAttachments: 'Vedlegg',
-  chatAttachmentsHelp: 'Legg ved egne dokumenter til et spørsmål',
+  chatAttachments: 'Filer i samtalen',
+  chatAttachmentsHelp:
+    'Personen kan laste opp dokumenter med spørsmålet. Et dokument som er for langt til å leses helt, blir søkt i.',
   filterCorpus: 'Velg dokumentsamling',
   filterCorpusHelp: 'Leseren kan bytte samling. Av: samlingen fra oppsettet',
   filterDocuments: 'Dokumenter',
@@ -95,7 +96,6 @@ export const nbBuilder = defineNamespace({
   // Why a block or an option is not offered, one per need the service does not meet.
   needServiceChat: 'Tjenesten svarer ikke i en samtale.',
   needServiceSources: 'Tjenesten søker ikke i dokumenter.',
-  needServiceDocuments: 'Tjenesten tar ikke imot dokumenter.',
   needServiceFilterFields: 'Dokumentsamlingen har ingen felt å filtrere på.',
   needServiceSteps: 'Tjenesten forteller ikke hvilke steg den tar.',
   needServiceVariants: 'Tjenesten har bare én variant.',
@@ -149,8 +149,9 @@ export const enBuilder = {
   chatFeedbackHelp: 'Thumbs up or down on each answer',
   chatVariantPicker: 'Pick a variant',
   chatVariantPickerHelp: 'The reader picks between the service’s variants',
-  chatAttachments: 'Attachments',
-  chatAttachmentsHelp: 'Attach your own documents to a question',
+  chatAttachments: 'Files in the conversation',
+  chatAttachmentsHelp:
+    'The person can upload documents with the question. A document too long to read whole is searched.',
   filterCorpus: 'Choose a collection',
   filterCorpusHelp: 'The reader can switch collections. Off: the collection from the setup',
   filterDocuments: 'Documents',
@@ -198,7 +199,6 @@ export const enBuilder = {
 
   needServiceChat: 'The service does not answer in a chat.',
   needServiceSources: 'The service does not search documents.',
-  needServiceDocuments: 'The service does not take documents.',
   needServiceFilterFields: 'The collection has no fields to filter by.',
   needServiceSteps: 'The service does not report its steps.',
   needServiceVariants: 'The service has only one variant.',

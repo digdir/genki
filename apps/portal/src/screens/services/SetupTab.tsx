@@ -1,3 +1,4 @@
+import { takesConversationFiles } from '@genai/definitions/uploads';
 import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
 import type { FlowInputCheck } from '../../data/flow-inputs';
 import {
@@ -78,7 +79,7 @@ import {
   withRefuseTopics,
   withResidency,
   withRisk,
-  withRuntimeDocuments,
+  withConversationFiles,
   withTool,
   withTrigger,
   type InputChoice,
@@ -458,7 +459,7 @@ export const summaries = (
         ? datasets.map((ref) => datasetName(ref.dataset, datasetNames)).join(', ')
         : t('setup.noDatasetsShort')
     }${datasets.length && rerankerOf(s) ? t('setup.rerankedSuffix', { name: rerankerOf(s) ?? '' }) : ''}${
-      s.knowledge?.runtimeDocuments ? t('setup.runtimeDocsSuffix') : ''
+      takesConversationFiles(s) ? t('setup.runtimeDocsSuffix') : ''
     }`,
     tools: toolRefs.length ? toolRefs.map(toolName).join(', ') : t('setup.noToolsShort'),
     how: strategyFor(s.strategy.id, t)?.name ?? t('setup.notChosen'),
@@ -540,7 +541,7 @@ export const areaSummaries = (
     input: [
       t('setupList.kindText'),
       s.input.fields?.length ? t('setupList.fieldsSummary', { count: s.input.fields.length }) : '',
-      s.knowledge?.runtimeDocuments === true ? t('setupList.filesSummary') : '',
+      takesConversationFiles(s) ? t('setupList.filesSummary') : '',
       ...(['audio', 'system'] as const)
         .filter((c) => inputChoiceOn(s, c))
         .map((c) => labelOf(t, inputKeys, c).toLowerCase()),
@@ -1398,11 +1399,9 @@ export const SetupTab = ({
         description={t.rich('setup.runtimeDocsHelp', {
           notDecided: (chunk) => <span className="not-decided-inline">{chunk}</span>,
         })}
-        checked={s.knowledge?.runtimeDocuments === true}
+        checked={takesConversationFiles(s)}
         onChange={() =>
-          patch((cur) =>
-            withRuntimeDocuments(cur.spec, cur.spec.knowledge?.runtimeDocuments !== true),
-          )
+          patch((cur) => withConversationFiles(cur.spec, !takesConversationFiles(cur.spec)))
         }
       />
     </>
@@ -1988,7 +1987,7 @@ export const SetupTab = ({
   const publishedFieldIds = new Set((inUse?.spec.input.fields ?? []).map((x) => x.id));
   const inputFields = s.input.fields ?? [];
   const [fieldsOn, setFieldsOn] = useState(false);
-  const filesOn = s.knowledge?.runtimeDocuments === true;
+  const filesOn = takesConversationFiles(s);
   const fileTypes = documentTypes.some((m) => s.input.accepts.includes(m)) ? 'documents' : 'text';
   // Files turned on take text, PDF and Word; turned off, none of them.
   const withFiles = (spec: ServiceSpec, on: boolean, types: 'documents' | 'text' = 'documents') =>
@@ -2001,7 +2000,7 @@ export const SetupTab = ({
           ...(on && types === 'documents' ? documentTypes : []),
         ],
       },
-      knowledge: { ...spec.knowledge, runtimeDocuments: on },
+      ...withConversationFiles(spec, on),
     }) as SpecPatch;
   const inputArea = (
     <InputArea

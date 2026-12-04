@@ -3,9 +3,9 @@ import type { Pool, PoolClient } from 'pg';
 import { knowledgeRoles } from './knowledge-setup.js';
 
 /**
- * The private space on the knowledge server (ADR 0077): the chunks of a person's kept documents, one
- * partition per organisation, each chunk tagged with its scope (`user:<id>` and `project:<id>` now;
- * `conversation:` later). The reader reaches it only through the `kn_private_*` read functions, which first
+ * The private space on the knowledge server (ADR 0077): the chunks of a person's kept documents and
+ * of a conversation's files too big for the prompt, one partition per organisation, each chunk tagged
+ * with its scope (`user:<id>`, `project:<id>`, and `conversation:<id>` since #1170). The reader reaches it only through the `kn_private_*` read functions, which first
  * refuse a tenant other than `app.tenant` and any scope not in `app.scopes`, both set once per read
  * transaction from the verified principal.
  */

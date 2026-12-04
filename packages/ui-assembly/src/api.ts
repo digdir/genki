@@ -1,7 +1,13 @@
 // What the assembly asks genki for, lifted from the UI blocks preview's api.ts. One interface, so
 // the wiring can be tested with a fake and run against genki through a host's proxy, or with the
 // person's own token from the host: a service key is never in the page.
-import { ApiError, createClient, type FilterSet, type StreamEvent } from '@genai/client';
+import {
+  ApiError,
+  createClient,
+  type FilterSet,
+  type SearchedDocument,
+  type StreamEvent,
+} from '@genai/client';
 import { fileType } from '@genai/ui-blocks';
 import type {
   AnswerFailure,
@@ -36,12 +42,16 @@ export interface AnswerData {
   failure?: AnswerFailure | undefined;
   /** genki's id for the run that gave the answer (`genai-task`), which feedback is sent on. */
   runId?: string | undefined;
+  /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
+  searched?: readonly SearchedDocument[] | undefined;
 }
 
 export interface Turn {
   id: string;
   question: string;
   askedAt: number;
+  /** The names of the files sent with the question (#1170). */
+  attachments?: readonly string[] | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -119,6 +129,8 @@ export interface AskParams {
   dataset?: { tenant: string; key: string } | undefined;
   /** Ask for the step frames, for «Fremgangsmåte». */
   steps: boolean;
+  /** Files sent with the question, kept for the conversation (#1170). */
+  files?: readonly File[] | undefined;
   signal: AbortSignal;
 }
 
@@ -358,6 +370,8 @@ interface ApiMessage {
   markers?: unknown;
   /** The assistant message's run, the id feedback is sent on. */
   task?: string;
+  /** The names of the files a question was sent with. */
+  attachments?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -586,6 +600,21 @@ const httpError = async (response: Response) => {
   return new HttpError(response.status, `${response.status} ${detail}`, code);
 };
 
+/** A file's bytes in base64, a slice at a time so a large file does not overflow the call stack. */
+export const base64Of = (bytes: Uint8Array) => {
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+};
+
+/** A file as `genai_documents` takes it. */
+const sent = async (file: File) => ({
+  name: file.name,
+  mediaType: file.type,
+  data: base64Of(new Uint8Array(await file.arrayBuffer())),
+});
+
 export const createGenkiApi = ({
   baseUrl,
   tenant,
@@ -786,7 +815,15 @@ export const createGenkiApi = ({
       const turns: Turn[] = [];
       for (const message of withoutRetriedAttempts(body.messages)) {
         if (message.role === 'user') {
-          turns.push({ id: message.id, question: message.text, askedAt: message.created });
+          const attachments = Array.isArray(message.attachments)
+            ? message.attachments.filter((name): name is string => typeof name === 'string')
+            : [];
+          turns.push({
+            id: message.id,
+            question: message.text,
+            askedAt: message.created,
+            ...(attachments.length ? { attachments } : {}),
+          });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);
           // An answer after an answer is a later run for the same question: the latest stands.
@@ -942,6 +979,7 @@ export const createGenkiApi = ({
           ...(conversationId ? { conversationId } : {}),
           ...(params.filters ? { filters: params.filters } : {}),
           ...(params.dataset ? { dataset: params.dataset } : {}),
+          ...(params.files?.length ? { documents: await Promise.all(params.files.map(sent)) } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );

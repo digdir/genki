@@ -145,7 +145,7 @@ const FileLimit = z.object({
 const FileInput = z
   .object({
     documents: FileLimit.nullable().describe(
-      'Text documents read into the run (knowledge.runtimeDocuments with readable types in input.accepts); null when the definition takes none',
+      'Text documents read into the run (uploads.conversation, or the older knowledge.runtimeDocuments, with readable types in input.accepts); null when the definition takes none',
     ),
     media: FileLimit.nullable().describe(
       'Audio and image parts (audio/ and image/ types in input.accepts); null when the definition takes none. File parts a step flow takes have the same limits',

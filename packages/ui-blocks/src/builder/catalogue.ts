@@ -24,7 +24,6 @@ export type Zone = (typeof zones)[number];
 export const needWords = [
   'service:chat',
   'service:datasets|documents',
-  'service:documents',
   'service:filter-fields',
   'service:steps',
   'service:variants',
@@ -78,6 +77,11 @@ export type BlockOption =
       status?: 'planned';
       /** The looks that draw it; without, every look. In another look it is not in force. */
       looks?: readonly Look[];
+      /**
+       * Not a layout setting: the switch is this field of the service definition, which the
+       * builder writes, and the layout's value is never in force.
+       */
+      definition?: 'spec.uploads.conversation';
     }
   | {
       id: string;
@@ -180,12 +184,13 @@ export const blockCatalogue: readonly BlockSpec[] = [
       // Off by default, as in kunnskapsassistenten since 6 October (AnswerActions' `feedback`).
       { id: 'feedback', kind: 'switch', default: false, needs: ['channel:feedback'] },
       { id: 'variantPicker', kind: 'switch', default: true, needs: ['service:variants'] },
+      // «Filer i samtalen» (#1170 Q6): the definition's `spec.uploads.conversation`, offered where
+      // the service's strategy searches (`strategySearchesFiles` in @genai/definitions).
       {
         id: 'attachments',
         kind: 'switch',
         default: false,
-        needs: ['service:documents'],
-        status: 'planned',
+        definition: 'spec.uploads.conversation',
       },
     ],
     status: 'built',

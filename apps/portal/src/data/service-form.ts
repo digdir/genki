@@ -309,8 +309,19 @@ export const filterText = (filters: Record<string, unknown> | undefined) =>
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
     .join(' · ');
 
-export const withRuntimeDocuments = (spec: ServiceSpec, on: boolean): SpecPatch => ({
-  knowledge: { ...spec.knowledge, runtimeDocuments: on },
+/**
+ * Files sent with a question (#1170): written as `uploads.conversation`, keeping what else `uploads`
+ * says. Turned off, an old definition's `knowledge.runtimeDocuments` goes off too, since it means
+ * the same and is read the same way.
+ */
+export const withConversationFiles = (
+  spec: Pick<ServiceSpec, 'uploads' | 'knowledge'>,
+  on: boolean,
+): SpecPatch => ({
+  uploads: { ...spec.uploads, conversation: on },
+  ...(!on && spec.knowledge?.runtimeDocuments === true
+    ? { knowledge: { ...spec.knowledge, runtimeDocuments: false } }
+    : {}),
 });
 
 export const toolRef = (tool: ToolRef) => (typeof tool === 'string' ? tool : tool.use);

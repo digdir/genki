@@ -230,6 +230,130 @@ describe('kept documents in Postgres', () => {
       expect.arrayContaining([a, b]),
     );
   });
+
+  it("keeps a conversation's searched file apart from kept documents, and marks it deleting with its conversation", async () => {
+    const store = stores.keptDocuments;
+    const user = (await store.userOf({ tenant: digdir, issuer, subject: 'conv-kari' }, true)) ?? '';
+    const file = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-a',
+      folder: 'run-documents/x/conversations/c-samtale-a/u1',
+      name: 'arsrapport-2024.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const other = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-b',
+      folder: 'run-documents/x/conversations/c-samtale-b/u2',
+      name: 'notat.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+
+    expect(await store.conversationFiles(digdir, 'samtale-a')).toEqual([
+      expect.objectContaining({
+        id: file.id,
+        name: 'arsrapport-2024.pdf',
+        conversation: 'samtale-a',
+        folder: 'run-documents/x/conversations/c-samtale-a/u1',
+        status: 'reading',
+      }),
+    ]);
+    expect((await store.conversationFiles(digdir, 'samtale-a'))[0]?.user).toBeUndefined();
+    expect(await store.conversationFiles(nav, 'samtale-a')).toEqual([]);
+    expect(await store.list(digdir, user)).toEqual([]);
+    // Its life is its conversation's: the idle clock of kept documents never takes it.
+    expect(await store.markIdleDeleting(digdir, '2999-01-01T00:00:00Z')).not.toContain(file.id);
+
+    expect(await store.markConversationDeleting(digdir, 'samtale-a', 'user')).toEqual([file.id]);
+    expect(await store.find(digdir, file.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'user',
+    });
+    expect(await store.conversationFiles(digdir, 'samtale-a')).toEqual([]);
+    expect((await store.find(digdir, other.id))?.status).toBe('reading');
+  });
+
+  it("keeps a searched file's upload time as its created time, so its retention counts from upload", async () => {
+    const file = await stores.keptDocuments.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-gammel',
+      folder: 'run-documents/x/conversations/c-samtale-gammel/u1',
+      uploadedAt: '2026-01-02T03:04:05.000Z',
+      name: 'notat.txt',
+      mediaType: 'text/plain',
+      size: 10,
+    });
+
+    expect(file.createdAt).toBe('2026-01-02T03:04:05.000Z');
+  });
+
+  it('marks one searched conversation file deleting as the user asked, and never a kept document', async () => {
+    const store = stores.keptDocuments;
+    const file = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-tilbake',
+      folder: 'run-documents/x/conversations/c-samtale-tilbake/u1',
+      name: 'arsrapport.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const user =
+      (await store.userOf({ tenant: digdir, issuer, subject: 'tilbake-kari' }, true)) ?? '';
+    const own = await store.add(digdir, {
+      id: randomUUID(),
+      user,
+      name: 'egen.pdf',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+
+    expect(await store.markConversationFileDeleting(nav, file.id)).toBe(false);
+    expect(await store.markConversationFileDeleting(digdir, own.id)).toBe(false);
+    expect(await store.markConversationFileDeleting(digdir, file.id)).toBe(true);
+    expect(await store.find(digdir, file.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'user',
+    });
+    expect((await store.find(digdir, own.id))?.status).not.toBe('deleting');
+  });
+
+  it("marks searched files deleting by their upload folder's cutoff, only in their own organisation", async () => {
+    const store = stores.keptDocuments;
+    const add = (tenant: string, service: string, conversation: string) =>
+      store.addConversationFile(tenant, {
+        id: randomUUID(),
+        conversation,
+        folder: `run-documents/${service}/conversations/c-${conversation}/u1`,
+        name: 'arsrapport.pdf',
+        mediaType: 'application/pdf',
+        size: 10,
+      });
+    const short = await add(digdir, 'kort', 'samtale-kort');
+    const long = await add(digdir, 'lang', 'samtale-lang');
+    const elsewhere = await add(nav, 'kort', 'samtale-nav');
+    const cutoffs: Record<string, string> = {
+      'run-documents/kort': '2999-01-01T00:00:00Z',
+      'run-documents/lang': '2000-01-01T00:00:00Z',
+    };
+
+    const marked = await store.markConversationFilesExpired(
+      digdir,
+      (folder) => cutoffs[folder.split('/').slice(0, 2).join('/')] ?? '',
+    );
+
+    expect(marked).toEqual([short.id]);
+    expect(await store.find(digdir, short.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    expect((await store.find(digdir, long.id))?.status).toBe('reading');
+    expect((await store.find(nav, elsewhere.id))?.status).toBe('reading');
+    const later = await store.markConversationFilesExpired(digdir, () => '2999-01-01T00:00:00Z');
+    expect(later).toContain(long.id);
+    expect(later).not.toContain(short.id);
+  });
 });
 
 describe("a project's documents in Postgres (#1188)", () => {

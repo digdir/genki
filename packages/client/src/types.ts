@@ -94,6 +94,21 @@ export interface Answer {
   usage?: Usage;
   table?: unknown;
   csv?: string;
+  /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
+  searchedDocuments?: SearchedDocument[];
+}
+
+/** A file sent in the conversation, too long to read whole: searched, or still being read. */
+export interface SearchedDocument {
+  name: string;
+  state: 'searched' | 'reading';
+}
+
+/** A file sent with a question, as `genai_documents` takes it: its bytes in base64. */
+export interface QuestionDocument {
+  name: string;
+  mediaType: string;
+  data: string;
 }
 
 export interface Message {
@@ -111,6 +126,8 @@ export interface AskRequest {
   dataset?: { tenant: string; key: string };
   input?: Record<string, unknown>;
   overrides?: Record<string, unknown>;
+  /** Files sent with the question (`genai_documents`). */
+  documents?: QuestionDocument[];
 }
 
 export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<
@@ -126,6 +143,9 @@ export type StreamEvent =
   | { type: 'step'; step: Step }
   | { type: 'reasoning'; text: string }
   | { type: 'sources'; sources: Source[]; citations: string[]; markers?: AnswerMarker[] }
+  /** The files sent with the question that are being read before it is answered. */
+  | { type: 'reading'; documents: string[] }
+  | { type: 'searched'; documents: SearchedDocument[] }
   | { type: 'done'; answer: Answer };
 
 export interface StreamOptions {

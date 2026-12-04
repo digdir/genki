@@ -1,4 +1,5 @@
 import {
+  base64Of,
   failureOf,
   filterSet,
   HttpError,
@@ -23,6 +24,7 @@ import {
 import type { ApiClient } from '../../../api';
 import type {
   PlaygroundHistoryTurn,
+  PlaygroundQuestionFile,
   PlaygroundOptions,
   PlaygroundResult,
   PlaygroundSetup,
@@ -180,6 +182,8 @@ interface Kept {
   turns: Turn[];
   /** The reader's project the thread is in, set only by a move or a question asked in it. */
   projectId?: string | undefined;
+  /** The files sent in the thread: every question sends them again, as genki keeps them (#1170 Q8). */
+  files: PlaygroundQuestionFile[];
 }
 
 interface KeptProject {
@@ -470,7 +474,16 @@ export const createDraftApi = ({
         title: shortTitle(params.question),
         created: now(),
         turns: [],
+        files: [],
       };
+      const sent = await Promise.all(
+        (params.files ?? []).map(async (file) => ({
+          name: file.name,
+          mediaType: file.type,
+          data: base64Of(new Uint8Array(await file.arrayBuffer())),
+        })),
+      );
+      const files = [...kept.files, ...sent];
       // The thread is kept, and named to the assistant, once the playground takes the run: a run
       // it refuses leaves no thread behind, only its reason.
       let accepted = false;
@@ -531,7 +544,7 @@ export const createDraftApi = ({
               tenant,
               {
                 setup: run,
-                input: { text: params.question },
+                input: { text: params.question, ...(files.length ? { files } : {}) },
                 ...(history.length ? { history } : {}),
               },
               push,
@@ -562,7 +575,9 @@ export const createDraftApi = ({
               id: `${id}-${kept.turns.length + 1}`,
               question: params.question,
               askedAt: asked,
+              ...(sent.length ? { attachments: sent.map((file) => file.name) } : {}),
             };
+            kept.files = files;
             kept.turns.push(turn);
             // Into its project unless it went meanwhile; the hosted client would then ask nothing.
             if (inProject && ownProjects.has(inProject)) kept.projectId = inProject;

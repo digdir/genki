@@ -15,6 +15,7 @@ import type {
   FacetRequest,
   FeedbackRequest,
   FilterField,
+  SearchedDocument,
   Service,
   Source,
   Step,
@@ -182,6 +183,18 @@ const serviceOf = (raw: Json): Service => {
 
 const stepOf = (raw: Json): Step => raw as Step;
 
+/** `searched_documents`: each file's name and state; anything else in it is left out. */
+const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
+  Array.isArray(raw)
+    ? raw.flatMap((d): SearchedDocument[] =>
+        isRecord(d) &&
+        typeof d.name === 'string' &&
+        (d.state === 'searched' || d.state === 'reading')
+          ? [{ name: d.name, state: d.state }]
+          : [],
+      )
+    : undefined;
+
 class Accumulator {
   id = '';
   text = '';
@@ -193,6 +206,7 @@ class Accumulator {
   notice: string | undefined;
   table: unknown;
   csv: string | undefined;
+  searchedDocuments: SearchedDocument[] | undefined;
   constructor(
     readonly taskId: string | undefined,
     readonly serviceVersion: number | undefined,
@@ -212,6 +226,9 @@ class Accumulator {
       ...(this.notice === undefined ? {} : { notice: this.notice }),
       ...(this.table === undefined ? {} : { table: this.table }),
       ...(this.csv === undefined ? {} : { csv: this.csv }),
+      ...(this.searchedDocuments === undefined
+        ? {}
+        : { searchedDocuments: this.searchedDocuments }),
     };
   }
 }
@@ -275,6 +292,15 @@ export const createClient = (options: ClientOptions) => {
       : {}),
     ...(request.input ? { input: request.input } : {}),
     ...(request.overrides ? { overrides: request.overrides } : {}),
+    ...(request.documents?.length
+      ? {
+          genai_documents: request.documents.map((d) => ({
+            name: d.name,
+            media_type: d.mediaType,
+            data: d.data,
+          })),
+        }
+      : {}),
     ...extra,
   });
 
@@ -332,6 +358,17 @@ export const createClient = (options: ClientOptions) => {
       const reasoning = str(delta.reasoning_content);
       if (reasoning) yield { type: 'reasoning', text: reasoning };
       if (isRecord(chunk.genai_step)) yield { type: 'step', step: stepOf(chunk.genai_step) };
+      if (isRecord(chunk.genai_reading) && Array.isArray(chunk.genai_reading.documents)) {
+        const documents = chunk.genai_reading.documents.filter(
+          (name): name is string => typeof name === 'string',
+        );
+        if (documents.length) yield { type: 'reading', documents };
+      }
+      const searched = searchedOf(chunk.searched_documents);
+      if (searched) {
+        acc.searchedDocuments = searched;
+        yield { type: 'searched', documents: searched };
+      }
       if (Array.isArray(chunk.sources) || Array.isArray(chunk.citations)) {
         acc.sources = sourcesOf(chunk.sources);
         acc.citations = citationsOf(chunk.citations);
@@ -375,6 +412,7 @@ export const createClient = (options: ClientOptions) => {
       const notice = str(body.notice);
       const csv = str(body.csv);
       const markers = markersOf(body.markers);
+      const searchedDocuments = searchedOf(body.searched_documents);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -397,6 +435,7 @@ export const createClient = (options: ClientOptions) => {
           : {}),
         ...(body.table === undefined ? {} : { table: body.table }),
         ...(csv === undefined ? {} : { csv }),
+        ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
       };
     }
     let answer: Answer | undefined;

@@ -73,6 +73,10 @@ import {
   type ServiceDefinition,
   type FlowFinder,
   type SkillFinder,
+  flowSearchesFiles,
+  flowSubflows,
+  strategySearchesFiles,
+  takesConversationFiles,
 } from '@genai/definitions';
 import {
   claimCoverageMetric,
@@ -108,6 +112,7 @@ import {
   type TraceDeliveryStore,
   type TriggerRunStore,
   type UploadConvertJob,
+  wholeFileBudget,
 } from '@genai/jobs';
 import { type BlobStore } from '@genai/port-blob';
 import {
@@ -123,6 +128,7 @@ import {
 } from '@genai/providers-langfuse';
 import {
   deleteConversationDocuments,
+  deleteConversationFiles,
   runtimeDocumentStore,
   runtimeDocumentTypes,
   runtimeFileTypes,
@@ -1625,7 +1631,12 @@ export const createPlatform = async (input: PlatformInput) => {
         }),
       ),
     ...(input.knowledgeServer ? { knowledgeServer: input.knowledgeServer } : {}),
-    ...(input.kept ? { keptDocuments: input.kept.store } : {}),
+    ...(input.kept
+      ? {
+          keptDocuments: input.kept.store,
+          sendKeptRead: input.kept.sendRead.bind(input.kept),
+        }
+      : {}),
     ...(input.knowledgeEngines ? { knowledgeEngines: input.knowledgeEngines } : {}),
     ...(input.embeddingAdapters ? { embeddingAdapters: input.embeddingAdapters } : {}),
     ...(input.rerankAdapters ? { rerankAdapters: input.rerankAdapters } : {}),
@@ -1683,6 +1694,46 @@ export const createPlatform = async (input: PlatformInput) => {
   const uploads = runtimeDocumentStore(
     blobStore,
     input.uploadConvert ? { convert: input.uploadConvert } : {},
+    input.kept
+      ? {
+          store: input.kept.store,
+          sendDelete: input.kept.sendDelete,
+          // The model's window sets the whole-file budget; the strategy, whether a file is searched (#1170).
+          serviceOf: async (capability) => {
+            const registered = registry.all().find((c) => c.descriptor.id === capability);
+            const config = registered?.config as
+              { model?: { primary?: string }; uploads?: unknown; knowledge?: unknown } | undefined;
+            const model = config?.model?.primary;
+            const window = model
+              ? models.describe().find((m) => m.id === model)?.contextWindow
+              : undefined;
+            const strategy = registered?.strategy.id;
+            // A step flow searches only through a step that does (#1170).
+            const flowRef = (config as { strategy?: { flow?: unknown } } | undefined)?.strategy
+              ?.flow;
+            const owner = capability.split('/')[0] ?? '';
+            // Its own steps, then its subflows' steps, a few levels deep.
+            const searchesIn = async (ref: string, depth: number): Promise<boolean> => {
+              const steps = (await runtime.stepFlowOf(ref, owner))?.spec.steps;
+              if (flowSearchesFiles(steps)) return true;
+              if (depth >= 3) return false;
+              for (const sub of flowSubflows(steps))
+                if (await searchesIn(sub, depth + 1)) return true;
+              return false;
+            };
+            const flowSearches =
+              strategy !== 'step-flow' ||
+              (typeof flowRef === 'string' && (await searchesIn(flowRef, 0)));
+            return {
+              budget: wholeFileBudget(window),
+              searches:
+                strategySearchesFiles(strategy) &&
+                flowSearches &&
+                takesConversationFiles({ uploads: config?.uploads, knowledge: config?.knowledge }),
+            };
+          },
+        }
+      : undefined,
   );
   const jobRuns = input.configurables?.jobRuns;
   const configurables = createConfigurables({
@@ -3213,6 +3264,8 @@ export const createPlatform = async (input: PlatformInput) => {
         ...(input.now ? { now: input.now } : {}),
         onDeleted: async (owner, id) => {
           await threadErasure?.erase(owner.tenant, id);
+          // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
+          if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
           if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
         },
         selectAgent: async (caller, requested) => {
