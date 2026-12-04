@@ -1851,6 +1851,9 @@ export const useAssistant = ({
       setSelection({});
       leave(undefined);
       setView('new');
+      // Emptied in the same render as the waiting question, which asks with what it finds there.
+      setTurns([]);
+      setThreadCorpus(undefined);
       startsIn.current = id;
       if (modelsFailed) retryModels();
       if (ownerLost) retryCorpora();

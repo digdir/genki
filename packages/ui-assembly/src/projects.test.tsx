@@ -460,6 +460,85 @@ describe('projects in the hosted assistant', () => {
     expect(asked[0]?.conversationId).toBeUndefined();
   });
 
+  it('a thread started from a project’s page shows only its own turns', async () => {
+    const given = fakes();
+    const asked: AskParams[] = [];
+    given.api.ask = async function* (params: AskParams): AsyncGenerator<StreamEvent, void> {
+      asked.push(params);
+      if (!params.conversationId)
+        yield { type: 'conversation', conversationId: `t-${asked.length}` } as StreamEvent;
+      yield { type: 'text', text: `Svar ${asked.length}` } as StreamEvent;
+    };
+    draw(given);
+    const chat = await screen.findByRole('textbox', { name: /Still et spørsmål|Spørsmål til/ });
+    fireEvent.change(chat, { target: { value: 'Hva sa vi i går?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(await within(mainArea()).findByText('Svar 1')).toBeTruthy();
+    await openProject();
+    const field = await screen.findByRole('textbox', { name: 'Start en tråd i prosjektet' });
+    fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(await within(mainArea()).findByText('Svar 2')).toBeTruthy();
+    // The model hears nothing of the earlier thread: no id, and the API sends no turns.
+    expect(asked[1]).toMatchObject({ question: 'Hva er fristen?', projectId: 'p1' });
+    expect(asked[1]?.conversationId).toBeUndefined();
+    expect(within(mainArea()).queryByText('Hva sa vi i går?')).toBeNull();
+    expect(within(mainArea()).queryByText('Svar 1')).toBeNull();
+  });
+
+  it('a thread started from a project’s page does not take the collection of the thread on screen before', async () => {
+    history.replaceState(null, '', '/?t=t-old');
+    const given = fakes();
+    let made = false;
+    const listed = given.api.loadThreads;
+    given.api.loadThreads = vi.fn(async () => [
+      ...(made
+        ? [
+            {
+              id: 't-new',
+              title: 'Hva er fristen?',
+              updatedAt: now,
+              service: 'ka',
+              projectId: 'p1',
+            },
+          ]
+        : []),
+      ...(await listed()),
+    ]);
+    given.api.loadThread = vi.fn(async () => ({
+      title: 'En gammel tråd',
+      corpus: 'genki-docs',
+      turns: [
+        {
+          id: 'o1',
+          question: 'Hva var gammelt?',
+          askedAt: now,
+          answer: { text: 'Det gamle svaret.', status: 'complete' as const, created: now },
+        },
+      ],
+    }));
+    // The answer is still coming when the reader comes back to its thread.
+    given.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      made = true;
+      yield { type: 'conversation', conversationId: 't-new' } as StreamEvent;
+      yield { type: 'text', text: 'Fristen er' } as StreamEvent;
+      await new Promise(() => {});
+    };
+    draw(given);
+    expect(await screen.findByText(/Hentet fra genki-docs/)).toBeTruthy();
+    await openProject();
+    const field = await screen.findByRole('textbox', { name: 'Start en tråd i prosjektet' });
+    fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(await within(mainArea()).findByText(/Fristen er/)).toBeTruthy();
+    fireEvent.click(await within(threadList()).findByRole('link', { name: 'En gammel tråd' }));
+    expect(await within(mainArea()).findByText('Det gamle svaret.')).toBeTruthy();
+    await openProject();
+    fireEvent.click(await within(mainArea()).findByRole('link', { name: /^Hva er fristen\?/ }));
+    expect(await within(mainArea()).findByText(/Fristen er/)).toBeTruthy();
+    expect(within(mainArea()).queryByText(/Hentet fra genki-docs/)).toBeNull();
+  });
+
   it('asks the project’s question even when the thread on screen before could not be found', async () => {
     history.replaceState(null, '', '/?t=gone');
     const given = fakes();
