@@ -4,8 +4,16 @@ import {
   InMemoryBffSessions,
   organisationsOf,
   platformAppActing,
+  recorderSessionActing,
+  recorderSessionPrincipal,
   signedInName,
 } from './bff/index.js';
+import {
+  recorderSessionLive,
+  recorderSignsInToApps,
+  type RecorderSignIn,
+} from './demo-service-apps.js';
+import type { RecorderSession } from './bff/recorder.js';
 import { failureFields, memberNameLogins, memberNames, memberNamesOn } from './member-names.js';
 import { remoteFileOriginsFrom } from '@genai/adapter-rest';
 import { platformLoginFrom } from './platform-login.js';
@@ -444,6 +452,10 @@ const identities = db?.identities ?? memoryIdentities;
 const authenticator = createAuthenticator({
   verifier,
   apiKeys: db?.apiKeys ?? memoryKeys,
+  ambient: () => {
+    const session = recorderSessionActing();
+    return session && recorderSessionPrincipal(session, resource);
+  },
   onVerified: async (verified) => {
     if (db && verified.personId)
       await db.identities.remember(
@@ -629,10 +641,12 @@ const startRecorderJob =
       log('demo recorder job did not start', { recording, error: String(error) });
       throw error;
     }));
+const signsInToApps = recorderSignsInToApps(process.env, recorderTrust);
 log('demo recorder', {
   mode: process.env.GENAI_DEMO_RECORDER ?? null,
   job: recorderJob !== undefined,
   identity: recorderTrust !== undefined,
+  serviceApps: signsInToApps,
 });
 log('hostname claims', {
   zone: hostnames.zone ?? null,
@@ -662,6 +676,11 @@ const platform = await createPlatform({
     : {}),
   ...(recorderTrust ? { demoRecorderTrust: recorderTrust } : {}),
   ...(startRecorderJob ? { demoRecorderJob: startRecorderJob } : {}),
+  ...(signsInToApps
+    ? {
+        demoRecorderSignIn: (request: RecorderSignIn) => bff.recorderSignIn(request),
+      }
+    : {}),
   tracing: {
     ...(process.env.LANGFUSE_BASE_URL ? { instance: process.env.LANGFUSE_BASE_URL } : {}),
     instanceReceivesContent: process.env.LANGFUSE_INSTANCE_RECEIVES_CONTENT === 'true',
@@ -1108,6 +1127,13 @@ if (proxyKey !== undefined && proxyKey.length < 32)
 const ansattportenIssuer = trusted.find((t) => t.kind === 'ansattporten')?.issuer;
 const bff = createBff({
   proxyKey: proxyKey && proxyKey.length >= 32 ? proxyKey : undefined,
+  ...(signsInToApps
+    ? {
+        recorder: {
+          live: (session: RecorderSession) => recorderSessionLive(platform.configEntries, session),
+        },
+      }
+    : {}),
   sessions: db?.bffSessions ?? new InMemoryBffSessions(),
   clients,
   rules: hosting,

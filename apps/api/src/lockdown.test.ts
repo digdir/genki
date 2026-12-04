@@ -17,6 +17,7 @@ import {
   memberEntraScope,
   lockedEnvironmentType,
   mayUseModels,
+  refuseLockedRoutes,
   trustedEntraScope,
   withCredentialOrigin,
 } from './lockdown.js';
@@ -27,6 +28,8 @@ import {
   maskinportenClientsModule,
 } from './maskinporten-clients.js';
 import { actAsPlatformApp } from './bff/acting.js';
+import { isRecorderSession, recorderSessionPrincipal } from './bff/recorder.js';
+import { Hono } from 'hono';
 import type { ModuleDeps } from './platform-modules.js';
 import { InMemoryTenantApiKeys, portalAdminHandlers } from './routes/portal-routes.js';
 import { digdir, files, principals as testPrincipals, testService } from './testkit.js';
@@ -71,6 +74,16 @@ const principals: Record<string, Principal> = {
     authorizedFor: [{ org: digdir, actions: ['use-services'] }],
     confinedTo: { tenant: digdir, service: 'klarsprak', client: 'ka-web' },
   },
+  recorder: recorderSessionPrincipal(
+    {
+      tenant: digdir,
+      client: 'ka-web',
+      service: 'klarsprak',
+      demo: 'ka-tour',
+      recording: '00000000-0000-4000-8000-000000000001',
+    },
+    'urn:altinn:resource:digdir-genai-platform',
+  ),
   unconfinedEmployee: {
     kind: 'employee',
     issuer: 'test',
@@ -1099,6 +1112,68 @@ describe('lockdown', () => {
       expect(res.status).toBe(403);
       expect(await json(res)).toMatchObject({ type: lockedEnvironmentType });
     }
+  });
+
+  it('keeps a recorder session on its one service and read-only, also when lockdown is off', async () => {
+    for (const lockdown of [true, false]) {
+      const { chat, model, send } = await boot(lockdown);
+      await registerServiceClient(send);
+
+      const ran = await chat('recorder');
+      const conversations = await send('/api/conversations', 'recorder');
+      const seen = model.seen.length;
+      const other = await chat('recorder', 'annen');
+      const written = await Promise.all(
+        [
+          ['PUT', `/tenants/${digdir}/services/klarsprak/draft`, {}],
+          ['PUT', `/tenants/${digdir}/clients/ka-web`, {}],
+          ['POST', `/tenants/${digdir}/services/klarsprak/api-keys`, { name: 'Nøkkel' }],
+          ['POST', `/tenants/${digdir}/playground/runs`, {}],
+          ['POST', `/tenants/${digdir}/datasets`, { id: 'mer' }],
+        ].map(([method, path, body]) =>
+          send(path as string, 'recorder', { method: method as string, body, reason }),
+        ),
+      );
+      const operator = await send('/operator/tenants', 'recorder');
+      expect(ran.status).toBe(200);
+      expect(conversations.status).toBe(200);
+      expect(other.status).toBeGreaterThanOrEqual(400);
+      for (const res of [...written, operator]) expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(model.seen.length).toBe(seen);
+    }
+  });
+
+  it('refuses a recorder session every model run, ingestion and change outside its service when lockdown is off, and no one else', async () => {
+    const app = new Hono();
+    app.use(
+      '*',
+      refuseLockedRoutes(
+        async (request) => principals[request.headers.get('authorization')?.slice(7) ?? ''],
+        isRecorderSession,
+      ),
+    );
+    for (const path of [
+      '/tenants/:tenant/playground/runs',
+      '/tenants/:tenant/datasets/:id/search',
+      '/tenants/:tenant/datasets/:dataset/pipelines/:id/execute',
+      '/tenants/:tenant/definitions',
+      '/v1/chat/completions',
+    ])
+      app.post(path, (c) => c.json({ ok: true }));
+    const post = (path: string, as: string) =>
+      app.request(path, { method: 'POST', headers: { authorization: `Bearer ${as}` } });
+    const closed = [
+      `/tenants/${digdir}/playground/runs`,
+      `/tenants/${digdir}/datasets/sider/search`,
+      `/tenants/${digdir}/datasets/sider/pipelines/nettsider/execute`,
+      `/tenants/${digdir}/definitions`,
+    ];
+
+    for (const path of closed) {
+      expect((await post(path, 'recorder')).status).toBe(403);
+      expect((await post(path, 'kari')).status).toBe(200);
+    }
+    expect((await post('/v1/chat/completions', 'recorder')).status).toBe(200);
   });
 
   it('lets people run services when lockdown is off', async () => {

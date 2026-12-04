@@ -316,6 +316,36 @@ describe('the demo writer', () => {
     });
   });
 
+  it("refuses a model draft of a service's app that the studio did not start with a service", () => {
+    const reply = { ...(JSON.parse(filmReply) as object), app: 'service-app', path: '/' };
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined);
+
+    expect(checked.ok ? [] : checked.errors.map((e) => e.path)).toEqual(['app']);
+  });
+
+  it("keeps a draft of a service's app on the app's screens, with the service the studio chose", () => {
+    const reply = { ...(JSON.parse(filmReply) as { steps: { page?: string }[] }), path: '/' };
+    reply.steps = reply.steps.map(({ page: _page, ...step }) => step);
+
+    const checked = specFromReply(reply, defaultDemoSettings, undefined, {
+      app: 'service-app',
+      service: 'kunnskap',
+    });
+    const portal = specFromReply(
+      { ...reply, path: '/#/playground' },
+      defaultDemoSettings,
+      undefined,
+      { app: 'service-app', service: 'kunnskap' },
+    );
+
+    expect(checked).toMatchObject({
+      ok: true,
+      spec: { app: 'service-app', service: 'kunnskap', path: '/' },
+    });
+    expect(portal.ok ? [] : portal.errors.map((e) => e.path)).toContain('path');
+  });
+
   it('keeps the writer to the scenes the console draws, without the recorder-only diagram', () => {
     const reply = JSON.parse(filmReply) as { steps: { scene?: unknown }[] };
     (reply.steps[0] as { scene?: unknown }).scene = {

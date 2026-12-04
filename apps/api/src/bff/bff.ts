@@ -12,7 +12,15 @@ import {
 import { openingOf, type HostingRules } from '../hosts.js';
 import { organisationNames, type OrganisationNameSources } from '../organisation-names.js';
 import { t, translatorFor } from '../i18n/index.js';
-import { actAsPlatformApp, actAsSignedIn, actFor, type PlatformApp } from './acting.js';
+import {
+  actAsPlatformApp,
+  actAsRecorder,
+  actAsSignedIn,
+  actFor,
+  type PlatformApp,
+} from './acting.js';
+import type { RecorderSession } from './recorder.js';
+import type { RecorderSignIn } from '../demo-service-apps.js';
 import {
   codeChallenge,
   createOidc,
@@ -41,6 +49,8 @@ export const handoffCookie = '__Host-genki_handoff';
 const sessionMs = 8 * 3600_000;
 const loginMs = 10 * 60_000;
 const handoffMs = 60_000;
+const recorderCodeMs = 60_000;
+const recorderSessionMs = 3600_000;
 const logoutTokenMs = 10 * 60_000;
 const logoutBodyLimit = 16_384;
 const refreshAheadMs = 60_000;
@@ -79,6 +89,11 @@ export interface BffDeps {
   secrets: ClientSecrets;
   /** The organisations the API lets the access token act for; throws when it refuses the token. */
   organisations: (accessToken: string) => Promise<Organisation[]>;
+  /** Recorder sessions on hosted hostnames, set only on the test tier with a demo recorder (ADR 0059). */
+  recorder?: {
+    /** Whether the recording the session was made for is still queued or running for that service. */
+    live(session: RecorderSession): Promise<boolean>;
+  };
   fetch?: typeof fetch;
   now?: () => number;
   log?: (message: string, fields: Record<string, unknown>) => void;
@@ -137,6 +152,12 @@ interface Handoff {
 }
 
 const handoffHash = (code: string) => sessionIdHash(`handoff:${code}`);
+
+const recorderCodeHash = (code: string) => sessionIdHash(`recorder:${code}`);
+
+interface RecorderCode {
+  recorderCode: { session: RecorderSession; next: string };
+}
 
 const logoutJtiHash = (jti: string) => sessionIdHash(`logout-jti:${jti}`);
 
@@ -639,14 +660,19 @@ export const createBff = (deps: BffDeps) => {
     }
   };
 
-  const startSession = async (request: Request, host: Host, payload: SessionPayload) => {
+  const startSession = async (
+    request: Request,
+    host: Host,
+    payload: SessionPayload,
+    lasts = sessionMs,
+  ) => {
     const previous = cookieOf(request, sessionCookie);
     if (previous) await deps.sessions.delete(host.tenant, sessionIdHash(previous));
     const id = newSessionId();
     await deps.sessions.create(host.tenant, sessionIdHash(id), {
       hostname: host.hostname,
       client: host.clientId,
-      expiresAt: now() + sessionMs,
+      expiresAt: now() + lasts,
       payload: JSON.stringify(payload),
       logoutKeys: payload.logoutKeys ?? [],
     });
@@ -654,8 +680,95 @@ export const createBff = (deps: BffDeps) => {
       hostname: host.hostname,
       client: host.clientId,
       platformLogin: host.platform,
+      ...(payload.recorder ? { recorder: payload.recorder.recording } : {}),
     });
-    return cookie(sessionCookie, id, sessionMs / 1000);
+    return cookie(sessionCookie, id, lasts / 1000);
+  };
+
+  /** A recorder session counts only on its own hosted Client and while its recording is open. */
+  const recorderLive = async (host: Host, session: RecorderSession) =>
+    deps.recorder !== undefined &&
+    host.app === undefined &&
+    session.tenant === host.tenant &&
+    session.client === host.clientId &&
+    session.service === host.client?.spec.service &&
+    (await deps.recorder.live(session));
+
+  /** Issued to the recorder through its own routes: a one-time address that signs its browser in to one hosted hostname. */
+  const recorderSignIn = async (asked: RecorderSignIn) => {
+    if (!deps.recorder) return undefined;
+    const hostname = asked.hostname.toLowerCase();
+    if (!isHostname(hostname) || hostname === platformLogin?.hostname) return undefined;
+    const host = await hostOf(hostname);
+    if (
+      !host ||
+      host.app !== undefined ||
+      host.tenant !== asked.tenant ||
+      host.client?.spec.service !== asked.service ||
+      !(await active(host))
+    )
+      return undefined;
+    const session: RecorderSession = {
+      tenant: host.tenant,
+      client: host.clientId,
+      service: asked.service,
+      demo: asked.demo,
+      recording: asked.recording,
+    };
+    if (!(await recorderLive(host, session))) return undefined;
+    const code = randomValue();
+    const row: RecorderCode = { recorderCode: { session, next: safeReturn(asked.next) } };
+    await deps.sessions.create(host.tenant, recorderCodeHash(code), {
+      hostname: host.hostname,
+      client: host.clientId,
+      expiresAt: now() + recorderCodeMs,
+      payload: JSON.stringify(row),
+    });
+    log('bff recorder sign-in issued', { hostname, recording: asked.recording });
+    const start = new URL(`${origin(host)}/auth/recorder`);
+    start.searchParams.set('code', code);
+    return start.toString();
+  };
+
+  /** On a hosted hostname: swaps the recorder's one-time code for a short session confined to that hostname's Client. */
+  const recorderStart = async (request: Request, host: Host) => {
+    if (!deps.recorder || host.app !== undefined || !(await active(host))) return notFound();
+    const refused = (reason: string) => {
+      log('bff recorder sign-in refused', { hostname: host.hostname, reason });
+      return notFound();
+    };
+    const code = new URL(request.url).searchParams.get('code') ?? '';
+    if (!opaque.test(code)) return refused('code');
+    const idHash = recorderCodeHash(code);
+    const row = await deps.sessions.get(host.tenant, idHash);
+    if (!row || !(await deps.sessions.delete(host.tenant, idHash))) return refused('code');
+    const stored = (() => {
+      try {
+        return (JSON.parse(row.payload) as Partial<RecorderCode>).recorderCode;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (
+      row.hostname !== host.hostname ||
+      row.client !== host.clientId ||
+      row.expiresAt <= now() ||
+      !stored ||
+      typeof stored.next !== 'string'
+    )
+      return refused('code');
+    if (!(await recorderLive(host, stored.session))) return refused('recording');
+    const payload: SessionPayload = {
+      accessToken: '',
+      accessExpiresAt: now() + recorderSessionMs,
+      name: 'Demo',
+      organisations: [{ orgNumber: host.tenant }],
+      organisation: host.tenant,
+      recorder: stored.session,
+    };
+    return redirect(safeReturn(stored.next), [
+      await startSession(request, host, payload, recorderSessionMs),
+    ]);
   };
 
   const callback = async (request: Request, host: Host) => {
@@ -872,6 +985,14 @@ export const createBff = (deps: BffDeps) => {
     return host ? redirect(`${origin(host)}/`) : signedOutPage(request);
   };
 
+  /** The session's payload, refreshed; a recorder session is never refreshed and ends with its recording. */
+  const current = async (host: Host, idHash: string, payload: SessionPayload) => {
+    if (!payload.recorder) return fresh(host, idHash, payload);
+    if (await recorderLive(host, payload.recorder)) return payload;
+    await deps.sessions.delete(host.tenant, idHash);
+    return undefined;
+  };
+
   const describe = (payload: SessionPayload, row: BffSessionRow) => ({
     name: payload.name ?? null,
     organisation: payload.organisation ?? null,
@@ -897,7 +1018,7 @@ export const createBff = (deps: BffDeps) => {
       );
     let payload: SessionPayload | undefined;
     try {
-      payload = await fresh(host, found.idHash, found.payload);
+      payload = await current(host, found.idHash, found.payload);
     } catch {
       return problem(503, 'login-unavailable', t('problems.bffLoginUnavailable'));
     }
@@ -941,7 +1062,7 @@ export const createBff = (deps: BffDeps) => {
     const found = await sessionOf(request, host);
     if (!found) return redirect('/', cleared);
     await deps.sessions.delete(host.tenant, found.idHash);
-    if (!found.payload || !deps.issuer) return redirect('/', cleared);
+    if (!found.payload || found.payload.recorder || !deps.issuer) return redirect('/', cleared);
     try {
       const discovery = await oidc.discover(deps.issuer);
       if (found.payload.refreshToken && discovery.revocation_endpoint) {
@@ -1036,6 +1157,7 @@ export const createBff = (deps: BffDeps) => {
     if (path === '/bff/auth/login' && method === 'GET') return login(request, host);
     if (path === '/bff/auth/callback' && method === 'GET') return callback(request, host);
     if (path === '/bff/auth/handoff' && method === 'GET') return handoff(request, host);
+    if (path === '/bff/auth/recorder' && method === 'GET') return recorderStart(request, host);
     if (path === '/bff/auth/me' && method === 'GET') return me(request, host);
     if (path === '/bff/auth/org' && method === 'GET') return me(request, host);
     if (path === '/bff/auth/org' && method === 'POST') return chooseOrganisation(request, host);
@@ -1066,7 +1188,7 @@ export const createBff = (deps: BffDeps) => {
         return problem(403, 'csrf-refused', t('problems.bffCsrfRefused'));
       let payload: SessionPayload | undefined;
       try {
-        payload = await fresh(host, found.idHash, found.payload);
+        payload = await current(host, found.idHash, found.payload);
       } catch {
         return problem(503, 'login-unavailable', t('problems.bffLoginUnavailable'));
       }
@@ -1074,6 +1196,16 @@ export const createBff = (deps: BffDeps) => {
         return problem(401, 'signed-out', t('problems.bffSignedOut'), {
           'set-cookie': clearedCookie(sessionCookie),
         });
+      if (payload.recorder) {
+        const session = payload.recorder;
+        const outgoing = new Request(request.url, {
+          method: request.method,
+          headers,
+          ...(safeMethods.has(request.method) ? {} : { body: request.body, duplex: 'half' }),
+          signal: request.signal,
+        } as RequestInit);
+        return actAsRecorder(session, () => next(outgoing));
+      }
       headers.set('authorization', `Bearer ${payload.accessToken}`);
       signedInPerson = payload.name;
       if (payload.organisation && !host.app) headers.set('genai-acting-for', payload.organisation);
@@ -1123,7 +1255,7 @@ export const createBff = (deps: BffDeps) => {
     return forward(request, host, next);
   };
 
-  return { handle };
+  return { handle, recorderSignIn };
 };
 
 export type Bff = ReturnType<typeof createBff>;

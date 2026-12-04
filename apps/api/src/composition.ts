@@ -397,6 +397,7 @@ import { skillsModule } from './skills.js';
 import { createKeyPoliciesModule } from './key-policies.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { defaultReservedDomains, registerHostRoutes, type HostingRules } from './hosts.js';
+import { demoServiceApps, type DemoServiceApps } from './demo-service-apps.js';
 import { themeChecks, themesModule } from './themes.js';
 import {
   defaultHostnameLimit,
@@ -649,6 +650,8 @@ export interface PlatformInput {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: WorkloadTrust;
   demoRecorderJob?: (recording: string) => Promise<void>;
+  /** Signs the recorder in to a service's hosted app; only on the test tier with a recorder (ADR 0059). */
+  demoRecorderSignIn?: DemoServiceApps['signIn'];
   /** Tenants' Langfuse connections: Digdir's instance and whether it may receive content. */
   tracing?: TracingOptions;
   /** Every trace sent to a tenant's sink, until its delete is confirmed. */
@@ -2587,6 +2590,17 @@ export const createPlatform = async (input: PlatformInput) => {
     ...(input.demoRecorder ? { demoRecorder: input.demoRecorder } : {}),
     ...(input.demoRecorderTrust ? { demoRecorderTrust: input.demoRecorderTrust } : {}),
     ...(input.demoRecorderJob ? { demoRecorderJob: input.demoRecorderJob } : {}),
+    demoServiceApps: demoServiceApps(
+      {
+        clients,
+        definitions,
+        configEntries,
+        rules: hosting,
+        issuer: input.endpoints?.issuer,
+        platformLogin: input.platformLogin,
+      },
+      input.demoRecorderSignIn,
+    ),
     tenantSecrets,
     traceSinks,
     sinkLabels: sinkLabelService,
