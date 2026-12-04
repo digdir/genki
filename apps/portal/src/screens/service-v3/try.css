@@ -22,6 +22,15 @@
   flex: none;
 }
 
+.v3-try-top:has(.v3-try-playground) {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.v3-try-top > .v3-try-playground {
+  margin-inline-start: auto;
+}
+
 .v3-try-label {
   margin: 0 0 8px;
   color: var(--ds-color-neutral-text-subtle);

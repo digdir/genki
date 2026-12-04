@@ -1,7 +1,8 @@
 .v3-status-button.ds-button {
   font-weight: inherit;
   text-align: start;
-  padding-inline: 8px;
+  padding-inline: var(--ds-size-2);
+  margin-inline: calc(-1 * var(--ds-size-2));
   min-block-size: 0;
 }
 

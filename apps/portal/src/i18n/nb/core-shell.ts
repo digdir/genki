@@ -42,6 +42,7 @@ export const shell = defineNamespace({
   showSidebar: 'Vis sidepanelet',
   menuOnboarding: 'Kom i gang',
   menuProfile: 'Profil',
+  menuDevTools: 'For utviklere',
   menuDeveloper: 'Integrasjoner',
   menuDataHandling: 'Slik behandles data',
 });
@@ -147,6 +148,12 @@ export const profile = defineNamespace({
   flagServiceV3: 'Ny tjenesteside og Katalog',
   flagServiceV3Text:
     'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med oppskrifter.',
+  flagServiceV4: 'Ny katalog, prøveområde og tjenesteside',
+  flagServiceV4Text:
+    'Katalog samler alt tjenestene bygges av, med én side per del. Prøveområdet lar deg prøve modeller, kunnskap og tjenester side om side.',
+  flagTechniques: 'Teknikker',
+  flagTechniquesText:
+    'Prototype: tjenesten svarer med en teknikk fra Katalog, som du kan åpne, kopiere og endre steg for steg.',
   flagForYou: 'Slå på for meg',
   flagForOrganisation: 'På for hele {name}',
   flagFollowOrganisation: 'Følg virksomhetens valg',

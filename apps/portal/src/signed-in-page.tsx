@@ -8,6 +8,7 @@ import { priceSegment } from './screens/about/public-pages';
 import { apiReferenceHashFor, developerHashFor } from './screens/developer-routes';
 import { useFlag, useFlags } from './flags';
 import { Overview } from './screens/Overview';
+import { catalogueHomeOf } from './screens/catalogue-v4/redirects';
 import { navigation } from './Shell';
 import { Loading, PageLoading } from './states';
 import './not-found.css';
@@ -102,6 +103,11 @@ const Playground = lazy(
     import('./screens/Playground').then((m) => ({ default: m.Playground })),
   ),
 );
+const Bench = lazy(
+  withTexts('buildingBlocks', () =>
+    import('./screens/bench/Bench').then((m) => ({ default: m.Bench })),
+  ),
+);
 const Services = lazy(
   withTexts('services', () => import('./screens/Services').then((m) => ({ default: m.Services }))),
 );
@@ -166,6 +172,10 @@ export const Page = (props: ScreenProps) => (
 const Screen = (props: ScreenProps) => {
   const t = useT();
   const [area = 'overview', id, sub] = props.route.segments;
+  const v4 = useFlag('serviceV4');
+  const proto = useFlag('techniques');
+  const moved = v4 ? catalogueHomeOf(props.route, proto) : undefined;
+  if (moved) return <MovedTo hash={moved} />;
   if (area === 'overview') return <Overview {...props} />;
   if (area === 'services') return <Services {...props} />;
   if (area === 'step-flows')
@@ -179,7 +189,7 @@ const Screen = (props: ScreenProps) => {
   if (area === 'datasets') return <Datasets {...props} />;
   if (area === 'building-blocks') return <CatalogueArea {...props} />;
   if (area === 'skills') return <Skills {...props} />;
-  if (area === 'playground') return <Playground {...props} />;
+  if (area === 'playground') return v4 ? <Bench {...props} /> : <Playground {...props} />;
   if (area === 'access') return <Access {...props} />;
   if (area === 'usage')
     return <MovedTo hash={window.location.hash.replace(/^#\/usage/, '#/statistics')} />;

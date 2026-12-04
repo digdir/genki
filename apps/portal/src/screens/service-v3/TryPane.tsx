@@ -26,6 +26,8 @@ import { useRunPrice } from './quality-run';
 import { MetaLine, revealInRail, scrollRailToEnd, SideAnswer, useModelName } from './run-answer';
 import { explainSteps, modelOfSteps, removedClaims } from './run-explain';
 import { ExplainList } from './run-explain-list';
+import { useFlag } from '../../flags';
+import { TechniqueRun } from '../techniques/ServiceTechnique';
 import { v3Href } from './tabs';
 import { testSetIdFor, useTestQuestions } from './try-cases';
 import { changeSummary, differences } from './try-diff';
@@ -79,7 +81,12 @@ const SideActions = ({
   );
 };
 
+export const playgroundHref = (service: string, edition: 'test' | 'inUse') =>
+  `#/playground?${new URLSearchParams({ service, edition: edition === 'inUse' ? 'live' : 'test' })}`;
+
 export const TryPane = () => {
+  const techniquesOn = useFlag('techniques');
+  const v4 = useFlag('serviceV4');
   const t = useT();
   const f = useFormat();
   const ctx = useServiceV3();
@@ -316,7 +323,11 @@ export const TryPane = () => {
         {explained[k] ? (
           <div className="v3-try-explain">
             <p className="v3-try-explain-title">{t('v3Try.explainTitle')}</p>
-            <ExplainList lines={explainOf(side)} label={t('v3Try.explainTitle')} />
+            {techniquesOn ? (
+              <TechniqueRun />
+            ) : (
+              <ExplainList lines={explainOf(side)} label={t('v3Try.explainTitle')} />
+            )}
           </div>
         ) : null}
         {side.status === 'running' ? null : (
@@ -424,7 +435,7 @@ export const TryPane = () => {
 
   return (
     <div className="v3-try" data-size="sm" onKeyDown={onPaneKey}>
-      {canCompare || !count ? (
+      {canCompare || !count || v4 ? (
         <div className="v3-try-top">
           {count ? null : (
             <Tag data-size="sm" data-color="info">
@@ -438,6 +449,11 @@ export const TryPane = () => {
               checked={comparing}
               onChange={() => rail.setComparing(!rail.comparing)}
             />
+          ) : null}
+          {v4 ? (
+            <Link href={playgroundHref(id, primary)} className="v3-try-playground">
+              {t('v3Try.openInPlayground')}
+            </Link>
           ) : null}
         </div>
       ) : null}

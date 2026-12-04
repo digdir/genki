@@ -5,6 +5,7 @@ export const v3Try = defineNamespace({
   test: 'Testutgave',
   inUse: 'I bruk',
   compare: 'Sammenlign med I bruk',
+  openInPlayground: 'Åpne i Prøveområdet',
   compareLabel: 'Svar fra I bruk og testutgaven',
   questions: 'Mine testspørsmål',
   questionsFailed: 'Fikk ikke hentet testspørsmålene.',

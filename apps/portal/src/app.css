@@ -624,6 +624,25 @@ a:not([class^='ds-'], [class*=' ds-']):hover {
   font-size: 15px;
 }
 
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ds-size-3) var(--ds-size-6);
+}
+
+.page-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-size-2);
+  max-width: 720px;
+}
+
+.page-head-text :is(h1, h2) {
+  margin: 0;
+}
+
 .link-tabs {
   display: flex;
   flex-wrap: wrap;

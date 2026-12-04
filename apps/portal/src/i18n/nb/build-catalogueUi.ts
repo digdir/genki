@@ -1,6 +1,12 @@
 import { defineNamespace } from '@genai/i18n';
+import { bench } from './bench';
+import { cat4 } from './catalogue-v4';
+import { tech } from './techniques';
 
 export const catalogueUi = {
+  tech,
+  cat4,
+  bench,
   catalogue: defineNamespace({
     title: 'Katalog',
     loading: 'Henter katalogen',

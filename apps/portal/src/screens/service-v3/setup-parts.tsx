@@ -3,6 +3,7 @@ import { ChatIcon, ChevronRightIcon } from '@navikt/aksel-icons';
 import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Icon, type IconComponent } from '../../components/Icon';
 import type { ServiceDefinition, SpecPatch } from '../../data/service-definition';
+import { useFlag } from '../../flags';
 import { useT } from '../../i18n';
 import { useServiceV3 } from './context';
 import { V3Section } from './layout';
@@ -311,6 +312,7 @@ export const SettingCard = ({
 }) => {
   const t = useT();
   const { readOnly } = useServiceV3();
+  const actionBelow = useFlag('serviceV4');
   return (
     <Card data-color="neutral" className="v3-setup-card">
       <div className="v3-setting">
@@ -330,9 +332,14 @@ export const SettingCard = ({
               </span>
             ) : null}
           </div>
-          {action && !readOnly ? <span className="v3-setting-action">{action}</span> : null}
+          {action && !readOnly && !actionBelow ? (
+            <span className="v3-setting-action">{action}</span>
+          ) : null}
         </div>
         {editor && !readOnly ? <div className="v3-setting-editor">{editor}</div> : null}
+        {action && !readOnly && actionBelow ? (
+          <div className="v3-setting-foot">{action}</div>
+        ) : null}
         {summary?.rows.length || details.length ? (
           <Details data-size="sm" className="v3-setting-details">
             <Details.Summary>

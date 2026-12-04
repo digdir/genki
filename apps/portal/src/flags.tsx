@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { ApiClient } from './api';
+import { setting } from './runtime-config';
 
 interface Flags {
   states: readonly FlagState[];
@@ -78,4 +79,19 @@ export const FlagsOn = ({
 
 export const useFlags = () => useContext(FlagsContext);
 
-export const useFlag = (key: FlagKey) => useFlags().states.some((s) => s.key === key && s.on);
+const mockOnly: readonly FlagKey[] = ['techniques'];
+
+const impliedBy: Partial<Record<FlagKey, FlagKey>> = { serviceV3: 'serviceV4' };
+
+export const flagOn = (
+  states: readonly FlagState[],
+  key: FlagKey,
+  mock = setting('API') === 'mock',
+) => {
+  if (mockOnly.includes(key) && !mock) return false;
+  const on = (k: FlagKey) => states.some((s) => s.key === k && s.on);
+  const parent = impliedBy[key];
+  return on(key) || (parent !== undefined && on(parent));
+};
+
+export const useFlag = (key: FlagKey) => flagOn(useFlags().states, key);

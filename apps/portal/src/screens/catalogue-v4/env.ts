@@ -1,0 +1,18 @@
+import { createContext, useContext } from 'react';
+import type { ApiClient } from '../../api';
+
+export interface CatalogueEnv {
+  api: ApiClient;
+  tenant: string;
+  proto: boolean;
+  studio: boolean;
+  reload: () => void;
+}
+
+export const CatalogueEnvContext = createContext<CatalogueEnv | undefined>(undefined);
+
+export const useCatalogueEnv = () => {
+  const env = useContext(CatalogueEnvContext);
+  if (!env) throw new Error('useCatalogueEnv outside CatalogueEnvContext');
+  return env;
+};

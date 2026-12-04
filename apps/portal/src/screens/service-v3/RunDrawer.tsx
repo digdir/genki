@@ -25,6 +25,8 @@ import { v3Href } from './tabs';
 import { useTestQuestions } from './try-cases';
 import { sameQuestion, setupKeyOf, tryKey, tryStore, useTryState, type TrySide } from './try-store';
 import './run-drawer.css';
+import { useFlag } from '../../flags';
+import { TechniqueRun } from '../techniques/ServiceTechnique';
 
 type DrawerTab = 'explain' | 'trace';
 
@@ -51,6 +53,7 @@ const kroner = (costMicroNok: number | null | undefined, costOre: number | null 
 export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => void }) => {
   const t = useT();
   const f = useFormat();
+  const techniquesOn = useFlag('techniques');
   const { api, tenant, id, routeId, edition, live, rail, definition, files } = useServiceV3();
   const key = tryKey(tenant, id);
   const { trace } = useTryState(key);
@@ -204,7 +207,11 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
               ) : null}
             </div>
             <h3 className="v3-try-explain-title">{t('v3Try.explainTitle')}</h3>
-            <ExplainList lines={lines} label={t('v3Try.explainTitle')} />
+            {techniquesOn ? (
+              <TechniqueRun />
+            ) : (
+              <ExplainList lines={lines} label={t('v3Try.explainTitle')} />
+            )}
             <div className="v3-run-drawer-links">
               <Link href={v3Href(routeId, 'advanced', runEdition, '/config')}>
                 {t('v3Try.changeSourceRule')}

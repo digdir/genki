@@ -185,7 +185,7 @@ const View = ({
       <div className="settings-page stack">
         <div className="settings-header">
           <div className="settings-title">
-            <Heading level={1} data-size="md">
+            <Heading level={1} data-size="lg">
               {t('settings.heading')}
             </Heading>
             <p className="lead">{t('settings.introOrganisation', { name: tenantName })}</p>
@@ -212,7 +212,7 @@ const View = ({
       <div className="settings-header">
         <div className="settings-title">
           {embedded ? null : (
-            <Heading level={1} data-size="md">
+            <Heading level={1} data-size="lg">
               {title}
             </Heading>
           )}
@@ -291,7 +291,7 @@ const TenantSettingsLoading = ({
     <div className="settings-page stack">
       <div className="settings-header">
         <div className="settings-title">
-          <Heading level={1} data-size="md">
+          <Heading level={1} data-size="lg">
             {t('settings.heading')}
           </Heading>
           <p className="lead">{t('settings.introOrganisation', { name: tenantName })}</p>
@@ -379,7 +379,7 @@ export const Settings = ({
     return (
       <div className="stack">
         {embedded || section === 'all' ? null : (
-          <Heading level={1} data-size="md">
+          <Heading level={1} data-size="lg">
             {t('settings.heading')}
           </Heading>
         )}

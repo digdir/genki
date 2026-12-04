@@ -334,3 +334,101 @@ describe('v3 addresses', () => {
     expect(v3TabOf('versions')).toBe('log');
   });
 });
+
+describe('the service page with serviceV4 on', () => {
+  const v4On = { features: { flags: { tenant: { serviceV4: true as const } } } };
+
+  it('the header has only Publiser with the change count and «…», no «Prøv og spør»', async () => {
+    await renderLive('#/services/rapportassistenten/setup', {
+      features: { ...v4On.features, quality: { example: true } },
+    });
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    expect(within(head).queryByRole('button', { name: 'Prøv og spør' })).toBeNull();
+    expect(within(head).queryByRole('button', { name: /ikke publisert/ })).toBeNull();
+    const publish = within(head).getByRole('link', { name: 'Publiser' });
+    await waitFor(() => expect(publish.querySelector('.ds-badge')).not.toBeNull(), {
+      timeout: 12000,
+    });
+    const description = document.getElementById(publish.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toMatch(/endring(er)? ikke publisert$/);
+    expect(
+      within(head).getByRole('button', { name: 'Flere valg for Rapportassistenten' }),
+    ).toBeTruthy();
+  });
+
+  it('the round launcher opens Prøv tjenesten, and closing the panel gives the launcher back focus', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    expect(screen.queryByRole('complementary', { name: 'Assistent' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    const tab = within(rail).getByRole('tab', { name: 'Prøv tjenesten' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab);
+    expect(within(rail).getByRole('tab', { name: 'Hjelp med oppsettet' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' })).toBeNull();
+    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    const launcher = await screen.findByRole('button', { name: 'Prøv tjenesten eller få hjelp' });
+    await waitFor(() => expect(document.activeElement).toBe(launcher));
+  });
+
+  it('the launcher shows its label on focus', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    const launcher = screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' });
+    expect(launcher.getAttribute('title')).toBeNull();
+    expect(document.querySelector('.v3-launcher-label')).toBeNull();
+    act(() => launcher.focus());
+    expect(document.querySelector('.v3-launcher-label')?.textContent).toBe(
+      'Prøv tjenesten eller få hjelp',
+    );
+    act(() => launcher.blur());
+    expect(document.querySelector('.v3-launcher-label')).toBeNull();
+  });
+
+  it('the launcher intro shows until it is dismissed, and stays hidden on a later visit', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    const intro = screen.getByRole('note');
+    expect(intro.textContent).toBe('Prøv tjenesten her, eller spør om hjelp med oppsettet');
+    fireEvent.click(within(intro).getByRole('button', { name: 'Skjul tipset' }));
+    expect(screen.queryByRole('note')).toBeNull();
+    cleanup();
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    expect(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' })).toBeTruthy();
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('opening the panel hides the launcher intro for good', async () => {
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    expect(screen.getByRole('note')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Prøv tjenesten eller få hjelp' }));
+    const rail = await screen.findByRole('complementary', { name: 'Assistent' });
+    fireEvent.click(within(rail).getByRole('button', { name: 'Lukk' }));
+    await screen.findByRole('button', { name: 'Prøv tjenesten eller få hjelp' });
+    expect(screen.queryByRole('note')).toBeNull();
+    cleanup();
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('the launcher is not on the publish page, and Publiser has no count when nothing has changed', async () => {
+    await renderLive('#/services/rapportassistenten/setup/publish', v4On);
+    await screen.findByRole('heading', { level: 1, name: 'Rapportassistenten' });
+    await waitFor(() => expect(document.querySelector('.v3-head')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' })).toBeNull();
+    cleanup();
+    await renderLive('#/services/rapportassistenten/setup', v4On);
+    await serviceTabs();
+    const head = document.querySelector('.v3-head') as HTMLElement;
+    const publish = within(head).getByRole('link', { name: 'Publiser' });
+    expect(publish.querySelector('.ds-badge')).toBeNull();
+    expect(
+      await screen.findByRole('button', { name: 'Prøv tjenesten eller få hjelp' }),
+    ).toBeTruthy();
+  });
+});

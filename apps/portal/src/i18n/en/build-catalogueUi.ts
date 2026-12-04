@@ -1,7 +1,13 @@
 import type { Translation } from '@genai/i18n';
 import type { catalogueUi as nb } from '../nb/build-catalogueUi';
+import { bench } from './bench';
+import { cat4 } from './catalogue-v4';
+import { tech } from './techniques';
 
 export const catalogueUi: Translation<typeof nb> = {
+  tech,
+  cat4,
+  bench,
   catalogue: {
     title: 'Catalogue',
     loading: 'Loading the catalogue',

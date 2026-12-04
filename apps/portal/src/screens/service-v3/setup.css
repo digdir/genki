@@ -505,17 +505,21 @@ textarea.v3-setup-instr-big {
   color: var(--ds-color-neutral-text-subtle);
 }
 
+.v3-setup-section {
+  --v3-setup-head-h: var(--ds-size-8);
+}
+
 .v3-setup-ask {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  gap: var(--ds-size-2);
-  min-block-size: var(--ds-size-8);
-  block-size: var(--ds-size-8);
+  min-block-size: var(--v3-setup-head-h);
+  block-size: var(--v3-setup-head-h);
   padding-block: 0;
 }
 
 .v3-setup-section > .v3-section-head {
+  min-block-size: var(--v3-setup-head-h);
   padding-inline-end: calc(var(--ds-size-12) * 2);
 }
 
@@ -558,8 +562,16 @@ textarea.v3-setup-instr-big {
 }
 
 .v3-setting-editor,
+.v3-setting-foot,
 .v3-setting-details {
   margin-inline-start: calc(var(--ds-size-8) + var(--ds-size-4));
+}
+
+.v3-setting-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-size-2);
 }
 
 /* ds-ok: a quiet fold-out inside a setting card, without the Details panel look */
@@ -627,6 +639,7 @@ textarea.v3-setup-instr-big {
   }
 
   .v3-setting-editor,
+  .v3-setting-foot,
   .v3-setting-details {
     margin-inline-start: 0;
   }

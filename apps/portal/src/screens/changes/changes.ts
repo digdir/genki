@@ -330,6 +330,8 @@ const targetOf = (
 const flagNameKeys: Record<string, PlainKey> = {
   blockStudio: 'profile.flagBlockStudio',
   serviceV3: 'profile.flagServiceV3',
+  serviceV4: 'profile.flagServiceV4',
+  techniques: 'profile.flagTechniques',
 };
 
 const flagTarget = /^flag:([^:]+)(?::person:.+)?$/;

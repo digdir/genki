@@ -16,6 +16,7 @@ import { useEffect, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
 import { Icon, type IconComponent } from '../components/Icon';
 import { navigate, useAsync } from '../hooks';
+import { useFlag } from '../flags';
 import { useT, type PlainKey } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { ApiReference } from './ApiReference';
@@ -92,6 +93,8 @@ const tools: readonly Tool[] = [
   },
 ];
 
+const movedToCatalogue = new Set(['systems', 'triggers', 'step-flows', 'hooks', 'guardrails']);
+
 export type Attention = Partial<Record<'systems' | 'triggers', number>>;
 
 export const useAttention = (
@@ -129,16 +132,22 @@ export const DeveloperToolsFrame = ({
   children: ReactNode;
 }) => {
   const t = useT();
+  const inCatalogue = useFlag('serviceV4');
+  const proto = useFlag('techniques');
+  const shown =
+    proto && inCatalogue ? tools.filter((tool) => !movedToCatalogue.has(tool.id)) : tools;
   return (
     <>
       <Heading level={1} data-size="lg">
-        {t('devTools.title')}
+        {inCatalogue ? t('shell.menuDevTools') : t('devTools.title')}
       </Heading>
-      <Paragraph className="dev-tools-intro">{t('devTools.intro')}</Paragraph>
+      {inCatalogue ? null : (
+        <Paragraph className="dev-tools-intro">{t('devTools.intro')}</Paragraph>
+      )}
       <div className="dev-tools">
         <nav aria-label={t('devTools.menu')} className="dev-tools-nav sticky-rail">
           <ul className="nav-list">
-            {tools.map((tool) => {
+            {shown.map((tool) => {
               const active = tool.id === currentId;
               const count = attention[tool.id as keyof Attention] ?? 0;
               return (

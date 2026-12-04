@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Dropdown,
   Heading,
@@ -102,6 +103,7 @@ export const ServiceV3Header = ({
   publishBlocked,
   publishPrimary,
   more,
+  compact = false,
 }: {
   id: string;
   name: string;
@@ -112,6 +114,7 @@ export const ServiceV3Header = ({
   publishBlocked?: string | undefined;
   publishPrimary: boolean;
   more: ReactNode;
+  compact?: boolean;
 }) => {
   const t = useT();
   const [changesOpen, setChangesOpen] = useState(false);
@@ -130,7 +133,11 @@ export const ServiceV3Header = ({
         </div>
       </div>
       <div className="v3-controls">
-        {status.changes?.length ? (
+        {compact ? (
+          <p id={`v3-status-${id}`} className="visually-hidden" aria-live="polite">
+            {status.text}
+          </p>
+        ) : status.changes?.length ? (
           <Popover.TriggerContext>
             <Popover.Trigger
               variant="tertiary"
@@ -191,24 +198,35 @@ export const ServiceV3Header = ({
           </p>
         )}
         <div className="v3-actions">
-          <Button
-            variant="secondary"
-            data-size="sm"
-            className="v3-try-toggle"
-            aria-expanded={railOpen}
-            aria-controls={`v3-rail-${id}`}
-            onClick={onTry}
-          >
-            <Icon icon={SidebarRightIcon} />
-            {t('v3Frame.try')}
-          </Button>
+          {compact ? null : (
+            <Button
+              variant="secondary"
+              data-size="sm"
+              className="v3-try-toggle"
+              aria-expanded={railOpen}
+              aria-controls={`v3-rail-${id}`}
+              onClick={onTry}
+            >
+              <Icon icon={SidebarRightIcon} />
+              {t('v3Frame.try')}
+            </Button>
+          )}
           {publishHref ? (
             <Button asChild variant={publishPrimary ? 'primary' : 'secondary'} data-size="sm">
               <a
                 href={publishHref}
-                aria-describedby={status.changes?.length ? `v3-status-${id}` : undefined}
+                aria-describedby={status.changes?.length || compact ? `v3-status-${id}` : undefined}
               >
                 {t('v3Frame.publish')}
+                {compact && status.changes?.length ? (
+                  <Badge
+                    data-color="neutral"
+                    variant="base"
+                    count={status.changes.length}
+                    aria-hidden="true"
+                    className="v3-publish-count"
+                  />
+                ) : null}
               </a>
             </Button>
           ) : publishBlocked ? (

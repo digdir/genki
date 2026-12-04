@@ -5,6 +5,7 @@ export const v3Try = defineNamespace({
   test: 'Test edition',
   inUse: 'In use',
   compare: 'Compare with In use',
+  openInPlayground: 'Open in Playground',
   compareLabel: 'Answers from In use and the test edition',
   questions: 'My test questions',
   questionsFailed: 'Could not load the test questions.',
