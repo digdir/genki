@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blockIds } from './catalogue.js';
 import {
+  documentTypes,
   factsFromDefinition,
   factsFromModels,
   modelRowsFromDefinition,
@@ -223,8 +224,8 @@ describe('the facts of a draft', () => {
         },
       })[0]?._documents;
 
-    expect(takes({ uploads: { conversation: true } })).toEqual({ accepts: ['text/plain'] });
-    expect(takes({ knowledge: { runtimeDocuments: true } })).toEqual({ accepts: ['text/plain'] });
+    expect(takes({ uploads: { conversation: true } })).toEqual({ accepts: documentTypes });
+    expect(takes({ knowledge: { runtimeDocuments: true } })).toEqual({ accepts: documentTypes });
     expect(takes({})).toBeUndefined();
   });
 
