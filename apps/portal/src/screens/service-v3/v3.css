@@ -334,6 +334,12 @@
   overflow-wrap: anywhere;
 }
 
+.v3-address-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-size-2);
+}
+
 .v3-tab-row {
   display: flex;
   align-items: center;

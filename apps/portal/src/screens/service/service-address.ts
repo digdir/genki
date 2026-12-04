@@ -1,7 +1,8 @@
+import { useEffect } from 'react';
 import type { ApiClient } from '../../api';
 import { useAsync } from '../../hooks';
-import type { ClientView } from '../../types';
-import { activeAddress } from './ServiceAddress';
+import type { ClientView, HostnameView } from '../../types';
+import { activeAddress, mainHostname } from './ServiceAddress';
 
 /** The hosted address of a service, production first; undefined when it has none. */
 export const serviceAddress = (
@@ -16,20 +17,24 @@ export const serviceAddress = (
   return name ? `https://${name.hostname}/` : undefined;
 };
 
+const unfinished = new Set(['pending-dns', 'binding', 'failed', 'lapsed']);
+const underway = new Set(['pending-dns', 'binding']);
+const pollEvery = 15_000;
+
 /** The address Åpne tjenesten opens, and whether both lookups answered so none is known. */
 export const useServiceAddress = (
   api: ApiClient,
   tenant: string,
   service: string,
   enabled: boolean,
-): { address: string | undefined; known: boolean } => {
+): { address: string | undefined; known: boolean; progress: HostnameView | undefined } => {
   const [clients] = useAsync(
     async (signal) =>
       enabled ? api.listClients(tenant, service, signal).catch(() => undefined) : undefined,
     [api, tenant, service, enabled],
     { keepPreviousFor: service },
   );
-  const [claimed] = useAsync(
+  const [claimed, refetch] = useAsync(
     async (signal) =>
       enabled ? api.serviceHostnames(tenant, service, signal).catch(() => undefined) : undefined,
     [api, tenant, service, enabled],
@@ -44,5 +49,14 @@ export const useServiceAddress = (
     clients.status === 'ready' &&
     claimed.data !== undefined &&
     clients.data !== undefined;
-  return { address, known };
+  const hostnames = claimed.status === 'ready' ? (claimed.data?.hostnames ?? []) : [];
+  const main = activeAddress(hostnames) ? undefined : mainHostname(hostnames);
+  const progress = main && unfinished.has(main.state) ? main : undefined;
+  const waiting = progress !== undefined && underway.has(progress.state);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(refetch, pollEvery);
+    return () => clearInterval(timer);
+  }, [waiting, refetch]);
+  return { address, known, progress };
 };

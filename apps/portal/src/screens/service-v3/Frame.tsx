@@ -6,6 +6,7 @@ import {
   Link,
   Paragraph,
   Popover,
+  Tag,
   ToggleGroup,
 } from '@digdir/designsystemet-react';
 import { ChatElipsisIcon, MenuElipsisHorizontalIcon, SidebarRightIcon } from '@navikt/aksel-icons';
@@ -15,6 +16,7 @@ import { LinkTabs } from '../../components/LinkTabs';
 import { useAsync } from '../../hooks';
 import { usePortalFormat } from '../../format';
 import { useT } from '../../i18n';
+import { stateColor, stateLabel } from '../service/ServiceAddress';
 import { useServiceAddress } from '../service/service-address';
 import { useServiceV3 } from './context';
 import type { Edition } from '../service/sections';
@@ -51,8 +53,23 @@ const useInUseFacts = () => {
 };
 
 const ServiceAddress = () => {
+  const t = useT();
   const { api, tenant, id, live, isNew, inUse } = useServiceV3();
-  const { address } = useServiceAddress(api, tenant, id, live && !isNew && inUse !== undefined);
+  const { address, progress } = useServiceAddress(
+    api,
+    tenant,
+    id,
+    live && !isNew && inUse !== undefined,
+  );
+  if (progress)
+    return (
+      <span className="v3-address v3-address-progress">
+        {progress.hostname}
+        <Tag data-size="sm" data-color={stateColor[progress.state as keyof typeof stateColor]}>
+          {stateLabel(progress, t)}
+        </Tag>
+      </span>
+    );
   if (!address) return null;
   return (
     <Link href={address} target="_blank" rel="noopener noreferrer" className="v3-address">
