@@ -1,22 +1,88 @@
 import { Button, Card, Heading } from '@digdir/designsystemet-react';
 import { useState } from 'react';
-import { assignmentOf, techniqueById, useTechniqueState, type Output } from '../../mock/techniques';
+import { useFlag } from '../../flags';
 import { useServiceV3 } from '../service-v3/context';
-import { totalOf } from './logic';
+import { techniqueHref, totalOf } from './logic';
+import {
+  assignmentOf,
+  bindingOf,
+  copyTechnique,
+  hasRunNumbers,
+  techniqueById,
+  useTechniqueState,
+  type Output,
+  type Technique,
+} from './store';
 import { TechniqueChooser, TriggerOutput } from './TechniqueChooser';
 import { TechniqueEditor } from './TechniqueEditor';
-import { techniqueHref } from './logic';
 import { useTx } from './text';
 import './techniques.css';
 
 export const useServiceTechnique = () => {
-  const { id, definition } = useServiceV3();
-  const store = useTechniqueState();
-  const spec = definition.spec as { strategy?: { id?: string }; output?: { kind?: string } };
-  const a = assignmentOf(store, id, spec.strategy?.id, spec.output?.kind === 'fields');
-  const technique = techniqueById(store, a.technique);
-  const preset = technique?.presets.find((p) => p.id === a.preset) ?? technique?.presets[0];
-  return { store, technique, preset };
+  const { id, definition, api, tenant } = useServiceV3();
+  const { en } = useTx();
+  const store = useTechniqueState({ api, tenant, locale: en ? 'en' : 'nb' });
+  const spec = definition.spec as {
+    strategy?: { id?: string; config?: Record<string, unknown> };
+    output?: { kind?: string };
+  };
+  const a = assignmentOf(store, id, spec.strategy, spec.output?.kind === 'fields');
+  const technique = a ? techniqueById(store, a.technique) : undefined;
+  const preset = technique?.presets.find((p) => p.id === a?.preset) ?? technique?.presets[0];
+  return { store, technique, preset, fills: a?.fills };
+};
+
+export const useServiceUsesTechnique = () => {
+  const on = useFlag('techniques');
+  const { store, technique } = useServiceTechnique();
+  return on && (store.prototype || !!technique);
+};
+
+/** Binds the service's test edition to a technique; a Digdir technique is copied into the organisation first. */
+const useBindTechnique = () => {
+  const { patch, definition } = useServiceV3();
+  const { t, d } = useTx();
+  const service = definition.metadata.name ?? definition.metadata.id;
+  return async (picked: Technique, preset: string) => {
+    const own =
+      picked.owner === 'digdir'
+        ? await copyTechnique(
+            picked.id,
+            t('tech.copyNameFor', { name: d(picked.name), service }),
+            t('tech.copyReason', { name: d(picked.name), version: picked.version }),
+          )
+        : picked;
+    if (!own) throw new Error(`no technique ${picked.id}`);
+    patch({ strategy: bindingOf(own, own.presets.some((p) => p.id === preset) ? preset : '') });
+  };
+};
+
+export const TechniqueBindAction = () => {
+  const on = useFlag('techniques');
+  const { t } = useTx();
+  const { id, readOnly, tenantName } = useServiceV3();
+  const { store, technique } = useServiceTechnique();
+  const bind = useBindTechnique();
+  const [choosing, setChoosing] = useState(false);
+  if (!on || readOnly || store.prototype || technique) return null;
+  return (
+    <>
+      <div className="tq-actions">
+        <Button variant="secondary" data-size="sm" onClick={() => setChoosing(true)}>
+          {t('tech.switch')}
+        </Button>
+      </div>
+      {choosing ? (
+        <TechniqueChooser
+          mode="switch"
+          serviceId={id}
+          tenantName={tenantName}
+          onAssign={bind}
+          onClose={() => setChoosing(false)}
+        />
+      ) : null}
+    </>
+  );
 };
 
 const sayKey: Record<Output, 'tech.sayAnswer'> = {
@@ -38,6 +104,7 @@ export const TechniqueHowCard = () => {
   const { t, d } = x;
   const { id, readOnly, tenantName } = useServiceV3();
   const { store, technique, preset } = useServiceTechnique();
+  const bind = useBindTechnique();
   const [switching, setSwitching] = useState(false);
   if (!technique) return null;
   const total = totalOf(technique.steps, preset?.id ?? '', (y) => techniqueById(store, y));
@@ -52,8 +119,10 @@ export const TechniqueHowCard = () => {
         <span className="tq-muted">
           {t(technique.owner === 'digdir' ? 'tech.serviceDigdir' : 'tech.serviceOwn', {
             version: technique.version,
-          })}{' '}
-          {t('tech.serviceCost', { time: x.sec(total.s), kr: x.nok(total.kr) })}
+          })}
+          {hasRunNumbers(technique)
+            ? ` ${t('tech.serviceCost', { time: x.sec(total.s), kr: x.nok(total.kr) })}`
+            : ''}
         </span>
         {readOnly ? null : (
           <div className="tq-actions">
@@ -71,6 +140,8 @@ export const TechniqueHowCard = () => {
           mode="switch"
           serviceId={id}
           tenantName={tenantName}
+          current={{ technique: technique.id, preset: preset?.id ?? '' }}
+          {...(store.prototype ? {} : { onAssign: bind })}
           onClose={() => setSwitching(false)}
         />
       ) : null}

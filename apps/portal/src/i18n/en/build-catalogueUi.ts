@@ -212,6 +212,14 @@ export const catalogueUi: Translation<typeof nb> = {
   catalogueOptionHelp: {
     agent: 'How the agent searches, reads and answers.',
     serviceSettings: "The agent uses the service's settings instead of the step's own.",
+    promptSections:
+      'The parts of the instruction the agent gets: role, reasoning, workflow and check.',
+    writer: 'How the answer is written: instruction, temperature, length and citations.',
+    stop: 'When the agent stops: the most rounds and how much it may search and read.',
+    effort: 'How thoroughly the agent works.',
+    advanced: 'Other settings for the agent, for those who know them.',
+    fills: 'What each swappable step in the agent does.',
+    abstain: 'What the step does with claims the sources do not cover.',
     retrieval: 'Overrides the search settings for this step.',
     reason: 'Why the case needs approval.',
     prompt: 'The text the approver sees.',

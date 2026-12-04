@@ -1,6 +1,6 @@
 # 0079 Agentic building blocks and recipes inside a service
 
-Status: accepted, 2026-12-01 (not built)
+Status: accepted, 2026-12-01 (partly built; `agent@2`, `source-check@1` and recipes as techniques built in ADR 0084, 2026-12-04)
 
 Amends 0006, 0028, 0031 and 0050. Touches 0007, 0026, 0037, 0071, 0072, 0078 and 0080.
 
@@ -92,7 +92,8 @@ The builder assistant proposes at all three levels (ADR 0026).
 
 ## Consequences
 
-- Not built: all of it. Inline `steps` and `config.recipe` in `stepFlowConfig`, `agent@2`, `source-check@1`, `engine@1`, `answers.sourceCheckRequired` and its line in ADR 0006, the flag, the five platform recipes, the recipe picker and block editor in the portal, and the recipe library in the console.
+- Built in ADR 0084: `agent@2`, `source-check@1`, and recipes as techniques (step flows with slots and presets) that a service binds by `flow`, `preset` and `fills`.
+- Not built: inline `steps` and `config.recipe` in `stepFlowConfig`, `engine@1`, `answers.sourceCheckRequired` and its line in ADR 0006, the flag, the five platform recipes, the recipe picker and block editor in the portal, and the recipe library in the console.
 - Publish checks inline steps as it checks a pinned flow (ADR 0031): inputs, tool grants, settings, a dataset for search steps, and the models it names (`modelsNamedIn`, `apps/api/src/model-access.ts:28`, learns to read inline steps and `agent@2`).
 - Tests state the rules, for example `inline steps run like the same steps in a pinned flow`, `publish refuses an agent@2 param the loop cannot honour yet`, `publish refuses switching off or removing the source check without a reason`, `publish refuses removing a locked source check`, `a newer recipe version changes no service until the owner updates`.
 - The claim support and citation precision graders are not on main yet. The switch waits for them.

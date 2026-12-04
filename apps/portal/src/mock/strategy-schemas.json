@@ -467,6 +467,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 30,
+          "x-fallback": 10,
           "x-label": {
             "nb": "Flest runder",
             "en": "Most rounds"
@@ -476,57 +477,56 @@
             "en": "The last round is always an answer without tools."
           },
           "x-widget": "number",
-          "x-right": "manage-services",
-          "x-fallback": 10
+          "x-right": "manage-services"
         },
         "temperature": {
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0.1,
           "x-label": {
             "nb": "Temperatur mens agenten jobber",
             "en": "Temperature while the agent works"
           },
           "x-widget": "number",
-          "x-right": "manage-services",
-          "x-fallback": 0.1
+          "x-right": "manage-services"
         },
         "synthesisTemperature": {
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0.1,
           "x-label": {
             "nb": "Temperatur for svaret",
             "en": "Temperature for the answer"
           },
           "x-widget": "number",
-          "x-right": "manage-services",
-          "x-fallback": 0.1
+          "x-right": "manage-services"
         },
         "synthesisMaxTokens": {
           "type": "integer",
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
+          "x-fallback": 4000,
           "x-label": {
             "nb": "Lengste svar (tokens)",
             "en": "Longest answer (tokens)"
           },
           "x-widget": "number",
-          "x-right": "manage-services",
-          "x-fallback": 4000
+          "x-right": "manage-services"
         },
         "evaluatorTemperature": {
           "type": "number",
           "minimum": 0,
           "maximum": 2,
+          "x-fallback": 0,
           "x-label": {
             "nb": "Temperatur for egenvurderingen",
             "en": "Temperature for the self-check"
           },
           "x-advanced": true,
           "x-widget": "number",
-          "x-right": "manage-services",
-          "x-fallback": 0
+          "x-right": "manage-services"
         },
         "noToolCallRetry": {
           "type": "boolean",
@@ -1114,6 +1114,41 @@
           "x-help": {
             "nb": "Legges til instruksjonene når svaret skal være på dette språket.",
             "en": "Added to the instructions when the answer is in this language."
+          },
+          "x-widget": "map",
+          "x-right": "manage-services"
+        },
+        "preset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "x-label": {
+            "nb": "Forhåndsvalg",
+            "en": "Preset"
+          },
+          "x-help": {
+            "nb": "Et av forhåndsvalgene teknikken har.",
+            "en": "One of the presets of the technique."
+          },
+          "x-widget": "text",
+          "x-right": "manage-services"
+        },
+        "fills": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$"
+          },
+          "x-label": {
+            "nb": "Valg for stegene",
+            "en": "Choices for the steps"
+          },
+          "x-help": {
+            "nb": "Hva som fyller de åpne plassene i teknikken.",
+            "en": "What fills the open slots of the technique."
           },
           "x-widget": "map",
           "x-right": "manage-services"

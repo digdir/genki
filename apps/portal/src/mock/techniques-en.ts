@@ -194,7 +194,7 @@ const pairs: [string, string][] = [
   ['tom: gikk rett gjennom', 'empty: passed straight through'],
   ['Sjekk per runde', 'Check per round'],
   ['Ingen sjekk per runde', 'No check per round'],
-  ['tom plass, gikk rett gjennom', 'empty slot, passed straight through'],
+  ['tomt steg, gikk rett gjennom', 'empty step, passed straight through'],
   ['To lesedommere per runde, som i KA i dag', 'Two reading judges per round, as in KA today'],
   ['2 dommere gange 3 runder', '2 judges times 3 rounds'],
   ['Holder grunnlaget? Én dommer per runde', 'Is the basis enough? One judge per round'],
@@ -445,8 +445,8 @@ const pairs: [string, string][] = [
   ['96 dokumenter lest, 240 celler kontrollert', '96 documents read, 240 cells checked'],
   ['Søk, les og skriv svaret med kilder', 'Search, read and write the answer with sources'],
   [
-    'Digdirs agent søker og leser i runder og skriver svaret med kilder selv. KA fyller plassene.',
-    "Digdir's agent searches and reads in rounds and writes the answer with sources itself. KA fills the slots.",
+    'Digdirs agent søker og leser i runder og skriver svaret med kilder selv. KA velger de byttbare stegene.',
+    "Digdir's agent searches and reads in rounds and writes the answer with sources itself. KA picks the swappable steps.",
   ],
   ['Lagre kildene i samtalen', 'Save the sources in the conversation'],
   [
@@ -754,7 +754,7 @@ const pairs: [string, string][] = [
     'Router before search, one check at the end, ka-golden@3 passed',
   ],
   ['Verktøy kjøres samtidig', 'Tools run at once'],
-  ['Agent-løkka åpnet i steg med plasser', 'Agent loop opened into steps with slots'],
+  ['Agent-løkka åpnet i steg, noen byttbare', 'Agent loop opened into steps, some swappable'],
   ['Egen klasse for faktasjekk', 'Own class for fact check'],
   ['Delvis støtte merkes som hull', 'Partial support marked as a gap'],
   ['Søker per påstand', 'Searches per claim'],

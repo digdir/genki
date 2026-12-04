@@ -21,7 +21,7 @@ import {
   type Status,
 } from '../../mock/catalogue-v4';
 import { createDefaults } from '../../mock/catalogue-v4-fakes';
-import { copyStepDef, copyTechnique } from '../../mock/techniques';
+import { copyStepDef, copyTechnique } from '../techniques/store';
 import type { Tx } from '../techniques/text';
 import { useCatalogueEnv } from './env';
 import { itemHref, resolveUpdate } from './items';
@@ -95,6 +95,7 @@ export const PrimaryAction = ({
   const env = useCatalogueEnv();
   const [failed, setFailed] = useState(false);
   if (item.blocked) return null;
+  if (item.route === 'technique' && !env.proto) return null;
   if (item.status === 'waiting')
     return (
       <Button variant="secondary" data-size={size} disabled>
@@ -157,10 +158,15 @@ export const MoreMenu = ({
     </Dropdown.TriggerContext>
   ) : null;
 
-export const copyItem = (item: CatItem, x: Tx, service?: string) => {
+export const copyItem = async (item: CatItem, x: Tx, service?: string) => {
   const name = x.t('cat4.copyName', { name: x.d(item.name) });
   if (item.route === 'technique') {
-    const c = copyTechnique(item.id, name, service);
+    const c = await copyTechnique(
+      item.id,
+      name,
+      x.t('cat4.copyReason', { name: x.d(item.name), version: item.version }),
+      service,
+    );
     return c ? itemHref({ route: 'technique', id: c.id }) : undefined;
   }
   if (item.route === 'stepdef') {

@@ -9,16 +9,19 @@ import {
   Textfield,
 } from '@digdir/designsystemet-react';
 import { useState } from 'react';
+import { usePortalFormat } from '../../format';
+import { useAsync } from '../../hooks';
 import {
   copyTechnique,
   ownerName,
-  serviceNames,
   techniqueById,
+  techniqueVersions,
   usedBy,
   useTechniqueState,
   type Technique,
   type TechniqueState,
-} from '../../mock/techniques';
+} from './store';
+import { TechniqueActions } from './TechniqueActions';
 import type { ScreenProps } from '../../screen';
 import { servicePath } from '../service/sections';
 import { TriggerOutput } from './TechniqueChooser';
@@ -49,7 +52,10 @@ export const CopyDialog = ({
 }) => {
   const x = useTx();
   const { t, d } = x;
-  const forName = service ? d(serviceNames[service] ?? service) : undefined;
+  const store = useTechniqueState();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const forName = service ? d(store.serviceNames[service] ?? service) : undefined;
   const fallback = t('tech.copyName', { name: d(from.name) });
   const [name, setName] = useState(
     forName ? t('tech.copyNameFor', { name: d(from.name), service: forName }) : fallback,
@@ -70,13 +76,33 @@ export const CopyDialog = ({
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
+        {failed ? (
+          <Alert data-color="danger" data-size="sm">
+            {t('tech.saveFailed')}
+          </Alert>
+        ) : null}
         <div className="tq-actions">
           <Button
             data-size="sm"
+            disabled={busy}
             onClick={() => {
-              const copy = copyTechnique(from.id, name.trim() || fallback, service);
-              onClose();
-              if (copy) window.location.hash = techniqueHref(copy.id, service);
+              setBusy(true);
+              setFailed(false);
+              copyTechnique(
+                from.id,
+                name.trim() || fallback,
+                t('tech.copyReason', { name: d(from.name), version: from.version }),
+                service,
+              ).then(
+                (copy) => {
+                  onClose();
+                  if (copy) window.location.hash = techniqueHref(copy.id, service);
+                },
+                () => {
+                  setBusy(false);
+                  setFailed(true);
+                },
+              );
             }}
           >
             {t('tech.copy')}
@@ -90,15 +116,27 @@ export const CopyDialog = ({
   );
 };
 
-export const TechniquePage = ({ route, tenantName }: ScreenProps) => {
+export const TechniquePage = ({ route, tenantName, api, tenant }: ScreenProps) => {
   const x = useTx();
   const { t, d } = x;
+  const format = usePortalFormat();
   const [, , id] = route.segments;
   const service = route.query.get('service') || undefined;
-  const store = useTechniqueState();
+  const store = useTechniqueState({ api, tenant, locale: x.en ? 'en' : 'nb' });
   const technique = id ? techniqueById(store, decodeURIComponent(id)) : undefined;
+  const [versionList] = useAsync(
+    async () =>
+      technique && !store.prototype ? techniqueVersions(technique.id, technique.owner) : undefined,
+    [technique?.id, technique?.version, store.prototype],
+  );
   const [copying, setCopying] = useState(false);
   const [preset, setPreset] = useState<string>();
+  if (!technique && (store.status === 'loading' || store.status === 'idle'))
+    return (
+      <div className="tq-page">
+        <Paragraph data-size="sm">{t('tech.loading')}</Paragraph>
+      </div>
+    );
   if (!technique)
     return (
       <div className="tq-page">
@@ -110,7 +148,16 @@ export const TechniquePage = ({ route, tenantName }: ScreenProps) => {
     );
   const digdir = technique.owner === 'digdir';
   const users = usedBy(store, technique.id);
-  const forName = service ? d(serviceNames[service] ?? service) : undefined;
+  const forName = service ? d(store.serviceNames[service] ?? service) : undefined;
+  const versions =
+    versionList.status === 'ready' && versionList.data
+      ? versionList.data.map((v) => ({
+          version: v.version,
+          at: v.at,
+          by: v.by ? format.actor(v.by) : 'Digdir',
+          reason: v.reason,
+        }))
+      : technique.versions;
   const assigned = service ? store.assignments[service] : undefined;
   const presetFor = preset ?? (assigned?.technique === technique.id ? assigned.preset : undefined);
   const origin = originText(technique.origin, store, x);
@@ -156,9 +203,16 @@ export const TechniquePage = ({ route, tenantName }: ScreenProps) => {
             <span>{t('tech.gives', { output: t(`tech.output_${technique.output}`) })}</span>
           </span>
         </div>
-        <Button variant="secondary" data-size="sm" onClick={() => setCopying(true)}>
-          {t('tech.copy')}
-        </Button>
+        <div className="tq-actions">
+          <Button variant="secondary" data-size="sm" onClick={() => setCopying(true)}>
+            {t('tech.copy')}
+          </Button>
+          <TechniqueActions
+            technique={technique}
+            versions={versions}
+            inUse={users.direct.length > 0}
+          />
+        </div>
       </div>
       {digdir && service ? (
         <Alert data-color="info" data-size="sm">
@@ -209,9 +263,9 @@ export const TechniquePage = ({ route, tenantName }: ScreenProps) => {
           <Heading level={2} data-size="2xs">
             {t('tech.versions')}
           </Heading>
-          {technique.versions.length ? (
+          {versions.length ? (
             <ul className="tq-list">
-              {[...technique.versions].reverse().map((v) => (
+              {[...versions].reverse().map((v) => (
                 <li key={v.version}>
                   {t('tech.versionLine', {
                     version: v.version,
@@ -231,7 +285,9 @@ export const TechniquePage = ({ route, tenantName }: ScreenProps) => {
             {t('tech.testSet')}
           </Heading>
           <Paragraph data-size="sm">
-            {t('tech.testSetLine', { set: technique.testSet, count: technique.testCases })}
+            {technique.testCases
+              ? t('tech.testSetLine', { set: technique.testSet, count: technique.testCases })
+              : technique.testSet || t('tech.noTestSet')}
           </Paragraph>
           <TriggerOutput t={technique} x={x} />
         </section>

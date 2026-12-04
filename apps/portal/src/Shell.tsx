@@ -32,7 +32,7 @@ import type { ApiClient } from './api';
 import { useChristmas } from './christmas';
 import { ChristmasLights, Snow } from './components/ChristmasDecor';
 import { Icon, type IconComponent } from './components/Icon';
-import { useFlag } from './flags';
+import { useFlag, useTechniquesPrototype } from './flags';
 import { formatOrgNumber, hasOwnName, organisationName, profileFor } from './data/organisations';
 import { restoringScroll, useEscape, useNarrow } from './hooks';
 import { translator, useT, type PlainKey, type T } from './i18n';
@@ -324,7 +324,7 @@ const NavLinks = ({
   const t = useT();
   const studio = useFlag('blockStudio');
   const v4 = useFlag('serviceV4');
-  const proto = useFlag('techniques');
+  const proto = useTechniquesPrototype();
   return (
     <div className="nav-groups">
       {navigationGroups.map((group, i) => {

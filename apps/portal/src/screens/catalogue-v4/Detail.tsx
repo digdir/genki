@@ -29,7 +29,7 @@ import {
   stepDefById,
   techniqueById,
   useTechniqueState,
-} from '../../mock/techniques';
+} from '../techniques/store';
 import { StepDefBody } from '../techniques/StepDefPage';
 import { StepDialog } from '../techniques/StepForm';
 import { TechniqueEditor } from '../techniques/TechniqueEditor';
@@ -311,7 +311,7 @@ export const Detail = ({
   const dirtyTitles = specs.filter((sp) => dirty[sp.id]).map((sp) => d(sp.title));
   const doRollback = (v: Version) => {
     const reason = t('cat4.rolledBack', { version: v.version });
-    if (technique) rollbackTechnique(item.id, reason);
+    if (technique) void rollbackTechnique(item.id, v.version, reason).catch(() => setFailed(true));
     else rollback(item, v, reason);
   };
 
@@ -321,7 +321,7 @@ export const Detail = ({
       if (!proto) {
         await env.api.datasets.remove(env.tenant, item.id, t('cat4.deleteReason'));
         env.reload();
-      } else if (technique) removeTechnique(item.id);
+      } else if (technique) await removeTechnique(item.id, t('cat4.deleteReason'));
       else if (stepDef) removeStepDef(item.id);
       else removeItem(item.key);
       window.location.hash = '#/building-blocks?view=all';
@@ -337,7 +337,7 @@ export const Detail = ({
       if (!proto && item.ref) {
         await env.api.buildingBlocks.adopt(env.tenant, item.ref, reason);
         env.reload();
-      } else if (technique) adoptOrigin(item.id, reason);
+      } else if (technique) await adoptOrigin(item.id, reason);
       else adoptUpdate(item, update ?? item.version, reason);
     } catch {
       setFailed(true);
@@ -349,10 +349,13 @@ export const Detail = ({
       ? [
           {
             label: t('cat4.copy'),
-            onClick: () => {
-              const href = copyItem(item, x, service);
-              if (href) window.location.hash = href;
-            },
+            onClick: () =>
+              void copyItem(item, x, service).then(
+                (href) => {
+                  if (href) window.location.hash = href;
+                },
+                () => setFailed(true),
+              ),
           },
         ]
       : []),

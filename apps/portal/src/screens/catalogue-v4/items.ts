@@ -11,15 +11,15 @@ import {
   type Status,
   type Sub,
 } from '../../mock/catalogue-v4';
+import { prototypeServiceNames } from '../../mock/techniques';
 import {
   originUpdate,
   parseOrigin,
-  serviceNames,
   stepUsedBy,
   techniqueById,
   usedBy,
   type TechniqueState,
-} from '../../mock/techniques';
+} from '../techniques/store';
 
 const num = (v: string | undefined) => {
   const n = Number.parseInt(v ?? '', 10);
@@ -189,6 +189,7 @@ export const buildItems = (
   tenantName: string,
   datasets?: DatasetDetailView[],
   proto = true,
+  techniquesOn = proto,
 ): CatItem[] => {
   const engines = entries.filter((e) => e.kind === 'search_engine').map((e) => e.name);
   const fromEntries: CatItem[] = entries.flatMap((e) => {
@@ -339,7 +340,8 @@ export const buildItems = (
     ...(datasets ? datasetItems(datasets, engines, tenantName, proto) : []),
     ...(proto ? sharedItems() : []),
   ];
-  if (!proto) return real.filter((i) => i.kind !== 'technique');
+  if (!proto)
+    return [...(techniquesOn ? techniques : []), ...real.filter((i) => i.kind !== 'technique')];
   return applyPatches([...techniques, ...stepDefs, ...real, ...seedItems(tenantName), ...testsets]);
 };
 
@@ -352,7 +354,8 @@ export const resolveUpdate = (items: CatItem[], i: CatItem) => {
   return undefined;
 };
 
-export const serviceList = () => Object.entries(serviceNames).map(([id, name]) => ({ id, name }));
+export const serviceList = () =>
+  Object.entries(prototypeServiceNames).map(([id, name]) => ({ id, name }));
 
 export const itemHref = (i: Pick<CatItem, 'route' | 'id'>) =>
   `#/building-blocks/${i.route}/${encodeURIComponent(i.id)}`;

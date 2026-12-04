@@ -13,8 +13,7 @@ import { FlowWay, StrategyWay, useFlow, type LoadedFlow } from './step-composer'
 import { flowRefParts, recipeChangeCount } from './step-flow';
 import { v3AdvancedItemOf, v3AdvancedItems, v3Href, type V3AdvancedItem } from './tabs';
 import './advanced.css';
-import { useFlag } from '../../flags';
-import { TechniqueAdvanced } from '../techniques/ServiceTechnique';
+import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
 
 const itemLabels: Record<V3AdvancedItem, PlainKey> = {
@@ -122,7 +121,7 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
   const { routeId, edition, detail } = useServiceV3();
   const current = v3AdvancedItemOf(detail);
   const lead = itemLeads[current];
-  const techniquesOn = useFlag('techniques');
+  const techniquesOn = useServiceUsesTechnique();
   return (
     <div className="v3-adv">
       <nav className="v3-adv-menu" aria-label={t('v3Advanced.menu')}>

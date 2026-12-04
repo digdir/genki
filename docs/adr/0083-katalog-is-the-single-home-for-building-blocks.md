@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-12-04 (built behind `serviceV4`)
 
-Left: shared services in Katalog, copying, sharing, withdrawing and deleting a building block from Katalog, rolling back a version, and techniques (`techniques`, mock only). These wait for API endpoints; the portal hides them against a real API.
+Left: shared services in Katalog, copying, sharing, withdrawing and deleting a building block from Katalog, and rolling back a version. These wait for API endpoints; the portal hides them against a real API. Techniques moved to ADR 0084, 2026-12-04.
 
 Builds on ADR 0031, ADR 0050 and the Katalog v3 flag `serviceV3`. Where a building block is made stays ADR 0050's; this record says where people find, read, change and try one.
 
@@ -17,15 +17,15 @@ Building blocks are spread over the portal. Knowledge lives under Kunnskap (`#/d
 - **One detail page.** Every item has the same page: a header with kind, owner, status, facts and the main action («Bruk», «Be om godkjenning»), a main column with what the item is made of, and a rail with where it is used, its history and who can use it. Knowledge shows its documents and ingestion runs; a model has a short try box.
 - **A change is a version.** «Endre» on a card opens it in place; «Lagre som ny versjon» asks what changed and sends it as the change reason. Against a real API this is `PUT .../building-blocks/{kind}/{id}/settings` with only the settings the schema has.
 - **Prøveområde** (`#/playground`) tries models, knowledge and services side by side with the same metrics. A service can be loaded from its test edition or the edition in use, and overrides there (model, knowledge and instructions, the ones the playground API applies to a service) change only the try, until «Lagre som endring i testutgaven» saves them to the draft with a reason.
-- **One flag, self-service.** `serviceV4` is under Profil › «Nye funksjoner» and implies `serviceV3`. With it off, the portal is today's, apart from shared alignment clean-ups (page headers defined once, the service page tab row). `techniques` is a separate flag that only takes effect when `VITE_API=mock`; with it off, «Slik svarer tjenesten» stays as in v3.
+- **One flag, self-service.** `serviceV4` is under Profil › «Nye funksjoner» and implies `serviceV3`. With it off, the portal is today's, apart from shared alignment clean-ups (page headers defined once, the service page tab row). `techniques` is a separate flag (ADR 0084); with it off, or for a service bound to no technique, «Slik svarer tjenesten» stays as in v3.
 - **No faked actions.** Against a real API an action without an endpoint is hidden, never simulated.
 
 ## Why
 
-A single page shape lets a person learn the catalogue once. Redirects keep links and bookmarks working while the old pages are retired. Keeping techniques mock-only lets the lab show the idea without promising an API it does not have. We turned down replacing v3 in place: people need to compare, and the flag lets each person switch.
+A single page shape lets a person learn the catalogue once. Redirects keep links and bookmarks working while the old pages are retired. We turned down replacing v3 in place: people need to compare, and the flag lets each person switch.
 
 ## Consequences
 
 - New building block kinds get a Katalog detail page, not a page of their own.
 - The old Kunnskap and Delte tjenester screens stay in the code until `serviceV4` is removed (by 2027-04-30), then go.
-- What is hidden against a real API (copy, share, withdraw, delete for blocks, rollback, access changes, operations tables, techniques, test sets) needs endpoints before it can show.
+- What is hidden against a real API (copy, share, withdraw, delete for blocks, rollback, access changes, operations tables, test sets) needs endpoints before it can show.

@@ -10,7 +10,7 @@ import {
 } from '@digdir/designsystemet-react';
 import { ArrowRightIcon, PlusIcon } from '@navikt/aksel-icons';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useFlag } from '../../flags';
+import { useFlag, useTechniquesPrototype } from '../../flags';
 import { Icon } from '../../components/Icon';
 import { Loading } from '../../states';
 import {
@@ -22,7 +22,7 @@ import {
   type Kind,
   type Owner,
 } from '../../mock/catalogue-v4';
-import { useTechniqueState } from '../../mock/techniques';
+import { useTechniqueState } from '../techniques/store';
 import type { ScreenProps } from '../../screen';
 import type { DatasetDetailView } from '../../api/datasets';
 import type { Entry } from '../catalogue/entries';
@@ -70,11 +70,17 @@ const realCreate: Partial<Record<Creatable, string>> = {
   instruction: '#/skills',
 };
 
-export const kindsFor = (proto: boolean) => (proto ? kinds : realKinds);
-export const creatablesFor = (proto: boolean): Creatable[] =>
-  proto ? creatables : creatables.filter((c) => realCreate[c]);
+export const kindsFor = (proto: boolean, techniques = false): Kind[] =>
+  proto ? kinds : techniques ? ['technique', ...realKinds] : realKinds;
+export const creatablesFor = (proto: boolean, techniques = false): Creatable[] =>
+  proto ? creatables : creatables.filter((c) => realCreate[c] || (techniques && c === 'technique'));
 const goalsFor = (env: CatalogueEnv): readonly Goal[] =>
-  env.proto ? goals : realGoals.filter((g) => g !== 'design' || env.studio);
+  env.proto
+    ? goals
+    : [
+        ...(env.techniques ? (['technique'] as const) : []),
+        ...realGoals.filter((g) => g !== 'design' || env.studio),
+      ];
 const goalHref = (env: CatalogueEnv, g: Kind) =>
   !env.proto && g === 'design' ? '#/design' : queryOf({ goal: g });
 
@@ -144,10 +150,10 @@ const Card = ({
                 ? [
                     {
                       label: t('cat4.copy'),
-                      onClick: () => {
-                        const href = copyItem(item, x);
-                        if (href) window.location.hash = href;
-                      },
+                      onClick: () =>
+                        void copyItem(item, x).then((href) => {
+                          if (href) window.location.hash = href;
+                        }),
                     },
                   ]
                 : []),
@@ -181,8 +187,8 @@ const CreateFlows = ({
   x: Tx;
 }) => {
   const { t } = x;
-  const { proto } = useCatalogueEnv();
-  const [pick, setPick] = useState<Creatable>(creatablesFor(proto)[0] ?? 'knowledge');
+  const { proto, techniques } = useCatalogueEnv();
+  const [pick, setPick] = useState<Creatable>(creatablesFor(proto, techniques)[0] ?? 'knowledge');
   if (creating === 'pick')
     return (
       <Dialog
@@ -199,7 +205,7 @@ const CreateFlows = ({
           </Heading>
           <fieldset className="tq-kinds">
             <legend className="visually-hidden">{t('cat4.whatToMake')}</legend>
-            {creatablesFor(proto).map((c) => (
+            {creatablesFor(proto, techniques).map((c) => (
               <label key={c} className="tq-kind" data-picked={pick === c || undefined}>
                 <input
                   type="radio"
@@ -351,7 +357,7 @@ const Goal = ({
   onCreate: (c: Creatable) => void;
 }) => {
   const { t } = x;
-  const { proto } = useCatalogueEnv();
+  const { proto, techniques } = useCatalogueEnv();
   const all = items.filter((i) => i.kind === kind).sort(sortItems);
   const rec = recommendedOf(items, kind);
   const recItems = all.filter((i) => rec.has(i.key));
@@ -369,7 +375,7 @@ const Goal = ({
       </div>
       <div className="c4-actions">
         {(createsOf[kind] ?? [])
-          .filter((c) => creatablesFor(proto).includes(c))
+          .filter((c) => creatablesFor(proto, techniques).includes(c))
           .map((c, i) => (
             <Button key={c} variant={i === 0 ? 'primary' : 'secondary'} onClick={() => onCreate(c)}>
               <Icon icon={PlusIcon} size={18} /> {t(`cat4.new_${c}`)}
@@ -423,8 +429,8 @@ const Browse = ({
   onCreate: (c: Creatable | 'pick') => void;
 }) => {
   const { t } = x;
-  const { proto } = useCatalogueEnv();
-  const shownKinds = kindsFor(proto);
+  const { proto, techniques } = useCatalogueEnv();
+  const shownKinds = kindsFor(proto, techniques);
   const type = (shownKinds as string[]).includes(route.query.get('type') ?? '')
     ? (route.query.get('type') as Kind)
     : undefined;
@@ -475,7 +481,7 @@ const Browse = ({
           {limit && list.length > limit ? (
             <a href={queryOf({ ...state, type: k })}>{t('cat4.allOf', { count: list.length })}</a>
           ) : null}
-          {(createsOf[k] ?? []).some((c) => creatablesFor(proto).includes(c)) ? (
+          {(createsOf[k] ?? []).some((c) => creatablesFor(proto, techniques).includes(c)) ? (
             <Button
               variant="tertiary"
               data-size="sm"
@@ -599,19 +605,30 @@ export const CatalogueV4 = (
 ) => {
   const x = useTx();
   const { route, tenantName, entries } = props;
-  const proto = useFlag('techniques');
+  const proto = useTechniquesPrototype();
+  const techniques = useFlag('techniques');
   const studio = useFlag('blockStudio');
   const env = useMemo<CatalogueEnv>(
-    () => ({ api: props.api, tenant: props.tenant, proto, studio, reload: props.onRetry }),
-    [props.api, props.tenant, proto, studio, props.onRetry],
+    () => ({
+      api: props.api,
+      tenant: props.tenant,
+      proto,
+      techniques,
+      studio,
+      reload: props.onRetry,
+    }),
+    [props.api, props.tenant, proto, techniques, studio, props.onRetry],
   );
   useCatalogueV4State();
-  const store = useTechniqueState();
+  const store = useTechniqueState(
+    techniques ? { api: props.api, tenant: props.tenant, locale: x.en ? 'en' : 'nb' } : undefined,
+  );
   const [using, setUsing] = useState<CatItem>();
   const [creating, setCreatingRaw] = useState<Creating>();
   const setCreating = (c: Creating) => {
     const real = c && c !== 'pick' && !proto ? realCreate[c] : undefined;
-    if (c && c !== 'pick' && !proto && !real) setCreatingRaw(undefined);
+    const keep = c === 'technique' && techniques;
+    if (c && c !== 'pick' && !proto && !real && !keep) setCreatingRaw(undefined);
     else if (real) {
       setCreatingRaw(undefined);
       window.location.hash = real;
@@ -626,7 +643,11 @@ export const CatalogueV4 = (
   const goal = route.query.get('goal') as Kind | null;
   const fresh = route.query.get('new');
   useEffect(() => {
-    if (fresh && handled.current !== fresh && (creatablesFor(proto) as string[]).includes(fresh)) {
+    if (
+      fresh &&
+      handled.current !== fresh &&
+      (creatablesFor(proto, techniques) as string[]).includes(fresh)
+    ) {
       handled.current = fresh;
       setCreating(fresh as Creatable);
       window.location.replace(
@@ -643,7 +664,7 @@ export const CatalogueV4 = (
     return (
       <Loading label={x.t('cat4.title')} shape={kind ? 'detail' : 'list'} onRetry={props.onRetry} />
     );
-  const items = buildItems(entries, store, tenantName, props.datasets, proto);
+  const items = buildItems(entries, store, tenantName, props.datasets, proto, techniques);
   const onUse = (i: CatItem) => setUsing(i);
   const id = rawId;
 

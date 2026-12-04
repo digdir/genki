@@ -5,6 +5,7 @@ export interface CatalogueEnv {
   api: ApiClient;
   tenant: string;
   proto: boolean;
+  techniques: boolean;
   studio: boolean;
   reload: () => void;
 }

@@ -468,3 +468,82 @@ describe('feedback on a run', () => {
     expect(JSON.stringify(timeline)).not.toContain('test:kari');
   });
 });
+
+describe('run timeline for techniques', () => {
+  const notice = (seq: number, data: Record<string, unknown>) =>
+    ({
+      seq,
+      ts: `2026-10-07T12:32:0${seq}.000Z`,
+      type: 'kernel.notice',
+      data,
+    }) as unknown as Event;
+  const at = new Date('2026-10-07T12:32:09.000Z');
+
+  it('a step the preset switched off shows as skipped with the preset as the reason', () => {
+    const timeline = toTimeline(
+      task,
+      [
+        notice(1, {
+          kind: 'step',
+          step: 'plan',
+          path: 'plan',
+          status: 'skipped',
+          reason: 'preset',
+        }),
+      ],
+      at,
+    );
+    expect(timeline.steps).toEqual([
+      expect.objectContaining({
+        type: 'step',
+        title: 'Steg «plan»',
+        summary: 'Slått av i forhåndsvalget',
+        state: 'skipped',
+      }),
+    ]);
+  });
+
+  it('evidence notices make the ledger and a step each', () => {
+    const timeline = toTimeline(
+      task,
+      [
+        notice(1, {
+          stage: 'evidence',
+          step: 'research',
+          read: ['c1', 'c2'],
+          cited: ['c1'],
+          claims: { checked: 3, supported: 2 },
+        }),
+        notice(2, { stage: 'evidence', step: 'check', read: ['c1'], cited: [] }),
+      ],
+      at,
+    );
+    expect(timeline.evidence).toEqual([
+      { step: 'research', read: ['c1', 'c2'], cited: ['c1'], claims: { checked: 3, supported: 2 } },
+      { step: 'check', read: ['c1'], cited: [] },
+    ]);
+    expect(timeline.steps.map((s) => s.summary)).toEqual([
+      'Leste 2, siterte 1, 2 av 3 påstander har støtte',
+      'Leste 1, siterte 0',
+    ]);
+  });
+
+  it('a run without evidence notices has no ledger', () => {
+    expect(toTimeline(task, [], at)).not.toHaveProperty('evidence');
+  });
+
+  it('a guarantee that held back an answer shows in the timeline', () => {
+    const timeline = toTimeline(
+      task,
+      [notice(1, { kind: 'guarantee', guarantee: 'citations@1', status: 'refused' })],
+      at,
+    );
+    expect(timeline.steps).toEqual([
+      expect.objectContaining({
+        type: 'guard',
+        title: 'Garanti citations@1',
+        summary: 'Svaret ble holdt tilbake fordi det ikke viser til kildene',
+      }),
+    ]);
+  });
+});

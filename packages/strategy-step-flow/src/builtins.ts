@@ -1,4 +1,5 @@
 import { BlockRegistry } from './blocks.js';
+import { agent2Block } from './blocks/agent2.js';
 import { agentBlock, approvalBlock, routeBlock, templateBlock } from './blocks/control.js';
 import { documentsBlock, readDocumentBlock } from './blocks/documents.js';
 import { classifyBlock, extractBlock, modelBlock } from './blocks/model.js';
@@ -11,6 +12,7 @@ import {
   retrieveBlock,
   synthesizeBlock,
 } from './blocks/retrieval.js';
+import { sourceCheckBlock } from './blocks/source-check.js';
 import { tableBlock } from './blocks/table.js';
 import { toolBlock } from './blocks/tools.js';
 
@@ -29,6 +31,8 @@ export const builtinBlocks = () =>
     .register(routeBlock)
     .register(approvalBlock)
     .register(agentBlock)
+    .register(agent2Block)
+    .register(sourceCheckBlock)
     .register(documentsBlock)
     .register(readDocumentBlock)
     .register(tableBlock)

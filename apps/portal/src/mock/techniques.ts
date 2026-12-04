@@ -1,133 +1,18 @@
-import { useSyncExternalStore } from 'react';
-
-export type Owner = 'digdir' | 'org';
-export type Trigger = 'question' | 'document' | 'schedule' | 'api';
-export type Output = 'answer' | 'fields' | 'table' | 'file' | 'system';
-export type Purpose = 'answer' | 'documents' | 'write' | 'route' | 'background' | 'check' | 'part';
-
-export const triggers: Trigger[] = ['question', 'document', 'schedule', 'api'];
-export const outputs: Output[] = ['answer', 'fields', 'table', 'file', 'system'];
-export const purposes: Purpose[] = ['answer', 'documents', 'write', 'route', 'background', 'check'];
-
-export interface Effect {
-  sup?: number;
-  t?: number;
-  kr?: number;
-  att?: number;
-}
-
-export interface StepRun {
-  s: number;
-  kr: number;
-  note: string;
-  sources?: number;
-  claims?: number;
-}
-
-export interface SlotOption {
-  key: string;
-  name: string;
-  line: string;
-  evalNote?: string;
-  kr?: number;
-  effect?: Effect;
-  run?: StepRun;
-}
-
-export interface SlotSpec {
-  id: string;
-  label: string;
-  iface: string;
-  recommended: string;
-  options: SlotOption[];
-}
-
-export interface StepSetting {
-  key: string;
-  label: string;
-  value: number;
-  recommended: number;
-  min: number;
-  max: number;
-  hint: string;
-}
-
-export interface BranchCase {
-  when: string;
-  does: string;
-  waits?: boolean;
-}
-
-export interface Step {
-  uid: string;
-  id: string;
-  name: string;
-  kind: string;
-  uses?: string;
-  stepRef?: string;
-  role?: string;
-  line?: string;
-  control?: 'branch' | 'repeat' | 'forEach' | 'parallel';
-  cases?: BranchCase[];
-  elseLine?: string;
-  steps?: Step[];
-  technique?: string;
-  fills?: Record<string, string>;
-  slot?: string;
-  offIn?: string[];
-  onlyIn?: string[];
-  enabled?: boolean;
-  locked?: boolean;
-  tier?: number;
-  tierNote?: string;
-  warn?: string;
-  settings?: StepSetting[];
-  run?: StepRun;
-  offEffect?: Effect;
-  added?: Effect;
-}
-
-export interface Preset {
-  id: string;
-  name: string;
-  line: string;
-  budget: string;
-}
-
-export interface TechniqueVersion {
-  version: number;
-  at: string;
-  by: string;
-  reason: string;
-}
-
-export interface Baseline {
-  sup: number;
-  prec: number;
-  t: number;
-  kr: number;
-}
-
-export interface Technique {
-  id: string;
-  name: string;
-  line: string;
-  owner: Owner;
-  version: number;
-  origin?: string;
-  purpose: Purpose;
-  trigger: Trigger;
-  output: Output;
-  presets: Preset[];
-  slots?: string[];
-  steps: Step[];
-  testSet: string;
-  testCases: number;
-  versions: TechniqueVersion[];
-  baseline: Record<string, Baseline>;
-}
-
-export const guarantees = [
+import type {
+  Preset,
+  Residency,
+  SlotSpec,
+  Step,
+  StepDef,
+  StepRun,
+  StepSetting,
+  Technique,
+  TechniqueVersion,
+} from '../screens/techniques/model';
+import type { SlotInterfaceView } from '../api/techniques';
+import type { MockHandler } from '../mock';
+import { dataEn } from './techniques-en';
+export const guaranteeNames = [
   { id: 'citations@1', name: 'Hver påstand har en kilde' },
   { id: 'not-covered-without-sources@1', name: 'Sier fra når kildene ikke dekker spørsmålet' },
   { id: 'model-gate@1', name: 'Bare godkjente modeller' },
@@ -137,9 +22,7 @@ export const guarantees = [
   { id: 'budget@1', name: 'Kjøringen holder seg innenfor budsjettet' },
 ];
 
-export type Residency = 'norway' | 'eu' | 'global';
-
-export const roleModels: Record<string, (preset: string) => [string, Residency]> = {
+export const prototypeRoleModels: Record<string, (preset: string) => [string, Residency]> = {
   agent: (p) =>
     p === 'fast'
       ? ['Claude Haiku 5.5', 'global']
@@ -154,9 +37,9 @@ export const roleModels: Record<string, (preset: string) => [string, Residency]>
   transcriber: () => ['NB-Whisper large', 'norway'],
 };
 
-export const roles = Object.keys(roleModels);
+export const prototypeRoles = Object.keys(prototypeRoleModels);
 
-export const slotSpecs: Record<string, SlotSpec> = {
+export const prototypeSlotSpecs: Record<string, SlotSpec> = {
   afterTools: {
     id: 'afterTools',
     label: 'Etter verktøy',
@@ -191,7 +74,7 @@ export const slotSpecs: Record<string, SlotSpec> = {
         key: '',
         name: 'Tom',
         line: 'Ingen sjekk per runde',
-        run: { s: 0, kr: 0, note: 'tom plass, gikk rett gjennom' },
+        run: { s: 0, kr: 0, note: 'tomt steg, gikk rett gjennom' },
       },
       {
         key: 'rsj',
@@ -348,85 +231,6 @@ export const slotSpecs: Record<string, SlotSpec> = {
   },
 };
 
-export type StepGroup =
-  | 'find'
-  | 'understand'
-  | 'write'
-  | 'check'
-  | 'remember'
-  | 'human'
-  | 'code'
-  | 'external'
-  | 'composite';
-
-export const stepGroups: StepGroup[] = [
-  'find',
-  'understand',
-  'write',
-  'check',
-  'remember',
-  'human',
-  'code',
-  'external',
-  'composite',
-];
-
-export type StepDefKind = 'model' | 'code' | 'external' | 'composite' | 'platform';
-export type FieldType = 'text' | 'number' | 'list' | 'boolean' | 'date' | 'evidence' | 'object';
-export const fieldTypes: FieldType[] = [
-  'text',
-  'number',
-  'list',
-  'boolean',
-  'date',
-  'evidence',
-  'object',
-];
-
-export interface FieldDef {
-  name: string;
-  type: FieldType;
-}
-
-export interface StepDef {
-  id: string;
-  name: string;
-  line: string;
-  owner: Owner;
-  version: number;
-  group: StepGroup;
-  kind: StepDefKind;
-  uses: string;
-  role?: string;
-  tier?: number;
-  tierNote?: string;
-  warn?: string;
-  effect: Effect;
-  run: StepRun;
-  inputs: FieldDef[];
-  outputs: FieldDef[];
-  model?: { role: string; prompt: string; temperature: number; maxTokens: number };
-  code?: {
-    tier: number;
-    language: string;
-    source: string;
-    timeoutS: number;
-    memoryMiB: number;
-    network: boolean;
-    hosts: string;
-    approver: string;
-  };
-  external?: {
-    protocol: 'http' | 'mcp';
-    endpoint: string;
-    tool: string;
-    authRef: string;
-    timeoutS: number;
-  };
-  composite?: { from: string; steps: string[]; slots: string[] };
-  versions: TechniqueVersion[];
-}
-
 const now = Date.now();
 const daysAgo = (d: number) => new Date(now - d * 86_400_000).toISOString();
 
@@ -448,7 +252,7 @@ const def = (
   ...d,
 });
 
-const seedStepDefs = (): StepDef[] => [
+export const seedStepDefs = (): StepDef[] => [
   def({
     id: 'search',
     name: 'Søk i kildene',
@@ -712,7 +516,7 @@ const seedStepDefs = (): StepDef[] => [
 ];
 
 let uidCounter = 0;
-export const newUid = () => `s${(uidCounter += 1).toString(36)}${Date.now().toString(36)}`;
+const newUid = () => `m${(uidCounter += 1).toString(36)}${Date.now().toString(36)}`;
 
 const step = (s: Omit<Step, 'uid'>): Step => ({ ...s, uid: newUid() });
 
@@ -823,7 +627,7 @@ const v = (version: number, days: number, reason: string, by = 'Digdir'): Techni
   reason,
 });
 
-const seed = (): Technique[] => [
+export const seedTechniques = (): Technique[] => [
   {
     id: 'ka-svar',
     name: 'KA-svar',
@@ -931,7 +735,7 @@ const seed = (): Technique[] => [
         technique: 'agent',
         kind: 'technique',
         role: 'agent',
-        line: 'Digdirs agent søker og leser i runder og skriver svaret med kilder selv. KA fyller plassene.',
+        line: 'Digdirs agent søker og leser i runder og skriver svaret med kilder selv. KA velger de byttbare stegene.',
         fills: {
           afterTools: 'inj',
           roundCheck: '',
@@ -992,7 +796,7 @@ const seed = (): Technique[] => [
     versions: [
       v(1, 200, 'Første versjon'),
       v(2, 90, 'Verktøy kjøres samtidig'),
-      v(3, 12, 'Agent-løkka åpnet i steg med plasser'),
+      v(3, 12, 'Agent-løkka åpnet i steg, noen byttbare'),
     ],
     steps: [...agentSteps(), reply({ s: 0.1, kr: 0, note: '7 kilder sitert', sources: 7 })],
   },
@@ -1824,7 +1628,7 @@ const seed = (): Technique[] => [
   },
 ];
 
-export const serviceNames: Record<string, string> = {
+export const prototypeServiceNames: Record<string, string> = {
   kunnskapsassistenten: 'Kunnskapsassistenten',
   personalhandboka: 'Personalhåndboka',
   soknadsuttrekk: 'Søknadsuttrekk',
@@ -1838,12 +1642,7 @@ export const serviceNames: Record<string, string> = {
   'byggesak-veileder': 'Byggesaksveilederen',
 };
 
-interface Assignment {
-  technique: string;
-  preset: string;
-}
-
-const seedAssignments = (): Record<string, Assignment> => ({
+export const seedAssignments = (): Record<string, { technique: string; preset: string }> => ({
   kunnskapsassistenten: { technique: 'ka-svar', preset: 'thorough' },
   personalhandboka: { technique: 'svar-fra-dokumenter', preset: 'standard' },
   soknadsuttrekk: { technique: 'hent-ut-felter', preset: 'standard' },
@@ -1857,290 +1656,6 @@ const seedAssignments = (): Record<string, Assignment> => ({
   'byggesak-veileder': { technique: 'svar-fra-dokumenter', preset: 'standard' },
 });
 
-export interface TechniqueState {
-  techniques: Technique[];
-  stepDefs: StepDef[];
-  assignments: Record<string, Assignment>;
-}
-
-let state: TechniqueState = {
-  techniques: seed(),
-  stepDefs: seedStepDefs(),
-  assignments: seedAssignments(),
-};
-const listeners = new Set<() => void>();
-const emit = () => {
-  state = { ...state };
-  for (const l of listeners) l();
-};
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-
-export const useTechniqueState = () => useSyncExternalStore(subscribe, () => state);
-
-export const techniqueById = (s: TechniqueState, id: string) =>
-  s.techniques.find((x) => x.id === id);
-
-export const stepDefById = (s: TechniqueState, id: string) => s.stepDefs.find((x) => x.id === id);
-
-const strategyDefault: Record<string, string> = {
-  'agent-loop': 'agent',
-  'rag-single-shot': 'svar-fra-dokumenter',
-};
-
-export const assignmentOf = (
-  s: TechniqueState,
-  serviceId: string,
-  strategy?: string,
-  fields?: boolean,
-) =>
-  s.assignments[serviceId] ?? {
-    technique: fields
-      ? 'hent-ut-felter'
-      : (strategyDefault[strategy ?? ''] ?? 'svar-fra-dokumenter'),
-    preset: 'standard',
-  };
-
-export const flatSteps = (steps: Step[]): Step[] =>
-  steps.flatMap((x) => [x, ...flatSteps(x.steps ?? [])]);
-
-const refsOf = (steps: Step[]): string[] =>
-  flatSteps(steps).flatMap((x) => (x.technique ? [x.technique] : []));
-
-export const usedBy = (s: TechniqueState, id: string) => {
-  const direct = Object.entries(s.assignments)
-    .filter(([, a]) => a.technique === id)
-    .map(([service]) => ({ id: service, name: serviceNames[service] ?? service }));
-  const via = s.techniques
-    .filter((t) => t.id !== id && refsOf(t.steps).includes(id))
-    .map((t) => ({ id: t.id, name: t.name }));
-  return { direct, via };
-};
-
-export const stepUsedBy = (s: TechniqueState, d: StepDef) =>
-  s.techniques
-    .filter((t) => flatSteps(t.steps).some((x) => x.stepRef === d.id || x.uses === d.uses))
-    .map((t) => ({ id: t.id, name: t.name }));
-
-export const residencies = (s: TechniqueState, t: Technique, preset: string): Residency[] => {
-  const found = new Set<Residency>();
-  const walk = (steps: Step[]) => {
-    for (const x of steps) {
-      if (x.role) {
-        const m = roleModels[x.role]?.(preset);
-        if (m) found.add(m[1]);
-      }
-      if (x.technique) walk(techniqueById(s, x.technique)?.steps ?? []);
-      if (x.steps) walk(x.steps);
-    }
-  };
-  walk(t.steps);
-  return (['norway', 'eu', 'global'] as Residency[]).filter((r) => found.has(r));
-};
-
-const slug = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[æ]/g, 'ae')
-    .replace(/[ø]/g, 'o')
-    .replace(/[å]/g, 'a')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'teknikk';
-
-const uniqueId = (base: string, taken: (id: string) => boolean) => {
-  let id = base;
-  let n = 1;
-  while (taken(id)) id = `${base}-${(n += 1)}`;
-  return id;
-};
-
-const freshUids = (steps: Step[]): Step[] =>
-  steps.map((x) => ({
-    ...x,
-    uid: newUid(),
-    ...(x.steps ? { steps: freshUids(x.steps) } : {}),
-  }));
-
-export const copyTechnique = (fromId: string, name: string, forService?: string) => {
-  const from = techniqueById(state, fromId);
-  if (!from) return undefined;
-  const id = uniqueId(slug(name), (x) => state.techniques.some((t) => t.id === x));
-  const copy: Technique = {
-    ...structuredClone(from),
-    id,
-    name,
-    owner: 'org',
-    version: 1,
-    origin: `${from.owner === 'digdir' ? 'digdir' : 'org'}/${from.id}@${from.version}`,
-    steps: freshUids(structuredClone(from.steps)),
-    versions: [
-      {
-        version: 1,
-        at: new Date().toISOString(),
-        by: 'Kari Nordmann',
-        reason: `Kopi av ${from.name}, versjon ${from.version}`,
-      },
-    ],
-  };
-  if (copy.purpose === 'part') copy.purpose = 'answer';
-  state.techniques = [...state.techniques, copy];
-  if (forService) {
-    const before = state.assignments[forService];
-    state.assignments = {
-      ...state.assignments,
-      [forService]: { technique: id, preset: before?.preset ?? copy.presets[0]?.id ?? 'standard' },
-    };
-  }
-  emit();
-  return copy;
-};
-
-export const blankTechnique = (name: string) => {
-  const id = uniqueId(slug(name), (x) => state.techniques.some((t) => t.id === x));
-  const t: Technique = {
-    id,
-    name,
-    line: 'Ny teknikk.',
-    owner: 'org',
-    version: 0,
-    purpose: 'answer',
-    trigger: 'question',
-    output: 'answer',
-    presets: [{ id: 'standard', name: 'Standard', line: 'Anbefalt', budget: '20 s, 1 kr' }],
-    testSet: 'egne testspørsmål',
-    testCases: 0,
-    baseline: { standard: { sup: 0.8, prec: 0.85, t: 4, kr: 0.2 } },
-    versions: [],
-    steps: [reply()],
-  };
-  state.techniques = [...state.techniques, t];
-  emit();
-  return t;
-};
-
-export const saveVersion = (
-  draft: Technique,
-  reason: string,
-  baseline?: Record<string, Baseline>,
-) => {
-  const version = draft.version + 1;
-  const saved: Technique = {
-    ...draft,
-    version,
-    ...(baseline ? { baseline: { ...draft.baseline, ...baseline } } : {}),
-    versions: [
-      ...draft.versions,
-      {
-        version,
-        at: new Date().toISOString(),
-        by: 'Kari Nordmann',
-        reason: reason || 'Endret steg',
-      },
-    ],
-  };
-  state.techniques = state.techniques.map((t) => (t.id === draft.id ? saved : t));
-  emit();
-  return saved;
-};
-
-export const assign = (serviceId: string, technique: string, preset?: string) => {
-  const t = techniqueById(state, technique);
-  state.assignments = {
-    ...state.assignments,
-    [serviceId]: { technique, preset: preset ?? t?.presets[0]?.id ?? 'standard' },
-  };
-  emit();
-};
-
-export const saveStepDef = (
-  d: Omit<StepDef, 'id' | 'version' | 'versions' | 'owner'> & { id?: string },
-  reason: string,
-) => {
-  const existing = d.id ? stepDefById(state, d.id) : undefined;
-  if (existing) {
-    const version = existing.version + 1;
-    const next: StepDef = {
-      ...existing,
-      ...d,
-      id: existing.id,
-      owner: 'org',
-      version,
-      versions: [
-        ...existing.versions,
-        { version, at: new Date().toISOString(), by: 'Kari Nordmann', reason },
-      ],
-    };
-    state.stepDefs = state.stepDefs.map((x) => (x.id === existing.id ? next : x));
-    emit();
-    return next;
-  }
-  const id = uniqueId(slug(d.name), (x) => state.stepDefs.some((s) => s.id === x));
-  const made: StepDef = {
-    ...d,
-    id,
-    uses: d.uses || `org/${id}@1`,
-    owner: 'org',
-    version: 1,
-    versions: [{ version: 1, at: new Date().toISOString(), by: 'Kari Nordmann', reason }],
-  };
-  state.stepDefs = [...state.stepDefs, made];
-  emit();
-  return made;
-};
-
-export const copyStepDef = (fromId: string, name: string) => {
-  const from = stepDefById(state, fromId);
-  if (!from) return undefined;
-  const rest: Partial<StepDef> = structuredClone(from);
-  delete rest.id;
-  delete rest.version;
-  delete rest.versions;
-  delete rest.owner;
-  return saveStepDef(
-    { ...(rest as Omit<StepDef, 'id' | 'version' | 'versions' | 'owner'>), name, uses: '' },
-    `Kopi av ${from.name}, versjon ${from.version}`,
-  );
-};
-
-export const stepFromDef = (d: StepDef): Step => {
-  const uid = newUid();
-  return {
-    uid,
-    id: `${d.id}-${uid.slice(-4)}`,
-    name: d.name,
-    uses: d.uses,
-    stepRef: d.id,
-    kind:
-      d.kind === 'model'
-        ? 'model'
-        : d.kind === 'code'
-          ? 'ownCode'
-          : d.kind === 'external'
-            ? 'external'
-            : d.kind === 'composite'
-              ? 'technique'
-              : d.group === 'find'
-                ? 'search'
-                : d.group === 'human'
-                  ? 'human'
-                  : d.group === 'remember'
-                    ? 'memory'
-                    : 'tool',
-    ...(d.role ? { role: d.role } : {}),
-    ...(d.tier !== undefined ? { tier: d.tier } : {}),
-    ...(d.tierNote ? { tierNote: d.tierNote } : {}),
-    ...(d.warn ? { warn: d.warn } : {}),
-    line: d.line,
-    run: d.run,
-    added: d.effect,
-  };
-};
-
-export const ownerName = (owner: Owner, tenantName: string) =>
-  owner === 'digdir' ? 'Digdir' : tenantName;
-
 export const authRefs = [
   'maskinporten:testetaten:saksystem.read',
   'maskinporten:testetaten:saksystem.write',
@@ -2149,48 +1664,397 @@ export const authRefs = [
   'entra:app-genki-testetaten',
 ];
 
-export const parseOrigin = (origin: string | undefined) => {
+export const slotInterfacesCopy: SlotInterfaceView[] = [
+  {
+    id: 'Verifier@1',
+    title: { nb: 'Kontroll', en: 'Verifier' },
+    options: [
+      {
+        ref: 'cascade-classic@1',
+        title: { nb: 'Kildereparasjon som i dag', en: 'Citation repair as today' },
+        honoured: true,
+      },
+      {
+        ref: 'verify-claims-final@1',
+        title: { nb: 'Én kontroll til slutt', en: 'One check at the end' },
+        honoured: true,
+      },
+      { ref: 'empty@1', title: { nb: 'Ingen kontroll', en: 'No check' }, honoured: true },
+    ],
+  },
+  {
+    id: 'RoundCheck@1',
+    title: { nb: 'Sjekk per runde', en: 'Check per round' },
+    options: [
+      {
+        ref: 'cascade-classic@1',
+        title: { nb: 'Lesedommer og grunnlagsdommer', en: 'Read judge and sufficiency judge' },
+        honoured: true,
+      },
+      {
+        ref: 'read-signal-judge@1',
+        title: { nb: 'Bare lesedommer', en: 'Read judge only' },
+        honoured: true,
+      },
+      {
+        ref: 'sufficiency-gate@1',
+        title: { nb: 'Bare grunnlagsdommer', en: 'Sufficiency judge only' },
+        honoured: true,
+      },
+      {
+        ref: 'empty@1',
+        title: { nb: 'Ingen sjekk per runde', en: 'No check per round' },
+        honoured: true,
+      },
+    ],
+  },
+  {
+    id: 'StopRule@1',
+    title: { nb: 'Stopperegel', en: 'Stop rule' },
+    options: [
+      {
+        ref: 'model-answers@1',
+        title: { nb: 'Stopp når modellen svarer', en: 'Stop when the model answers' },
+        honoured: true,
+      },
+      {
+        ref: 'plan-covered@1',
+        title: { nb: 'Stopp når planen har kilder', en: 'Stop when the plan has sources' },
+        honoured: false,
+      },
+    ],
+  },
+  {
+    id: 'ContextPolicy@1',
+    title: { nb: 'Kontekst', en: 'Context' },
+    options: [
+      { ref: 'keep-all@1', title: { nb: 'Behold alt', en: 'Keep everything' }, honoured: true },
+      {
+        ref: 'ledger@1',
+        title: { nb: 'Tøm brukte svar', en: 'Clear used results' },
+        honoured: false,
+      },
+    ],
+  },
+  {
+    id: 'ToolResultFilter@1',
+    title: { nb: 'Etter verktøy', en: 'After tools' },
+    options: [
+      {
+        ref: 'untrusted-note@1',
+        title: { nb: 'Merket som ikke-klarert', en: 'Marked as untrusted' },
+        honoured: true,
+      },
+      {
+        ref: 'injection-screen@1',
+        title: { nb: 'Skjerm verktøysvar', en: 'Screen tool results' },
+        honoured: false,
+      },
+    ],
+  },
+  {
+    id: 'Reranker@1',
+    title: { nb: 'Rangering', en: 'Ranking' },
+    options: [
+      { ref: 'rerank@1', title: { nb: 'Ranger treffene', en: 'Rank the results' }, honoured: true },
+    ],
+  },
+];
+
+const agentIfaces: Record<string, string> = {
+  verifier: 'Verifier@1',
+  roundCheck: 'RoundCheck@1',
+  stopRule: 'StopRule@1',
+  context: 'ContextPolicy@1',
+  afterTools: 'ToolResultFilter@1',
+};
+
+const flowStepOf = (
+  s: Step,
+  at: (id: string) => Technique | undefined,
+): Record<string, unknown> => {
+  const base = { id: s.id, name: s.name };
+  if (s.control === 'repeat' || s.control === 'parallel')
+    return {
+      ...base,
+      repeat: { until: 'done', max: 10, steps: (s.steps ?? []).map((c) => flowStepOf(c, at)) },
+    };
+  if (s.control === 'forEach')
+    return {
+      ...base,
+      forEach: { in: 'items', as: 'item', steps: (s.steps ?? []).map((c) => flowStepOf(c, at)) },
+    };
+  if (s.control === 'branch')
+    return {
+      ...base,
+      switchOn: '{{ steps.route.label }}',
+      cases: (s.cases ?? []).map((c, i) => ({
+        when: c.when,
+        steps: [{ id: `case-${i + 1}`, name: c.does, block: 'answer@1' }],
+      })),
+    };
+  if (s.technique) {
+    const sub = at(s.technique);
+    return {
+      ...base,
+      subflow: `${s.technique}@${sub?.version ?? 1}`,
+      ...(s.fills ? { fills: s.fills } : {}),
+    };
+  }
+  if (s.slot)
+    return {
+      ...base,
+      slot: {
+        id: s.slot,
+        iface: agentIfaces[s.slot] ?? prototypeSlotSpecs[s.slot]?.iface ?? 'Reranker@1',
+        default: 'rerank@1',
+      },
+    };
+  return { ...base, block: s.uses && /^[\w/-]+@\d+$/.test(s.uses) ? s.uses : 'model@1' };
+};
+
+interface MockTechnique {
+  view: Technique;
+  history: Technique[];
+  archived?: boolean;
+}
+
+export interface TechniquesMockOptions {
+  techniques?: Technique[];
+  usedBy?: Record<string, { service: string; name: string }[]>;
+}
+
+export const techniquesMock = (options: TechniquesMockOptions = {}): MockHandler => {
+  const records = new Map<string, MockTechnique>(
+    (options.techniques ?? seedTechniques()).map((t) => [
+      t.id,
+      { view: structuredClone(t), history: [structuredClone(t)] },
+    ]),
+  );
+  const usedByOf = (id: string) =>
+    options.usedBy?.[id] ??
+    Object.entries(seedAssignments())
+      .filter(([, a]) => a.technique === id)
+      .map(([service]) => ({ service, name: prototypeServiceNames[service] ?? service }));
+  const at = (id: string) => records.get(id)?.view;
+  const live = () => [...records.values()].filter((r) => !r.archived);
+
+  const summary = (t: Technique) => {
+    const digdir = t.owner === 'digdir';
+    const o = parseOrigin(t.origin);
+    const from = o ? at(o.id) : undefined;
+    return {
+      id: t.id,
+      owner: digdir ? '991825827' : '310000000',
+      publisher: digdir ? 'digdir' : 'own',
+      name: t.name,
+      description: t.line,
+      purpose: t.purpose,
+      trigger: t.trigger,
+      output: t.output,
+      version: t.version,
+      updatedAt: t.versions.at(-1)?.at ?? new Date(0).toISOString(),
+      reason: t.versions.at(-1)?.reason ?? '',
+      ...(digdir ? {} : { updatedBy: t.versions.at(-1)?.by ?? '' }),
+      ...(o
+        ? {
+            origin: {
+              ref: `${o.id}@${o.version}`,
+              id: o.id,
+              version: o.version,
+              ...(from && from.version > o.version ? { update: { version: from.version } } : {}),
+            },
+          }
+        : {}),
+      slots: t.slots ?? [],
+      presets: t.presets.map((p, i) => ({
+        id: p.id,
+        title: { nb: p.name, en: dataEn[p.name] ?? p.name },
+        ...(i === 0 ? { default: true } : {}),
+      })),
+      testSets: t.testSet ? [t.testSet] : [],
+      usedBy: usedByOf(t.id).map((u) => ({ ...u, version: t.version })),
+    };
+  };
+  const definitionOf = (t: Technique) => ({
+    apiVersion: 'genai/v1',
+    kind: 'StepFlow',
+    metadata: { tenant: t.owner === 'digdir' ? '991825827' : '310000000', id: t.id, name: t.name },
+    spec: {
+      purpose: t.line || t.name,
+      technique: { purpose: t.purpose, slots: t.slots ?? [], presets: [] },
+      steps: t.steps.map((s) => flowStepOf(s, at)),
+    },
+  });
+  const detail = (t: Technique) => {
+    const flat = (steps: Step[]): Step[] => steps.flatMap((x) => [x, ...flat(x.steps ?? [])]);
+    return {
+      ...summary(t),
+      latestVersion: records.get(t.id)?.view.version ?? t.version,
+      definition: definitionOf(t),
+      slotDetails: flat(t.steps)
+        .filter((s) => s.slot)
+        .map((s) => ({
+          id: s.slot ?? '',
+          iface: agentIfaces[s.slot ?? ''] ?? 'Reranker@1',
+          open: true,
+        })),
+      guarantees: guaranteeNames.map((g) => g.id),
+      prototype: t,
+    };
+  };
+  const saved = (r: MockTechnique, next: Technique, reason: string) => {
+    const version = r.view.version + 1;
+    const view: Technique = {
+      ...next,
+      version,
+      versions: [
+        ...r.view.versions,
+        { version, at: new Date().toISOString(), by: 'Kari Nordmann', reason },
+      ],
+    };
+    r.view = view;
+    r.history.push(structuredClone(view));
+    return view;
+  };
+
+  return (req) => {
+    const m = /^\/tenants\/[^/]+\/techniques(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(req.path);
+    if (!m) return undefined;
+    const id = m[1] ? decodeURIComponent(m[1]) : undefined;
+    const action = m[2];
+    if (id === 'slots' && req.method === 'GET')
+      return req.json({ data: slotInterfacesCopy, guarantees: guaranteeNames.map((g) => g.id) });
+    if (!id) {
+      if (req.method === 'GET') return req.json({ data: live().map((r) => summary(r.view)) });
+      if (req.method !== 'POST') return undefined;
+      if (!req.reason) return req.reasonMissing();
+      const body = req.body<{ id: string; name: string; from?: string }>();
+      if (records.has(body.id))
+        return req.json({ type: 'urn:genai:problem:technique-id-taken', status: 409 }, 409);
+      const fromId = body.from?.split('@')[0];
+      const from = fromId ? at(fromId) : undefined;
+      if (body.from && !from) return req.notFound();
+      const now = new Date().toISOString();
+      const view: Technique = from
+        ? {
+            ...structuredClone(from),
+            id: body.id,
+            name: body.name,
+            owner: 'org',
+            version: 1,
+            ...(from.owner === 'digdir'
+              ? { origin: `digdir/${from.id}@${from.version}` }
+              : from.origin
+                ? { origin: from.origin }
+                : {}),
+            purpose: from.purpose === 'part' ? 'answer' : from.purpose,
+            versions: [{ version: 1, at: now, by: 'Kari Nordmann', reason: req.reason }],
+          }
+        : {
+            id: body.id,
+            name: body.name,
+            line: 'Ny teknikk.',
+            owner: 'org',
+            version: 1,
+            purpose: 'answer',
+            trigger: 'question',
+            output: 'answer',
+            presets: [{ id: 'standard', name: 'Standard', line: 'Anbefalt', budget: '20 s, 1 kr' }],
+            testSet: '',
+            testCases: 0,
+            baseline: {},
+            versions: [{ version: 1, at: now, by: 'Kari Nordmann', reason: req.reason }],
+            steps: [
+              {
+                uid: newUid(),
+                id: 'reply',
+                name: 'Send svaret med kildeliste',
+                uses: 'answer@1',
+                kind: 'emit',
+                locked: true,
+              },
+            ],
+          };
+      const r = { view, history: [structuredClone(view)] };
+      records.set(view.id, r);
+      return req.json(detail(view), 201);
+    }
+    const r = records.get(id);
+    if (!r || r.archived) return req.notFound();
+    if (!action) {
+      if (req.method === 'GET') {
+        const version = Number(req.url.searchParams.get('version') ?? r.view.version);
+        const found = r.history.find((h) => h.version === version);
+        return found ? req.json(detail(found)) : req.notFound();
+      }
+      if (r.view.owner === 'digdir' && req.method !== 'GET')
+        return req.json({ type: 'urn:genai:problem:technique-digdir-read-only', status: 403 }, 403);
+      if (!req.reason) return req.reasonMissing();
+      if (req.method === 'PUT') {
+        const match = new Headers(req.init?.headers).get('if-match')?.replaceAll('"', '');
+        if (Number(match) !== r.view.version)
+          return req.json({ type: 'urn:genai:problem:definition-stale', status: 409 }, 409);
+        const body = req.body<{ definition: { prototype?: Technique } }>();
+        return req.json(detail(saved(r, body.definition.prototype ?? r.view, req.reason)));
+      }
+      if (req.method === 'DELETE') {
+        if (usedByOf(id).length)
+          return req.json({ type: 'urn:genai:problem:technique-in-use', status: 409 }, 409);
+        r.archived = true;
+        return req.json({ id, archived: true, version: r.view.version });
+      }
+      return undefined;
+    }
+    if (action === 'versions' && req.method === 'GET')
+      return req.json({
+        data: r.view.versions.map((v) => ({
+          version: v.version,
+          at: v.at,
+          reason: v.reason,
+          ...(r.view.owner === 'digdir' ? {} : { by: v.by }),
+        })),
+      });
+    if (req.method !== 'POST') return undefined;
+    if (action === 'compile') {
+      const body = req.body<{ preset?: string; fills?: Record<string, string> }>();
+      const preset = r.view.presets.find((p) => p.id === body.preset) ?? r.view.presets[0];
+      return req.json({
+        config: { flow: `${id}@${r.view.version}`, ...(preset ? { preset: preset.id } : {}) },
+        preset: { id: preset?.id ?? 'standard' },
+        fills: body.fills ?? {},
+        steps: definitionOf(r.view).spec.steps,
+        skipped: [],
+        agents: {},
+        guarantees: guaranteeNames.map((g) => g.id),
+      });
+    }
+    if (r.view.owner === 'digdir')
+      return req.json({ type: 'urn:genai:problem:technique-digdir-read-only', status: 403 }, 403);
+    if (!req.reason) return req.reasonMissing();
+    if (action === 'rollback') {
+      const { to } = req.body<{ to: number }>();
+      const old = r.history.find((h) => h.version === to);
+      if (!old) return req.notFound();
+      if (to === r.view.version) return req.json({ status: 422 }, 422);
+      return req.json(detail(saved(r, structuredClone(old), req.reason)));
+    }
+    if (action === 'update-from-origin') {
+      const o = parseOrigin(r.view.origin);
+      const from = o ? at(o.id) : undefined;
+      if (!o || !from || from.version <= o.version)
+        return req.json({ type: 'urn:genai:problem:technique-no-origin-update', status: 409 }, 409);
+      return req.json(
+        detail(
+          saved(r, { ...r.view, origin: `${o.owner}/${from.id}@${from.version}` }, req.reason),
+        ),
+      );
+    }
+    return undefined;
+  };
+};
+
+const parseOrigin = (origin: string | undefined) => {
   const m = origin ? /^(\w+)\/([^@]+)@(\d+)$/.exec(origin) : null;
   return m ? { owner: m[1] ?? '', id: m[2] ?? '', version: Number(m[3]) } : undefined;
-};
-
-export const originUpdate = (s: TechniqueState, t: Technique) => {
-  const o = parseOrigin(t.origin);
-  const from = o ? techniqueById(s, o.id) : undefined;
-  return o && from && from.version > o.version ? from : undefined;
-};
-
-export const adoptOrigin = (id: string, reason: string) => {
-  const t = techniqueById(state, id);
-  const o = t ? parseOrigin(t.origin) : undefined;
-  const from = o ? techniqueById(state, o.id) : undefined;
-  if (!t || !o || !from) return;
-  saveVersion({ ...t, origin: `${o.owner}/${from.id}@${from.version}` }, reason);
-};
-
-export const rollbackTechnique = (id: string, reason: string) => {
-  const t = techniqueById(state, id);
-  if (t) saveVersion(t, reason);
-};
-
-export const removeTechnique = (id: string) => {
-  state.techniques = state.techniques.filter((t) => t.id !== id);
-  emit();
-};
-
-export const removeStepDef = (id: string) => {
-  state.stepDefs = state.stepDefs.filter((d) => d.id !== id);
-  emit();
-};
-
-export const assignmentFor = (serviceId: string) => state.assignments[serviceId];
-
-export const restoreAssignment = (
-  serviceId: string,
-  a: { technique: string; preset: string } | undefined,
-) => {
-  state.assignments = a
-    ? { ...state.assignments, [serviceId]: a }
-    : Object.fromEntries(Object.entries(state.assignments).filter(([id]) => id !== serviceId));
-  emit();
 };

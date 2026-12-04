@@ -35,6 +35,7 @@ import { blocksMock } from './mock/blocks';
 import { designMock } from './mock/design';
 import { themesMock } from './mock/themes';
 import { serviceTabsMock } from './mock/service-tabs';
+import { techniquesMock } from './mock/techniques';
 import { exampleSecretNames } from './data/building-blocks';
 import { fromTemplate } from '@genai/ui-blocks/builder';
 import { inputFieldsOf } from './data/playground';
@@ -615,6 +616,7 @@ const featureMocks = {
   themes: themesMock,
   serviceTabs: serviceTabsMock,
   serviceRequests: serviceRequestsMock,
+  techniques: techniquesMock,
 };
 
 export type FeatureMockOptions = {
@@ -1036,6 +1038,7 @@ export const mockFetch = (
     featureMocks.triggers(extras.features?.triggers),
     featureMocks.preferences(extras.features?.preferences),
     featureMocks.serviceRequests(extras.features?.serviceRequests),
+    featureMocks.techniques(extras.features?.techniques),
     featureMocks.flags(
       extras.features?.flags ?? (example ? { tenant: { blockStudio: true } } : undefined),
     ),

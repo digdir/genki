@@ -18,7 +18,7 @@ import {
   restoreAssignment,
   techniqueById,
   useTechniqueState,
-} from '../../mock/techniques';
+} from '../techniques/store';
 import { useAsync } from '../../hooks';
 import { useTx } from '../techniques/text';
 import { useCatalogueEnv } from './env';

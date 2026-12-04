@@ -18,10 +18,10 @@ import type {
   PlaygroundTestSet,
 } from '../../api/playground';
 import { Icon } from '../../components/Icon';
-import { useFlag } from '../../flags';
+import { useTechniquesPrototype } from '../../flags';
 import { navigate, useAsync } from '../../hooks';
 import type { CatItem } from '../../mock/catalogue-v4';
-import { techniqueById, useTechniqueState } from '../../mock/techniques';
+import { techniqueById, useTechniqueState } from '../techniques/store';
 import type { ScreenProps } from '../../screen';
 import { needsRight, useRights } from '../../Shell';
 import { Loading } from '../../states';
@@ -132,7 +132,7 @@ export const Bench = (props: ScreenProps) => {
   const { api, tenant } = props;
   const x = useTx();
   const { t } = x;
-  const techniques = useFlag('techniques');
+  const techniques = useTechniquesPrototype();
   const canManage = useRights().has('manage-services');
   const { items } = useCatalogueItems(props);
   const store = useTechniqueState();

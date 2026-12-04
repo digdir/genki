@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Checkbox,
   Chip,
@@ -24,18 +25,19 @@ import {
   ownerName,
   purposes,
   residencies,
-  serviceNames,
+  hasRunNumbers,
   techniqueById,
   triggers,
   usedBy,
   useTechniqueState,
+  type Assignment,
   type Output,
   type Owner,
   type Purpose,
   type Technique,
   type TechniqueState,
   type Trigger,
-} from '../../mock/techniques';
+} from './store';
 import { totalOf } from './logic';
 import { useTx, type Tx } from './text';
 import { techniqueHref } from './logic';
@@ -101,20 +103,36 @@ export const TechniqueChooser = ({
   mode,
   serviceId,
   tenantName,
+  current: currentIn,
+  onAssign,
   onClose,
 }: {
   mode: 'switch' | 'new';
   serviceId?: string;
   tenantName: string;
+  current?: Assignment | undefined;
+  onAssign?: (technique: Technique, preset: string) => void | Promise<void>;
   onClose: () => void;
 }) => {
   const x = useTx();
   const { t, d } = x;
   const store = useTechniqueState();
-  const current = serviceId
-    ? techniqueById(store, store.assignments[serviceId]?.technique ?? '')
-    : undefined;
-  const currentPreset = serviceId ? store.assignments[serviceId]?.preset : undefined;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const assigned = currentIn ?? (serviceId ? store.assignments[serviceId] : undefined);
+  const current = assigned ? techniqueById(store, assigned.technique) : undefined;
+  const currentPreset = assigned?.preset;
+  const act = (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setFailed(false);
+    work().then(
+      () => setBusy(false),
+      () => {
+        setBusy(false);
+        setFailed(true);
+      },
+    );
+  };
   const [q, setQ] = useState('');
   const [from, setFrom] = useState<Owner[]>([]);
   const [purpose, setPurpose] = useState<Purpose | 'all'>('all');
@@ -305,7 +323,9 @@ export const TechniqueChooser = ({
                 <MiniOutline t={tq} x={x} />
                 <TriggerOutput t={tq} x={x} />
                 <span className="tq-ch-card-foot">
-                  <span>{t('tech.perRun', { time: x.sec(cost.s), kr: x.nok(cost.kr) })}</span>
+                  {hasRunNumbers(tq) ? (
+                    <span>{t('tech.perRun', { time: x.sec(cost.s), kr: x.nok(cost.kr) })}</span>
+                  ) : null}
                   <span>
                     {users ? t('tech.usedByCount', { count: users }) : t('tech.usedByNone')}
                   </span>
@@ -356,25 +376,32 @@ export const TechniqueChooser = ({
             <dt>{t('tech.removedSteps')}</dt>
             <dd>{removed.length ? removed.join(', ') : t('tech.none')}</dd>
           </div>
-          <div>
-            <dt>{t('tech.time')}</dt>
-            <dd>{t('tech.fromTo', { from: x.sec(ca.s), to: x.sec(cb.s) })}</dd>
-          </div>
-          <div>
-            <dt>{t('tech.price')}</dt>
-            <dd>
-              {t('tech.fromTo', {
-                from: t('tech.kr', { kr: x.nok(ca.kr) }),
-                to: t('tech.kr', { kr: x.nok(cb.kr) }),
-              })}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.dataLocation')}</dt>
-            <dd>
-              {t('tech.fromTo', { from: where(current, currentPreset), to: where(picked, preset) })}
-            </dd>
-          </div>
+          {hasRunNumbers(current) && hasRunNumbers(picked) ? (
+            <>
+              <div>
+                <dt>{t('tech.time')}</dt>
+                <dd>{t('tech.fromTo', { from: x.sec(ca.s), to: x.sec(cb.s) })}</dd>
+              </div>
+              <div>
+                <dt>{t('tech.price')}</dt>
+                <dd>
+                  {t('tech.fromTo', {
+                    from: t('tech.kr', { kr: x.nok(ca.kr) }),
+                    to: t('tech.kr', { kr: x.nok(cb.kr) }),
+                  })}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('tech.dataLocation')}</dt>
+                <dd>
+                  {t('tech.fromTo', {
+                    from: where(current, currentPreset),
+                    to: where(picked, preset),
+                  })}
+                </dd>
+              </div>
+            </>
+          ) : null}
         </dl>
       </section>
     );
@@ -418,7 +445,9 @@ export const TechniqueChooser = ({
               value={p.id}
               data-size="sm"
               label={d(p.name)}
-              description={`${d(p.line)}, ${t('tech.budget', { budget: d(p.budget) })}`}
+              description={[d(p.line), p.budget ? t('tech.budget', { budget: d(p.budget) }) : '']
+                .filter(Boolean)
+                .join(', ')}
               checked={preset === p.id}
               onChange={() => setPresetPick(p.id)}
             />
@@ -439,9 +468,17 @@ export const TechniqueChooser = ({
           <Button
             data-color="accent"
             data-size="sm"
+            disabled={busy}
             onClick={() => {
-              assign(serviceId, picked.id, preset);
-              onClose();
+              if (!onAssign) {
+                assign(serviceId, picked.id, preset);
+                onClose();
+                return;
+              }
+              act(async () => {
+                await onAssign(picked, preset);
+                onClose();
+              });
             }}
           >
             {t('tech.useThis')}
@@ -449,14 +486,18 @@ export const TechniqueChooser = ({
         ) : (
           <Button
             data-size="sm"
-            onClick={() => {
-              const copy = copyTechnique(
-                picked.id,
-                name.trim() || t('tech.copyName', { name: d(picked.name) }),
-              );
-              onClose();
-              if (copy) window.location.hash = techniqueHref(copy.id);
-            }}
+            disabled={busy}
+            onClick={() =>
+              act(async () => {
+                const copy = await copyTechnique(
+                  picked.id,
+                  name.trim() || t('tech.copyName', { name: d(picked.name) }),
+                  t('tech.copyReason', { name: d(picked.name), version: picked.version }),
+                );
+                onClose();
+                if (copy) window.location.hash = techniqueHref(copy.id);
+              })
+            }
           >
             {t('tech.copy')}
           </Button>
@@ -489,7 +530,7 @@ export const TechniqueChooser = ({
           {mode === 'switch' ? t('tech.chooseTitle') : t('tech.newTechnique')}
         </Heading>
         {mode === 'switch' && serviceId ? (
-          <span className="tq-muted">{d(serviceNames[serviceId] ?? serviceId)}</span>
+          <span className="tq-muted">{d(store.serviceNames[serviceId] ?? serviceId)}</span>
         ) : null}
       </div>
       <div className="tq-ch" data-detail={showDetail && picked ? true : undefined}>
@@ -497,16 +538,27 @@ export const TechniqueChooser = ({
         {list}
         {detail}
       </div>
+      {failed ? (
+        <Alert data-color="danger" data-size="sm">
+          {t('tech.saveFailed')}
+        </Alert>
+      ) : null}
       <div className="tq-ch-foot">
         {mode === 'new' ? (
           <Button
             variant="secondary"
             data-size="sm"
-            onClick={() => {
-              const made = blankTechnique(name.trim() || t('tech.newTechnique'));
-              onClose();
-              window.location.hash = techniqueHref(made.id);
-            }}
+            disabled={busy}
+            onClick={() =>
+              act(async () => {
+                const made = await blankTechnique(
+                  name.trim() || t('tech.newTechnique'),
+                  t('tech.blankReason'),
+                );
+                onClose();
+                if (made) window.location.hash = techniqueHref(made.id);
+              })
+            }
           >
             {t('tech.startBlank')}
           </Button>

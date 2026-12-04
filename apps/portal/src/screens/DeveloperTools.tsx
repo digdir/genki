@@ -16,7 +16,7 @@ import { useEffect, type ReactNode } from 'react';
 import type { ApiClient } from '../api';
 import { Icon, type IconComponent } from '../components/Icon';
 import { navigate, useAsync } from '../hooks';
-import { useFlag } from '../flags';
+import { useFlag, useTechniquesPrototype } from '../flags';
 import { useT, type PlainKey } from '../i18n';
 import type { ScreenProps } from '../screen';
 import { ApiReference } from './ApiReference';
@@ -133,7 +133,7 @@ export const DeveloperToolsFrame = ({
 }) => {
   const t = useT();
   const inCatalogue = useFlag('serviceV4');
-  const proto = useFlag('techniques');
+  const proto = useTechniquesPrototype();
   const shown =
     proto && inCatalogue ? tools.filter((tool) => !movedToCatalogue.has(tool.id)) : tools;
   return (

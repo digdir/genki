@@ -2435,6 +2435,8 @@ describe('a service without a reranker', () => {
     const published = outcomes.flatMap((o) => (o.state === 'published' ? [o.file] : []));
     for (const service of ['kunnskapsassistenten.yaml', 'public-docs-agent.yaml'])
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
+    for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router'])
+      expect(published).toContainEqual(expect.stringContaining(`techniques/${technique}.yaml`));
   });
 
   it('agent search says nothing about reranking when the service has no reranker', async () => {

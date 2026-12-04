@@ -1,0 +1,289 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { describe, expect, it } from 'vitest';
+import {
+  agentLoopConfigOf,
+  compileTechnique,
+  serviceDefinition,
+  stepFlowDefinition,
+  techniqueGuarantees,
+  validateDefinition,
+  type PluginSchemas,
+  type StepFlowDefinition,
+} from './index.js';
+
+const config = join(import.meta.dirname, '..', '..', '..', 'apps', 'api', 'config', 'local');
+const yamlIn = (dir: string) =>
+  readdirSync(join(config, dir))
+    .filter((f) => f.endsWith('.yaml'))
+    .map((f) => ({ file: f, value: parseYaml(readFileSync(join(config, dir, f), 'utf8')) }));
+
+const builtIns = [
+  'model',
+  'extract',
+  'classify',
+  'retrieve',
+  'rerank',
+  'synthesize',
+  'evidence-gate',
+  'overview-finalize',
+  'answer',
+  'template',
+  'route',
+  'approval',
+  'agent',
+  'documents',
+  'read-document',
+  'table',
+  'tool',
+  'call-operation',
+].map((b) => `${b}@1`);
+
+const plugins: PluginSchemas = {
+  strategies: new Map(),
+  tools: new Map(),
+  guardrails: new Map(),
+  blocks: new Set([...builtIns, 'agent@2', 'source-check@1']),
+  models: new Map(),
+};
+
+const technique = (id: string) => {
+  const found = yamlIn('techniques').find((t) => t.file === `${id}.yaml`);
+  return stepFlowDefinition.parse(found?.value);
+};
+
+const techniqueOf = (flow: StepFlowDefinition) => {
+  if (!flow.spec.technique) throw new Error(`${flow.metadata.id} is not a technique`);
+  return flow.spec.technique;
+};
+
+const firstStep = (flow: StepFlowDefinition) => {
+  const [step] = flow.spec.steps;
+  if (!step) throw new Error('no steps');
+  return step;
+};
+
+const compiled = (...args: Parameters<typeof compileTechnique>) => {
+  const result = compileTechnique(...args);
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.value;
+};
+
+const errorsOf = (definition: unknown) => {
+  const result = validateDefinition(definition, plugins);
+  return result.ok ? [] : result.errors.map((e) => e.message);
+};
+
+const withAgentFill = (fill: Record<string, string>) => {
+  const agent = technique('agent');
+  return {
+    ...agent,
+    spec: {
+      ...agent.spec,
+      steps: agent.spec.steps.map((s) => ({ ...s, fills: { ...s.fills, ...fill } })),
+    },
+  };
+};
+
+describe('techniques', () => {
+  it('every existing flow and service still validates and gains no technique fields', () => {
+    for (const { file, value } of yamlIn('flows')) {
+      const result = validateDefinition(value, plugins);
+      expect(result.ok, file).toBe(true);
+      const json = JSON.stringify(result.ok && result.definition);
+      expect(json).not.toMatch(/"technique"|"slot"|"fills"/);
+    }
+    for (const { file, value } of yamlIn('services'))
+      expect(serviceDefinition.safeParse(value).success, file).toBe(true);
+  });
+
+  it('every seeded technique validates', () => {
+    const seeded = yamlIn('techniques');
+    expect(seeded.length).toBeGreaterThanOrEqual(22);
+    for (const { file, value } of seeded) expect(errorsOf(value), file).toEqual([]);
+  });
+
+  it('ka-svar classic compiles to the agent-loop config of Kunnskapsassistenten byte for byte', () => {
+    const ka = yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
+      spec: { strategy: { id: string; config: unknown } };
+    };
+
+    const { agents } = compiled(technique('ka-svar'), 'thorough');
+
+    expect(ka.spec.strategy.id).toBe('agent-loop');
+    expect(JSON.stringify(agents.research)).toBe(JSON.stringify(ka.spec.strategy.config));
+  });
+
+  it('agent@1 classic compiles to the default agent-loop config', () => {
+    expect(compiled(technique('agent')).agents.agent).toEqual({ maxIterations: 8 });
+  });
+
+  it('t- flow copies have the same steps as their originals', () => {
+    const flows = yamlIn('flows');
+    for (const { value } of flows) {
+      const original = stepFlowDefinition.parse(value);
+      const copy = technique(`t-${original.metadata.id}`);
+      expect(copy.spec.steps).toEqual(original.spec.steps);
+      expect(copy.spec.technique?.origin).toBe(`${original.metadata.id}@1`);
+    }
+  });
+
+  it('publish refuses a fill that is not honoured yet', () => {
+    expect(errorsOf(withAgentFill({ stopRule: 'plan-covered@1' }))).toEqual([
+      'plan-covered@1 for the slot stopRule is not something the runtime can run yet',
+    ]);
+    expect(compileTechnique(technique('agent'), undefined, { context: 'ledger@1' })).toMatchObject({
+      ok: false,
+      errors: [{ path: 'fills.context' }],
+    });
+  });
+
+  it('publish refuses a preset whose step settings make the agent params invalid', () => {
+    const agent = technique('agent');
+    const step = firstStep(agent).id;
+    const broken = {
+      ...agent,
+      spec: {
+        ...agent.spec,
+        technique: {
+          ...techniqueOf(agent),
+          presets: [
+            ...techniqueOf(agent).presets,
+            { id: 'brutt', settings: { [`${step}.stop.maxIterations`]: 999 } },
+          ],
+        },
+      },
+    };
+
+    expect(errorsOf(broken).length).toBeGreaterThan(0);
+    expect(compileTechnique(broken, 'brutt')).toMatchObject({ ok: false });
+  });
+
+  it('publish refuses a fill that is not an option of the slot', () => {
+    expect(errorsOf(withAgentFill({ verifier: 'model-answers@1' }))).toEqual([
+      'model-answers@1 is not an option for the slot verifier (Verifier@1)',
+    ]);
+  });
+
+  it('publish refuses naming or dropping a guarantee', () => {
+    const agent = technique('agent');
+    const named = {
+      ...agent,
+      spec: { ...agent.spec, technique: { ...agent.spec.technique, guarantees: [] } },
+    };
+    const dropped = {
+      ...agent,
+      spec: {
+        ...agent.spec,
+        technique: {
+          ...agent.spec.technique,
+          presets: [{ id: 'loose', guarantees: { drop: ['citations@1'] } }],
+        },
+      },
+    };
+    const off = {
+      ...agent,
+      spec: {
+        ...agent.spec,
+        technique: { ...agent.spec.technique, presets: [{ id: 'loose', off: ['budget'] }] },
+      },
+    };
+    const fixed = 'guarantees are fixed for every technique and cannot be named or dropped';
+
+    expect(errorsOf(named)).toEqual([fixed]);
+    expect(errorsOf(dropped)).toEqual([fixed]);
+    expect(errorsOf(off)).toEqual(['budget is a guarantee and cannot be switched off']);
+    expect(compiled(agent).guarantees).toEqual(techniqueGuarantees);
+  });
+
+  it('a service may fill only the slots the technique leaves open', () => {
+    const closed = { ...technique('agent') };
+    closed.spec = { ...closed.spec, technique: { ...techniqueOf(closed), slots: [] } };
+
+    expect(compileTechnique(closed, undefined, { verifier: 'verify-claims-final@1' })).toEqual({
+      ok: false,
+      errors: [
+        { path: 'fills.verifier', message: 'the slot verifier is not open in this technique' },
+      ],
+    });
+  });
+
+  it('a verifier fill changes only the verification of the agent', () => {
+    const value = compiled(technique('ka-svar'), undefined, {
+      verifier: 'verify-claims-final@1',
+      roundCheck: 'empty@1',
+    });
+
+    expect(value.agents.research).toMatchObject({
+      ablate: ['read-signal-eval', 'sufficiency-gate'],
+      verification: 'final',
+      noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+    });
+    expect(value.config).toEqual({
+      flow: 'ka-svar@1',
+      preset: 'thorough',
+      fills: { verifier: 'verify-claims-final@1', roundCheck: 'empty@1' },
+    });
+  });
+
+  it('a preset sets step params, models and skips its off steps', () => {
+    expect(compiled(technique('agent'), 'fast').agents.agent).toEqual({ maxIterations: 4 });
+    expect(compiled(technique('ka-svar'), 'fast').models).toEqual({
+      primary: 'foundry-openai/gpt-5-mini',
+    });
+    const router = technique('scope-router');
+    techniqueOf(router).presets.push({ id: 'direct', off: ['route'] });
+
+    const value = compiled(router, 'direct');
+
+    expect(value.skipped).toEqual(['route']);
+    expect(value.steps.map((s) => s.id)).toEqual(['by-scope']);
+  });
+
+  it('an unknown preset is refused', () => {
+    expect(compileTechnique(technique('agent'), 'eu')).toMatchObject({
+      ok: false,
+      errors: [{ path: 'preset' }],
+    });
+  });
+
+  it('a slot step compiles to the block of its fill', () => {
+    const [, rank] = compiled(technique('search-only')).steps;
+
+    expect(rank).toEqual({
+      id: 'rank',
+      block: 'rerank@1',
+      input: { query: '{{input.query}}', chunks: '{{retrieve.chunks}}' },
+      params: {},
+    });
+  });
+
+  it('a slot step needs a technique', () => {
+    const flow: StepFlowDefinition = {
+      ...technique('search-only'),
+      spec: { ...technique('search-only').spec, technique: undefined },
+    };
+
+    expect(errorsOf(flow)).toEqual(['a slot step needs spec.technique']);
+  });
+
+  it('advanced params may not set what a typed param or slot owns', () => {
+    const agent = technique('agent');
+    const step = { ...firstStep(agent), params: { advanced: { verification: 'final' } } };
+
+    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })[0]).toMatch(
+      /advanced may not set/,
+    );
+  });
+
+  it('only custom effort runs until effort presets exist', () => {
+    expect(() => agentLoopConfigOf({ effort: 'custom' })).not.toThrow();
+    const agent = technique('agent');
+    const step = { ...firstStep(agent), params: { effort: 'fast' } };
+
+    expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([
+      'effort fast is not something the runtime can run yet; use custom',
+    ]);
+  });
+});

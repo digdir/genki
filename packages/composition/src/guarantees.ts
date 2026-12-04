@@ -1,0 +1,295 @@
+import {
+  pricedUsage,
+  textPart,
+  unitPricesFor,
+  type Input,
+  type Part,
+  type Usage,
+} from '@genai/contracts';
+import {
+  compileTechnique,
+  isTechnique,
+  type CompiledTechnique,
+  type StepFlowDefinition,
+  type TechniqueGuarantee,
+} from '@genai/definitions';
+import { detectLanguage, platformMessages, SOURCES_MIME } from '@genai/guardrails';
+import {
+  KernelError,
+  withUse,
+  type Emitted,
+  type InvocationContext,
+  type PayloadGuard,
+  type Strategy,
+} from '@genai/kernel';
+
+export interface GuaranteeOptions {
+  flows: (
+    ref: string,
+    owner: string,
+  ) => StepFlowDefinition | undefined | Promise<StepFlowDefinition | undefined>;
+  /** Model prices by model id, to cost usage the result does not price itself. */
+  prices?: Record<string, unknown>;
+}
+
+interface Bound {
+  technique: CompiledTechnique;
+  purpose: string;
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+const boundTechnique = async (
+  options: GuaranteeOptions,
+  ctx: InvocationContext,
+  config: unknown,
+): Promise<Bound | undefined> => {
+  const runtime = record(config);
+  const strategy = record(runtime.strategy);
+  if (typeof strategy.flow !== 'string') return undefined;
+  const tenant = record(runtime.model).tenant;
+  const flow = await options.flows(strategy.flow, typeof tenant === 'string' ? tenant : ctx.tenant);
+  if (!flow || !isTechnique(flow)) return undefined;
+  const compiled = compileTechnique(
+    flow,
+    strategy.preset as string | undefined,
+    strategy.fills as Record<string, string> | undefined,
+  );
+  if (!compiled.ok)
+    throw new KernelError(
+      'misconfigured',
+      `technique ${flow.metadata.id} cannot run: ${compiled.errors.map((e) => e.message).join('; ')}`,
+    );
+  return { technique: compiled.value, purpose: flow.spec.technique.purpose };
+};
+
+const guaranteeNotice = (
+  guarantee: TechniqueGuarantee,
+  data: Record<string, unknown>,
+): Emitted => ({
+  type: 'kernel.notice',
+  data: { kind: 'guarantee', guarantee, ...data },
+});
+
+const answerAt = (parts: Part[]) => parts.findIndex((p) => p.mime.startsWith('text/'));
+
+const sourceIds = (parts: Part[]) =>
+  parts.flatMap((p) =>
+    p.mime === SOURCES_MIME && p.body.kind === 'json'
+      ? ((record(p.body.json).sources as unknown[] | undefined) ?? []).flatMap((s) => {
+          const id = record(s).chunkId ?? record(s).id;
+          return typeof id === 'string' ? [id] : [];
+        })
+      : [],
+  );
+
+const sourcesPart = (parts: Part[]) =>
+  parts.find((p) => p.mime === SOURCES_MIME && p.body.kind === 'json');
+
+const noAnswerTexts = (technique: CompiledTechnique) =>
+  new Set(
+    Object.values(technique.agents).flatMap((agent) =>
+      typeof agent.noAnswerText === 'string' ? [agent.noAnswerText.trim()] : [],
+    ),
+  );
+
+/** Applies not-covered-without-sources@1 and citations@1 to a final result. */
+export const guardedResult = (
+  parts: Part[],
+  bound: Bound,
+): { parts: Part[]; notices: Emitted[] } => {
+  const at = answerAt(parts);
+  const answer = parts[at];
+  if (!answer || answer.body.kind !== 'text') return { parts, notices: [] };
+  const text = answer.body.text;
+  const notCovered =
+    answer.meta?.noAnswer === true || noAnswerTexts(bound.technique).has(text.trim());
+  if (notCovered) {
+    const removed = sourceIds(parts).length;
+    const meta = Object.fromEntries(
+      Object.entries(answer.meta ?? {}).filter(([key]) => key !== 'citations'),
+    );
+    const cleared = parts.map((p, i): Part => {
+      if (i === at) return { ...p, meta };
+      if (p.mime === SOURCES_MIME && p.body.kind === 'json')
+        return { ...p, body: { kind: 'json', json: { ...record(p.body.json), sources: [] } } };
+      return p;
+    });
+    return {
+      parts: cleared,
+      notices: removed
+        ? [guaranteeNotice('not-covered-without-sources@1', { removed, status: 'enforced' })]
+        : [],
+    };
+  }
+  const sources = sourcesPart(parts);
+  if (bound.purpose !== 'answer' || !sources || sources.body.kind !== 'json')
+    return { parts, notices: [] };
+  if (record(sources.body.json).clarification !== undefined) return { parts, notices: [] };
+  const known = new Set(sourceIds(parts));
+  const cited = Array.isArray(answer.meta?.citations) ? (answer.meta.citations as unknown[]) : [];
+  const valid = cited.filter((c) => known.has(String(record(c).chunkId)));
+  const marked = [...text.matchAll(/\[(\d+)\]/g)].some((m) => {
+    const n = Number(m[1]);
+    return n >= 1 && n <= known.size;
+  });
+  if (valid.length === 0 && !marked) {
+    const language = detectLanguage(text).language === 'en' ? 'en' : 'nb';
+    return {
+      parts: [textPart(platformMessages[language].sources)],
+      notices: [guaranteeNotice('citations@1', { status: 'refused', reason: 'uncited' })],
+    };
+  }
+  if (valid.length === cited.length) return { parts, notices: [] };
+  return {
+    parts: parts.map((p, i) => (i === at ? { ...p, meta: { ...p.meta, citations: valid } } : p)),
+    notices: [
+      guaranteeNotice('citations@1', {
+        status: 'enforced',
+        removed: cited.length - valid.length,
+      }),
+    ],
+  };
+};
+
+const terminal = new Set(['done', 'skipped', 'defaulted', 'failed']);
+
+const ensureSettled = <T>(promise: Promise<T>) => {
+  promise.catch(() => undefined);
+  return promise;
+};
+
+async function* enforced(
+  ctx: InvocationContext,
+  bound: Bound,
+  options: GuaranteeOptions,
+  start: (ctx: InvocationContext) => AsyncIterable<Emitted>,
+): AsyncGenerator<Emitted> {
+  const budget = bound.technique.budget;
+  const cap = budget?.kr === undefined ? undefined : Math.round(budget.kr * 1_000_000);
+  const stop = new AbortController();
+  let spent = 0;
+  let overspent = false;
+  const overBudget = () =>
+    new KernelError('budget_exceeded', `the technique's preset allows ${budget?.kr} kr a run`);
+  const meter: PayloadGuard = {
+    request: (_call, body) => {
+      if (cap !== undefined && spent >= cap) {
+        overspent = true;
+        throw overBudget();
+      }
+      return body;
+    },
+    result: (call, body) => {
+      const usage = record(body).usage as Usage | undefined;
+      if (!usage) return body;
+      spent +=
+        pricedUsage(usage, unitPricesFor(options.prices?.[call.model], 'chat')).costMicroNok ?? 0;
+      if (cap !== undefined && spent > cap) overspent = true;
+      return body;
+    },
+  };
+  const residency = bound.technique.residency;
+  const scoped: InvocationContext = {
+    ...ctx,
+    signal: AbortSignal.any([ctx.signal, stop.signal]),
+    use: <P>(...[port, ref, use]: Parameters<InvocationContext['use']>) =>
+      ctx.use<P>(
+        port,
+        ref,
+        withUse(use, { guards: [meter], ...(residency ? { serviceResidency: residency } : {}) }),
+      ),
+  };
+  const open = new Map<string, string>();
+  const iterator = start(scoped)[Symbol.asyncIterator]();
+  const deadline = budget?.seconds === undefined ? undefined : Date.now() + budget.seconds * 1000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const next = () => {
+    const step = ensureSettled(iterator.next());
+    if (deadline === undefined) return step;
+    return Promise.race([
+      step,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new KernelError(
+                'deadline_exceeded',
+                `the technique's preset allows ${budget?.seconds} seconds a run`,
+              ),
+            ),
+          Math.max(0, deadline - Date.now()),
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
+  try {
+    for (;;) {
+      const { done, value: event } = await next();
+      if (done) break;
+      if (event.type === 'kernel.notice') {
+        const data = record(event.data);
+        if (
+          data.kind === 'step' &&
+          typeof data.status === 'string' &&
+          typeof data.path === 'string'
+        )
+          if (data.status === 'started') open.set(data.path, String(data.step ?? data.path));
+          else if (terminal.has(data.status)) open.delete(data.path);
+      }
+      if (event.type !== 'kernel.result') {
+        yield event;
+        continue;
+      }
+      if (overspent) throw overBudget();
+      const unsettled = [...open.values()];
+      if (unsettled.length > 0)
+        throw new KernelError(
+          'invalid_state',
+          `step ${unsettled.join(', ')} ended without saying whether it was done, skipped or failed`,
+        );
+      const guarded = guardedResult(event.data as Part[], bound);
+      yield* guarded.notices;
+      yield { ...event, data: guarded.parts };
+    }
+    if (overspent) throw overBudget();
+  } catch (error) {
+    stop.abort(error);
+    void iterator.return?.()?.catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Enforces the fixed guarantees on a run bound to a technique; any other run passes through untouched. */
+export const withGuarantees = <C>(
+  strategy: Strategy<C>,
+  options: GuaranteeOptions,
+): Strategy<C> => {
+  if (strategy.id !== 'step-flow') return strategy;
+  const guarded = (
+    ctx: InvocationContext,
+    config: C,
+    start: (ctx: InvocationContext) => AsyncIterable<Emitted>,
+  ): AsyncIterable<Emitted> => ({
+    [Symbol.asyncIterator]: async function* () {
+      const bound = await boundTechnique(options, ctx, config);
+      if (!bound) yield* start(ctx);
+      else yield* enforced(ctx, bound, options, start);
+    },
+  });
+  const resume = strategy.resume?.bind(strategy);
+  return {
+    ...strategy,
+    run: (ctx: InvocationContext, input: Input, config: C) =>
+      guarded(ctx, config, (scoped) => strategy.run(scoped, input, config)),
+    ...(resume
+      ? {
+          resume: (ctx: InvocationContext, checkpoint: unknown, response: Input, config: C) =>
+            guarded(ctx, config, (scoped) => resume(scoped, checkpoint, response, config)),
+        }
+      : {}),
+  };
+};

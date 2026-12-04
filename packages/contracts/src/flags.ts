@@ -26,7 +26,8 @@ export const flags = {
     selfService: true,
   },
   techniques: {
-    description: 'Techniques prototype on mock data; has no effect against a real API',
+    description:
+      'Techniques: ready-made ways a service works, with swappable steps, in Katalog and on the service page',
     owner: 'the lab',
     removeBy: '2027-04-30',
     selfService: false,

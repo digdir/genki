@@ -89,10 +89,16 @@ describe('portal with serviceV4 against a real API', () => {
     expect(window.location.hash).toBe('#/developer/triggers');
   });
 
-  it('shows no techniques even when the techniques flag is on', async () => {
-    await open('#/building-blocks', { serviceV4: true, techniques: true });
+  it('shows no techniques while the techniques flag is off', async () => {
+    await open('#/building-blocks', { serviceV4: true });
     await screen.findByRole('heading', { name: 'Hva vil du gjøre?' });
     expect(screen.queryByRole('link', { name: /Endre hvordan den jobber/ })).toBeNull();
+  });
+
+  it('lists the techniques from the API when the techniques flag is on', async () => {
+    const { calls } = await open('#/building-blocks', { serviceV4: true, techniques: true });
+    await screen.findByRole('link', { name: /Endre hvordan den jobber/ });
+    expect(calls.some((c) => /\/techniques$/.test(c.url) && c.method === 'GET')).toBe(true);
   });
 
   it('saves a changed setting as a new version with the reason given', async () => {

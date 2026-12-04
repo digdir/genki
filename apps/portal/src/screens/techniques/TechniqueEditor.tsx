@@ -29,10 +29,9 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom';
 import { Icon } from '../../components/Icon';
 import {
-  guarantees,
-  roleModels,
+  hasRunNumbers,
+  roleModelOf,
   saveVersion,
-  slotSpecs,
   stepFromDef,
   stepGroups,
   techniqueById,
@@ -41,7 +40,7 @@ import {
   type StepDef,
   type StepRun,
   type Technique,
-} from '../../mock/techniques';
+} from './store';
 import {
   changesBetween,
   evaluate,
@@ -143,13 +142,17 @@ export const TechniqueEditor = ({
   const x = useTx();
   const { t, d } = x;
   const store = useTechniqueState();
+  const proto = store.prototype;
+  const numbers = hasRunNumbers(technique);
   const sub = (id: string) => techniqueById(store, id);
   const [draft, setDraft] = useState<Technique>(() => structuredClone(technique));
   const [history, setHistory] = useState<Technique[]>([]);
   const [ownPreset, setOwnPreset] = useState(presetIn ?? technique.presets[0]?.id ?? 'standard');
   const preset = presetIn ?? ownPreset;
   const setPreset = (p: string) => (onPreset ? onPreset(p) : setOwnPreset(p));
-  const [showRun, setShowRun] = useState(mode === 'run');
+  const [showRunPicked, setShowRun] = useState(mode === 'run');
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(technique.steps.filter((s) => s.technique === 'agent').map((s) => s.uid)),
   );
@@ -176,6 +179,7 @@ export const TechniqueEditor = ({
   }, [panelKey]);
 
   const editable = mode === 'edit';
+  const showRun = showRunPicked && numbers;
   const changes = useMemo(() => changesBetween(technique, draft, x), [technique, draft, x.en]);
   const results = useMemo(() => evaluate(technique, changes, x), [technique, changes, x.en]);
 
@@ -246,7 +250,7 @@ export const TechniqueEditor = ({
   };
 
   const modelPart = (role: string | undefined) => {
-    const model = role ? roleModels[role]?.(preset) : undefined;
+    const model = roleModelOf(store, role, preset);
     if (!model) return undefined;
     return (
       <span className={model[1] === 'global' ? 'tq-warn' : undefined}>
@@ -276,6 +280,7 @@ export const TechniqueEditor = ({
 
   const gapFor = (s: Step, opts: RowOpts) =>
     editable &&
+    proto &&
     opts.depth === 0 &&
     opts.index !== undefined &&
     opts.index > 0 &&
@@ -315,7 +320,7 @@ export const TechniqueEditor = ({
           ? undefined
           : runOf(s, preset, opts.fills ?? s.fills)
       : undefined;
-    const slot = s.slot ? slotSpecs[s.slot] : undefined;
+    const slot = s.slot ? store.slots[s.slot] : undefined;
     const fillKey = s.slot ? slotFill(opts.fills ?? s.fills, s.slot, preset) : undefined;
     const fill = slot?.options.find((o) => o.key === fillKey);
     const presetNote = s.offIn?.includes(preset)
@@ -531,7 +536,7 @@ export const TechniqueEditor = ({
   const selParent = selected?.parent ? findStep(draft.steps, selected.parent) : undefined;
   const inSub = !!selParent;
   const topIndex = sel ? draft.steps.findIndex((s) => s.uid === sel.uid) : -1;
-  const shownGuarantee = guarantee ? guarantees.find((g) => g.id === guarantee) : undefined;
+  const shownGuarantee = guarantee ? store.guarantees.find((g) => g.id === guarantee) : undefined;
   const panelOpen = libraryAt !== undefined || !!sel || !!shownGuarantee;
 
   const panelHeading = (text: string) => (
@@ -606,11 +611,11 @@ export const TechniqueEditor = ({
         </div>
       );
     if (!sel) return null;
-    const slot = sel.slot ? slotSpecs[sel.slot] : undefined;
+    const slot = sel.slot ? store.slots[sel.slot] : undefined;
     const fills = selParent?.fills ?? sel.fills;
     const fillKey = sel.slot ? slotFill(fills, sel.slot, preset) : undefined;
     const canFill = editable && !!slot && (inSub ? !!selParent?.fills : true);
-    const model = sel.role ? roleModels[sel.role]?.(preset) : undefined;
+    const model = roleModelOf(store, sel.role, preset);
     const selSub = sel.technique ? sub(sel.technique) : undefined;
     const setFill = (key: string) => {
       if (!sel.slot) return;
@@ -699,14 +704,22 @@ export const TechniqueEditor = ({
                   value={o.key}
                   data-size="sm"
                   checked={fillKey === o.key}
-                  disabled={!canFill}
+                  disabled={!canFill || !!o.unavailable}
                   onChange={() => setFill(o.key)}
                   label={
-                    o.key === slot.recommended
-                      ? t('tech.recommended', { name: d(o.name) })
-                      : d(o.name)
+                    o.unavailable
+                      ? t('tech.comingOption', { name: d(o.name) })
+                      : o.key === slot.recommended
+                        ? t('tech.recommended', { name: d(o.name) })
+                        : d(o.name)
                   }
-                  description={o.kr ? t('tech.perCall', { line, kr: x.nok(o.kr) }) : line}
+                  description={
+                    o.unavailable
+                      ? t('tech.comingLine')
+                      : o.kr
+                        ? t('tech.perCall', { line, kr: x.nok(o.kr) })
+                        : line
+                  }
                 />
               );
             })}
@@ -739,7 +752,7 @@ export const TechniqueEditor = ({
             }}
           />
         ))}
-        {editable && !inSub && !sel.locked && sel.control !== 'branch' ? (
+        {editable && proto && !inSub && !sel.locked && sel.control !== 'branch' ? (
           <Switch
             data-size="sm"
             label={t('tech.inTechnique')}
@@ -799,7 +812,51 @@ export const TechniqueEditor = ({
   const price = priceEstimate(technique);
   const triedPresets = Object.keys(technique.baseline).slice(0, 2).map(presetName);
 
+  const saveDraft = (why: string, baseline?: Parameters<typeof saveVersion>[2]) => {
+    setSaving(true);
+    setSaveFailed(false);
+    saveVersion(draft, why, baseline).then(
+      (saved) => {
+        setSaving(false);
+        setSavedNote(t('tech.savedAs', { version: saved.version }));
+        setReason('');
+        setTrial(undefined);
+      },
+      () => {
+        setSaving(false);
+        setSaveFailed(true);
+      },
+    );
+  };
+
+  const failedNote = saveFailed ? (
+    <Alert data-color="danger" data-size="sm">
+      {t('tech.saveFailed')}
+    </Alert>
+  ) : null;
+
   const trialBody = () => {
+    if (!proto)
+      return (
+        <div className="tq-save">
+          <Paragraph data-size="sm">{t('tech.saveRealLine')}</Paragraph>
+          <Textfield
+            data-size="sm"
+            label={t('tech.reasonLabel')}
+            description={t('tech.reasonMin', { count: 10 })}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          {failedNote}
+          <Button
+            data-size="sm"
+            disabled={saving || reason.trim().length < 10}
+            onClick={() => saveDraft(reason.trim())}
+          >
+            {t('tech.saveVersion')}
+          </Button>
+        </div>
+      );
     if (trial === 'confirm')
       return (
         <>
@@ -865,18 +922,16 @@ export const TechniqueEditor = ({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
+            {failedNote}
             <Button
               data-size="sm"
-              onClick={() => {
-                const saved = saveVersion(
-                  draft,
+              disabled={saving}
+              onClick={() =>
+                saveDraft(
                   reason.trim() || changes.map((c) => c.text).join(', '),
                   Object.fromEntries(results.map((r) => [r.preset, r.after])),
-                );
-                setSavedNote(t('tech.savedAs', { version: saved.version }));
-                setReason('');
-                setTrial(undefined);
-              }}
+                )
+              }
             >
               {t('tech.saveVersion')}
             </Button>
@@ -897,7 +952,7 @@ export const TechniqueEditor = ({
           {t('tech.guaranteesTitle')}
         </h3>
         <ul className="tq-steps">
-          {guarantees.map((g) => (
+          {store.guarantees.map((g) => (
             <li key={g.id} className="tq-item">
               <div className="tq-line">
                 <button
@@ -926,11 +981,11 @@ export const TechniqueEditor = ({
     <ol className="tq-steps" aria-label={title ?? d(technique.name)}>
       {draft.steps.map((s, i) => (
         <Fragment key={s.uid}>
-          {editable && i === endIndex ? addRow : null}
+          {editable && proto && i === endIndex ? addRow : null}
           {node(s, { depth: 0, index: i })}
         </Fragment>
       ))}
-      {editable && endIndex === draft.steps.length ? addRow : null}
+      {editable && proto && endIndex === draft.steps.length ? addRow : null}
     </ol>
   );
 
@@ -938,16 +993,18 @@ export const TechniqueEditor = ({
     const total = totalOf(draft.steps, preset, sub);
     return (
       <div className="tq tq-run-view">
-        <p className="tq-run-total">
-          {t('tech.runTotal', {
-            name: d(technique.name),
-            preset: presetName(preset),
-            time: x.sec(total.s),
-            kr: x.nok(total.kr),
-          })}
-          {total.sources ? `, ${t('tech.sources', { count: total.sources })}` : ''}
-          {total.claims ? `, ${t('tech.claims', { count: total.claims })}` : ''}
-        </p>
+        {numbers ? (
+          <p className="tq-run-total">
+            {t('tech.runTotal', {
+              name: d(technique.name),
+              preset: presetName(preset),
+              time: x.sec(total.s),
+              kr: x.nok(total.kr),
+            })}
+            {total.sources ? `, ${t('tech.sources', { count: total.sources })}` : ''}
+            {total.claims ? `, ${t('tech.claims', { count: total.claims })}` : ''}
+          </p>
+        ) : null}
         <div className="tq-outline">{steps}</div>
       </div>
     );
@@ -998,14 +1055,16 @@ export const TechniqueEditor = ({
               ) : null}
             </div>
           ) : null}
-          <div className="tq-head-end">
-            <Switch
-              data-size="sm"
-              label={t('tech.showRun')}
-              checked={showRun}
-              onChange={() => setShowRun(!showRun)}
-            />
-          </div>
+          {numbers ? (
+            <div className="tq-head-end">
+              <Switch
+                data-size="sm"
+                label={t('tech.showRun')}
+                checked={showRun}
+                onChange={() => setShowRun(!showRun)}
+              />
+            </div>
+          ) : null}
         </div>
         {savedNote && !changes.length ? (
           <Alert data-color="success" data-size="sm" role="status" className="tq-saved">
@@ -1047,7 +1106,7 @@ export const TechniqueEditor = ({
                 {t('tech.discard')}
               </Button>
               <Button data-size="sm" onClick={() => setTrial('confirm')}>
-                {t('tech.tryChange')}
+                {proto ? t('tech.tryChange') : t('tech.saveVersion')}
               </Button>
             </div>
           </div>
@@ -1087,7 +1146,7 @@ export const TechniqueEditor = ({
         >
           <div className="tq-trial">
             <Heading level={2} data-size="xs" id={`${headId}-trial`}>
-              {t('tech.tryTitle', { set: technique.testSet })}
+              {proto ? t('tech.tryTitle', { set: technique.testSet }) : t('tech.saveTitle')}
             </Heading>
             {trialBody()}
           </div>

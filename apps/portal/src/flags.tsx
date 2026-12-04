@@ -79,19 +79,14 @@ export const FlagsOn = ({
 
 export const useFlags = () => useContext(FlagsContext);
 
-const mockOnly: readonly FlagKey[] = ['techniques'];
-
 const impliedBy: Partial<Record<FlagKey, FlagKey>> = { serviceV3: 'serviceV4' };
 
-export const flagOn = (
-  states: readonly FlagState[],
-  key: FlagKey,
-  mock = setting('API') === 'mock',
-) => {
-  if (mockOnly.includes(key) && !mock) return false;
+export const flagOn = (states: readonly FlagState[], key: FlagKey) => {
   const on = (k: FlagKey) => states.some((s) => s.key === k && s.on);
   const parent = impliedBy[key];
   return on(key) || (parent !== undefined && on(parent));
 };
 
 export const useFlag = (key: FlagKey) => flagOn(useFlags().states, key);
+
+export const useTechniquesPrototype = () => useFlag('techniques') && setting('API') === 'mock';

@@ -1,5 +1,6 @@
 export * from './schema.js';
 export * from './validate.js';
+export * from './technique.js';
 export * from './settings.js';
 export * from './compile.js';
 export * from './store.js';

@@ -15,7 +15,7 @@ import {
 import { useState } from 'react';
 import { createItem, type Setting } from '../../mock/catalogue-v4';
 import { apiOps, connectors, fakeResult, mcpTools } from '../../mock/catalogue-v4-fakes';
-import { authRefs, saveStepDef } from '../../mock/techniques';
+import { authRefs, saveStepDef } from '../techniques/store';
 import { useTx } from '../techniques/text';
 import { itemHref } from './items';
 

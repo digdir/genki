@@ -1,9 +1,14 @@
 import type { Event, Task } from '@genai/contracts';
 import { KernelError, type Kernel, type TaskErasure, type TaskStore } from '@genai/kernel';
 import type { Principal } from '@genai/contracts';
-import { mapRun, type RunStats, type TimelineStep } from './run-steps.js';
+import { mapRun, type EvidenceEntry, type RunStats, type TimelineStep } from './run-steps.js';
 
-export { warningText, type TimelineBlock, type TimelineStep } from './run-steps.js';
+export {
+  warningText,
+  type EvidenceEntry,
+  type TimelineBlock,
+  type TimelineStep,
+} from './run-steps.js';
 
 export type Erasure = Omit<TaskErasure, 'task'>;
 
@@ -33,6 +38,8 @@ export interface TaskTimeline {
   /** The run read the person's own kept document: its content is not shown to this viewer (ADR 0077). */
   contentHidden?: 'kept-document';
   steps: TimelineStep[];
+  /** What each step read, cited and checked, from its evidence notices. */
+  evidence?: EvidenceEntry[];
   omittedSteps?: number;
   stats: RunStats | Omit<RunStats, UsageStats>;
 }
@@ -146,6 +153,7 @@ export const toTimeline = (
       : {}),
     ...(options.erasure ? { erasure: options.erasure } : {}),
     steps: mapper.steps,
+    ...(mapper.evidence.length ? { evidence: mapper.evidence } : {}),
     stats: usage
       ? {
           ...counts,

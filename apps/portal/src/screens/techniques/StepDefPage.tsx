@@ -10,7 +10,7 @@ import {
   useTechniqueState,
   type FieldDef,
   type StepDef,
-} from '../../mock/techniques';
+} from './store';
 import type { ScreenProps } from '../../screen';
 import { StepDialog } from './StepForm';
 import { techniqueHref } from './logic';

@@ -32,7 +32,7 @@ import {
   type StepDef,
   type StepGroup,
   type Technique,
-} from '../../mock/techniques';
+} from './store';
 import { useTx, type Tx } from './text';
 
 type Kind = 'model' | 'code' | 'external' | 'composite';

@@ -1,11 +1,11 @@
 import {
-  slotSpecs,
+  slotSpecOf,
   type Baseline,
   type Effect,
   type Step,
   type StepRun,
   type Technique,
-} from '../../mock/techniques';
+} from './store';
 import type { Tx } from './text';
 
 export interface Change {
@@ -16,7 +16,8 @@ export interface Change {
 
 const flat = (steps: Step[]): Step[] => steps.flatMap((s) => [s, ...flat(s.steps ?? [])]);
 
-const optionOf = (slot: string, key: string) => slotSpecs[slot]?.options.find((o) => o.key === key);
+const optionOf = (slot: string, key: string) =>
+  slotSpecOf(slot)?.options.find((o) => o.key === key);
 
 export const changesBetween = (saved: Technique, draft: Technique, x: Tx): Change[] => {
   const { t, d } = x;
@@ -50,7 +51,7 @@ export const changesBetween = (saved: Technique, draft: Technique, x: Tx): Chang
         const o = optionOf(slot, key);
         out.push({
           text: t('tech.changeSlot', {
-            slot: d(slotSpecs[slot]?.label ?? slot),
+            slot: d(slotSpecOf(slot)?.label ?? slot),
             fill: d(o?.name ?? key),
           }),
           effect: o?.effect ?? {},
@@ -176,8 +177,8 @@ export const slotFill = (
   slot: string,
   preset: string,
 ) => {
-  if (preset === 'fast' && slot === 'stopRule') return 'model';
-  return fills?.[slot] ?? slotSpecs[slot]?.recommended ?? '';
+  if (preset === 'fast' && slot === 'stopRule' && optionOf(slot, 'model')) return 'model';
+  return fills?.[slot] ?? slotSpecOf(slot)?.recommended ?? '';
 };
 
 const scale = (r: StepRun, preset: string, role?: string): StepRun =>
@@ -231,7 +232,7 @@ export const totalOf = (
 
 export const yamlOf = (s: Step) => {
   const lines = [`- id: ${s.id}`, `  name: ${s.name}`];
-  if (s.slot) lines.push(`  uses: slot:${s.slot}  # ${slotSpecs[s.slot]?.iface ?? ''}`);
+  if (s.slot) lines.push(`  uses: slot:${s.slot}  # ${slotSpecOf(s.slot)?.iface ?? ''}`);
   else if (s.control) lines.push(`  ${s.control}: ${s.steps?.length ?? s.cases?.length ?? 0}`);
   else if (s.uses) lines.push(`  uses: ${s.uses}`);
   if (s.role) lines.push(`  model: ${s.role}`);

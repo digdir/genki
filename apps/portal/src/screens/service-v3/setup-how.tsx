@@ -25,8 +25,12 @@ import type { Step } from '../../data/stepflows';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
 import { useServiceV3 } from './context';
-import { useFlag } from '../../flags';
-import { TechniqueHowCard, useHowTitle } from '../techniques/ServiceTechnique';
+import {
+  TechniqueBindAction,
+  TechniqueHowCard,
+  useHowTitle,
+  useServiceUsesTechnique,
+} from '../techniques/ServiceTechnique';
 import { useRecipeLine } from './recipe-line';
 import { entryHref, recipesHref } from '../catalogue/entries';
 import { useCostPerAnswer, useKr } from './money';
@@ -322,7 +326,7 @@ export const HowSection = ({
   const t = useT();
   const { definition, inUse, patch, routeId, edition, readOnly, datasets } = useServiceV3();
   const locale = t.locale === 'en' ? 'en' : 'nb';
-  const techniquesOn = useFlag('techniques');
+  const techniquesOn = useServiceUsesTechnique();
   const s = definition.spec;
   const strategy = strategyFor(s.strategy.id, t);
   const recipe = useRecipeLine(s);
@@ -424,6 +428,7 @@ export const HowSection = ({
             inUseName={inUse ? wayOf(inUse.spec, inUseRecipe) : undefined}
             defaults={defaults}
           />
+          <TechniqueBindAction />
         </SetupSection>
         {props.maxIterations ? <DepthSection field={props.maxIterations} /> : null}
       </>

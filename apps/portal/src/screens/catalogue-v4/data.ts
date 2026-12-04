@@ -1,8 +1,8 @@
 import { useLocale } from '@genai/i18n/react';
-import { useFlag } from '../../flags';
+import { useFlag, useTechniquesPrototype } from '../../flags';
 import { useAsync } from '../../hooks';
 import { useCatalogueV4State } from '../../mock/catalogue-v4';
-import { useTechniqueState } from '../../mock/techniques';
+import { useTechniqueState } from '../techniques/store';
 import type { ScreenProps } from '../../screen';
 import { settled } from '../buildingblocks/common';
 import { toEntries } from '../catalogue/entries';
@@ -15,8 +15,11 @@ export const useCatalogueItems = ({
 }: Pick<ScreenProps, 'api' | 'tenant' | 'tenantName'>) => {
   const { locale } = useLocale();
   useCatalogueV4State();
-  const store = useTechniqueState();
-  const proto = useFlag('techniques');
+  const techniques = useFlag('techniques');
+  const proto = useTechniquesPrototype();
+  const store = useTechniqueState(
+    techniques ? { api, tenant, locale: locale === 'en' ? 'en' : 'nb' } : undefined,
+  );
   const [state, retry] = useAsync(
     async (signal) => {
       const [list, recipes, steps, datasets] = await Promise.all([
@@ -46,7 +49,7 @@ export const useCatalogueItems = ({
   );
   const items =
     state.status === 'ready'
-      ? buildItems(state.data.entries, store, tenantName, state.data.datasets, proto)
+      ? buildItems(state.data.entries, store, tenantName, state.data.datasets, proto, techniques)
       : undefined;
   return { items, retry };
 };

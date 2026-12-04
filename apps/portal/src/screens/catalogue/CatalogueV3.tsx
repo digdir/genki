@@ -13,7 +13,7 @@ import { SaveRecipePage } from './SaveRecipe';
 import { Rail, type RailState } from './Rail';
 import { StepDefPage } from '../techniques/StepDefPage';
 import { TechniquePage } from '../techniques/TechniquePage';
-import { useFlag } from '../../flags';
+import { useFlag, useTechniquesPrototype } from '../../flags';
 import { CatalogueV4 } from '../catalogue-v4/CatalogueV4';
 import './catalogue.css';
 
@@ -96,7 +96,7 @@ const v4RealRoutes = new Set(['model', 'tool', 'knowledge', 'instruction', 'rule
 
 export const CatalogueV3 = (props: ScreenProps) => {
   const v4 = useFlag('serviceV4');
-  const proto = useFlag('techniques');
+  const proto = useTechniquesPrototype();
   const [, kind, id] = props.route.segments;
   const v4Route = !kind || proto || (v4RealRoutes.has(kind) && id !== undefined);
   if (v4 && v4Route) return <CatalogueV4Root {...props} />;
@@ -119,7 +119,8 @@ const OwnCatalogue = (props: ScreenProps) => {
   const setRail = (state: RailState | undefined, path = route.path) =>
     setRailAt(state ? { path, state } : undefined);
   const service = route.query.get('service') || undefined;
-  const proto = useFlag('techniques');
+  const proto = useTechniquesPrototype();
+  const techniques = useFlag('techniques');
   const [state, retry, pending] = useCatalogue(api, tenant, tenantName, version);
 
   let page;
@@ -140,7 +141,7 @@ const OwnCatalogue = (props: ScreenProps) => {
         }}
       />
     );
-  else if (proto && kind === 'technique' && id) page = <TechniquePage {...props} />;
+  else if (techniques && kind === 'technique' && id) page = <TechniquePage {...props} />;
   else if (proto && kind === 'stepdef' && id) page = <StepDefPage {...props} />;
   else if (kind && id) {
     const entry = state.data.entries.find((e) => e.kind === kind && e.id === id);

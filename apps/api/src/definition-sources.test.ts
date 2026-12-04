@@ -86,6 +86,16 @@ describe('definitions from git', () => {
     expect(seeded({ GENAI_DEV_MODE: 'false' })).toContain('builder-assistant');
   });
 
+  it('seeds the technique ports as step flows after the flows they copy', () => {
+    const configDir = join(import.meta.dirname, '..', 'config', 'local');
+    const read = readGitDefinitions(localDefinitionSources(configDir, {})).definitions;
+    const at = (id: string) => read.findIndex((d) => d.kind === 'StepFlow' && d.id === id);
+
+    expect(at('ka-svar')).toBeGreaterThan(at('basic-rag'));
+    expect(at('t-basic-rag')).toBeGreaterThan(at('basic-rag'));
+    expect(at('agent')).toBeGreaterThan(-1);
+  });
+
   it('seeding leaves a definition that is already published alone', async () => {
     const { store, admin } = setup();
     await store.publish(klarsprak(), 'employee:test:kari', 'endret i portalen', files);

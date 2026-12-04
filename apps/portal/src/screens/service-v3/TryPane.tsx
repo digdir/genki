@@ -27,7 +27,7 @@ import { MetaLine, revealInRail, scrollRailToEnd, SideAnswer, useModelName } fro
 import { explainSteps, modelOfSteps, removedClaims } from './run-explain';
 import { ExplainList } from './run-explain-list';
 import { useFlag } from '../../flags';
-import { TechniqueRun } from '../techniques/ServiceTechnique';
+import { TechniqueRun, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { v3Href } from './tabs';
 import { testSetIdFor, useTestQuestions } from './try-cases';
 import { changeSummary, differences } from './try-diff';
@@ -85,7 +85,7 @@ export const playgroundHref = (service: string, edition: 'test' | 'inUse') =>
   `#/playground?${new URLSearchParams({ service, edition: edition === 'inUse' ? 'live' : 'test' })}`;
 
 export const TryPane = () => {
-  const techniquesOn = useFlag('techniques');
+  const techniquesOn = useServiceUsesTechnique();
   const v4 = useFlag('serviceV4');
   const t = useT();
   const f = useFormat();

@@ -413,6 +413,19 @@ const Timeline = z
         raw: z.unknown().optional(),
       }),
     ),
+    evidence: z
+      .array(
+        z.object({
+          step: z.string(),
+          read: z.array(z.string()).describe('Chunk ids the step read'),
+          cited: z.array(z.string()).describe('Chunk ids the step cited'),
+          claims: z.object({ checked: z.number().int(), supported: z.number().int() }).optional(),
+        }),
+      )
+      .optional()
+      .describe(
+        'What each step of a technique run read, cited and checked; left out for a hidden kept turn',
+      ),
     omittedSteps: z.number().int().optional().describe('How many steps the types filter left out'),
     stats: RunStats,
   })
