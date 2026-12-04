@@ -111,6 +111,17 @@ const voidTags = new Set([
   'wbr',
 ]);
 
+/** A page nested deeper than `maxDepth` elements: its parts are refused and it is read as text. */
+export class HtmlTooDeep extends Error {
+  override readonly name = 'HtmlTooDeep';
+}
+
+/**
+ * The deepest a page's elements may nest for its parts: Blink's HTML parser stops nesting at 512, so
+ * a deeper page is no page a browser shows, and the walk below is recursive.
+ */
+const maxDepth = 512;
+
 /** HTML's own limit on colspan. */
 const maxColspan = 1000;
 
@@ -148,7 +159,7 @@ const xhtml = (html: string) =>
   /<html\b[^>]*\bxmlns\s*=\s*["']http:\/\/www\.w3\.org\/1999\/xhtml["']/i.test(html.slice(0, 2000));
 
 /** An element closed with `/>`, as an XML parser closes it; its attributes as `tagPattern` reads them. */
-const selfClosed = /<([a-zA-Z][\w:-]*)((?:[^<>"'/]|\/(?!>)|"[^"<]*"|'[^'<]*')*)\/>/g;
+const selfClosed = /<([a-zA-Z][\w:-]*)(?![\w:-])((?:[^<>"'/]|\/(?!>)|"[^"<]*"|'[^'<]*')*)\/>/g;
 
 /**
  * XHTML for the HTML parser: an element closed with `/>` gets its end tag, since a browser that
@@ -232,17 +243,23 @@ const spanOf = (element: Element, name: string, max: number) => {
   return Math.min(Math.max(Number.isNaN(value) ? 1 : value, 1), max);
 };
 
-/** The rows of a table, each its cells, through its `thead`, `tbody` and `tfoot` in page order. */
-const rowsOf = (table: Element) =>
+/**
+ * The rows of a table, each its cells, through its `thead`, `tbody` and `tfoot` in page order, with
+ * only the sections, rows and cells `read` keeps, so a hidden row is left out as `htmlToPage` does.
+ */
+const rowsOf = (table: Element, read: (e: Element) => boolean) =>
   elementChildren(table)
+    .filter(read)
     .flatMap((child) =>
       child.tagName === 'tr'
         ? [child]
         : ['thead', 'tbody', 'tfoot'].includes(child.tagName)
-          ? elementChildren(child).filter((row) => row.tagName === 'tr')
+          ? elementChildren(child).filter((row) => row.tagName === 'tr' && read(row))
           : [],
     )
-    .map((row) => elementChildren(row).filter((c) => c.tagName === 'td' || c.tagName === 'th'));
+    .map((row) =>
+      elementChildren(row).filter((c) => (c.tagName === 'td' || c.tagName === 'th') && read(c)),
+    );
 
 const hasDescendant = (node: Parent, match: (e: Element) => boolean) =>
   findFirst(node, match) !== undefined;
@@ -257,10 +274,11 @@ const hasDescendant = (node: Parent, match: (e: Element) => boolean) =>
 const tablePart = (
   table: Element,
   cellLines: (cell: Element) => string[],
+  read: (e: Element) => boolean,
 ): { text: string; html: string } | undefined => {
   if (hasDescendant(table, (e) => e.tagName === 'table' || headingTag.test(e.tagName)))
     return undefined;
-  const rows: Cell[][] = rowsOf(table)
+  const rows: Cell[][] = rowsOf(table, read)
     .map((cells, r, all) =>
       cells.map((cell) => ({
         header: cell.tagName === 'th',
@@ -313,8 +331,19 @@ const tablePart = (
 };
 
 /** The page's parts in reading order, each with its element, before offsets and units. */
+/** Throws `HtmlTooDeep` for a page nested deeper than `maxDepth`, counted without recursion. */
+const checkDepth = (document: Parent) => {
+  const stack: [Parent, number][] = [[document, 0]];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const [node, depth] = next;
+    if (depth > maxDepth) throw new HtmlTooDeep(`the page nests deeper than ${maxDepth} elements`);
+    for (const child of elementChildren(node)) stack.push([child, depth + 1]);
+  }
+};
+
 const partsFound = (html: string): { found: Found[]; ids: Map<string, number> } => {
   const document = parse(asHtml(html));
+  checkDepth(document);
   const htmlElement = elementChildren(document).find((e) => e.tagName === 'html');
   const body = htmlElement && elementChildren(htmlElement).find((e) => e.tagName === 'body');
   const ids = new Map<string, number>();
@@ -441,7 +470,11 @@ const partsFound = (html: string): { found: Found[]; ids: Map<string, number> } 
   };
   const table = (element: Element, place: Place) => {
     const caption = elementChildren(element).find((c) => c.tagName === 'caption');
-    const part = tablePart(element, (cell) => cellLines(cell, place));
+    const part = tablePart(
+      element,
+      (cell) => cellLines(cell, place),
+      (e) => place !== 'body' || placeOf(e, place) === 'body',
+    );
     if (!part) return block(element, place, undefined);
     if (caption) block(caption, placeOf(caption, place), kindOf(caption));
     found.push({
@@ -461,7 +494,7 @@ const partsFound = (html: string): { found: Found[]; ids: Map<string, number> } 
  * A part's place on the page: a `CssSelector` from the nearest element, itself or an ancestor, with
  * an `id` no other element has, else from `body`, down to the part's element by `nth-of-type`.
  */
-const selectorOf = (element: Element, ids: Map<string, number>) => {
+const selectorOf = (element: Element, ids: Map<string, number>, nth: (e: Element) => number) => {
   const steps: string[] = [];
   for (let at: Element = element; ;) {
     const id = attributeOf(at, 'id');
@@ -475,16 +508,32 @@ const selectorOf = (element: Element, ids: Map<string, number>) => {
     }
     const parent = at.parentNode;
     if (!parent || !isElement(parent)) {
-      steps.unshift(at.tagName);
+      steps.unshift(cssEscape(at.tagName));
       break;
     }
-    const nth = elementChildren(parent)
-      .filter((c) => c.tagName === at.tagName)
-      .indexOf(at);
-    steps.unshift(`${at.tagName}:nth-of-type(${nth + 1})`);
+    steps.unshift(`${cssEscape(at.tagName)}:nth-of-type(${nth(at)})`);
     at = parent;
   }
   return steps.join(' > ');
+};
+
+/**
+ * An element's place among its parent's children of its tag, from 1, each parent's children counted
+ * once, so the selectors of a page with many siblings take linear time.
+ */
+const nthOfType = () => {
+  const counted = new Map<Element, number>();
+  return (element: Element) => {
+    const known = counted.get(element);
+    if (known !== undefined) return known;
+    const seen = new Map<string, number>();
+    for (const child of element.parentNode ? elementChildren(element.parentNode) : [element]) {
+      const n = (seen.get(child.tagName) ?? 0) + 1;
+      seen.set(child.tagName, n);
+      counted.set(child, n);
+    }
+    return counted.get(element) ?? 1;
+  };
 };
 
 const isHeading = (found: Found) => found.kind === 'section_header';
@@ -502,6 +551,7 @@ export const htmlParts = (
 ): ConversionUnit[] => {
   const size = options.sectionSize ?? htmlSectionSize;
   const { found, ids } = partsFound(html);
+  const nth = nthOfType();
   const counts = new Map<number, number>();
   for (const part of found)
     if (part.layer === 'body' && isHeading(part) && part.level !== null)
@@ -527,6 +577,8 @@ export const htmlParts = (
     return units[units.length - 1] as ConversionUnit;
   };
   let unit = open(null);
+  // Whether the open unit holds a body part yet.
+  let hasBody = false;
   let unitLength = 0;
   let length = 0;
   const path: { level: number; text: string }[] = [];
@@ -534,15 +586,18 @@ export const htmlParts = (
     const body = part.layer === 'body';
     const partLength = codePointLength(part.text);
     const startsSection = body && isHeading(part) && (part.level ?? 1) <= sectionLevel;
-    const hasBody = unit.parts.some((p) => p.layer === 'body');
     if (startsSection) {
-      if (hasBody) unit = open(part.text);
-      else unit.label = part.text;
+      if (hasBody) {
+        unit = open(part.text);
+        hasBody = false;
+      } else unit.label = part.text;
       unitLength = 0;
     } else if (body && hasBody && unitLength + 2 + partLength > size) {
       unit = open(unit.label);
+      hasBody = false;
       unitLength = 0;
     }
+    if (body) hasBody = true;
     if (body && isHeading(part)) {
       while (
         path.length > 0 &&
@@ -562,7 +617,7 @@ export const htmlParts = (
       unit.textStart ??= start;
       unit.textEnd = end;
     }
-    const value = selectorOf(part.element, ids);
+    const value = selectorOf(part.element, ids, nth);
     const made: ConversionPart = {
       seq,
       kind: part.kind,

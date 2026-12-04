@@ -35,6 +35,11 @@ export interface ConvertedParts {
   /** The derivation the parts were made by, such as `docling-parts`. */
   derivation: string;
   units: ConversionUnit[];
+  /**
+   * The sha256 of the bytes the parts were derived from, when it can differ from the file's as read
+   * now: an HTML page's first fetch (issue 1306), which its chunks name.
+   */
+  sha256?: string;
 }
 
 /**

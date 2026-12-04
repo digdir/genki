@@ -72,6 +72,7 @@ import {
   type Derivation,
   type ConversionWaiter,
   type ConverterKey,
+  type IndexRecord,
   type StoredConversions,
 } from '@genai/port-knowledge';
 import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding';
@@ -750,8 +751,12 @@ export const knowledgeWork = (
   const htmlPagesOf = (number: string): HtmlPages | undefined => {
     const outputs = deps.nativeOutputs;
     if (!outputs) return undefined;
-    const record = () => deps.records.find(number);
+    // The record as this job read it for its first fetch, so the fetch is kept at that change and
+    // never at a change written since, whose job fetches the page again.
+    let read: Promise<IndexRecord | undefined> | undefined;
+    const record = () => (read ??= deps.records.find(number));
     return {
+      maxBytes: deps.htmlPartsMaxBytes ?? htmlPartsMaxBytes,
       first: async () => {
         const found = await record();
         return found && deps.records.firstFetch ? deps.records.firstFetch(found) : undefined;
@@ -1196,7 +1201,7 @@ export const knowledgeWork = (
   /**
    * An HTML page's parts (issue 1306), derived from the bytes its index job kept in Blob storage,
    * with no fetch: the page a source serves can change between two fetches. A page over
-   * `htmlPartsMaxBytes`, or with no body text, is stored as a refusal, which its documents read as
+   * `htmlPartsMaxBytes`, with no body text or that html-parts cannot read, is stored as a refusal, which its documents read as
    * text; a copy missing from Blob storage is stored as unreachable, so the index job keeps it again.
    */
   async function htmlPartsJob(
@@ -1207,14 +1212,15 @@ export const knowledgeWork = (
     const found = deps.nativeOutputs?.read
       ? await deps.nativeOutputs.read(nativeOutputEntry(key))
       : undefined;
+    // html-parts reads untrusted pages: one it cannot read, such as a page nested too deep, is
+    // refused like a page with no body text and read as text; deriving it again gives the same.
     const derived = !found
       ? { failure: 'unreachable' }
       : found.output.byteLength > (deps.htmlPartsMaxBytes ?? htmlPartsMaxBytes)
         ? { failure: 'too_large' }
-        : deriveParts(key, htmlPartsDerivation, () =>
+        : (deriveParts(key, htmlPartsDerivation, () =>
             htmlParts(new TextDecoder().decode(found.output)),
-          );
-    if (!derived) throw new Error('the parts could not be derived');
+          ) ?? { failure: 'conversion_failed' });
     const body =
       'units' in derived &&
       derived.units.some((unit) => unit.parts.some((p) => p.layer === 'body' && p.text !== ''));

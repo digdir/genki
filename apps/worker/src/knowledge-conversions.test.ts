@@ -3582,6 +3582,60 @@ describe('conversion parts', () => {
     });
   });
 
+  it("a wait on an HTML page's parts is over only with html-parts, not another converter's parts", async () => {
+    const file = shaStarting('');
+    const waiter = {
+      dataset: `${ORG}/deler`,
+      record: '868686',
+      generation: 'g-deler',
+      run: crypto.randomUUID(),
+      tenant: ORG,
+    };
+    // The same bytes, read by Docling elsewhere, whose parts were refused.
+    await conversions.store(
+      {
+        sha256: file,
+        ...docling,
+        derivation: doclingPartsDerivation,
+        pages: [],
+        failure: 'conversion_failed',
+      },
+      noIndex,
+    );
+    const htmlTarget = { sha256: file, ...htmlConverter, parts: true };
+    expect(await conversions.wait(htmlTarget, waiter, async () => undefined)).toBe(true);
+
+    await conversions.store(
+      {
+        sha256: file,
+        ...htmlConverter,
+        derivation: htmlPartsDerivation,
+        pages: [],
+        failure: 'conversion_failed',
+      },
+      noIndex,
+    );
+    // A wait on Docling's parts is not over with html-parts either.
+    const other = shaStarting('');
+    await conversions.store(
+      {
+        sha256: other,
+        ...htmlConverter,
+        derivation: htmlPartsDerivation,
+        pages: [],
+        failure: 'conversion_failed',
+      },
+      noIndex,
+    );
+    expect(
+      await conversions.wait(
+        { sha256: other, ...docling, parts: true },
+        { ...waiter, record: '878787' },
+        async () => undefined,
+      ),
+    ).toBe(true);
+  });
+
   it('storing parts ends only the waits on parts', async () => {
     const file = shaStarting('');
     const pagesTarget = { sha256: file, ...docling };
@@ -5065,6 +5119,11 @@ describe('HTML parts (issue 1306)', () => {
     expect(written).toContain('Første versjon om ansvar.');
     expect(written).not.toContain('Andre versjon');
     expect(s.sent.filter((j) => j.queue === 'knowledge.convert')).toHaveLength(1);
+    // The chunks name the bytes their parts came from (ADR 0055, "Web pages").
+    const named = await admin.query<{ file_sha256: string }>(
+      `select distinct file_sha256 from ${partitionOf('kn_chunks', s.generation)}`,
+    );
+    expect(named.rows).toEqual([{ file_sha256: await sha(first) }]);
   }, 60_000);
 
   it('a website page with a sitemap lastmod gets its sha256 and waits on its parts', async () => {
@@ -5125,8 +5184,9 @@ describe('HTML parts (issue 1306)', () => {
     const { run } = await ingest(s);
     await work(s);
 
-    const parts = await conversions.find(await sha(bytes), htmlOnly);
-    expect(parts?.failure).toBe('too_large');
+    // A page over the limit is read as text by its index job: no copy kept and no convert job.
+    expect(await conversions.find(await sha(bytes), htmlOnly)).toBeUndefined();
+    expect(s.sent.filter((j) => j.queue === 'knowledge.convert')).toEqual([]);
     const written = await sectionChunks(s.generation);
     expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
     expect(written.every((c) => c.conversion === null)).toBe(true);
@@ -5155,6 +5215,61 @@ describe('HTML parts (issue 1306)', () => {
     const written = await sectionChunks(next);
     expect(written).toHaveLength(3);
     expect(written.every((c) => c.conversion !== null)).toBe(true);
+  }, 60_000);
+
+  it('a changing page whose parts are refused is read as text, with no second convert job', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const empty = (tag: string) =>
+      encoder.encode(`<!doctype html><html><body><nav><a href="/">Meny ${tag}</a></nav>
+        <footer>Bunntekst ${tag}</footer></body></html>`);
+    await s.file('tom.html', empty(randomBytes(6).toString('hex')));
+    const { sent } = await ingest(s);
+    const ran = new Set<object>([sent[0] as object]);
+    await handler(
+      s.work.knowledge,
+      knowledgeIndexQueue.name,
+    )(job(sent[0]?.queue as string, sent[0]?.data as never));
+    await admin.query(`delete from pgboss.job where name = 'knowledge.index'`);
+    // The page changes before its index job reads it again.
+    await s.file('tom.html', empty(randomBytes(6).toString('hex')));
+
+    await work(s, ran);
+
+    expect(s.sent.filter((j) => j.queue === 'knowledge.convert')).toHaveLength(1);
+  }, 60_000);
+
+  it('an HTML page with no body text has its parts refused and is read as text', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const bytes = encoder.encode(`<!doctype html><html><body>
+      <nav><a href="/">Meny ${randomBytes(6).toString('hex')}</a></nav><footer>Bunntekst</footer>
+      </body></html>`);
+    await s.file('tom.html', bytes);
+
+    const { run } = await ingest(s);
+    await work(s);
+
+    expect((await conversions.find(await sha(bytes), htmlOnly))?.failure).toBe('conversion_failed');
+    expect(await conversions.waitKeys(run)).toEqual([]);
+  }, 60_000);
+
+  it('an HTML page too deep for its parts has them refused and is read as text', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const tag = randomBytes(6).toString('hex');
+    const bytes = encoder.encode(
+      `<!doctype html><html><body><main>${'<div>'.repeat(600)}<p>Dyp tekst ${tag}.</p>${'</div>'.repeat(600)}</main></body></html>`,
+    );
+    await s.file('dyp.html', bytes);
+
+    await ingest(s);
+    await work(s);
+
+    expect((await conversions.find(await sha(bytes), htmlOnly))?.failure).toBe('conversion_failed');
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain(`Dyp tekst ${tag}.`);
+    expect(written.every((c) => c.conversion === null)).toBe(true);
   }, 60_000);
 
   it('an XHTML file in a folder gets parts as HTML', async () => {

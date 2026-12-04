@@ -6,7 +6,7 @@ import {
   type ConversionPart,
   type ConversionUnit,
 } from '@genai/port-knowledge';
-import { htmlParts } from './html-parts.js';
+import { HtmlTooDeep, htmlParts } from './html-parts.js';
 import { htmlToPage } from './html.js';
 import { partsSectionChunks } from './parts-section.js';
 import { textLayerParts } from './text-layer-parts.js';
@@ -328,6 +328,61 @@ kode linje 2</pre>
           expect(Object.keys(region).sort()).toEqual(['end', 'locator', 'start', 'unit']);
       }
     }
+  });
+
+  it('hidden rows and cells are left out of a body table part, as htmlToPage leaves them out', () => {
+    const html = `<main><table>
+      <tr><th>Navn</th><th>Verdi</th></tr>
+      <tr hidden><td>Skjult rad</td><td>1</td></tr>
+      <tr><td aria-hidden="true">Skjult celle</td><td>Synlig</td></tr>
+      <tbody hidden><tr><td>Skjult del</td><td>2</td></tr></tbody>
+    </table></main>`;
+    const table = bodyOf(htmlParts(html)).find((p) => p.kind === 'table');
+    expect(table?.text).toContain('Synlig');
+    expect(`${table?.text} ${table?.html}`).not.toMatch(/Skjult/);
+    expect(htmlToPage(html).markdown).not.toMatch(/Skjult/);
+  });
+
+  it("a tag name in a part's selector is escaped, so Word's o:p gives a valid selector", () => {
+    const units = htmlParts('<main><o:p><p>Inside an Office element.</p></o:p></main>');
+    expect(byText(units, 'Inside an Office element.').regions[0]?.locator?.value).toBe(
+      'body > main:nth-of-type(1) > o\\:p:nth-of-type(1) > p:nth-of-type(1)',
+    );
+  });
+
+  it('list items, captions and preformatted text are list_item, caption and code parts', () => {
+    const units = htmlParts(`<main><ul><li>Et punkt</li></ul>
+      <figure><img src="a.png" alt=""><figcaption>En figurtekst</figcaption></figure>
+      <table><caption>En tabelltekst</caption><tr><td>a</td><td>b</td></tr></table>
+      <pre>  const x = 1;
+  return x;</pre></main>`);
+    expect(
+      bodyOf(units)
+        .filter((p) => p.kind !== 'table')
+        .map((p) => [p.kind, p.text]),
+    ).toEqual([
+      ['list_item', 'Et punkt'],
+      ['caption', 'En figurtekst'],
+      ['caption', 'En tabelltekst'],
+      ['code', '  const x = 1;\n  return x;'],
+    ]);
+  });
+
+  it('offsets count code points over NFC text, astral characters too', () => {
+    // "e" and a combining acute accent is one character in NFC; the emoji is one code point.
+    const units = htmlParts('<main><p>Kafe\u0301 \u{1F600}</p><p>Neste</p></main>');
+    const [first, second] = bodyOf(units);
+    expect(first?.text).toBe('Kafé \u{1F600}');
+    expect([first?.start, first?.end]).toEqual([0, 6]);
+    expect([second?.start, second?.end]).toEqual([8, 13]);
+    expect(first?.regions[0]).toMatchObject({ start: 0, end: 6 });
+  });
+
+  it('a page nested deeper than a browser builds is refused, not walked', () => {
+    const deep = (n: number) =>
+      `<main>${'<div>'.repeat(n)}<p>Dyp tekst.</p>${'</div>'.repeat(n)}</main>`;
+    expect(() => htmlParts(deep(5000))).toThrow(HtmlTooDeep);
+    expect(bodyOf(htmlParts(deep(400))).map((p) => p.text)).toEqual(['Dyp tekst.']);
   });
 
   it('reads an XHTML file with self-closed elements as an XML parser does', () => {

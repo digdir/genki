@@ -42,7 +42,8 @@ export const datasets = defineNamespace({
   notAvailable: 'Ikke tilgjengelig',
   skipNoText:
     'Filen har ikke tekst vi kan lese, for eksempel et skannet dokument. Lagre den som søkbar PDF (OCR) eller som tekst, og last den opp på nytt.',
-  skipUnsupported: 'Filtypen støttes ikke. Bruk PDF, Word (docx), tekst, Markdown eller HTML.',
+  skipUnsupported:
+    'Filtypen støttes ikke. Bruk PDF, Word (docx), tekst, Markdown, HTML eller XHTML.',
   skipNoChunks: 'Dokumentet har tekst, men ingen deler som er lange nok til å bli søkbare.',
   skipConversion: 'Kunne ikke lese dokumentet.',
   skipOutsideAccess: 'Dokumentet ligger utenfor det plattformen har tilgang til.',
@@ -183,7 +184,7 @@ export const datasets = defineNamespace({
   whereFrom: 'Hvor kommer dokumentene fra?',
   choiceKudosDesc: 'Rapporter fra statlige virksomheter i rapportarkivet Kudos.',
   liveChoiceWebDesc: 'Sider på et offentlig nettsted, lest fra nettstedskartet (sitemap).',
-  liveChoiceUploadDesc: 'Dokumenter du har selv: PDF, Word, tekst, Markdown eller HTML.',
+  liveChoiceUploadDesc: 'Dokumenter du har selv: PDF, Word, tekst, Markdown, HTML eller XHTML.',
   excludeHelpLive: 'For eksempel /sok og /logg-inn.',
   chosenFiles: 'Valgte filer',
   canRead: 'Kan leses',

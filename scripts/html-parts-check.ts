@@ -11,6 +11,9 @@
  * part's text. Any miss fails the check. A page with a Markdown copy also lists the copy's headings
  * the parts do not have, for reading, not for the verdict.
  *
+ * It imports `@genai/ingest` and `@genai/port-knowledge` as built: run `npm run build -w packages/ingest`
+ * first (it builds the packages ingest needs), or it stops with `ERR_MODULE_NOT_FOUND`.
+ *
  * A dev script: it has no tests of its own.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';

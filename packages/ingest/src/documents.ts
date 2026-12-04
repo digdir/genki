@@ -135,7 +135,9 @@ export const readDocument = async (
         return {
           text: textOfConversion({ pages: [], parts }),
           ...title,
-          file: { name: file.name, sha256, pages: [], parts },
+          // The parts' own sha256: a page that changed since its first fetch is read from that
+          // fetch's parts, and its chunks name those bytes (ADR 0055, "Web pages").
+          file: { name: file.name, sha256: parts.sha256 ?? sha256, pages: [], parts },
         };
       return { text: page.markdown, ...title };
     }

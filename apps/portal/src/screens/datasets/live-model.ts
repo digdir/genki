@@ -19,7 +19,7 @@ export const platformEngine = 'kunnskapsserveren';
 
 export const maxUploadBytes = 50 * 1024 * 1024;
 export const uploadAccept = '.pdf,.docx,.txt,.md,.html,.htm,.xhtml';
-const uploadPattern = /\.(pdf|docx|txt|md|html?)$/i;
+const uploadPattern = /\.(pdf|docx|txt|md|html?|xhtml)$/i;
 
 export const skipReasonText: Record<string, PlainKey> = {
   no_text: 'datasets.skipNoText',

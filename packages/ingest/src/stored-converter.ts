@@ -46,6 +46,8 @@ const filledPages = async (
  * change.
  */
 export interface HtmlPages {
+  /** The most bytes a page's parts are derived from: a larger page is read as text, and not kept. */
+  maxBytes: number;
   /** The sha256 the record's first fetch of the page at its current change had, when one was kept. */
   first(): Promise<string | undefined>;
   keep(sha256: string, bytes: Uint8Array): Promise<void>;
@@ -101,19 +103,30 @@ export const storedConverter = (
   };
   const partsOf = (found: StoredConversion) => {
     if (!found.id || !found.units) throw new Error('a stored parts conversion has no number');
-    return { conversion: found.id, derivation: found.derivation.name, units: found.units };
+    return {
+      conversion: found.id,
+      derivation: found.derivation.name,
+      units: found.units,
+      sha256: found.sha256,
+    };
   };
+  /** Parts as stored for a fetch: undefined when refused, so the page is read as text. */
+  const readable = (found: StoredConversion | undefined) =>
+    // A copy that its convert job could not read from Blob storage is kept again.
+    found && found.failure !== 'unreachable'
+      ? { parts: found.failure ? undefined : partsOf(found) }
+      : undefined;
   const htmlParts: DocumentConverter['html'] = html
     ? async (file) => {
+        // A page too large for parts is read as text, and its bytes are not kept.
+        if (file.bytes.byteLength > html.maxBytes) return undefined;
         const first = await html.first();
-        if (first && first !== file.sha256) {
-          const kept = await conversions.find(first, acceptedHtmlParts);
-          if (kept && !kept.failure) return partsOf(kept);
-        }
-        const found = await conversions.find(file.sha256, acceptedHtmlParts);
-        // A copy that its convert job could not read from Blob storage is kept again.
-        if (found && found.failure !== 'unreachable')
-          return found.failure ? undefined : partsOf(found);
+        const kept =
+          first && first !== file.sha256
+            ? readable(await conversions.find(first, acceptedHtmlParts))
+            : undefined;
+        const found = kept ?? readable(await conversions.find(file.sha256, acceptedHtmlParts));
+        if (found) return found.parts;
         await html.keep(file.sha256, file.bytes);
         throw new ConversionPending([
           { name: file.name, sha256: file.sha256, converter: htmlConverter.converter },
