@@ -73,7 +73,6 @@ export const steps = defineNamespace({
   documents: { one: '{count} dokument', other: '{count} dokumenter' },
   sources: { one: '{count} kilde', other: '{count} kilder' },
   earlierMessages: 'Tidligere meldinger',
-  readingFile: 'Leste {name}',
   readingFiles: { one: 'Leste {count} fil', other: 'Leste {count} filer' },
   readingWaited: {
     one: 'Spørsmålet ventet {seconds} s på filen',

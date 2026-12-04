@@ -772,7 +772,7 @@ describe('the reading step of a question that waited on its files (#1316)', () =
       {
         id: 'tp9-r',
         type: 'reading',
-        title: 'Leste rapport.pdf',
+        title: 'Leste 1 fil',
         summary: 'Spørsmålet ventet 9 s på filen',
         at: 0,
         durationSeconds: 9,
@@ -792,7 +792,7 @@ describe('the reading step of a question that waited on its files (#1316)', () =
   it('Logg names the reading step as a reading, not an unknown step', async () => {
     await renderAt('#/log?oppgave=tp9', mockFetch(undefined, [...logTimelines, readRun]));
 
-    const step = within(await steps()).getByRole('button', { name: /Leste rapport\.pdf/ });
+    const step = within(await steps()).getByRole('button', { name: /Leste 1 fil/ });
     expect(within(step).getByText('Spørsmålet ventet 9 s på filen')).toBeTruthy();
     expect(within(step).queryByText(/Ukjent steg/)).toBeNull();
     expect(within(step).getByText('Lesing av filer')).toBeTruthy();

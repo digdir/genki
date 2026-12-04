@@ -1047,12 +1047,12 @@ describe('the reading step of a question that waited on its files (#1316)', () =
     files: [{ name: 'rapport.pdf', by: 'docling', queuedMs: 400, readMs: 78_000, busyWaits: 1 }],
   };
 
-  it('a run whose question brought a file read now starts with a reading step: the file, by whom, its seconds and busy waits', () => {
+  it('a run whose question brought a file read now starts with a reading step: the file, by whom, its seconds and busy waits, the name only in its block', () => {
     const [first] = mapRun(readRun(byDocling)).steps;
 
     expect(first).toMatchObject({
       type: 'reading',
-      title: 'Leste rapport.pdf',
+      title: 'Leste 1 fil',
       at: 0,
       durationSeconds: 79,
     });
@@ -1076,7 +1076,7 @@ describe('the reading step of a question that waited on its files (#1316)', () =
   it('without took.json (an old worker) the reading step shows the API’s own wait', () => {
     const [first] = mapRun(readRun({ waitedMs: 12_000, files: [{ name: 'brev.pdf' }] })).steps;
 
-    expect(first).toMatchObject({ type: 'reading', title: 'Leste brev.pdf', durationSeconds: 12 });
+    expect(first).toMatchObject({ type: 'reading', title: 'Leste 1 fil', durationSeconds: 12 });
     expect(first?.summary).toBe('Spørsmålet ventet 12 s på filen');
     expect(first?.blocks).toEqual([{ kind: 'kv', rows: [['brev.pdf', 'Lest av arbeideren']] }]);
   });

@@ -844,8 +844,9 @@ export class RunMapper {
   /**
    * The files the question waited on before its run started (#1316): one step at 0 s, as long as
    * the wait, and the run's steps after it, so the timeline counts from the question. The run's
-   * own start and length, which Logg's list shows, stay as they are. An erased run names no file,
-   * and one whose input event erasure replaced has no reading step at all.
+   * own start and length, which Logg's list shows, stay as they are. Only the block names the
+   * files, and an erased run has none; a run whose input event erasure replaced has no reading
+   * step at all.
    */
   private reading(e: Event, ts: number, data: Data) {
     const reading = record(data.reading);
@@ -859,13 +860,12 @@ export class RunMapper {
       this.trigger.at = round(this.trigger.at + waitedMs / 1000);
       this.out.push({ kind: 'remove', id: this.trigger.id });
     }
-    const only = !this.erased && files.length === 1 ? str(files[0]?.name) : undefined;
     const step: TimelineStep = {
       id: `e${e.seq}-reading`,
       type: 'reading',
-      title: only
-        ? t('steps.readingFile', { name: only })
-        : t('steps.readingFiles', { count: files.length }),
+      // The names are the person's words, so they are only in the block, which every view that
+      // hides a run's content clears; no step title carries them.
+      title: t('steps.readingFiles', { count: files.length }),
       summary: t('steps.readingWaited', {
         seconds: readingSeconds(waitedMs),
         count: files.length,

@@ -1086,7 +1086,7 @@ describe('the playground', () => {
 
       expect(res.status).toBe(200);
       const steps = res.body.steps as { type: string; title: string; at: number }[];
-      expect(steps[0]).toMatchObject({ type: 'reading', title: 'Leste søknad.pdf', at: 0 });
+      expect(steps[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', at: 0 });
     });
 
     it('a file too long to read whole is refused with document_too_long, as without a conversation', async () => {

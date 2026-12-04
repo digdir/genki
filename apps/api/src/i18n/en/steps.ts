@@ -74,7 +74,6 @@ export const steps = {
   documents: { one: '{count} document', other: '{count} documents' },
   sources: { one: '{count} source', other: '{count} sources' },
   earlierMessages: 'Earlier messages',
-  readingFile: 'Read {name}',
   readingFiles: { one: 'Read {count} file', other: 'Read {count} files' },
   readingWaited: {
     one: 'The question waited {seconds} s for the file',
