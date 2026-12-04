@@ -118,7 +118,8 @@ export interface AnswerProps {
   failure?: AnswerFailure | undefined;
   /**
    * The files sent with the question that genki still reads: «Leser rapport.pdf · 23 s» in place
-   * of the skeleton, counting up, until the first step or word (#1316).
+   * of the skeleton, counting up, until the run starts (#1316). Conversation says it once to a
+   * screen reader.
    */
   reading?: AnswerReading | undefined;
   /** The row under a finished answer, such as copying and feedback. */
@@ -269,16 +270,11 @@ const ReadingLine = ({ reading }: { reading: AnswerReading }) => {
   const names = f.list([...reading.documents]);
   const seconds = Math.max(0, Math.floor((now - reading.since) / 1000));
   return (
-    <>
-      {/* Said once in words; the counting line is for the eye. */}
-      <span role="status" className="ds-sr-only">
-        {t('answer.readingFiles', { names })}
-      </span>
-      <p aria-hidden="true" className="uib-answer-reading">
-        <Spinner aria-hidden="true" data-size="xs" />
-        {t('answer.readingSeconds', { names, seconds })}
-      </p>
-    </>
+    // For the eye: the conversation's polite region says «Leser rapport.pdf» once.
+    <p aria-hidden="true" className="uib-answer-reading">
+      <Spinner aria-hidden="true" data-size="xs" />
+      {t('answer.readingSeconds', { names, seconds })}
+    </p>
   );
 };
 
