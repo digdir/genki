@@ -255,11 +255,31 @@ describe('the kept-document routes', () => {
     expect(await list(b, 'kari')).toEqual([]);
   });
 
-  it('deletes the stored file when its row cannot be added', async () => {
+  it('an upload whose row fails leaves no file behind', async () => {
     const b = await boot();
     b.store.add = () => Promise.reject(new Error('database down'));
+    // The clean-up delete would fail too: no file may be there to clean up.
+    b.blobs.delete = () => Promise.reject(new Error('blob store down'));
     expect((await b.upload('kari')).status).toBe(500);
-    expect(await b.blobs.list(digdir, 'users/')).toEqual([]);
+    expect(await b.blobs.list(digdir, '')).toEqual([]);
+  });
+
+  it('an upload whose row turned deleting while it stored its file sends its delete again', async () => {
+    const b = await boot();
+    const put = b.blobs.put.bind(b.blobs);
+    // Another tab deletes the document while its file is stored.
+    b.blobs.put = async (key, body, type) => {
+      const [, user = '', id = ''] = key.path.split('/');
+      await b.store.markDeleting(digdir, user, id);
+      return put(key, body, type);
+    };
+    const res = await b.upload('kari');
+    expect(res.status).toBe(404);
+    const [document] = [...b.store.documents.values()];
+    expect(b.deletes).toEqual([{ tenant: digdir, document: document?.id }]);
+    expect(b.reads).toEqual([]);
+    expect((await b.audit()).filter((e) => e.action === 'platform.kept-document.add')).toEqual([]);
+    expect(await list(b, 'kari')).toEqual([]);
   });
 
   it('refuses a kept upload in lockdown from a person who may not use models', async () => {

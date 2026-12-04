@@ -160,6 +160,13 @@ export interface KeptDocumentStore {
   ): Promise<string[]>;
   /** The tenant's documents being deleted, for a retry of a delete stopped halfway. */
   deleting(tenant: string): Promise<string[]>;
+  /**
+   * The tenant's kept documents, not conversation files, still `reading` and added before `before`:
+   * an upload that stopped, or a read that never ended (#1318).
+   */
+  staleReading(tenant: string, before: string): Promise<KeptDocument[]>;
+  /** Marks a kept document still `reading` `deleting` by the retention job; false when it is not (#1318). */
+  markAbandonedDeleting(tenant: string, id: string): Promise<boolean>;
   /** Restarts the idle clock of the user's documents. */
   touch(tenant: string, user: string, ids: string[], at: string): Promise<void>;
   /** Deletes the content key its name was sealed with, then the row: the delete's last step. */
@@ -251,6 +258,57 @@ export const keptScopeOf = (document: {
       ? `user:${document.user ?? ''}`
       : `project:${document.project}`;
 
+/** What storing an upload needs: the rows, the blob store and the worker's two queues. */
+export interface KeptUploadDeps {
+  store: Pick<KeptDocumentStore, 'add' | 'find' | 'markDeleting'>;
+  blobs: Pick<BlobStore, 'put' | 'delete'>;
+  sendRead(job: KeptJob): Promise<unknown>;
+  sendDelete(job: KeptJob): Promise<unknown>;
+}
+
+/** An upload stored and its reading sent, or one deleted while it stored its file. */
+export type KeptUpload = { document: KeptDocument } | { gone: true };
+
+/**
+ * How long an upload may take to store its file. A kept document still `reading` after this is refused
+ * by the nightly job, or deleted when its file never arrived, and the delete job keeps a `deleting`
+ * row whose folder is empty until then, as its file may still land (#1318).
+ */
+export const keptUploadGraceMs = 24 * 60 * 60 * 1000;
+
+/**
+ * Stores an upload: its row, then its file, then its job (#1318). A stop between any two leaves a row
+ * that the nightly job finishes, never a file with no row, which nothing would delete (ADR 0077).
+ * Throws `KeptProjectGoneError` when its project is gone before the row is added.
+ */
+export const storeKeptUpload = async (
+  deps: KeptUploadDeps,
+  tenant: string,
+  document: NewKeptDocument,
+  file: { name: string; body: Uint8Array; mediaType: string },
+): Promise<KeptUpload> => {
+  const job = { tenant, document: document.id };
+  const added = await deps.store.add(tenant, document);
+  const path = `${keptFolderOf(document)}/${file.name}`;
+  // Without its file or its job it would stay `reading`: its files and row go again at once.
+  const undo = async (error: unknown) => {
+    await deps.store.markDeleting(tenant, document.user, document.id).catch(() => undefined);
+    await deps.sendDelete(job).catch(() => undefined);
+    throw error;
+  };
+  await deps.blobs.put({ tenant, path }, file.body, file.mediaType).catch(undo);
+  // Deleted while its file was stored (another tab, a project delete, an erase): its delete may have
+  // run before the file landed, so it is sent again to find the file.
+  const now = await deps.store.find(tenant, document.id);
+  if (!now || now.status === 'deleting') {
+    if (now) await deps.sendDelete(job).catch(() => undefined);
+    else await deps.blobs.delete({ tenant, path }).catch(() => undefined);
+    return { gone: true };
+  }
+  await deps.sendRead(job).catch(undo);
+  return { document: added };
+};
+
 /** Who deleted a kept document, as the audit log names it. */
 export type KeptDeleter = 'user' | 'admin' | 'retention';
 
@@ -276,6 +334,7 @@ export interface KeptDeleteDeps {
   chunks: KeptChunks;
   blobs: Pick<BlobStore, 'list' | 'delete'>;
   audit: KeptAudit;
+  now?: () => Date;
 }
 
 /**
@@ -286,8 +345,18 @@ export interface KeptDeleteDeps {
 export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   const document = await deps.store.find(job.tenant, job.document);
   if (!document || document.status !== 'deleting') return false;
-  await deps.chunks.remove(job.tenant, job.document);
   const folder = `${keptFolderOf(document)}/`;
+  const files = await deps.blobs.list(job.tenant, folder);
+  // An upload may still be storing its file: the row stays until it lands or the upload's day is
+  // over, and the upload or the nightly job sends the delete again (#1318).
+  const now = (deps.now ?? (() => new Date()))().getTime();
+  if (
+    files.length === 0 &&
+    document.conversation === undefined &&
+    now - Date.parse(document.createdAt) < keptUploadGraceMs
+  )
+    return false;
+  await deps.chunks.remove(job.tenant, job.document);
   for (const blob of await deps.blobs.list(job.tenant, folder))
     await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
   await deps.audit.deleted({
@@ -319,12 +388,16 @@ export interface KeptRetentionDeps {
   uploadCutoff?: (tenant: string, folder: string) => string;
   /** Sends `kept.delete`; the nightly run finishes a delete whose job was lost. */
   sendDelete: (job: KeptJob) => Promise<unknown>;
+  /** The kept files, to tell an upload that stopped before its file from a read that never ended (#1318). */
+  blobs?: Pick<BlobStore, 'list'>;
   now?: () => Date;
 }
 
 /**
- * The nightly step: marks documents unused for the organisation's idle days `deleting`, and sends the
- * delete of every `deleting` document again, so one stopped halfway is finished.
+ * The nightly step: marks documents unused for the organisation's idle days `deleting`, settles a kept
+ * document still `reading` a day after its upload (refused when its file is there, deleted when it
+ * never arrived, #1318), and sends the delete of every `deleting` document again, so one stopped
+ * halfway is finished.
  */
 export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
   const now = (deps.now ?? (() => new Date()))();
@@ -338,6 +411,20 @@ export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
       expired += (
         await deps.store.markConversationFilesExpired(tenant, (folder) => cutoff(tenant, folder))
       ).length;
+    const blobs = deps.blobs;
+    if (blobs) {
+      // An upload that stopped before its file is deleted; a reading that never ended is refused.
+      const before = new Date(now.getTime() - keptUploadGraceMs).toISOString();
+      for (const document of await deps.store.staleReading(tenant, before)) {
+        const files = await blobs.list(tenant, `${keptFolderOf(document)}/`);
+        if (files.length > 0)
+          await deps.store.settle(tenant, document.id, {
+            status: 'refused',
+            reason: 'document_conversion_timeout',
+          });
+        else if (await deps.store.markAbandonedDeleting(tenant, document.id)) expired += 1;
+      }
+    }
     for (const document of await deps.store.deleting(tenant)) {
       await deps.sendDelete({ tenant, document });
       resent += 1;

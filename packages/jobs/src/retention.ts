@@ -30,7 +30,7 @@ export interface RetentionDeps {
   /** Traces sent to a sink are deleted there too once their task's content is purged. */
   deliveries?: Pick<TraceDeliveryStore, 'markPending'>;
   /** Kept documents unused past the organisation's `uploads.keptIdleDays`, and deletes stopped halfway (ADR 0077). */
-  kept?: Pick<KeptRetentionDeps, 'store' | 'sendDelete'>;
+  kept?: Pick<KeptRetentionDeps, 'store' | 'sendDelete' | 'blobs'>;
   now?: () => Date;
 }
 

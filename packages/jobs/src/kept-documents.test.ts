@@ -354,3 +354,87 @@ describe("a project's documents (#1188)", () => {
     expect((await store.find(tenant, left))?.deletedBy).toBe('user');
   });
 });
+
+describe('an upload that never finished (#1318)', () => {
+  const day = 86_400_000;
+  const at = (ms: number) => new Date(now.getTime() + ms);
+  const nightly = (s: Awaited<ReturnType<typeof setup>>, when: Date, sent: KeptJob[]) =>
+    purgeKeptDocuments({
+      store: s.store,
+      blobs: s.blobs,
+      tenants: async () => [tenant],
+      idleDays: () => 365,
+      sendDelete: async (job) => sent.push(job),
+      now: () => when,
+    });
+  const emptyFolder = async (s: Awaited<ReturnType<typeof setup>>) => {
+    for (const blob of await s.blobs.list(tenant, `${s.folder}/`)) await s.blobs.delete(blob);
+  };
+
+  it('the nightly job refuses a reading document a day old whose file is there', async () => {
+    const s = await setup();
+    const sent: KeptJob[] = [];
+    await nightly(s, at(day - 1000), sent);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('reading');
+
+    await nightly(s, at(day + 1000), sent);
+
+    const found = await s.store.find(tenant, s.id);
+    expect(found?.status).toBe('refused');
+    expect(found?.reason).toBe('document_conversion_timeout');
+    expect(sent).toEqual([]);
+    expect(await s.blobs.list(tenant, `${s.folder}/`)).toHaveLength(2);
+  });
+
+  it('the nightly job deletes a reading document a day old that has no file', async () => {
+    const s = await setup();
+    await emptyFolder(s);
+    const sent: KeptJob[] = [];
+    await nightly(s, at(day - 1000), sent);
+    expect(sent).toEqual([]);
+
+    await nightly(s, at(day + 1000), sent);
+
+    expect(sent).toEqual([{ tenant, document: s.id }]);
+    expect(await s.store.find(tenant, s.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    await finishKeptDelete({ ...s.deps, now: () => at(day + 1000) }, sent[0] as KeptJob);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+    expect(s.audited).toMatchObject([{ document: s.id, by: 'retention' }]);
+  });
+
+  it('the delete job keeps a deleting row whose folder is empty while it is under a day old', async () => {
+    const s = await setup();
+    await emptyFolder(s);
+    await s.store.markDeleting(tenant, s.user, s.id);
+
+    // The upload's file has not landed yet: the row stays, so the file is found when it does.
+    expect(
+      await finishKeptDelete({ ...s.deps, now: () => at(60_000) }, { tenant, document: s.id }),
+    ).toBe(false);
+    expect((await s.store.find(tenant, s.id))?.status).toBe('deleting');
+    expect(s.audited).toEqual([]);
+
+    await s.blobs.put(
+      { tenant, path: `${s.folder}/Budsjett.pdf` },
+      new Uint8Array([1]),
+      'application/pdf',
+    );
+    expect(
+      await finishKeptDelete({ ...s.deps, now: () => at(120_000) }, { tenant, document: s.id }),
+    ).toBe(true);
+    expect(await s.blobs.list(tenant, `${s.folder}/`)).toEqual([]);
+    expect(await s.store.find(tenant, s.id)).toBeUndefined();
+
+    // A day on, an empty folder no longer holds the row.
+    const t = await setup();
+    await emptyFolder(t);
+    await t.store.markDeleting(tenant, t.user, t.id);
+    expect(
+      await finishKeptDelete({ ...t.deps, now: () => at(day + 1000) }, { tenant, document: t.id }),
+    ).toBe(true);
+    expect(await t.store.find(tenant, t.id)).toBeUndefined();
+  });
+});

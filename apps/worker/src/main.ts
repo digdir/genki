@@ -1133,6 +1133,7 @@ const retention = db
         ? {
             kept: {
               store: db.keptDocuments,
+              blobs: uploadBlobs,
               sendDelete: (job) => openedJobs().platform.send(keptDeleteQueue, job),
             },
           }
