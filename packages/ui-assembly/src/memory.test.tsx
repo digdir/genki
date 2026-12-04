@@ -1,0 +1,192 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fromTemplate, type ModelRow } from '@genai/ui-blocks';
+import type { StreamEvent } from '@genai/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssistantApi } from './api.js';
+import { Assistant } from './Assistant.js';
+import type { MemoryApi, MemoryView } from './memory.js';
+
+const rows: ModelRow[] = [
+  {
+    id: 'ka__default',
+    _service: 'ka',
+    _service_title: 'KA',
+    _variant_title: 'Svar med kilder',
+    _pickable: true,
+    _chat: true,
+  },
+];
+
+const view = (): MemoryView => ({
+  offers: { about: true, learn: true },
+  about: { role: 'Rådgiver', subjects: ['Datadeling'] },
+  remember: true,
+  memories: [
+    {
+      id: 'm1',
+      text: 'Jobber med datadeling i kommunene',
+      project: null,
+      thread: 't-old',
+      task: 'run-1',
+      created: 1,
+    },
+  ],
+});
+
+const fakes = (memoryOn = true) => {
+  const memory: MemoryApi = {
+    load: vi.fn(async () => (memoryOn ? view() : undefined)),
+    saveAbout: vi.fn(async () => {}),
+    setRemember: vi.fn(async () => {}),
+    edit: vi.fn(async () => {}),
+    forget: vi.fn(async () => {}),
+    forgetAll: vi.fn(async () => {}),
+  };
+  const api: AssistantApi = {
+    loadModels: vi.fn(async () => rows),
+    loadThreads: vi.fn(async () => [
+      { id: 't-old', title: 'Datadeling', updatedAt: Date.now(), service: 'ka' },
+    ]),
+    loadThread: vi.fn(async () => ({
+      title: 'Datadeling',
+      turns: [
+        {
+          id: 'q1',
+          question: 'Jeg jobber med datadeling i kommunene. Hva sier rapportene?',
+          askedAt: 1,
+          answer: {
+            text: 'Rapportene sier mye.',
+            status: 'complete' as const,
+            sources: [],
+            created: 2,
+            runId: 'run-1',
+          },
+        },
+      ],
+    })),
+    loadCorpora: vi.fn(async () => []),
+    loadFields: vi.fn(async () => []),
+    loadFacets: vi.fn(async () => []),
+    loadAbout: vi.fn(async () => undefined),
+    ask: async function* (): AsyncGenerator<StreamEvent, void> {},
+    memory,
+  };
+  return { api, memory };
+};
+
+const layout = fromTemplate('knowledge-assistant-next').layout;
+const profile = { assistantName: 'KA', signedInAs: 'Kari Marie Nordmann', organisation: 'Digdir' };
+
+const draw = (api: AssistantApi, address: string) => {
+  history.replaceState(null, '', address);
+  render(
+    <Assistant
+      api={api}
+      layout={layout}
+      service="ka"
+      tenant="digdir"
+      profile={profile}
+      threadInUrl
+      colorScheme="light"
+      onColorSchemeChange={vi.fn()}
+    />,
+  );
+};
+
+const aboutYou = async () => {
+  await screen.findByRole('heading', { level: 1, name: 'Generelt' });
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: 'Innstillinger' })).getByRole('button', {
+      name: /^Om deg/,
+    }),
+  );
+  await screen.findByRole('heading', { level: 1, name: 'Om deg' });
+};
+
+beforeEach(() => {
+  window.matchMedia = ((media: string) => ({
+    media,
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    get: () => 1920,
+  });
+  Element.prototype.scrollIntoView ??= () => {};
+  document.getAnimations ??= () => [];
+  Element.prototype.scrollTo ??= () => {};
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+afterEach(cleanup);
+
+describe('memory in the hosted assistant', () => {
+  it('«Om deg» edits save for the service', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
+    expect(role.value).toBe('Rådgiver');
+    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
+    await waitFor(() =>
+      expect(memory.saveAbout).toHaveBeenLastCalledWith(
+        'ka',
+        expect.objectContaining({ role: 'Seniorrådgiver', subjects: ['Datadeling'] }),
+      ),
+    );
+  });
+
+  it('«Glem» removes one memory, and «Husk» turns learning off', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Glem: Jobber med datadeling i kommunene' }),
+    );
+    expect(memory.forget).toHaveBeenCalledWith('ka', 'm1');
+    expect(screen.queryByText('Jobber med datadeling i kommunene')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Husk ting fra tidligere tråder' }));
+    expect(memory.setRemember).toHaveBeenCalledWith('ka', false);
+  });
+
+  it('«Glem alt» clears everything only after it is confirmed', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    fireEvent.click(await screen.findByRole('button', { name: 'Glem alt' }));
+    expect(memory.forgetAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    expect(memory.forgetAll).toHaveBeenCalledWith('ka');
+    expect(screen.queryByText('Jobber med datadeling i kommunene')).toBeNull();
+  });
+
+  it('«Angre» on the «Husket» line forgets what that answer saved', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/?t=t-old');
+    expect(await screen.findByText('Husket: Jobber med datadeling i kommunene')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Angre: glem «Jobber med datadeling i kommunene»' }),
+      );
+    });
+    expect(memory.forget).toHaveBeenCalledWith('ka', 'm1');
+  });
+
+  it('draws nothing of memory when the service has it off', async () => {
+    const { api } = fakes(false);
+    draw(api, '/?t=t-old');
+    await screen.findByText('Rapportene sier mye.');
+    expect(screen.queryByText(/^Husket/)).toBeNull();
+    cleanup();
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    expect(screen.queryByRole('textbox', { name: 'Rolle' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Husk ting fra tidligere tråder' })).toBeNull();
+  });
+});

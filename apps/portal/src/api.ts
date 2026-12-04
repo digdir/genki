@@ -9,6 +9,7 @@ import { designApi } from './api/design';
 import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
 import { environmentsApi } from './api/environments';
+import { serviceMemoryApi } from './api/service-memory';
 import { keyPoliciesApi } from './api/key-policies';
 import { maskinportenApi } from './api/maskinporten';
 import { serviceTabsApi } from './api/service-tabs';
@@ -204,6 +205,7 @@ const featureClients = (ctx: ApiContext) => ({
   assistant: assistantApi(ctx),
   datasets: datasetsApi(ctx),
   environments: environmentsApi(ctx),
+  serviceMemory: serviceMemoryApi(ctx),
   quality: qualityApi(ctx),
   batchRuns: batchRunsApi(ctx),
   onboarding: onboardingApi(ctx),

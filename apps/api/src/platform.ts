@@ -69,6 +69,7 @@ const draftOriginNames: Record<DraftOrigin, () => string> = {
   'skill-test': () => t('runs.originSkillTest'),
   assistant: () => t('runs.originAssistant'),
   trial: () => t('runs.originTrial'),
+  memory: () => t('runs.originMemory'),
 };
 
 export interface PlatformApiOptions {

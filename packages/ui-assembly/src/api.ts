@@ -29,6 +29,7 @@ import type {
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
 import type { StepFrame } from './procedure.js';
+import type { MemoryApi, MemoryView } from './memory.js';
 import type { AssistantFeedback } from './useAssistant.js';
 
 export interface AnswerData {
@@ -154,6 +155,8 @@ export interface AssistantApi {
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
+  /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
+  memory?: MemoryApi | undefined;
 }
 
 export class HttpError extends Error {
@@ -646,6 +649,15 @@ export const createGenkiApi = ({
     return request(input, { ...init, headers: merged });
   };
   const client = createClient({ baseUrl, fetch: send });
+  // The assistant shows «Husket · Angre» under an answer, so only its turns may teach memory.
+  const askClient = createClient({
+    baseUrl,
+    fetch: (input, init) => {
+      const merged = new Headers(init?.headers);
+      merged.set('genai-memory', 'learn');
+      return send(input, { ...init, headers: merged });
+    },
+  });
   const corpusProfile = (key: string | undefined) => (key ? profile?.corpora?.[key] : undefined);
   // A thread that names no collection is read in the profile's, when it describes only one.
   const threadProfile = (key: string | undefined) => {
@@ -726,6 +738,25 @@ export const createGenkiApi = ({
     },
     moveThread,
   };
+  const memoryPath = (service: string, id?: string) =>
+    `/api/memory${id === undefined ? '' : `/${encodeURIComponent(id)}`}?service=${encodeURIComponent(service)}`;
+  const memory: MemoryApi = {
+    load: async (service) => {
+      try {
+        return await getJson<MemoryView>(memoryPath(service));
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return undefined;
+        throw error;
+      }
+    },
+    saveAbout: (service, about) =>
+      sendJson('PUT', `/api/memory/about?service=${encodeURIComponent(service)}`, about),
+    setRemember: (service, remember) =>
+      sendJson('PUT', `/api/memory/settings?service=${encodeURIComponent(service)}`, { remember }),
+    edit: (service, id, text) => sendJson('PATCH', memoryPath(service, id), { text }),
+    forget: (service, id) => sendJson('DELETE', memoryPath(service, id)),
+    forgetAll: (service) => sendJson('DELETE', memoryPath(service)),
+  };
   const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
     maxBytes,
     list: async (projectId) =>
@@ -784,6 +815,7 @@ export const createGenkiApi = ({
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
     projects,
+    memory,
     projectDocuments,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
@@ -981,7 +1013,7 @@ export const createGenkiApi = ({
           if (conversationId) yield { type: 'conversation', conversationId };
         }
       }
-      yield* client.stream(
+      yield* askClient.stream(
         {
           service: params.model,
           question: params.question,

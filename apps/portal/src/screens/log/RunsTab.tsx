@@ -72,6 +72,7 @@ const trialPlaceKeys: Record<string, PlainKey> = {
   playground: 'logRuns.inPlayground',
   'skill-test': 'logRuns.inSkillTest',
   assistant: 'logRuns.inAssistant',
+  memory: 'logRuns.inMemory',
 };
 
 export const trialPlace = (row: Pick<TaskRow, 'capability'>, t: T) => {

@@ -319,6 +319,7 @@ export const changes = defineNamespace({
   serviceDraftSave: 'lagret utkastet til',
   serviceLifecycle: 'endret status for tjenesten',
   serviceDelete: 'slettet tjenesten',
+  serviceMemoryCleared: 'slettet alle minner i tjenesten',
   stepFlowArchive: 'arkiverte arbeidsflyten',
   operationKindDelete: 'slettet typen kall',
   serviceAccess: 'endret hvem som kan bruke',

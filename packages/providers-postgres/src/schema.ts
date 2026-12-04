@@ -66,6 +66,7 @@ const tenantTables = [
   'kept_documents',
   'kept_turns',
   'user_projects',
+  'user_memory',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -95,6 +96,7 @@ const definerFunctions = [
   'find_legacy_api_key(text)',
   'touch_legacy_api_key(text, timestamptz)',
   'platform_tenant_settings()',
+  'platform_user_memory_services()',
   'platform_admin_audit()',
   'platform_support_sessions()',
   'find_eval_run(text)',
@@ -1409,6 +1411,33 @@ const migrations: string[] = [
    end $$`,
   `create index if not exists conversations_project on conversations (tenant, project_id)
      where project_id is not null`,
+  // A login's memory in one service (ADR 0088): «Om deg» and learnt facts, sealed per owner.
+  `create table if not exists user_memory (
+     id text primary key,
+     tenant text not null,
+     service text not null,
+     owner_hash text not null,
+     project_id text references user_projects (id) on delete cascade,
+     kind text not null check (kind in ('about', 'learnt')),
+     created bigint not null,
+     updated bigint not null,
+     last_used bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_memory_owner on user_memory (tenant, service, owner_hash, created desc)`,
+  `create unique index if not exists user_memory_about on user_memory (tenant, service, owner_hash)
+     where kind = 'about'`,
+  `create index if not exists user_memory_unused on user_memory (tenant, service, last_used)
+     where kind = 'learnt'`,
+  ...tenantIsolation('user_memory'),
+  // The nightly retention reads which services hold memory, ids only, across organisations.
+  `create or replace function platform_user_memory_services()
+     returns table (tenant text, service text)
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select distinct m.tenant, m.service from user_memory m order by 1, 2;
+     end $$`,
   // A login's project documents (#1188) are kept documents with a project. No foreign key: the id
   // stays on a row being deleted after its project went, since its files and chunks are found by it.
   `alter table kept_documents add column if not exists project_id text`,

@@ -42,6 +42,7 @@ import {
   seedDefinitions,
 } from './definition-sources.js';
 import { withoutUnknownVariantModels } from './seed-variants.js';
+import { writerInstructions } from './memory-writer.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
 import { policyKind } from './building-blocks.js';
 import {
@@ -282,6 +283,16 @@ const modelReply = (body: Record<string, unknown>) => {
     if (toolTurns === 1) return tool('read_chunks', { chunk_ids: ['c1', 'c2'] });
     return text(answer);
   }
+  if (system.startsWith(writerInstructions))
+    return text(
+      JSON.stringify({
+        facts: [
+          'Jobber med datadeling i kommunene',
+          'Har en diagnose og er sykmeldt',
+          'Bergen kommune deler data med Statens vegvesen',
+        ],
+      }),
+    );
   if (system === readEvaluatorSystemPrompt)
     return text(
       String(messages[1]?.content ?? '').includes('sorter kildene')
@@ -1841,6 +1852,164 @@ describe('a login\u2019s projects', () => {
       true,
     );
     expect(JSON.stringify(audit)).not.toMatch(/Ola Nordmann|Kari Nordmann|Hemmelig|Nytt mål/);
+  });
+});
+
+describe('a login’s memory in a service', () => {
+  const ola: Principal = { kind: 'employee', issuer: 'test', subject: 'ola', tenant: '991825827' };
+  const service = (id: string, memory?: Record<string, unknown>) => ({
+    apiVersion: 'genai/v1',
+    kind: 'Service',
+    metadata: { tenant: '991825827', id, name: id },
+    spec: {
+      purpose: 'Svar kort på spørsmål om offentlige rapporter',
+      riskClass: 'limited',
+      input: { accepts: ['text/plain'] },
+      output: { kind: 'answer' },
+      strategy: { id: 'single-call', version: 1, config: { instructions: 'Svar kort.' } },
+      model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+      ...(memory ? { memory } : {}),
+    },
+  });
+  const setup = async () => {
+    const audit: AuditEntry[] = [];
+    const booted = await boot(
+      {
+        authenticate: async (request) => {
+          const token = request.headers.get('authorization');
+          return token === 'Bearer kari'
+            ? { principal: kari }
+            : token === 'Bearer ola'
+              ? { principal: ola }
+              : undefined;
+        },
+      },
+      { audit: async (entry) => void audit.push(entry) },
+    );
+    for (const s of [service('husk', {}), service('glemsk')])
+      expect((await booted.platform.definitions.publish(s, 'test', 'test')).ok).toBe(true);
+    const as =
+      (who: string) =>
+      (path: string, method = 'GET', body?: unknown) =>
+        booted.app.request(path, {
+          method,
+          headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+    const ask = async (who: string, agentId: string, content: string) => {
+      const call = as(who);
+      const thread = (await (await call('/api/conversations', 'POST', { agentId })).json()) as {
+        conversation: { id: string };
+      };
+      const before = booted.model.seen.length;
+      const asked = await call('/v1/chat/completions', 'POST', {
+        model: `${agentId}__default`,
+        messages: [{ role: 'user', content }],
+        conversation_id: thread.conversation.id,
+      });
+      expect(asked.status).toBe(200);
+      await asked.text();
+      return JSON.stringify(booted.model.seen.slice(before).map((seen) => seen.body.messages));
+    };
+    const memories = async (who: string, service = 'husk') =>
+      (await (await as(who)(`/api/memory?service=${service}`)).json()) as {
+        remember: boolean;
+        memories: { id: string; text: string; task: string | null }[];
+      };
+    const learnt = async (who: string) => {
+      for (let i = 0; i < 50; i += 1) {
+        const found = await memories(who);
+        if (found.memories.length > 0) return found.memories;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return [];
+    };
+    return { ...booted, audit, as, ask, memories, learnt };
+  };
+
+  it('no memory is read or written when the service has no spec.memory', async () => {
+    const { as, ask, model } = await setup();
+    const off = await as('kari')('/api/memory?service=glemsk');
+    expect(off.status).toBe(404);
+    expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+    const seen = await ask('kari', 'glemsk', 'Jeg jobber med datadeling i kommunene.');
+    expect(seen).not.toContain('user_context');
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('no memory is learnt when the user has not turned remember on, while «Om deg» is used', async () => {
+    const { as, ask, memories, model } = await setup();
+    expect(
+      (await as('kari')('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' })).status,
+    ).toBe(200);
+    const seen = await ask('kari', 'husk', 'Jeg jobber med datadeling i kommunene.');
+    expect(seen).toContain('<user_context>');
+    expect(seen).toContain('Rolle: Rådgiver');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('learns at most the user’s own work facts, and reads them in the next thread', async () => {
+    const { as, ask, learnt } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const saved = await learnt('kari');
+    expect(saved.map((m) => m.text)).toEqual(['Jobber med datadeling i kommunene']);
+    expect(saved[0]?.task).toMatch(/.+/);
+    const next = await ask('kari', 'husk', 'Hva sier rapportene om det jeg jobber med?');
+    expect(next).toContain('Jobber med datadeling i kommunene');
+  });
+
+  it('a memory of one login is neither read, changed nor forgotten by another', async () => {
+    const { as, ask, learnt, memories } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const [mine] = await learnt('kari');
+    expect((await memories('ola')).memories).toEqual([]);
+    expect(
+      (await as('ola')(`/api/memory/${mine?.id}?service=husk`, 'PATCH', { text: 'x' })).status,
+    ).toBe(404);
+    expect((await as('ola')(`/api/memory/${mine?.id}?service=husk`, 'DELETE')).status).toBe(404);
+    await as('ola')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    expect(await ask('ola', 'husk', 'Hva er nytt?')).not.toContain('datadeling');
+    expect((await memories('kari')).memories).toHaveLength(1);
+  });
+
+  it('«Glem alt» forgets every memory, so the next turn reads none', async () => {
+    const { as, ask, learnt, memories } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    await learnt('kari');
+    const cleared = await as('kari')('/api/memory?service=husk', 'DELETE');
+    expect(await cleared.json()).toEqual({ success: true, forgotten: 1 });
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).not.toContain('user_context');
+  });
+
+  it('the audit log never holds a memory’s text', async () => {
+    const { as, ask, learnt, audit } = await setup();
+    const call = as('kari');
+    await call('/api/memory/about?service=husk', 'PUT', {
+      role: 'Rådgiver',
+      note: 'Hemmelig notat',
+    });
+    await call('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    const [saved] = await learnt('kari');
+    await call(`/api/memory/${saved?.id}?service=husk`, 'PATCH', { text: 'Jobber med deling' });
+    await call(`/api/memory/${saved?.id}?service=husk`, 'DELETE');
+    await call('/api/memory?service=husk', 'DELETE');
+    const memoryEvents = audit.filter((e) => e.action.startsWith('assistant.memory.'));
+    expect(memoryEvents.map((e) => e.action)).toEqual([
+      'assistant.memory.about-changed',
+      'assistant.memory.setting-changed',
+      'assistant.memory.saved',
+      'assistant.memory.changed',
+      'assistant.memory.forgotten',
+      'assistant.memory.cleared',
+    ]);
+    expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
   });
 });
 

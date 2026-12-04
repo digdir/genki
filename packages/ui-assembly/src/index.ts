@@ -43,3 +43,4 @@ export type { RefBlockPayload } from '@genai/contracts/blocks';
 export { blockData, blockState, pickReads, type BlockContext } from './block-data.js';
 export { RefBlock, type RefBlockProps } from './ref-block.js';
 export { resolveBlock, type RefBlocks, type ResolvedBlock } from './registry.js';
+export type { AboutYouFields, MemoryApi, MemoryView, RememberedItem } from './memory.js';

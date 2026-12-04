@@ -330,6 +330,7 @@ export const changes = {
   serviceDraftSave: 'saved the draft of',
   serviceLifecycle: 'changed the status of the service',
   serviceDelete: 'deleted the service',
+  serviceMemoryCleared: 'deleted all memory in the service',
   stepFlowArchive: 'archived the workflow',
   operationKindDelete: 'deleted the operation kind',
   serviceAccess: 'changed who may use',

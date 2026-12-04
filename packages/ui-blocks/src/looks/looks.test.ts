@@ -20,6 +20,7 @@ import * as documentView from '../document-view/i18n.js';
 import * as documents from '../documents/i18n.js';
 import * as figure from '../figure/i18n.js';
 import * as filter from '../filter/i18n.js';
+import * as memory from '../memory/i18n.js';
 import * as settings from '../settings/i18n.js';
 import * as sources from '../sources/i18n.js';
 import * as threads from '../threads/i18n.js';
@@ -38,6 +39,7 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
         'composer',
         'conversation',
         'figure',
+        'memory',
         'variant-picker',
         'welcome',
       ],
@@ -47,6 +49,7 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
         composer: composer.nb.composer,
         conversation: conversation.nb.conversation,
         figure: figure.nb.figure,
+        memory: memory.nb.memory,
         variantPicker: variantPicker.nb.variantPicker,
         welcome: welcome.nb.welcome,
       },

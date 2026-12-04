@@ -56,7 +56,14 @@ export const priced = (usage: Usage, price: ModelPrice | undefined) =>
     : 0);
 
 export const serviceOrigin = 'service';
-export const draftOrigins = ['builder', 'playground', 'skill-test', 'assistant', 'trial'] as const;
+export const draftOrigins = [
+  'builder',
+  'playground',
+  'skill-test',
+  'assistant',
+  'trial',
+  'memory',
+] as const;
 
 /** Runs a person starts to try a draft out, as opposed to test cases and the assistant's own calls. */
 export const trialOrigins: readonly RunOrigin[] = ['playground', 'trial'];

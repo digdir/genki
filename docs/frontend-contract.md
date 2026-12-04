@@ -36,6 +36,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Stop an answer the person asked for         | `POST /v1/tasks/{task}/cancel` with the `genai-task` header value (see Stopping a run)                          |
 | Conversations                               | `GET/POST /api/conversations`, `GET/PUT/DELETE /api/conversations/{id}`                                         |
 | Projects of the caller                      | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{id}`, `PUT /api/conversations/{id}/project`            |
+| «Om deg» and memory of the caller           | `GET/DELETE /api/memory`, `PUT /api/memory/about`, `PUT /api/memory/settings`, `PATCH/DELETE /api/memory/{id}`  |
 | Datasets a service searches, with filters   | `_datasets` on `GET /v1/models` (see Datasets and filters)                                                      |
 | Datasets and the filter fields they declare | `GET /api/datasets`, `GET /api/datasets/{id}`                                                                   |
 | Facet values to build filters               | `GET /api/facets?tenant=&dataset-config-key=&fields=a,b&filter=<json>`                                          |
@@ -416,7 +417,20 @@ Not built yet.
 
 ### Memory
 
-Not built yet.
+«Om deg» and what the assistant remembers of the caller in one service ([ADR 0088](adr/0088-a-login-s-memory-in-a-service.md)). Off unless the service has `spec.memory`; learning also waits until the user sets `remember`. Always the caller's own: another login's memory answers the same 404 as one that does not exist. Every route takes `?service=<id>`; a service without `spec.memory` answers `404 memory_off`.
+
+| Route                      | Body                                                                    | Answer                                                                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/memory`          |                                                                         | `{ service, offers: { about, learn }, about: { role?, subjects?, note? }, remember, retentionDays, memories: [{ id, text, project, thread, task, created, updated, lastUsed }] }`, newest first |
+| `PUT /api/memory/about`    | `{ "role"?, "subjects"?, "note"? }` (200, 10 x 60 and 1,000 characters) | `{ about }`                                                                                                                                                                                     |
+| `PUT /api/memory/settings` | `{ "remember": true }`                                                  | `{ remember }`                                                                                                                                                                                  |
+| `PATCH /api/memory/{id}`   | `{ "text" }` (at most 300 characters)                                   | `{ memory }`                                                                                                                                                                                    |
+| `DELETE /api/memory/{id}`  |                                                                         | `{ success: true }`                                                                                                                                                                             |
+| `DELETE /api/memory`       |                                                                         | `{ success: true, forgotten }`: every memory and «Om deg», and the key they were sealed with                                                                                                    |
+
+- After an answer is stored, the server may save at most two short facts from the user's own question, never from the sources. Each carries the `task` of that answer's run, so a frontend can show «Husket: … · Angre» under it once a later `GET /api/memory` lists it; «Angre» is `DELETE /api/memory/{id}`.
+- In a project thread, only memories learnt in that project are used; elsewhere, only those learnt in no project.
+- Memory is context for the answer, never a source: it is not in `sources` or `markers`.
 
 ### Errors
 

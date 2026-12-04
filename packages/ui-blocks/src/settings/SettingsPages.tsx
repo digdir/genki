@@ -14,7 +14,7 @@ import {
 import { locales, type Locale } from '@genai/i18n';
 import { useFormat } from '@genai/i18n/react';
 import { DownloadIcon, ExternalLinkIcon, PlusIcon, TrashIcon } from '@navikt/aksel-icons';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { classes, plainClick } from '../dom.js';
 import type { SettingsExperiment } from './Choices.js';
 import type { ColorScheme } from './colorScheme.js';
@@ -229,9 +229,13 @@ export interface SettingsAboutYouProps extends SettingsPageNote {
   organisation?: string | undefined;
   /** «Rolle», kept by the service and used in its answers. */
   role?: SettingsChoice<string> | undefined;
-  /** «Fagområder»: each can be removed, and `onAdd` asks the host for one more. */
+  /** «Fagområder»: each can be removed, and one more typed in place. */
   subjects?:
-    | { values: readonly string[]; onRemove: (subject: string) => void; onAdd: () => void }
+    | {
+        values: readonly string[];
+        onRemove: (subject: string) => void;
+        onAdd: (subject: string) => void;
+      }
     | undefined;
   /** «Noe mer assistenten bør vite?», free text. */
   note?: SettingsChoice<string> | undefined;
@@ -242,8 +246,10 @@ export interface SettingsAboutYouProps extends SettingsPageNote {
     | {
         groups: readonly { title: string; items: readonly SettingsMemory[] }[];
         onForget: (id: string) => void;
-        /** «Endre». Without it, only «Glem». */
-        onEdit?: ((id: string) => void) | undefined;
+        /** «Endre», in place. Without it, only «Glem». */
+        onEdit?: ((id: string, text: string) => void) | undefined;
+        /** «Glem alt», after a confirm in place. */
+        onForgetAll?: (() => void) | undefined;
       }
     | undefined;
   headingLevel?: HeadingLevel | undefined;
@@ -310,7 +316,7 @@ export const SettingsAboutYou = ({
         </div>
       ) : null}
       {subjects ? (
-        <SettingsRow description={t('settings.subjectsDescription')} title={t('settings.subjects')}>
+        <SettingsRow title={t('settings.subjects')}>
           {() => (
             <div className="uib-settings-subjects">
               {subjects.values.map((subject) => (
@@ -322,10 +328,7 @@ export const SettingsAboutYou = ({
                   {subject}
                 </Chip.Removable>
               ))}
-              <Button data-size="sm" onClick={subjects.onAdd} variant="secondary">
-                <PlusIcon aria-hidden />
-                {t('settings.addSubject')}
-              </Button>
+              <AddSubject onAdd={subjects.onAdd} />
             </div>
           )}
         </SettingsRow>
@@ -368,54 +371,171 @@ export const SettingsAboutYou = ({
               <span className="uib-settings-memory-group-title">{group.title}</span>
               <ul className="uib-settings-memory-list">
                 {group.items.map((memory) => (
-                  <li className="uib-settings-memory" key={memory.id}>
-                    <span className="uib-settings-row-text">
-                      <span>{memory.text}</span>
-                      {memory.thread || memory.when ? (
-                        <span className="uib-settings-row-description">
-                          {[
-                            memory.thread
-                              ? t('settings.memoryFrom', { thread: memory.thread })
-                              : undefined,
-                            memory.when,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </span>
-                      ) : null}
-                      {memory.effect ? (
-                        <Tag className="uib-settings-memory-effect" data-color="warning">
-                          {memory.effect}
-                        </Tag>
-                      ) : null}
-                    </span>
-                    {memories.onEdit ? (
-                      <Button
-                        data-size="sm"
-                        onClick={() => memories.onEdit?.(memory.id)}
-                        variant="tertiary"
-                      >
-                        {t('settings.editMemory')}
-                        <span className="ds-sr-only">: {memory.text}</span>
-                      </Button>
-                    ) : null}
-                    <Button
-                      data-size="sm"
-                      onClick={() => memories.onForget(memory.id)}
-                      variant="tertiary"
-                    >
-                      {t('settings.forgetMemory')}
-                      <span className="ds-sr-only">: {memory.text}</span>
-                    </Button>
-                  </li>
+                  <MemoryItem
+                    key={memory.id}
+                    memory={memory}
+                    onEdit={memories.onEdit}
+                    onForget={memories.onForget}
+                  />
                 ))}
               </ul>
             </div>
           ))}
+          {memories.onForgetAll ? <ForgetAll onForgetAll={memories.onForgetAll} /> : null}
         </section>
       ) : null}
       {children}
     </SettingsPage>
+  );
+};
+
+const AddSubject = ({ onAdd }: { onAdd: (subject: string) => void }) => {
+  const t = useT();
+  const [adding, setAdding] = useState(false);
+  const [value, setValue] = useState('');
+  if (!adding)
+    return (
+      <Button data-size="sm" onClick={() => setAdding(true)} variant="secondary">
+        <PlusIcon aria-hidden />
+        {t('settings.addSubject')}
+      </Button>
+    );
+  const add = () => {
+    const subject = value.trim();
+    if (subject) onAdd(subject);
+    setValue('');
+    setAdding(false);
+  };
+  return (
+    <form
+      className="uib-settings-inline"
+      onSubmit={(event) => {
+        event.preventDefault();
+        add();
+      }}
+    >
+      <Textfield
+        aria-label={t('settings.newSubject')}
+        autoFocus
+        data-size="sm"
+        onChange={(event) => setValue(event.currentTarget.value)}
+        value={value}
+      />
+      <Button data-size="sm" type="submit" variant="secondary">
+        {t('settings.addSubject')}
+      </Button>
+    </form>
+  );
+};
+
+const MemoryItem = ({
+  memory,
+  onEdit,
+  onForget,
+}: {
+  memory: SettingsMemory;
+  onEdit?: ((id: string, text: string) => void) | undefined;
+  onForget: (id: string) => void;
+}) => {
+  const t = useT();
+  const [draft, setDraft] = useState<string>();
+  if (draft !== undefined && onEdit)
+    return (
+      <li className="uib-settings-memory">
+        <form
+          className="uib-settings-inline"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = draft.trim();
+            if (text && text !== memory.text) onEdit(memory.id, text);
+            setDraft(undefined);
+          }}
+        >
+          <Textfield
+            aria-label={t('settings.editMemoryLabel')}
+            autoFocus
+            data-size="sm"
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            value={draft}
+          />
+          <Button data-size="sm" type="submit" variant="secondary">
+            {t('settings.saveMemory')}
+          </Button>
+          <Button data-size="sm" onClick={() => setDraft(undefined)} variant="tertiary">
+            {t('settings.cancel')}
+          </Button>
+        </form>
+      </li>
+    );
+  return (
+    <li className="uib-settings-memory">
+      <span className="uib-settings-row-text">
+        <span>{memory.text}</span>
+        {memory.thread || memory.when ? (
+          <span className="uib-settings-row-description">
+            {[
+              memory.thread ? t('settings.memoryFrom', { thread: memory.thread }) : undefined,
+              memory.when,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        ) : null}
+        {memory.effect ? (
+          <Tag className="uib-settings-memory-effect" data-color="warning">
+            {memory.effect}
+          </Tag>
+        ) : null}
+      </span>
+      {onEdit ? (
+        <Button data-size="sm" onClick={() => setDraft(memory.text)} variant="tertiary">
+          {t('settings.editMemory')}
+          <span className="ds-sr-only">: {memory.text}</span>
+        </Button>
+      ) : null}
+      <Button data-size="sm" onClick={() => onForget(memory.id)} variant="tertiary">
+        {t('settings.forgetMemory')}
+        <span className="ds-sr-only">: {memory.text}</span>
+      </Button>
+    </li>
+  );
+};
+
+const ForgetAll = ({ onForgetAll }: { onForgetAll: () => void }) => {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="uib-settings-inline uib-settings-forget-all">
+      {asking ? (
+        <>
+          <Paragraph data-size="sm">{t('settings.forgetAllConfirm')}</Paragraph>
+          <Button
+            data-color="danger"
+            data-size="sm"
+            onClick={() => {
+              setAsking(false);
+              onForgetAll();
+            }}
+            variant="primary"
+          >
+            {t('settings.forgetAll')}
+          </Button>
+          <Button data-size="sm" onClick={() => setAsking(false)} variant="tertiary">
+            {t('settings.cancel')}
+          </Button>
+        </>
+      ) : (
+        <Button
+          data-color="danger"
+          data-size="sm"
+          onClick={() => setAsking(true)}
+          variant="tertiary"
+        >
+          <TrashIcon aria-hidden />
+          {t('settings.forgetAll')}
+        </Button>
+      )}
+    </div>
   );
 };
 

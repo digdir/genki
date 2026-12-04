@@ -77,6 +77,7 @@ export const logArea = {
     inBuilder: 'i byggeren',
     inPlayground: 'i prøveområdet',
     inSkillTest: 'i testen av en arbeidsinstruks',
+    inMemory: 'i minnet til en bruker',
     inAssistant: 'i assistenten',
     inOperationTry: 'i prøving av en operasjon',
     trialAll: 'Vis alle prøvekjøringene',

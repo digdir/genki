@@ -335,6 +335,19 @@ export const withConversationFiles = (
     : {}),
 });
 
+export const withMemory = (spec: Pick<ServiceSpec, 'memory'>, on: boolean): SpecPatch => ({
+  memory: on ? (spec.memory ?? {}) : undefined,
+});
+
+export const withMemoryRetention = (
+  spec: Pick<ServiceSpec, 'memory'>,
+  days: number | undefined,
+): SpecPatch => {
+  const rest = { ...spec.memory };
+  delete rest.retentionDays;
+  return { memory: days === undefined ? rest : { ...rest, retentionDays: days } };
+};
+
 export const toolRef = (tool: ToolRef) => (typeof tool === 'string' ? tool : tool.use);
 
 export const toolRefsOf = (spec: ServiceSpec) => (spec.tools ?? []).map(toolRef);
