@@ -1392,6 +1392,15 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
                   .describe(
                     "The assistant shell's sizes in CSS pixels a layer sets: the side panels' widths and the main column's floor and reading width, which move where the shell folds its panels",
                   ),
+                decorations: z
+                  .object({
+                    christmas: z.boolean(),
+                    until: z.iso.date().optional(),
+                  })
+                  .optional()
+                  .describe(
+                    "Only when the service's own layer turns on seasonal decorations: christmas is shown from 1 December to 6 January, and never after until",
+                  ),
               })
               .nullable()
               .describe(

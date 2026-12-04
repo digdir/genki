@@ -2,7 +2,7 @@ import type {
   DefinitionStore,
   ServiceDefinition,
   ServiceInterface,
-  ThemeLayer,
+  ServiceThemeLayer,
 } from '@genai/definitions';
 import type { HostnameClaimStore } from '@genai/kernel';
 import {
@@ -191,7 +191,7 @@ export interface HostDeps {
   theme?:
     | ((
         tenant: string,
-        own: ThemeLayer | undefined,
+        own: ServiceThemeLayer | undefined,
         environment: string,
       ) => Promise<HostTheme | null>)
     | undefined;
