@@ -17,6 +17,7 @@ import {
   type JSONSchema,
   type Part,
   type Principal,
+  type ResearchPlan,
   type Task,
   type TaskStatus,
 } from '@genai/contracts';
@@ -29,6 +30,14 @@ import {
   type UserContext,
 } from '@genai/kernel';
 import { Hono, type Context } from 'hono';
+import {
+  planOfParts,
+  planQuery,
+  readPlan,
+  readRefine,
+  refineInput,
+  type CitedAnswer,
+} from './plan-refine.js';
 import { bodyLimit } from 'hono/body-limit';
 import {
   answerOf,
@@ -159,6 +168,7 @@ export interface AskTurn {
   sources?: StoredSource[];
   markers?: AnswerMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
   task?: string;
   stopped?: true;
   attachments?: string[];
@@ -198,6 +208,8 @@ export interface AskConversations {
   append(request: Request, conversationId: string, turn: AskTurn): Promise<void>;
   discard?(request: Request, conversationId: string): Promise<void>;
   owns?(request: Request, conversationId: string): Promise<boolean>;
+  /** The caller's own answer of that task in the thread, with the sources it cited. */
+  cited?(request: Request, conversationId: string, task: string): Promise<CitedAnswer | undefined>;
 }
 
 export interface FilterIssue {
@@ -945,6 +957,13 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       query = checked.query;
       values = checked.values;
     }
+    const askedPlan = readPlan(body);
+    if ('error' in askedPlan) return fail(c, 'invalid_plan', askedPlan.error, 400);
+    const askedRefine = readRefine(body);
+    if ('error' in askedRefine) return fail(c, 'invalid_refine', askedRefine.error, 400);
+    if (askedRefine.refine && typeof requestedConversation !== 'string')
+      return fail(c, 'invalid_refine', '`genai_refine` needs `conversation_id`.', 400);
+    if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
     const sentDocuments =
       body[documentsField] === undefined
         ? []
@@ -1002,6 +1021,22 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       userContext = opened.context;
       project = opened.project;
     }
+    let refine: ReturnType<typeof refineInput> | undefined;
+    if (askedRefine.refine && conversationId) {
+      const earlier = await options.conversations?.cited?.(
+        c.req.raw,
+        conversationId,
+        askedRefine.refine.of,
+      );
+      if (!earlier)
+        return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
+      refine = refineInput(earlier, askedRefine.refine);
+    }
+    const turnInput = {
+      ...values,
+      ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
+      ...(askedRefine.refine ? { refine: askedRefine.refine } : {}),
+    };
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
     // In a conversation, the files of its earlier turns are read again on every turn (#1170 Q8).
     const takesFiles = (resolved.entry.documents?.length ?? 0) > 0;
@@ -1035,6 +1070,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ...values,
           query,
           history,
+          ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
+          ...(refine ? { refine } : {}),
           ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
         },
         parts: [fields?.length ? formTextPart(query) : textPart(query), ...documentParts],
@@ -1070,7 +1107,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             role: 'user',
             text: query,
             task: run.task,
-            ...(Object.keys(values).length ? { input: values } : {}),
+            ...(Object.keys(turnInput).length ? { input: turnInput } : {}),
             ...(attachments.length ? { attachments } : {}),
           });
         } catch {
@@ -1225,6 +1262,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...noAnswerMarker(outcome.parts),
       ...tableMarker(outcome.parts),
       ...figuresField(outcome.parts),
+      ...planOfParts(outcome.parts),
       ...skippedField(skipped),
       ...searchedField(await searchedOf(documents.searched)),
       ai_generated: true,
@@ -1417,6 +1455,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (table.table) send(chunk({}, null, table));
             const figures = figuresOf(parts);
             if (figures.length) send(chunk({}, null, { figures }));
+            const plan = planOfParts(parts);
+            if (plan.plan) send(chunk({}, null, plan));
             const attachments = attachmentsOf(parts, run.task);
             if (attachments.length) send(chunk({}, null, { attachments }));
             answer.settle(answerOf(parts));
@@ -1673,6 +1713,7 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
     ...(sources.length ? { sources: sources.map(storedSource) } : {}),
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
+    ...planOfParts(parts),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

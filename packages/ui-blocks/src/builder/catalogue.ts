@@ -184,6 +184,7 @@ export const blockCatalogue: readonly BlockSpec[] = [
       // Off by default, as in kunnskapsassistenten since 6 October (AnswerActions' `feedback`).
       { id: 'feedback', kind: 'switch', default: false, needs: ['channel:feedback'] },
       { id: 'variantPicker', kind: 'switch', default: true, needs: ['service:variants'] },
+      { id: 'refine', kind: 'switch', default: false },
       // «Filer i samtalen» (#1170 Q6): the definition's `spec.uploads.conversation`, offered where
       // the service's strategy searches (`strategySearchesFiles` in @genai/definitions).
       {

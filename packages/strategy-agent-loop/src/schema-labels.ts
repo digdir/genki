@@ -86,6 +86,10 @@ const nb = {
       'not-covered': 'Blir at kildene ikke dekker spørsmålet',
     },
   },
+  stopRule: {
+    label: 'Stopperegel',
+    values: { 'model-answers': 'Når modellen svarer', 'plan-covered': 'Når planen har kilder' },
+  },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -174,6 +178,13 @@ const en: Record<keyof typeof nb, LabelText> = {
       'not-covered': 'Becomes that the sources do not cover the question',
     },
   },
+  stopRule: {
+    label: 'Stop rule',
+    values: {
+      'model-answers': 'When the model answers',
+      'plan-covered': 'When the plan has sources',
+    },
+  },
 };
 
 export const agentLoopSchemaLabels: SchemaLabels = {
@@ -191,6 +202,7 @@ export const agentLoopSchemaLabels: SchemaLabels = {
     sources: { 'x-advanced': true },
     verification: { 'x-advanced': true },
     abstain: { 'x-advanced': true },
+    stopRule: { 'x-advanced': true },
     strictAnswers: { 'x-advanced': true },
   },
   titles: { 'agent-loop': { nb: 'Agent (søker selv)', en: 'Agent (searches by itself)' } },

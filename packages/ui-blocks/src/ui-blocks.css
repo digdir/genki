@@ -18,6 +18,7 @@
 @import './documents/documents.css';
 @import './settings/settings.css';
 @import './answer-actions/answer-actions.css';
+@import './plan/plan.css';
 
 .uib-visually-hidden {
   position: absolute;

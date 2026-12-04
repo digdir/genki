@@ -303,6 +303,7 @@ export const run = async (opts: {
   question?: string;
   history?: { role: 'user' | 'assistant'; text: string }[];
   overrides?: Record<string, unknown>;
+  data?: Record<string, unknown>;
   parts?: Part[];
   now?: () => Date;
   loopOptions?: AgentLoopOptions;
@@ -335,6 +336,7 @@ export const run = async (opts: {
         query: opts.question ?? 'Hva sier tildelingsbrevet til Digdir for 2025?',
         history: opts.history ?? [],
         ...(opts.overrides ? { overrides: opts.overrides } : {}),
+        ...opts.data,
       },
       ...(opts.parts ? { parts: opts.parts } : {}),
     },

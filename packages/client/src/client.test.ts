@@ -855,3 +855,74 @@ describe('@genai/client streaming', () => {
     expect(done?.type === 'done' && done.answer.sources[0]?.excerpts).toEqual(headedExcerpts);
   });
 });
+
+describe('@genai/client plans and refines', () => {
+  const plan = {
+    questions: ['Hva hindrer deling?', 'Hva er gjort?'],
+    scope: { types: ['Årsrapport'], years: [2023] },
+    format: 'bullets' as const,
+    depth: 'thorough' as const,
+    estimateSeconds: 60,
+  };
+
+  it('genai_plan and genai_refine are sent as given', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', conversationId: 't', plan });
+    await client.ask({
+      service: 's',
+      question: 'Kortere',
+      conversationId: 't',
+      refine: { of: 'task-1', ask: 'scope', scope: 'Årsrapport' },
+    });
+
+    expect(bodyOf(calls[0]).genai_plan).toEqual(plan);
+    expect(bodyOf(calls[1]).genai_refine).toEqual({
+      of: 'task-1',
+      ask: 'scope',
+      scope: 'Årsrapport',
+    });
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_plan');
+  });
+
+  it('plan is read from the answer, streamed or not', async () => {
+    const plain = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Forslag.' } }], plan }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: plain.fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+    const streamed = recording(() =>
+      sse([
+        frame({ content: 'Forslag.' }),
+        frame({}, { plan }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: streamed.fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(answer.plan).toEqual(plan);
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { plan } });
+  });
+
+  it('a plan without a question is left out', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'x' } }], plan: { questions: [] } }),
+    );
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer).not.toHaveProperty('plan');
+  });
+});

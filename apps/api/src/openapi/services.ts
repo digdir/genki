@@ -5,7 +5,7 @@ import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
 import { serviceIntents, skillIntents, unavailableReasons } from '@genai/strategy-builder';
 import { turnBody } from '../assistant.js';
-import { AnswerFigure, InputField } from '../frontend-openapi.js';
+import { AnswerFigure, InputField, ResearchPlan } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
 import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
@@ -1456,6 +1456,9 @@ const PlaygroundResult = z
       .describe(
         "The figures drawn from the tools' data, as `/v1` gives them; the answer refers to figure N as «(figur N)». Left out when there are none (ADR 0085).",
       ),
+    plan: ResearchPlan.optional().describe(
+      'The plan the run answered with instead of an answer, as `/v1` gives it (ADR 0089).',
+    ),
     clarification: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
     byModel: z.array(
       z.object({

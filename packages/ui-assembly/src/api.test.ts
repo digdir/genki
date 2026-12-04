@@ -151,6 +151,45 @@ describe('files sent with a question (#1170)', () => {
     const { turns } = await api().loadThread('t1');
     expect(turns[0]?.attachments).toEqual(['rapport.pdf']);
   });
+
+  it('two refines with the same chip on different answers both stay after reload, a retried one does not', async () => {
+    const message = (id: string, role: 'user' | 'assistant', text: string, extra = {}) => ({
+      id,
+      role,
+      text,
+      created: Number(id.slice(1)),
+      chunks: [],
+      ...extra,
+    });
+    const refine = (of: string) => ({ input: { refine: { of, ask: 'shorter' } } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          conversation: { id: 't1', topic: 'Rapporter', tags: [], created: 1 },
+          messages: [
+            message('m1', 'user', 'Hva sier Nav?'),
+            message('m2', 'assistant', 'Nav svar.', { task: 'task-1' }),
+            message('m3', 'user', 'Hva sier Lånekassen?'),
+            message('m4', 'assistant', 'Lånekassen svar.', { task: 'task-2' }),
+            message('m5', 'user', 'Kortere', refine('task-1')),
+            message('m6', 'assistant', 'Nav kort.'),
+            message('m7', 'user', 'Kortere', refine('task-2')),
+            message('m8', 'assistant', 'Lånekassen kort, første forsøk.'),
+            message('m9', 'user', 'Kortere', refine('task-2')),
+            message('m10', 'assistant', 'Lånekassen kort.'),
+          ],
+        }),
+      ),
+    );
+    const { turns } = await api().loadThread('t1');
+    expect(turns.map((t) => [t.question, t.answer?.text])).toEqual([
+      ['Hva sier Nav?', 'Nav svar.'],
+      ['Hva sier Lånekassen?', 'Lånekassen svar.'],
+      ['Kortere', 'Nav kort.'],
+      ['Kortere', 'Lånekassen kort.'],
+    ]);
+  });
 });
 
 describe('projects', () => {

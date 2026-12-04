@@ -794,6 +794,27 @@
           },
           "x-advanced": true,
           "x-right": "manage-services"
+        },
+        "stopRule": {
+          "type": "string",
+          "enum": ["model-answers", "plan-covered"],
+          "x-label": {
+            "nb": "Stopperegel",
+            "en": "Stop rule"
+          },
+          "x-enumLabels": {
+            "model-answers": {
+              "nb": "Når modellen svarer",
+              "en": "When the model answers"
+            },
+            "plan-covered": {
+              "nb": "Når planen har kilder",
+              "en": "When the plan has sources"
+            }
+          },
+          "x-advanced": true,
+          "x-widget": "select",
+          "x-right": "manage-services"
         }
       },
       "additionalProperties": false,

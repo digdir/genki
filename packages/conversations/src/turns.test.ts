@@ -173,3 +173,41 @@ describe('conversation turns for MCP', () => {
     );
   });
 });
+
+describe('the cited answer refine reads', () => {
+  const source = {
+    title: 'Nav årsrapport',
+    document_type: 'Årsrapport',
+    excerpts: [{ chunk_id: 'c1', text: 'Nav tok i bruk KI.' }],
+  };
+
+  it('refine reads only the excerpts the referenced answer cited, from the caller’s own thread', async () => {
+    const store = new InMemoryConversationStore();
+    const mine = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const other = conversationTurns(
+      store,
+      async () => ({ principal: { ...key, subject: 'annen-key' } }),
+      () => 'n',
+    );
+    const opened = await mine.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await mine.append(request(), opened.id, { role: 'user', text: 'Spørsmål', task: 'task-1' });
+    await mine.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'Nav brukte KI [1].',
+      task: 'task-1',
+      sources: [source],
+    });
+
+    expect(await mine.cited(request(), opened.id, 'task-1')).toEqual({
+      text: 'Nav brukte KI [1].',
+      sources: [source],
+    });
+    expect(await mine.cited(request(), opened.id, 'task-2')).toBeUndefined();
+    expect(await other.cited(request(), opened.id, 'task-1')).toBeUndefined();
+  });
+});

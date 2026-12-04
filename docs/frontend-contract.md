@@ -412,7 +412,33 @@ A service whose steps make media, such as an image, a sound or a PDF, returns it
 
 ### Plan and refine
 
-Not built yet.
+A service built on the `sparring` technique may answer a broad question with a plan first, and lets the user rewrite an answer without a new search (ADR 0089).
+
+**A plan turn.** The answer's text is one lead line, and the response carries `plan` (a stream sends it in a frame of its own before `finish_reason: "stop"`; the stored assistant message keeps it):
+
+```json
+{
+  "plan": {
+    "questions": ["Hva sier Skatteetaten om KI?", "Hva sier Nav om KI?"],
+    "scope": { "types": ["Årsrapport"], "bodies": ["Skatteetaten", "Nav"], "years": [2023] },
+    "format": "table",
+    "depth": "thorough",
+    "estimateSeconds": 30
+  }
+}
+```
+
+Show the plan so the user can change, remove or add a sub-question and change the scope and format, then send it back with the next question in the same conversation as `genai_plan`. Unknown fields are dropped; a plan without a question answers `400 invalid_plan`. The plan is written into the stored question text, so the thread shows what was asked.
+
+**Refine.** Under a finished answer with sources, send a short question (the chip's label) with `genai_refine` in the same conversation:
+
+```json
+{ "genai_refine": { "of": "<the answer's task id>", "ask": "shorter" } }
+```
+
+- `ask` is `shorter`, `longer`, `bullets`, `table` or `scope`; `scope` also needs `scope`, a document type from the answer's sources (`document_type`), and keeps only those excerpts.
+- The platform reads the answer and the excerpts it cited from the caller's own conversation, never from the request, and rewrites from them without searching. Every claim is checked against those excerpts again.
+- Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold answers `404 answer_not_found`.
 
 ### Memory
 

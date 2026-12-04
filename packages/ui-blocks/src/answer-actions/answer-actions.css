@@ -98,4 +98,11 @@
       var(--ds-border-radius-xl)
     );
   }
+  /* The one-tap rewrites under an answer, in a wrapping row. */
+  .uib-refine-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-answer-actions-refine-gap, var(--ds-size-2));
+    font-family: var(--genai-answer-actions-font-family, var(--ds-font-family)), sans-serif;
+  }
 }

@@ -48,6 +48,7 @@ export const agentLoopPhases: StrategyPhase[] = [
       'search.displayLimit',
       'search.snippets',
       'noToolCallRetry',
+      'stopRule',
     ],
     instructions: 'promptSections.reasoning',
     models: [primary],

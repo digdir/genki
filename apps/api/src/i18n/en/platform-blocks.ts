@@ -89,7 +89,9 @@ export const platformBlocks = {
   blockResearchFigureDescription:
     'Coming: shows an extracted table as a figure, with the source of each cell.',
   blockPlanName: 'Make a plan',
-  blockPlanDescription: 'Coming: proposes a plan the user can change before a long search.',
+  blockPlanDescription:
+    'Proposes a plan the user can change before a long search, or answers a narrow question at once.',
   blockRefineName: 'Refine the answer',
-  blockRefineDescription: 'Coming: rewrites the previous answer from the sources it already read.',
+  blockRefineDescription:
+    'Rewrites the previous answer from the sources it already read, without a new search.',
 } satisfies Translation<typeof source>;

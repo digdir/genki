@@ -216,7 +216,8 @@
             "search.autoReadTopK",
             "search.displayLimit",
             "search.snippets",
-            "noToolCallRetry"
+            "noToolCallRetry",
+            "stopRule"
           ],
           "instructions": "promptSections.reasoning",
           "models": [

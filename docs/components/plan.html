@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plan · Components</title>
+    <meta
+      name="description"
+      content="Shows a plan before a long run, for the person to edit and start."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <nav aria-label="Breadcrumbs">
+        <p class="crumbs">
+          <a href="index.html">Components</a> / <span aria-current="page">Plan</span>
+        </p>
+      </nav>
+
+      <article
+        class="component"
+        id="plan"
+        data-component="plan"
+        data-phase="building"
+        data-optional="true"
+        aria-labelledby="plan-title"
+      >
+        <div class="component-head">
+          <div>
+            <h1 id="plan-title">Plan</h1>
+            <div class="badges">
+              <span class="badge phase">Building</span><span class="badge">Optional</span
+              ><span class="badge">Under an answer</span>
+            </div>
+            <p class="summary">Shows a plan before a long run, for the person to edit and start.</p>
+            <dl class="facts">
+              <dt>UI name</dt>
+              <dd>«Forslag til plan», with «Start»</dd>
+              <dt>Sits in</dt>
+              <dd>The turn that answered with a plan, under its one-line answer</dd>
+              <dt>Code</dt>
+              <dd><code>PlanCard</code> in <code>packages/ui-blocks</code></dd>
+              <dt>Decision</dt>
+              <dd>ADR 0089, plan turns and refine</dd>
+            </dl>
+          </div>
+          <svg class="stamp" viewBox="0 0 160 100" aria-hidden="true">
+            <rect class="s-panel" x="16" y="12" width="128" height="100" rx="10" />
+            <rect class="s-bar" x="28" y="22" width="60" height="6" rx="3" />
+            <rect class="s-soft" x="28" y="36" width="104" height="12" rx="4" />
+            <rect class="s-soft" x="28" y="54" width="104" height="12" rx="4" />
+            <rect class="s-accent-soft" x="28" y="74" width="30" height="10" rx="5" />
+            <rect class="s-accent-soft" x="62" y="74" width="24" height="10" rx="5" />
+            <rect class="s-accent" x="108" y="90" width="24" height="10" rx="4" />
+          </svg>
+        </div>
+        <div class="component-body">
+          <div>
+            <h2>Use it when</h2>
+            <ul>
+              <li>
+                The service answered a broad question with a plan, the contract's
+                <code>plan</code>, instead of an answer.
+              </li>
+            </ul>
+            <h2>Don't use it when</h2>
+            <ul>
+              <li>The question was narrow. The service answers it at once and sends no plan.</li>
+            </ul>
+            <h2>Variants</h2>
+            <ul>
+              <li>
+                Open: the sub-questions as fields, each with a remove button, «Legg til spørsmål»,
+                the scope as removable chips, the form as a toggle (Tekst, Punkter, Tabell), the
+                estimate and «Start».
+              </li>
+              <li>
+                Read only, with <code>disabled</code>: once started, or while an answer comes.
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h2>Props</h2>
+            <ul>
+              <li><code>plan</code>: the contract's <code>plan</code>, a ResearchPlan.</li>
+              <li>
+                <code>onStart</code>: the plan as edited, without empty sub-questions. The app sends
+                it as <code>genai_plan</code> in a new turn of the same thread.
+              </li>
+              <li><code>disabled</code>: read only, with no «Start».</li>
+              <li><code>headingLevel</code>: the title's level; 3 unless given.</li>
+              <li>
+                <code>color</code>: Designsystemet's <code>data-color</code>. Neutral unless given.
+              </li>
+              <li><code>className</code>: on the card.</li>
+            </ul>
+            <h2>Related</h2>
+            <ul>
+              <li>
+                <a href="answer-actions.html">Answer actions</a>: refine chips after an answer
+              </li>
+              <li><a href="chat.html">Chat</a>: the card sits in the turn</li>
+            </ul>
+          </div>
+          <div class="wide">
+            <h2>Branding</h2>
+            <p>
+              The block sits in <code>@layer genai.components</code>, follows
+              <code>data-color</code>, <code>data-color-scheme</code> and <code>data-size</code>,
+              and reads every token through its own variable.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-plan-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>space between the card's parts</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-font-family</code></td>
+                  <td><code>--ds-font-family</code></td>
+                  <td>the card's font</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-question-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space between the sub-questions, and a field and its remove button</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-list-indent</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>room for the numbers</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-scope-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space between the scope chips</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-foot-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>space between the form, the estimate and «Start»</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-plan-estimate-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>the estimate</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="wide">
+            <h2>What is built</h2>
+            <ul>
+              <li>
+                Designsystemet's <code>Card</code>, <code>Textfield</code>, <code>Button</code>,
+                <code>Chip.Removable</code> and <code>ToggleGroup</code>. At most ten sub-questions,
+                as the contract keeps.
+              </li>
+              <li>The block never calls the platform; the app sends the plan.</li>
+            </ul>
+          </div>
+          <div class="wide open-questions">
+            <h2>Open questions</h2>
+            <ul>
+              <li>Should the card let the person add a scope value, or only remove one?</li>
+            </ul>
+          </div>
+        </div>
+      </article>
+
+      <nav class="pager" aria-label="Other components">
+        <a class="prev" href="answer-actions.html" rel="prev"
+          ><small>Previous</small>Answer actions</a
+        >
+        <a class="next" href="threads.html" rel="next"><small>Next</small>Threads</a>
+      </nav>
+    </main>
+  </body>
+</html>

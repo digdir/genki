@@ -30,6 +30,15 @@ import { z } from 'zod';
 import { runtimeSkills } from '@genai/strategy-single-call';
 import { inferQueryIntent } from './intent.js';
 import {
+  maxPlanNudges,
+  planBrief,
+  planNudge,
+  planOfInput,
+  stopRules,
+  uncoveredNote,
+  uncoveredQuestions,
+} from './plan-coverage.js';
+import {
   activeFiltersInstruction,
   agentToolsFor,
   cutOffToolCallNudge,
@@ -145,6 +154,7 @@ export * from './citations.js';
 export * from './execution.js';
 export * from './intent.js';
 export * from './phases.js';
+export * from './plan-coverage.js';
 export * from './prompts.js';
 export * from './service-card.js';
 export * from './read-signals.js';
@@ -247,6 +257,7 @@ export const agentLoopConfig = z.strictObject({
   ablate: z.array(z.enum(ablatableStages)).optional(),
   verification: z.enum(verificationModes).optional(),
   abstain: z.strictObject({ partial: z.enum(partialPolicies).optional() }).optional(),
+  stopRule: z.enum(stopRules).optional(),
 });
 
 export type AgentLoopConfig = z.infer<typeof agentLoopConfig>;
@@ -597,6 +608,8 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
     const { query, history } = readInput(input);
+    const plan = planOfInput(input);
+    const planStop = settings.stopRule === 'plan-covered' && plan !== undefined;
     const workspace = new Workspace({
       searches: settings.budget?.searches ?? 4,
       reads: settings.budget?.reads ?? 6,
@@ -692,6 +705,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           skillCatalog(skills) +
           (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
           attachedNote(workspace.attached, Boolean(searchable), input) +
+          (plan ? `\n\n${planBrief(plan)}` : '') +
           `\n\n${untrustedDataNote(config.languages)}`,
       },
       ...history.map((h) => ({ role: h.role, content: h.text })),
@@ -773,6 +787,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     let iteration = 0;
     let lastIteration = 0;
     let readNudges = 0;
+    let planNudges = 0;
     let draftRepairs = 0;
     const reactStarted = Date.now();
     const budgetNote = () => {
@@ -788,6 +803,16 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           : []),
         ...(seconds === undefined ? [] : ([['seconds', secondsLeft() ?? 0, seconds]] as const)),
       ]);
+    };
+    const readTexts = () =>
+      [...workspace.readChunkIds()].flatMap((id) => {
+        const c = workspace.chunks.get(id);
+        return c ? [`${c.title ?? ''}\n${c.content}`] : [];
+      });
+    const planWaits = () => {
+      if (!planStop || planNudges >= maxPlanNudges || iteration >= toolRounds - 1) return [];
+      if (workspace.budget().searchExhausted) return [];
+      return uncoveredQuestions(plan?.questions ?? [], readTexts());
     };
     const judgesOff = () => {
       const b = workspace.budget();
@@ -900,6 +925,12 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           messages = cutOff
             ? [...messages, { role: 'system', content: cutOffToolCallNudge }]
             : [...messages, assistant, { role: 'system', content: noToolCallNudge }];
+          continue;
+        }
+        const planOpen = cutOff || guard ? [] : planWaits();
+        if (planOpen.length) {
+          planNudges += 1;
+          messages = [...messages, assistant, { role: 'system', content: planNudge(planOpen) }];
           continue;
         }
         if (
@@ -1219,10 +1250,18 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       if (rejected && streamed)
         yield { type: 'kernel.notice', data: { stage: 'answer-discarded', iteration } };
 
+      const planOpen =
+        (generated && !needsRetry) || active?.suggestedStrategy === 'finalize' ? planWaits() : [];
       if (active?.suggestedStrategy === 'ask-clarification') {
         clarification = clarificationRequest(active);
         answer = clarification.question;
         finalized = true;
+      } else if (planOpen.length) {
+        planNudges += 1;
+        if (streamed && !rejected)
+          yield { type: 'kernel.notice', data: { stage: 'answer-discarded', iteration } };
+        messages = [...messages, { role: 'system', content: planNudge(planOpen) }];
+        phase = 'default';
       } else if (generated && !active && !needsRetry && !blank(generatedResponse)) {
         answer = generatedResponse;
         finalized = true;
@@ -1600,6 +1639,23 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
       const note = `\n\n${truncatedNotes[language]}`;
       yield { type: 'kernel.part.delta', data: { text: note } };
       answer = `${answer ?? ''}${note}`;
+    }
+
+    if (planStop && !clarification && !foundNothing && !blank(answer)) {
+      const cited = workspace.citations.flatMap((c) => {
+        const chunk = workspace.chunks.get(c.chunkId);
+        return chunk ? [`${chunk.title ?? ''}\n${chunk.content}`] : [];
+      });
+      const open = uncoveredQuestions(plan?.questions ?? [], cited.length ? cited : readTexts());
+      yield {
+        type: 'kernel.notice',
+        data: { stage: 'plan-coverage', questions: plan?.questions.length ?? 0, uncovered: open },
+      };
+      if (open.length) {
+        const note = `\n\n${uncoveredNote(open, language === 'en' ? 'en' : 'nb')}`;
+        yield { type: 'kernel.part.delta', data: { text: note } };
+        answer = `${answer ?? ''}${note}`;
+      }
     }
 
     const outputChunks = () =>

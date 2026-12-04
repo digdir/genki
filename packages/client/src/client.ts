@@ -3,6 +3,7 @@ import { dataFrames } from './sse.js';
 import type {
   Answer,
   AnswerFigure,
+  AnswerPlan,
   AnswerMarker,
   TextQuote,
   AskHandlers,
@@ -202,6 +203,38 @@ const figuresOf = (raw: unknown): AnswerFigure[] | undefined => {
   return figures.length ? figures : undefined;
 };
 
+const texts = (raw: unknown) =>
+  Array.isArray(raw)
+    ? raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+    : [];
+
+/** `plan`: one with at least a question; unknown fields are left out. */
+export const planOf = (raw: unknown): AnswerPlan | undefined => {
+  if (!isRecord(raw)) return undefined;
+  const questions = texts(raw.questions);
+  if (questions.length === 0) return undefined;
+  const scope = isRecord(raw.scope) ? raw.scope : {};
+  const types = texts(scope.types);
+  const bodies = texts(scope.bodies);
+  const years = Array.isArray(scope.years)
+    ? scope.years.filter((y): y is number => Number.isInteger(y))
+    : [];
+  const columns = texts(raw.columns);
+  const estimate = raw.estimateSeconds;
+  return {
+    questions,
+    scope: {
+      ...(types.length ? { types } : {}),
+      ...(bodies.length ? { bodies } : {}),
+      ...(years.length ? { years } : {}),
+    },
+    ...(columns.length ? { columns } : {}),
+    format: raw.format === 'bullets' || raw.format === 'table' ? raw.format : 'answer',
+    depth: raw.depth === 'fast' ? 'fast' : 'thorough',
+    ...(typeof estimate === 'number' && estimate > 0 ? { estimateSeconds: estimate } : {}),
+  };
+};
+
 /** `searched_documents`: each file's name and state; anything else in it is left out. */
 const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
   Array.isArray(raw)
@@ -226,6 +259,7 @@ class Accumulator {
   table: unknown;
   csv: string | undefined;
   figures: AnswerFigure[] | undefined;
+  plan: AnswerPlan | undefined;
   searchedDocuments: SearchedDocument[] | undefined;
   constructor(
     readonly taskId: string | undefined,
@@ -247,6 +281,7 @@ class Accumulator {
       ...(this.table === undefined ? {} : { table: this.table }),
       ...(this.csv === undefined ? {} : { csv: this.csv }),
       ...(this.figures === undefined ? {} : { figures: this.figures }),
+      ...(this.plan === undefined ? {} : { plan: this.plan }),
       ...(this.searchedDocuments === undefined
         ? {}
         : { searchedDocuments: this.searchedDocuments }),
@@ -322,6 +357,8 @@ export const createClient = (options: ClientOptions) => {
           })),
         }
       : {}),
+    ...(request.plan ? { genai_plan: request.plan } : {}),
+    ...(request.refine ? { genai_refine: request.refine } : {}),
     ...extra,
   });
 
@@ -409,6 +446,8 @@ export const createClient = (options: ClientOptions) => {
       if (typeof chunk.csv === 'string') acc.csv = chunk.csv;
       const figures = figuresOf(chunk.figures);
       if (figures) acc.figures = figures;
+      const plan = planOf(chunk.plan);
+      if (plan) acc.plan = plan;
       if (finish === 'error') {
         const error = isRecord(chunk.error) ? chunk.error : {};
         failure = new ApiError(
@@ -437,6 +476,7 @@ export const createClient = (options: ClientOptions) => {
       const markers = markersOf(body.markers);
       const searchedDocuments = searchedOf(body.searched_documents);
       const figures = figuresOf(body.figures);
+      const plan = planOf(body.plan);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -460,6 +500,7 @@ export const createClient = (options: ClientOptions) => {
         ...(body.table === undefined ? {} : { table: body.table }),
         ...(csv === undefined ? {} : { csv }),
         ...(figures === undefined ? {} : { figures }),
+        ...(plan === undefined ? {} : { plan }),
         ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
       };
     }

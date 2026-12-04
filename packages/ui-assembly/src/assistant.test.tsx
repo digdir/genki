@@ -699,6 +699,7 @@ describe('the assistant a layout describes', () => {
     api.loadModels = vi.fn(async (): Promise<ModelRow[]> => [
       { ...rows[0], id: 'ka__default', _variant_title: 'Svar med kilder' },
       { ...rows[0], id: 'ka__fast', _variant_title: 'Rask' },
+      { ...rows[0], id: 'ka__deep', _variant_title: 'Dyp' },
     ]);
     draw(state('knowledge-assistant').layout, api);
     const list = await screen.findByRole('list', { name: 'KA', hidden: true });
@@ -706,7 +707,7 @@ describe('the assistant a layout describes', () => {
       within(list)
         .getAllByRole('button', { hidden: true })
         .map((button) => button.textContent),
-    ).toEqual(['Svar med kilder', 'Rask']);
+    ).toEqual(['Svar med kilder', 'Rask', 'Dyp']);
   });
 
   it('lists the threads only with Tråder, and only the service’s own', async () => {

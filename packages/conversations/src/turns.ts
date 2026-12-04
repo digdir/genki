@@ -1,7 +1,13 @@
 import { activeBranch } from './branches.js';
 import { userKey, type ConversationCaller } from './routes.js';
 import type { UserProjectStore } from './projects.js';
-import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
+import {
+  defaultTopic,
+  type ConversationStore,
+  type MessageSource,
+  type NewMessage,
+  type Owner,
+} from './store.js';
 
 export interface PriorTurn {
   role: 'user' | 'assistant';
@@ -25,6 +31,11 @@ export interface ConversationTurns {
   append(request: Request, conversationId: string, message: NewMessage): Promise<void>;
   discard(request: Request, conversationId: string): Promise<void>;
   owns(request: Request, conversationId: string): Promise<boolean>;
+  cited(
+    request: Request,
+    conversationId: string,
+    task: string,
+  ): Promise<{ text: string; sources: MessageSource[] } | undefined>;
 }
 
 const turnOwner = (
@@ -108,6 +119,14 @@ export const conversationTurns = (
     owns: async (request, conversationId) => {
       const found = await ownerFor(request);
       return found ? (await store.get(found.owner, conversationId)) !== undefined : false;
+    },
+    cited: async (request, conversationId, task) => {
+      const found = await ownerFor(request);
+      if (!found) return undefined;
+      const answer = (await store.messages(found.owner, conversationId))?.find(
+        (m) => m.role === 'assistant' && m.task === task && !m.stopped,
+      );
+      return answer ? { text: answer.text, sources: answer.sources ?? [] } : undefined;
     },
   };
 };

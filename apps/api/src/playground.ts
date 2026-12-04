@@ -15,9 +15,11 @@ import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
 import {
   figuresOf,
+  planFrom,
   withPlainHeadings,
   type Event,
   type Figure,
+  type ResearchPlan,
   type InputField,
   type Part,
   type Principal,
@@ -139,6 +141,7 @@ export interface PlaygroundResult {
   /** The excerpt each `[N]` cites, as `/v1` gives them; left out when none names an excerpt. */
   markers?: AnswerMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
   clarification?: { question: string; options: string[] };
   byModel: { model: string; inputTokens: number; outputTokens: number; costNok: number }[];
   steps: TimelineStep[];
@@ -950,6 +953,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const markers = markersOf(run.parts);
       const clarification = clarificationOf(run.parts);
       const figures = figuresOf(run.parts);
+      const plan = planFrom(run.parts);
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
@@ -960,6 +964,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),
         ...(figures.length ? { figures } : {}),
+        ...(plan ? { plan } : {}),
         ...(clarification ? { clarification } : {}),
         byModel: run.usage.byModel.map((m) => ({
           model: m.model,

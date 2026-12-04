@@ -154,7 +154,8 @@
             "required": ["role", "text"],
             "additionalProperties": {}
           }
-        }
+        },
+        "plan": {}
       },
       "required": ["query"],
       "additionalProperties": {}
@@ -1300,35 +1301,142 @@
     "ref": "plan@1",
     "name": "plan",
     "version": "1",
-    "description": "Propose a research plan the user can edit before the run starts (not built yet)",
+    "description": "Decide whether a question needs a plan first, and draft one the user edits and starts",
     "title": {
       "nb": "Lag en plan",
       "en": "Make a plan"
     },
     "summary": {
-      "nb": "Kommer: foreslår en plan brukeren kan endre før et langt søk.",
-      "en": "Coming: proposes a plan the user can change before a long search."
+      "nb": "Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.",
+      "en": "Proposes a plan the user can change before a long search, or answers a narrow question at once."
     },
     "input": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": ["role", "text"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan": {},
+        "refine": {}
+      },
+      "required": ["query"],
       "additionalProperties": {}
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "mode": {
+          "default": "auto",
+          "type": "string",
+          "enum": ["auto", "always", "never"],
+          "x-label": {
+            "nb": "Plan før svaret",
+            "en": "Plan before the answer"
+          },
+          "x-enumLabels": {
+            "auto": {
+              "nb": "Ved brede spørsmål",
+              "en": "For broad questions"
+            },
+            "always": {
+              "nb": "Alltid",
+              "en": "Always"
+            },
+            "never": {
+              "nb": "Aldri",
+              "en": "Never"
+            }
+          },
+          "x-widget": "select"
+        },
+        "depth": {
+          "default": "thorough",
+          "type": "string",
+          "enum": ["fast", "thorough"],
+          "x-label": {
+            "nb": "Dybde",
+            "en": "Depth"
+          },
+          "x-enumLabels": {
+            "fast": {
+              "nb": "Rask",
+              "en": "Fast"
+            },
+            "thorough": {
+              "nb": "Grundig",
+              "en": "Thorough"
+            }
+          },
+          "x-widget": "select"
+        },
+        "maxQuestions": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "x-label": {
+            "nb": "Flest delspørsmål i planen",
+            "en": "Most sub-questions in the plan"
+          },
+          "x-widget": "number"
+        },
+        "secondsPerQuestion": {
+          "default": 15,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "x-label": {
+            "nb": "Anslått tid per delspørsmål (sekunder)",
+            "en": "Estimated time per sub-question (seconds)"
+          },
+          "x-widget": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
       "type": "object",
       "properties": {
-        "plan": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": {}
+        "next": {
+          "type": "string",
+          "enum": ["plan", "run", "direct", "refine"]
         }
       },
-      "required": ["plan"],
+      "required": ["next"],
       "additionalProperties": {}
     }
   },
@@ -1429,23 +1537,82 @@
     "ref": "refine@1",
     "name": "refine",
     "version": "1",
-    "description": "Rewrite the previous answer from the excerpts it already read (not built yet)",
+    "description": "Rewrite the previous answer from the excerpts it already read, without a new search",
     "title": {
       "nb": "Juster svaret",
       "en": "Refine the answer"
     },
     "summary": {
-      "nb": "Kommer: skriver forrige svar om fra kildene det allerede leste.",
-      "en": "Coming: rewrites the previous answer from the sources it already read."
+      "nb": "Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.",
+      "en": "Rewrites the previous answer from the sources it already read, without a new search."
     },
     "input": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "query": {
+          "type": ["string", "null"]
+        },
+        "refine": {
+          "type": "object",
+          "properties": {
+            "ask": {
+              "type": "string",
+              "enum": ["shorter", "longer", "bullets", "table", "scope"]
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "text": {
+              "type": "string"
+            },
+            "chunks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            }
+          },
+          "required": ["ask", "text", "chunks"],
+          "additionalProperties": {}
+        }
+      },
+      "required": ["refine"],
       "additionalProperties": {}
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "temperature": {
+          "default": 0.1,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        },
+        "maxTokens": {
+          "default": 1500,
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "x-label": {
+            "nb": "Lengste svar (tokens)",
+            "en": "Longest answer (tokens)"
+          },
+          "x-widget": "number"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
@@ -1453,9 +1620,16 @@
       "properties": {
         "text": {
           "type": "string"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {}
+        },
+        "fallback": {
+          "type": "string"
         }
       },
-      "required": ["text"],
+      "required": ["text", "chunks", "fallback"],
       "additionalProperties": {}
     }
   },
