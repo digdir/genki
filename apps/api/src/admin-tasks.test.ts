@@ -115,6 +115,7 @@ const throughAdminTasks = [
   'POST /operator/service-requests/:tenant/:id/decline',
   'PUT /operator/model-endpoints/:id',
   'PUT /operator/demos/:id',
+  'DELETE /operator/demos/:id',
   'POST /recorder/demos/:id/recordings',
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',

@@ -138,6 +138,7 @@ export const audit = defineNamespace({
   actionClientHostnameLapse: 'Stengte et domene der DNS-postene var borte',
   actionClientsWebhookTest: 'Testet webhooken til den egne løsningen',
   actionDatasetDelete: 'Slettet dokumentsamling',
+  actionDemoDelete: 'Slettet demo og opptakene av den',
   actionDemoDraft: 'Ba demoregissøren om et utkast',
   actionDemoRecordingFinish: 'Avsluttet et opptak av en demo',
   actionDemoRecordingStart: 'Startet et opptak av en demo',

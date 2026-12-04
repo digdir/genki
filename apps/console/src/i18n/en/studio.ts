@@ -2,7 +2,14 @@ import type { Translation } from '@genai/i18n';
 import type { studio as source } from '../nb/studio';
 
 export const studio = {
+  deleteDemo: 'Delete demo',
+  deleteFailed: 'Could not delete the demo.',
+  deleteRecordingOpen:
+    'The demo has a recording that has not finished. Cancel the recording before you delete the demo.',
+  deleteText: 'Its films and recordings are removed too.',
+  deleteTitle: 'Delete “{title}”?',
   newFilm: 'New film',
+  reasonDelete: 'Deleted the demo in the studio',
   stateDraft: 'Draft',
   sort: 'Sort',
   sortRecent: 'Last recorded',

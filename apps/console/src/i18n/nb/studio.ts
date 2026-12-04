@@ -1,7 +1,14 @@
 import { defineNamespace } from '@genai/i18n';
 
 export const studio = defineNamespace({
+  deleteDemo: 'Slett demo',
+  deleteFailed: 'Kunne ikke slette demoen.',
+  deleteRecordingOpen:
+    'Demoen har et opptak som ikke er ferdig. Avbryt opptaket før du sletter demoen.',
+  deleteText: 'Filmene og opptakene av demoen blir også fjernet.',
+  deleteTitle: 'Slette «{title}»?',
   newFilm: 'Ny film',
+  reasonDelete: 'Slettet demoen i studioet',
   stateDraft: 'Utkast',
   sort: 'Sorter',
   sortRecent: 'Sist tatt opp',

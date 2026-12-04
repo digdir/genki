@@ -101,6 +101,8 @@ node scripts/demo.ts film demos/out/<demo>
 
 In the console, Demoer has a studio for a recorded film: the edit list as a timeline, the film beside it, and a box for an instruction to the director, such as "hold longer on the model table". The instruction is queued like a recording, with a reason and an approved cost, and the recorder revises `edl.json` and renders the film again from the same capture and the same voice clips, which the first recording keeps as `voice-<hash>.mp3` with their word timings.
 
+«Slett demo» in the studio deletes a demo and removes its films and recordings, after a confirmation in the page. A demo with a queued or running recording is deleted only once that recording is cancelled.
+
 ## What a film may cost
 
 The recorder makes a priced call (a voice read by a model or ElevenLabs and each take heard back, the hear-back of an Azure Speech line, word timings, the director and an edit) only for a recording someone has approved a cost cap for. In the console the person who starts a recording sees what it is expected to cost, at most 25 USD, and ticks to approve it; a demo with a model voice, and every edit, cannot be queued without that. The recorder checks the worst case of each line, word timing and director call against what is left of the cap before it makes it, stops when the cap would be passed, and reports what it spent on the recording, where the console shows it. Without approval an Azure Speech voice still reads the lines, a model voice is left out unless its clips are cached, words are timed by estimate and the cut is plain. A local run approves with `DEMO_COST_CAP_USD`.

@@ -1634,3 +1634,54 @@ describe('the finished film', () => {
     );
   });
 });
+
+describe('deleting a demo', () => {
+  it('deletes a demo after a confirmation that names it and says its recordings go too, and returns to the library', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="portal-tour" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    const title = (await api.demo('portal-tour')).title;
+    expect(within(dialog).getByRole('heading').textContent).toBe(`Slette «${title}»?`);
+    expect(within(dialog).getByText(/opptakene av demoen blir også fjernet/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett demo' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/demos'));
+    expect(writes()).toMatchObject([
+      {
+        method: 'DELETE',
+        path: '/operator/demos/portal-tour',
+        reason: 'Slettet demoen i studioet',
+      },
+    ]);
+    expect((await api.demos()).data.map((d) => d.id)).not.toContain('portal-tour');
+  });
+
+  it('says plainly that a demo with a recording in progress cannot be deleted until the recording is cancelled', async () => {
+    const { api } = studio();
+    render(<Demos api={api} demo="klarsprak" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Slett demo' }));
+
+    expect(
+      await within(dialog).findByText(
+        'Demoen har et opptak som ikke er ferdig. Avbryt opptaket før du sletter demoen.',
+      ),
+    ).toBeTruthy();
+    expect((await api.demos()).data.map((d) => d.id)).toContain('klarsprak');
+  });
+
+  it('keeps the demo when the confirmation is cancelled', async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} demo="portal-tour" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Slett demo' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Avbryt' }));
+
+    expect(writes()).toEqual([]);
+  });
+});

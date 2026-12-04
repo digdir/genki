@@ -1,4 +1,12 @@
-import { Button, Dialog, Heading, Link, Paragraph, Popover } from '@digdir/designsystemet-react';
+import {
+  Alert,
+  Button,
+  Dialog,
+  Heading,
+  Link,
+  Paragraph,
+  Popover,
+} from '@digdir/designsystemet-react';
 import {
   approvalUsd,
   demoBriefMaxChars,
@@ -380,6 +388,68 @@ const Look = ({
   );
 };
 
+const DeleteDemo = ({
+  api,
+  demo,
+  open,
+  onClose,
+}: {
+  api: ApiClient;
+  demo: DemoDetail;
+  open: boolean;
+  onClose: () => void;
+}) => {
+  const t = useT();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) setError(undefined);
+  }, [open]);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await api.deleteDemo(demo.id, t('studio.reasonDelete'), demo.version);
+      navigate('/demos');
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.problem?.type === 'urn:genai:problem:recording-open'
+          ? t('studio.deleteRecordingOpen')
+          : e instanceof ApiError && e.status === 409
+            ? t('demos.saveMoved')
+            : t('studio.deleteFailed'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      closeButton={t('common.close')}
+      aria-labelledby="ddelete-h"
+    >
+      {open ? (
+        <div className="stack">
+          <Heading level={2} data-size="xs" id="ddelete-h">
+            {t('studio.deleteTitle', { title: demo.title })}
+          </Heading>
+          <Paragraph data-size="sm">{t('studio.deleteText')}</Paragraph>
+          {error ? <Alert data-color="danger">{error}</Alert> : null}
+          <div className="actions-row">
+            <Button data-color="danger" loading={busy} onClick={() => void confirm()}>
+              {t('studio.deleteDemo')}
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+};
+
 const Share = ({
   api,
   demo,
@@ -527,6 +597,7 @@ const StudioView = ({
   const total = scenes.reduce((sum, s) => Math.max(sum, s.from + s.seconds), 0);
   const [selected, setSelected] = useState<number | undefined>();
   const [sharing, setSharing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [flash, setFlash] = useState<{ text: string; color?: 'danger' } | undefined>();
   const [pendingItems, setPendingItems] = useState<ChatItem[]>([]);
   const [asking, setAsking] = useState(false);
@@ -967,11 +1038,25 @@ const StudioView = ({
         open={sharing}
         onClose={() => setSharing(false)}
       />
+      <DeleteDemo api={api} demo={demo} open={deleting} onClose={() => setDeleting(false)} />
       <Head
         title={demo.title}
         stage={stage}
         look={<Look demo={demo} busy={pending} onSave={saveLook} />}
-        actions={primary}
+        actions={
+          <>
+            {primary}
+            <Button
+              data-size="sm"
+              variant="tertiary"
+              data-color="danger"
+              disabled={pending}
+              onClick={() => setDeleting(true)}
+            >
+              {t('studio.deleteDemo')}
+            </Button>
+          </>
+        }
       />
       <div className="dstudio-body">
         <StudioChat
