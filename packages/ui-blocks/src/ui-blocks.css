@@ -2,6 +2,7 @@
 @import './markdown/markdown.css';
 @import './sources/sources.css';
 @import './answer/answer.css';
+@import './figure/figure.css';
 @import './conversation/conversation.css';
 @import './document-view/document-view.css';
 @import './shell/shell.css';

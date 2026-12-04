@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts';
 import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
 import type { ConfigEntryStore } from './config-store.js';
@@ -134,6 +135,44 @@ const accountsCite = (year: string) => ({
   nb: `Kilde: ${accountsSource} (DFØ), ${year}.`,
   en: `Source: ${accountsSource} (DFØ), ${year}.`,
 });
+
+const shownName = (u: Pick<Listed, 'name' | 'display'>) => u.display ?? u.name;
+
+/** The units one level under a unit, as a tree and a table. */
+export const underFigure = (
+  unit: Pick<Listed, 'name' | 'display'>,
+  units: Listed[],
+  view: View,
+): Figure => {
+  const first = units.filter((u) => (u.level ?? 1) === 1);
+  const root = shownName(unit);
+  return {
+    title: { nb: `Virksomheter under ${root}`, en: `Units under ${root}` },
+    tree: {
+      root,
+      items: first.map((u) =>
+        u.abbreviation ? `${shownName(u)} (${u.abbreviation})` : shownName(u),
+      ),
+    },
+    table: {
+      columns: [
+        { key: 'name', label: { nb: 'Navn', en: 'Name' } },
+        { key: 'abbreviation', label: { nb: 'Forkortelse', en: 'Abbreviation' } },
+        { key: 'orgnr', label: { nb: 'Org.nr.', en: 'Org. no.' } },
+      ],
+      rows: first.map((u) => ({
+        name: shownName(u),
+        abbreviation: u.abbreviation ?? null,
+        orgnr: u.orgnr,
+      })),
+    },
+    source: {
+      cite: view.cite,
+      credit: { nb: view.credit.nb, en: view.credit.en },
+      url: view.credit.source,
+    },
+  };
+};
 
 class Refusal extends Error {}
 
@@ -343,7 +382,13 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
           ...(filterValues ? { filter_values: filterValues } : {}),
           ...(note ? { note } : {}),
         };
+        const start = 'unit' in result ? result.unit : undefined;
+        const figure =
+          args.action === 'under' && start && result.units.length > 0
+            ? underFigure(start, result.units, result.view)
+            : undefined;
         return {
+          ...(figure ? { figures: [figure] } : {}),
           parts: [
             {
               mime: 'application/json',

@@ -31,10 +31,13 @@ const corners = sheets.flatMap(({ name, css }) =>
   })),
 );
 
-// Kilder's excerpt cards and an excerpt's text, at the corners dev-kilder-hoyre draws them.
+// Kilder's excerpts as dev-kilder-hoyre draws them, and a figure's parts as dev-figur draws them.
 const designed: Record<string, string> = {
   '--genai-sources-ex-card-radius': 'lg',
   '--genai-sources-ex-text-border-radius': 'md',
+  '--genai-figure-tree-border-radius': 'md',
+  '--genai-figure-canvas-border-radius': 'lg',
+  '--genai-figure-bar-border-radius': 'sm',
 };
 
 const authorChosenRadius = '--genai-declarative-look-radius';
@@ -47,7 +50,7 @@ const marks = [
 ];
 
 describe('the corners of the blocks', () => {
-  it('are xl on every surface and control, round only where round is meant, but Kilder’s excerpts', () => {
+  it('are xl on every surface and control, round only where round is meant, but Kilder’s excerpts and a figure’s parts', () => {
     expect(corners.length).toBeGreaterThan(0);
     const css = sheets.map((sheet) => sheet.css).join(' ');
     for (const [name, token] of Object.entries(designed))

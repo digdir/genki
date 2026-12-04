@@ -626,6 +626,7 @@ export const Conversation = ({
           status={turn.status}
           sources={turn.sources}
           markers={turn.markers}
+          figures={turn.figures}
           noAnswer={turn.noAnswer}
           onOpenCitation={
             onOpenCitation && ((citation, goal) => onOpenCitation(turn, citation, goal))

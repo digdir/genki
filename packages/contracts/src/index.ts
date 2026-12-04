@@ -8,6 +8,7 @@ export * from './blocks.js';
 export * from './demo-scenes.js';
 export * from './demo-secrets.js';
 export * from './demo-voices.js';
+export * from './figures.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
 export * from './phases.js';

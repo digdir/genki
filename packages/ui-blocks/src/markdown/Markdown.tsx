@@ -413,6 +413,8 @@ export interface BlockOptions {
   headingLevel?: number | undefined;
   /** Puts each table in a scroll box of its own that a keyboard can reach, named by this. */
   tableName?: ((table: TableFacts) => string) | undefined;
+  /** Drawn after the block at this index, such as a figure after the paragraph naming it. */
+  after?: ((index: number, blocks: readonly Block[]) => ReactNode) | undefined;
 }
 
 // The size follows the depth, not the level: `###` in an answer is a small heading wherever the
@@ -432,7 +434,7 @@ export const renderBlocks = (
 ): ReactNode[] => {
   const blocks = blocksOf(text);
   const tables = blocks.filter((block) => block.kind === 'table');
-  return blocks.map((block, i) => {
+  const drawn = blocks.map((block, i) => {
     const k = `b${i}`;
     if (i > 0) gap?.();
     if (block.kind === 'heading' && options.headingLevel !== undefined)
@@ -528,6 +530,12 @@ export const renderBlocks = (
       </p>
     );
   });
+  const { after } = options;
+  if (!after) return drawn;
+  return drawn.flatMap((node, i) => {
+    const extra = after(i, blocks);
+    return extra ? [node, <Fragment key={`b${i}-after`}>{extra}</Fragment>] : [node];
+  });
 };
 
 /** The words on screen, and where each drawn leaf starts in them. */
@@ -576,6 +584,7 @@ export const Markdown = ({
   highlight,
   headingLevel,
   tableName,
+  after,
 }: {
   text: string;
   cite?: CiteRenderer;
@@ -616,7 +625,7 @@ export const Markdown = ({
 
   return (
     <div className={className}>
-      {renderBlocks(text, cite, links, leaf, undefined, { headingLevel, tableName })}
+      {renderBlocks(text, cite, links, leaf, undefined, { headingLevel, tableName, after })}
     </div>
   );
 };

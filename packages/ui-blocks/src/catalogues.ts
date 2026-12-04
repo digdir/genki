@@ -7,6 +7,7 @@ import * as conversation from './conversation/i18n.js';
 import * as corpus from './corpus/i18n.js';
 import * as documentView from './document-view/i18n.js';
 import * as documents from './documents/i18n.js';
+import * as figure from './figure/i18n.js';
 import * as filter from './filter/i18n.js';
 import * as shared from './i18n.js';
 import * as settings from './settings/i18n.js';
@@ -28,6 +29,7 @@ export const nb = defineCatalogue({
   ...approach.nb,
   ...sources.nb,
   ...answer.nb,
+  ...figure.nb,
   ...conversation.nb,
   ...documentView.nb,
   ...states.nb,
@@ -48,6 +50,7 @@ export const en = {
   ...approach.en,
   ...sources.en,
   ...answer.en,
+  ...figure.en,
   ...conversation.en,
   ...documentView.en,
   ...states.en,

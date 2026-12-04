@@ -732,6 +732,44 @@ describe('@genai/client streaming', () => {
     expect(answer.searchedDocuments).toEqual([{ name: 'rapport.pdf', state: 'searched' }]);
   });
 
+  const figure = {
+    title: { nb: 'Virksomheter', en: 'Units' },
+    table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [{ name: 'A' }] },
+    source: { cite: { nb: 'Kilde: X.', en: 'Source: X.' } },
+  };
+
+  it('keeps the figures of a streamed answer, and leaves out one without a cite line', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({ content: 'Svar (figur 1).' }),
+        frame({}, { figures: [figure, { ...figure, source: {} }] }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { figures: [figure] } });
+  });
+
+  it('reads the figures of an answer that is not streamed', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }], figures: [figure] }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.figures).toEqual([figure]);
+  });
+
   it('passes the markers on with the streamed sources and with the finished answer', async () => {
     const { sources, markers } = excerptBody;
     const { fetchFn } = recording(() =>

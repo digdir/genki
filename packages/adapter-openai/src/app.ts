@@ -7,8 +7,10 @@ import {
   localizeSchema,
   publicSourceUrl,
   runErrorCode,
+  figuresOf,
   textPart,
   type Event,
+  type Figure,
   type Input,
   type InputField,
   type InputFieldError,
@@ -155,6 +157,7 @@ export interface AskTurn {
   chunks?: { chunkId: string; docTitle: string; docNum?: string; contentMarkdown: string }[];
   sources?: StoredSource[];
   markers?: AnswerMarker[];
+  figures?: Figure[];
   task?: string;
   stopped?: true;
   attachments?: string[];
@@ -1216,6 +1219,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...(media.length ? { attachments: media } : {}),
       ...noAnswerMarker(outcome.parts),
       ...tableMarker(outcome.parts),
+      ...figuresField(outcome.parts),
       ...skippedField(skipped),
       ...searchedField(await searchedOf(documents.searched)),
       ai_generated: true,
@@ -1406,6 +1410,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             if (!live) sourcesChunk();
             const table = tableMarker(parts);
             if (table.table) send(chunk({}, null, table));
+            const figures = figuresOf(parts);
+            if (figures.length) send(chunk({}, null, { figures }));
             const attachments = attachmentsOf(parts, run.task);
             if (attachments.length) send(chunk({}, null, { attachments }));
             answer.settle(answerOf(parts));
@@ -1647,6 +1653,11 @@ export const datasetOf = (d: ServiceDataset) => ({
   filters: d.filters.map((f) => ({ field: f.field, kinds: f.kinds, 'value-type': f.valueType })),
 });
 
+const figuresField = (parts: Part[]) => {
+  const figures = figuresOf(parts);
+  return figures.length ? { figures } : {};
+};
+
 const assistantTurn = (parts: Part[], task: string): AskTurn => {
   const { sources } = sourcesBundle(parts);
   const markers = markersOf(parts);
@@ -1656,6 +1667,7 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
     text: answerOf(parts),
     ...(sources.length ? { sources: sources.map(storedSource) } : {}),
     ...(markers.length ? { markers } : {}),
+    ...figuresField(parts),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

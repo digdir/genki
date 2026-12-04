@@ -252,6 +252,41 @@ const AnswerMarker = z.object({
   quote: TextQuote.optional(),
 });
 
+const FigureText = z.object({ nb: z.string(), en: z.string() });
+
+const AnswerFigure = z
+  .object({
+    title: FigureText,
+    table: z.object({
+      columns: z.array(
+        z.object({ key: z.string(), label: FigureText, numeric: z.boolean().optional() }),
+      ),
+      rows: z
+        .array(z.record(z.string(), z.union([z.string(), z.number(), z.null()])))
+        .describe('Each row by column key.'),
+    }),
+    tree: z
+      .object({ root: z.string(), items: z.array(z.string()) })
+      .optional()
+      .describe('When the data is a unit and the units under it.'),
+    chart: z
+      .object({
+        bars: z.array(z.object({ label: z.string(), value: z.number() })),
+        note: FigureText.optional(),
+      })
+      .optional()
+      .describe('When the data is one number per row, as horizontal bars.'),
+    source: z.object({
+      cite: FigureText,
+      credit: FigureText.optional(),
+      url: z.string().optional(),
+    }),
+  })
+  .describe(
+    "A figure drawn from a tool's own data, not written by the model, in bokmål and English. Its number is its place in `figures`, from 1; the answer refers to it as «(figur N)» (ADR 0085).",
+  )
+  .openapi('AnswerFigure');
+
 const ChatRequest = z
   .object({
     model: z.string(),
@@ -345,6 +380,12 @@ const ChatResponse = z
       .describe(
         "The conversation's files too big to read whole, which the run searched instead: `searched` once its text could be searched, `reading` when it was still being read and the answer was made without it; a later question then searches it (ADR 0077, #1170). A stream sends it in a chunk just before the one with `finish_reason: stop`.",
       ),
+    figures: z
+      .array(AnswerFigure)
+      .optional()
+      .describe(
+        'Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`.',
+      ),
     no_answer: z.boolean().optional(),
     notice: z.string().optional(),
     table: z
@@ -434,6 +475,10 @@ const StoredMessage = z
       .describe(
         'Assistant messages from a service that cites excerpts: the markers as the answer gave them, so `[N]` resolves to one excerpt (ADR 0052). Messages stored before markers were kept have none.',
       ),
+    figures: z
+      .array(AnswerFigure)
+      .optional()
+      .describe('Assistant messages: the figures under the answer, as it gave them.'),
     task: z
       .string()
       .optional()

@@ -435,6 +435,8 @@ Frames in order for a live stream with a conversation (each line is `data: <json
 
 Without `genai_stream: "live"` the `sources` frame comes before the text and there is no `retract`. A table service sends one frame with `table` before the text. `genai_steps: true` adds `{"genai_step":{...}}` frames between text frames.
 
+An answer whose tools gave data to show carries `figures`: at most 5, each with a `title`, a `table` (`columns` and `rows` by column key), an optional `tree` and `chart`, and a `source` with its cite line and credit, every text as `{ "nb", "en" }`. A stream sends them in a frame of their own before the one with `finish_reason: stop`, and a stored assistant message keeps them. Figure N is the Nth in the list, and the answer refers to it as «(figur N)». `@genai/client` gives them as `figures` on the answer ([ADR 0085](adr/0085-figures-come-from-a-tools-data.md)).
+
 Response headers: `genai-task` (use it for feedback and to stop the run), `genai-conversation`, `genai-service-version`, `genai-environment`, `genai-model`.
 
 ### Stopping a run

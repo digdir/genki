@@ -59,6 +59,9 @@ export const nbAnswer = defineNamespace({
   references: 'Kildeliste',
   referenceFootnotes: { one: 'Fotnote', other: 'Fotnoter' },
   referencePages: { one: 's. {pages}', other: 's. {pages}' },
+  referenceDocuments: 'Dokumenter',
+  referenceFigures: 'Data i figurer',
+  referenceFigure: 'Figur {n}',
   copyReferences: 'Kopier kildeliste',
   referencesCopied: 'Kopiert',
 });
@@ -124,6 +127,9 @@ export const enAnswer = {
   references: 'Reference list',
   referenceFootnotes: { one: 'Footnote', other: 'Footnotes' },
   referencePages: { one: 'p. {pages}', other: 'pp. {pages}' },
+  referenceDocuments: 'Documents',
+  referenceFigures: 'Data in figures',
+  referenceFigure: 'Figure {n}',
   copyReferences: 'Copy reference list',
   referencesCopied: 'Copied',
 } satisfies Translation<typeof nbAnswer>;

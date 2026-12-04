@@ -5,7 +5,7 @@ import { InMemoryConfigEntryStore } from './config-store.js';
 import { syncAccounts } from './state-accounts.js';
 import { syncAccountRows } from './state-accounts-rows.js';
 import { MemoryStateAccounts, parseMilli, kroner } from './state-accounts-store.js';
-import { stateAccountsTool, stateAccountsToolRef } from './state-accounts-tool.js';
+import { stateAccountsTool, stateAccountsToolRef, wholeKroner } from './state-accounts-tool.js';
 import { accountsCredit } from './state-organisation-tool.js';
 import { appropriationsUrl } from './state-accounts-rows.js';
 import { accountsYearUrl } from './state-accounts.js';
@@ -173,6 +173,73 @@ describe('the state-accounts tool', () => {
       ['154023', 'Utvikling og forvaltning av nasjonale fellesløsninger', '3300001.17', '0.00'],
       ['154001', 'Driftsutgifter', '1950000.34', '0.00'],
     ]);
+  });
+
+  it('a grouped sum carries a figure whose rows equal its groups, in whole kroner', async () => {
+    const { call } = await synced();
+
+    const result = await call({
+      action: 'sum',
+      year: 2024,
+      filters: { agency: ['991825827'] },
+      group_by: 'post',
+    });
+    const [figure] = result.figures ?? [];
+
+    expect(figure?.title.nb).toBe('Utgifter og inntekter 2024 fordelt på post');
+    expect(figure?.table.rows).toEqual([
+      { code: '454003', name: 'Diverse inntekter', expenses: 0, income: 37138586 },
+      {
+        code: '154023',
+        name: 'Utvikling og forvaltning av nasjonale fellesløsninger',
+        expenses: 3300001,
+        income: 0,
+      },
+      { code: '154001', name: 'Driftsutgifter', expenses: 1950000, income: 0 },
+    ]);
+    expect(figure?.chart).toBeUndefined();
+    expect(figure?.source).toEqual({
+      cite: {
+        nb: 'Kilde: Statsregnskapet (DFØ), 2024.',
+        en: 'Source: Statsregnskapet (DFØ), 2024.',
+      },
+      credit: { nb: accountsCredit.nb, en: accountsCredit.en },
+      url: accountsCredit.source,
+    });
+    expect(textOf(result)).not.toContain('"figure"');
+  });
+
+  it('a grouped sum of expenses only carries bars equal to its groups', async () => {
+    const { call } = await synced();
+
+    const result = await call({
+      action: 'sum',
+      year: 2024,
+      filters: { agency: ['991825827'], chapter: ['1540'] },
+      group_by: 'post',
+    });
+    const figure = result.figures?.[0];
+
+    expect(figure?.chart?.bars).toEqual([
+      { label: 'Utvikling og forvaltning av nasjonale fellesløsninger', value: 3300001 },
+      { label: 'Driftsutgifter', value: 1950000 },
+    ]);
+    expect(figure?.chart?.note).toEqual({ nb: 'Utgifter i kroner', en: 'Expenses in kroner' });
+    expect(figure?.table.columns.map((c) => c.key)).toEqual(['code', 'name', 'expenses']);
+  });
+
+  it('a sum without group_by, codes and budget carry no figure', async () => {
+    const { call } = await synced();
+
+    expect((await call({ action: 'sum', year: 2024 })).figures).toBeUndefined();
+    expect((await call({ action: 'codes', words: 'drift' })).figures).toBeUndefined();
+  });
+
+  it('whole kroner round half away from zero, exactly', () => {
+    expect(wholeKroner(1500n)).toBe(2);
+    expect(wholeKroner(-1500n)).toBe(-2);
+    expect(wholeKroner(1499n)).toBe(1);
+    expect(wholeKroner(2_345_678_901_234_567n)).toBe(2_345_678_901_235);
   });
 
   it('codes finds chapters, posts and account types by word', async () => {

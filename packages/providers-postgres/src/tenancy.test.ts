@@ -222,6 +222,24 @@ describe('postgres conversations', () => {
     expect(stored?.sources).toEqual(sources);
   });
 
+  it('keeps the figures of an answer with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const figures = [
+      {
+        title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+        table: {
+          columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+          rows: [{ name: 'Digdir' }],
+        },
+        source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+      },
+    ];
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'figur 1', figures });
+
+    expect((await conversations.messages(kari, created.id))?.at(-1)?.figures).toEqual(figures);
+  });
+
   it('reads a message stored without markers as it was, with no markers field', async () => {
     const conversations = store();
     const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });

@@ -1,0 +1,228 @@
+/* A figure under an answer (G6h2), its variables listed on docs/components/footnotes.html. */
+@layer ds.theme, ds.base, ds.components, genai.components;
+
+@layer genai.components {
+  .uib-figure {
+    margin-inline: 0;
+    margin-block: 0 var(--genai-figure-spacing, var(--ds-size-4));
+  }
+  .uib-figure-head > * + *,
+  .uib-figure-big-body > * + * {
+    margin-block: 0;
+  }
+  .uib-figure-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-gap, var(--ds-size-4));
+  }
+  .uib-figure-title-row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--genai-figure-title-gap, var(--ds-size-3));
+  }
+  /* ds-ok: the icon button sits in the card's corner, as dev-figur-1 draws it. */
+  .uib-figure-title-row > .ds-button {
+    flex-shrink: 0;
+    margin-block-start: calc(-1 * var(--genai-figure-button-pull-block, var(--ds-size-1)));
+    margin-inline-end: calc(-1 * var(--genai-figure-button-pull-inline, var(--ds-size-2)));
+  }
+  .uib-figure-titles {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: var(--genai-figure-titles-gap, var(--ds-size-1));
+    min-inline-size: 0;
+  }
+  /* ds-ok: the card spaces its children; the title sits right under «Figur N». */
+  .uib-figure-titles > .ds-heading {
+    margin: 0;
+  }
+  .uib-figure-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--genai-figure-kind-gap, var(--ds-size-1));
+    margin: 0;
+    color: var(--genai-figure-subtle-color, var(--ds-color-text-subtle));
+  }
+  .uib-figure-views {
+    align-self: center;
+  }
+  .uib-figure-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-body-gap, var(--ds-size-2));
+  }
+  .uib-figure-source {
+    margin: 0;
+    color: var(--genai-figure-subtle-color, var(--ds-color-text-subtle));
+  }
+
+  /* Designsystemet has no tree view: the units hang off the root on a line. */
+  .uib-figure-tree {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-tree-gap, var(--ds-size-2));
+    padding: var(--genai-figure-tree-padding-block, var(--ds-size-4))
+      var(--genai-figure-tree-padding-inline, var(--ds-size-5));
+    border-radius: var(--genai-figure-tree-border-radius, var(--ds-border-radius-md));
+    background: var(--genai-figure-tree-background, var(--ds-color-background-tinted));
+  }
+  .uib-figure-canvas .uib-figure-tree {
+    padding: 0;
+    background: none;
+  }
+  .uib-figure-tree-root {
+    display: flex;
+    align-items: center;
+    gap: var(--genai-figure-tree-root-gap, var(--ds-size-2));
+    margin: 0;
+    font-size: var(--genai-figure-tree-font-size, var(--ds-font-size-2));
+    font-weight: var(--genai-figure-tree-root-font-weight, var(--ds-font-weight-semibold));
+    line-height: var(--genai-figure-tree-line-height, 1.5);
+  }
+  .uib-figure-tree-root > svg {
+    flex-shrink: 0;
+  }
+  .uib-figure .uib-figure-tree-items,
+  .uib-figure-canvas .uib-figure-tree-items {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-tree-item-gap, var(--ds-size-1));
+    margin: 0 0 0 var(--genai-figure-tree-indent, 7px);
+    padding: 0 0 0 var(--genai-figure-tree-branch, var(--ds-size-5));
+    border-inline-start: var(--genai-figure-line-width, var(--ds-border-width-default)) solid
+      var(--genai-figure-tree-line-color, var(--ds-color-border-default));
+    list-style: none;
+  }
+  .uib-figure .uib-figure-tree-items > li,
+  .uib-figure-canvas .uib-figure-tree-items > li {
+    position: relative;
+    margin: 0;
+    font-size: var(--genai-figure-tree-font-size, var(--ds-font-size-2));
+    line-height: var(--genai-figure-tree-line-height, 1.5);
+  }
+  .uib-figure-tree-items > li::before {
+    position: absolute;
+    inset-block-start: var(--genai-figure-tree-branch-top, 0.75em);
+    inset-inline-start: calc(-1 * var(--genai-figure-tree-branch, var(--ds-size-5)));
+    inline-size: calc(
+      var(--genai-figure-tree-branch, var(--ds-size-5)) - var(--genai-figure-tree-branch-gap, 6px)
+    );
+    border-block-start: var(--genai-figure-line-width, var(--ds-border-width-default)) solid
+      var(--genai-figure-tree-line-color, var(--ds-color-border-default));
+    content: '';
+  }
+  .uib-figure-canvas .uib-figure-tree-big .uib-figure-tree-items {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--genai-figure-tree-big-column-gap, var(--ds-size-10));
+    row-gap: var(--genai-figure-tree-big-row-gap, var(--ds-size-2));
+  }
+  .uib-figure-more {
+    margin-inline-start: calc(-1 * var(--genai-figure-button-pull-inline, var(--ds-size-2)));
+  }
+
+  .uib-figure-scroll {
+    max-block-size: var(--genai-figure-table-max-height, 320px);
+    overflow-y: auto;
+  }
+  .uib-figure-table :is(th, td) {
+    font-size: var(--genai-figure-table-font-size, var(--ds-font-size-2));
+  }
+  .uib-figure-table :is(th, td)[data-numeric] {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* Designsystemet has no charts: one bar per row, its label and value beside it. */
+  .uib-figure-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-chart-gap, var(--ds-size-3));
+  }
+  .uib-figure-bars {
+    display: grid;
+    grid-template-columns:
+      var(--genai-figure-bar-label-width, 180px) minmax(0, 1fr)
+      minmax(var(--genai-figure-bar-value-width, 32px), max-content);
+    gap: var(--genai-figure-chart-gap, var(--ds-size-3));
+    font-size: var(--genai-figure-chart-font-size, var(--ds-font-size-2));
+  }
+  .uib-figure-bar-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .uib-figure-bar-track {
+    block-size: var(--genai-figure-bar-height, var(--ds-size-6));
+    border-radius: var(--genai-figure-bar-border-radius, var(--ds-border-radius-sm));
+    background: var(--genai-figure-bar-track-background, var(--ds-color-neutral-surface-tinted));
+  }
+  /* Accent on purpose: the colour shows the data, the tree and the table stay grey. */
+  .uib-figure-bar {
+    display: block;
+    block-size: 100%;
+    border-radius: var(--genai-figure-bar-border-radius, var(--ds-border-radius-sm));
+    background: var(--genai-figure-bar-background, var(--ds-color-accent-base-default));
+  }
+  .uib-figure-bar-value {
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--genai-figure-bar-value-font-weight, var(--ds-font-weight-medium));
+    text-align: end;
+    white-space: nowrap;
+  }
+  .uib-figure-chart-note {
+    margin: 0;
+    font-size: var(--genai-figure-chart-note-font-size, var(--ds-font-size-1));
+    color: var(--genai-figure-subtle-color, var(--ds-color-text-subtle));
+  }
+
+  /* ds-ok: the large format is 1080 px wide, wider than the dialog's own maximum. */
+  .uib-figure-dialog {
+    margin: auto;
+    --dsc-dialog-max-width: min(
+      var(--genai-figure-dialog-width, 1080px),
+      calc(100% - var(--genai-figure-dialog-margin, 64px))
+    );
+  }
+  .uib-figure-big-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-titles-gap, var(--ds-size-1));
+  }
+  /* ds-ok: as the title in the card. */
+  .uib-figure-big-head > .ds-heading {
+    margin: 0;
+  }
+  .uib-figure-big-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-big-gap, var(--ds-size-5));
+  }
+  .uib-figure-canvas {
+    display: flex;
+    flex-direction: column;
+    gap: var(--genai-figure-chart-gap, var(--ds-size-3));
+    padding: var(--genai-figure-canvas-padding, var(--ds-size-6));
+    border: var(--genai-figure-line-width, var(--ds-border-width-default)) solid
+      var(--genai-figure-canvas-border-color, var(--ds-color-border-subtle));
+    border-radius: var(--genai-figure-canvas-border-radius, var(--ds-border-radius-lg));
+    background: var(--genai-figure-canvas-background, var(--ds-color-background-default));
+  }
+  .uib-figure-canvas .uib-figure-bars {
+    grid-template-columns:
+      var(--genai-figure-big-bar-label-width, 220px) minmax(0, 1fr)
+      minmax(var(--genai-figure-big-bar-value-width, 40px), max-content);
+    font-size: var(--genai-figure-big-chart-font-size, var(--ds-font-size-3));
+  }
+  .uib-figure-canvas .uib-figure-bar-track {
+    block-size: var(--genai-figure-big-bar-height, var(--ds-size-9));
+  }
+  .uib-figure-big-source {
+    padding-block-start: var(--genai-figure-big-source-padding, var(--ds-size-3));
+    border-block-start: var(--genai-figure-line-width, var(--ds-border-width-default)) solid
+      var(--genai-figure-canvas-border-color, var(--ds-color-border-subtle));
+    line-height: var(--genai-figure-tree-line-height, 1.5);
+  }
+}

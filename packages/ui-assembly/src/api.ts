@@ -8,6 +8,7 @@ import {
   type SearchedDocument,
   type StreamEvent,
 } from '@genai/client';
+import { figuresFrom, type Figure } from '@genai/contracts/figures';
 import { fileType } from '@genai/ui-blocks';
 import type {
   AnswerFailure,
@@ -35,6 +36,7 @@ export interface AnswerData {
   status: AnswerStatus;
   sources?: SourceDocument[] | undefined;
   markers?: AnswerMarker[] | undefined;
+  figures?: readonly Figure[] | undefined;
   noAnswer?: boolean | undefined;
   created: number;
   error?: string | undefined;
@@ -372,6 +374,7 @@ interface ApiMessage {
   task?: string;
   /** The names of the files a question was sent with. */
   attachments?: unknown;
+  figures?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -502,6 +505,11 @@ const markersFromSources = (
   return found.length > 0 ? found : undefined;
 };
 
+export const figuresField = (raw: unknown) => {
+  const figures = figuresFrom(raw);
+  return figures.length ? { figures } : {};
+};
+
 const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerData => {
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
@@ -509,6 +517,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     status: 'complete' as const,
     created: message.created,
     ...(message.task ? { runId: message.task } : {}),
+    ...figuresField(message.figures),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));

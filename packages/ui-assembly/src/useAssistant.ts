@@ -63,6 +63,7 @@ import type { Locale } from '@genai/i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   failureOf,
+  figuresField,
   FILTER_VALUES_LIMIT,
   filterSet,
   FilterTooLarge,
@@ -1340,6 +1341,7 @@ export const useAssistant = ({
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
+                ...figuresField(event.answer.figures),
                 status: 'complete',
                 created: Date.now(),
                 ...(event.answer.taskId ? { runId: event.answer.taskId } : {}),
@@ -1444,6 +1446,7 @@ export const useAssistant = ({
                   text: footnotes ? answer.text : withoutFootnotes(answer.text),
                   status: answer.status,
                   ...(footnotes ? { sources: answer.sources, markers: answer.markers } : {}),
+                  ...(answer.figures?.length ? { figures: answer.figures } : {}),
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
                   ...scopeOf(),

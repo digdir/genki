@@ -1,4 +1,4 @@
-import type { JSONSchema, Part, Ref } from '@genai/contracts';
+import type { Figure, JSONSchema, Part, Ref } from '@genai/contracts';
 import type { PortContext, PortProvider } from '@genai/kernel';
 import { z } from 'zod';
 
@@ -22,6 +22,7 @@ export interface Source {
 export interface ToolResult {
   parts: Part[];
   sources?: Source[];
+  figures?: Figure[];
   isError?: boolean;
 }
 

@@ -1,3 +1,4 @@
+import type { Figure, FigureText } from '@genai/contracts/figures';
 import type { Locale } from '@genai/i18n';
 import { documentKeys, type Pairing } from '../sources/pairing.js';
 import type { SourceDocument } from '../sources/types.js';
@@ -131,3 +132,24 @@ export const referencesMarkdown = (list: readonly Reference[], locale: Locale) =
         .join(' ');
     })
     .join('\n');
+
+export const figuresMarkdown = (
+  figures: readonly Figure[],
+  locale: Locale,
+  label: (n: number) => string,
+) => {
+  const own = (text: FigureText) => (locale === 'en' ? text.en || text.nb : text.nb || text.en);
+  return figures
+    .map((figure, i) =>
+      [
+        `- ${label(i + 1)}`,
+        `*${escaped(own(figure.title))}*.`,
+        escaped(own(figure.source.cite)),
+        figure.source.credit ? escaped(own(figure.source.credit)) : undefined,
+        figure.source.url ? `<${figure.source.url}>` : undefined,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+    .join('\n');
+};
