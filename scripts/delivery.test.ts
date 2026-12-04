@@ -572,7 +572,7 @@ describe('the weekly window', () => {
     expect(user).not.toContain('Run CI on merge');
   });
 
-  it('cuts an over-long answer to three groups, six points and whole sentences', () => {
+  it('cuts an over-long answer to three groups, six points and whole sentences of at most 240 characters', () => {
     const points = Array.from({ length: 15 }, (_, i) => `Punkt ${i + 1}.`);
     const long = `Første setning her. ${'ord '.repeat(60)}slutt uten punktum`;
     const answer = parseWeekly(
@@ -589,7 +589,7 @@ describe('the weekly window', () => {
     expect(answer?.sections.map((s) => s.heading)).toEqual(['A', 'C']);
     expect(answer?.sections[0]?.points[0]).toBe('Første setning her.');
     expect(answer?.sections.flatMap((s) => s.points)).toHaveLength(6);
-    expect(answer?.sections.flatMap((s) => s.points).every((p) => p.length <= 140)).toBe(true);
+    expect(answer?.sections.flatMap((s) => s.points).every((p) => p.length <= 240)).toBe(true);
     expect(
       parseWeekly(
         JSON.stringify({
@@ -612,24 +612,35 @@ describe('the weekly window', () => {
     expect(system).not.toContain('En rolig uke gir få punkter');
   });
 
-  it('keeps all five points of a recorded model answer for a busy week', async () => {
+  it('gives the model the same length for every point, genki and services alike', () => {
+    expect(weeklyPrompt(changelog().prs).system).toContain(
+      'Hvert punkt, både i sections og services, er én hel setning på høyst 160 tegn',
+    );
+  });
+
+  it('keeps all five one-sentence points of a recorded model answer for a busy week, even past 140 characters', async () => {
     const recorded = JSON.stringify({
       sections: [
         {
           heading: 'Nye muligheter',
           points: [
-            'Du kan nå bygge en tjeneste av KI-teknikker som du kan endre selv.',
-            'Svar kan nå vise figurer og diagrammer rett i teksten.',
+            'Du kan nå bygge en tjeneste av KI-teknikker som hver er en egen byggekloss med sin egen kode, og endre, bytte ut eller legge til teknikker uten å vente på oss.',
+            'Svar kan nå vise figurer, tabeller og diagrammer rett i teksten, slik at tall og sammenhenger fra kildene blir lettere å lese for den som spør.',
           ],
         },
         {
           heading: 'Apper og katalog',
           points: [
-            'Eiere av en app kan nå velge hvem som får logge inn.',
-            'Demostudioet kan nå filme appen til en tjeneste.',
+            'Eieren av en app velger nå selv hvem som får logge inn: alle i organisasjonen, bare inviterte, alle med ID-porten eller alle uten innlogging.',
+            'Katalogen har fått ny utforming der du finner tjenester, oppskrifter og demoer av appene på ett sted, med en kort film av hver app.',
           ],
         },
-        { heading: 'Ellers', points: ['Portalen har fått julepynt i desember.'] },
+        {
+          heading: 'Ellers',
+          points: [
+            'Portalen og appene har fått julepynt gjennom desember, og den kan slås av for den som heller vil ha det vanlige utseendet.',
+          ],
+        },
       ],
     });
     const collected = await collectWeek({
@@ -841,8 +852,8 @@ describe('the weekly window', () => {
     });
   });
 
-  it('never cuts a point in the middle of a sentence', () => {
-    const first = `${'Første setning er lang nok'.padEnd(90, ' x')}.`;
+  it('never cuts a point in the middle of a sentence, and counts the points it left out', () => {
+    const first = `${'Første setning er lang nok'.padEnd(190, ' x')}.`;
     const second = `Andre setning ${'y'.repeat(70)}.`;
     const sections = parseWeekly(
       JSON.stringify({
@@ -850,6 +861,7 @@ describe('the weekly window', () => {
       }),
     );
     expect(sections?.sections).toEqual([{ heading: '', points: [first] }]);
+    expect(sections?.tooLong).toBe(1);
   });
 });
 
