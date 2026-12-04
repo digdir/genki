@@ -94,6 +94,7 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/definitions',
   'GET /tenants/:tenant/definitions/strategies',
   'GET /tenants/:tenant/definitions/template',
+  'GET /tenants/:tenant/definitions/tools',
   'GET /tenants/:tenant/diagnostics/services/:service/resolution',
   'GET /tenants/:tenant/gates',
   'GET /tenants/:tenant/gates/:id/versions',
