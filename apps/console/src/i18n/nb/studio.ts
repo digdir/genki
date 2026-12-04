@@ -87,6 +87,7 @@ export const studio = defineNamespace({
   advanced: 'Avansert',
   appConsole: 'Konsollen',
   appPortal: 'Portalen',
+  appServiceApp: 'Tjenestens app',
   askPlaceholder: 'Si hva som skal endres',
   askScene: 'Hva skal endres i scene {n}?',
   cancel: 'Avbryt',

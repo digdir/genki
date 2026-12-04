@@ -387,6 +387,28 @@ describe('kernel: policy and tenants', () => {
     expect(seen).toEqual(['Svar i punkter.', undefined]);
   });
 
+  it('gives the strategy the user context the server read for the run, and none when it read none', async () => {
+    const seen: unknown[] = [];
+    const tell = strategy('tell', async function* (ctx) {
+      seen.push(ctx.userContext);
+      yield { type: 'kernel.result', data: [textPart('ok')] };
+    });
+    const kernel = kernelWith({ strategies: [tell], capabilities: [capability('ka', 'tell')] });
+    const userContext = {
+      about: { role: 'Rådgiver', subjects: ['Datadeling'] },
+      memories: ['Jobber med datadeling i kommunene'],
+    };
+
+    await (
+      await kernel.invoke(kari, 'ka', { data: {} }, { thread: 'th1', userContext })
+    ).result;
+    await (
+      await kernel.invoke(kari, 'ka', { data: {} }, { thread: 'th1' })
+    ).result;
+
+    expect(seen).toEqual([userContext, undefined]);
+  });
+
   it('keeps thread state apart for different principals and tenants that send the same thread id', async () => {
     const notes = strategy('notes', async function* (ctx) {
       const before = await ctx.state.get<string>('thread', 'notes');

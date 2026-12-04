@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { RecorderSession } from './recorder.js';
 
 export interface ActingClient {
   tenant: string;
@@ -37,3 +38,11 @@ export const redeemingInvite = () => invite.getStore();
 
 export const actRedeemingInvite = <T>(code: string | undefined, work: () => T): T =>
   code ? invite.run(code, work) : work();
+
+const recorder = new AsyncLocalStorage<RecorderSession>();
+
+/** The recorder session the BFF is calling the API for, set only in this process and never from a request. */
+export const recorderSessionActing = () => recorder.getStore();
+
+export const actAsRecorder = <T>(session: RecorderSession, work: () => T): T =>
+  recorder.run(session, work);

@@ -46,6 +46,7 @@ import {
   type Run,
   type StateScope,
   type Strategy,
+  type UserContext,
 } from './spi.js';
 
 export interface KernelLimits {
@@ -202,6 +203,7 @@ interface Live {
   maxOutputTokens?: number;
   entryPoint?: string;
   userInstructions?: string;
+  userContext?: UserContext;
   project?: string;
   checkpoint?: unknown;
   responder?: Principal;
@@ -700,6 +702,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(l.task.thread === undefined ? {} : { thread: l.task.thread }),
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
       ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
+      ...(l.userContext === undefined ? {} : { userContext: l.userContext }),
       ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
@@ -868,6 +871,9 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(invokeOptions.userInstructions === undefined
         ? {}
         : { userInstructions: invokeOptions.userInstructions }),
+      ...(invokeOptions.userContext === undefined
+        ? {}
+        : { userContext: invokeOptions.userContext }),
       ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),

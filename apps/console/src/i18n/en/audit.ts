@@ -153,6 +153,7 @@ export const audit = {
   actionDemoDelete: 'Deleted demo and its recordings',
   actionDemoDraft: 'Asked the demo writer for a draft',
   actionDemoRecordingFinish: 'Finished a recording of a demo',
+  actionDemoAppSession: 'Signed the recorder in to a service’s app',
   actionDemoRecordingStart: 'Started a recording of a demo',
   actionDemoSave: 'Saved a demo',
   actionDesignConnectorConnect: 'Connected Claude to Design',

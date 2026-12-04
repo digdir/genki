@@ -1,0 +1,92 @@
+import type { Part } from './index.js';
+
+/** A research plan shown before a long run; the user edits it and sends it back to start. */
+
+export const PLAN_MIME = 'application/vnd.genai.plan+json';
+
+export const planFormats = ['answer', 'bullets', 'table'] as const;
+export type PlanFormat = (typeof planFormats)[number];
+
+export const planDepths = ['fast', 'thorough'] as const;
+export type PlanDepth = (typeof planDepths)[number];
+
+export interface PlanScope {
+  types?: string[];
+  bodies?: string[];
+  years?: number[];
+}
+
+export interface ResearchPlan {
+  questions: string[];
+  scope: PlanScope;
+  columns?: string[];
+  format: PlanFormat;
+  depth: PlanDepth;
+  estimateSeconds?: number;
+}
+
+export const maxPlanQuestions = 10;
+export const maxPlanColumns = 12;
+export const maxPlanScopeItems = 20;
+export const maxPlanText = 500;
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const textsOf = (v: unknown, max: number): string[] =>
+  Array.isArray(v)
+    ? v
+        .flatMap((s) => (typeof s === 'string' && s.trim() ? [s.trim().slice(0, maxPlanText)] : []))
+        .slice(0, max)
+    : [];
+
+const yearsOf = (v: unknown): number[] =>
+  Array.isArray(v)
+    ? v
+        .filter((y): y is number => Number.isInteger(y) && y >= 1000 && y <= 9999)
+        .slice(0, maxPlanScopeItems)
+    : [];
+
+const oneOf = <T extends string>(v: unknown, values: readonly T[], fallback: T): T =>
+  values.includes(v as T) ? (v as T) : fallback;
+
+/** A plan from the wire, or undefined when it has no question; unknown fields are dropped. */
+export const planOf = (raw: unknown): ResearchPlan | undefined => {
+  if (!isObject(raw)) return undefined;
+  const questions = textsOf(raw.questions, maxPlanQuestions);
+  if (questions.length === 0) return undefined;
+  const scope = isObject(raw.scope) ? raw.scope : {};
+  const types = textsOf(scope.types, maxPlanScopeItems);
+  const bodies = textsOf(scope.bodies, maxPlanScopeItems);
+  const years = yearsOf(scope.years);
+  const columns = textsOf(raw.columns, maxPlanColumns);
+  const estimate = raw.estimateSeconds;
+  return {
+    questions,
+    scope: {
+      ...(types.length ? { types } : {}),
+      ...(bodies.length ? { bodies } : {}),
+      ...(years.length ? { years } : {}),
+    },
+    ...(columns.length ? { columns } : {}),
+    format: oneOf(raw.format, planFormats, 'answer'),
+    depth: oneOf(raw.depth, planDepths, 'thorough'),
+    ...(typeof estimate === 'number' && Number.isFinite(estimate) && estimate > 0
+      ? { estimateSeconds: Math.round(estimate) }
+      : {}),
+  };
+};
+
+export const planPart = (plan: ResearchPlan): Part => ({
+  mime: PLAN_MIME,
+  body: { kind: 'json', json: { plan } },
+});
+
+export const planFrom = (parts: readonly Part[]): ResearchPlan | undefined => {
+  for (const p of parts)
+    if (p.mime === PLAN_MIME && p.body.kind === 'json' && isObject(p.body.json)) {
+      const plan = planOf(p.body.json.plan);
+      if (plan) return plan;
+    }
+  return undefined;
+};

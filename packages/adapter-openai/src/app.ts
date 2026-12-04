@@ -26,6 +26,7 @@ import {
   quotaExhaustedProblem,
   type Kernel,
   type Run,
+  type UserContext,
 } from '@genai/kernel';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -190,6 +191,7 @@ export interface AskConversations {
         instructions?: string;
         /** The id of that project: its documents are searched in the turn, never one from the request. */
         project?: string;
+        context?: UserContext;
       }
     | { ok: false; code: string; message: string }
   >;
@@ -974,6 +976,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const attachments = read.map((d) => d.name);
     let conversationId: string | undefined;
     let userInstructions: string | undefined;
+    let userContext: UserContext | undefined;
     let project: string | undefined;
     let history = split.history;
     const fresh = typeof requestedConversation !== 'string';
@@ -996,6 +999,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       conversationId = opened.id;
       history = opened.history;
       userInstructions = opened.instructions;
+      userContext = opened.context;
       project = opened.project;
     }
     let stored: Awaited<ReturnType<RuntimeDocumentStore['store']>> | undefined;
@@ -1041,6 +1045,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           entryPoint: 'openai',
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
+          ...(userContext ? { userContext } : {}),
           ...(project ? { project } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
         });

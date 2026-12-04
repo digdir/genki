@@ -81,4 +81,13 @@ export const platformBlocks = defineNamespace({
   blockCallOperationName: 'Kall en operasjon',
   blockCallOperationDescription:
     'Kaller en gjennomgått type modellkall på en av modellene til tjenesten, med verdier fra flyten. Kallet følger rammene til tjenesten og blir maskert, målt og logget.',
+  blockCellCheckName: 'Sjekk cellene mot kildene',
+  blockCellCheckDescription: 'Kommer: tømmer en tabellcelle som kildene ikke støtter.',
+  blockResearchFigureName: 'Lag figur med kilder',
+  blockResearchFigureDescription:
+    'Kommer: viser en uthentet tabell som figur, med kilden til hver celle.',
+  blockPlanName: 'Lag en plan',
+  blockPlanDescription: 'Kommer: foreslår en plan brukeren kan endre før et langt søk.',
+  blockRefineName: 'Juster svaret',
+  blockRefineDescription: 'Kommer: skriver forrige svar om fra kildene det allerede leste.',
 });

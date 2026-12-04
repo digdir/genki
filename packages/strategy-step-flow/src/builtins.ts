@@ -1,9 +1,13 @@
 import { BlockRegistry } from './blocks.js';
 import { agent2Block } from './blocks/agent2.js';
+import { cellCheckBlock } from './blocks/cell-check.js';
 import { agentBlock, approvalBlock, routeBlock, templateBlock } from './blocks/control.js';
 import { documentsBlock, readDocumentBlock } from './blocks/documents.js';
 import { classifyBlock, extractBlock, modelBlock } from './blocks/model.js';
 import { callOperationBlock } from './blocks/operation.js';
+import { planBlock } from './blocks/plan.js';
+import { refineBlock } from './blocks/refine.js';
+import { researchFigureBlock } from './blocks/research-figure.js';
 import {
   answerBlock,
   evidenceGateBlock,
@@ -37,4 +41,8 @@ export const builtinBlocks = () =>
     .register(readDocumentBlock)
     .register(tableBlock)
     .register(toolBlock)
-    .register(callOperationBlock);
+    .register(callOperationBlock)
+    .register(cellCheckBlock)
+    .register(researchFigureBlock)
+    .register(planBlock)
+    .register(refineBlock);

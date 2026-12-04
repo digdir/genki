@@ -4,11 +4,13 @@ import {
   effectiveTheme,
   isDefaultTheme,
   isShellMainInverted,
+  serviceThemeLayer,
   themeColorNames,
   themeFonts,
   themeLayer,
   themeLayerFromConfig,
   type EffectiveTheme,
+  type ServiceThemeLayer,
   type ThemeConfigResult,
   type ThemeColorName,
   type ThemeLayer,
@@ -151,8 +153,12 @@ const contrastProblems = (theme: EffectiveTheme, path: string): ValidationError[
         }),
     }));
 
-export const layerProblems = (layer: unknown, path: string): ValidationError[] => {
-  const parsed = themeLayer.safeParse(layer);
+export const layerProblems = (
+  layer: unknown,
+  path: string,
+  schema: typeof themeLayer | typeof serviceThemeLayer = themeLayer,
+): ValidationError[] => {
+  const parsed = schema.safeParse(layer);
   return parsed.success
     ? []
     : parsed.error.issues.map((issue) => ({
@@ -171,16 +177,16 @@ const configProblem = (result: Exclude<ThemeConfigResult, { ok: true }>): Valida
         : t('problems.themeConfigInvalid'),
 });
 
-export const givenLayer = (body: {
-  theme?: unknown;
-  config?: unknown;
-}): { layer: ThemeLayer } | { errors: ValidationError[] } => {
+export const givenLayer = (
+  body: { theme?: unknown; config?: unknown },
+  schema: typeof themeLayer | typeof serviceThemeLayer = themeLayer,
+): { layer: ServiceThemeLayer } | { errors: ValidationError[] } => {
   if (body.config !== undefined) {
     const result = themeLayerFromConfig(body.config);
     return result.ok ? { layer: result.layer } : { errors: [configProblem(result)] };
   }
-  const shape = layerProblems(body.theme, 'theme');
-  return shape.length > 0 ? { errors: shape } : { layer: themeLayer.parse(body.theme) };
+  const shape = layerProblems(body.theme, 'theme', schema);
+  return shape.length > 0 ? { errors: shape } : { layer: schema.parse(body.theme) };
 };
 
 export const themeProblems = (theme: EffectiveTheme, path: string): ValidationError[] => {
@@ -295,12 +301,13 @@ export interface HostTheme {
   css: string | null;
   colorScheme: EffectiveTheme['colorScheme'];
   shell: EffectiveTheme['shell'];
+  decorations?: EffectiveTheme['decorations'];
 }
 
 export const hostThemeOf = async (
   deps: { configEntries: ConfigEntryStore; stylesheets: ThemeStylesheets },
   tenant: string,
-  own: ThemeLayer | undefined,
+  own: ServiceThemeLayer | undefined,
   environment: string,
 ): Promise<HostTheme | null> => {
   const organisation = await organisationThemeOf(
@@ -315,6 +322,7 @@ export const hostThemeOf = async (
     css: hash ? stylesheetPath(hash) : null,
     colorScheme: theme.colorScheme,
     shell: theme.shell,
+    ...(theme.decorations ? { decorations: theme.decorations } : {}),
   };
 };
 
@@ -322,10 +330,10 @@ type Tree = Record<string, unknown>;
 const isRecord = (value: unknown): value is Tree =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const ownThemeOf = (definition: unknown): ThemeLayer | undefined => {
+const ownThemeOf = (definition: unknown): ServiceThemeLayer | undefined => {
   const spec = isRecord(definition) && isRecord(definition.spec) ? definition.spec : undefined;
   const shown = spec && isRecord(spec.interface) ? spec.interface : undefined;
-  return shown && isRecord(shown.theme) ? (shown.theme as ThemeLayer) : undefined;
+  return shown && isRecord(shown.theme) ? (shown.theme as ServiceThemeLayer) : undefined;
 };
 
 const hasLayout = (definition: unknown) => {
@@ -342,12 +350,13 @@ const problemOf = (
 ) =>
   c.json({ type, title, status, errors }, status, { 'content-type': 'application/problem+json' });
 
-const changed = (layer: ThemeLayer) =>
+const changed = (layer: ServiceThemeLayer) =>
   Object.keys(layer.colors ?? {}).length +
   (layer.borderRadius === undefined ? 0 : 1) +
   (layer.typography?.fontFamily === undefined ? 0 : 1) +
   (layer.colorScheme === undefined ? 0 : 1) +
-  Object.keys(layer.shell ?? {}).length;
+  Object.keys(layer.shell ?? {}).length +
+  (layer.decorations?.christmas ? 1 : 0);
 
 export const themesModule: PlatformModuleFactory = (deps) => {
   const stylesheets = stylesheetsOf(deps.configEntries);
@@ -359,7 +368,7 @@ export const themesModule: PlatformModuleFactory = (deps) => {
     const own = ownThemeOf(definition);
     if (d?.kind !== 'Service' || !own || typeof d.metadata?.tenant !== 'string') return [];
     const path = 'spec.interface.theme';
-    const shape = layerProblems(own, path);
+    const shape = layerProblems(own, path, serviceThemeLayer);
     if (shape.length > 0) return shape;
     const theme = effectiveTheme(
       await organisationThemeOf(deps.configEntries, d.metadata.tenant),
@@ -370,7 +379,10 @@ export const themesModule: PlatformModuleFactory = (deps) => {
     return problems;
   };
 
-  const view = async (layer: ThemeLayer | null, below: (ThemeLayer | null)[] = []) => {
+  const view = async (
+    layer: ServiceThemeLayer | null,
+    below: (ServiceThemeLayer | null)[] = [],
+  ) => {
     const theme = effectiveTheme(...below, layer);
     const hash = await stylesheets.ensure(theme);
     return { own: layer, theme, css: hash ? stylesheetPath(hash) : null };
@@ -426,7 +438,8 @@ export const themesModule: PlatformModuleFactory = (deps) => {
           if (!found || !hasLayout(found.definition)) continue;
           const draft = (await drafts.draftOf(tenant, summary.id))?.spec.definition;
           const given = ownThemeOf(draft ?? found.definition);
-          const own = given && layerProblems(given, 'theme').length === 0 ? given : null;
+          const own =
+            given && layerProblems(given, 'theme', serviceThemeLayer).length === 0 ? given : null;
           const name = (found.definition as { metadata?: { name?: string } }).metadata?.name;
           services.push({
             id: `service/${summary.id}`,
@@ -503,7 +516,10 @@ export const themesModule: PlatformModuleFactory = (deps) => {
         const body = (await c.req.json().catch(() => undefined)) as
           { theme?: unknown; config?: unknown; layer?: unknown } | undefined;
         const layer = body?.layer === 'service' ? 'service' : 'organisation';
-        const given = givenLayer({ theme: body?.theme ?? {}, config: body?.config });
+        const given = givenLayer(
+          { theme: body?.theme ?? {}, config: body?.config },
+          layer === 'service' ? serviceThemeLayer : themeLayer,
+        );
         if ('errors' in given)
           return problemOf(c, 422, t('problems.themeInvalidTitle'), given.errors, themeInvalidType);
         const own = given.layer;
@@ -699,7 +715,7 @@ export const themeChecks = (configEntries: ConfigEntryStore) => {
   const stylesheets = stylesheetsOf(configEntries);
   return {
     stylesheets,
-    hostTheme: (tenant: string, own: ThemeLayer | undefined, environment: string) =>
+    hostTheme: (tenant: string, own: ServiceThemeLayer | undefined, environment: string) =>
       hostThemeOf({ configEntries, stylesheets }, tenant, own, environment),
   };
 };

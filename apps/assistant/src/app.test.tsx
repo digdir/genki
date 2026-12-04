@@ -924,6 +924,65 @@ describe('the assistant host', () => {
     ).toBe('320px');
   });
 
+  describe('Christmas decorations', () => {
+    const drawIn = async (theme: unknown) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 10, 12));
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+      const fetcher = signedIn(nextLayout, {
+        '/api/v1/hosts/ka.example.no': () => json({ ...view, theme }),
+      });
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+        </LocaleProvider>,
+      );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+      return {
+        dressed: document.querySelector('.uib-shell')?.classList.contains('uib-christmas'),
+        lights: document.querySelector('.christmas-lights'),
+        snow: document.querySelector('.christmas-snow'),
+      };
+    };
+    const plain = { css: null, colorScheme: 'auto', shell: {} };
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('dresses the assistant only when the service turned them on, and not after their end date', async () => {
+      expect(await drawIn(null)).toEqual({ dressed: false, lights: null, snow: null });
+      cleanup();
+      expect(await drawIn(plain)).toEqual({ dressed: false, lights: null, snow: null });
+      cleanup();
+      const on = await drawIn({ ...plain, decorations: { christmas: true } });
+      expect(on.dressed).toBe(true);
+      expect(on.lights?.getAttribute('aria-hidden')).toBe('true');
+      expect(on.snow).not.toBeNull();
+      cleanup();
+      expect(
+        await drawIn({ ...plain, decorations: { christmas: true, until: '2026-12-09' } }),
+      ).toEqual({ dressed: false, lights: null, snow: null });
+    });
+
+    it('lets no snow fall when the reader prefers reduced motion', async () => {
+      vi.stubGlobal(
+        'matchMedia',
+        (query: string) =>
+          ({
+            matches: query.includes('prefers-reduced-motion'),
+            media: query,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          }) as unknown as MediaQueryList,
+      );
+      const on = await drawIn({ ...plain, decorations: { christmas: true } });
+      expect(on.dressed).toBe(true);
+      expect(on.snow).toBeNull();
+    });
+  });
+
   it('draws the reader for a login without a name, named by the organisation the login gave', async () => {
     const fetcher = signedIn(
       nextLayout,

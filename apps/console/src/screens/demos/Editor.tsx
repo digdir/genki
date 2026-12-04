@@ -29,6 +29,8 @@ import { DialogError, ReasonDialog } from '../../ui';
 import { commandsText, describeCommand, parseCommands } from './commands';
 import {
   appLabel,
+  ServiceAppPicker,
+  startPathOf,
   audienceLabel,
   canRecord,
   clock,
@@ -442,7 +444,10 @@ const EditorForm = ({
               <Select
                 id="demo-app"
                 value={draft.spec.app}
-                onChange={(e) => setSpec({ app: e.target.value as DemoApp })}
+                onChange={(e) => {
+                  const app = e.target.value as DemoApp;
+                  setSpec({ app, path: startPathOf(app) });
+                }}
               >
                 {(Object.keys(appLabel) as DemoApp[]).map((a) => (
                   <Select.Option key={a} value={a}>
@@ -451,6 +456,14 @@ const EditorForm = ({
                 ))}
               </Select>
             </div>
+            {draft.spec.app === 'service-app' ? (
+              <ServiceAppPicker
+                api={api}
+                id="demo-service"
+                value={draft.spec.service}
+                onChange={(service) => setSpec({ service })}
+              />
+            ) : null}
             <div className="field">
               <Label htmlFor="demo-color-scheme">{t('demos.fieldColorScheme')}</Label>
               <Select

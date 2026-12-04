@@ -261,6 +261,7 @@ const AssistantPane = ({
       layout={shown}
       refBlocks={refBlocks}
       shellSizes={host.theme?.shell}
+      decorations={host.theme?.decorations}
       service={host.service}
       tenant={host.tenant}
       profile={profile}

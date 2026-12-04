@@ -57,6 +57,7 @@ import type { TrackedWork } from './tracked-work.js';
 import type { InboxItem } from './operator-inbox.js';
 import type { Assembly } from './assembly.js';
 import type { LiveDrafts } from './live-drafts/module.js';
+import type { DemoServiceApps } from './demo-service-apps.js';
 
 export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   platformTenant: string;
@@ -107,6 +108,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: WorkloadTrust;
   demoRecorderJob?: (recording: string) => Promise<void>;
+  demoServiceApps?: DemoServiceApps;
   /** Resolves a tenant's secret references, only for the hosts each secret is set for. */
   tenantSecrets?: TenantSecrets;
   /** The egress rules every outbound call to a tenant's own endpoint follows (ADR 0015). */

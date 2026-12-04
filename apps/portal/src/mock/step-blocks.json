@@ -628,6 +628,35 @@
     }
   },
   {
+    "ref": "cell-check@1",
+    "name": "cell-check",
+    "version": "1",
+    "description": "Check each table cell against its own excerpts and empty the unsupported ones (not built yet)",
+    "title": {
+      "nb": "Sjekk cellene mot kildene",
+      "en": "Check the cells against the sources"
+    },
+    "summary": {
+      "nb": "Kommer: tømmer en tabellcelle som kildene ikke støtter.",
+      "en": "Coming: empties a table cell the sources do not support."
+    },
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "classify@1",
     "name": "classify",
     "version": "1",
@@ -1268,6 +1297,42 @@
     }
   },
   {
+    "ref": "plan@1",
+    "name": "plan",
+    "version": "1",
+    "description": "Propose a research plan the user can edit before the run starts (not built yet)",
+    "title": {
+      "nb": "Lag en plan",
+      "en": "Make a plan"
+    },
+    "summary": {
+      "nb": "Kommer: foreslår en plan brukeren kan endre før et langt søk.",
+      "en": "Coming: proposes a plan the user can change before a long search."
+    },
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        }
+      },
+      "required": ["plan"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "read-document@1",
     "name": "read-document",
     "version": "1",
@@ -1357,6 +1422,40 @@
         }
       },
       "required": ["document", "chunks"],
+      "additionalProperties": {}
+    }
+  },
+  {
+    "ref": "refine@1",
+    "name": "refine",
+    "version": "1",
+    "description": "Rewrite the previous answer from the excerpts it already read (not built yet)",
+    "title": {
+      "nb": "Juster svaret",
+      "en": "Refine the answer"
+    },
+    "summary": {
+      "nb": "Kommer: skriver forrige svar om fra kildene det allerede leste.",
+      "en": "Coming: rewrites the previous answer from the sources it already read."
+    },
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"],
       "additionalProperties": {}
     }
   },
@@ -1469,6 +1568,42 @@
         }
       },
       "required": ["chunks", "contextDocs"],
+      "additionalProperties": {}
+    }
+  },
+  {
+    "ref": "research-figure@1",
+    "name": "research-figure",
+    "version": "1",
+    "description": "Turn an extracted table into a figure that shows the source of each cell (not built yet)",
+    "title": {
+      "nb": "Lag figur med kilder",
+      "en": "Make a figure with sources"
+    },
+    "summary": {
+      "nb": "Kommer: viser en uthentet tabell som figur, med kilden til hver celle.",
+      "en": "Coming: shows an extracted table as a figure, with the source of each cell."
+    },
+    "input": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "figure": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        }
+      },
+      "required": ["figure"],
       "additionalProperties": {}
     }
   },

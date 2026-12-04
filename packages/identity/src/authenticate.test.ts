@@ -49,3 +49,33 @@ describe('authentication per request', () => {
     expect(calls.verify).toBe(2);
   });
 });
+
+describe('an ambient principal', () => {
+  const ambient = {
+    kind: 'employee',
+    issuer: 'urn:genai:demo-recorder',
+    subject: 'demo:x',
+  } as const;
+  const auth = createAuthenticator({
+    verifier: {
+      verify: async () => ({
+        principal: { kind: 'employee', issuer: 'http://ansattporten.test', subject: 'kari' },
+      }),
+    },
+    ambient: () => ambient,
+  });
+
+  it('never stands in for a credential the request presents', async () => {
+    const withToken = await auth.principalOf(request());
+    const withKey = await auth.check(
+      new Request('https://api.test/models', { headers: { 'x-api-key': 'gp_x' } }),
+    );
+
+    expect(withToken?.subject).toBe('kari');
+    expect(withKey.ok).toBe(false);
+  });
+
+  it('is the principal of a request with no credential', async () => {
+    expect(await auth.principalOf(new Request('https://api.test/models'))).toEqual(ambient);
+  });
+});

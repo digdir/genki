@@ -8,6 +8,7 @@ import {
   Label,
   Paragraph,
   Select,
+  Switch,
   Tag,
   Textarea,
   Textfield,
@@ -74,6 +75,7 @@ const clean = (own: ThemeLayer): ThemeLayer => ({
   ...(own.typography?.fontFamily ? { typography: own.typography } : {}),
   ...(own.colorScheme ? { colorScheme: own.colorScheme } : {}),
   ...(own.shell && Object.keys(own.shell).length > 0 ? { shell: own.shell } : {}),
+  ...(own.decorations?.christmas ? { decorations: own.decorations } : {}),
 });
 
 const changedFields = (before: ThemeLayer, after: ThemeLayer, t: T) => [
@@ -86,6 +88,9 @@ const changedFields = (before: ThemeLayer, after: ThemeLayer, t: T) => [
   ...shellNames
     .filter((n) => before.shell?.[n] !== after.shell?.[n])
     .map((n) => t(`theme.${n}` as PlainKey)),
+  ...(JSON.stringify(before.decorations) === JSON.stringify(after.decorations)
+    ? []
+    : [t('theme.christmas')]),
 ];
 
 const shownPairs = (pairs: ContrastPair[], scheme: ColorScheme) =>
@@ -168,6 +173,7 @@ const ThemeEditor = ({
     radius: useId(),
     font: useId(),
     scheme: useId(),
+    until: useId(),
     paste: useId(),
   };
   const fixed = entry.layer === 'default';
@@ -213,6 +219,7 @@ const ThemeEditor = ({
         ? null
         : t('theme.schemePart', { value: t(`theme.${layer.colorScheme}`).toLowerCase() }),
       layer?.shell && Object.keys(layer.shell).length > 0 ? t('theme.shellPart') : null,
+      layer?.decorations?.christmas ? t('theme.christmasPart') : null,
     ].filter((part): part is string => part !== null);
     if (rest.length === 0)
       return colors === 1
@@ -335,7 +342,7 @@ const ThemeEditor = ({
     setError(undefined);
     onStart();
     const next = clean(own);
-    const fields = changedFields(start, next, t).join(', ');
+    const fields = changedFields(clean(start), next, t).join(', ');
     try {
       if (entry.layer === 'organisation') {
         const reason = t('theme.reasonOrganisation', { fields });
@@ -578,6 +585,43 @@ const ThemeEditor = ({
                 </ToggleGroup>
               </Field>
             </div>
+            {entry.layer === 'service' ? (
+              <div className="theme-options">
+                <Switch
+                  data-size="sm"
+                  label={t('theme.christmas')}
+                  checked={own.decorations?.christmas === true}
+                  onChange={(e) =>
+                    setOwn((current) =>
+                      e.target.checked
+                        ? { ...current, decorations: { christmas: true } }
+                        : Object.fromEntries(
+                            Object.entries(current).filter(([key]) => key !== 'decorations'),
+                          ),
+                    )
+                  }
+                />
+                {own.decorations?.christmas ? (
+                  <Field data-size="sm">
+                    <Label htmlFor={ids.until}>{t('theme.christmasUntil')}</Label>
+                    <Input
+                      id={ids.until}
+                      type="date"
+                      value={own.decorations.until ?? ''}
+                      onChange={(e) =>
+                        setOwn((current) => ({
+                          ...current,
+                          decorations: {
+                            christmas: true,
+                            ...(e.target.value ? { until: e.target.value } : {}),
+                          },
+                        }))
+                      }
+                    />
+                  </Field>
+                ) : null}
+              </div>
+            ) : null}
           </Card>
 
           <Card data-color="neutral" className="theme-panel">

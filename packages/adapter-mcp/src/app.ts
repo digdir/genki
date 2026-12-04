@@ -9,7 +9,13 @@ import {
   type Part,
   type Principal,
 } from '@genai/contracts';
-import { KernelError, quotaExhaustedProblem, type Kernel, type Run } from '@genai/kernel';
+import {
+  KernelError,
+  quotaExhaustedProblem,
+  type Kernel,
+  type Run,
+  type UserContext,
+} from '@genai/kernel';
 import { progressTracker } from './progress.js';
 import {
   discoverTtlMs,
@@ -80,6 +86,7 @@ export type OpenedConversation =
       history: History[];
       /** The goal of the caller's own project the thread is in, read on the server. */
       instructions?: string;
+      context?: UserContext;
     }
   | { ok: false; code: string; message: string };
 
@@ -356,6 +363,7 @@ export const createMcpApp = (options: McpAppOptions) => {
       const requested = nonEmpty(args.conversation_id);
       let conversationId: string;
       let userInstructions: string | undefined;
+      let userContext: UserContext | undefined;
       let history: History[] = [];
       if (options.conversations) {
         const opened = await options.conversations.open(hooks.request, {
@@ -366,6 +374,7 @@ export const createMcpApp = (options: McpAppOptions) => {
         conversationId = opened.id;
         history = opened.history;
         userInstructions = opened.instructions;
+        userContext = opened.context;
       } else {
         conversationId = requested ?? newConversation();
         if (requested) history = await loadHistory(principal, requested);
@@ -395,6 +404,7 @@ export const createMcpApp = (options: McpAppOptions) => {
             thread: conversationId,
             entryPoint: 'mcp',
             ...(userInstructions ? { userInstructions } : {}),
+            ...(userContext ? { userContext } : {}),
             ...(entry.environment ? { environment: entry.environment } : {}),
           },
         );

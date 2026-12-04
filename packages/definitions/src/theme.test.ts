@@ -4,6 +4,7 @@ import {
   effectiveTheme,
   isDefaultTheme,
   isShellMainInverted,
+  serviceThemeLayer,
   themeLayer,
   themeLayerFromConfig,
 } from './theme.js';
@@ -51,6 +52,22 @@ describe('theme layers', () => {
     expect(isDefaultTheme(effectiveTheme({ colorScheme: 'dark' }))).toBe(true);
     expect(isDefaultTheme(effectiveTheme({ borderRadius: 0 }))).toBe(false);
     expect(isDefaultTheme(effectiveTheme({ shell: { primaryWidth: 300 } }))).toBe(true);
+  });
+
+  it('has no Christmas decorations unless the service’s own layer turns them on', () => {
+    expect(effectiveTheme(null, { colorScheme: 'dark' }).decorations).toBeUndefined();
+    expect(effectiveTheme(null, { decorations: { christmas: false } }).decorations).toBeUndefined();
+    expect(effectiveTheme(null, { decorations: { christmas: true } }).decorations).toEqual({
+      christmas: true,
+    });
+    expect(themeLayer.safeParse({ decorations: { christmas: true } }).success).toBe(false);
+    expect(
+      serviceThemeLayer.safeParse({ decorations: { christmas: true, until: '2027-01-06' } })
+        .success,
+    ).toBe(true);
+    expect(
+      serviceThemeLayer.safeParse({ decorations: { christmas: true, until: '6. januar' } }).success,
+    ).toBe(false);
   });
 
   it('refuses any key Designsystemet’s theme has that genki does not take', () => {
