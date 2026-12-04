@@ -1,3 +1,4 @@
+import type { ResearchPlan } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   baseConfig,
@@ -12,7 +13,7 @@ import {
 import type { AgentLoopRuntimeConfig } from './index.js';
 import { covers, uncoveredQuestions } from './plan-coverage.js';
 
-const plan = {
+const plan: ResearchPlan = {
   questions: [
     'Hva sier Skatteetaten om kunstig intelligens?',
     'Hva sier Lånekassen om kunstig intelligens?',
@@ -63,7 +64,7 @@ const runPlan = (config: AgentLoopRuntimeConfig, withPlan = true) =>
     config,
     question: 'Hva sier årsrapportene om KI?',
     retrieval: retrieval({}, store).impl,
-    ...(withPlan ? { data: { plan } } : {}),
+    ...(withPlan ? { steering: { plan } } : {}),
     scripts: { primary: { loop }, fallback: { loop: [] } },
   });
 
@@ -73,7 +74,7 @@ describe('plan-covered@1', () => {
 
     expect(out.loops).toHaveLength(5);
     expect(systemMessages(out.loops[3])).toContainEqual(
-      expect.stringContaining('- Hva sier Lånekassen om kunstig intelligens?'),
+      expect.stringContaining('Sub-question 2 of the plan'),
     );
     expect(out.text).toContain('Lånekassen');
     expect(out.notices).toContainEqual({ stage: 'plan-coverage', questions: 2, uncovered: [] });
@@ -84,7 +85,7 @@ describe('plan-covered@1', () => {
       config: plainLoop('plan-covered'),
       question: 'Hva sier årsrapportene om KI?',
       retrieval: retrieval({}, store).impl,
-      data: {
+      steering: {
         plan: { ...plan, questions: [...plan.questions, 'Hva sier Statens vegvesen om droner?'] },
       },
       scripts: {
@@ -113,9 +114,31 @@ describe('plan-covered@1', () => {
     const out = await runPlan(plainLoop());
 
     expect(out.loops).toHaveLength(3);
-    expect(String(out.loops[0]?.messages[0]?.content)).toContain(
-      '1. Hva sier Skatteetaten om kunstig intelligens?',
-    );
+    expect(String(out.loops[0]?.messages[0]?.content)).toContain('sub-questions of their plan');
+    expect(out.notices.some((n) => n.stage === 'plan-coverage')).toBe(false);
+  });
+
+  it('the plan’s own words never reach the system message, only the checked question', async () => {
+    const out = await runPlan(plainLoop('plan-covered'));
+    const [system, user] = out.loops[0]?.messages ?? [];
+
+    expect(system?.role).toBe('system');
+    expect(String(system?.content)).not.toContain('Skatteetaten');
+    expect(user?.role).toBe('user');
+    expect(String(user?.content)).toBe('Hva sier årsrapportene om KI?');
+  });
+
+  it('a plan in the caller’s data is ignored: only the server sets a turn’s plan', async () => {
+    const out = await run({
+      config: plainLoop('plan-covered'),
+      question: 'Hva sier årsrapportene om KI?',
+      retrieval: retrieval({}, store).impl,
+      data: { plan },
+      scripts: { primary: { loop }, fallback: { loop: [] } },
+    });
+
+    expect(out.loops).toHaveLength(3);
+    expect(String(out.loops[0]?.messages[0]?.content)).not.toContain('plan');
     expect(out.notices.some((n) => n.stage === 'plan-coverage')).toBe(false);
   });
 
@@ -123,7 +146,7 @@ describe('plan-covered@1', () => {
     const out = await runPlan(plainLoop('plan-covered'), false);
 
     expect(out.loops).toHaveLength(3);
-    expect(String(out.loops[0]?.messages[0]?.content)).not.toContain('approved this plan');
+    expect(String(out.loops[0]?.messages[0]?.content)).not.toContain('sub-questions of their plan');
   });
 
   it('a question counts as covered only by a text with its terms', () => {

@@ -428,7 +428,7 @@ A service built on the `sparring` technique may answer a broad question with a p
 }
 ```
 
-Show the plan so the user can change, remove or add a sub-question and change the scope and format, then send it back with the next question in the same conversation as `genai_plan`. Unknown fields are dropped; a plan without a question answers `400 invalid_plan`. The plan is written into the stored question text, so the thread shows what was asked.
+Show the plan so the user can change, remove or add a sub-question and change the scope and format, then send it back with the next question in the same conversation as `genai_plan`. Unknown fields are dropped; a plan without a question answers `400 invalid_plan`. The plan is written into the stored question text, so the thread shows what was asked, and it goes through the same input checks as the question. Only `genai_plan` on `/v1/chat/completions` starts a plan: `plan` or `refine` in tool-call arguments, A2A data parts or MCP arguments is ignored.
 
 **Refine.** Under a finished answer with sources, send a short question (the chip's label) with `genai_refine` in the same conversation:
 
@@ -438,7 +438,8 @@ Show the plan so the user can change, remove or add a sub-question and change th
 
 - `ask` is `shorter`, `longer`, `bullets`, `table` or `scope`; `scope` also needs `scope`, a document type from the answer's sources (`document_type`), and keeps only those excerpts.
 - The platform reads the answer and the excerpts it cited from the caller's own conversation, never from the request, and rewrites from them without searching. Every claim is checked against those excerpts again.
-- Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold answers `404 answer_not_found`.
+- Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
+- To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
 ### Memory
 

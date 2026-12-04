@@ -88,7 +88,6 @@ spec:
               input:
                 query: '{{input.query}}'
                 history: '{{input.history}}'
-                plan: '{{input.plan}}'
               params:
                 stop:
                   budget: { searches: 6, reads: 9, readChars: 36000 }

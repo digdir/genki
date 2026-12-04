@@ -9,7 +9,7 @@ import {
   type StepFlowDefinition,
 } from '@genai/definitions';
 import { z } from 'zod';
-import { createKernel, type PortProvider, type Strategy } from '@genai/kernel';
+import { createKernel, type PortProvider, type Strategy, type TurnSteering } from '@genai/kernel';
 import { ModelError, type ChatRequest, type ChatResult, type ModelPort } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import { builtinBlocks } from './builtins.js';
@@ -140,6 +140,7 @@ export interface RunOptions {
   strategy?: Record<string, unknown>;
   blocks?: BlockRegistry;
   fallback?: boolean;
+  steering?: TurnSteering;
 }
 
 export const setup = (options: RunOptions) => {
@@ -212,7 +213,12 @@ export const run = async (
   input: Input = { parts: [textPart('Hva sier kildene?')] },
 ) => {
   const { kernel, models } = setup(options);
-  const started = await kernel.invoke(kari, 'flow', input);
+  const started = await kernel.invoke(
+    kari,
+    'flow',
+    input,
+    options.steering ? { steering: options.steering } : {},
+  );
   const result = await started.result.catch((e: unknown) => e);
   const events = await collect(started.events);
   const task = await kernel.task(kari, started.task);

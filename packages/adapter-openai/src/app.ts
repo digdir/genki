@@ -25,6 +25,7 @@ import {
   KernelError,
   mediaAttachments,
   quotaExhaustedProblem,
+  withoutSteering,
   type Kernel,
   type Run,
   type UserContext,
@@ -209,7 +210,13 @@ export interface AskConversations {
   discard?(request: Request, conversationId: string): Promise<void>;
   owns?(request: Request, conversationId: string): Promise<boolean>;
   /** The caller's own answer of that task in the thread, with the sources it cited. */
-  cited?(request: Request, conversationId: string, task: string): Promise<CitedAnswer | undefined>;
+  /** Only from a conversation of this service, so excerpts never reach another service's model. */
+  cited?(
+    request: Request,
+    conversationId: string,
+    task: string,
+    agentId: string,
+  ): Promise<CitedAnswer | undefined>;
 }
 
 export interface FilterIssue {
@@ -1027,6 +1034,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         c.req.raw,
         conversationId,
         askedRefine.refine.of,
+        resolved.entry.agentId ?? resolved.entry.id,
       );
       if (!earlier)
         return fail(c, 'answer_not_found', 'No answer of that task in this conversation.', 404);
@@ -1067,11 +1075,9 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     > => {
       const input: Input = {
         data: {
-          ...values,
+          ...withoutSteering(values),
           query,
           history,
-          ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
-          ...(refine ? { refine } : {}),
           ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
         },
         parts: [fields?.length ? formTextPart(query) : textPart(query), ...documentParts],
@@ -1083,6 +1089,14 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
           ...(userContext ? { userContext } : {}),
+          ...(askedPlan.plan || refine
+            ? {
+                steering: {
+                  ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
+                  ...(refine ? { refine } : {}),
+                },
+              }
+            : {}),
           ...(project ? { project } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
         });
@@ -1622,7 +1636,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           principal,
           resolved.entry.capability,
           {
-            data: { ...args, ...values, query },
+            data: { ...withoutSteering({ ...args, ...values }), query },
             parts: [form?.length ? formTextPart(query) : textPart(query)],
           },
           {

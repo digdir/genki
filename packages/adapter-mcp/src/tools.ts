@@ -8,6 +8,7 @@ import {
   type Part,
   type Principal,
 } from '@genai/contracts';
+import { withoutSteering } from '@genai/kernel';
 
 export interface CapabilityEntry {
   id: string;
@@ -397,7 +398,7 @@ export const defaultInput = (
   history: History[],
 ): Input => ({
   ...(query ? { parts: [{ mime: 'text/plain', body: { kind: 'text', text: query } }] } : {}),
-  data: { ...args, query: query ?? '', history },
+  data: { ...withoutSteering(args), query: query ?? '', history },
 });
 
 export interface ToolOutput {

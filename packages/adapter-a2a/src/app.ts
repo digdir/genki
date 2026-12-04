@@ -9,7 +9,13 @@ import {
   type Principal,
   type Task,
 } from '@genai/contracts';
-import { KernelError, quotaExhaustedProblem, type Kernel, type Run } from '@genai/kernel';
+import {
+  KernelError,
+  quotaExhaustedProblem,
+  withoutSteering,
+  type Kernel,
+  type Run,
+} from '@genai/kernel';
 import {
   a2aVersion,
   acceptsOutput,
@@ -379,7 +385,7 @@ export const createA2aApp = (options: A2aAppOptions) => {
           ...(fields?.length ? { meta: { inputFields: true } } : {}),
         },
       ],
-      data: { ...data, ...values, query, history },
+      data: { ...withoutSteering({ ...data, ...values }), query, history },
     };
     try {
       const run = await kernel.invoke(principal, entry.capability, input, {

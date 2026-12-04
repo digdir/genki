@@ -1,5 +1,5 @@
 import type { Event, Part, Principal } from '@genai/contracts';
-import { createKernel, type Capability, type PortProvider } from '@genai/kernel';
+import { createKernel, type Capability, type PortProvider, type TurnSteering } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort, ToolCall } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
 import {
@@ -304,6 +304,7 @@ export const run = async (opts: {
   history?: { role: 'user' | 'assistant'; text: string }[];
   overrides?: Record<string, unknown>;
   data?: Record<string, unknown>;
+  steering?: TurnSteering;
   parts?: Part[];
   now?: () => Date;
   loopOptions?: AgentLoopOptions;
@@ -340,7 +341,10 @@ export const run = async (opts: {
       },
       ...(opts.parts ? { parts: opts.parts } : {}),
     },
-    opts.environment ? { environment: opts.environment } : {},
+    {
+      ...(opts.environment ? { environment: opts.environment } : {}),
+      ...(opts.steering ? { steering: opts.steering } : {}),
+    },
   );
   const events: Event[] = [];
   for await (const e of started.events) events.push(e);

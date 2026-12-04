@@ -33,6 +33,8 @@ import {
   type InvocationContext,
   type MediaRef,
   type Strategy,
+  withoutSteering,
+  withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
 import { z } from 'zod';
@@ -560,7 +562,7 @@ class Runner {
       : frame.input;
     const child: Frame = {
       steps: {},
-      input: { ...frame.input, ...input },
+      input: { ...frame.input, ...withoutSteering(input) },
       vars: frame.vars,
       flows: [...frame.flows, ref],
     };
@@ -622,7 +624,7 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     );
     const frame: Frame = {
       steps: {},
-      input: withQuestion(inputScope(input), flow.spec.input),
+      input: withQuestion(withSteering(inputScope(input), ctx.steering), flow.spec.input),
       vars: { ...strategy.vars },
       flows: [strategy.flow],
     };

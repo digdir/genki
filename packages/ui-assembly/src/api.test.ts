@@ -152,7 +152,7 @@ describe('files sent with a question (#1170)', () => {
     expect(turns[0]?.attachments).toEqual(['rapport.pdf']);
   });
 
-  it('two refines with the same chip on different answers both stay after reload, a retried one does not', async () => {
+  it('two refines with the same chip on different answers both stay after reload, each with its answer, a retried one does not', async () => {
     const message = (id: string, role: 'user' | 'assistant', text: string, extra = {}) => ({
       id,
       role,
@@ -188,6 +188,12 @@ describe('files sent with a question (#1170)', () => {
       ['Hva sier Lånekassen?', 'Lånekassen svar.'],
       ['Kortere', 'Nav kort.'],
       ['Kortere', 'Lånekassen kort.'],
+    ]);
+    expect(turns.map((t) => t.steering?.refine?.of)).toEqual([
+      undefined,
+      undefined,
+      'task-1',
+      'task-2',
     ]);
   });
 });

@@ -1,4 +1,4 @@
-import { planOf, textPart, type Part } from '@genai/contracts';
+import { textPart, type Part } from '@genai/contracts';
 import { agent2Params, agentLoopConfigOf, slotFills } from '@genai/definitions';
 import type { Emitted } from '@genai/kernel';
 import { agentLoopConfig } from '@genai/strategy-agent-loop';
@@ -9,7 +9,6 @@ import { SOURCES_MIME } from './retrieval.js';
 const agentInput = z.looseObject({
   query: z.string().min(1),
   history: z.array(z.looseObject({ role: z.string(), text: z.string() })).optional(),
-  plan: z.unknown().optional(),
 });
 
 const params = agent2Params.extend({ fills: slotFills.optional() });
@@ -104,13 +103,12 @@ export const agent2Block: Block<z.infer<typeof agentInput>, Params> = {
       type: 'kernel.notice',
       data: { kind: 'step', step: ctx.step, stage: 'agent', variant: 'technique' },
     };
-    const plan = planOf(input.plan);
     let parts: Part[] = [];
     const seen: EvidenceTally = { read: new Set() };
     const run = agent.run(
       ctx.invocation,
       {
-        data: { query: input.query, history: input.history ?? [], ...(plan ? { plan } : {}) },
+        data: { query: input.query, history: input.history ?? [] },
         parts: [textPart(input.query)],
       },
       config,

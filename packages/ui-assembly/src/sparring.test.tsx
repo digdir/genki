@@ -61,6 +61,7 @@ const sources = [
 
 const fake = (
   answer: (params: AskParams) => Partial<Extract<StreamEvent, { type: 'done' }>['answer']>,
+  fails: (call: number) => boolean = () => false,
 ) => {
   const asked: AskParams[] = [];
   const api: AssistantApi = {
@@ -73,6 +74,7 @@ const fake = (
     loadAbout: vi.fn(async () => undefined),
     ask: async function* (params): AsyncGenerator<StreamEvent, void> {
       asked.push(params);
+      if (fails(asked.length)) throw new Error('network');
       if (!params.conversationId) yield { type: 'conversation', conversationId: 't-new' };
       const done = { id: 'a', text: 'Svar [1].', sources: [], citations: [], noAnswer: false };
       yield {
@@ -145,6 +147,41 @@ describe('sparring in the hosted assistant', () => {
     await waitFor(() => expect(asked).toHaveLength(2));
     expect(asked[1]?.refine).toEqual({ of: 'task-1', ask: 'scope', scope: 'Årsrapport' });
     expect(asked[1]?.question).toBe('Bare årsrapport');
+  });
+
+  it('regenerating a refine or a started plan sends the refine or plan again', async () => {
+    const { api, asked } = fake(
+      (params) =>
+        params.plan || params.refine ? { sources } : { text: 'Forslag til plan.', plan },
+      (call) => call === 2 || call === 4,
+    );
+    draw(api);
+    await ask('Hva hindrer datadeling?');
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+    });
+    await waitFor(() => expect(asked).toHaveLength(2));
+    const regenerateLast = async () => {
+      const buttons = await screen.findAllByRole('button', { name: 'Prøv igjen' });
+      await act(async () => {
+        fireEvent.click(buttons.at(-1) as HTMLElement);
+      });
+    };
+
+    await regenerateLast();
+    await waitFor(() => expect(asked).toHaveLength(3));
+    expect(asked[2]?.plan).toEqual(plan);
+
+    await act(async () => {
+      fireEvent.click(
+        (await screen.findAllByRole('button', { name: 'Kortere' })).at(-1) as HTMLElement,
+      );
+    });
+    await waitFor(() => expect(asked).toHaveLength(4));
+    await regenerateLast();
+    await waitFor(() => expect(asked).toHaveLength(5));
+    expect(asked[4]?.refine).toEqual(asked[3]?.refine);
+    expect(asked[4]?.question).toBe('Kortere');
   });
 
   it('no refine chips under an answer without sources, nor where the layout leaves them off', async () => {

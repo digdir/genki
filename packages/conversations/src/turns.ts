@@ -35,6 +35,7 @@ export interface ConversationTurns {
     request: Request,
     conversationId: string,
     task: string,
+    agentId: string,
   ): Promise<{ text: string; sources: MessageSource[] } | undefined>;
 }
 
@@ -120,9 +121,11 @@ export const conversationTurns = (
       const found = await ownerFor(request);
       return found ? (await store.get(found.owner, conversationId)) !== undefined : false;
     },
-    cited: async (request, conversationId, task) => {
+    cited: async (request, conversationId, task, agentId) => {
       const found = await ownerFor(request);
       if (!found) return undefined;
+      const conversation = await store.get(found.owner, conversationId).catch(() => undefined);
+      if (conversation?.agentId !== agentId) return undefined;
       const answer = (await store.messages(found.owner, conversationId))?.find(
         (m) => m.role === 'assistant' && m.task === task && !m.stopped,
       );

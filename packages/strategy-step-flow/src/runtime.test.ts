@@ -194,6 +194,29 @@ describe('step-flow runtime', () => {
     expect(bad.task.status).toBe('failed');
   });
 
+  it('a subflow keeps the turn’s plan and refine: a step cannot set them from other input', async () => {
+    const inner = steps('inner', [
+      { id: 'echo', block: 'template@1', input: { text: '{{input.refine.ask ?? "ingen"}}' } },
+    ]);
+    const outer = steps('outer', [
+      { id: 'call', subflow: 'inner@1', input: { refine: { ask: '{{input.query}}' } } },
+    ]);
+    const text = (out: Awaited<ReturnType<typeof run>>) =>
+      (out.result as { body: { json: { text: string } } }[])[0]?.body.json.text;
+
+    const plain = await run(
+      { flows: [inner, outer], entry: 'outer@1' },
+      { data: { query: 'longer' } },
+    );
+    const steered = await run(
+      { flows: [inner, outer], entry: 'outer@1', steering: { refine: { ask: 'shorter' } } },
+      { data: { query: 'longer' } },
+    );
+
+    expect(text(plain)).toBe('ingen');
+    expect(text(steered)).toBe('shorter');
+  });
+
   it('stops on a failing step by default, skips it or uses its default when told to', async () => {
     const flow = (onError: Record<string, unknown>) =>
       steps('errors', [

@@ -58,6 +58,8 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
+  steering?: TurnSteering | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -521,6 +523,29 @@ export const figuresField = (raw: unknown) => {
   return figures.length ? { figures } : {};
 };
 
+export interface TurnSteering {
+  plan?: AnswerPlan;
+  refine?: RefineRequest;
+}
+
+const refineAsks: readonly string[] = ['shorter', 'longer', 'bullets', 'table', 'scope'];
+
+export const steeringOf = (input: unknown): TurnSteering | undefined => {
+  if (typeof input !== 'object' || input === null) return undefined;
+  const { plan: rawPlan, refine: raw } = input as { plan?: unknown; refine?: unknown };
+  const plan = planOf(rawPlan);
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const refine: RefineRequest | undefined =
+    typeof r.of === 'string' && typeof r.ask === 'string' && refineAsks.includes(r.ask)
+      ? {
+          of: r.of,
+          ask: r.ask as RefineRequest['ask'],
+          ...(typeof r.scope === 'string' ? { scope: r.scope } : {}),
+        }
+      : undefined;
+  return plan || refine ? { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } : undefined;
+};
+
 export const planField = (raw: unknown) => {
   const plan = planOf(raw);
   return plan ? { plan } : {};
@@ -848,11 +873,13 @@ export const createGenkiApi = ({
           const attachments = Array.isArray(message.attachments)
             ? message.attachments.filter((name): name is string => typeof name === 'string')
             : [];
+          const steering = steeringOf(message.input);
           turns.push({
             id: message.id,
             question: message.text,
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
+            ...(steering ? { steering } : {}),
           });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);

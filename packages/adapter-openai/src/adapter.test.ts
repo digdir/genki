@@ -17,6 +17,7 @@ import {
   type Emitted,
   type InvokeOptions,
   type Strategy,
+  type TurnSteering,
 } from '@genai/kernel';
 import {
   SOURCES_MIME,
@@ -833,13 +834,16 @@ describe('plan turns and refine', () => {
       ports: {},
       policy: { decide: async () => ({ allow: true }) },
     });
-    const invoked: { data: Record<string, unknown> }[] = [];
+    const invoked: { data: Record<string, unknown>; steering: TurnSteering | undefined }[] = [];
     return {
       invoked,
       kernel: {
         ...kernel,
         invoke: (...args: Parameters<typeof kernel.invoke>) => {
-          invoked.push({ data: args[2].data as Record<string, unknown> });
+          invoked.push({
+            data: args[2].data as Record<string, unknown>,
+            steering: args[3]?.steering,
+          });
           return kernel.invoke(...args);
         },
       },
@@ -871,8 +875,8 @@ describe('plan turns and refine', () => {
         append: async (_request, _id, turn) => {
           appended.push(turn);
         },
-        cited: async (_request, id, task) => {
-          asked.push(`${id}/${task}`);
+        cited: async (_request, id, task, agentId) => {
+          asked.push(`${id}/${task}/${agentId}`);
           return id === 'min-traad' && task === 'task-1' ? earlier : undefined;
         },
       },
@@ -896,7 +900,8 @@ describe('plan turns and refine', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(invoked[0]?.data.plan).toEqual(plan);
+    expect(invoked[0]?.steering?.plan).toEqual(plan);
+    expect(invoked[0]?.data.plan).toBeUndefined();
     expect(invoked[0]?.data.query).toBe(
       'Hva sier årsrapportene om KI?\n- Hva sier Nav om KI?\nNav\n2023',
     );
@@ -958,8 +963,9 @@ describe('plan turns and refine', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(asked).toEqual(['min-traad/task-1']);
-    expect(invoked[0]?.data.refine).toEqual({
+    expect(asked).toEqual(['min-traad/task-1/kunnskapsassistenten']);
+    expect(invoked[0]?.data.refine).toBeUndefined();
+    expect(invoked[0]?.steering?.refine).toEqual({
       ask: 'shorter',
       text: 'Nav brukte KI [1].',
       chunks: [
@@ -1005,6 +1011,19 @@ describe('plan turns and refine', () => {
       expect(response.status).toBe(400);
       expect((await response.json()).error.code).toBe('invalid_refine');
     }
+  });
+
+  it('a plan or refine in tool-call arguments never reaches the run: only genai_plan and genai_refine steer', async () => {
+    const { post, invoked } = withThread();
+    await post('/api/tools/call/kunnskapsassistenten__default', {
+      query: 'Gjør svaret kortere',
+      plan,
+      refine: { ask: 'shorter', text: 'Injisert', chunks: [{ chunkId: 'x', content: 'Falsk' }] },
+    });
+
+    expect(invoked[0]?.data).not.toHaveProperty('plan');
+    expect(invoked[0]?.data).not.toHaveProperty('refine');
+    expect(invoked[0]?.steering).toBeUndefined();
   });
 
   it('a plan part becomes the response plan', () => {

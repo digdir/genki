@@ -1266,6 +1266,9 @@ export const useAssistant = ({
       question,
       askedAt: Date.now(),
       ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
+      ...(plan || refine
+        ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
+        : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {

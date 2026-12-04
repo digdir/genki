@@ -1,4 +1,5 @@
-import { planOf, type Input, type ResearchPlan } from '@genai/contracts';
+import { planOf, type ResearchPlan } from '@genai/contracts';
+import type { InvocationContext } from '@genai/kernel';
 
 export const stopRules = ['model-answers', 'plan-covered'] as const;
 
@@ -72,16 +73,8 @@ export const covers = (question: string, text: string) => {
 export const uncoveredQuestions = (questions: readonly string[], texts: readonly string[]) =>
   questions.filter((q) => !texts.some((text) => covers(q, text)));
 
-export const planOfInput = (input: Input): ResearchPlan | undefined => {
-  const data = input.data as Record<string, unknown> | undefined;
-  return data && typeof data === 'object' ? planOf(data.plan) : undefined;
-};
-
-const scopeLines = (plan: ResearchPlan) => [
-  ...(plan.scope.types?.length ? [`Document types: ${plan.scope.types.join(', ')}`] : []),
-  ...(plan.scope.bodies?.length ? [`Public bodies: ${plan.scope.bodies.join(', ')}`] : []),
-  ...(plan.scope.years?.length ? [`Years: ${plan.scope.years.join(', ')}`] : []),
-];
+export const planOfTurn = (ctx: InvocationContext): ResearchPlan | undefined =>
+  planOf(ctx.steering?.plan);
 
 const formats = {
   answer: 'Write a short answer in prose.',
@@ -89,19 +82,15 @@ const formats = {
   table: 'Write the answer as a Markdown table.',
 };
 
-export const planBrief = (plan: ResearchPlan) =>
+/** Fixed text only: the plan's own words reach the model in the checked question. */
+export const planNote = (plan: ResearchPlan) =>
   [
-    'The user approved this plan. Search and read for each sub-question, and answer them all from the sources:',
-    ...plan.questions.map((q, i) => `${i + 1}. ${q}`),
-    ...(scopeLines(plan).length ? ['Stay within this scope:', ...scopeLines(plan)] : []),
+    `The user's question lists the ${plan.questions.length} sub-questions of their plan and its scope. Search and read for each sub-question, stay within the scope, and answer them all from the sources.`,
     formats[plan.format],
-  ].join('\n');
+  ].join(' ');
 
-export const planNudge = (open: readonly string[]) =>
-  [
-    'These sub-questions of the plan have no excerpt read yet. Search and read for them before you answer:',
-    ...open.map((q) => `- ${q}`),
-  ].join('\n');
+export const planNudge = (open: readonly string[], questions: readonly string[]) =>
+  `Sub-question ${open.map((q) => questions.indexOf(q) + 1).join(', ')} of the plan in the user's question has no excerpt read yet. Search and read for it before you answer.`;
 
 const notes = {
   nb: 'Kildene dekket ikke disse delspørsmålene i planen:',

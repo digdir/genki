@@ -203,11 +203,30 @@ describe('the cited answer refine reads', () => {
       sources: [source],
     });
 
-    expect(await mine.cited(request(), opened.id, 'task-1')).toEqual({
+    expect(await mine.cited(request(), opened.id, 'task-1', 'a')).toEqual({
       text: 'Nav brukte KI [1].',
       sources: [source],
     });
-    expect(await mine.cited(request(), opened.id, 'task-2')).toBeUndefined();
-    expect(await other.cited(request(), opened.id, 'task-1')).toBeUndefined();
+    expect(await mine.cited(request(), opened.id, 'task-2', 'a')).toBeUndefined();
+    expect(await other.cited(request(), opened.id, 'task-1', 'a')).toBeUndefined();
+  });
+
+  it('refine never reads another service’s thread, so its excerpts stay with that service', async () => {
+    const store = new InMemoryConversationStore();
+    const mine = conversationTurns(
+      store,
+      async () => ({ principal: key }),
+      () => 'n',
+    );
+    const opened = await mine.open(request(), { agentId: 'a' });
+    if (!opened.ok) throw new Error('not opened');
+    await mine.append(request(), opened.id, {
+      role: 'assistant',
+      text: 'Nav brukte KI [1].',
+      task: 'task-1',
+      sources: [source],
+    });
+
+    expect(await mine.cited(request(), opened.id, 'task-1', 'b')).toBeUndefined();
   });
 });

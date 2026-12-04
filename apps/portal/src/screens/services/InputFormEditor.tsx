@@ -65,7 +65,15 @@ interface Props {
 
 export const validId = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 
-const reservedIds = [...alwaysProvided, 'messages', 'conversation_id', 'overrides', 'input'];
+const reservedIds = [
+  ...alwaysProvided,
+  'messages',
+  'conversation_id',
+  'overrides',
+  'input',
+  'plan',
+  'refine',
+];
 
 const kinds: [InputKind, PlainKey, PlainKey][] = [
   ['text', 'inputForm.kindText', 'inputForm.kindTextDesc'],

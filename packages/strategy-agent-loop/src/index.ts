@@ -31,9 +31,9 @@ import { runtimeSkills } from '@genai/strategy-single-call';
 import { inferQueryIntent } from './intent.js';
 import {
   maxPlanNudges,
-  planBrief,
+  planNote,
   planNudge,
-  planOfInput,
+  planOfTurn,
   stopRules,
   uncoveredNote,
   uncoveredQuestions,
@@ -608,7 +608,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const strict = settings.strictAnswers === true;
     const ablated = new Set(settings.ablate ?? []);
     const { query, history } = readInput(input);
-    const plan = planOfInput(input);
+    const plan = planOfTurn(ctx);
     const planStop = settings.stopRule === 'plan-covered' && plan !== undefined;
     const workspace = new Workspace({
       searches: settings.budget?.searches ?? 4,
@@ -705,7 +705,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
           skillCatalog(skills) +
           (activeFilters.length ? `\n\n${activeFiltersInstruction(activeFilters)}` : '') +
           attachedNote(workspace.attached, Boolean(searchable), input) +
-          (plan ? `\n\n${planBrief(plan)}` : '') +
+          (plan ? `\n\n${planNote(plan)}` : '') +
           `\n\n${untrustedDataNote(config.languages)}`,
       },
       ...history.map((h) => ({ role: h.role, content: h.text })),
@@ -930,7 +930,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         const planOpen = cutOff || guard ? [] : planWaits();
         if (planOpen.length) {
           planNudges += 1;
-          messages = [...messages, assistant, { role: 'system', content: planNudge(planOpen) }];
+          messages = [
+            ...messages,
+            assistant,
+            { role: 'system', content: planNudge(planOpen, plan?.questions ?? []) },
+          ];
           continue;
         }
         if (
@@ -1260,7 +1264,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
         planNudges += 1;
         if (streamed && !rejected)
           yield { type: 'kernel.notice', data: { stage: 'answer-discarded', iteration } };
-        messages = [...messages, { role: 'system', content: planNudge(planOpen) }];
+        messages = [
+          ...messages,
+          { role: 'system', content: planNudge(planOpen, plan?.questions ?? []) },
+        ];
         phase = 'default';
       } else if (generated && !active && !needsRetry && !blank(generatedResponse)) {
         answer = generatedResponse;

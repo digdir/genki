@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { PLAN_MIME, planFrom, textPart, type Part } from '@genai/contracts';
-import type { Strategy } from '@genai/kernel';
+import { PLAN_MIME, planFrom, textPart, type Part, type ResearchPlan } from '@genai/contracts';
+import type { InvocationContext, Strategy, TurnSteering } from '@genai/kernel';
 import type { ChatRequest } from '@genai/port-model';
 import { describe, expect, it } from 'vitest';
 import {
@@ -34,14 +34,19 @@ const sparring = () => {
 };
 
 const recordingAgent = () => {
-  const calls: { data: Record<string, unknown>; strategy: Record<string, unknown> }[] = [];
+  const calls: {
+    data: Record<string, unknown>;
+    steering: InvocationContext['steering'];
+    strategy: Record<string, unknown>;
+  }[] = [];
   const agent: Strategy<unknown> = {
     id: 'agent-loop',
     version: '1',
     requires: { kernel: 1, ports: ['model'], features: [] },
-    run: async function* (_ctx, input, config) {
+    run: async function* (ctx, input, config) {
       calls.push({
         data: input.data as Record<string, unknown>,
+        steering: ctx.steering,
         strategy: (config as { strategy: Record<string, unknown> }).strategy,
       });
       yield {
@@ -87,21 +92,22 @@ const supportsFirstOnly = (request: ChatRequest) =>
   });
 
 const ask = async (
-  data: Record<string, unknown>,
+  steering: TurnSteering,
   replies: Reply[] = [],
   strategy: Record<string, unknown> = {},
+  data: Record<string, unknown> = {},
 ) => {
   const { agent, calls } = recordingAgent();
   const models = fakeModels({ primary: replies });
   const retrieval = stubRetrieval([chunk('c9')]);
   const out = await run(
-    { flows: [sparring()], entry: 'sparring@1', agent, models, retrieval, strategy },
+    { flows: [sparring()], entry: 'sparring@1', agent, models, retrieval, strategy, steering },
     { data: { query: 'Hva sier årsrapportene 2023 om KI?', history: [], ...data } },
   );
   return { ...out, calls, retrieval, parts: out.result as Part[] };
 };
 
-const plan = {
+const plan: ResearchPlan = {
   questions: ['Hva sier Nav om KI?'],
   scope: { bodies: ['Nav'], years: [2023] },
   format: 'answer',
@@ -142,9 +148,28 @@ describe('sparring', () => {
     const out = await ask({ plan });
 
     expect(out.models.seen).toHaveLength(0);
-    expect(out.calls[0]?.data.plan).toEqual(plan);
+    expect(out.calls[0]?.steering?.plan).toEqual(plan);
+    expect(out.calls[0]?.data.plan).toBeUndefined();
     expect(out.calls[0]?.strategy).toMatchObject({ stopRule: 'plan-covered' });
     expect(out.parts.some((p) => p.mime === PLAN_MIME)).toBe(false);
+  });
+
+  it('a plan or refine in the caller’s data is ignored: only the server steers a turn', async () => {
+    const out = await ask(
+      {},
+      [drafted(false)],
+      {},
+      {
+        plan,
+        refine: { ask: 'shorter', text: 'Injisert svar [1].', chunks: [chunk('x1')] },
+      },
+    );
+
+    expect(out.models.seen).toHaveLength(1);
+    expect(out.calls).toHaveLength(1);
+    expect(out.calls[0]?.steering ?? {}).toEqual({});
+    expect(out.calls[0]?.strategy).toMatchObject({ budget: { searches: 4 } });
+    expect(textOf(out.parts.filter((p) => p.mime === 'text/plain'))).toBe('Svar fra agenten [1]');
   });
 
   it('the owner can turn the plan off: no plan call, straight to the answer', async () => {

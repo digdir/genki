@@ -684,7 +684,7 @@ const AssistantBody = ({
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
             const asked = question?.text ?? own?.question;
-            if (asked) a.send(asked, { replaces: own?.id ?? turn.id });
+            if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
           closingQuestion
           onAtEndChange={setAtEnd}
