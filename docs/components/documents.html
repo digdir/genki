@@ -544,8 +544,10 @@
                 Deleting is two steps on the platform, so the search must skip a document marked for
                 deletion, or the next answer still cites it until the delete job has run. Its chunks
                 still rank until then, so the search asks for as many hits as the private space
-                gives while one is being deleted, and the live ones behind them still fill the
-                limit.
+                gives (50) while one is being deleted, and fills the limit with the live ones among
+                them. A document still being deleted with 50 or more matching chunks can still crowd
+                them out; leaving such documents out in the private read function would need a
+                change to the store.
               </li>
               <li>
                 A title that is not a link reads as broken unless the row says why, so the line

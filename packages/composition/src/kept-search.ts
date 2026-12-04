@@ -131,8 +131,9 @@ export const keptKnowledge = async (
   };
   const search = async (request: { query: string; limit?: number }) => {
     const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-    // While a document is being deleted its chunks still rank: ask for as many as the space gives,
-    // so the live hits behind them still fill the limit asked for.
+    // While a document is being deleted its chunks still rank: ask for as many as the space gives
+    // (50) and fill the limit with the live ones among them. One with 50 or more matching chunks
+    // can still crowd them out until its delete job has run.
     const deleting = await gone();
     const limit = request.limit ?? 10;
     const found = await deps.reads.search(reach, {
