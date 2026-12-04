@@ -1,6 +1,10 @@
 import {
+  FIGURES_MIME,
+  figuresOf,
+  figuresPart,
   pricedUsage,
   textPart,
+  type Figure,
   unitPricesFor,
   type Input,
   type Part,
@@ -96,11 +100,67 @@ const noAnswerTexts = (technique: CompiledTechnique) =>
     ),
   );
 
-/** Applies not-covered-without-sources@1 and citations@1 to a final result. */
+/** An extracted figure keeps a cell only when it cites a source the run returned; its first column names the row. */
+const checkedFigure = (
+  figure: Figure,
+  known: ReadonlySet<string>,
+): { figure: Figure | undefined; removed: number } => {
+  if (figure.origin !== 'extracted') return { figure, removed: 0 };
+  const first = figure.table.columns[0]?.key;
+  const cites: NonNullable<Figure['table']['cites']> = {};
+  let removed = 0;
+  let kept = 0;
+  const rows = figure.table.rows.map((row, r) => {
+    const out = { ...row };
+    for (const { key } of figure.table.columns) {
+      if (key === first || out[key] === null || out[key] === undefined) continue;
+      const ids = (figure.table.cites?.[String(r)]?.[key] ?? []).filter((id) => known.has(id));
+      if (ids.length === 0) {
+        out[key] = null;
+        removed += 1;
+        continue;
+      }
+      (cites[String(r)] ??= {})[key] = ids;
+      kept += 1;
+    }
+    return out;
+  });
+  if (kept === 0) return { figure: undefined, removed };
+  return { figure: { ...figure, table: { ...figure.table, rows, cites } }, removed };
+};
+
+const guardedFigures = (parts: Part[]): { parts: Part[]; notices: Emitted[] } => {
+  const figures = figuresOf(parts);
+  if (!figures.some((f) => f.origin === 'extracted')) return { parts, notices: [] };
+  const known = new Set(sourceIds(parts));
+  let cells = 0;
+  const kept = figures.flatMap((f) => {
+    const checked = checkedFigure(f, known);
+    cells += checked.removed;
+    return checked.figure ? [checked.figure] : [];
+  });
+  const dropped = figures.length - kept.length;
+  const others = parts.filter((p) => p.mime !== FIGURES_MIME);
+  return {
+    parts: kept.length ? [...others, figuresPart(kept)] : others,
+    notices:
+      cells || dropped
+        ? [guaranteeNotice('citations@1', { status: 'enforced', cells, figures: dropped })]
+        : [],
+  };
+};
+
+/** Applies not-covered-without-sources@1 and citations@1 to a final result, its extracted figures included. */
 export const guardedResult = (
   parts: Part[],
   bound: Bound,
 ): { parts: Part[]; notices: Emitted[] } => {
+  const answer = guardedAnswer(parts, bound);
+  const figures = guardedFigures(answer.parts);
+  return { parts: figures.parts, notices: [...answer.notices, ...figures.notices] };
+};
+
+const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: Emitted[] } => {
   const at = answerAt(parts);
   const answer = parts[at];
   if (!answer || answer.body.kind !== 'text') return { parts, notices: [] };

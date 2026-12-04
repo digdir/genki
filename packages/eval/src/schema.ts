@@ -92,7 +92,7 @@ export type CaseExpectation = z.infer<typeof caseExpectation>;
 export const expectedFor = (type: CaseType, text: string | undefined) =>
   !text ? {} : type === 'criteria' ? { criteria: { criteria: text } } : { referenceAnswer: text };
 
-export const optInEvaluators = ['claim-support', 'trajectory'] as const;
+export const optInEvaluators = ['claim-support', 'cell-support', 'trajectory'] as const;
 export type OptInEvaluator = (typeof optInEvaluators)[number];
 
 export const testSetEvaluator = z

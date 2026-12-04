@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { textPart, type Event, type Part, type Principal } from '@genai/contracts';
+import {
+  figuresOf,
+  figuresPart,
+  textPart,
+  type Event,
+  type Figure,
+  type Part,
+  type Principal,
+} from '@genai/contracts';
 import {
   agentLoopStages,
   compileTechnique,
@@ -545,6 +553,62 @@ describe('guarantees on the final answer', () => {
       bound,
     );
     expect(out.parts[0]?.meta).toEqual({ citations: [{ index: 1, chunkId: 'c1' }] });
+  });
+
+  const figure = (
+    origin: 'data' | 'extracted' | undefined,
+    cites: Record<string, Record<string, string[]>>,
+  ): Figure => ({
+    title: { nb: 'Funn', en: 'Findings' },
+    ...(origin ? { origin } : {}),
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        { key: 'goal', label: { nb: 'Mål', en: 'Goal' } },
+        { key: 'result', label: { nb: 'Resultat', en: 'Result' } },
+      ],
+      rows: [{ document: 'Årsrapport', goal: 'Mer deling', result: '90' }],
+      cites,
+    },
+    source: { cite: { nb: 'Kilde: 1 dokument.', en: 'Source: 1 document.' } },
+  });
+  const cited = (...figures: Figure[]): Part[] => [
+    { ...textPart('Mer deling [1].'), meta: { citations: [{ index: 1, chunkId: 'c1' }] } },
+    sources(['c1']),
+    figuresPart(figures),
+  ];
+
+  it('a cell without a source that was read is emptied before the answer leaves the server', () => {
+    const out = guardedResult(
+      cited(figure('extracted', { '0': { goal: ['c1'], result: ['c9'] } })),
+      bound,
+    );
+    const [kept] = figuresOf(out.parts);
+    expect(kept?.table.rows[0]).toEqual({
+      document: 'Årsrapport',
+      goal: 'Mer deling',
+      result: null,
+    });
+    expect(kept?.table.cites).toEqual({ '0': { goal: ['c1'] } });
+    expect(out.notices[0]?.data).toMatchObject({
+      guarantee: 'citations@1',
+      status: 'enforced',
+      cells: 1,
+      figures: 0,
+    });
+  });
+
+  it('an extracted figure with no supported cell is dropped', () => {
+    const out = guardedResult(cited(figure('extracted', { '0': { goal: ['c7'] } })), bound);
+    expect(figuresOf(out.parts)).toEqual([]);
+    expect(out.notices[0]?.data).toMatchObject({ cells: 2, figures: 1 });
+  });
+
+  it("withGuarantees leaves a tool's figure untouched", () => {
+    const parts = cited(figure(undefined, {}), figure('data', {}));
+    const out = guardedResult(parts, bound);
+    expect(out.parts).toEqual(parts);
+    expect(out.notices).toEqual([]);
   });
 
   it('a run whose step started and never said how it ended fails', async () => {

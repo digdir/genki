@@ -66,6 +66,7 @@ const documentsInput = z.looseObject({
     .nullish()
     .transform((ids) => (ids ?? []).filter((id) => id.trim())),
   filters: filterMap,
+  chunks: z.array(z.looseObject({ document: z.string().optional() })).nullish(),
 });
 const documentsParams = z.strictObject({
   filters: filterMap,
@@ -86,14 +87,25 @@ export const documentsBlock: Block<
   run: async function* (ctx, input, params) {
     const retrieval = await supporting(ctx, 'documents');
     const filters = { ...params.filters, ...input.filters };
-    const documents = await retrieval.documents(
+    const ids = input.chunks
+      ? [...new Set(input.chunks.flatMap((c) => (c.document ? [c.document] : [])))].slice(
+          0,
+          params.limit,
+        )
+      : input.ids;
+    if (input.chunks && ids.length === 0) return { documents: [] };
+    const found = await retrieval.documents(
       {
-        ...(input.ids.length > 0 ? { ids: input.ids } : {}),
+        ...(ids.length > 0 ? { ids } : {}),
         ...(Object.keys(filters).length > 0 ? { filters } : {}),
         limit: params.limit,
       },
       ctx.invocation.signal,
     );
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const documents = input.chunks
+      ? found.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
+      : found;
     yield {
       type: 'kernel.notice',
       data: { kind: 'documents', step: ctx.step, count: documents.length },

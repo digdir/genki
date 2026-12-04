@@ -13,6 +13,7 @@
 // - with one variant, no picker.
 import {
   answerCitations,
+  withFigureCitations,
   blockSpec,
   documentCount,
   factsFromModels,
@@ -1070,7 +1071,11 @@ export const useAssistant = ({
   const citations = useMemo(
     () =>
       activeAnswer && footnotes
-        ? answerCitations(activeAnswer.text, activeAnswer.sources, activeAnswer.markers)
+        ? withFigureCitations(
+            answerCitations(activeAnswer.text, activeAnswer.sources, activeAnswer.markers),
+            activeAnswer.figures,
+            activeAnswer.sources,
+          )
         : undefined,
     [activeAnswer, footnotes],
   );

@@ -9,12 +9,12 @@ import {
   type MarkdownHighlight,
   type TableFacts,
 } from '../markdown/Markdown.js';
-import { AnswerFigure } from '../figure/Figure.js';
+import { AnswerFigure, type FigureCellSources } from '../figure/Figure.js';
 import { documentKeys, readingOrder } from '../sources/pairing.js';
 import { distinctNames, isOwn } from '../sources/Sources.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
 import { documentNumbers, readFootnotes, type AnswerMarker } from './citations.js';
-import { figurePlaces } from './figurePlaces.js';
+import { cellNumbers, figurePlaces, withFigureCitations } from './figurePlaces.js';
 import { useT } from './i18n.js';
 import { references } from './referenceList.js';
 import { References } from './References.js';
@@ -475,6 +475,47 @@ export const Answer = ({
     () => (figures?.length ? figurePlaces(text, figures.length) : undefined),
     [text, figures],
   );
+  const cellSources = useMemo((): FigureCellSources | undefined => {
+    if (!figures?.some((f) => f.origin === 'extracted')) return undefined;
+    const documentOfChunk = (chunkId: string) =>
+      sources?.find((s) => s.excerpts.some((e) => e.chunkId === chunkId));
+    const used = Math.max(0, ...pairing.numbers.values(), ...byDocument.values());
+    const cited = withFigureCitations(read.citations, figures, sources);
+    const numbers = cellNumbers(
+      figures,
+      (id) => (byExcerpt ? pairing.numbers.get(id) : documentOfChunk(id)?.index),
+      used,
+    );
+    return {
+      number: (id) => numbers.get(id),
+      label: (id, n) =>
+        t(numberEachFootnote ? 'answer.footnoteEach' : 'answer.footnote', {
+          n,
+          title: documentOfChunk(id)?.title ?? t('sources.untitled'),
+        }),
+      onOpen: onOpenCitation
+        ? (id) => {
+            const source = documentOfChunk(id);
+            const own = pairing.uses.get(id)?.[0] ?? cited.findIndex((c) => c.chunkId === id);
+            onOpenCitation(own, {
+              chunkId: id,
+              ...(source?.documentId === undefined ? {} : { documentId: source.documentId }),
+              ...(source?.index === undefined ? {} : { index: source.index }),
+            });
+          }
+        : undefined,
+    };
+  }, [
+    figures,
+    sources,
+    read,
+    pairing,
+    byExcerpt,
+    byDocument,
+    numberEachFootnote,
+    onOpenCitation,
+    t,
+  ]);
   const after = places
     ? (index: number) =>
         places.get(index)?.map((n) => {
@@ -485,6 +526,7 @@ export const Answer = ({
               figure={figure}
               number={n}
               headingLevel={headingLevel}
+              cellSources={cellSources}
             />
           ) : null;
         })

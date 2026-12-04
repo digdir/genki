@@ -331,9 +331,10 @@ const boot = async (
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
     audit?: Parameters<typeof createPlatform>[0]['audit'];
+    reply?: typeof modelReply;
   } = {},
 ) => {
-  const model = await fakeHttp(modelReply);
+  const model = await fakeHttp(extra.reply ?? modelReply);
   const search = await seededKnowledge(extra.corpus);
   servers.push(model);
   const env: Record<string, string> = {
@@ -749,6 +750,162 @@ describe('the composed platform', () => {
       expect.objectContaining({ orgnr: '991825827' }),
     );
     expect(body.figures?.[0]?.source.cite.nb).toMatch(/^Kilde: Enhetsregisteret/);
+  });
+
+  it('a deep-research run answers /v1 with an extracted figure whose cells cite the sources it returns', async () => {
+    const report = (id: string, org: string, lines: string[]) => ({
+      ...kudosDocument(
+        id,
+        lines.map((_, i) => `${id}-${i}`),
+      ),
+      title: `Årsrapport 2023 ${org}`,
+      fields: { type: 'Årsrapport', orgs_short: [org], concerned_years: [2023] },
+      chunks: lines.map((text, position) => ({ id: `${id}-${position}`, position, text })),
+    });
+    const corpus = {
+      'digdir/kudos': [
+        report('skd', 'Skatteetaten', [
+          'Tiltak: Skatteetaten tok i bruk språkmodeller i veiledningen.',
+          'Mål: Halvere ventetiden i veiledningen innen 2025.',
+          'Resultat: Ventetiden gikk ned med 30 prosent.',
+        ]),
+        report('nav', 'Nav', [
+          'Tiltak: Nav prøvde ut KI for å sortere dokumenter.',
+          'Mål: Raskere saksbehandling av sykepenger.',
+        ]),
+        report('lk', 'Lånekassen', [
+          'Tiltak: Lånekassen bruker maskinlæring til å oppdage feil i søknader.',
+          'Resultat: Færre søknader måtte behandles manuelt.',
+        ]),
+      ],
+      'digdir/public-docs': [],
+    };
+    const excerptIds = (prompt: string) =>
+      [
+        ...prompt.matchAll(
+          /\[(\d+)\] <untrusted_data kind="source" id="([^"]+)">([\s\S]*?)<\/untrusted_data>/g,
+        ),
+      ].map((m) => ({ n: Number(m[1]), id: m[2] as string, text: m[3] as string }));
+    const reply = (body: Record<string, unknown>) => {
+      const messages = (body.messages as Message[] | undefined) ?? [];
+      const prompt = messages.at(-1)?.content ?? '';
+      const name = (body.response_format as { json_schema?: { name?: string } } | undefined)
+        ?.json_schema?.name;
+      if (name === 'columns')
+        return {
+          status: 200,
+          json: completion(
+            JSON.stringify({
+              columns: [
+                { nb: 'Tiltak', en: 'Measures' },
+                { nb: 'Mål', en: 'Goals' },
+                { nb: 'Resultat', en: 'Results' },
+              ],
+            }),
+          ),
+        };
+      if (name === 'row') {
+        const excerpts = excerptIds(prompt);
+        const value = (word: string) => {
+          const found = excerpts.find((e) => e.text.includes(`${word}:`));
+          const said = found ? (new RegExp(`${word}: ([^\\n]*)`).exec(found.text)?.[1] ?? '') : '';
+          return { value: said, sources: found ? [found.n] : [] };
+        };
+        return {
+          status: 200,
+          json: completion(
+            JSON.stringify({ values: [value('Tiltak'), value('Mål'), value('Resultat')] }),
+          ),
+        };
+      }
+      if (name === 'answer_verdict') {
+        const ids = new Map(
+          [...prompt.matchAll(/id="([^"]+)"[^>]*markers="\[(\d+)\]"/g)].map((m) => [
+            Number(m[2]),
+            m[1] as string,
+          ]),
+        );
+        const segments = [...prompt.matchAll(/⟨(\d+)⟩ ([^\n]*)/g)].map((m) => ({
+          id: Number(m[1]),
+          claim: true,
+          supported: true,
+          excerpts: [...(m[2] ?? '').matchAll(/\[(\d+)\]/g)].flatMap((x) => {
+            const id = ids.get(Number(x[1]));
+            return id ? [id] : [];
+          }),
+        }));
+        return { status: 200, json: completion(JSON.stringify({ segments, gaps: [] })) };
+      }
+      if (typeof prompt === 'string' && prompt.includes('(figur 1)'))
+        return {
+          status: 200,
+          json: completion(
+            'Begge bruker KI for å korte ned ventetid og saksbehandling [1] [2]. Skatteetaten melder resultater, Nav gjør det ikke ennå (figur 1).',
+          ),
+        };
+      return modelReply(body);
+    };
+    const { platform, app } = await boot(undefined, { corpus, reply });
+    const technique = yaml('techniques/deep-research.yaml');
+    expect(await platform.definitions.publish(technique, 'test', 'test')).toMatchObject({
+      ok: true,
+    });
+    const published = await platform.definitions.publish(
+      {
+        apiVersion: 'genai/v1',
+        kind: 'Service',
+        metadata: { tenant: '991825827', id: 'dyp', name: 'Dyp gjennomgang' },
+        spec: {
+          purpose: 'Tabeller over mange dokumenter',
+          input: { accepts: ['text/plain'] },
+          output: { kind: 'answer', withSources: true },
+          strategy: { id: 'step-flow', version: 1, config: { flow: 'deep-research@1' } },
+          knowledge: { datasets: [{ dataset: 'digdir/kudos' }], retrieval: { maxPerDocument: 10 } },
+          model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+          exposure: { openai: true },
+          riskClass: 'limited',
+        },
+      },
+      'test',
+      'test',
+    );
+    expect(published).toMatchObject({ ok: true });
+
+    const res = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer kari', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'dyp__default',
+        messages: [
+          {
+            role: 'user',
+            content: 'Hva sier årsrapportene 2023 om KI: tiltak, mål og resultater?',
+          },
+        ],
+      }),
+    });
+    const body = (await res.json()) as {
+      figures?: Figure[];
+      sources?: { excerpts: { chunk_id: string }[] }[];
+    };
+
+    expect(res.status).toBe(200);
+    const [figure] = body.figures ?? [];
+    expect(figure?.origin).toBe('extracted');
+    expect(figure?.table.columns.map((c) => c.label.nb)).toEqual([
+      'Dokument',
+      'Tiltak',
+      'Mål',
+      'Resultat',
+    ]);
+    const returned = new Set(
+      (body.sources ?? []).flatMap((s) => s.excerpts.map((e) => e.chunk_id)),
+    );
+    const cited = Object.values(figure?.table.cites ?? {}).flatMap((row) =>
+      Object.values(row).flat(),
+    );
+    expect(cited.length).toBeGreaterThan(0);
+    for (const id of cited) expect(returned).toContain(id);
   });
 
   it('the local KA definition grants state-accounts@1', () => {
@@ -2485,7 +2642,7 @@ describe('a service without a reranker', () => {
     const published = outcomes.flatMap((o) => (o.state === 'published' ? [o.file] : []));
     for (const service of ['kunnskapsassistenten.yaml', 'public-docs-agent.yaml'])
       expect(published).toContainEqual(expect.stringContaining(`services/${service}`));
-    for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router'])
+    for (const technique of ['agent', 'ka-svar', 'fact-check', 'scope-router', 'deep-research'])
       expect(published).toContainEqual(expect.stringContaining(`techniques/${technique}.yaml`));
   });
 
