@@ -236,6 +236,7 @@ export const changes = {
   demoSave: 'saved a demo',
   demoRecordingStart: 'started a recording of a demo',
   demoDraft: 'asked the demo writer for a draft',
+  demoDelete: 'deleted a demo and its recordings',
   demoRecordingFinish: 'finished a recording of a demo',
   descriptorUpload: 'uploaded an operation descriptor',
   descriptorStatus: 'changed the status of an operation descriptor',

@@ -139,6 +139,7 @@ export const audit = {
   actionClientHostnameLapse: 'Closed a domain whose DNS records were gone',
   actionClientsWebhookTest: "Tested the own frontend's webhook",
   actionDatasetDelete: 'Deleted document collection',
+  actionDemoDelete: 'Deleted demo and its recordings',
   actionDemoDraft: 'Asked the demo writer for a draft',
   actionDemoRecordingFinish: 'Finished a recording of a demo',
   actionDemoRecordingStart: 'Started a recording of a demo',

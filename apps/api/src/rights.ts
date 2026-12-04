@@ -271,6 +271,7 @@ export const adminActionRights: Readonly<
   'platform.demo.recording.start': 'operator',
   'platform.demo.recording.finish': 'operator',
   'platform.demo.draft': 'operator',
+  'platform.demo.delete': 'operator',
   'platform.operations.maturity': 'operator',
   'platform.operations.processor-record': 'operator',
   'platform.operations.descriptor-upload': 'operator',

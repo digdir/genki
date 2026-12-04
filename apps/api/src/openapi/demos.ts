@@ -290,6 +290,30 @@ export const demoRoutes: RouteConfig[] = [
     },
   }),
   createRoute({
+    method: 'delete',
+    path: '/operator/demos/{id}',
+    summary:
+      'Delete a demo and remove its recordings and their files; the versions stay in the history (demo editors, audited as platform.demo.delete)',
+    request: {
+      params: idParam,
+      headers: changeReason.extend({
+        'if-match': z
+          .string()
+          .optional()
+          .openapi({ description: 'The version you read; 409 if it moved' }),
+      }),
+    },
+    responses: {
+      204: { description: 'Deleted' },
+      400: problem('Missing reason'),
+      ...viewerOnly,
+      404: problem('No such demo'),
+      409: problem(
+        'urn:genai:problem:recording-open: the demo has a queued or running recording, cancel it first; or the demo moved past the version in if-match',
+      ),
+    },
+  }),
+  createRoute({
     method: 'post',
     path: '/operator/demos/validate',
     summary:

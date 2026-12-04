@@ -136,6 +136,7 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.client.hostnames.lapse': 'audit.actionClientHostnameLapse',
   'platform.clients.webhook-test': 'audit.actionClientsWebhookTest',
   'platform.dataset.delete': 'audit.actionDatasetDelete',
+  'platform.demo.delete': 'audit.actionDemoDelete',
   'platform.demo.draft': 'audit.actionDemoDraft',
   'platform.demo.recording.finish': 'audit.actionDemoRecordingFinish',
   'platform.demo.recording.start': 'audit.actionDemoRecordingStart',
