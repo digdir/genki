@@ -16,7 +16,7 @@ responsibilities:
   - Trigger bindings from definitions
   - Batch fan-out and scoring
   - Nightly purge of expired task content and envelopes (ADR 0011)
-  - Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone
+  - Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, the upload order (row as reading, then file, then job), and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone, and settles a kept document still reading a day after upload (refused when its file is there, deleted when not)
 files:
   - packages/jobs/src/triggers.ts
   - packages/jobs/src/trigger-runs.ts

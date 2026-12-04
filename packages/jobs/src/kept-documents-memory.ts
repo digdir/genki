@@ -234,6 +234,24 @@ export class MemoryKeptDocuments implements KeptDocumentStore {
     return Promise.resolve(ids);
   }
 
+  staleReading(tenant: string, before: string) {
+    return Promise.resolve(
+      this.#of(tenant)
+        .filter(
+          (d) => d.conversation === undefined && d.status === 'reading' && d.createdAt < before,
+        )
+        .map((d) => ({ ...d })),
+    );
+  }
+
+  markAbandonedDeleting(tenant: string, id: string) {
+    const d = this.documents.get(this.#key(tenant, id));
+    if (!d || d.conversation !== undefined || d.status !== 'reading') return Promise.resolve(false);
+    d.deletedBy = 'retention';
+    d.status = 'deleting';
+    return Promise.resolve(true);
+  }
+
   deleting(tenant: string) {
     return Promise.resolve(
       this.#of(tenant)
