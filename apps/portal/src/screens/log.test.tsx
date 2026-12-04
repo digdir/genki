@@ -765,7 +765,7 @@ describe('search notes and links to a run', () => {
 });
 
 describe('the reading step of a question that waited on its files (#1316)', () => {
-  const readRun = {
+  const readRun: TaskTimeline = {
     ...playgroundRun,
     id: 'tp9',
     steps: [
