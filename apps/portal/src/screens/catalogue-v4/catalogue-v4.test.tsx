@@ -66,6 +66,14 @@ describe('portal with serviceV4 against a real API', () => {
     expect(window.location.hash).toBe('#/shared-services');
   });
 
+  it('keeps Delte tjenester in the menu while Katalog does not read them', async () => {
+    await open('#/building-blocks', { serviceV4: true, techniques: true });
+    await screen.findByRole('heading', { name: 'Hva vil du gjøre?' });
+    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
+    expect(within(menu).getByRole('link', { name: 'Delte tjenester' })).toBeTruthy();
+    expect(within(menu).queryByRole('link', { name: 'Dokumentsamlinger' })).toBeNull();
+  });
+
   it('offers no copy on the cards and no «Ny» for kinds without a create API', async () => {
     await open('#/building-blocks?view=all', { serviceV4: true });
     await screen.findByRole('heading', { level: 2, name: 'Modeller' });
@@ -118,6 +126,14 @@ describe('portal with serviceV4 against a real API', () => {
 });
 
 describe('Katalog prototype in mock mode', () => {
+  it('folds Delte tjenester into Katalog in the menu', async () => {
+    vi.stubEnv('VITE_API', 'mock');
+    await open('#/building-blocks', { serviceV4: true, techniques: true });
+    await screen.findByRole('heading', { name: 'Hva vil du gjøre?' });
+    const menu = screen.getByRole('navigation', { name: 'Hovedmeny' });
+    expect(within(menu).queryByRole('link', { name: 'Delte tjenester' })).toBeNull();
+  });
+
   it('shows Digdir items read-only and offers a copy', async () => {
     vi.stubEnv('VITE_API', 'mock');
     await open(modelPath, { serviceV4: true, techniques: true });

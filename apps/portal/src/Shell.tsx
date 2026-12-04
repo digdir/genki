@@ -117,11 +117,12 @@ export const designNavItem: NavItem = {
 const withDesign = (items: readonly NavItem[]) =>
   items.flatMap((item) => (item.path === '/services' ? [item, designNavItem] : [item]));
 
-const foldedIntoCatalogue: readonly string[] = ['/shared-services', '/datasets', '/developer'];
+const foldedIntoCatalogue = (proto: boolean): readonly string[] =>
+  proto ? ['/shared-services', '/datasets', '/developer'] : ['/datasets', '/developer'];
 
-const catalogueNav = (items: readonly NavItem[], studio: boolean) =>
+export const catalogueNav = (items: readonly NavItem[], studio: boolean, proto = false) =>
   items
-    .filter((item) => !foldedIntoCatalogue.includes(item.path))
+    .filter((item) => !foldedIntoCatalogue(proto).includes(item.path))
     .flatMap((item) => (item.path === '/playground' && studio ? [item, designNavItem] : [item]));
 
 export const navigation: readonly NavItem[] = navigationGroups.flatMap(
@@ -323,6 +324,7 @@ const NavLinks = ({
   const t = useT();
   const studio = useFlag('blockStudio');
   const v4 = useFlag('serviceV4');
+  const proto = useFlag('techniques');
   return (
     <div className="nav-groups">
       {navigationGroups.map((group, i) => {
@@ -337,7 +339,7 @@ const NavLinks = ({
             ) : null}
             <ul className="nav-list" aria-labelledby={headingId}>
               {(v4
-                ? catalogueNav(group.items, studio)
+                ? catalogueNav(group.items, studio, proto)
                 : studio
                   ? withDesign(group.items)
                   : group.items
