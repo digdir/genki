@@ -311,7 +311,6 @@ export interface ServiceProvenance {
   indexes?: IndexProvenance[];
 }
 
-/** Which eval run, case and repeat a task answers, and where its trace goes. Audit only. */
 /**
  * The files a question waited on before its run started (#1316), recorded beside the run's input,
  * never in it: the run's timeline shows them as its reading step, counted from the question.
@@ -323,15 +322,16 @@ export interface QuestionReading {
     name: string;
     /** Who read the file, when the worker said: Docling, the PDF's text layer, or mammoth for Word. */
     by?: 'docling' | 'text-layer' | 'mammoth';
-    /** From the upload until the worker took it. */
+    /** From the upload until the worker had the file to read: a retried job counts its earlier tries. */
     queuedMs?: number;
-    /** From then until the reading was ready. */
+    /** From then until the text was read, before the worker wrote its parts and reading. */
     readMs?: number;
-    /** Busy answers from Docling before a replica took the file. */
+    /** Busy answers and unanswered submits while Docling was asked for a replica, a try given up too. */
     busyWaits?: number;
   }[];
 }
 
+/** Which eval run, case and repeat a task answers, and where its trace goes. Audit only. */
 export interface EvaluationContext {
   run: { id: string; name: string };
   case: {

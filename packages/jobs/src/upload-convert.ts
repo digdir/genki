@@ -60,11 +60,14 @@ export const uploadTookName = 'reading/took.json';
 
 export const uploadTook = z.object({
   by: z.enum(['docling', 'text-layer', 'mammoth']),
-  /** From the upload's time until the worker took the job. */
+  /**
+   * From the upload's time until the worker had the file from storage, so the download is in it,
+   * and a retried job counts its earlier tries.
+   */
   queuedMs: z.number().int().nonnegative(),
-  /** From then until the reading was ready. */
+  /** From then until the text was read, before the worker wrote its parts and reading. */
   readMs: z.number().int().nonnegative(),
-  /** Busy answers and unanswered submits before a Docling replica took the file. */
+  /** Busy answers and unanswered submits while Docling was asked for a replica, a try given up too. */
   busyWaits: z.number().int().nonnegative(),
 });
 export type UploadTook = z.infer<typeof uploadTook>;

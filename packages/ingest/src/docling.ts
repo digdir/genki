@@ -148,6 +148,11 @@ export interface DoclingOptions {
   countPages?: (bytes: Uint8Array) => Promise<number | undefined>;
   /** Told once for each task when it ends. */
   onTask?: (event: DoclingTaskEvent) => void;
+  /**
+   * Told each time the try waits for a replica, as it waits: a try given up before a replica takes
+   * the file tells no task, so its busy waits are known only here (#1316).
+   */
+  onBusyWait?: () => void;
   /** How the client opens a connection; undici's own by default. Tests time connects out with it. */
   connect?: buildConnector.connector;
 }
@@ -483,6 +488,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
         if (notConnected(error)) {
           await client.destroy();
           waits += 1;
+          options.onBusyWait?.();
           await sleep(busyWait);
           continue;
         }
@@ -491,6 +497,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
         if (!endedEarly(error) || unansweredInARow >= doclingUnansweredSubmitsInARow) throw error;
         await client.destroy();
         waits += 1;
+        options.onBusyWait?.();
         await sleep(busyWait);
         continue;
       }
@@ -500,6 +507,7 @@ export const doclingConverter = (options: DoclingOptions): DocumentConverter => 
       if (submitted.status === 503 && submitted.replica) {
         held = client;
         waits += 1;
+        options.onBusyWait?.();
         await sleep(busyWait);
         continue;
       }

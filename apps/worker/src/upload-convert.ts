@@ -3,7 +3,6 @@ import {
   ConversionRefused,
   readDoclingOutput,
   type DoclingOptions,
-  type DoclingTaskEvent,
   type DocumentConverter,
 } from '@genai/ingest';
 import type { ConversionUnit } from '@genai/port-knowledge';
@@ -40,13 +39,10 @@ export interface UploadConvertDeps {
   blobs: Pick<BlobStore, 'list' | 'get' | 'put' | 'head' | 'delete'>;
   /**
    * Docling for one job, when the worker has a server. `gaveUp` turns true once the worker reads
-   * the file with the text layer instead, so the client stops asking for a replica. `told` hears
-   * of each task as it ends, for the busy waits in the upload's `took.json` (#1316).
+   * the file with the text layer instead, so the client stops asking for a replica. `busy` is told
+   * of each busy wait as it happens, for the upload's `took.json`, a try given up too (#1316).
    */
-  docling?: (
-    gaveUp: () => boolean,
-    told: (task: Pick<DoclingTaskEvent, 'busyWaits'>) => void,
-  ) => DocumentConverter;
+  docling?: (gaveUp: () => boolean, busy: () => void) => DocumentConverter;
   /** The text layer for PDFs and mammoth for Word. */
   converter: DocumentConverter;
   pdfNeedsPassword(bytes: Uint8Array): Promise<boolean>;
@@ -69,6 +65,25 @@ export interface UploadConvertDeps {
 export { uploadPartsName };
 
 /**
+ * The Docling client of dataset ingestion (ADR 0042, issue 477), beside the upload client so their
+ * busy waits are seen side by side: ingestion keeps the client's 15 s (#1316).
+ */
+export const ingestionDoclingOptions = (o: {
+  url: string;
+  key: () => Promise<string>;
+  log: (msg: string, extra?: Record<string, unknown>) => void;
+  countPages?: DoclingOptions['countPages'];
+}): DoclingOptions => ({
+  url: o.url,
+  credential: { kind: 'api-key', key: o.key },
+  // A task no replica knows any more, such as after a scale-in, is submitted again (issue 906).
+  onTaskLost: ({ submits }) => o.log('docling task lost', { submits }),
+  ...(o.countPages ? { countPages: o.countPages } : {}),
+  // One line a task, with its file's sha256, pages and replica, so a kill names the files it held (issue 922).
+  onTask: (task) => o.log('docling task', { ...task }),
+});
+
+/**
  * How long the upload client waits before it asks a busy Docling again: 3 seconds, since a person
  * waits on the file, where dataset ingestion keeps the client's 15 (#1316).
  */
@@ -89,7 +104,7 @@ export const uploadDoclingOptions = (o: {
   key: () => Promise<string>;
   gaveUp: () => boolean;
   log: (msg: string, extra?: Record<string, unknown>) => void;
-  told: (task: DoclingTaskEvent) => void;
+  busy: () => void;
   countPages?: DoclingOptions['countPages'];
 }): DoclingOptions => ({
   url: o.url,
@@ -99,10 +114,8 @@ export const uploadDoclingOptions = (o: {
   busyWaitMs: uploadDoclingBusyWaitMs,
   now: () => new Date(Date.now() + (o.gaveUp() ? givenUpMs : 0)),
   ...(o.countPages ? { countPages: o.countPages } : {}),
-  onTask: (task) => {
-    o.log('docling upload task', { ...task, gaveUp: o.gaveUp() });
-    o.told(task);
-  },
+  onTask: (task) => o.log('docling upload task', { ...task, gaveUp: o.gaveUp() }),
+  onBusyWait: o.busy,
 });
 
 /**
@@ -218,8 +231,9 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
       );
       if (!reading || job.signal.aborted) return;
       // Written before the reading, as the parts are: a question that finds the reading finds how it was read.
+      let took: UploadTook | undefined;
       if (how) {
-        const took: UploadTook = {
+        took = {
           ...how,
           queuedMs: Math.max(0, Math.round(started - Date.parse(upload.createdAt))),
           readMs: Math.max(0, Math.round(now() - started)),
@@ -259,6 +273,8 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
         ...('refused' in reading
           ? { refused: reading.refused }
           : { pages: reading.pages.length, skipped: reading.skipped.pages.length }),
+        // How it was read, so the phases can be read from the logs too (#1316).
+        ...took,
       });
     },
     { concurrency: deps.concurrency },
@@ -295,8 +311,8 @@ export const readUpload = async (
   const docling = pdf
     ? deps.docling?.(
         () => gaveUp,
-        (task) => {
-          busyWaits += task.busyWaits;
+        () => {
+          busyWaits += 1;
         },
       )
     : undefined;

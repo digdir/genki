@@ -90,7 +90,6 @@ import {
   kudosFileDownloader,
   kudosProd,
   type CopyIds,
-  type DoclingTaskEvent,
   doclingParts,
   readDoclingOutput,
 } from '@genai/ingest';
@@ -177,6 +176,7 @@ import { conversionRunJobs, openWorkerJobs } from './knowledge-jobs.js';
 import { platformWork } from './platform-work.js';
 import { keptReadWork, unreadableKeptPage } from './kept-documents.js';
 import {
+  ingestionDoclingOptions,
   readUpload,
   uploadConvertConcurrencyOf,
   uploadConvertWork,
@@ -251,26 +251,25 @@ const uploadConvertConcurrency = uploadConvertConcurrencyOf(process.env);
 // text layer reads what it refuses. Without it, the text layer converts. A URL without its key
 // stops the worker at start (`workerBootProblems`).
 const docling = process.env.DOCLING_URL
-  ? doclingConverter({
-      url: process.env.DOCLING_URL,
-      credential: { kind: 'api-key', key: async () => process.env.DOCLING_API_KEY ?? '' },
-      // A task no replica knows any more, such as after a scale-in, is submitted again (issue 906).
-      onTaskLost: ({ submits }) => log('docling task lost', { submits }),
-      // One line a task, with its file's sha256, pages and replica, so a kill names the files it held (issue 922).
-      countPages: pdfPageCount,
-      onTask: (task) => log('docling task', { ...task }),
-    })
+  ? doclingConverter(
+      ingestionDoclingOptions({
+        url: process.env.DOCLING_URL,
+        key: async () => process.env.DOCLING_API_KEY ?? '',
+        log,
+        countPages: pdfPageCount,
+      }),
+    )
   : undefined;
 // Files sent with a question get a Docling client of their own for each job (ADR 0077, #1316).
 const uploadDocling = process.env.DOCLING_URL
-  ? (gaveUp: () => boolean, told: (task: DoclingTaskEvent) => void) =>
+  ? (gaveUp: () => boolean, busy: () => void) =>
       doclingConverter(
         uploadDoclingOptions({
           url: process.env.DOCLING_URL ?? '',
           key: async () => process.env.DOCLING_API_KEY ?? '',
           gaveUp,
           log,
-          told,
+          busy,
           countPages: pdfPageCount,
         }),
       )

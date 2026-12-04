@@ -16,6 +16,7 @@ import { doclingBusyWaitMs } from '@genai/ingest';
 import { createLocalConverter, pdfNeedsPassword } from '@genai/providers-documents';
 import { encryptedPdf, pdfWithBrokenPages } from '@genai/providers-documents/testing';
 import {
+  ingestionDoclingOptions,
   uploadConvertConcurrencyOf,
   uploadConvertWork,
   uploadDoclingOptions,
@@ -31,7 +32,7 @@ const setup = (
     docling?: DocumentConverter;
     /** Told whether the worker gave the Docling try up, as the worker's own client is. */
     onDocling?: (gaveUp: () => boolean) => void;
-    /** Busy waits the Docling client tells of its task, as the worker's own client does. */
+    /** Busy waits the Docling client tells as it waits for a replica, as the worker's own client does. */
     busyWaits?: number;
     concurrency?: number;
     now?: () => number;
@@ -42,6 +43,7 @@ const setup = (
     textLayerMs?: number;
     signal?: AbortSignal;
     parts?: UploadConvertDeps['parts'];
+    log?: UploadConvertDeps['log'];
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
@@ -53,15 +55,15 @@ const setup = (
     ...(options.now ? { now: options.now } : {}),
     ...(options.docling
       ? {
-          docling: (gaveUp: () => boolean, told?: (task: { busyWaits: number }) => void) => {
+          docling: (gaveUp: () => boolean, busy?: () => void) => {
             options.onDocling?.(gaveUp);
             const docling = options.docling as DocumentConverter;
             return {
               ...docling,
+              // Busy answers come before a replica takes the file, as the worker's own client tells them.
               convert: async (file) => {
-                const done = await docling.convert(file);
-                told?.({ busyWaits: options.busyWaits ?? 0 });
-                return done;
+                for (let i = 0; i < (options.busyWaits ?? 0); i += 1) busy?.();
+                return docling.convert(file);
               },
             };
           },
@@ -70,6 +72,7 @@ const setup = (
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
     ...(options.parts ? { parts: options.parts } : {}),
+    ...(options.log ? { log: options.log } : {}),
   });
   /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
   const run = async (name: string, bytes: Uint8Array) => {
@@ -519,6 +522,37 @@ describe('how a file sent with a question was read (#1316)', () => {
     });
   });
 
+  it('a Docling try given up for the text layer still records its busy waits', async () => {
+    // No replica took the file before the text layer's turn, so Docling tells of no task.
+    const { convert, blobs } = setup({
+      docling: never,
+      busyWaits: 3,
+      waitMs: 600,
+      textLayerMs: 300,
+    });
+
+    const { folder } = await convert('brev.pdf', pdfWithBrokenPages(['Fristen'], []));
+
+    expect(await tookOf(blobs, folder)).toMatchObject({ by: 'text-layer', busyWaits: 3 });
+  });
+
+  it('the worker logs how a file was read with its upload read line, for the after-deploy check in Log Analytics', async () => {
+    const lines: [string, Record<string, unknown> | undefined][] = [];
+    const { convert } = setup({
+      docling: doclingReads,
+      busyWaits: 1,
+      log: (msg, extra) => lines.push([msg, extra]),
+    });
+
+    await convert('rapport.pdf', pdfWithBrokenPages(['x'], []));
+
+    const read = lines.find(([msg]) => msg === 'upload read')?.[1];
+    expect(read).toMatchObject({ by: 'docling', busyWaits: 1 });
+    expect(read?.queuedMs).toEqual(expect.any(Number));
+    expect(read?.readMs).toEqual(expect.any(Number));
+    expect(JSON.stringify(lines)).not.toContain('rapport.pdf');
+  });
+
   it('the worker writes took.json before the reading, so the API finds both once the reading is there', async () => {
     const inner = new InMemoryBlobStore();
     const written: string[] = [];
@@ -552,7 +586,7 @@ describe('how a file sent with a question was read (#1316)', () => {
       key: async () => word(),
       gaveUp: () => false,
       log: () => undefined,
-      told: () => undefined,
+      busy: () => undefined,
     });
     expect(options.busyWaitMs).toBe(3_000);
     // The question's own limits stay: the server stops a task at 100 s, and the client polls every 3.
@@ -560,8 +594,29 @@ describe('how a file sent with a question was read (#1316)', () => {
     expect(options.pollIntervalMs).toBe(3_000);
   });
 
+  it('the upload client tells each busy wait as it happens, before any task ends', () => {
+    let busy = 0;
+    const options = uploadDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      gaveUp: () => false,
+      log: () => undefined,
+      busy: () => (busy += 1),
+    });
+
+    options.onBusyWait?.();
+    options.onBusyWait?.();
+
+    expect(busy).toBe(2);
+  });
+
   it('dataset ingestion still waits 15 s on a busy Docling', () => {
-    // The ingestion client sets no busy wait of its own, so it keeps the client's default.
-    expect(doclingBusyWaitMs).toBe(15_000);
+    const options = ingestionDoclingOptions({
+      url: 'http://docling.test:5001',
+      key: async () => word(),
+      log: () => undefined,
+    });
+    // The client's default, which the ingestion client keeps.
+    expect(options.busyWaitMs ?? doclingBusyWaitMs).toBe(15_000);
   });
 });
