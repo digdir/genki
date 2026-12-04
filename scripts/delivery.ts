@@ -109,7 +109,7 @@ export const limits = {
   bodies: 40,
   bodyChars: 500,
   maxTokens: 16000,
-  pointChars: 140,
+  pointChars: 240,
   slackChars: 40000,
 };
 
@@ -295,6 +295,7 @@ const minGenkiPoints = 4;
 const maxGenkiPoints = 6;
 const maxServicePoints = 2;
 const fewPrs = 10;
+const pointTarget = 160;
 
 export const biggestFirst = (prs: Pr[]) => [...prs].sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
 
@@ -307,7 +308,7 @@ export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
     'Nye funksjoner kommer før feilrettinger. Hvert punkt nevner den konkrete tingen folk nå kan gjøre, eller hva som er endret for dem. Slå sammen det som hører sammen, så hvert punkt er én nyhet. Hopp over det bare de som drifter genki merker.',
     `genki-listen er sortert med de største endringene først. Etter de ${limits.bodies} første står bare tittelen.`,
     ...(services.length ? [servicesNote] : []),
-    `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt er én hel setning på høyst ${limits.pointChars - 10} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
+    `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt, både i sections og services, er én hel setning på høyst ${pointTarget} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
     'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
     'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
     'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
@@ -375,12 +376,13 @@ export interface Section {
   points: string[];
 }
 
-const pointsOf = (value: unknown, max: number) =>
-  (Array.isArray(value) ? (value as unknown[]) : [])
+const pointsOf = (value: unknown, max: number, dropped = { count: 0 }) => {
+  const kept = (Array.isArray(value) ? (value as unknown[]) : [])
     .filter((p): p is string => typeof p === 'string')
-    .map((p) => wholeSentences(p, limits.pointChars))
-    .filter((p) => p !== '')
-    .slice(0, max);
+    .map((p) => wholeSentences(p, limits.pointChars));
+  dropped.count += kept.filter((p) => p === '').length;
+  return kept.filter((p) => p !== '').slice(0, max);
+};
 
 const itemsOf = (value: unknown) =>
   (Array.isArray(value) ? (value as unknown[]) : []).map((raw) =>
@@ -390,15 +392,17 @@ const itemsOf = (value: unknown) =>
 export interface WeeklyAnswer {
   sections: Section[];
   services: Record<string, string[]>;
+  tooLong: number;
 }
 
 export const parseWeekly = (text: string, names: string[] = []): WeeklyAnswer | null => {
   const value = jsonIn(text);
   let room = maxGenkiPoints;
+  const tooLong = { count: 0 };
   const sections: Section[] = [];
   for (const item of itemsOf(value?.sections)) {
     if (sections.length >= maxSections || room <= 0) break;
-    const points = pointsOf(item.points, room);
+    const points = pointsOf(item.points, room, tooLong);
     if (!points.length) continue;
     room -= points.length;
     sections.push({ heading: heading(item.heading, 60), points });
@@ -406,11 +410,13 @@ export const parseWeekly = (text: string, names: string[] = []): WeeklyAnswer | 
   const services: Record<string, string[]> = {};
   for (const item of itemsOf(value?.services)) {
     const name = names.find((n) => n === item.name);
-    const points = pointsOf(item.points, maxServicePoints);
+    const points = pointsOf(item.points, maxServicePoints, tooLong);
     if (name && points.length)
       services[name] = [...(services[name] ?? []), ...points].slice(0, maxServicePoints);
   }
-  return sections.length || Object.keys(services).length ? { sections, services } : null;
+  return sections.length || Object.keys(services).length
+    ? { sections, services, tooLong: tooLong.count }
+    : null;
 };
 
 export type Complete = (request: { system: string; user: string }) => Promise<string>;
@@ -762,6 +768,10 @@ export const collectWeek = async (deps: {
           ),
         )
       : null;
+  if (answer?.tooLong)
+    notice(
+      `${answer.tooLong} points from the model had no full sentence within ${limits.pointChars} characters and were left out.`,
+    );
   for (const service of services) service.points = answer?.services[service.name] ?? null;
   return {
     repo: deps.repo,
