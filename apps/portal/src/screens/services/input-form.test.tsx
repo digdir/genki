@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { reservedInputFieldIds } from '@genai/contracts';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkFlowInputs } from '../../data/flow-inputs';
@@ -10,7 +11,12 @@ import {
   type InputFormField,
 } from '../../data/input-form';
 import type { InputFieldSpec } from '../../data/service-definition';
-import { InputFieldsEditor, InputFormEditor, type InputOptionLookup } from './InputFormEditor';
+import {
+  InputFieldsEditor,
+  InputFormEditor,
+  validId,
+  type InputOptionLookup,
+} from './InputFormEditor';
 
 document.getAnimations ??= () => [];
 
@@ -333,6 +339,20 @@ describe('the ids of input form fields', () => {
     expect(
       screen.getByRole('link', { name: 'Id-en «query» er reservert for plattformen.' }),
     ).toBeTruthy();
+  });
+
+  it('refuses in the editor every id that publishing refuses, such as tenant and model', () => {
+    render(
+      <InputFormEditor
+        fields={reservedInputFieldIds.map((id, i) => field(`Felt ${i}`, id))}
+        datasets={[]}
+        onChange={() => undefined}
+      />,
+    );
+    for (const id of reservedInputFieldIds.filter((id) => validId.test(id)))
+      expect(
+        screen.getByRole('link', { name: `Id-en «${id}» er reservert for plattformen.` }),
+      ).toBeTruthy();
   });
 });
 
