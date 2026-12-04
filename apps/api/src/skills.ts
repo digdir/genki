@@ -244,10 +244,7 @@ const invalidId = {
 };
 const segmentPattern = /^[A-Za-z0-9æøåÆØÅ][A-Za-z0-9æøåÆØÅ._-]*$/;
 
-/**
- * A skill's attachment is a file in a skill's folder, `skills/<id>/<file>`, where genki writes
- * them, never another place in the organisation's files such as a person's kept documents (ADR 0077).
- */
+/** A skill attachment is a file in `skills/<id>/`, never elsewhere in the organisation's files (ADR 0077). */
 export const skillAttachmentPath = (path: unknown): path is string =>
   pathIn(path, 'skills') &&
   path.split('/').length === 3 &&
