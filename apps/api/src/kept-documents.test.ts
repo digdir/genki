@@ -564,6 +564,21 @@ describe("a project's own documents (#1188)", () => {
     expect(b.reads).toEqual([]);
   });
 
+  it('a project upload whose document is deleted while it stores its file answers 404 project_not_found', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const put = b.blobs.put.bind(b.blobs);
+    // The project is deleted while the file is stored, which marks its documents deleting.
+    b.blobs.put = async (key, body, type) => {
+      for (const document of b.store.documents.values()) document.status = 'deleting';
+      return put(key, body, type);
+    };
+    const res = await addTo(b, project);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { code: string }).code).toBe('project_not_found');
+    expect(b.reads).toEqual([]);
+  });
+
   it('deleting a project document leaves its list at once and sends the delete', async () => {
     const b = await boot();
     const project = await makeProject(b);

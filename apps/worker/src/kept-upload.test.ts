@@ -3,6 +3,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   finishKeptDelete,
+  KeptFileNotStoredError,
   keptFolderOf,
   purgeKeptDocuments,
   storeKeptUpload,
@@ -154,15 +155,17 @@ describe('an upload stopped halfway (#1318)', () => {
       stop: 'file',
       whileStoring: async (id, user) => {
         await stores.keptDocuments.markDeleting(tenant, user, id);
-        await finishKeptDelete(
-          {
-            store: stores.keptDocuments,
-            blobs: new InMemoryBlobStore(),
-            chunks: { remove: async () => undefined },
-            audit: { deleted: async () => undefined },
-          },
-          { tenant, document: id },
-        );
+        await expect(
+          finishKeptDelete(
+            {
+              store: stores.keptDocuments,
+              blobs: new InMemoryBlobStore(),
+              chunks: { remove: async () => undefined },
+              audit: { deleted: async () => undefined },
+            },
+            { tenant, document: id },
+          ),
+        ).rejects.toThrow(KeptFileNotStoredError);
       },
     });
     expect(u.result).toBe('stopped');
@@ -175,27 +178,45 @@ describe('an upload stopped halfway (#1318)', () => {
   });
 
   it('a delete while an upload stores its file leaves neither file nor row', async () => {
-    let deleted: KeptJob | undefined;
+    const blobs = new InMemoryBlobStore();
     const u = await upload({
       whileStoring: async (id, user) => {
         await stores.keptDocuments.markDeleting(tenant, user, id);
-        deleted = { tenant, document: id };
+        // The delete job runs before the file lands: it fails, and keeps the row.
+        await expect(
+          finishKeptDelete(
+            {
+              store: stores.keptDocuments,
+              blobs,
+              chunks: { remove: async () => undefined },
+              audit: { deleted: async () => undefined },
+            },
+            { tenant, document: id },
+          ),
+        ).rejects.toThrow(KeptFileNotStoredError);
       },
     });
-    // The delete job runs before the file lands, and keeps the row whose folder is still empty.
-    await finishKeptDelete(u.deleteDeps, deleted as KeptJob);
     expect(u.result).toEqual({ gone: true });
     expect(u.reads).toEqual([]);
+    expect((await u.row())?.status).toBe('deleting');
+    expect(await u.files()).toHaveLength(1);
 
+    // The delete the upload sent again finds the file.
     await u.runDeletes(u.deletes);
 
     expect(await u.files()).toEqual([]);
     expect(await u.row()).toBeUndefined();
   });
 
-  it.each<Step | 'nothing'>(['row', 'file', 'reread', 'job', 'nothing'])(
+  it.each<[Step | 'nothing', 'ready' | 'refused' | 'nothing']>([
+    ['row', 'nothing'],
+    ['file', 'refused'],
+    ['reread', 'refused'],
+    ['job', 'ready'],
+    ['nothing', 'ready'],
+  ])(
     'an upload stopped after its %s ends with the whole document or nothing of it, after the nightly job',
-    async (stop) => {
+    async (stop, end) => {
       const u = await upload(stop === 'nothing' ? {} : { stop });
       // The read jobs it sent run: the worker reads the document.
       for (const job of u.reads)
@@ -205,9 +226,14 @@ describe('an upload stopped halfway (#1318)', () => {
 
       const row = await u.row();
       const files = await u.files();
-      const whole = row !== undefined && row.status !== 'deleting' && files.length === 1;
+      // Whole is a row its owner sees finished, ready or refused, with its file.
+      const whole =
+        row !== undefined &&
+        (row.status === 'ready' || row.status === 'refused') &&
+        files.length === 1;
       const nothing = row === undefined && files.length === 0;
       expect(whole || nothing, `row ${row?.status ?? 'none'}, ${files.length} files`).toBe(true);
+      expect(row?.status ?? 'nothing').toBe(end);
     },
   );
 });

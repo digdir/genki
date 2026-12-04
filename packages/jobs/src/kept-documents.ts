@@ -270,11 +270,25 @@ export interface KeptUploadDeps {
 export type KeptUpload = { document: KeptDocument } | { gone: true };
 
 /**
- * How long an upload may take to store its file. A kept document still `reading` after this is refused
- * by the nightly job, or deleted when its file never arrived, and the delete job keeps a `deleting`
- * row whose folder is empty until then, as its file may still land (#1318).
+ * A day after its upload, a kept document still `reading` is refused by the nightly job, or deleted
+ * when its file never arrived (#1318).
  */
 export const keptUploadGraceMs = 24 * 60 * 60 * 1000;
+
+/**
+ * How long an upload may still be storing its file after its row is added: the body is in memory by
+ * then, so storing it takes seconds. Until then the delete job fails on a `deleting` row whose folder
+ * is empty, so the queue tries again and finds the file if it lands. It is shorter than the delete
+ * queue's tries, so a retried delete whose files are already gone finishes within them (#1318).
+ */
+export const keptUploadStoreMs = 5 * 60 * 1000;
+
+/** A delete found an empty folder while the document's upload may still be storing its file. */
+export class KeptFileNotStoredError extends Error {
+  constructor() {
+    super('The kept document may still be storing its file');
+  }
+}
 
 /**
  * Stores an upload: its row, then its file, then its job (#1318). A stop between any two leaves a row
@@ -347,15 +361,15 @@ export const finishKeptDelete = async (deps: KeptDeleteDeps, job: KeptJob) => {
   if (!document || document.status !== 'deleting') return false;
   const folder = `${keptFolderOf(document)}/`;
   const files = await deps.blobs.list(job.tenant, folder);
-  // An upload may still be storing its file: the row stays until it lands or the upload's day is
-  // over, and the upload or the nightly job sends the delete again (#1318).
+  // An upload may still be storing its file: the job fails, so the queue tries again until the
+  // file lands or no upload can still be storing it, and the upload sends the delete again (#1318).
   const now = (deps.now ?? (() => new Date()))().getTime();
   if (
     files.length === 0 &&
     document.conversation === undefined &&
-    now - Date.parse(document.createdAt) < keptUploadGraceMs
+    now - Date.parse(document.createdAt) < keptUploadStoreMs
   )
-    return false;
+    throw new KeptFileNotStoredError();
   await deps.chunks.remove(job.tenant, job.document);
   for (const blob of await deps.blobs.list(job.tenant, folder))
     await deps.blobs.delete({ tenant: job.tenant, path: blob.path });
@@ -389,7 +403,7 @@ export interface KeptRetentionDeps {
   /** Sends `kept.delete`; the nightly run finishes a delete whose job was lost. */
   sendDelete: (job: KeptJob) => Promise<unknown>;
   /** The kept files, to tell an upload that stopped before its file from a read that never ended (#1318). */
-  blobs?: Pick<BlobStore, 'list'>;
+  blobs: Pick<BlobStore, 'list'>;
   now?: () => Date;
 }
 
@@ -411,19 +425,16 @@ export const purgeKeptDocuments = async (deps: KeptRetentionDeps) => {
       expired += (
         await deps.store.markConversationFilesExpired(tenant, (folder) => cutoff(tenant, folder))
       ).length;
-    const blobs = deps.blobs;
-    if (blobs) {
-      // An upload that stopped before its file is deleted; a reading that never ended is refused.
-      const before = new Date(now.getTime() - keptUploadGraceMs).toISOString();
-      for (const document of await deps.store.staleReading(tenant, before)) {
-        const files = await blobs.list(tenant, `${keptFolderOf(document)}/`);
-        if (files.length > 0)
-          await deps.store.settle(tenant, document.id, {
-            status: 'refused',
-            reason: 'document_conversion_timeout',
-          });
-        else if (await deps.store.markAbandonedDeleting(tenant, document.id)) expired += 1;
-      }
+    // An upload that stopped before its file is deleted; a reading that never ended is refused.
+    const uploadedBefore = new Date(now.getTime() - keptUploadGraceMs).toISOString();
+    for (const document of await deps.store.staleReading(tenant, uploadedBefore)) {
+      const files = await deps.blobs.list(tenant, `${keptFolderOf(document)}/`);
+      if (files.length > 0)
+        await deps.store.settle(tenant, document.id, {
+          status: 'refused',
+          reason: 'document_conversion_timeout',
+        });
+      else if (await deps.store.markAbandonedDeleting(tenant, document.id)) expired += 1;
     }
     for (const document of await deps.store.deleting(tenant)) {
       await deps.sendDelete({ tenant, document });

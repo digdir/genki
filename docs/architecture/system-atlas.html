@@ -2857,7 +2857,7 @@
               "End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold",
               "Cancel a knowledge run whose document dead letters reach its pipeline's failure budget",
               'Check that the knowledge server is bound to its platform server, and answer /readyz with 503 while it is not',
-              "Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row (ADR 0077)",
+              "Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row, failing to be tried again while an upload may still store the file of a document whose folder is empty (ADR 0077)",
             ],
             files: [
               'apps/worker/src/main.ts',
@@ -7443,7 +7443,7 @@
               'Trigger bindings from definitions',
               'Batch fan-out and scoring',
               'Nightly purge of expired task content and envelopes (ADR 0011)',
-              "Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone",
+              "Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, the upload order (row as reading, then file, then job), and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone, and settles a kept document still reading a day after upload (refused when its file is there, deleted when not)",
             ],
             files: [
               'packages/jobs/src/triggers.ts',
