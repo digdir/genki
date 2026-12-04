@@ -3,7 +3,15 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { htmlMeta, htmlParts, partsSectionChunks, pipelineSpec } from '@genai/ingest';
+import { knowledgeCatalog } from '@genai/port-knowledge';
 import { datasetFields } from '../apps/api/src/config-routes.ts';
+import { InMemoryConfigEntryStore } from '../apps/api/src/config-store.ts';
+import {
+  InMemoryExecutionStore,
+  InMemoryIngestionBackend,
+  IngestionService,
+  type JobRunStore,
+} from '../apps/api/src/ingestion.ts';
 import {
   actFiles,
   commissionFiles,
@@ -90,20 +98,34 @@ const consolidatedAct = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML//EN" "xhtml-st
 </body></html>`;
 
 const fakeCellar =
-  (pages: Record<string, { status?: number; body: string }>, sparql: unknown): Fetcher =>
+  (
+    pages: Record<string, { status?: number; body: string; location?: string }>,
+    sparql: unknown,
+  ): Fetcher =>
   async (url, init) => {
+    const headers = (location?: string) => ({
+      get: (name: string) => (name.toLowerCase() === 'location' ? (location ?? null) : null),
+    });
     if (url.startsWith('https://publications.europa.eu/webapi/rdf/sparql'))
-      return { status: 200, text: async () => JSON.stringify(sparql) };
+      return { status: 200, headers: headers(), text: async () => JSON.stringify(sparql) };
     const page = pages[url];
     if (!page || !(init?.headers?.Accept ?? '').includes('application/xhtml+xml'))
-      return { status: 404, text: async () => 'not found' };
-    return { status: page.status ?? 200, text: async () => page.body };
+      return { status: 404, headers: headers(), text: async () => 'not found' };
+    return {
+      status: page.status ?? 200,
+      headers: headers(page.location),
+      text: async () => page.body,
+    };
   };
 
 const binding = (values: Record<string, string>) =>
   Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { type: 'literal', value: v }]));
 
-const sparqlFor = (consolidations: string[], amendedBy: string[] = []) => ({
+const sparqlFor = (
+  consolidations: string[],
+  amendedBy: string[] = [],
+  inForce: Record<string, string> = {},
+) => ({
   head: { vars: [] },
   results: {
     bindings: (consolidations.length ? consolidations : ['']).flatMap((cons) =>
@@ -112,13 +134,14 @@ const sparqlFor = (consolidations: string[], amendedBy: string[] = []) => ({
           ...aiActMeta,
           ...(cons ? { cons } : {}),
           ...(amending ? { amended_by: amending } : {}),
+          ...(inForce[amending] ? { amended_in_force: inForce[amending] } : {}),
         }),
       ),
     ),
   },
 });
 
-const celexUrl = (celex: string) => `http://publications.europa.eu/resource/celex/${celex}`;
+const celexUrl = (celex: string) => `https://publications.europa.eu/resource/celex/${celex}`;
 
 const amendedCellar = () =>
   fakeCellar(
@@ -179,7 +202,7 @@ const severalFiles = (count: number) =>
       [celexUrl('52025DC0290')]: { status: 300, body: choices(count) },
       ...Object.fromEntries(
         Array.from({ length: count }, (_, i) => [
-          `http://publications.europa.eu/resource/cellar/abc.0001.03/DOC_${i + 1}`,
+          `https://publications.europa.eu/resource/cellar/abc.0001.03/DOC_${i + 1}`,
           { body: commissionPart([{ heading: `Part ${i + 1}`, paragraphs: [`File ${i + 1}.`] }]) },
         ]),
       ),
@@ -242,6 +265,27 @@ describe('EU acts', () => {
     expect(file?.xhtml).toContain('natural persons &amp; bodies.');
     // A footnote marker is not part of the text.
     expect(file?.xhtml).toContain('the values of the Union.');
+  });
+
+  it("an act's text is read as HTML: named entities, a > inside an attribute and any character reference", () => {
+    const tricky = ojAct
+      .replace(
+        'shall take appropriate technical',
+        'shall take&mdash;as the act says&nbsp;&#x2014;appropriate technical',
+      )
+      .replace(
+        '<p class="oj-ti-art">Article 26</p>',
+        '<p class="oj-ti-art" title="a>b">Article 26</p>',
+      )
+      .replace('internal market.</p></div>', 'internal market &#1114112;.</p></div>');
+    const [file] = actFiles({ line: aiAct, meta: aiActMeta, original: tricky });
+    // A no-break space is a space like any other in the text.
+    expect(file?.xhtml).toContain('shall take—as the act says —appropriate technical');
+    expect(h2s(file?.xhtml ?? '')).toContainEqual([
+      'art_26',
+      'Article 26: Obligations of deployers of high-risk AI systems',
+    ]);
+    expect(file?.xhtml).toContain('internal market \ufffd.');
   });
 
   it('a file is named by its short name and CELEX, with no h1', () => {
@@ -312,6 +356,96 @@ describe('EU acts', () => {
     );
     await expect(documentFiles(aiAct, { fetch: unreadable, ...options })).rejects.toThrow(
       /has no articles/,
+    );
+  });
+});
+
+describe('acts CELLAR serves in parts or late', () => {
+  it('an act CELLAR serves as several files is refused, not cut to its first file', async () => {
+    const twoFiles = (celex: string, body: string) => ({
+      [celexUrl(celex)]: { status: 300, body: choices(2) },
+      'https://publications.europa.eu/resource/cellar/abc.0001.03/DOC_1': { body },
+      'https://publications.europa.eu/resource/cellar/abc.0001.03/DOC_2': { body },
+    });
+    const adopted = fakeCellar(twoFiles('32024R1689', ojAct), sparqlFor([]));
+    await expect(documentFiles(aiAct, { fetch: adopted, ...options })).rejects.toThrow(
+      /CELLAR serves 2 files for 32024R1689/,
+    );
+    const consolidated = fakeCellar(
+      {
+        [celexUrl('32024R1689')]: { body: ojAct },
+        ...twoFiles('02024R1689-20260727', consolidatedAct),
+      },
+      sparqlFor(['02024R1689-20260727'], ['32026R1744']),
+    );
+    await expect(documentFiles(aiAct, { fetch: consolidated, ...options })).rejects.toThrow(
+      /CELLAR serves 2 files for 02024R1689-20260727/,
+    );
+  });
+
+  it('an amended act whose latest consolidated text is older than an amending act in force is refused', async () => {
+    const cellar = (inForce: Record<string, string>) =>
+      fakeCellar(
+        {
+          [celexUrl('32024R1689')]: { body: ojAct },
+          [celexUrl('02024R1689-20260727')]: { body: consolidatedAct },
+        },
+        sparqlFor(['02024R1689-20240712', '02024R1689-20260727'], Object.keys(inForce), inForce),
+      );
+    // The amending act in force on the day the consolidated text is dated to: read.
+    await expect(
+      documentFiles(aiAct, { fetch: cellar({ '32026R1744': '2026-07-27' }), ...options }),
+    ).resolves.toHaveLength(2);
+    // An amending act not yet in force on the day of the run does not stop it.
+    await expect(
+      documentFiles(aiAct, {
+        fetch: cellar({ '32026R1744': '2026-07-27', '32027R0001': '2027-03-01' }),
+        ...options,
+      }),
+    ).resolves.toHaveLength(2);
+    // An amending act in force after the latest consolidated text: refused, not read as current.
+    await expect(
+      documentFiles(aiAct, {
+        fetch: cellar({ '32026R1744': '2026-07-27', '32026R2001': '2026-09-01' }),
+        ...options,
+      }),
+    ).rejects.toThrow(
+      /32026R2001 has amended 32024R1689 since 2026-09-01, but its latest consolidated version 02024R1689-20260727 is dated 2026-07-27/,
+    );
+  });
+});
+
+describe('fetching from CELLAR', () => {
+  it('CELLAR is read over https only, even where it links or redirects to http', async () => {
+    const fetched: string[] = [];
+    const cellar = fakeCellar(
+      {
+        // CELLAR answers its https address with a redirect to the http address of the file.
+        [celexUrl('32024R1689')]: {
+          status: 303,
+          body: '',
+          location: 'http://publications.europa.eu/resource/cellar/abc.0006.03/DOC_1',
+        },
+        'https://publications.europa.eu/resource/cellar/abc.0006.03/DOC_1': { body: ojAct },
+      },
+      sparqlFor([]),
+    );
+    const files = await documentFiles(aiAct, {
+      fetch: (url, init) => {
+        fetched.push(url);
+        return cellar(url, init);
+      },
+      ...options,
+    });
+    expect(files).toHaveLength(1);
+    expect(fetched).toHaveLength(3);
+    for (const url of fetched) expect(url).toMatch(/^https:\/\/publications\.europa\.eu\//);
+    const elsewhere = fakeCellar(
+      { [celexUrl('32024R1689')]: { status: 303, body: '', location: 'https://example.org/act' } },
+      sparqlFor([]),
+    );
+    await expect(documentFiles(aiAct, { fetch: elsewhere, ...options })).rejects.toThrow(
+      /redirects 32024R1689 to https:\/\/example\.org\/act/,
     );
   });
 });
@@ -460,14 +594,35 @@ describe("the dataset in Digdir's organisation", () => {
       string,
       unknown
     >;
+  const datasetFilters = knowledgeCatalog.shape.datasets.element.shape.filters;
 
-  it('the dataset and pipeline request files are accepted as the API reads them', () => {
+  /** The pipeline saved as the API saves it, into a dataset on the knowledge database. */
+  const savePipeline = (spec: Record<string, unknown>) =>
+    new IngestionService({
+      store: new InMemoryConfigEntryStore(),
+      executions: new InMemoryExecutionStore(),
+      backend: new InMemoryIngestionBackend(),
+      jobs: {
+        runsAsJobs: () => true,
+        runs: { start: async () => ({ ok: false }) } as unknown as JobRunStore,
+      },
+    }).save({
+      scope: '991825827',
+      dataset: '991825827/eu-documents',
+      id: 'eu-documents',
+      spec,
+      by: 'kari',
+      reason: 'Oppretter EU-dokumentene',
+    });
+
+  it('the dataset and pipeline request files are accepted as the API reads them', async () => {
     const dataset = datasetFields.parse(request('dataset.json'));
     expect(dataset).toMatchObject({
       id: 'eu-documents',
       searchScope: 'all',
       filters: { celex: 'multiselect', document_type: 'multiselect' },
     });
+    expect(datasetFilters.parse(dataset.filters)).toEqual(dataset.filters);
     expect(dataset.description).toContain('© European Union, https://eur-lex.europa.eu/');
     const { id, ...spec } = request('pipeline.json');
     expect(id).toBe('eu-documents');
@@ -478,5 +633,17 @@ describe("the dataset in Digdir's organisation", () => {
       },
       chunking: { strategy: { kind: 'parts-section' } },
     });
+    const saved = await savePipeline(spec);
+    expect(saved.ok ? [] : saved.errors).toEqual([]);
+  });
+
+  it('a request file the API would refuse fails this test too', async () => {
+    const spec = request('pipeline.json');
+    delete spec.id;
+    expect(datasetFilters.safeParse({ celex: 'multi-select' }).success).toBe(false);
+    // Search phrases are refused on the knowledge database by the save, not by the schema.
+    const phrases = { ...spec, phrases: { model: 'gpt-4.1-mini' } };
+    expect(pipelineSpec.safeParse(phrases).success).toBe(true);
+    expect((await savePipeline(phrases)).ok).toBe(false);
   });
 });

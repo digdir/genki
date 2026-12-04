@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryBlobStore } from '@genai/port-blob';
+import { htmlMeta } from './html-meta.js';
 import { pipelineSpec } from './pipeline-sources.js';
 import { uploadSource, websiteSource } from './sources.js';
 import type { IngestSource } from './pipeline.js';
@@ -72,6 +73,29 @@ describe('meta tags as document fields', () => {
     ).toBe(true);
   });
 
+  it('a pipeline that names a field search reads from a hit in meta is refused', () => {
+    // Search merges a document's fields with each chunk's metadata and place (page, file, heading
+    // path, file link), so a file's meta tag must never set one of those.
+    for (const name of [
+      'metadata',
+      'fileUrl',
+      'FILEURL',
+      'file',
+      'files',
+      'page',
+      'pageEnd',
+      'headingPath',
+      'ingested_at',
+      'owner_orgnr',
+    ]) {
+      const parsed = pipelineSpec.safeParse({
+        name: 'EU',
+        source: { kind: 'upload', meta: [name] },
+      });
+      expect(parsed.success, name).toBe(false);
+    }
+  });
+
   it("an HTML file's canonical link becomes its document's url when the source has none", async () => {
     const doc = await uploaded(page(euHead), ['celex']);
     expect(doc.url).toBe(
@@ -105,5 +129,53 @@ describe('meta tags as document fields', () => {
     expect(Object.keys(doc).sort()).toEqual(
       ['doc_num', 'id', 'lastmod', 'path', 'sha256', 'title', 'total_chunks', 'type'].sort(),
     );
+  });
+
+  it('a meta tag repeated in a file keeps its first value', () => {
+    const html =
+      '<head><meta name="celex" content="32024R1689"/><meta name="celex" content="32026R1744"/></head>';
+    expect(htmlMeta(html, ['celex']).fields).toEqual({ celex: '32024R1689' });
+  });
+
+  it('a meta tag longer than 2,000 characters is not kept', () => {
+    const at = (length: number) =>
+      htmlMeta(`<head><meta name="note" content="${'a'.repeat(length)}"/></head>`, ['note']).fields;
+    expect(at(2000)).toEqual({ note: 'a'.repeat(2000) });
+    expect(at(2001)).toEqual({});
+  });
+
+  it("a meta tag is matched whatever its case, and kept under the pipeline's name", () => {
+    const html =
+      '<head><meta name="DC.Date" content="2024-06-13"/><meta name="CELEX" content="32024R1689"/></head>';
+    expect(htmlMeta(html, ['dc.date', 'Celex']).fields).toEqual({
+      'dc.date': '2024-06-13',
+      Celex: '32024R1689',
+    });
+  });
+
+  it('a meta tag named as an object property is kept like any other', () => {
+    const html = '<head><meta name="constructor" content="Commission"/></head>';
+    expect(htmlMeta(html, ['constructor']).fields).toEqual({ constructor: 'Commission' });
+  });
+
+  it("a file's meta tags never replace the fields an upload or website source sets itself", async () => {
+    const head =
+      '<meta name="id" content="other"/><meta name="type" content="act"/>' +
+      '<meta name="title" content="Forged"/><meta name="url" content="https://evil.example/"/>';
+    const names = ['id', 'type', 'title', 'url'];
+    const upload = await uploaded(page(head), names);
+    expect(upload).toMatchObject({ type: 'upload', title: 'AI Act 32024R1689' });
+    expect(upload.id).not.toBe('other');
+    expect(upload).not.toHaveProperty('url');
+    const site = await storedDoc(
+      websiteSource({
+        entries: [{ loc: 'https://www.regjeringen.no/no/akt/' }],
+        meta: names,
+        fetchBody: async () => ({ bytes: page(head), contentType: 'text/html' }),
+      }),
+    );
+    expect(site).toMatchObject({ type: 'website', url: 'https://www.regjeringen.no/no/akt/' });
+    expect(site.id).not.toBe('other');
+    expect(site.title).not.toBe('Forged');
   });
 });

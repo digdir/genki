@@ -22,6 +22,28 @@ export const builtInFieldNames: readonly string[] = [
   'total_chunks',
 ];
 
+/**
+ * The names search reads from a hit's fields besides a document's own: each chunk's metadata and
+ * its place (page, file, heading path, file link), and the stored row's own columns. A meta tag may
+ * never set one of these either, or a file could set the link a source opens.
+ */
+export const hitFieldNames: readonly string[] = [
+  'metadata',
+  'fileUrl',
+  'file',
+  'files',
+  'page',
+  'pageEnd',
+  'headingPath',
+  'ingested_at',
+  'owner_orgnr',
+];
+
+const reservedNames = new Set([...builtInFieldNames, ...hitFieldNames].map((n) => n.toLowerCase()));
+
+/** Whether a meta tag name is one a source or search sets itself, in any case. */
+export const isReservedFieldName = (name: string) => reservedNames.has(name.toLowerCase());
+
 /** The longest meta value kept: a field, not a text. */
 const maxValueLength = 2000;
 
@@ -51,7 +73,10 @@ const webAddress = (href: string) => {
   }
 };
 
-/** The named meta tags' values, the first of each name, and the first canonical web address. */
+/**
+ * The named meta tags' values, the first of each name, and the first canonical web address. A name
+ * a source or search sets itself is never kept, even when a caller names it.
+ */
 export const htmlMeta = (html: string, names: readonly string[]): HtmlMeta => {
   const wanted = new Map(names.map((name) => [name.toLowerCase(), name]));
   const fields: Record<string, string> = {};
@@ -60,7 +85,13 @@ export const htmlMeta = (html: string, names: readonly string[]): HtmlMeta => {
     if (element.tagName === 'meta') {
       const name = wanted.get((attributeOf(element, 'name') ?? '').trim().toLowerCase());
       const content = (attributeOf(element, 'content') ?? '').trim();
-      if (name && !(name in fields) && content !== '' && content.length <= maxValueLength)
+      if (
+        name &&
+        !isReservedFieldName(name) &&
+        !Object.hasOwn(fields, name) &&
+        content !== '' &&
+        content.length <= maxValueLength
+      )
         fields[name] = content;
     } else if (element.tagName === 'link' && canonical === undefined) {
       const rel = (attributeOf(element, 'rel') ?? '').toLowerCase().split(/\s+/);

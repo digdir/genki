@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { BlobInfo, BlobStore } from '@genai/port-blob';
 import { z } from 'zod';
-import { builtInFieldNames } from './html-meta.js';
+import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
@@ -112,15 +112,16 @@ const chunkStrategy = z.discriminatedUnion('kind', [
 
 /**
  * The meta tags an upload or website source keeps as each HTML file's fields (issue 1283). A name
- * the source sets itself is refused, so a file can never replace its own id, url or type.
+ * the source or search sets itself is refused, so a file can never replace its own id, url, type or
+ * the place and file link a hit carries.
  */
 const metaNames = z
   .array(
     z
       .string()
       .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/, 'a meta tag name such as celex or dc.date')
-      .refine((name) => !builtInFieldNames.includes(name.toLowerCase()), {
-        message: 'is a field the source sets itself',
+      .refine((name) => !isReservedFieldName(name), {
+        message: 'is a field the source or search sets itself',
       }),
   )
   .min(1)
@@ -1048,7 +1049,12 @@ export const knowledgeListingOf = async (
       'crawled',
       async function* () {
         for (const entry of await crawl()) {
-          const metadata = { loc: entry.loc, ...(entry.lastmod ? { lastmod: entry.lastmod } : {}) };
+          // The meta list is part of what a page is read with: a new list reads every page again.
+          const metadata = {
+            loc: entry.loc,
+            ...(entry.lastmod ? { lastmod: entry.lastmod } : {}),
+            ...(source.meta ? { meta: source.meta } : {}),
+          };
           // A page without lastmod has nothing to compare by until it is downloaded.
           const files = entry.lastmod
             ? []
@@ -1183,7 +1189,11 @@ export const knowledgeListingOf = async (
           yield {
             id: uploadDocumentId(scope.tenant, info.path),
             record: { ...info },
-            metadata: { path: name, contentType: info.contentType },
+            metadata: {
+              path: name,
+              contentType: info.contentType,
+              ...(source.meta ? { meta: source.meta } : {}),
+            },
             files: [
               {
                 name,

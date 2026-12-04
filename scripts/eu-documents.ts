@@ -6,7 +6,8 @@
  * `parts-section` chunks them by article; each Commission document file by file, in CELLAR's order.
  *
  * An amended act is read only in its latest consolidated version in force, and is refused rather
- * than read as adopted when that text is missing, so no replaced article reads as current. It is two
+ * than read as adopted when that text is missing, or older than an amending act in force, so no
+ * replaced article reads as current. It is two
  * files: its articles and annexes from the consolidated text, and its recitals from the act as
  * adopted, since a consolidated text has none. Every file carries its CELEX, ELI, type,
  * consolidation date and licence as meta tags, its EUR-Lex page as its canonical link, and the EU's
@@ -19,6 +20,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseHtml, type DefaultTreeAdapterMap } from 'parse5';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
@@ -95,7 +97,8 @@ export const fileNameOf = (line: Pick<EuListLine, 'name' | 'celex'>, part?: stri
     .replace(/[^A-Za-z0-9æøåÆØÅ._]+/g, '-')
     .replace(/^-+|-+$/g, '')}.xhtml`;
 
-// A small XHTML reader: CELLAR serves well-formed XHTML, so tags, entities and nesting are all it needs.
+// CELLAR's XHTML, read with the HTML parser the ingest package uses (ADR 0076), as a small tree of
+// tags, attributes and text that the rules below walk.
 interface Element {
   tag: string;
   attrs: Record<string, string>;
@@ -103,66 +106,26 @@ interface Element {
 }
 type Node = Element | string;
 
-const voidTags = new Set([
-  'br',
-  'hr',
-  'img',
-  'col',
-  'meta',
-  'link',
-  'input',
-  'area',
-  'base',
-  'wbr',
-]);
-const entities: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: '\u00a0',
-};
-const decode = (text: string) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
-    if (name.startsWith('#x') || name.startsWith('#X'))
-      return String.fromCodePoint(Number.parseInt(name.slice(2), 16));
-    if (name.startsWith('#')) return String.fromCodePoint(Number.parseInt(name.slice(1), 10));
-    return entities[name.toLowerCase()] ?? whole;
+type Parse5Parent = DefaultTreeAdapterMap['parentNode'];
+
+const treeOf = (node: Parse5Parent): Node[] =>
+  node.childNodes.flatMap((child): Node[] => {
+    if (child.nodeName === '#text') return [(child as DefaultTreeAdapterMap['textNode']).value];
+    if (!('tagName' in child)) return [];
+    return [
+      {
+        tag: child.tagName,
+        attrs: Object.fromEntries(child.attrs.map((a) => [a.name, a.value])),
+        children: treeOf(child.tagName === 'template' ? child.content : child),
+      },
+    ];
   });
 
-const attributesOf = (source: string) => {
-  const attrs: Record<string, string> = {};
-  for (const m of source.matchAll(/([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))
-    attrs[(m[1] as string).toLowerCase()] = decode(m[2] ?? m[3] ?? '');
-  return attrs;
-};
-
-export const parseXhtml = (xhtml: string): Element => {
-  const root: Element = { tag: '#root', attrs: {}, children: [] };
-  const stack: Element[] = [root];
-  const tokens =
-    /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[!?][^>]*>|<\/\s*([\w:.-]+)\s*>|<([\w:.-]+)([^>]*?)(\/?)>|([^<]+)|</g;
-  for (const m of xhtml.matchAll(tokens)) {
-    const top = stack.at(-1) as Element;
-    if (m[1] !== undefined) top.children.push(m[1]);
-    else if (m[2] !== undefined) {
-      const tag = m[2].toLowerCase();
-      const at = stack.findLastIndex((e) => e.tag === tag);
-      if (at > 0) stack.length = at;
-    } else if (m[3] !== undefined) {
-      const element: Element = {
-        tag: m[3].toLowerCase(),
-        attrs: attributesOf(m[4] ?? ''),
-        children: [],
-      };
-      top.children.push(element);
-      if (!m[5] && !voidTags.has(element.tag)) stack.push(element);
-    } else if (m[6] !== undefined) top.children.push(decode(m[6]));
-    else if (m[0] === '<') top.children.push('<');
-  }
-  return root;
-};
+export const parseXhtml = (xhtml: string): Element => ({
+  tag: '#root',
+  attrs: {},
+  children: treeOf(parseHtml(xhtml)),
+});
 
 const classOf = (e: Element) => e.attrs.class ?? '';
 const hasClass = (e: Element, names: string[]) =>
@@ -551,12 +514,12 @@ export const latestConsolidation = (
 };
 
 const sparqlEndpoint = 'https://publications.europa.eu/webapi/rdf/sparql';
-const celexResource = (celex: string) => `http://publications.europa.eu/resource/celex/${celex}`;
+const celexResource = (celex: string) => `https://publications.europa.eu/resource/celex/${celex}`;
 const userAgent = 'genki-eu-documents';
 
 const metaQuery = (celex: string) => `PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-SELECT ?eli ?date ?title ?cons ?amended_by WHERE {
+SELECT ?eli ?date ?title ?cons ?amended_by ?amended_in_force WHERE {
   ?w cdm:resource_legal_id_celex "${celex}"^^xsd:string .
   OPTIONAL { ?w cdm:resource_legal_eli ?eli }
   OPTIONAL { ?w cdm:work_date_document ?date }
@@ -564,7 +527,8 @@ SELECT ?eli ?date ?title ?cons ?amended_by WHERE {
                cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
                cdm:expression_title ?title }
   OPTIONAL { ?c cdm:act_consolidated_consolidates_resource_legal ?w ; cdm:resource_legal_id_celex ?cons }
-  OPTIONAL { ?a cdm:resource_legal_amends_resource_legal ?w ; cdm:resource_legal_id_celex ?amended_by }
+  OPTIONAL { ?a cdm:resource_legal_amends_resource_legal ?w ; cdm:resource_legal_id_celex ?amended_by .
+             OPTIONAL { ?a cdm:resource_legal_date_entry-into-force ?amended_in_force } }
 }`;
 
 const sparqlResult = z.object({
@@ -575,8 +539,22 @@ const sparqlResult = z.object({
 
 export type Fetcher = (
   url: string,
-  init?: { headers?: Record<string, string> },
-) => Promise<{ status: number; text(): Promise<string> }>;
+  init?: { headers?: Record<string, string>; redirect?: 'manual' },
+) => Promise<{
+  status: number;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+}>;
+
+const cellarHost = 'publications.europa.eu';
+
+/** A CELLAR address over https: CELLAR links and redirects to its own http addresses. */
+const overHttps = (url: string) => {
+  const parsed = new URL(url);
+  if (parsed.hostname !== cellarHost) return undefined;
+  parsed.protocol = 'https:';
+  return parsed.href;
+};
 
 /** A document's files, fetched from CELLAR one request at a time. */
 export const documentFiles = async (
@@ -585,12 +563,21 @@ export const documentFiles = async (
 ): Promise<EuFile[]> => {
   const pause = () =>
     options.pauseMs ? new Promise((r) => setTimeout(r, options.pauseMs)) : Promise.resolve();
-  const get = async (url: string, accept: string) => {
-    const response = await options.fetch(url, {
-      headers: { Accept: accept, 'Accept-Language': 'eng', 'User-Agent': userAgent },
-    });
-    await pause();
-    return response;
+  /** One request over https, following CELLAR's redirects to its own files over https too. */
+  const get = async (url: string, accept: string, celex = line.celex) => {
+    let at = url;
+    for (let hops = 0; ; hops++) {
+      const response = await options.fetch(at, {
+        headers: { Accept: accept, 'Accept-Language': 'eng', 'User-Agent': userAgent },
+        redirect: 'manual',
+      });
+      await pause();
+      if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+      const location = response.headers.get('location') ?? '';
+      const next = hops < 5 ? overHttps(new URL(location, at).href) : undefined;
+      if (!next) throw new Error(`CELLAR redirects ${celex} to ${location}, which is not read`);
+      at = next;
+    }
   };
 
   const sparql = await get(
@@ -611,10 +598,18 @@ export const documentFiles = async (
   ];
   const consolidations = all('cons');
   const amendedBy = all('amended_by');
+  /** Each amending act's earliest date of entry into force, when CELLAR gives one. */
+  const inForce = new Map<string, string>();
+  for (const b of bindings) {
+    const act = b.amended_by?.value;
+    const date = b.amended_in_force?.value.slice(0, 10);
+    if (act && date && !(inForce.get(act) && (inForce.get(act) as string) <= date))
+      inForce.set(act, date);
+  }
 
   /** One document's files: one when CELLAR answers 200, each listed item in order when it answers 300. */
   const xhtmlFiles = async (celex: string) => {
-    const response = await get(celexResource(celex), 'application/xhtml+xml');
+    const response = await get(celexResource(celex), 'application/xhtml+xml', celex);
     const body = await response.text();
     if (response.status === 200) return [body];
     if (response.status !== 300)
@@ -624,12 +619,13 @@ export const documentFiles = async (
         /<li title="item"><a href="([^"]+)">[\s\S]*?<li title="stream_order"[^>]*>(\d+)<\/li>/g,
       ),
     ]
-      .map((m) => ({ url: m[1] as string, order: Number(m[2]) }))
+      .map((m) => ({ url: overHttps(m[1] as string), order: Number(m[2]) }))
       .sort((a, b) => a.order - b.order);
     if (items.length === 0) throw new Error(`CELLAR listed no XHTML files for ${celex}`);
     const parts: string[] = [];
     for (const item of items) {
-      const part = await get(item.url, 'application/xhtml+xml');
+      if (!item.url) throw new Error(`CELLAR lists a file of ${celex} outside ${cellarHost}`);
+      const part = await get(item.url, 'application/xhtml+xml', celex);
       if (part.status !== 200)
         throw new Error(`CELLAR answered ${part.status} for ${item.url} of ${celex}`);
       parts.push(await part.text());
@@ -637,19 +633,35 @@ export const documentFiles = async (
     return parts;
   };
 
+  /** An act's text is one file: one CELLAR serves in several is refused, never cut to its first. */
+  const oneFile = async (celex: string) => {
+    const parts = await xhtmlFiles(celex);
+    if (parts.length !== 1)
+      throw new Error(
+        `CELLAR serves ${parts.length} files for ${celex}, and an act is read from one; ${line.celex} is refused`,
+      );
+    return parts[0] as string;
+  };
+
   if (line.type !== 'act')
     return commissionFiles({ line, meta, parts: await xhtmlFiles(line.celex) });
-  const [original] = await xhtmlFiles(line.celex);
+  const original = await oneFile(line.celex);
   // An act nothing amends is read as adopted: its consolidated versions say the same, and some have no English text.
-  if (amendedBy.length === 0) return actFiles({ line, meta, original: original as string });
+  if (amendedBy.length === 0) return actFiles({ line, meta, original });
   // An amended act is read only in its consolidated text, never as adopted, so no replaced article reads as current.
   const version = latestConsolidation(line.celex, consolidations, options.today);
   if (!version)
     throw new Error(
       `${line.celex} is amended by ${amendedBy.join(', ')}, but CELLAR has no consolidated version in force`,
     );
-  const consolidated = await xhtmlFiles(version.celex).then(
-    (parts) => parts[0] as string,
+  // An amending act in force after the version's date means CELLAR has not consolidated it yet.
+  for (const [act, date] of [...inForce].sort(([a], [b]) => a.localeCompare(b)))
+    if (date > version.date && date <= options.today)
+      throw new Error(
+        `${act} has amended ${line.celex} since ${date}, but its latest consolidated version ${version.celex} is dated ${version.date}; ${line.celex} is refused until CELLAR consolidates it`,
+      );
+  const consolidated = await oneFile(version.celex).then(
+    (text) => text,
     (error: unknown) => {
       throw new Error(
         `${line.celex} is amended, and its consolidated version ${version.celex} could not be read: ${(error as Error).message}`,
@@ -659,7 +671,7 @@ export const documentFiles = async (
   return actFiles({
     line,
     meta,
-    original: original as string,
+    original,
     consolidated: { ...version, xhtml: consolidated },
   });
 };
