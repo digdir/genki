@@ -1,12 +1,7 @@
 import type { UserContext } from '@genai/kernel';
 import { activeBranch } from './branches.js';
 import { userKey, type ConversationCaller } from './routes.js';
-import {
-  environmentOf,
-  memoryLineHeader,
-  remembersOnePerson,
-  type MemoryOwner,
-} from './memory.js';
+import { environmentOf, memoryLineHeader, remembersOnePerson, type MemoryOwner } from './memory.js';
 import type { UserProjectStore } from './projects.js';
 import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
 
@@ -48,6 +43,12 @@ export interface TurnMemory {
   ): Promise<Pick<UserContext, 'about' | 'memories'> | undefined>;
   /** Called after an answer is stored; runs outside the answer's latency. */
   learn(turn: StoredTurn): Promise<void>;
+  /** The environment the turn runs in, chosen as for its run; not ok means no memory. */
+  environment?(
+    caller: ConversationCaller,
+    request: Request,
+    service: string,
+  ): Promise<{ ok: boolean; name?: string }>;
 }
 
 export interface ConversationTurns {
@@ -118,17 +119,24 @@ export const conversationTurns = (
     });
   };
   /** Read for the caller only, never from the request; a failed read leaves memory out. */
+  const placeOf = async (request: Request, service: string) => {
+    const caller = memory && (await callerOf(request));
+    if (!memory || !caller || !remembersOnePerson(caller, request)) return undefined;
+    const place: { ok: boolean; name?: string | undefined } = memory.environment
+      ? await memory.environment(caller, request, service).catch(() => ({ ok: false }))
+      : { ok: true, name: environmentOf(request) };
+    return place.ok ? { service, ...(place.name ? { environment: place.name } : {}) } : undefined;
+  };
   const contextOf = async (
-    request: Request,
+    place: { service: string; environment?: string } | undefined,
     owner: Owner,
     service: string,
     project?: { id: string; goal: string },
   ): Promise<UserContext | undefined> => {
-    const caller = memory && (await callerOf(request));
     const remembered =
-      memory && caller && remembersOnePerson(caller, request)
+      memory && place
         ? await memory
-            .read({ ...owner, service }, project?.id, environmentOf(request))
+            .read({ ...owner, service }, project?.id, place.environment)
             .catch(() => undefined)
         : undefined;
     const context: UserContext = {
@@ -141,11 +149,11 @@ export const conversationTurns = (
     open: async (request, { conversationId, agentId }) => {
       const found = await ownerFor(request);
       if (!found) return { ok: true, id: conversationId ?? newId(), history: [] };
-      const environment = environmentOf(request);
-      servedBy.set(request, { service: agentId, ...(environment ? { environment } : {}) });
+      const place = await placeOf(request, agentId);
+      if (place) servedBy.set(request, place);
       if (!conversationId) {
         const created = await store.create(found.owner, { agentId, userId: found.userId });
-        const context = await contextOf(request, found.owner, agentId);
+        const context = await contextOf(place, found.owner, agentId);
         return { ok: true, id: created.id, history: [], ...(context ? { context } : {}) };
       }
       const messages = await store.messages(found.owner, conversationId);
@@ -159,7 +167,7 @@ export const conversationTurns = (
       const thread = await store.get(found.owner, conversationId);
       const context =
         thread?.agentId === agentId
-          ? await contextOf(request, found.owner, agentId, project)
+          ? await contextOf(place, found.owner, agentId, project)
           : project?.goal
             ? { goal: project.goal }
             : undefined;

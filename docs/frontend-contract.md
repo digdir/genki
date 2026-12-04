@@ -428,7 +428,8 @@ Not built yet.
 | `DELETE /api/memory/{id}`  |                                                                         | `{ success: true }`                                                                                                                                                                             |
 | `DELETE /api/memory`       |                                                                         | `{ success: true, forgotten }`: every memory and «Om deg», and the key they were sealed with                                                                                                    |
 
-- After an answer is stored, the server may save at most two short facts from the user's own question, never from the sources. Each carries the `task` of that answer's run, so a frontend can show «Husket: … · Angre» under it once a later `GET /api/memory` lists it; «Angre» is `DELETE /api/memory/{id}`.
+- Memory is read only for one person: a key needs `X-User-Id` (a frontend bound to the service reaches these routes through its conversations channel), and the service's setting is the one of the environment the request may use, chosen as for a run (prod by default). «Om deg» or an edit that the service's own input rules would refuse answers `400 memory_refused`.
+- Learning needs `genai-memory: learn` on `POST /v1/chat/completions`, which a frontend sends only if it shows «Husket: … · Angre». After such an answer is stored, the server may save at most two short facts from the user's own question, never from the sources. Each carries the `task` of that answer's run, so a frontend can show «Husket: … · Angre» under it once a later `GET /api/memory` lists it; «Angre» is `DELETE /api/memory/{id}`.
 - In a project thread, only memories learnt in that project are used; elsewhere, only those learnt in no project.
 - Memory is context for the answer, never a source: it is not in `sources` or `markers`.
 

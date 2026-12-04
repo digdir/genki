@@ -1081,6 +1081,27 @@ describe('service summaries and run headers', () => {
     expect(body.services.map((s) => s.id)).toEqual(['klarsprak', 'alfa', 'beta']);
   });
 
+  it('a memory writer run never names the person it learnt about in the run log', async () => {
+    const run = {
+      ...task(
+        'm1',
+        digdir,
+        '2026-10-06T08:00:00Z',
+        'completed',
+        'platform/draft/memory/klarsprak/abc',
+      ),
+      principal: { kind: 'employee', id: '["test","kari"]' },
+    } as Task;
+    const { send } = await setup({
+      tasks: () => [{ task: 'm1', tenant: digdir, status: 'completed', at: run.createdAt }],
+      task: async (id) => (id === 'm1' ? run : undefined),
+      names: { namesOf: async () => new Map([['employee:test:kari', 'Kari Testansatt']]) },
+    });
+    const listed = await send(`/tenants/${digdir}/tasks`, 'kari');
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await listed.json())).not.toMatch(/Kari Testansatt|"m1"/);
+  });
+
   it('names the person, the API key and the service of a run, with an excerpt of the question for those who manage services', async () => {
     const { send } = await prepare();
 

@@ -3,7 +3,7 @@ import type { Principal } from '@genai/contracts';
 import { InMemoryUserMemoryStore, readMemory, type ServiceMemory } from './memory.js';
 import { InMemoryConversationStore } from './store.js';
 import { conversationTurns, type StoredTurn, type TurnMemory } from './turns.js';
-import { userKey } from './routes.js';
+import { userKey, type ConversationCaller } from './routes.js';
 
 const on: ServiceMemory = { about: true, learn: true, retentionDays: 180 };
 const kari: Principal = {
@@ -20,6 +20,16 @@ const remembering = async (store: InMemoryUserMemoryStore, who = owner) => {
 };
 
 describe('user memory', () => {
+  it('reads at most the 20 most recently used memories into an answer', async () => {
+    let at = 0;
+    const store = await remembering(new InMemoryUserMemoryStore(() => (at += 1)));
+    for (let i = 0; i < 25; i += 1) await store.add(owner, { text: `fakta ${i}` });
+    const read = await readMemory(store, owner, on);
+    expect(read?.memories).toHaveLength(20);
+    expect(read?.memories).toContain('fakta 24');
+    expect(read?.memories).not.toContain('fakta 0');
+  });
+
   it('a memory saved in one service is never read in another', async () => {
     const store = await remembering(new InMemoryUserMemoryStore());
     await store.add(owner, { text: 'Jobber med datadeling' });
@@ -94,13 +104,16 @@ describe('user memory', () => {
   });
 });
 
-const request = () => new Request('http://x/v1/chat/completions', { method: 'POST' });
+const request = (headers: Record<string, string> = { 'genai-memory': 'learn' }) =>
+  new Request('http://x/v1/chat/completions', { method: 'POST', headers });
 
-const turnsWith = (memory: TurnMemory) => {
+const key: Principal = { kind: 'agency-system', issuer: 'key', subject: 'k1', tenant: '991825827' };
+
+const turnsWith = (memory: TurnMemory, caller: ConversationCaller = { principal: kari }) => {
   const store = new InMemoryConversationStore();
   const turns = conversationTurns(
     store,
-    async () => ({ principal: kari }),
+    async () => caller,
     () => 'n',
     undefined,
     memory,
@@ -215,5 +228,59 @@ describe('memory in conversation turns', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(read).toEqual([]);
     expect(learnt).toEqual([]);
+  });
+
+  const spy = () => {
+    const read: unknown[] = [];
+    const learnt: StoredTurn[] = [];
+    const memory: TurnMemory = {
+      read: async (who) => {
+        read.push(who);
+        return { about: { role: 'Rådgiver' } };
+      },
+      learn: async (t) => void learnt.push(t),
+    };
+    return { read, learnt, memory };
+  };
+  const answer = async (turns: ReturnType<typeof turnsWith>['turns'], turn: Request) => {
+    const opened = await turns.open(turn, { agentId: 'ka' });
+    if (!opened.ok) throw new Error('not opened');
+    await turns.append(turn, opened.id, { role: 'user', text: 'Jeg jobber med data', task: 't1' });
+    await turns.append(turn, opened.id, { role: 'assistant', text: 'Svar', task: 't1' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return opened;
+  };
+
+  it('a key without x-user-id neither reads nor learns memory, since all its users share it', async () => {
+    const shared = spy();
+    const { turns } = turnsWith(shared.memory, { principal: key, externalUsers: true });
+    const opened = await answer(turns, request());
+    expect(opened.context).toBeUndefined();
+    expect(shared.read).toEqual([]);
+    expect(shared.learnt).toEqual([]);
+    const own = spy();
+    const named = turnsWith(own.memory, { principal: key, externalUsers: true });
+    await answer(named.turns, request({ 'genai-memory': 'learn', 'x-user-id': 'u1' }));
+    expect(own.learnt).toHaveLength(1);
+  });
+
+  it('learns only from a turn whose frontend shows «Husket · Angre»', async () => {
+    const quiet = spy();
+    const { turns } = turnsWith(quiet.memory);
+    const opened = await answer(turns, request({}));
+    expect(opened.context).toEqual({ about: { role: 'Rådgiver' } });
+    expect(quiet.learnt).toEqual([]);
+  });
+
+  it('reads and learns memory for the environment the turn asked for', async () => {
+    const asked: unknown[] = [];
+    const learnt: StoredTurn[] = [];
+    const { turns } = turnsWith({
+      read: async (_who, _project, environment) => void asked.push(environment),
+      learn: async (t) => void learnt.push(t),
+    });
+    await answer(turns, request({ 'genai-memory': 'learn', 'genai-environment': 'test' }));
+    expect(asked).toEqual(['test']);
+    expect(learnt[0]?.environment).toBe('test');
   });
 });

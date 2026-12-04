@@ -1857,6 +1857,14 @@ describe('a login\u2019s projects', () => {
 
 describe('a login’s memory in a service', () => {
   const ola: Principal = { kind: 'employee', issuer: 'test', subject: 'ola', tenant: '991825827' };
+  const frontend: Principal = {
+    kind: 'agency-system',
+    issuer: 'genai-legacy-key',
+    subject: 'key-husk',
+    tenant: '991825827',
+    confinedTo: { tenant: '991825827', service: 'husk' },
+    authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+  } as Principal;
   const service = (id: string, memory?: Record<string, unknown>) => ({
     apiVersion: 'genai/v1',
     kind: 'Service',
@@ -1873,6 +1881,7 @@ describe('a login’s memory in a service', () => {
   });
   const setup = async () => {
     const audit: AuditEntry[] = [];
+    const log = new InMemoryEventLog();
     const booted = await boot(
       {
         authenticate: async (request) => {
@@ -1881,23 +1890,41 @@ describe('a login’s memory in a service', () => {
             ? { principal: kari }
             : token === 'Bearer ola'
               ? { principal: ola }
-              : undefined;
+              : token === 'Bearer frontend'
+                ? { principal: frontend, externalUsers: true }
+                : token === 'Bearer test-frontend'
+                  ? {
+                      principal: {
+                        ...frontend,
+                        confinedTo: {
+                          tenant: '991825827',
+                          service: 'husk',
+                          environments: ['test'],
+                        },
+                      },
+                      externalUsers: true,
+                    }
+                  : undefined;
         },
       },
-      { audit: async (entry) => void audit.push(entry) },
+      { audit: async (entry) => void audit.push(entry), log },
     );
     for (const s of [service('husk', {}), service('glemsk')])
       expect((await booted.platform.definitions.publish(s, 'test', 'test')).ok).toBe(true);
     const as =
-      (who: string) =>
+      (who: string, extra: Record<string, string> = {}) =>
       (path: string, method = 'GET', body?: unknown) =>
         booted.app.request(path, {
           method,
-          headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${who}`,
+            'content-type': 'application/json',
+            ...extra,
+          },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
-    const ask = async (who: string, agentId: string, content: string) => {
-      const call = as(who);
+    const ask = async (who: string, agentId: string, content: string, learn = true) => {
+      const call = as(who, learn ? { 'genai-memory': 'learn' } : {});
       const thread = (await (await call('/api/conversations', 'POST', { agentId })).json()) as {
         conversation: { id: string };
       };
@@ -1924,7 +1951,13 @@ describe('a login’s memory in a service', () => {
       }
       return [];
     };
-    return { ...booted, audit, as, ask, memories, learnt };
+    const logged = async () => {
+      const all: unknown[] = [];
+      for (const task of log.tasks())
+        for await (const event of log.read(task, 0, () => false)) all.push(event);
+      return JSON.stringify(all);
+    };
+    return { ...booted, audit, as, ask, memories, learnt, logged };
   };
 
   it('no memory is read or written when the service has no spec.memory', async () => {
@@ -2010,6 +2043,57 @@ describe('a login’s memory in a service', () => {
       'assistant.memory.cleared',
     ]);
     expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
+  });
+
+  it('learns nothing from a channel that does not show «Husket · Angre»', async () => {
+    const { as, ask, memories, model } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.', false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
+  });
+
+  it('the memory writer’s own run keeps nothing readable once the facts are saved', async () => {
+    const { as, ask, learnt, logged, model } = await setup();
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    await ask('kari', 'husk', 'Jeg er rådgiver og jobber med datadeling i kommunene.');
+    expect(await learnt('kari')).toHaveLength(1);
+    const events = await logged();
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(true);
+    expect(events).not.toContain('Du velger hva');
+    expect(events).not.toContain('\\"facts\\"');
+  });
+
+  it('a frontend bound to the service keeps each person’s memory apart, only in its own service', async () => {
+    const { as } = await setup();
+    const u1 = as('frontend', { 'x-user-id': 'u1' });
+    const u2 = as('frontend', { 'x-user-id': 'u2' });
+    const put = await u1('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    expect(put.status).toBe(200);
+    expect(
+      ((await (await u1('/api/memory?service=husk')).json()) as { about: unknown }).about,
+    ).toEqual({
+      role: 'Rådgiver',
+    });
+    expect(
+      ((await (await u2('/api/memory?service=husk')).json()) as { about: unknown }).about,
+    ).toEqual({});
+    const elsewhere = await u1('/api/memory?service=glemsk');
+    expect(elsewhere.status).toBe(404);
+    const shared = await as('frontend')('/api/memory?service=husk');
+    expect(shared.status).toBe(404);
+    expect(((await shared.json()) as { code: string }).code).toBe('memory_off');
+  });
+
+  it('a key confined to the test environment never reads the memory setting prod runs', async () => {
+    const { as } = await setup();
+    const confined = await as('test-frontend', { 'x-user-id': 'u1' })('/api/memory?service=husk');
+    expect(confined.status).toBe(404);
+    expect(((await confined.json()) as { code: string }).code).toBe('memory_off');
+    expect((await as('frontend', { 'x-user-id': 'u1' })('/api/memory?service=husk')).status).toBe(
+      200,
+    );
   });
 });
 

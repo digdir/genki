@@ -19,7 +19,14 @@ import {
 } from '@genai/conversations';
 import type { Principal } from '@genai/contracts';
 import type { DefinitionStore } from '@genai/definitions';
-import { inlineRule, parseGuardrails, type CustomRule, type PiiCategory } from '@genai/guardrails';
+import {
+  applyRules,
+  findPii,
+  inlineRule,
+  parseGuardrails,
+  type CustomRule,
+  type PiiCategory,
+} from '@genai/guardrails';
 import { Hono, type Context } from 'hono';
 import { enterTenant } from './access.js';
 import { changeReasonOf, isReasonLongEnough, problem, reasonTooShort } from './http.js';
@@ -46,38 +53,36 @@ const objectOf = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 
 const settingIn = (definition: unknown): MemorySetting | undefined => {
-    const spec = objectOf(objectOf(definition).spec);
-    if (spec.memory === undefined) return undefined;
-    const memory = objectOf(spec.memory);
-    const days = memory.retentionDays;
-    let pii: readonly PiiCategory[] | undefined;
-    let refusesPii: readonly PiiCategory[] | undefined;
-    let rules: CustomRule[] = [];
-    try {
-      const guardrails = parseGuardrails(spec.guardrails);
-      pii = guardrails.piiBeforeModel?.categories;
-      if (guardrails.piiBeforeModel?.action === 'refuse') refusesPii = pii;
-      rules = (guardrails.customRules ?? []).flatMap((entry) => {
-        const rule = inlineRule(entry);
-        return rule && (rule.kind === 'regex' || rule.kind === 'denylist') ? [rule] : [];
-      });
-    } catch {
-      pii = undefined;
-    }
-    const residency = objectOf(spec.model).residency;
-    return {
-      about: memory.about !== false,
-      learn: memory.learn !== false,
-      retentionDays:
-        typeof days === 'number' && Number.isInteger(days) && days > 0
-          ? days
-          : defaultRetentionDays,
-      ...(typeof memory.model === 'string' ? { model: memory.model } : {}),
-      ...(typeof residency === 'string' ? { residency } : {}),
-      ...(pii ? { pii } : {}),
-      ...(refusesPii ? { refusesPii } : {}),
-      ...(rules.length > 0 ? { rules } : {}),
-    };
+  const spec = objectOf(objectOf(definition).spec);
+  if (spec.memory === undefined) return undefined;
+  const memory = objectOf(spec.memory);
+  const days = memory.retentionDays;
+  let pii: readonly PiiCategory[] | undefined;
+  let refusesPii: readonly PiiCategory[] | undefined;
+  let rules: CustomRule[] = [];
+  try {
+    const guardrails = parseGuardrails(spec.guardrails);
+    pii = guardrails.piiBeforeModel?.categories;
+    if (guardrails.piiBeforeModel?.action === 'refuse') refusesPii = pii;
+    rules = (guardrails.customRules ?? []).flatMap((entry) => {
+      const rule = inlineRule(entry);
+      return rule && (rule.kind === 'regex' || rule.kind === 'denylist') ? [rule] : [];
+    });
+  } catch {
+    pii = undefined;
+  }
+  const residency = objectOf(spec.model).residency;
+  return {
+    about: memory.about !== false,
+    learn: memory.learn !== false,
+    retentionDays:
+      typeof days === 'number' && Number.isInteger(days) && days > 0 ? days : defaultRetentionDays,
+    ...(typeof memory.model === 'string' ? { model: memory.model } : {}),
+    ...(typeof residency === 'string' ? { residency } : {}),
+    ...(pii ? { pii } : {}),
+    ...(refusesPii ? { refusesPii } : {}),
+    ...(rules.length > 0 ? { rules } : {}),
+  };
 };
 
 export type EnvironmentsOf = (tenant: string, service: string) => Promise<EnvironmentPointers>;
@@ -147,6 +152,11 @@ export interface UserMemoryRoutesOptions {
     environment?: string,
   ): Promise<MemorySetting | undefined>;
   mayUse?(caller: ConversationCaller, service: string): Promise<boolean>;
+  environmentFor?(
+    caller: ConversationCaller,
+    request: Request,
+    service: string,
+  ): Promise<{ ok: boolean; name?: string }>;
   onEvent?: (event: MemoryEvent) => Promise<void>;
 }
 
@@ -157,12 +167,7 @@ const notFound = () => new HttpError(404, 'Memory not found', undefined, 'memory
 const accepted = async (setting: MemorySetting, texts: (string | undefined)[]) => {
   const text = texts.filter(Boolean).join('\n');
   if (text && (await refusedByService(setting, text)))
-    throw new HttpError(
-      422,
-      'The service does not accept this text',
-      undefined,
-      'memory_refused',
-    );
+    throw new HttpError(400, 'The service does not accept this text', undefined, 'memory_refused');
 };
 
 const invalid = (name: string, max: number) =>
@@ -222,6 +227,7 @@ export const userMemoryRoutes = ({
   auth,
   settingOf,
   mayUse,
+  environmentFor,
   onEvent,
 }: UserMemoryRoutesOptions) => {
   const app = new Hono();
@@ -234,7 +240,11 @@ export const userMemoryRoutes = ({
     const { owner } = ownerOf(found, c.req.raw);
     if (!remembersOnePerson(found, c.req.raw)) throw memoryOff();
     if (mayUse && !(await mayUse(found, service))) throw memoryOff();
-    const setting = await settingOf(owner.tenant, service, environmentOf(c.req.raw));
+    const place = environmentFor
+      ? await environmentFor(found, c.req.raw, service)
+      : { ok: true, name: environmentOf(c.req.raw) };
+    if (!place.ok) throw memoryOff();
+    const setting = await settingOf(owner.tenant, service, place.name);
     if (!setting) throw memoryOff();
     return {
       principal: found.principal,
@@ -306,6 +316,7 @@ export const userMemoryRoutes = ({
   app.patch('/api/memory/:id', async (c) => {
     try {
       const who = await caller(c);
+      if (!who.setting.learn) throw memoryOff();
       const body = await readBody(c);
       const text = optionalText(body.text, 'text', memoryLimits.text);
       if (!text || Object.keys(body).length !== 1)

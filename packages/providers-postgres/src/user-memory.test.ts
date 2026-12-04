@@ -8,6 +8,7 @@ import {
   grantRuntimeRole,
   LocalKeyWrapper,
   migrate,
+  PostgresTaskContentErasure,
   PostgresUserMemoryStore,
   PostgresUserProjectStore,
 } from './index.js';
@@ -98,14 +99,14 @@ describe('postgres user memory', () => {
     expect((await memory.list(owner)).map((m) => m.text)).toEqual(['Bare min']);
   });
 
-  it('«Glem alt» erases the content key, so a sealed row cannot be opened', async () => {
+  it('«Glem alt» erases the content key, so a sealed row cannot be opened, and a new start works', async () => {
     const { memory, keys } = store();
     const owner = { ...kari, user: 'https://ansattporten.no|glemmer' };
-    await memory.add(owner, { text: 'Glemmes' });
+    const made = await memory.add(owner, { text: 'Glemmes' });
     await memory.saveProfile(owner, { about: { note: 'Glemmes også' } });
     const kept = await admin.query<{ id: string; body: Buffer; owner_hash: string }>(
-      `select id, body, owner_hash from user_memory where kind = 'learnt' and service = 'ka'
-       order by created desc limit 1`,
+      `select id, body, owner_hash from user_memory where id = $1`,
+      [made.id],
     );
     const row = kept.rows[0];
     expect(await memory.clear(owner)).toBe(1);
@@ -118,6 +119,21 @@ describe('postgres user memory', () => {
     expect(erased.rowCount).toBe(1);
     expect(await memory.list(owner)).toEqual([]);
     expect(await memory.profile(owner)).toEqual({ about: {}, remember: false });
+    await memory.saveProfile(owner, { about: { role: 'Ny start' } });
+    expect((await memory.profile(owner)).about).toEqual({ role: 'Ny start' });
+  });
+
+  it('erasing the memory writer’s run leaves its task content unreadable', async () => {
+    const { keys } = store();
+    const scope = JSON.stringify(['task', 'writer-task-1']);
+    expect(await keys.get(ORG_A, scope, true)).toBeDefined();
+    await new PostgresTaskContentErasure(keys).erase(ORG_A, 'writer-task-1');
+    expect(await keys.get(ORG_A, scope, false)).toBeUndefined();
+    const erased = await admin.query(
+      'select reason from erased_scopes where tenant = $1 and scope = $2',
+      [ORG_A, scope],
+    );
+    expect(erased.rows).toEqual([{ reason: 'erased' }]);
   });
 
   it('a project’s memories go with the project', async () => {

@@ -1039,7 +1039,9 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     );
   };
 
-  const taskActors = async (tasks: Task[], tenant: string, keyed: Map<string, TenantApiKey>) => {
+  const taskActors = async (all: Task[], tenant: string, keyed: Map<string, TenantApiKey>) => {
+    // A memory run shows only its cost, never the person (ADR 0088).
+    const tasks = all.filter((t) => originOf(t.service.capability.id) !== 'memory');
     const refs = tasks.map((t) => {
       const [issuer = '', subject = ''] = refOf(t.principal.id);
       return { task: t.id, kind: t.principal.kind, issuer, subject, id: actorIdOf(t, tenant) };

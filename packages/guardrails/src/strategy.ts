@@ -304,7 +304,10 @@ export const guardStrategy = <C>(
 
   const refusal = (message: string, provenance: Provenance): Emitted[] => [
     { type: 'kernel.part.delta', data: { text: message } },
-    { type: 'kernel.result', data: finalParts([textPart(message)], { ...provenance, refused: true }) },
+    {
+      type: 'kernel.result',
+      data: finalParts([textPart(message)], { ...provenance, refused: true }),
+    },
   ];
 
   const offTopic = async (

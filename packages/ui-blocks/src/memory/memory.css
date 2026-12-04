@@ -1,10 +1,8 @@
-/* After Designsystemet's layers, so a host's own CSS wins, and every token read through a
-   --genai-memory-line-* variable at the point of use, listed on docs/components/settings.html. */
+/* After Designsystemet's layers, every token read through a --genai-memory-line-* variable. */
 @layer ds.theme, ds.base, ds.components, genai.components;
 
 @layer genai.components {
-  /* Pinned to neutral: a quiet line under the answer, not part of it. */
-  /* Its own row when it sits in a wrapping row of answer actions. */
+  /* Its own row in a wrapping row of answer actions. */
   .uib-memory-line {
     flex-basis: 100%;
     display: flex;

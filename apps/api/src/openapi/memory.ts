@@ -51,7 +51,7 @@ const serviceQuery = z.object({
 const idParam = z.object({ id: z.string() });
 
 const off = problem(
-  '`memory_off`: the service has no `spec.memory`, or does not take this part of it',
+  '`memory_off`: the service, in the version the request’s environment runs (chosen as for a run, prod by default), has no `spec.memory` or does not take this part of it; also for a key without `x-user-id`, or one not allowed the service',
 );
 const unauthorized = problem('Invalid or missing credentials');
 
@@ -90,7 +90,9 @@ export const memoryRoutes: RouteConfig[] = [
     },
     responses: {
       200: json(z.object({ about: AboutYou }), 'Saved'),
-      400: problem('`unknown_field`, `invalid_length` or `too_many_subjects`'),
+      400: problem(
+        '`unknown_field`, `invalid_length`, `too_many_subjects`, or `memory_refused` when the service’s own input rules would refuse the text',
+      ),
       401: unauthorized,
       404: off,
     },
@@ -133,7 +135,7 @@ export const memoryRoutes: RouteConfig[] = [
     },
     responses: {
       200: json(z.object({ memory: Memory }), 'Changed'),
-      400: problem('No text, or `invalid_length`'),
+      400: problem('No text, `invalid_length`, or `memory_refused`'),
       401: unauthorized,
       404: problem(
         "`memory_not_found`, also for another user's memory; or `memory_off` for the service",

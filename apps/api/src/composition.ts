@@ -52,6 +52,7 @@ import {
   userKey,
   userProjectRoutes,
   type AgentSelector,
+  type ConversationCaller,
   type ConversationStore,
   type UserProjectDocuments,
   type MemoryEvent,
@@ -335,6 +336,7 @@ import {
   hidingInternalTasks,
   hidingInternalTestSets,
   isHiddenService,
+  seeingInternalServices,
 } from './internal-services.js';
 import { defaultMonthlyTokens, quotaSettingKey } from './playground.js';
 import { evalCapabilityId, originOf } from './draft-runner.js';
@@ -2324,6 +2326,22 @@ export const createPlatform = async (input: PlatformInput) => {
   const memoryEnvironments = (tenant: string, service: string) =>
     environmentsOf(configEntries, tenant, service);
   const memorySettingOf = serviceMemoryOf(definitions, memoryEnvironments);
+  const memoryPlace = async (caller: ConversationCaller, request: Request, service: string) => {
+    const tenant = caller.principal.tenant ?? '';
+    const asked = Number(request.headers.get('genai-version'));
+    const latest = (await seeingInternalServices(() => definitions.get('Service', tenant, service)))
+      ?.version;
+    const choice = await chooseEnvironment(
+      configEntries,
+      { tenant, id: service },
+      request.headers.get('genai-environment') ?? undefined,
+      await allowedEnvironments(caller.principal, clients),
+      Number.isInteger(asked) && asked > 0 && latest !== undefined
+        ? { version: asked, latest }
+        : undefined,
+    );
+    return choice.ok ? { ok: true, name: choice.name ?? productionEnvironment } : { ok: false };
+  };
   // Ids and counts, never the text: a memory is what a person said about themselves.
   const recordMemory = async (event: MemoryEvent) => {
     await input.audit?.({
@@ -2730,6 +2748,7 @@ export const createPlatform = async (input: PlatformInput) => {
       const setting = await memorySettingOf(owner.tenant, owner.service, environment);
       return setting ? readMemory(userMemory, owner, setting, project) : undefined;
     },
+    environment: memoryPlace,
     learn: async (turn) => {
       const run = await kernel.task(turn.principal, turn.task).catch(() => undefined);
       const refused = (run?.result ?? []).some(
@@ -2750,18 +2769,27 @@ export const createPlatform = async (input: PlatformInput) => {
       return setting.model ? usable.find((m) => m.id === setting.model)?.id : usable[0]?.id;
     },
     complete: async (principal, tenant, service, model, system, user) => {
-      const outcome = await moduleDeps.drafts.run({
-        principal,
-        tenant,
-        definition: memoryModels.ephemeralService(tenant, service, 'Minne', system, model, {
-          kind: 'answer',
-        }),
-        parts: [{ kind: 'text', text: user }],
-        origin: 'memory',
-      });
-      if (outcome.task) await taskErasure?.erase(tenant, outcome.task);
-      if (!outcome.ok) throw new Error(outcome.errors.map((e) => e.message).join('; '));
-      return outcome.answer;
+      let task: string | undefined;
+      try {
+        const outcome = await moduleDeps.drafts.run({
+          principal,
+          tenant,
+          definition: memoryModels.ephemeralService(tenant, service, 'Minne', system, model, {
+            kind: 'answer',
+          }),
+          parts: [{ kind: 'text', text: user }],
+          origin: 'memory',
+        });
+        task = outcome.task;
+        if (!outcome.ok) throw new Error(outcome.errors.map((e) => e.message).join('; '));
+        return outcome.answer;
+      } finally {
+        const erased = task;
+        if (erased)
+          await taskErasure
+            ?.erase(tenant, erased)
+            .catch(() => input.onWarning?.(`memory writer run ${erased} was not erased`));
+      }
     },
     onEvent: recordMemory,
   });
@@ -3396,6 +3424,7 @@ export const createPlatform = async (input: PlatformInput) => {
         store: userMemory,
         auth: { authenticate: (request) => callerOf(request) },
         settingOf: memorySettingOf,
+        environmentFor: memoryPlace,
         mayUse: async (caller, service) =>
           !isBoundToServices(caller.principal) || (await selectAgent(caller, service)).ok,
         onEvent: recordMemory,

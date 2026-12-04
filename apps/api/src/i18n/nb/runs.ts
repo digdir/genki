@@ -7,7 +7,7 @@ export const runs = defineNamespace({
   failStrategy: 'Tjenesten feilet underveis.',
   originBuilder: 'Byggeren (utkast)',
   originTrial: 'Prøvekjøring i byggeren (utkast)',
-  originMemory: "Minne for en bruker",
+  originMemory: 'Minne for en bruker',
   originPlayground: 'Prøveområdet (utkast)',
   originSkillTest: 'Test av arbeidsinstruks (utkast)',
   originAssistant: 'Byggeassistenten',
