@@ -1,0 +1,38 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: scope-router, name: Sorter spørsmålet }
+spec:
+  purpose: Sorts the question and lets the agent answer only what the sources can cover
+  technique:
+    purpose: route
+    trigger: question
+    output: answer
+    slots: [verifier, roundCheck, stopRule, context, afterTools]
+    presets:
+      - id: standard
+        title: { nb: Standard, en: Standard }
+        default: true
+  steps:
+    - id: route
+      block: classify@1
+      input: { text: '{{input.query}}' }
+      params:
+        labels: [in-scope, out-of-scope]
+        instructions: Is the question about something the sources can answer? Answer in-scope or out-of-scope.
+    - id: by-scope
+      switchOn: route.label
+      cases:
+        - when: in-scope
+          steps:
+            - id: research
+              subflow: agent@1
+              fills:
+                verifier: cascade-classic@1
+                roundCheck: cascade-classic@1
+                stopRule: model-answers@1
+                context: keep-all@1
+                afterTools: untrusted-note@1
+      else:
+        - id: decline
+          block: answer@1
+          input: { text: Spørsmålet ligger utenfor det kildene dekker. }

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { rightLabelsByLanguage } from '@genai/contracts';
-import { rightKeys, rightsFor } from './Shell';
+import { catalogueNav, navigationGroups, rightKeys, rightsFor } from './Shell';
 import { translator } from './i18n';
 import { mockAnsattporten, type AuthClient } from './auth';
 import { mockFetch } from './mock';
@@ -743,5 +743,19 @@ describe('the shell on a phone', () => {
 
     expect(screen.getByRole('menu', { name: 'Brukermeny' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Hovedmeny' })).toBeTruthy();
+  });
+});
+
+describe('the Katalog v4 navigation', () => {
+  const paths = (proto: boolean) =>
+    navigationGroups.flatMap((g) => catalogueNav(g.items, false, proto)).map((i) => i.path);
+
+  it('keeps Delte tjenester in the menu while Katalog does not list shared services', () => {
+    expect(paths(false)).toContain('/shared-services');
+    expect(paths(false)).not.toContain('/datasets');
+  });
+
+  it('folds Delte tjenester into Katalog when the techniques prototype lists them', () => {
+    expect(paths(true)).not.toContain('/shared-services');
   });
 });

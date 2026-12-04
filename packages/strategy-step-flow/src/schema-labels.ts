@@ -9,6 +9,8 @@ const configNb = {
     label: 'Innstillinger for oppskriften',
     help: 'Verdiene stegene leser som settings.<navn>.',
   },
+  preset: { label: 'Forhåndsvalg', help: 'Et av forhåndsvalgene teknikken har.' },
+  fills: { label: 'Valg for stegene', help: 'Hva som fyller de åpne plassene i teknikken.' },
 } satisfies Record<string, LabelText>;
 
 const configEn: Record<keyof typeof configNb, LabelText> = {
@@ -20,6 +22,8 @@ const configEn: Record<keyof typeof configNb, LabelText> = {
     label: 'Recipe settings',
     help: 'The values the steps read as settings.<name>.',
   },
+  preset: { label: 'Preset', help: 'One of the presets of the technique.' },
+  fills: { label: 'Choices for the steps', help: 'What fills the open slots of the technique.' },
 };
 
 export const stepFlowConfigSchemaLabels: SchemaLabels = {
@@ -29,6 +33,7 @@ export const stepFlowConfigSchemaLabels: SchemaLabels = {
     vars: { 'x-widget': 'map' },
     maxSteps: { 'x-advanced': true },
     settings: { 'x-advanced': true },
+    fills: { 'x-widget': 'map' },
   },
   titles: { 'step-flow': { nb: 'Fast arbeidsflyt', en: 'Fixed workflow' } },
 };
@@ -106,6 +111,30 @@ const nb = {
     label: 'Lengde på svaret',
     values: { short: 'Kort', medium: 'Middels', long: 'Langt' },
   },
+  promptSections: { label: 'Deler av ledeteksten' },
+  writer: { label: 'Skriving av svaret' },
+  'writer.citeBy': {
+    label: 'Kilder vises som',
+    values: { document: 'Dokument', excerpt: 'Utdrag' },
+  },
+  stop: { label: 'Når agenten stopper' },
+  'stop.maxIterations': { label: 'Flest runder' },
+  'stop.budget': { label: 'Mest den kan søke og lese' },
+  'stop.budget.searches': { label: 'Flest søk' },
+  'stop.budget.reads': { label: 'Flest lesinger' },
+  'stop.budget.readChars': { label: 'Flest tegn som leses' },
+  'stop.budget.chunksPerRead': { label: 'Flest tekstbiter per lesing' },
+  'stop.budget.seconds': { label: 'Lengste tid (sekunder)' },
+  effort: {
+    label: 'Innsats',
+    values: { fast: 'Rask', deep: 'Grundig', custom: 'Egendefinert' },
+  },
+  advanced: { label: 'Andre innstillinger for agentløkken' },
+  fills: { label: 'Valg for plassene' },
+  abstain: {
+    label: 'Når bare noe har støtte',
+    values: { gaps: 'Vis det som mangler', 'not-covered': 'Svar at kildene ikke dekker det' },
+  },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -181,6 +210,30 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'Length of the answer',
     values: { short: 'Short', medium: 'Medium', long: 'Long' },
   },
+  promptSections: { label: 'Parts of the prompt' },
+  writer: { label: 'Writing the answer' },
+  'writer.citeBy': {
+    label: 'Sources are shown as',
+    values: { document: 'Document', excerpt: 'Excerpt' },
+  },
+  stop: { label: 'When the agent stops' },
+  'stop.maxIterations': { label: 'Most rounds' },
+  'stop.budget': { label: 'The most it may search and read' },
+  'stop.budget.searches': { label: 'Most searches' },
+  'stop.budget.reads': { label: 'Most reads' },
+  'stop.budget.readChars': { label: 'Most characters read' },
+  'stop.budget.chunksPerRead': { label: 'Most text chunks per read' },
+  'stop.budget.seconds': { label: 'Longest time (seconds)' },
+  effort: {
+    label: 'Effort',
+    values: { fast: 'Fast', deep: 'Thorough', custom: 'Custom' },
+  },
+  advanced: { label: 'Other agent-loop settings' },
+  fills: { label: 'Choices for the slots' },
+  abstain: {
+    label: 'When only part has support',
+    values: { gaps: 'Show what is missing', 'not-covered': 'Say the sources do not cover it' },
+  },
 };
 
 const prompt = { 'x-widget': 'prompt' } as const;
@@ -198,6 +251,8 @@ export const blockSchemaLabels: SchemaLabels = {
     schema: { 'x-widget': 'code' },
     arguments: { 'x-widget': 'code' },
     retrieval: { 'x-widget': 'code', 'x-advanced': true },
+    advanced: { 'x-widget': 'code', 'x-advanced': true },
+    fills: { 'x-widget': 'map' },
     tool: {
       'x-widget': 'tool',
       'x-options': { route: '/tenants/{tenant}/skill-tools', items: 'data', value: 'id' },
@@ -218,6 +273,7 @@ export const blockSchemaLabels: SchemaLabels = {
     rerank: title('Omranger', 'Rerank'),
     retrieve: title('Søk', 'Search'),
     route: title('Send videre', 'Route'),
+    'source-check': title('Sjekk mot kildene', 'Check against the sources'),
     synthesize: title('Skriv svar', 'Write the answer'),
     table: title('Tabell', 'Table'),
     template: title('Mal', 'Template'),

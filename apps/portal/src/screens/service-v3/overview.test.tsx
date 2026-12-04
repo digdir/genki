@@ -425,3 +425,28 @@ describe('Oversikt on the v3 service page', () => {
     );
   });
 });
+
+describe('Oversikt with serviceV4 on', { timeout: 20_000 }, () => {
+  const v4On = { features: { flags: { tenant: { serviceV4: true as const } } } };
+
+  it('the side shows who uses it as counts and the last publish as one line', async () => {
+    await renderLive('#/services/rapportassistenten', v4On);
+    const who = await screen.findByRole('region', { name: 'Hvem bruker den' });
+    await waitFor(() =>
+      expect(
+        within(who)
+          .getAllByRole('link')
+          .map((a) => a.textContent),
+      ).toEqual(['Bare 3 utvalgte personer', '1 egen løsning', 'Ingen API-nøkler']),
+    );
+    expect(within(who).getAllByRole('link')[0]?.getAttribute('href')).toBe(
+      '#/access/services?open=rapportassistenten',
+    );
+    expect(who.textContent).not.toMatch(/%|Åpne/);
+    const last = await screen.findByRole('region', { name: 'Sist publisert' });
+    const line = await within(last).findByRole('link');
+    expect(line.textContent).toMatch(/^Versjon 7 · [^·]+ · [^·]+$/);
+    expect(line.getAttribute('href')).toBe('#/services/rapportassistenten/log/changes');
+    expect(screen.queryByRole('region', { name: 'Siste publiseringer' })).toBeNull();
+  });
+});

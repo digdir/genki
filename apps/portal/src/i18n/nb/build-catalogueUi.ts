@@ -1,6 +1,12 @@
 import { defineNamespace } from '@genai/i18n';
+import { bench } from './bench';
+import { cat4 } from './catalogue-v4';
+import { tech } from './techniques';
 
 export const catalogueUi = {
+  tech,
+  cat4,
+  bench,
   catalogue: defineNamespace({
     title: 'Katalog',
     loading: 'Henter katalogen',
@@ -205,6 +211,14 @@ export const catalogueUi = {
   catalogueOptionHelp: defineNamespace({
     agent: 'Hvordan agenten søker, leser og svarer.',
     serviceSettings: 'Agenten bruker innstillingene tjenesten har, ikke stegets egne.',
+    promptSections:
+      'Delene av instruksjonen agenten får: rolle, resonnering, arbeidsflyt og sjekk.',
+    writer: 'Hvordan svaret skrives: instruksjon, temperatur, lengde og kildehenvisning.',
+    stop: 'Når agenten stopper: høyst antall runder og hvor mye den kan søke og lese.',
+    effort: 'Hvor grundig agenten jobber.',
+    advanced: 'Andre innstillinger for agenten, for den som kjenner dem.',
+    fills: 'Hva hvert byttbart steg i agenten gjør.',
+    abstain: 'Hva steget gjør med påstander kildene ikke dekker.',
     retrieval: 'Overstyrer søkeinnstillingene for dette steget.',
     reason: 'Hvorfor saken må godkjennes.',
     prompt: 'Teksten den som godkjenner, ser.',

@@ -39,6 +39,7 @@ export const reasonFreeWrites: Record<string, ReasonFreeWrite> = {
   'POST /tenants/:tenant/definitions/test-run': 'run',
   'POST /tenants/:tenant/definitions/input-fields': 'check',
   'POST /tenants/:tenant/definitions/complete': 'check',
+  'POST /tenants/:tenant/techniques/:id/compile': 'check',
   'POST /definitions/validate': 'check',
   'POST /tenants/:tenant/blocks/preview': 'check',
   'POST /tenants/:tenant/blocks/import': 'check',

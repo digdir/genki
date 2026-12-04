@@ -4,7 +4,15 @@ import { platformModules } from './composition.js';
 import { platformScope } from './config-store.js';
 import { createDemosModule, demosModule } from './demo-routes.js';
 import { storyboardContent } from './demo-storyboard.js';
-import { demoKind, readDemo, recorderKeyDigest, recordingBlobPath } from './demos.js';
+import {
+  demoKind,
+  latestDemo,
+  readDemo,
+  recorderKeyDigest,
+  recordingBlobPath,
+  recordingKind,
+  seedDemos,
+} from './demos.js';
 import { maskinportenClientsModule } from './maskinporten-clients.js';
 import { onboardingModule } from './onboarding.js';
 import { bootPlatform, digdir, principals, readJson } from './testkit.js';
@@ -2198,5 +2206,160 @@ describe('the storyboard gate and retakes', () => {
     expect((await readJson<{ type: string }>(whole)).type).toBe(
       'urn:genai:problem:storyboard-not-approved',
     );
+  });
+});
+
+describe('deleting a demo', () => {
+  const remove = (
+    platform: Awaited<ReturnType<typeof booted>>,
+    who = 'operator',
+    init: { reason?: string; headers?: Record<string, string> } = { reason: reasonText },
+  ) => platform.send('/operator/demos/playground', who, { method: 'DELETE', ...init });
+
+  it('deletes a demo with a reason as a demo editor and audits it, after which the library and the demo no longer show it', async () => {
+    const platform = await booted();
+
+    const response = await remove(platform);
+
+    expect(response.status).toBe(204);
+    expect(
+      (await platform.admin.audit(digdir))
+        .filter((a) => a.target === 'demo:playground')
+        .map((a) => [a.action, a.reason]),
+    ).toEqual([['platform.demo.delete', reasonText]]);
+    expect(
+      (await readJson<{ data: unknown[] }>(await platform.send('/operator/demos', 'operator')))
+        .data,
+    ).toEqual([]);
+    expect((await platform.send('/operator/demos/playground', 'operator')).status).toBe(404);
+    expect((await remove(platform)).status).toBe(404);
+  });
+
+  it('refuses to delete without a reason, without a sign-in, and from someone who is not a demo editor', async () => {
+    const platform = await booted();
+
+    expect((await remove(platform, 'operator', {})).status).toBe(400);
+    expect(
+      (await platform.app.request('/operator/demos/playground', { method: 'DELETE' })).status,
+    ).toBe(401);
+    expect((await remove(platform, 'kari')).status).toBe(403);
+    expect(await latestDemo(platform.configEntries, 'playground')).toBeDefined();
+  });
+
+  it('refuses a delete over a version that has moved', async () => {
+    const platform = await booted();
+
+    const response = await remove(platform, 'operator', {
+      reason: reasonText,
+      headers: { 'if-match': '7' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await latestDemo(platform.configEntries, 'playground')).toBeDefined();
+  });
+
+  it.each(['queued', 'running'])(
+    'refuses to delete a demo while a recording of it is %s, and deletes it once that is cancelled',
+    async (status) => {
+      const platform = await booted(async () => undefined);
+      const recording = await readJson<Recording>(
+        await platform.send('/operator/demos/playground/recordings', 'operator', {
+          body: { upTo: 1 },
+          reason: reasonText,
+        }),
+      );
+      if (status === 'running')
+        await platform.record('/recorder/demos/playground/recordings', {
+          json: { genkiVersion: '0.44.0', narrated: false, recording: recording.id },
+        });
+
+      const refused = await remove(platform);
+      await platform.send(`/operator/recordings/${recording.id}/cancel`, 'operator', {
+        body: {},
+        reason: reasonText,
+      });
+      const deleted = await remove(platform);
+
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        type: 'urn:genai:problem:recording-open',
+        errors: [{ path: 'recording', message: `recording ${recording.id} has not finished` }],
+      });
+      expect(deleted.status).toBe(204);
+    },
+  );
+
+  it('removes the recordings of a deleted demo and their files', async () => {
+    const platform = await booted();
+    const film = await platform.start();
+    await platform.record(`/recorder/recordings/${film.id}/files/demo.mp4`, {
+      method: 'PUT',
+      body: new Uint8Array([1, 2, 3]),
+    });
+    await platform.record(`/recorder/recordings/${film.id}/finish`, {
+      json: { status: 'recorded', seconds: 64 },
+    });
+
+    await remove(platform);
+
+    expect((await platform.send(`/operator/recordings/${film.id}`, 'operator')).status).toBe(404);
+    expect(
+      (await platform.send(`/operator/recordings/${film.id}/files/demo.mp4`, 'operator')).status,
+    ).toBe(404);
+    expect(
+      await platform.blobs.get({ tenant: digdir, path: recordingBlobPath(film.id, 'demo.mp4') }),
+    ).toBeUndefined();
+    expect(
+      (await platform.configEntries.history(recordingKind, platformScope, film.id)).at(-1),
+    ).toMatchObject({ deleted: true, reason: reasonText });
+  });
+
+  it('gives the recorder no queued recording of a deleted demo and lets it start none', async () => {
+    const platform = await booted(undefined, { demoRecorder: 'scheduled' });
+    await remove(platform);
+    await platform.configEntries.append({
+      kind: recordingKind,
+      scope: platformScope,
+      id: 'left-behind',
+      version: 1,
+      spec: {
+        demo: 'playground',
+        demoVersion: 1,
+        genkiVersion: '0.44.0',
+        status: 'queued',
+        steps: 2,
+        narrated: false,
+        startedAt: '2026-11-17T10:00:00.000Z',
+        files: [],
+      },
+      deleted: false,
+      by: 'operator',
+      at: '2026-11-17T10:00:00.000Z',
+      reason: reasonText,
+    });
+
+    const listed = await readJson<{ data: unknown[] }>(
+      await platform.record('/recorder/recordings?status=queued', { method: 'GET' }),
+    );
+    const started = await platform.record('/recorder/demos/playground/recordings', {
+      json: { genkiVersion: '0.44.0', narrated: false, recording: 'left-behind' },
+    });
+
+    expect(listed.data).toEqual([]);
+    expect(started.status).toBe(404);
+  });
+
+  it('does not bring back a demo of the repository that an operator deleted', async () => {
+    const platform = await booted();
+    const read = readDemo(demoYaml);
+    if (!read.ok) throw new Error('fixture is invalid');
+    await remove(platform);
+
+    const outcomes = await seedDemos(platform.configEntries, [
+      { id: 'playground', spec: { ...read.spec, title: 'Prøv en ny tjeneste' } },
+    ]);
+
+    expect(outcomes).toEqual([{ id: 'playground', state: 'kept' }]);
+    expect(await latestDemo(platform.configEntries, 'playground')).toBeUndefined();
   });
 });

@@ -30,6 +30,7 @@ import { serviceRequestsApi } from './api/service-requests';
 import { accessApi } from './api/access';
 import { searchEnginesApi } from './api/search-engines';
 import { skillsApi } from './api/skills';
+import { techniquesApi } from './api/techniques';
 import type {
   DatasetSummary,
   EffectiveSetting,
@@ -224,6 +225,7 @@ const featureClients = (ctx: ApiContext) => ({
   themes: themesApi(ctx),
   models: modelsApi(ctx),
   serviceTabs: serviceTabsApi(ctx),
+  techniques: techniquesApi(ctx),
 });
 
 const kindPaths: Record<PublishedDefinition['kind'], string> = {

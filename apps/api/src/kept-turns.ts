@@ -68,7 +68,10 @@ export const hiddenKeptTurns = async (
  * A kept turn's timeline as others see it: its steps, times, models and tokens, without the
  * question, the answer, the model's text, the chunks it read or the raw events.
  */
-export const withoutTurnContent = (timeline: TaskTimeline): TaskTimeline => ({
+export const withoutTurnContent = ({
+  evidence: _evidence,
+  ...timeline
+}: TaskTimeline): TaskTimeline => ({
   ...timeline,
   contentHidden: 'kept-document',
   steps: timeline.steps.map(({ reads: _reads, raw: _raw, refusalCategory: _r, ...step }) => ({

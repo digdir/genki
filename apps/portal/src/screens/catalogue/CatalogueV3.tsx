@@ -11,6 +11,10 @@ import { toEntries, type Entry } from './entries';
 import { CatalogueOverview } from './CatalogueOverview';
 import { SaveRecipePage } from './SaveRecipe';
 import { Rail, type RailState } from './Rail';
+import { StepDefPage } from '../techniques/StepDefPage';
+import { TechniquePage } from '../techniques/TechniquePage';
+import { useFlag, useTechniquesPrototype } from '../../flags';
+import { CatalogueV4 } from '../catalogue-v4/CatalogueV4';
 import './catalogue.css';
 
 const useCatalogue = (
@@ -61,9 +65,45 @@ const ownRoutes = new Set([
   'skill',
   'guardrail',
   'judge',
+  'technique',
+  'stepdef',
 ]);
 
+const CatalogueV4Root = (props: ScreenProps) => {
+  const [state, retry] = useCatalogue(props.api, props.tenant, props.tenantName, 0);
+  const [datasets] = useAsync(
+    async (signal) => {
+      const list = await props.api.datasets.list(props.tenant, signal);
+      return Promise.all(
+        list.map((d) => props.api.datasets.get(props.tenant, d.id, signal).catch(() => d)),
+      );
+    },
+    [props.api, props.tenant],
+  );
+  return (
+    <CatalogueV4
+      {...props}
+      entries={
+        state.status === 'ready' && datasets.status !== 'loading' ? state.data.entries : undefined
+      }
+      datasets={datasets.status === 'ready' ? datasets.data : undefined}
+      onRetry={retry}
+    />
+  );
+};
+
+const v4RealRoutes = new Set(['model', 'tool', 'knowledge', 'instruction', 'rule']);
+
 export const CatalogueV3 = (props: ScreenProps) => {
+  const v4 = useFlag('serviceV4');
+  const proto = useTechniquesPrototype();
+  const [, kind, id] = props.route.segments;
+  const v4Route = !kind || proto || (v4RealRoutes.has(kind) && id !== undefined);
+  if (v4 && v4Route) return <CatalogueV4Root {...props} />;
+  return <CatalogueV3Inner {...props} />;
+};
+
+const CatalogueV3Inner = (props: ScreenProps) => {
   const [, kind, id, view] = props.route.segments;
   const mine = !kind || (ownRoutes.has(kind) && id !== undefined && view === undefined);
   return mine ? <OwnCatalogue {...props} /> : <BuildingBlocks {...props} />;
@@ -79,6 +119,8 @@ const OwnCatalogue = (props: ScreenProps) => {
   const setRail = (state: RailState | undefined, path = route.path) =>
     setRailAt(state ? { path, state } : undefined);
   const service = route.query.get('service') || undefined;
+  const proto = useTechniquesPrototype();
+  const techniques = useFlag('techniques');
   const [state, retry, pending] = useCatalogue(api, tenant, tenantName, version);
 
   let page;
@@ -99,6 +141,8 @@ const OwnCatalogue = (props: ScreenProps) => {
         }}
       />
     );
+  else if (techniques && kind === 'technique' && id) page = <TechniquePage {...props} />;
+  else if (proto && kind === 'stepdef' && id) page = <StepDefPage {...props} />;
   else if (kind && id) {
     const entry = state.data.entries.find((e) => e.kind === kind && e.id === id);
     page = (

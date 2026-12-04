@@ -846,6 +846,10 @@ export const createApiClient = ({
           ...(version === undefined ? {} : { 'if-match': String(version) }),
         },
       }),
+    deleteDemo: (id: string, reason: string, version: number) =>
+      call<unknown>('DELETE', `/operator/demos/${encodeURIComponent(id)}`, {
+        headers: { 'change-reason': reason, 'if-match': String(version) },
+      }),
     approveStoryboard: (id: string, reason: string, version: number) =>
       call<DemoStoryboard>('POST', `/operator/demos/${encodeURIComponent(id)}/storyboard`, {
         headers: { 'change-reason': reason, 'if-match': String(version) },

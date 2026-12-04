@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sharedInstructionsOf } from '../../data/service-languages';
+import { useFlag } from '../../flags';
 import { navigate, useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { usePortalFormat } from '../../format';
@@ -21,6 +22,7 @@ import {
   ServiceV3Tabs,
   type FrameStatus,
 } from './Frame';
+import { AssistantLauncher, markLauncherIntroSeen } from './launcher';
 import { LogV3 } from './LogV3';
 import { OverviewV3 } from './OverviewV3';
 import { PublishV3 } from './PublishV3';
@@ -114,13 +116,15 @@ export const ServiceV3Page = ({
   more: ReactNode;
 }) => {
   const t = useT();
+  const v4 = useFlag('serviceV4');
   const sheet = useSheet();
   const { routeId, tab, edition, changes, readOnly, canPublish, isNew } = base;
   const railChoice = railChoiceFor(base.api);
   const [open, setRailOpen] = useState(
     () =>
       railChoice.get(routeId) ??
-      (tab !== 'interface' &&
+      (!v4 &&
+        tab !== 'interface' &&
         tab !== 'overview' &&
         edition !== 'inUse' &&
         !sheet &&
@@ -132,10 +136,10 @@ export const ServiceV3Page = ({
       setRailOpen((now) => {
         const value = typeof next === 'function' ? next(now) : next;
         railChoice.set(routeId, value);
-        if (!sheet) rememberRailClosed(!value);
+        if (!sheet && !v4) rememberRailClosed(!value);
         return value;
       }),
-    [railChoice, routeId, sheet],
+    [railChoice, routeId, sheet, v4],
   );
   useEffect(() => {
     if (tab !== 'overview') chosenEdition.set(routeId, edition);
@@ -166,6 +170,20 @@ export const ServiceV3Page = ({
     },
     [setOpen],
   );
+  const launcher = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  const openedByLauncher = useRef(false);
+  useEffect(() => {
+    if (v4 && open) markLauncherIntroSeen();
+    if (wasOpen.current && !open) launcher.current?.focus();
+    if (!wasOpen.current && open && openedByLauncher.current)
+      document
+        .getElementById(`v3-rail-${routeId}`)
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus();
+    openedByLauncher.current = false;
+    wasOpen.current = open;
+  }, [open, routeId, v4]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const startImprove = base.assistant.startImprove;
   const definitionRef = useRef(base.definition);
@@ -284,6 +302,7 @@ export const ServiceV3Page = ({
             }
             publishPrimary={changes.length > 0 || isNew}
             more={more}
+            compact={v4}
           />
         }
         tabs={
@@ -326,6 +345,15 @@ export const ServiceV3Page = ({
           />
         }
       />
+      {v4 && !open && !publish ? (
+        <AssistantLauncher
+          ref={launcher}
+          onOpen={() => {
+            openedByLauncher.current = true;
+            show('try');
+          }}
+        />
+      ) : null}
     </ServiceV3Provider>
   );
 };

@@ -63,6 +63,7 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.demo.save': 'changes.demoSave',
   'platform.demo.recording.start': 'changes.demoRecordingStart',
   'platform.demo.draft': 'changes.demoDraft',
+  'platform.demo.delete': 'changes.demoDelete',
   'platform.demo.recording.finish': 'changes.demoRecordingFinish',
   'platform.operations.processor-record': 'changes.processorRecord',
   'platform.operations.descriptor-upload': 'changes.descriptorUpload',
@@ -201,6 +202,11 @@ const actionKeys: Record<string, PlainKey> = {
   'platform.run.approve': 'changes.runApprove',
   'platform.run.reject': 'changes.runReject',
   'platform.service.copy': 'logChanges.serviceCopy',
+  'platform.technique.archive': 'changes.techniqueArchive',
+  'platform.technique.copy': 'changes.techniqueCopy',
+  'platform.technique.publish': 'changes.techniquePublish',
+  'platform.technique.rollback': 'changes.techniqueRollback',
+  'platform.technique.update': 'changes.techniqueUpdate',
   'platform.tools.revoke': 'logChanges.toolsRevoke',
 };
 
@@ -330,6 +336,8 @@ const targetOf = (
 const flagNameKeys: Record<string, PlainKey> = {
   blockStudio: 'profile.flagBlockStudio',
   serviceV3: 'profile.flagServiceV3',
+  serviceV4: 'profile.flagServiceV4',
+  techniques: 'profile.flagTechniques',
 };
 
 const flagTarget = /^flag:([^:]+)(?::person:.+)?$/;

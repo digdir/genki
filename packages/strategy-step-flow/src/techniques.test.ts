@@ -1,0 +1,238 @@
+import { describe, expect, it } from 'vitest';
+import { textPart, type Part } from '@genai/contracts';
+import type { Strategy } from '@genai/kernel';
+import { verdictSchemaName } from '@genai/strategy-agent-loop';
+import { chunk, fakeModels, flowFrom, notices, run, steps, tenant } from './harness.test-utils.js';
+
+const recordingAgent = () => {
+  const configs: Record<string, unknown>[] = [];
+  const agent: Strategy<unknown> = {
+    id: 'agent-loop',
+    version: '1',
+    requires: { kernel: 1, ports: ['model'], features: [] },
+    run: async function* (_ctx, _input, config) {
+      configs.push(config as Record<string, unknown>);
+      yield { type: 'kernel.notice', data: { kind: 'read', chunks: [{ id: 'c1' }, { id: 'c2' }] } };
+      yield {
+        type: 'kernel.notice',
+        data: { stage: 'verifier', claims: 3, removed: 1, outcome: 'partial' },
+      };
+      yield {
+        type: 'kernel.result',
+        data: [
+          { ...textPart('Svar [1]'), meta: { citations: [{ index: 1, chunkId: 'c1' }] } },
+          {
+            mime: 'application/vnd.genai.sources+json',
+            body: { kind: 'json', json: { sources: [{ chunkId: 'c1' }] } },
+          },
+        ] satisfies Part[],
+      };
+    },
+  };
+  return { agent, configs };
+};
+
+const agentTechnique = (fills?: Record<string, string>) =>
+  flowFrom({
+    metadata: { tenant, id: 'agent' },
+    spec: {
+      purpose: 'Agent',
+      technique: {
+        purpose: 'answer',
+        slots: ['verifier', 'roundCheck'],
+        presets: [
+          { id: 'thorough', default: true },
+          { id: 'fast', settings: { 'agent.stop.maxIterations': 4 } },
+        ],
+      },
+      steps: [
+        {
+          id: 'agent',
+          block: 'agent@2',
+          input: { query: '{{input.query}}' },
+          params: { stop: { maxIterations: 8 }, advanced: { temperature: 0.3 } },
+          ...(fills ? { fills } : {}),
+        },
+      ],
+    },
+  });
+
+describe('techniques in the step-flow runtime', () => {
+  it('agent@2 turns its typed params and slot fills into the agent-loop config', async () => {
+    const { agent, configs } = recordingAgent();
+    await run(
+      {
+        flows: [agentTechnique()],
+        entry: 'agent@1',
+        agent,
+        strategy: { fills: { verifier: 'verify-claims-final@1', roundCheck: 'empty@1' } },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toEqual({
+      maxIterations: 8,
+      temperature: 0.3,
+      ablate: ['read-signal-eval', 'sufficiency-gate'],
+      verification: 'final',
+    });
+  });
+
+  it('a preset sets the step params it names', async () => {
+    const { agent, configs } = recordingAgent();
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent, strategy: { preset: 'fast' } },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({ maxIterations: 4 });
+  });
+
+  it('a preset puts its models on the service model roles', async () => {
+    const { agent, configs } = recordingAgent();
+    const flow = agentTechnique();
+    flow.spec.technique?.presets.push({
+      id: 'mini',
+      models: { primary: 'mini', judge: 'judge' },
+    });
+    await run(
+      { flows: [flow], entry: 'agent@1', agent, strategy: { preset: 'mini' } },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.model).toMatchObject({ primary: 'mini', roles: { judge: 'judge' } });
+  });
+
+  it('agent@2 reports what it read, cited and checked as evidence', async () => {
+    const { agent } = recordingAgent();
+    const { events } = await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(notices(events)).toContainEqual({
+      stage: 'evidence',
+      step: 'agent',
+      read: ['c1', 'c2'],
+      cited: ['c1'],
+      claims: { checked: 3, supported: 2 },
+    });
+  });
+
+  it('a fill the runtime cannot run yet refuses the run', async () => {
+    const { agent, configs } = recordingAgent();
+    const { result } = await run(
+      {
+        flows: [agentTechnique()],
+        entry: 'agent@1',
+        agent,
+        strategy: { fills: { verifier: 'nothing@1' } },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(result).toBeInstanceOf(Error);
+    expect(configs).toHaveLength(0);
+  });
+
+  it('a flow that is not a technique takes no preset', async () => {
+    const plain = steps('plain', [{ id: 'say', block: 'template@1', input: { text: 'Hei' } }]);
+    const { result } = await run({ flows: [plain], entry: 'plain@1', strategy: { preset: 'x' } });
+    expect((result as Error).message).toMatch(/not a technique/);
+  });
+
+  it('a flow without a technique runs exactly as before', async () => {
+    const plain = steps('plain', [{ id: 'say', block: 'template@1', input: { text: 'Hei' } }]);
+    const { events } = await run({ flows: [plain], entry: 'plain@1' });
+    expect(notices(events)).toEqual([
+      {
+        kind: 'step',
+        step: 'say',
+        path: 'say',
+        action: 'block',
+        block: 'template@1',
+        status: 'started',
+      },
+      {
+        kind: 'step',
+        step: 'say',
+        path: 'say',
+        action: 'block',
+        block: 'template@1',
+        status: 'done',
+        ms: expect.any(Number),
+      },
+    ]);
+  });
+
+  it('a technique used as a subflow runs with the fills of the calling step', async () => {
+    const { agent, configs } = recordingAgent();
+    const outer = flowFrom({
+      metadata: { tenant, id: 'outer' },
+      spec: {
+        purpose: 'Outer',
+        technique: { purpose: 'answer', presets: [{ id: 'standard' }] },
+        steps: [
+          { id: 'research', subflow: 'agent@1', fills: { verifier: 'verify-claims-final@1' } },
+        ],
+      },
+    });
+    await run(
+      { flows: [outer, agentTechnique()], entry: 'outer@1', agent },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({ verification: 'final' });
+  });
+
+  it('a plain flow cannot run a technique as a subflow, where its guarantees would not hold', async () => {
+    const { agent, configs } = recordingAgent();
+    const outer = flowFrom({
+      metadata: { tenant, id: 'outer' },
+      spec: { purpose: 'Outer', steps: [{ id: 'research', subflow: 'agent@1' }] },
+    });
+    const { result } = await run(
+      { flows: [outer, agentTechnique()], entry: 'outer@1', agent },
+      { data: { query: 'Hva?' } },
+    );
+    expect(String(result)).toMatch(/runs only inside a technique/);
+    expect(configs).toEqual([]);
+  });
+
+  it('source-check keeps only the claims the sources support and cites them', async () => {
+    const models = fakeModels({
+      primary: [
+        (request) => {
+          expect(request.jsonSchema?.name).toBe(verdictSchemaName);
+          return JSON.stringify({
+            segments: [
+              { id: 1, claim: true, supported: true, excerpts: ['c2'] },
+              { id: 2, claim: true, supported: false, excerpts: [] },
+            ],
+            gaps: ['månen'],
+          });
+        },
+      ],
+    });
+    const flow = steps('check', [
+      {
+        id: 'check',
+        block: 'source-check@1',
+        input: { text: 'Fristen er i mars. Månen er grønn.', chunks: '{{input.chunks}}' },
+      },
+    ]);
+    const { result, events } = await run(
+      { flows: [flow], entry: 'check@1', models },
+      { data: { query: 'Stemmer dette?', chunks: [chunk('c1'), chunk('c2')] } },
+    );
+    const output = (result as Part[])[0]?.body as { json: Record<string, unknown> };
+    expect(output.json).toMatchObject({
+      text: 'Fristen er i mars.',
+      outcome: 'partial',
+      citations: [{ index: 2, chunkId: 'c2' }],
+      claims: 2,
+      removed: 1,
+    });
+    expect(notices(events)).toContainEqual({
+      stage: 'evidence',
+      step: 'check',
+      read: ['c1', 'c2'],
+      cited: ['c2'],
+      claims: { checked: 2, supported: 1 },
+    });
+  });
+});

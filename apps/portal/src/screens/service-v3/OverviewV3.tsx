@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { strategyFor } from '../../data/strategies';
 import { usePortalFormat } from '../../format';
+import { useFlag } from '../../flags';
 import { useAsync, type AsyncState } from '../../hooks';
 import { channelKeys, channelOn, datasetsOf } from '../../data/service-form';
 import { mediaKind } from '../../data/unmasked-input';
@@ -760,8 +761,75 @@ const Published = ({ versions, loading }: { versions: VersionSummary[]; loading:
   );
 };
 
+const Glance = ({ who }: { who: WhoUses }) => {
+  const t = useT();
+  const { id, routeId, tenantName, tenant } = useServiceV3();
+  const data = who.status === 'ready' ? who.data : undefined;
+  const channels = v3Href(routeId, 'advanced', 'test', '/channels');
+  const frontends = data?.shared?.frontends.length;
+  const keys = data?.keys?.filter((k) => !k.client).length;
+  return (
+    <Part
+      id="v3-overview-who"
+      title={t('v3Overview.whoTitle')}
+      loading={who.status === 'loading'}
+      side
+    >
+      {who.status === 'error' ? (
+        <Paragraph data-size="sm">{t('v3Overview.notAvailable')}</Paragraph>
+      ) : (
+        <ul className="plain-list v3-glance">
+          <li>
+            <Link href={`#/access/services?open=${encodeURIComponent(id)}`}>
+              {data?.selected
+                ? t('v3Overview.glanceSelected', { count: data.selected.members.length })
+                : t('serviceHealth.everyone', { org: tenantName || tenant })}
+            </Link>
+          </li>
+          {frontends === undefined ? null : (
+            <li>
+              <Link href={channels}>{t('v3Overview.glanceFrontends', { count: frontends })}</Link>
+            </li>
+          )}
+          {keys === undefined ? null : (
+            <li>
+              <Link href={channels}>{t('v3Overview.glanceKeys', { count: keys })}</Link>
+            </li>
+          )}
+        </ul>
+      )}
+    </Part>
+  );
+};
+
+const LastPublished = ({ versions, loading }: { versions: VersionSummary[]; loading: boolean }) => {
+  const { t, f, actor } = usePortalFormat();
+  const { routeId } = useServiceV3();
+  const last = versions.at(-1);
+  if (!loading && !last) return null;
+  return (
+    <Part
+      id="v3-overview-published"
+      title={t('v3Overview.lastPublishedTitle')}
+      loading={loading}
+      side
+    >
+      {last ? (
+        <Link href={v3Href(routeId, 'log', 'test', '/changes')} className="v3-glance-line">
+          {t('v3Overview.lastPublished', {
+            version: last.version,
+            when: shortWhen(last.publishedAt, f),
+            who: actor(last.publishedBy, last.publishedByName),
+          })}
+        </Link>
+      ) : null}
+    </Part>
+  );
+};
+
 export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => {
   const t = useT();
+  const v4 = useFlag('serviceV4');
   const { api, tenant, id, live, isNew, inUse, inUseVersion, definition } = useServiceV3();
   const published = !isNew && inUse !== undefined;
   const health = useHealthData(now, live && published);
@@ -784,10 +852,17 @@ export const OverviewV3 = ({ now = () => new Date() }: { now?: () => Date }) => 
         <>
           <V3Layout
             side={
-              <>
-                <Who who={health.who} />
-                <Published versions={versions} loading={history.status === 'loading'} />
-              </>
+              v4 ? (
+                <>
+                  <Glance who={health.who} />
+                  <LastPublished versions={versions} loading={history.status === 'loading'} />
+                </>
+              ) : (
+                <>
+                  <Who who={health.who} />
+                  <Published versions={versions} loading={history.status === 'loading'} />
+                </>
+              )
             }
           >
             <Health health={health} calm={needs.length === 0} />

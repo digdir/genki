@@ -84,6 +84,8 @@ import { pluginBlockOf, pluginEntries } from './external-plugins.js';
 import { actorNameOf, changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { requestLocale, t, translate, translatorFor, type ApiKey } from './i18n/index.js';
 
+const adoptionKeyOf = (kind: string, id: string) =>
+  blockKey(kind === 'technique' ? 'step_flow' : kind, id);
 export const blockKinds = [
   'model',
   'dataset',
@@ -94,6 +96,7 @@ export const blockKinds = [
   'guardrail',
   'judge',
   'step_flow',
+  'technique',
   'shared_service',
 ] as const;
 export type BlockKind = (typeof blockKinds)[number];
@@ -460,7 +463,7 @@ export const blockStatusFor = (
   );
   const blocked = matching.find((r) => r.effect === 'not_allowed');
   const approval = matching.find((r) => r.effect === 'requires_approval');
-  const adoption = policy.adoptions.get(blockKey(subject.kind, subject.id));
+  const adoption = policy.adoptions.get(adoptionKeyOf(subject.kind, subject.id));
   const approver = approval
     ? approval.approver === 'tenant'
       ? (context.owner ?? policy.tenant)
@@ -942,7 +945,9 @@ export const createBuildingBlocksModule =
         });
       }
       const definitionOwners = [...new Set([tenant, deps.platformTenant])];
-      for (const owner of wants('skill') || wants('step_flow') ? definitionOwners : []) {
+      for (const owner of wants('skill') || wants('step_flow') || wants('technique')
+        ? definitionOwners
+        : []) {
         for (const entry of await deps.definitions.list(owner)) {
           if (entry.kind !== 'Skill' && entry.kind !== 'StepFlow') continue;
           const history = await deps.definitions.versions(entry.kind, owner, entry.id);
@@ -953,8 +958,19 @@ export const createBuildingBlocksModule =
             (await isFlowArchived(deps.configEntries, owner, entry.id, latest.version))
           )
             continue;
-          const kind: BlockKind = entry.kind === 'Skill' ? 'skill' : 'step_flow';
           const definition = latest.definition as SkillDefinition | StepFlowDefinition;
+          const kind: BlockKind =
+            definition.kind === 'Skill'
+              ? 'skill'
+              : definition.spec.technique
+                ? 'technique'
+                : 'step_flow';
+          if (
+            kind === 'technique' &&
+            owner !== tenant &&
+            (definition as StepFlowDefinition).spec.technique?.ownOrganisationOnly
+          )
+            continue;
           const spec = definition.spec as {
             description?: string;
             purpose?: string;
@@ -992,13 +1008,14 @@ export const createBuildingBlocksModule =
             versionDates: Object.fromEntries(
               history.map((v) => [String(v.version), v.publishedAt]),
             ),
-            uses: (ref) => ref.kind === kind && ref.id === entry.id,
+            uses: (ref) =>
+              ref.kind === (kind === 'technique' ? 'step_flow' : kind) && ref.id === entry.id,
             history: async () =>
               history.map((v) => ({
                 source: 'publisher',
                 version: String(v.version),
                 at: v.publishedAt,
-                by: v.publishedBy,
+                ...(kind === 'technique' && owner !== tenant ? {} : { by: v.publishedBy }),
                 reason: v.reason,
               })),
           });
@@ -1270,7 +1287,7 @@ export const createBuildingBlocksModule =
         (e) => e.spec as ApprovalRequest,
       );
 
-    const keyOf = blockKey;
+    const keyOf = adoptionKeyOf;
 
     const assemble = async (tenant: string): Promise<BuildingBlock[]> => {
       const [all, uses, runs, policy, pending] = await Promise.all([

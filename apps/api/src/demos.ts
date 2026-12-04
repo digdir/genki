@@ -723,10 +723,12 @@ export const latestDemo = async (store: ConfigEntryStore, id: string) => {
 };
 
 export const latestRecordings = async (store: ConfigEntryStore) =>
-  (await store.latest({
-    kind: recordingKind,
-    scope: platformScope,
-  })) as ConfigEntry<RecordingSpec>[];
+  (
+    (await store.latest({
+      kind: recordingKind,
+      scope: platformScope,
+    })) as ConfigEntry<RecordingSpec>[]
+  ).filter((e) => !e.deleted);
 
 export const latestSettings = async (store: ConfigEntryStore) => {
   const found = (await store.history(settingsKind, platformScope, settingsId)).at(-1) as
@@ -739,6 +741,8 @@ export const settingsOf = async (store: ConfigEntryStore): Promise<DemoSettings>
   ...(await latestSettings(store))?.spec,
 });
 
-export const latestRecording = async (store: ConfigEntryStore, id: string) =>
-  (await store.history(recordingKind, platformScope, id)).at(-1) as
+export const latestRecording = async (store: ConfigEntryStore, id: string) => {
+  const found = (await store.history(recordingKind, platformScope, id)).at(-1) as
     ConfigEntry<RecordingSpec> | undefined;
+  return found && !found.deleted ? found : undefined;
+};

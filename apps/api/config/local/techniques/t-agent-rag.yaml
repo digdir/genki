@@ -1,0 +1,22 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata:
+  tenant: '991825827'
+  id: t-agent-rag
+  name: Agentic RAG
+spec:
+  purpose: General-purpose agentic retrieval assistant
+  technique:
+    origin: agent-rag@1
+    purpose: answer
+    presets:
+      - id: standard
+        default: true
+  steps:
+    - id: agent
+      block: agent@1
+      input:
+        query: '{{input.query}}'
+        history: '{{input.history}}'
+      params:
+        variant: "{{vars.variant ?? 'faithful'}}"

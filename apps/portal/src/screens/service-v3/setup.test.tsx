@@ -204,6 +204,17 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('button', { name: /^Forbedre/ })).toBeNull();
   });
 
+  it('with serviceV4 on, the model card puts «Bytt modell» below its text, like the other cards', async () => {
+    await renderLive(
+      '#/services/rapportassistenten/setup',
+      { features: { flags: { tenant: { serviceV4: true as const } } } },
+      withCatalog(),
+    );
+    const button = await screen.findByRole('button', { name: 'Bytt modell' }, { timeout: 15_000 });
+    expect(button.closest('.v3-setting-foot')).not.toBeNull();
+    expect(button.closest('.v3-setting-head')).toBeNull();
+  });
+
   it('names a Katalog tool by what it does, groups it apart and moves focus to the next item after «Legg til»', async () => {
     await openSetup();
     fireEvent.click(await screen.findByRole('button', { name: 'Legg til fra Katalog' }));

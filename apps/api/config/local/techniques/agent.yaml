@@ -1,0 +1,31 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: agent, name: Agent }
+spec:
+  purpose: Searches, reads and answers with sources in rounds until the model is done
+  technique:
+    origin: agent-loop@1
+    purpose: answer
+    trigger: question
+    output: answer
+    slots: [verifier, roundCheck, stopRule, context, afterTools]
+    presets:
+      - id: thorough
+        title: { nb: Grundig, en: Thorough }
+        default: true
+      - id: fast
+        title: { nb: Rask, en: Fast }
+        settings: { agent.stop.maxIterations: 4 }
+  steps:
+    - id: agent
+      block: agent@2
+      input: { query: '{{input.query}}', history: '{{input.history}}' }
+      params:
+        stop: { maxIterations: 8 }
+        serviceSettings: true
+      fills:
+        verifier: cascade-classic@1
+        roundCheck: cascade-classic@1
+        stopRule: model-answers@1
+        context: keep-all@1
+        afterTools: untrusted-note@1

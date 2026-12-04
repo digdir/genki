@@ -82,6 +82,7 @@ export const demoActions = [
   'platform.demo.recording.start',
   'platform.demo.recording.finish',
   'platform.demo.draft',
+  'platform.demo.delete',
 ] as const;
 
 const titles = {
@@ -473,6 +474,77 @@ export const createDemosModule =
           }
         });
 
+        app.delete('/operator/demos/:id', async (c) => {
+          const g = await viewer(c, mounted, true);
+          if ('response' in g) return g.response;
+          const reason = changeReasonOf(c) ?? '';
+          if (!isReasonLongEnough(reason))
+            return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
+          const id = c.req.param('id') ?? '';
+          const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
+          const expected = ifMatch === undefined ? undefined : Number(ifMatch);
+          if (expected !== undefined && !Number.isInteger(expected))
+            return problem(c, 400, [{ path: 'if-match', message: 'if-match is a version number' }]);
+          if (!(await latestDemo(store, id))) return problem(c, 404);
+          const by = actorOf(g.principal);
+          try {
+            const done = await audited(
+              g.principal,
+              'platform.demo.delete',
+              reason,
+              `demo:${id}`,
+              () =>
+                one(async () => {
+                  const current = await latestDemo(store, id);
+                  if (!current) throw new DemoRefused('id', 'no such demo');
+                  if (expected !== undefined && current.version !== expected)
+                    throw new VersionConflict(current.version, expected);
+                  await refuseOpen(id);
+                  await appendVersion<DemoSpec>(store, {
+                    kind: demoKind,
+                    scope: platformScope,
+                    id,
+                    spec: current.spec,
+                    deleted: true,
+                    by,
+                    reason,
+                    ifVersion: current.version,
+                  });
+                  const films = await recordingsOf(store, id);
+                  for (const film of films)
+                    await appendVersion<RecordingSpec>(store, {
+                      kind: recordingKind,
+                      scope: platformScope,
+                      id: film.id,
+                      spec: film.spec,
+                      deleted: true,
+                      by,
+                      reason,
+                      ifVersion: film.version,
+                    });
+                  return films;
+                }),
+            );
+            for (const film of done.value)
+              for (const file of film.spec.files)
+                await deps.blobs
+                  .delete({ tenant, path: recordingBlobPath(film.id, file.name) })
+                  .catch(() => undefined);
+            c.header('genai-task', done.task);
+            return c.body(null, 204);
+          } catch (error) {
+            if (error instanceof DemoRefused && error.path === 'recording')
+              return problem(
+                c,
+                409,
+                [{ path: error.path, message: error.message }],
+                recordingOpenType,
+              );
+            if (error instanceof DemoRefused) return problem(c, 404);
+            return conflictOr(c, error);
+          }
+        });
+
         app.get('/operator/recordings/:id', async (c) => {
           const g = await viewer(c, mounted);
           if ('response' in g) return g.response;
@@ -603,6 +675,8 @@ export const createDemosModule =
               `demo-recording:${id}`,
               () =>
                 one(async () => {
+                  if (!(await latestDemo(store, demo.id)))
+                    throw new DemoRefused('id', 'no such demo');
                   await refuseOpen(mode === 'job' ? undefined : demo.id);
                   const settings = await settingsOf(store);
                   const base: RecordingSpec = {
@@ -699,6 +773,7 @@ export const createDemosModule =
             c.header('genai-task', done.task);
             return c.json(recordingView(done.value), 202);
           } catch (error) {
+            if (error instanceof DemoRefused && error.path === 'id') return problem(c, 404);
             if (error instanceof DemoRefused)
               return problem(
                 c,
@@ -817,8 +892,9 @@ export const createDemosModule =
           if (!principal) return problem(c, 401, [], recorderKeyType);
           if (c.req.query('status') !== 'queued')
             return problem(c, 400, [{ path: 'status', message: 'status must be queued' }]);
+          const live = new Set((await latestDemos(store)).map((d) => d.id));
           const data = (await recordingsOf(store))
-            .filter((r) => r.spec.status === 'queued')
+            .filter((r) => r.spec.status === 'queued' && live.has(r.spec.demo))
             .reverse()
             .map((r) => ({
               id: r.id,
@@ -918,6 +994,8 @@ export const createDemosModule =
               `demo-recording:${id}`,
               () =>
                 one(async () => {
+                  if (!(await latestDemo(store, demo.id)))
+                    throw new DemoRefused('id', 'no such demo');
                   if (claimed) {
                     const current = (await latestRecording(store, id)) ?? claimed;
                     if (current.spec.status !== 'queued')
@@ -947,6 +1025,7 @@ export const createDemosModule =
                 [{ path: error.path, message: error.message }],
                 recordingOpenType,
               );
+            if (error instanceof DemoRefused && error.path === 'id') return problem(c, 404);
             if (error instanceof DemoRefused) return finished(c);
             return conflictOr(c, error);
           }

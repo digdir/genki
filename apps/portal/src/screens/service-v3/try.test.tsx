@@ -18,6 +18,7 @@ import { askTry } from './try-run';
 import { differences } from './try-diff';
 import type { DraftChange } from '../services/setup-diff';
 import { tryStore, type TrySide } from './try-store';
+import { playgroundHref } from './TryPane';
 
 const definitionWith = (strategy: string) =>
   ({
@@ -42,7 +43,9 @@ const rail = async () => screen.findByRole('complementary', {}, { timeout: 10000
 const openRail = async () => {
   const opener = await waitFor(
     () =>
-      screen.queryByRole('complementary') ?? screen.getByRole('button', { name: 'Prøv og spør' }),
+      screen.queryByRole('complementary') ??
+      screen.queryByRole('button', { name: 'Prøv tjenesten eller få hjelp' }) ??
+      screen.getByRole('button', { name: 'Prøv og spør' }),
     { timeout: 10000 },
   );
   if (opener.tagName !== 'ASIDE') fireEvent.click(opener);
@@ -1205,5 +1208,32 @@ describe('Forklar forskjellen', () => {
         { topic: 'instructions' },
       ] as unknown as DraftChange[]),
     ).toEqual(['Svarene er like.', 'Testutgaven har endret instruksjonene.']);
+  });
+});
+
+describe('Åpne i Prøveområdet', () => {
+  it('links to the Playground with the service and the edition being viewed', () => {
+    expect(playgroundHref('rapportassistenten', 'test')).toBe(
+      '#/playground?service=rapportassistenten&edition=test',
+    );
+    expect(playgroundHref('rapportassistenten', 'inUse')).toBe(
+      '#/playground?service=rapportassistenten&edition=live',
+    );
+  });
+
+  it('shows the link in Prøv only with serviceV4 on', { timeout: 30000 }, async () => {
+    await renderLive('#/services/rapportassistenten/setup', {
+      features: { flags: { tenant: { serviceV4: true as const } } },
+    });
+    const link = await within(await openRail()).findByRole('link', {
+      name: 'Åpne i Prøveområdet',
+    });
+    expect(link.getAttribute('href')).toBe('#/playground?service=rapportassistenten&edition=test');
+    cleanup();
+    tryStore.clear();
+    await renderLive('#/services/rapportassistenten/setup', withRuns([]));
+    expect(
+      within(await openRail()).queryByRole('link', { name: 'Åpne i Prøveområdet' }),
+    ).toBeNull();
   });
 });

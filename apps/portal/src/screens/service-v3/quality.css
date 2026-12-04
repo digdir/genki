@@ -409,3 +409,10 @@
 .v3-layout-side .v3-quality-trend {
   max-inline-size: none;
 }
+
+.v3-main .quality-section > .row-between > h2.ds-heading {
+  font-size: var(--ds-heading-xs-font-size);
+  font-weight: var(--ds-heading-xs-font-weight);
+  line-height: var(--ds-heading-xs-line-height);
+  letter-spacing: var(--ds-heading-xs-letter-spacing);
+}

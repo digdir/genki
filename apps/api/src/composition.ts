@@ -422,6 +422,7 @@ import { triggersModule } from './triggers.js';
 import { createServiceDeleteModule } from './service-delete.js';
 import { lifecycleOf, pausedMessage, serviceLifecycleModule } from './service-lifecycle.js';
 import { stepFlowArchiveModule } from './step-flow-archive.js';
+import { techniquesModule } from './techniques.js';
 import { batchTasksOf } from './batch-runs.js';
 import { archivedPublishRefusal } from './archived-services.js';
 import {
@@ -536,6 +537,7 @@ export const platformModules: PlatformModuleFactory[] = [
   triggersModule,
   serviceLifecycleModule,
   stepFlowArchiveModule,
+  techniquesModule,
   serviceEnvironmentsModule,
   environmentBlocksModule,
   operatorModelsModule,
