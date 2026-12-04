@@ -648,7 +648,6 @@ export const createGenkiApi = ({
     new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
     return request(input, { ...init, headers: merged });
   };
-  const client = createClient({ baseUrl, fetch: send });
   // The assistant shows «Husket · Angre» under an answer, so only its turns may teach memory.
   const askClient = createClient({
     baseUrl,

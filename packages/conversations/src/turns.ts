@@ -1,7 +1,13 @@
 import type { UserContext } from '@genai/kernel';
 import { activeBranch } from './branches.js';
 import { userKey, type ConversationCaller } from './routes.js';
-import { environmentOf, memoryLineHeader, remembersOnePerson, type MemoryOwner } from './memory.js';
+import {
+  environmentOf,
+  memoryLineHeader,
+  remembersOnePerson,
+  runsOwnService,
+  type MemoryOwner,
+} from './memory.js';
 import type { UserProjectStore } from './projects.js';
 import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
 
@@ -52,7 +58,10 @@ export interface TurnMemory {
 }
 
 export interface ConversationTurns {
-  open(request: Request, input: { conversationId?: string; agentId: string }): Promise<OpenedTurns>;
+  open(
+    request: Request,
+    input: { conversationId?: string; agentId: string; capability?: string },
+  ): Promise<OpenedTurns>;
   append(request: Request, conversationId: string, message: NewMessage): Promise<void>;
   discard(request: Request, conversationId: string): Promise<void>;
   owns(request: Request, conversationId: string): Promise<boolean>;
@@ -119,9 +128,10 @@ export const conversationTurns = (
     });
   };
   /** Read for the caller only, never from the request; a failed read leaves memory out. */
-  const placeOf = async (request: Request, service: string) => {
+  const placeOf = async (request: Request, service: string, capability?: string) => {
     const caller = memory && (await callerOf(request));
     if (!memory || !caller || !remembersOnePerson(caller, request)) return undefined;
+    if (!runsOwnService(caller.principal, capability)) return undefined;
     const place: { ok: boolean; name?: string | undefined } = memory.environment
       ? await memory.environment(caller, request, service).catch(() => ({ ok: false }))
       : { ok: true, name: environmentOf(request) };
@@ -146,10 +156,10 @@ export const conversationTurns = (
     return Object.keys(context).length > 0 ? context : undefined;
   };
   return {
-    open: async (request, { conversationId, agentId }) => {
+    open: async (request, { conversationId, agentId, capability }) => {
       const found = await ownerFor(request);
       if (!found) return { ok: true, id: conversationId ?? newId(), history: [] };
-      const place = await placeOf(request, agentId);
+      const place = await placeOf(request, agentId, capability);
       if (place) servedBy.set(request, place);
       if (!conversationId) {
         const created = await store.create(found.owner, { agentId, userId: found.userId });

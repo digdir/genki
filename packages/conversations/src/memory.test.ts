@@ -13,6 +13,7 @@ const kari: Principal = {
   tenant: '991825827',
 };
 const owner = { tenant: '991825827', user: userKey(kari), service: 'ka' };
+const own = '991825827/ka/default';
 
 const remembering = async (store: InMemoryUserMemoryStore, who = owner) => {
   await store.saveProfile(who, { remember: true });
@@ -131,7 +132,7 @@ describe('memory in conversation turns', () => {
       },
       learn: async () => {},
     });
-    const opened = await turns.open(request(), { agentId: 'ka' });
+    const opened = await turns.open(request(), { agentId: 'ka', capability: own });
     expect(opened.ok && opened.context).toEqual({ about: { role: 'Rådgiver' } });
     expect(asked).toEqual([{ who: owner, project: undefined }]);
   });
@@ -143,7 +144,7 @@ describe('memory in conversation turns', () => {
       },
       learn: async () => {},
     });
-    const opened = await turns.open(request(), { agentId: 'ka' });
+    const opened = await turns.open(request(), { agentId: 'ka', capability: own });
     expect(opened.ok && opened.context).toBeUndefined();
   });
 
@@ -159,7 +160,7 @@ describe('memory in conversation turns', () => {
       },
     });
     const turn = request();
-    const opened = await turns.open(turn, { agentId: 'ka' });
+    const opened = await turns.open(turn, { agentId: 'ka', capability: own });
     if (!opened.ok) throw new Error('not opened');
     await turns.append(turn, opened.id, {
       role: 'user',
@@ -183,6 +184,32 @@ describe('memory in conversation turns', () => {
     expect(JSON.stringify(learnt)).not.toContain('Kildene');
   });
 
+  it('a service shared from another organisation with the same id neither reads nor learns memory', async () => {
+    const read: unknown[] = [];
+    const learnt: StoredTurn[] = [];
+    const { turns } = turnsWith({
+      read: async (who) => {
+        read.push(who);
+        return { about: { role: 'Rådgiver' } };
+      },
+      learn: async (t) => void learnt.push(t),
+    });
+    for (const capability of ['889640782/ka/default', undefined]) {
+      const turn = request();
+      const opened = await turns.open(turn, {
+        agentId: 'ka',
+        ...(capability ? { capability } : {}),
+      });
+      if (!opened.ok) throw new Error('not opened');
+      expect(opened.context).toBeUndefined();
+      await turns.append(turn, opened.id, { role: 'user', text: 'Jeg er rådgiver', task: 't1' });
+      await turns.append(turn, opened.id, { role: 'assistant', text: 'Svar', task: 't1' });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(read).toEqual([]);
+    expect(learnt).toEqual([]);
+  });
+
   it('learns nothing from a stopped answer', async () => {
     const learnt: StoredTurn[] = [];
     const { turns } = turnsWith({
@@ -190,7 +217,7 @@ describe('memory in conversation turns', () => {
       learn: async (t) => void learnt.push(t),
     });
     const turn = request();
-    const opened = await turns.open(turn, { agentId: 'ka' });
+    const opened = await turns.open(turn, { agentId: 'ka', capability: own });
     if (!opened.ok) throw new Error('not opened');
     await turns.append(turn, opened.id, { role: 'user', text: 'Hei', task: 't1' });
     await turns.append(turn, opened.id, {
@@ -213,11 +240,15 @@ describe('memory in conversation turns', () => {
       },
       learn: async (t) => void learnt.push(t),
     });
-    const first = await turns.open(request(), { agentId: 'ka' });
+    const first = await turns.open(request(), { agentId: 'ka', capability: own });
     if (!first.ok) throw new Error('not opened');
     read.length = 0;
     const turn = request();
-    const opened = await turns.open(turn, { conversationId: first.id, agentId: 'other' });
+    const opened = await turns.open(turn, {
+      conversationId: first.id,
+      agentId: 'other',
+      capability: '991825827/other/default',
+    });
     expect(opened.ok && opened.context).toBeUndefined();
     await turns.append(turn, first.id, {
       role: 'user',
@@ -243,7 +274,7 @@ describe('memory in conversation turns', () => {
     return { read, learnt, memory };
   };
   const answer = async (turns: ReturnType<typeof turnsWith>['turns'], turn: Request) => {
-    const opened = await turns.open(turn, { agentId: 'ka' });
+    const opened = await turns.open(turn, { agentId: 'ka', capability: own });
     if (!opened.ok) throw new Error('not opened');
     await turns.append(turn, opened.id, { role: 'user', text: 'Jeg jobber med data', task: 't1' });
     await turns.append(turn, opened.id, { role: 'assistant', text: 'Svar', task: 't1' });

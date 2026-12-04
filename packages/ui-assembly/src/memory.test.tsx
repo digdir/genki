@@ -162,8 +162,40 @@ describe('memory in the hosted assistant', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Glem alt' }));
     expect(memory.forgetAll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
-    expect(memory.forgetAll).toHaveBeenCalledWith('ka');
+    await waitFor(() => expect(memory.forgetAll).toHaveBeenCalledWith('ka'));
     expect(screen.queryByText('Jobber med datadeling i kommunene')).toBeNull();
+  });
+
+  it('«Glem alt» drops an «Om deg» edit not yet saved, so it cannot bring the profile back', async () => {
+    const { api, memory } = fakes();
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
+    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Glem alt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    await waitFor(() => expect(memory.forgetAll).toHaveBeenCalledWith('ka'));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(memory.saveAbout).not.toHaveBeenCalled();
+  });
+
+  it('«Glem alt» waits for an «Om deg» save already sent', async () => {
+    const { api, memory } = fakes();
+    let saved!: () => void;
+    vi.mocked(memory.saveAbout).mockImplementation(
+      () => new Promise<void>((resolve) => (saved = resolve)),
+    );
+    draw(api, '/#innstillinger');
+    await aboutYou();
+    const role = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Rolle' });
+    fireEvent.change(role, { target: { value: 'Seniorrådgiver' } });
+    await waitFor(() => expect(memory.saveAbout).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Glem alt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glem alt' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(memory.forgetAll).not.toHaveBeenCalled();
+    saved();
+    await waitFor(() => expect(memory.forgetAll).toHaveBeenCalledWith('ka'));
   });
 
   it('«Angre» on the «Husket» line forgets what that answer saved', async () => {

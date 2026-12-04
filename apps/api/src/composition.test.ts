@@ -2146,6 +2146,82 @@ describe('a login’s memory in a service', () => {
     expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
   });
 
+  it('a service shared from another organisation with the same id neither reads nor learns the caller’s memory', async () => {
+    const { platform, as, ask, memories, model } = await setup();
+    const shared = service('husk', {});
+    const theirs = {
+      ...shared,
+      metadata: { ...shared.metadata, tenant: '889640782' },
+      spec: {
+        ...shared.spec,
+        availableTo: ['991825827'],
+        variants: [{ id: 'default', publicName: 'delt-husk' }],
+      },
+    };
+    expect((await platform.definitions.publish(theirs, 'test', 'test')).ok).toBe(true);
+    const call = as('kari', { 'genai-memory': 'learn' });
+    await call('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    await call('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    const thread = (await (
+      await call('/api/conversations', 'POST', { agentId: 'husk' })
+    ).json()) as {
+      conversation: { id: string };
+    };
+    const before = model.seen.length;
+    const asked = await call('/v1/chat/completions', 'POST', {
+      model: 'delt-husk',
+      messages: [
+        { role: 'user', content: 'Jeg er rådgiver og jobber med datadeling i kommunene.' },
+      ],
+      conversation_id: thread.conversation.id,
+    });
+    expect(asked.status).toBe(200);
+    await asked.text();
+    const seen = JSON.stringify(model.seen.slice(before).map((one) => one.body.messages));
+    expect(seen).not.toContain('Rådgiver');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((one) => JSON.stringify(one.body).includes('Du velger hva'))).toBe(
+      false,
+    );
+    expect((await memories('kari')).memories).toEqual([]);
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).toContain('Rolle: Rådgiver');
+  });
+
+  it('a pinned version without spec.memory neither reads nor learns, while prod has memory', async () => {
+    const { platform, as, ask, model } = await setup();
+    const forgetful = await platform.definitions.publish(service('husk'), 'test', 'test');
+    expect(forgetful.ok).toBe(true);
+    const pinned = (await platform.definitions.get('Service', '991825827', 'husk'))?.version;
+    expect((await platform.definitions.publish(service('husk', {}), 'test', 'test')).ok).toBe(true);
+    const call = as('kari', { 'genai-memory': 'learn', 'genai-version': String(pinned) });
+    await as('kari')('/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' });
+    await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });
+    const thread = (await (
+      await call('/api/conversations', 'POST', { agentId: 'husk' })
+    ).json()) as {
+      conversation: { id: string };
+    };
+    const before = model.seen.length;
+    const asked = await call('/v1/chat/completions', 'POST', {
+      model: 'husk__default',
+      messages: [
+        { role: 'user', content: 'Jeg er rådgiver og jobber med datadeling i kommunene.' },
+      ],
+      conversation_id: thread.conversation.id,
+    });
+    expect(asked.status).toBe(200);
+    expect(asked.headers.get('genai-service-version')).toBe(String(pinned));
+    await asked.text();
+    expect(JSON.stringify(model.seen.slice(before).map((one) => one.body.messages))).not.toContain(
+      'Rådgiver',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((one) => JSON.stringify(one.body).includes('Du velger hva'))).toBe(
+      false,
+    );
+    expect(await ask('kari', 'husk', 'Hva er nytt?')).toContain('Rolle: Rådgiver');
+  });
+
   it('learns nothing from a channel that does not show «Husket · Angre»', async () => {
     const { as, ask, memories, model } = await setup();
     await as('kari')('/api/memory/settings?service=husk', 'PUT', { remember: true });

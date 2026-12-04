@@ -181,7 +181,7 @@ export interface StoredSource {
 export interface AskConversations {
   open(
     request: Request,
-    input: { conversationId?: string; agentId: string },
+    input: { conversationId?: string; agentId: string; capability?: string },
   ): Promise<
     | {
         ok: true;
@@ -994,6 +994,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ? { conversationId: requestedConversation }
           : {}),
         agentId: resolved.entry.agentId ?? resolved.entry.id,
+        capability: resolved.entry.capability,
       });
       if (!opened.ok) return fail(c, opened.code, opened.message, statusFor[opened.code] ?? 400);
       conversationId = opened.id;

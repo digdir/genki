@@ -39,6 +39,7 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
   const [view, setView] = useState<MemoryView>();
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef<AboutYouFields>({});
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
     if (!api) return;
@@ -66,7 +67,7 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
       setView((was) => was && { ...was, about: next });
       clearTimeout(pending.current);
       pending.current = setTimeout(() => {
-        void api.saveAbout(service, next).catch(() => undefined);
+        saving.current = api.saveAbout(service, next).catch(() => undefined);
       }, at);
     },
     [api, service],
@@ -96,9 +97,11 @@ export const useUserMemory = (api: MemoryApi | undefined, service: string) => {
       await api.forget(service, id).catch(() => refresh());
     },
     forgetAll: () => {
+      clearTimeout(pending.current);
       latest.current = {};
       setView((was) => was && { ...was, about: {}, memories: [] });
-      void api.forgetAll(service).catch(() => refresh());
+      // After a save already sent, so it cannot bring «Om deg» back.
+      void saving.current.then(() => api.forgetAll(service)).catch(() => refresh());
     },
   };
 };

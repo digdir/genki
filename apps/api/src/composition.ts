@@ -2417,7 +2417,8 @@ export const createPlatform = async (input: PlatformInput) => {
         ? { version: asked, latest }
         : undefined,
     );
-    return choice.ok ? { ok: true, name: choice.name ?? productionEnvironment } : { ok: false };
+    // A pinned version no environment runs has no setting of its own: memory is off for it.
+    return choice.ok && choice.name ? { ok: true, name: choice.name } : { ok: false };
   };
   // Ids and counts, never the text: a memory is what a person said about themselves.
   const recordMemory = async (event: MemoryEvent) => {

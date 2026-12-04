@@ -254,6 +254,10 @@ export const remembersOnePerson = (
     ? Boolean(request.headers.get('x-user-id')?.trim())
     : personKinds.has(caller.principal.kind);
 
+/** Memory is the caller's organisation's: a service shared from another one never reads or learns it. */
+export const runsOwnService = (principal: { tenant?: string }, capability: string | undefined) =>
+  principal.tenant !== undefined && capability?.split('/')[0] === principal.tenant;
+
 export const memoryLineHeader = 'genai-memory';
 export const environmentOf = (request: Request) =>
   request.headers.get('genai-environment')?.trim() || undefined;
