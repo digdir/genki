@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { BlobInfo, BlobStore } from '@genai/port-blob';
 import { z } from 'zod';
+import { builtInFieldNames } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
@@ -109,6 +110,24 @@ const chunkStrategy = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/**
+ * The meta tags an upload or website source keeps as each HTML file's fields (issue 1283). A name
+ * the source sets itself is refused, so a file can never replace its own id, url or type.
+ */
+const metaNames = z
+  .array(
+    z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/, 'a meta tag name such as celex or dc.date')
+      .refine((name) => !builtInFieldNames.includes(name.toLowerCase()), {
+        message: 'is a field the source sets itself',
+      }),
+  )
+  .min(1)
+  .max(32)
+  .optional()
+  .describe('Meta tags kept as fields of each HTML file');
+
 export const pipelineSpec = z.strictObject({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -119,6 +138,7 @@ export const pipelineSpec = z.strictObject({
       include: z.array(glob).default([]),
       exclude: z.array(glob).default([]),
       baseUrl: z.url().optional(),
+      meta: metaNames,
     }),
     z.strictObject({
       kind: z.literal('folder'),
@@ -139,6 +159,7 @@ export const pipelineSpec = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal('upload'),
+      meta: metaNames,
     }),
     z.strictObject({
       kind: z.literal('kudos'),
@@ -794,6 +815,7 @@ export const sourceOf = async (
       websiteSource({
         entries: listed.filter((e) => !skipOf(e.loc)),
         ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
+        ...(source.meta ? { meta: source.meta } : {}),
         ...(converter ? { converter } : {}),
         fetchBody: (entry) =>
           guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), {
@@ -823,6 +845,7 @@ export const sourceOf = async (
       blobs: options.uploads,
       tenant: scope.tenant,
       prefix: uploadPrefix(scope.dataset, scope.tenant),
+      ...(source.meta ? { meta: source.meta } : {}),
       ...(converter ? { converter } : {}),
     });
   }
@@ -1050,6 +1073,7 @@ export const knowledgeListingOf = async (
           websiteSource({
             entries: [record as unknown as SitemapEntry],
             ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
+            ...(source.meta ? { meta: source.meta } : {}),
             ...(converter ? { converter } : {}),
             fetchBody,
           }),
@@ -1181,6 +1205,7 @@ export const knowledgeListingOf = async (
             blobs: { list: async () => [info], get: (i) => uploads.get(i) },
             tenant: scope.tenant,
             prefix,
+            ...(source.meta ? { meta: source.meta } : {}),
             ...(converter ? { converter } : {}),
           }),
           'the upload',

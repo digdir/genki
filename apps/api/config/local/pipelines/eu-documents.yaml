@@ -1,0 +1,16 @@
+dataset: digdir/eu-documents
+id: eu-documents
+spec:
+  name: EU-dokumenter
+  description: EU-rettsakter, kommunikasjoner og arbeidsdokumenter fra CELLAR etter listen i scripts/eu-documents/list.yaml, lastet opp som XHTML-filer fra npm run eu-documents og delt opp ved hver artikkel, blokk med fortalepunkter og vedlegg. CELEX, ELI, type, konsolidert dato og lisens leses fra filenes meta-tagger, og lenken til EUR-Lex fra deres kanoniske lenke.
+  source:
+    kind: upload
+    meta: [celex, eli, document_type, consolidated_to, licence]
+  chunking:
+    strategy:
+      kind: parts-section
+      splitMaxLength: 4000
+    minimumLength: 1
+    maximumLength: 4000
+  schedule: none
+  enabled: true
