@@ -44,7 +44,7 @@ const plugins: PluginSchemas = {
   strategies: new Map(),
   tools: new Map(),
   guardrails: new Map(),
-  blocks: new Set([...builtIns, 'agent@2', 'source-check@1']),
+  blocks: new Set([...builtIns, 'agent@2', 'source-check@1', 'cell-check@1', 'research-figure@1']),
   models: new Map(),
 };
 

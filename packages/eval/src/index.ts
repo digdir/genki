@@ -16,6 +16,7 @@ export * from './feedback.js';
 export * from './calibration.js';
 export * from './retrieval-compare.js';
 export * from './cases.js';
+export * from './cell-support.js';
 export * from './claim-support.js';
 export * from './trajectory.js';
 export * from './golden-import.js';

@@ -10,6 +10,7 @@ import {
   bootstrapMean,
   caseTypeOf,
   caseView,
+  cellSupportJudgeId,
   claimSupportJudgeId,
   criteriaJudgeId,
   defaultObserve,
@@ -712,6 +713,7 @@ export const serviceEval = (
 
   const optInEvaluatorIds: Record<OptInEvaluator, string> = {
     'claim-support': claimSupportJudgeId,
+    'cell-support': cellSupportJudgeId,
     trajectory: trajectoryId,
   };
 
