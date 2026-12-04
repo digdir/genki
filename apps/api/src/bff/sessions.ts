@@ -42,6 +42,8 @@ export interface SessionPayload {
   organisations: Organisation[];
   operator?: boolean;
   person?: string;
+  /** Set when the login is a guest of the app, with the name of the organisation that owns it. */
+  guest?: { owner?: string };
   logoutKeys?: string[];
   recorder?: RecorderSession;
 }

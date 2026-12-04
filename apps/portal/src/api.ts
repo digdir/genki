@@ -28,6 +28,7 @@ import { platformStatusApi } from './api/platform-status';
 import { quotaRequestsApi } from './api/quota-requests';
 import { serviceRequestsApi } from './api/service-requests';
 import { accessApi } from './api/access';
+import { appLoginApi } from './api/app-login';
 import { searchEnginesApi } from './api/search-engines';
 import { skillsApi } from './api/skills';
 import { techniquesApi } from './api/techniques';
@@ -219,6 +220,7 @@ const featureClients = (ctx: ApiContext) => ({
   quotaRequests: quotaRequestsApi(ctx),
   serviceRequests: serviceRequestsApi(ctx),
   accessPeople: accessApi(ctx),
+  appLogin: appLoginApi(ctx),
   blocks: blocksApi(ctx),
   blockDrafts: blockDraftsApi(ctx),
   design: designApi(ctx),
@@ -380,7 +382,12 @@ export const createApiClient = ({
     isReadOnlyInLockdown: async (signal?: AbortSignal) =>
       (await get<{ lockdownReadOnly?: boolean }>('/me', signal)).lockdownReadOnly === true,
     me: (signal?: AbortSignal) =>
-      get<{ email?: string; rightsFrom?: 'entra-groups'; accessContact?: string }>('/me', signal),
+      get<{
+        email?: string;
+        rightsFrom?: 'entra-groups';
+        accessContact?: string;
+        operator?: boolean;
+      }>('/me', signal),
     ...featureClients({
       get,
       request,

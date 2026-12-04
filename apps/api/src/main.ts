@@ -1,5 +1,6 @@
 import {
   actingClient,
+  redeemingInvite,
   createBff,
   InMemoryBffSessions,
   organisationsOf,
@@ -8,6 +9,7 @@ import {
   recorderSessionPrincipal,
   signedInName,
 } from './bff/index.js';
+import { guestDirectory, InMemoryAppGuests } from './app-guests.js';
 import {
   recorderSessionLive,
   recorderSignsInToApps,
@@ -45,6 +47,7 @@ import {
   InMemoryClients,
   InMemoryIdentities,
   serviceAccessPolicy,
+  guestPolicy,
   type IdentityTestDataInput,
 } from '@genai/identity';
 import {
@@ -126,7 +129,7 @@ import {
   envFlagsIn,
 } from '@genai/composition';
 import { buildTimeOf, createApp } from './app.js';
-import type { OrganisationNameSources } from './organisation-names.js';
+import { organisationNames, type OrganisationNameSources } from './organisation-names.js';
 import { defaultSlowRequestMs } from './request-timing.js';
 import { sharedLimiter } from './rate-limit.js';
 import { designConnectorModule } from './design-connector/consent.js';
@@ -321,9 +324,17 @@ const designConnector =
   });
 if (designConnectorSettings)
   log('design connector for Claude', { resource: designConnectorSettings.resource });
+const appGuests = db?.appGuests ?? new InMemoryAppGuests();
 const registeredClients = clientRegistry(
   clients,
   platformLogin && { ...platformLogin, current: actingClient },
+  guestDirectory({
+    store: appGuests,
+    redeeming: redeemingInvite,
+    signedInName,
+    erase: (guest) => platform.eraseGuest(guest),
+    ...(db ? { audit: (entry: AuditEntry) => db.adminRecords.appendAudit(entry) } : {}),
+  }),
 );
 
 const trustedEntra = trustedEntraFrom(process.env, platformTenant, resource);
@@ -837,19 +848,22 @@ const platform = await createPlatform({
         sinkLabels: db.sinkLabels,
       }
     : {}),
+  appGuests,
   policy: allowWorker(
-    serviceAccessPolicy(
-      altinnPolicy({
-        altinn: altinnPdp.authorization,
-        identities,
-        requirementFor: () => serviceRequirement(resource),
-      }),
-      {
-        selectedFor: selectedPeople(configEntries),
-        identities,
-        key: accessPeople.key,
-        draftServiceOf: draftServices.of,
-      },
+    guestPolicy(
+      serviceAccessPolicy(
+        altinnPolicy({
+          altinn: altinnPdp.authorization,
+          identities,
+          requirementFor: () => serviceRequirement(resource),
+        }),
+        {
+          selectedFor: selectedPeople(configEntries),
+          identities,
+          key: accessPeople.key,
+          draftServiceOf: draftServices.of,
+        },
+      ),
     ),
   ),
   authenticate: platformCaller(authenticator, {
@@ -932,6 +946,17 @@ const relist = scheduleModelRelist({
   everyMs: platform.modelDiscovery.relistMs,
   onError: (error) => log('scheduled model listing failed', { error: String(error) }),
 });
+const sweepEnded = () =>
+  platform
+    .sweepGuests()
+    .then((swept) => {
+      if (swept.erased > 0 || swept.failed > 0 || swept.invites > 0)
+        log('ended guests and invites deleted', swept);
+    })
+    .catch((error: unknown) => log('guest sweep failed', { error: String(error) }));
+const guestSweep = setInterval(() => void sweepEnded(), 3_600_000);
+guestSweep.unref();
+void sweepEnded();
 const builtAt = buildTimeOf(process.env.APP_BUILT_AT);
 const organisationNameSources = {
   tenantDirectory: () => platform.directory.list(),
@@ -1166,6 +1191,12 @@ const bff = createBff({
     const verified = await verifier.verify(accessToken);
     return organisationsOf(verified.principal, organisationNameSources);
   },
+  guestOf: async (accessToken) => {
+    const { principal } = await verifier.verify(accessToken);
+    if (principal.kind !== 'guest' || !principal.tenant) return undefined;
+    const [owner] = await organisationNames([principal.tenant], undefined, organisationNameSources);
+    return owner ? { owner } : {};
+  },
   log,
 });
 
@@ -1218,6 +1249,7 @@ const stop = (signal: string) => {
   if (stopping) process.exit(1);
   stopping = true;
   relist.stop();
+  clearInterval(guestSweep);
   log('api stopping', {
     signal,
     casesInFlight: platform.evalSlots.inFlight(),

@@ -2,7 +2,9 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isLocale, negotiate, type Locale } from '@genai/i18n';
 import {
   AuthenticationError,
+  guestModes,
   isHostname,
+  loginModeOf,
   oidcAudienceOf,
   usesPlatformLogin,
   type AuthenticationHint,
@@ -17,6 +19,7 @@ import {
   actAsRecorder,
   actAsSignedIn,
   actFor,
+  actRedeemingInvite,
   type PlatformApp,
 } from './acting.js';
 import type { RecorderSession } from './recorder.js';
@@ -89,6 +92,8 @@ export interface BffDeps {
   secrets: ClientSecrets;
   /** The organisations the API lets the access token act for; throws when it refuses the token. */
   organisations: (accessToken: string) => Promise<Organisation[]>;
+  /** For a guest of the app, the name of the organisation that owns it; undefined for anyone else. */
+  guestOf?: (accessToken: string) => Promise<{ owner?: string } | undefined>;
   /** Recorder sessions on hosted hostnames, set only on the test tier with a demo recorder (ADR 0059). */
   recorder?: {
     /** Whether the recording the session was made for is still queued or running for that service. */
@@ -121,6 +126,8 @@ interface Host {
   client?: ClientDefinition;
   platform: boolean;
   app?: PlatformApp;
+  /** The app lets guests in, so its login offers BankID and MinID and needs no organisation. */
+  guests?: boolean;
 }
 
 interface Login {
@@ -139,6 +146,7 @@ interface PlatformPending {
   binding: string;
   at: number;
   lang?: Locale;
+  invite?: string;
 }
 
 interface HandoffPending {
@@ -178,6 +186,10 @@ export const logoutKeysOf = (
 const bindingOf = (bind: string) => createHash('sha256').update(bind).digest('base64url');
 
 const opaque = /^[A-Za-z0-9_-]{43}$/;
+
+/** The login methods an app with guests offers: BankID and MinID beside whatever the platform offers. */
+export const guestAcrValues = (acr: string | undefined) =>
+  acr === undefined || acr.split(' ').includes('substantial') ? acr : `substantial ${acr}`;
 
 const sameSecret = (a: string, b: string) => {
   const digest = (v: string) => createHash('sha256').update(v).digest();
@@ -300,24 +312,32 @@ const signedOutPage = (request: Request, cookies: string[] = []) =>
     cookies,
   );
 
+type GuestRefusal = 'invite-refused' | 'not-a-guest';
+
 const noAccessPage = (
   request: Request,
   host: Host,
   cookies: string[],
   lang?: Locale,
-  hint?: AuthenticationHint,
+  hint?: AuthenticationHint | GuestRefusal,
 ) =>
   page(
     request,
     (say) =>
-      host.app
-        ? {
-            title: say('problems.entraNotTrusted'),
-            text: say(
-              hint === 'use-entra' ? 'problems.useEntraLogin' : 'problems.entraNotTrustedDetail',
-            ),
-          }
-        : { title: say('problems.serviceLocked'), text: say('problems.serviceLockedDetail') },
+      hint === 'invite-refused'
+        ? { title: say('problems.inviteRefusedTitle'), text: say('problems.inviteRefusedDetail') }
+        : hint === 'not-a-guest'
+          ? { title: say('problems.notGuestTitle'), text: say('problems.notGuestDetail') }
+          : host.app
+            ? {
+                title: say('problems.entraNotTrusted'),
+                text: say(
+                  hint === 'use-entra'
+                    ? 'problems.useEntraLogin'
+                    : 'problems.entraNotTrustedDetail',
+                ),
+              }
+            : { title: say('problems.serviceLocked'), text: say('problems.serviceLockedDetail') },
     cookies,
     403,
     lang,
@@ -332,7 +352,7 @@ const refusedLogin = (error: unknown): error is AuthenticationError =>
   error instanceof AuthenticationError && error.code === 'entra_not_trusted';
 
 interface Refused {
-  refused: AuthenticationHint | undefined;
+  refused: AuthenticationHint | GuestRefusal | undefined;
 }
 
 const encodeHostCookie = (hostname: string, sealed: string) =>
@@ -409,6 +429,9 @@ export const createBff = (deps: BffDeps) => {
         clientId: client.metadata.id,
         client,
         platform: usesPlatformLogin(client),
+        ...(usesPlatformLogin(client) && guestModes.includes(loginModeOf(client))
+          ? { guests: true }
+          : {}),
       }
     );
   };
@@ -424,7 +447,7 @@ export const createBff = (deps: BffDeps) => {
     host.app
       ? actAsPlatformApp(host.app, () => actAsSignedIn(name, work))
       : host.platform
-        ? actFor({ tenant: host.tenant, client: host.clientId }, work)
+        ? actFor({ tenant: host.tenant, client: host.clientId }, () => actAsSignedIn(name, work))
         : work();
 
   /** genki's own secret goes only to an endpoint on the issuer's origin. */
@@ -517,6 +540,7 @@ export const createBff = (deps: BffDeps) => {
     redirect: string,
     pending: { state: string; nonce: string; verifier: string },
     audience: string | undefined,
+    guests = false,
   ) => {
     const discovery = await oidc.discover(deps.issuer ?? '');
     const authorize = new URL(discovery.authorization_endpoint);
@@ -530,7 +554,8 @@ export const createBff = (deps: BffDeps) => {
     query.set('code_challenge', codeChallenge(pending.verifier));
     query.set('code_challenge_method', 'S256');
     if (audience) query.set('resource', audience);
-    const acr = typeof deps.acrValues === 'function' ? await deps.acrValues() : deps.acrValues;
+    const offered = typeof deps.acrValues === 'function' ? await deps.acrValues() : deps.acrValues;
+    const acr = guests ? guestAcrValues(offered) : offered;
     if (acr) query.set('acr_values', acr);
     if (deps.altinnResource)
       query.set(
@@ -556,6 +581,8 @@ export const createBff = (deps: BffDeps) => {
     const start = new URL(`${loginOrigin()}/auth/login`);
     start.searchParams.set('host', host.hostname);
     start.searchParams.set('binding', bindingOf(bind));
+    const invite = new URL(request.url).searchParams.get('invite');
+    if (host.guests && invite && opaque.test(invite)) start.searchParams.set('invite', invite);
     const lang = chosenLocale(request);
     if (lang) start.searchParams.set('lang', lang);
     return redirect(start.toString(), [cookie(handoffCookie, sealed, loginMs / 1000)]);
@@ -598,6 +625,7 @@ export const createBff = (deps: BffDeps) => {
     redirect: string,
     verifier: string,
     nonce: string,
+    invite?: string,
   ): Promise<SessionPayload | Refused | undefined> => {
     const discovery = await oidc.discover(deps.issuer ?? '');
     try {
@@ -621,7 +649,14 @@ export const createBff = (deps: BffDeps) => {
           hostname: host.hostname,
           claims: Object.keys(claims).sort(),
         });
-      const organisations = await within(host, () => deps.organisations(tokens.accessToken), name);
+      const organisations = await within(
+        host,
+        () => actRedeemingInvite(invite, () => deps.organisations(tokens.accessToken)),
+        name,
+      );
+      const guest = host.guests
+        ? await within(host, () => deps.guestOf?.(tokens.accessToken), name)
+        : undefined;
       const operator =
         host.app === 'console'
           ? await within(host, () => deps.isOperator?.(tokens.accessToken) ?? false, name)
@@ -645,9 +680,18 @@ export const createBff = (deps: BffDeps) => {
           : {}),
         ...(operator === undefined ? {} : { operator }),
         ...(person ? { person } : {}),
+        ...(guest ? { guest } : {}),
         logoutKeys: Object.values(keys),
       };
     } catch (error) {
+      if (
+        host.guests &&
+        error instanceof AuthenticationError &&
+        error.code === 'not_authorized_for_org'
+      ) {
+        log('bff login refused', { hostname: host.hostname, reason: 'not-a-guest' });
+        return { refused: invite ? 'invite-refused' : 'not-a-guest' };
+      }
       if (refusedLogin(error)) {
         log('bff login refused', { hostname: host.hostname, reason: 'no-access' });
         return { refused: error.hint };
@@ -842,6 +886,7 @@ export const createBff = (deps: BffDeps) => {
     if (!opaque.test(binding) || !ready(host))
       return problem(404, 'bff-not-configured', t('problems.bffNotConfigured'));
     const lang = chosenLocale(request);
+    const invite = query.get('invite');
     const pending: PlatformPending = {
       state: randomValue(),
       nonce: randomValue(),
@@ -849,6 +894,7 @@ export const createBff = (deps: BffDeps) => {
       binding,
       at: now(),
       ...(lang ? { lang } : {}),
+      ...(host.guests && invite && opaque.test(invite) ? { invite } : {}),
     };
     const sealed = await deps.sessions.seal(
       host.tenant,
@@ -860,6 +906,7 @@ export const createBff = (deps: BffDeps) => {
       platformRedirectUri(),
       pending,
       platformLogin.audience,
+      host.guests === true,
     );
     return redirect(location, [
       cookie(loginCookie, encodeHostCookie(host.hostname, sealed), loginMs / 1000),
@@ -908,6 +955,9 @@ export const createBff = (deps: BffDeps) => {
       platformRedirectUri(),
       pending.verifier,
       pending.nonce,
+      typeof pending.invite === 'string' && opaque.test(pending.invite)
+        ? pending.invite
+        : undefined,
     );
     if (session && 'refused' in session)
       return noAccessPage(
@@ -1000,6 +1050,7 @@ export const createBff = (deps: BffDeps) => {
     expiresAt: new Date(row.expiresAt).toISOString(),
     ...(payload.operator === undefined ? {} : { operator: payload.operator }),
     ...(payload.person ? { person: payload.person } : {}),
+    ...(payload.guest ? { guest: payload.guest } : {}),
   });
 
   const me = async (request: Request, host: Host) => {

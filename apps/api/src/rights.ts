@@ -48,6 +48,31 @@ export const requireRight = (principal: Principal, tenant: string, right: Right)
 export const seesUsage = (principal: Principal, tenant: string) =>
   rightsOf(principal, tenant).has('view-usage');
 
+export const definitionReaders: readonly Right[] = ['manage-services'];
+export const runLogReaders: readonly Right[] = ['manage-services', 'view-usage'];
+export const datasetContentReaders: readonly Right[] = ['manage-datasets', 'manage-services'];
+
+export const holdsAnyRight = (principal: Principal, tenant: string, wanted: readonly Right[]) => {
+  const held = rightsOf(principal, tenant);
+  return wanted.some((right) => held.has(right));
+};
+
+const anyRightProblem = (wanted: readonly Right[]): RightProblem => ({
+  type: 'about:blank',
+  title: `Du trenger rettigheten «${wanted.map((r) => rightLabels[r]).join('» eller «')}»`,
+  status: 403,
+  errors: wanted.map((right) => ({ path: 'right', message: right })),
+});
+
+export const requireAnyRight = (
+  principal: Principal,
+  tenant: string,
+  wanted: readonly Right[],
+): RightCheck =>
+  holdsAnyRight(principal, tenant, wanted)
+    ? { ok: true }
+    : { ok: false, problem: anyRightProblem(wanted) };
+
 export const rightRefused = (c: Context, problem: RightProblem) =>
   c.json(problem, 403, { 'content-type': 'application/problem+json' });
 
@@ -139,6 +164,12 @@ export const adminActionRights: Readonly<
   'platform.clients.save': 'manage-services',
   'platform.clients.remove': 'manage-services',
   'platform.client.hosted': 'operator',
+  'platform.client.login': (input) =>
+    input.operatorNeeded === true ? 'operator' : 'manage-services',
+  'platform.client.invite': 'manage-services',
+  'platform.client.invite.revoke': 'manage-services',
+  'platform.client.guest.update': 'manage-services',
+  'platform.client.guest.remove': 'manage-services',
   'platform.client.hostnames.add': 'manage-services',
   'platform.client.hostnames.remove': 'manage-services',
   'platform.client.hostnames.bind': 'operator',

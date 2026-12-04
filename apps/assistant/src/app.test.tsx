@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { fromTemplate, turnOff, withSetting } from '@genai/ui-blocks';
 import { LocaleProvider } from '@genai/i18n/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from './App';
+import { App, withoutGuestBlocks } from './App';
 import { hostnameOf, inLanguage, isPageLink, showTheme } from './host';
 import { browserLogin, type HostLogin } from './login';
 
@@ -1026,6 +1026,57 @@ describe('the assistant host', () => {
 
     expect(await screen.findByRole('button', { name: 'Innlogget' })).toBeTruthy();
     expect(screen.queryByRole('banner')).toBeNull();
+  });
+
+  it('tells a guest in one line whose service it is', async () => {
+    const fetcher = signedIn(
+      nextLayout,
+      {},
+      {
+        ...kari,
+        organisation: null,
+        organisations: [],
+        guest: { owner: 'Digitaliseringsdirektoratet' },
+      },
+    );
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.'),
+    ).toBeTruthy();
+  });
+
+  it('gives a guest neither Filter nor the document view, so it asks only the service’s own collection', () => {
+    const layout = {
+      version: 1,
+      zones: {
+        primary: [{ block: 'threads' }, { block: 'filter' }],
+        main: [{ block: 'chat' }],
+        secondary: [{ block: 'sources' }, { block: 'document-view' }],
+      },
+    } as unknown as Parameters<typeof withoutGuestBlocks>[0];
+
+    expect(withoutGuestBlocks(layout).zones).toEqual({
+      primary: [{ block: 'threads' }],
+      main: [{ block: 'chat' }],
+      secondary: [{ block: 'sources' }],
+    });
+  });
+
+  it('shows no guest line to someone of the organisation', async () => {
+    const fetcher = signedIn(nextLayout);
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByRole('button', { name: 'Kari Nordmann' });
+    expect(screen.queryByText(/Du er gjest/)).toBeNull();
   });
 
   it('names the organisation in the profile menu by the name the login gave', async () => {

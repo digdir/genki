@@ -15,7 +15,7 @@ import { usePortalFormat } from '../format';
 import { navigate, redirectFrom, useAsync } from '../hooks';
 import { useT } from '../i18n';
 import type { ScreenProps } from '../screen';
-import { rightLabel, useRights } from '../Shell';
+import { needsRight, rightLabel, useRights } from '../Shell';
 import { EmptyState, ErrorState, Loading } from '../states';
 import { listedServiceCount, rememberServiceNames } from '../listed-services';
 import { modelLabel } from '../models';
@@ -351,16 +351,32 @@ const BuilderScreen = (
   );
 };
 
+const ServiceNeedsRight = () => {
+  const t = useT();
+  return (
+    <div className="state">
+      <Alert data-color="info" data-size="sm">
+        <Heading level={1} data-size="2xs">
+          {t('states.noAccess')}
+        </Heading>
+        <Paragraph data-size="sm">{needsRight('manage-services', t)}</Paragraph>
+      </Alert>
+    </div>
+  );
+};
+
 export const Services = (props: ScreenProps) => {
   const t = useT();
   const { route } = props;
   const [, id] = route.segments;
   const tweak = route.query.get('visning');
+  const canManage = useRights().has('manage-services');
   useEffect(() => {
     const target = tweak ? tweaks[tweak] : undefined;
     if (target) navigate(target);
   }, [tweak]);
   if (!id) return <ListScreen {...props} />;
+  if (id !== 'new' && !canManage) return <ServiceNeedsRight />;
   const fallback =
     id === 'new' ? undefined : (
       <ServiceLoading
