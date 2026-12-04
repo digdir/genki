@@ -83,7 +83,14 @@ const catalogueOf = (context: BuilderContext) => ({
   datasets: context.available
     .filter((b) => b.kind === 'dataset')
     .map((b) => ({ dataset: b.id, name: b.name, residency: b.dataLocation ?? null })),
-  tools: context.available.filter((b) => b.kind === 'tool').map((b) => b.id),
+  // A platform tool says which strategies can use it and what it needs (#669).
+  tools: context.available
+    .filter((b) => b.kind === 'tool')
+    .map((b) =>
+      b.strategies || b.needs
+        ? { id: b.id, strategies: b.strategies ?? null, needs: b.needs ?? [] }
+        : b.id,
+    ),
   skills: context.available.filter((b) => b.kind === 'skill').map((b) => b.id),
   guardrails: context.available.filter((b) => b.kind === 'guardrail').map((b) => b.id),
 });

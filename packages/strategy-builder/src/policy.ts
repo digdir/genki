@@ -145,8 +145,19 @@ const kindNames: Record<BlockKind, string> = {
   guardrail: 'Vernet',
 };
 
-const alternativeFor = (kind: BlockKind, available: AvailableBlock[]) => {
-  const same = available.filter((b) => b.kind === kind).slice(0, 3);
+/** Whether a draft can use a block: a platform tool only on the strategies it names (#669). */
+const fitsStrategy = (block: AvailableBlock, strategy: string | undefined, service: boolean) =>
+  !service || !block.strategies || (strategy !== undefined && block.strategies.includes(strategy));
+
+const alternativeFor = (
+  kind: BlockKind,
+  available: AvailableBlock[],
+  strategy: string | undefined,
+  service: boolean,
+) => {
+  const same = available
+    .filter((b) => b.kind === kind && fitsStrategy(b, strategy, service))
+    .slice(0, 3);
   return same.length > 0
     ? `Bruk ${same.map((b) => `«${b.name}»`).join(', ')} i stedet.`
     : 'Ta byggeklossen i bruk under Byggeklosser først.';
@@ -157,15 +168,24 @@ const blockRefusal = (
   id: string,
   context: BuilderContext,
   owner: string,
-  strategy: string | undefined,
+  after: { strategy: string | undefined; service: boolean; datasets: number },
 ): PolicyRefusal | undefined => {
+  const { strategy, service } = after;
   const usable = context.available.find((b) => b.kind === kind && b.id === id);
-  if (usable?.strategies && !(strategy && usable.strategies.includes(strategy)))
+  // A skill has no strategy: the service that uses it decides, so only a service is checked.
+  if (usable?.strategies && !fitsStrategy(usable, strategy, service))
     return {
       code: 'block',
       rule: `${kindNames[kind]} «${usable.name}» kan ikke brukes av strategien ${strategy ?? 'tjenesten har'}.`,
       ownedBy: 'Digdir',
       alternative: `Bytt til en strategi som bruker verktøy: ${usable.strategies.join(', ')}.`,
+    };
+  if (usable?.needs?.includes('dataset') && service && after.datasets === 0)
+    return {
+      code: 'block',
+      rule: `${kindNames[kind]} «${usable.name}» trenger minst én dokumentsamling i tjenesten.`,
+      ownedBy: 'Digdir',
+      alternative: 'Legg til en dokumentsamling først.',
     };
   if (usable) return undefined;
   const refused = context.refused.find((b) => b.kind === kind && b.id === id);
@@ -175,14 +195,14 @@ const blockRefusal = (
       rule: refused.rule,
       ownedBy: refused.ownedBy,
       ...(refused.link ? { link: refused.link } : {}),
-      alternative: alternativeFor(kind, context.available),
+      alternative: alternativeFor(kind, context.available, strategy, service),
     };
   return {
     code: 'block',
     rule: `${kindNames[kind]} «${id}» er ikke tatt i bruk hos ${owner}.`,
     ownedBy: ownerTitle(owner),
     link: '#/building-blocks',
-    alternative: alternativeFor(kind, context.available),
+    alternative: alternativeFor(kind, context.available, strategy, service),
   };
 };
 
@@ -199,11 +219,15 @@ export const checkAfter = (
     return riskRule(owner);
   if (!sameJson(record(before.spec).riskClass, record(after.spec).riskClass))
     return riskClassRule(owner);
-  const strategyId = text(record(record(after.spec).strategy).id);
+  const facts = {
+    strategy: text(record(record(after.spec).strategy).id),
+    service: after.kind === 'Service',
+    datasets: datasetsOf(record(after.spec)).length,
+  };
   const existing = new Set(usedBlocks(before).map(([k, id]) => `${k}:${id}`));
   for (const [kind, id] of usedBlocks(after)) {
     if (existing.has(`${kind}:${id}`)) continue;
-    const refusal = blockRefusal(kind, id, context, owner, strategyId);
+    const refusal = blockRefusal(kind, id, context, owner, facts);
     if (refusal) return refusal;
   }
   const residency = text(record(record(after.spec).model).residency) as Residency | undefined;

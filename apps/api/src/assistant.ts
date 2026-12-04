@@ -288,6 +288,7 @@ export const createAssistantModule =
               name: tool.name.nb,
               description: tool.description.nb,
               strategies: tool.strategies,
+              needs: tool.needs,
             });
           for (const entry of await deps.definitions.list(tenant)) {
             if (entry.kind !== 'Skill') continue;
