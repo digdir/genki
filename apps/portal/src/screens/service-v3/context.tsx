@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { AssistantProposal } from '../../api/assistant';
+import type { PlatformToolEntry } from '../../data/platform-tools';
 import type { ModelChoice } from '../../data/services';
 import type { ServiceDefinition, SpecEdit } from '../../data/service-definition';
 import type { PublishProblem } from '../service/publish';
@@ -25,7 +26,8 @@ export interface ToolOption {
   ref: string;
   name: string;
   description?: string | undefined;
-  connection: string;
+  connection?: string;
+  platform?: Pick<PlatformToolEntry, 'strategies' | 'needs'>;
 }
 
 export interface RailControls {

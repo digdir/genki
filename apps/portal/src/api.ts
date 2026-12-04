@@ -1,6 +1,7 @@
 import { assistantApi } from './api/assistant';
 import type { StepBlockSchema } from './data/step-blocks';
 import type { StepOperation } from './data/step-operations';
+import type { PlatformToolEntry } from './data/platform-tools';
 import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
 import { blockDraftsApi } from './api/block-drafts';
@@ -438,6 +439,9 @@ export const createApiClient = ({
     listStepBlocks: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ blocks: StepBlockSchema[] }>(`${tenantPath(tenant)}/step-flows/blocks`, signal))
         .blocks,
+    platformTools: async (tenant: string, signal?: AbortSignal) =>
+      (await get<{ data: PlatformToolEntry[] }>(`${tenantPath(tenant)}/definitions/tools`, signal))
+        .data,
     listStrategies: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ data: StrategyEntry[] }>(`${tenantPath(tenant)}/definitions/strategies`, signal))
         .data,

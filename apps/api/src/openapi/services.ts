@@ -237,6 +237,24 @@ const StrategyPhase = z
       'One phase of a way of working, with the settings, instructions, model and tools that belong to it',
   });
 
+const PlatformToolEntry = z
+  .object({
+    ref: z
+      .string()
+      .openapi({ description: 'The ref a service puts in spec.tools', example: 'source-facts@1' }),
+    name: UiText,
+    description: UiText.openapi({ description: 'One line on what the tool answers' }),
+    strategies: z.array(z.string()).openapi({
+      description: 'The strategy ids that can use the tool; the builder offers it on no other',
+    }),
+    needs: z.array(z.enum(['dataset'])).openapi({
+      description: 'What a service must have before the tool can answer, such as a dataset',
+    }),
+  })
+  .openapi('PlatformTool', {
+    description: 'A tool the platform itself runs, which a service adds by its ref',
+  });
+
 const StrategyCatalogueEntry = z
   .object({
     id: z.string(),
@@ -2457,6 +2475,17 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ data: z.array(StrategyCatalogueEntry) }), 'Strategies'),
+      ...tenantErrors,
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/definitions/tools',
+    summary:
+      'The tools the platform itself runs, from the same list the definition check accepts: ref, name and one line in bokmål and English, the strategies that can use each and what it needs. No connection tool. Any member',
+    request: { params: z.object({ tenant }) },
+    responses: {
+      200: json(z.object({ data: z.array(PlatformToolEntry) }), 'Platform tools'),
       ...tenantErrors,
     },
   }),

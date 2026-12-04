@@ -12,12 +12,14 @@ import {
 } from '../../data/service-form';
 import type { ServiceSpec } from '../../data/service-definition';
 import { useT } from '../../i18n';
-import { datasetName } from '../services/SetupTab';
+import { platformToolBlock } from '../../data/platform-tools';
+import { datasetName, platformToolReason } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
 import { SetupRow, SetupSection, useOpenRow } from './setup-parts';
 
-export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description'>) =>
-  tool.description || tool.name;
+/** An integration's tool is titled by its description; a platform tool has a name of its own. */
+export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description' | 'platform'>) =>
+  tool.platform ? tool.name : tool.description || tool.name;
 
 const Picker = () => {
   const t = useT();
@@ -25,14 +27,19 @@ const Picker = () => {
   const [query, setQuery] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const [refocus, setRefocus] = useState<number>();
+  const pickerId = useId();
   const chosenSets = new Set(datasetsOf(definition.spec).map((d) => d.dataset));
   const chosenTools = new Set(toolRefsOf(definition.spec));
   const hit = (...texts: string[]) =>
     texts.some((text) => text.toLowerCase().includes(query.trim().toLowerCase()));
   const freeSets = datasets.filter((d) => !chosenSets.has(d.id));
-  const freeTools = tools.filter((x) => !chosenTools.has(x.ref));
+  // A platform tool the strategy cannot call is not offered (#669).
+  const blockOf = (x: ToolOption) =>
+    x.platform ? platformToolBlock(x.platform, definition.spec) : undefined;
+  const freeTools = tools.filter((x) => !chosenTools.has(x.ref) && blockOf(x) !== 'strategy');
   const sets = freeSets.filter((d) => hit(d.name));
-  const found = freeTools.filter((x) => hit(toolTitle(x), x.name));
+  const found = freeTools.filter((x) => !x.platform && hit(toolTitle(x), x.name));
+  const foundPlatform = freeTools.filter((x) => x.platform && hit(toolTitle(x), x.name));
   useEffect(() => {
     if (refocus === undefined) return;
     const buttons = box.current?.querySelectorAll<HTMLButtonElement>('.v3-setup-catalog-add');
@@ -41,7 +48,7 @@ const Picker = () => {
     setRefocus(undefined);
   }, [refocus]);
   let index = 0;
-  const add = (name: string, onAdd: () => void) => {
+  const add = (name: string, onAdd: () => void, reasonId?: string) => {
     const at = index++;
     return (
       <Button
@@ -49,7 +56,10 @@ const Picker = () => {
         data-size="sm"
         className="v3-setup-catalog-add"
         aria-label={t('v3Setup.addLabel', { name })}
+        aria-disabled={reasonId ? true : undefined}
+        aria-describedby={reasonId}
         onClick={() => {
+          if (reasonId) return;
           onAdd();
           setRefocus(at);
         }}
@@ -71,7 +81,7 @@ const Picker = () => {
       </Search>
       {freeSets.length + freeTools.length === 0 ? (
         <Paragraph data-size="sm">{t('v3Setup.nothingToAdd')}</Paragraph>
-      ) : sets.length + found.length === 0 ? (
+      ) : sets.length + found.length + foundPlatform.length === 0 ? (
         <Paragraph data-size="sm">{t('v3Setup.noHits')}</Paragraph>
       ) : null}
       {sets.length ? (
@@ -94,6 +104,25 @@ const Picker = () => {
               )}
             </li>
           ))}
+        </Group>
+      ) : null}
+      {foundPlatform.length ? (
+        <Group title={t('v3Setup.groupPlatformTools')}>
+          {foundPlatform.map((x) => {
+            const reasonId = blockOf(x) === 'dataset' ? `${pickerId}-${x.ref}` : undefined;
+            return (
+              <li key={x.ref}>
+                <Icon icon={WrenchIcon} size={18} />
+                <span className="v3-setup-catalog-name">
+                  <span>{x.name}</span>
+                  <span className="v3-setup-row-meta" id={reasonId}>
+                    {reasonId ? t('v3Setup.platformToolNeedsDataset') : x.description}
+                  </span>
+                </span>
+                {add(x.name, () => patch((cur) => withTool(cur.spec, x.ref, true)), reasonId)}
+              </li>
+            );
+          })}
         </Group>
       ) : null}
       {found.length ? (
@@ -221,9 +250,16 @@ export const SourcesSection = () => {
                 label={name}
                 meta={
                   tool
-                    ? tool.description
-                      ? tool.name
-                      : undefined
+                    ? tool.platform
+                      ? (platformToolReason(
+                          platformToolBlock(tool.platform, definition.spec),
+                          definition.spec,
+                          t,
+                          t('v3Setup.platformToolNeedsDataset'),
+                        ) ?? tool.description)
+                      : tool.description
+                        ? tool.name
+                        : undefined
                     : ref === 'rag@1'
                       ? t('v3Setup.toolSearchWhat')
                       : builtIn(ref)?.reach

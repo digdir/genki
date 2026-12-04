@@ -425,6 +425,7 @@ import { recipesModule } from './recipes.js';
 import { stepBlocksModule } from './step-blocks.js';
 import { stepOperationsModule } from './step-operations.js';
 import { strategyCatalogueModule } from './strategy-catalogue.js';
+import { toolCatalogueModule } from './tool-catalogue.js';
 import { definitionCompletionModule } from './definition-completion.js';
 import { skillsModule } from './skills.js';
 import { createKeyPoliciesModule } from './key-policies.js';
@@ -559,6 +560,7 @@ export const platformModules: PlatformModuleFactory[] = [
   recipesModule,
   traceConnectionsModule,
   strategyCatalogueModule,
+  toolCatalogueModule,
   definitionCompletionModule,
   datasetUploadsModule,
   keptDocumentsModule,

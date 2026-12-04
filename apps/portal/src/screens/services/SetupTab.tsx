@@ -1,5 +1,10 @@
 import { takesConversationFiles } from '@genai/definitions/uploads';
 import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
+import {
+  platformToolBlock,
+  type PlatformToolBlock,
+  type PlatformToolEntry,
+} from '../../data/platform-tools';
 import type { FlowInputCheck } from '../../data/flow-inputs';
 import {
   Alert,
@@ -19,7 +24,7 @@ import {
   Textfield,
   ValidationMessage,
 } from '@digdir/designsystemet-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import {
   exampleDatasets,
@@ -96,6 +101,7 @@ import { kindName } from '../../data/step-operations';
 import {
   defaultInstructionsOf,
   promptSectionEditsOf,
+  strategyEntry,
   strategyFor,
   takesOf,
   withPromptSection,
@@ -143,7 +149,9 @@ export interface ToolOption {
   ref: string;
   name: string;
   description: string;
-  connection: string;
+  /** The connection the tool comes from; a platform tool has none and carries platform. */
+  connection?: string;
+  platform?: Pick<PlatformToolEntry, 'strategies' | 'needs'>;
 }
 
 export interface LiveCatalogs {
@@ -754,6 +762,11 @@ export const SetupTab = ({
   fileInput = { status: 'loading' },
 }: Props) => {
   const t = useT();
+  const toolsByWhatTheyDo = useFlag('serviceV3');
+  // The new service page has no Kunnskap section, so its reason points at Slår opp i (#669).
+  const needsDatasetText = toolsByWhatTheyDo
+    ? t('v3Setup.platformToolNeedsDataset')
+    : t('setup.platformToolNeedsDataset');
   const userName = useUserName();
   const rights = useRights();
   const canManage = rights.has('manage-services');
@@ -1421,6 +1434,8 @@ export const SetupTab = ({
       {live ? (
         <LiveTools
           state={live.tools}
+          spec={s}
+          needsDatasetText={needsDatasetText}
           chosen={toolRefs}
           onAdd={(ref) => patch((cur) => withTool(cur.spec, ref, true))}
           onRemove={(ref) => patch((cur) => withTool(cur.spec, ref, false))}
@@ -2167,10 +2182,18 @@ export const SetupTab = ({
   const liveToolName = (ref: string) => liveTool(ref)?.name ?? toolName(ref);
   const liveToolText = (ref: string) =>
     liveTool(ref)?.description ?? tools.find((x) => x.ref === ref)?.reach;
-  const toolsByWhatTheyDo = useFlag('serviceV3');
+  // A platform tool already chosen that the service cannot use keeps its row, with why (#669).
+  const toolBlockReason = (ref: string) => {
+    const platform = liveTool(ref)?.platform;
+    return platform
+      ? platformToolReason(platformToolBlock(platform, s), s, t, needsDatasetText)
+      : undefined;
+  };
   const toolRowText = (ref: string) => {
     if (toolsByWhatTheyDo && ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
-    const described = toolsByWhatTheyDo ? liveTool(ref)?.description : undefined;
+    // A platform tool has a name of its own; an integration's tool is titled by what it does.
+    const platformTool = liveTool(ref)?.platform !== undefined;
+    const described = toolsByWhatTheyDo && !platformTool ? liveTool(ref)?.description : undefined;
     return described
       ? { title: described, text: liveToolName(ref) }
       : { title: liveToolName(ref), text: liveToolText(ref) };
@@ -2220,11 +2243,13 @@ export const SetupTab = ({
                 ...toolRefs.map((ref) => ({
                   key: ref,
                   ...toolRowText(ref),
-                  tag: !inUse
-                    ? undefined
-                    : inUseTools.includes(ref)
-                      ? t('setupList.tagInUse')
-                      : t('setupList.tagNew'),
+                  tag: toolBlockReason(ref)
+                    ? toolBlockReason(ref)
+                    : !inUse
+                      ? undefined
+                      : inUseTools.includes(ref)
+                        ? t('setupList.tagInUse')
+                        : t('setupList.tagNew'),
                   action: {
                     label: t('setup.remove'),
                     aria: t('setupList.removeNamed', { name: toolRowText(ref).title }),
@@ -2503,24 +2528,81 @@ const DatasetPicker = ({
   );
 };
 
+/** Why a service cannot use a platform tool, in words, or undefined when it can (#669). */
+export const platformToolReason = (
+  block: PlatformToolBlock | undefined,
+  spec: ServiceSpec,
+  t: T,
+  needsDatasetText: string,
+) =>
+  block === 'strategy'
+    ? t('setup.platformToolUnusable', {
+        strategy: strategyEntry(spec.strategy.id)?.title[t.locale] ?? spec.strategy.id,
+      })
+    : block === 'dataset'
+      ? needsDatasetText
+      : undefined;
+
 const LiveTools = ({
   state,
+  spec,
+  needsDatasetText,
   chosen,
   onAdd,
   onRemove,
 }: {
   state: AsyncState<ToolOption[]>;
+  spec: ServiceSpec;
+  needsDatasetText: string;
   chosen: string[];
   onAdd: (ref: string) => void;
   onRemove: (ref: string) => void;
 }) => {
   const t = useT();
+  const reasonId = useId();
   const [open, setOpen] = useState(false);
   const options = state.status === 'ready' ? state.data : [];
+  const blockOf = (tool: ToolOption) =>
+    tool.platform ? platformToolBlock(tool.platform, spec) : undefined;
+  // A platform tool the strategy cannot call is not offered; one that lacks a dataset is shown disabled.
+  const platform = options.filter((o) => o.platform && blockOf(o) !== 'strategy');
+  const connected = options.filter((o) => !o.platform);
+  const item = (tool: ToolOption, reason?: string) => {
+    const added = chosen.includes(tool.ref);
+    const describedBy = reason ? `${reasonId}-${tool.ref}` : undefined;
+    return (
+      <div key={tool.ref} className="catalog-item">
+        <span className="item-text">
+          <span className="item-name">{tool.name}</span>
+          <span className="meta">
+            {[tool.connection, tool.description].filter(Boolean).join(' · ')}
+          </span>
+          {reason ? (
+            <span className="small" id={describedBy}>
+              {reason}
+            </span>
+          ) : null}
+        </span>
+        <Button
+          variant="secondary"
+          data-size="sm"
+          aria-disabled={added || reason !== undefined || undefined}
+          aria-describedby={describedBy}
+          aria-label={t('setup.addLabel', { name: tool.name })}
+          onClick={() => !added && !reason && onAdd(tool.ref)}
+        >
+          {added ? t('setup.added') : t('setup.add')}
+        </Button>
+      </div>
+    );
+  };
   return (
     <>
       {chosen.map((ref) => {
         const tool = options.find((o) => o.ref === ref);
+        const unusable = tool
+          ? platformToolReason(blockOf(tool), spec, t, needsDatasetText)
+          : undefined;
         return (
           <div key={ref} className="item-row">
             <span className="item-text">
@@ -2528,11 +2610,16 @@ const LiveTools = ({
                 <span className="item-name">{tool?.name ?? ref}</span>
                 {tool ? (
                   <Tag data-size="sm" data-color="neutral">
-                    {tool.connection}
+                    {tool.connection ?? t('setup.platformTools')}
                   </Tag>
                 ) : state.status === 'ready' ? (
                   <Tag data-size="sm" data-color="warning">
                     {t('setup.notInCatalogue')}
+                  </Tag>
+                ) : null}
+                {unusable ? (
+                  <Tag data-size="sm" data-color="warning">
+                    {unusable}
                   </Tag>
                 ) : null}
                 <code className="meta">{ref}</code>
@@ -2566,37 +2653,31 @@ const LiveTools = ({
       {open && state.status === 'error' ? (
         <ErrorState error={state.error} headingLevel={3} />
       ) : null}
-      {open && state.status === 'ready' && options.length === 0 ? (
+      {open && platform.length > 0 ? (
+        <div className="catalog">
+          <div className="stack-xs">
+            <h3 className="catalog-group">{t('setup.platformTools')}</h3>
+            {platform.map((tool) =>
+              item(tool, blockOf(tool) === 'dataset' ? needsDatasetText : undefined),
+            )}
+          </div>
+        </div>
+      ) : null}
+      {open && state.status === 'ready' && connected.length === 0 ? (
         <p className="meta">
           {t.rich('setup.noToolsConnected', {
             link: (chunk) => <a href="#/building-blocks">{chunk}</a>,
           })}
         </p>
       ) : null}
-      {open && options.length > 0 ? (
+      {open && connected.length > 0 ? (
         <div className="catalog">
-          {options.map((tool) => {
-            const added = chosen.includes(tool.ref);
-            return (
-              <div key={tool.ref} className="catalog-item">
-                <span className="item-text">
-                  <span className="item-name">{tool.name}</span>
-                  <span className="meta">
-                    {[tool.connection, tool.description].filter(Boolean).join(' · ')}
-                  </span>
-                </span>
-                <Button
-                  variant="secondary"
-                  data-size="sm"
-                  aria-disabled={added || undefined}
-                  aria-label={t('setup.addLabel', { name: tool.name })}
-                  onClick={() => !added && onAdd(tool.ref)}
-                >
-                  {added ? t('setup.added') : t('setup.add')}
-                </Button>
-              </div>
-            );
-          })}
+          <div className="stack-xs">
+            {platform.length > 0 ? (
+              <h3 className="catalog-group">{t('setup.integrationTools')}</h3>
+            ) : null}
+            {connected.map((tool) => item(tool))}
+          </div>
         </div>
       ) : null}
     </>

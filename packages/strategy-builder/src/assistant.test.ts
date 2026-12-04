@@ -321,6 +321,117 @@ describe('the builder assistant', () => {
     expect(toolMessages(seen[1])[0]).toContain('Avvist av regel');
   });
 
+  describe('platform tools', () => {
+    const stateOrganisation = {
+      kind: 'tool' as const,
+      id: 'state-organisation@1',
+      name: 'Statens organisasjon',
+      strategies: ['agent-loop', 'step-flow'],
+      needs: [],
+    };
+    const sourceFacts = {
+      kind: 'tool' as const,
+      id: 'source-facts@1',
+      name: 'Fakta om kildene',
+      strategies: ['agent-loop', 'step-flow'],
+      needs: ['dataset'],
+    };
+    const withPlatform: PluginSchemas = {
+      ...plugins,
+      strategies: new Map([
+        ...plugins.strategies,
+        ['agent-loop@1', z.strictObject({ instructions: z.string().min(1) })],
+      ]),
+      tools: new Map([
+        ...plugins.tools,
+        ['state-organisation@1', z.record(z.string(), z.unknown())],
+        ['source-facts@1', z.record(z.string(), z.unknown())],
+      ]),
+    };
+    const context = (available: BuilderTurnInput['context']['available']) => ({
+      ...input().context,
+      available: [...input().context.available, ...available],
+    });
+    const adding = (tool: string) =>
+      scripted([
+        {
+          toolCalls: [
+            call('propose_change', {
+              title: `Legg til ${tool}`,
+              patch: [{ op: 'add', path: '/spec/tools/-', value: tool }],
+            }),
+          ],
+        },
+        { content: 'Ok.' },
+      ]);
+
+    it('lets the builder assistant add a platform tool to a skill, which has no strategy', async () => {
+      const { model } = adding('state-organisation@1');
+      const skill = {
+        apiVersion: 'genai/v1',
+        kind: 'Skill',
+        metadata: { tenant, id: 'org-oppslag', name: 'Oppslag i statens organisasjon' },
+        spec: { description: 'Slår opp virksomheter', instructions: 'Slå opp.', tools: [] },
+      };
+
+      const { result } = await run(
+        input({ target: 'skill', draft: skill, context: context([stateOrganisation]) }),
+        { model },
+        withPlatform,
+      );
+
+      expect(result.policy).toBeUndefined();
+      expect(result.proposals).toHaveLength(1);
+    });
+
+    it('suggests only tools the strategy can use in place of a tool it may not add', async () => {
+      const { model } = adding('slett@1');
+
+      const { result } = await run(
+        input({ context: context([stateOrganisation]) }),
+        { model },
+        withPlatform,
+      );
+
+      expect(result.policy?.alternative).toBe('Bruk «Søk» i stedet.');
+    });
+
+    it('does not let the builder assistant add source facts to a service with no dataset', async () => {
+      const { model } = adding('source-facts@1');
+      const agent = draft();
+      agent.spec.strategy = {
+        id: 'agent-loop',
+        version: 1,
+        config: { instructions: 'Svar.' },
+      } as never;
+      agent.spec.knowledge = { datasets: [] } as never;
+
+      const { result } = await run(
+        input({ draft: agent, context: context([sourceFacts]) }),
+        { model },
+        withPlatform,
+      );
+
+      expect(result.proposals).toEqual([]);
+      expect(result.policy).toMatchObject({
+        code: 'block',
+        rule: 'Verktøyet «Fakta om kildene» trenger minst én dokumentsamling i tjenesten.',
+        alternative: 'Legg til en dokumentsamling først.',
+      });
+    });
+
+    it('tells the model which strategies can use each platform tool and what it needs', async () => {
+      const { model, seen } = scripted([{ content: 'Ok.' }]);
+
+      await run(input({ context: context([sourceFacts]) }), { model }, withPlatform);
+
+      const system = seen[0]?.messages[0]?.content ?? '';
+      expect(system).toContain('"source-facts@1"');
+      expect(system).toMatch(/"strategies": \[\s*"agent-loop",\s*"step-flow"\s*\]/);
+      expect(system).toMatch(/"needs": \[\s*"dataset"\s*\]/);
+    });
+  });
+
   it('refuses patches that touch secrets or connections', async () => {
     const { model } = scripted([
       {
