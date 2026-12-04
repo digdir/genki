@@ -644,3 +644,51 @@ describe('the Kudos source', () => {
     expect(result).toMatchObject({ stored: 2, failed: [] });
   });
 });
+
+describe('XHTML files', () => {
+  const xhtml = encoder.encode(
+    '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml">' +
+      '<head><title>AI Act</title></head><body><nav>Menu</nav>' +
+      '<div id="art_26"><p class="oj-ti-art">Article 26</p><p>Obligations of deployers.</p></div>' +
+      '</body></html>',
+  );
+  const first = async (source: IngestSource) => {
+    for await (const doc of source.documents()) return doc;
+    throw new Error('no document');
+  };
+  const readAsHtml = (doc: { texts: string[]; skip?: string }) => {
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Obligations of deployers.');
+    expect(doc.texts[0]).not.toContain('<p');
+    expect(doc.texts[0]).not.toContain('Menu');
+  };
+
+  it('an .xhtml upload is read as HTML', async () => {
+    const blobs = new InMemoryBlobStore(() => new Date('2026-12-04T10:00:00Z'));
+    const tenant = '991825827';
+    const prefix = 'datasets/eu/';
+    await blobs.put({ tenant, path: `${prefix}akt.xhtml` }, xhtml, 'application/xhtml+xml');
+    readAsHtml(await first(uploadSource({ blobs, tenant, prefix })));
+  });
+
+  it('a folder or website file named .xhtml is read as HTML', async () => {
+    readAsHtml(
+      await first(
+        folderSource({
+          entries: [{ path: '/docs/akt.xhtml', lastmod: '1' }],
+          basePath: '/docs/',
+          readBytes: async () => xhtml,
+        }),
+      ),
+    );
+    readAsHtml(
+      await first(
+        websiteSource({
+          entries: [{ loc: 'https://example.org/eli/akt.xhtml' }],
+          // A server that names no HTML type: the name tells.
+          fetchBody: async () => ({ bytes: xhtml, contentType: 'application/octet-stream' }),
+        }),
+      ),
+    );
+  });
+});

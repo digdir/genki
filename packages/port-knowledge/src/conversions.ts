@@ -59,6 +59,14 @@ export const doclingPartsLevelledDerivation: Derivation = { name: 'docling-parts
 /** `docling-parts` 3: version 2's parts with running headers Docling put in the body made furniture (issue 635). */
 export const doclingPartsHeadersDerivation: Derivation = { name: 'docling-parts', version: 3 };
 export const textLayerPartsDerivation: Derivation = { name: 'text-layer-parts', version: 1 };
+/**
+ * `html-parts` 1: an HTML or XHTML file's parts, a section a unit, from the bytes the index job
+ * fetched and kept in Blob storage (ADR 0055, "Formats", issue 1306).
+ */
+export const htmlPartsDerivation: Derivation = { name: 'html-parts', version: 1 };
+
+/** The converter an HTML file's parts are stored under: the derivation reads the page's own bytes. */
+export const htmlConverter = { converter: 'html', version: '1', settings: {} } as const;
 
 /**
  * The derivations stored as parts, a unit a row, beside the pages derivations (ADR 0055). Storing
@@ -69,6 +77,7 @@ export const partsDerivations: readonly Derivation[] = [
   doclingPartsLevelledDerivation,
   doclingPartsDerivation,
   textLayerPartsDerivation,
+  htmlPartsDerivation,
 ];
 
 export const isPartsDerivation = (derivation: Derivation) =>
@@ -93,6 +102,12 @@ export const acceptedPartsConverters: AcceptedConverter[] = [
   { converter: 'docling', derivation: doclingPartsLevelledDerivation, kept: true },
   { converter: 'docling', derivation: doclingPartsDerivation, kept: true },
   { converter: 'text-layer', derivation: textLayerPartsDerivation, kept: false },
+  { converter: htmlConverter.converter, derivation: htmlPartsDerivation, kept: true },
+];
+
+/** An HTML file's parts, as a generation whose recipe names `html-parts` reads them (issue 1306). */
+export const acceptedHtmlParts: AcceptedConverter[] = [
+  { converter: htmlConverter.converter, derivation: htmlPartsDerivation, kept: true },
 ];
 
 export interface StoredConversion extends ConverterKey {

@@ -49,6 +49,8 @@ import {
   doclingPartsDerivation,
   doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
+  htmlConverter,
+  htmlPartsDerivation,
   textLayerDerivation,
   textLayerPartsDerivation,
   type AcceptedConverter,
@@ -245,6 +247,10 @@ interface ScenarioOptions {
   fetchedFrom?: FetchedFrom;
   /** An error the records' write of a fetched URL throws (issue 631). */
   fetchedWriteError?: Error;
+  /** The listing names no file, as a website listing does for a page its sitemap dates (issue 1306). */
+  listsNoFiles?: boolean;
+  /** The most bytes an HTML file's parts are derived from (issue 1306). */
+  htmlPartsMaxBytes?: number;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -311,6 +317,7 @@ const scenario = async (options: ScenarioOptions = {}) => {
     converter,
     ...(options.nativeOutputs ? { nativeOutputs: options.nativeOutputs } : {}),
     ...(options.pdfLayout ? { pdfLayout: options.pdfLayout } : {}),
+    ...(options.htmlPartsMaxBytes ? { htmlPartsMaxBytes: options.htmlPartsMaxBytes } : {}),
     ...(options.log ? { log: options.log } : {}),
     ...(options.bound ? { bound: options.bound } : {}),
     chunkColumns: options.chunkColumns ?? (() => addChunkColumns(owner())),
@@ -341,6 +348,14 @@ const scenario = async (options: ScenarioOptions = {}) => {
         scope,
         s,
       );
+      if (options.listsNoFiles) {
+        const documents = listing.documents.bind(listing);
+        Object.assign(listing, {
+          documents: async function* () {
+            for await (const doc of documents()) yield { ...doc, files: [] };
+          },
+        });
+      }
       const { fetchError, fetchedMimetype, fetchedFrom } = options;
       const file = listing.file?.bind(listing);
       if ((!fetchError && !fetchedMimetype && !fetchedFrom) || !file) return listing;
@@ -4845,6 +4860,7 @@ describe('parts chunking (issue 635)', () => {
         { converter: 'docling', derivation: 'docling-parts', version: 2 },
         { converter: 'docling', derivation: 'docling-parts', version: 1 },
         { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
+        { converter: 'html', derivation: 'html-parts', version: 1 },
       ],
     });
   }, 60_000);
@@ -4894,5 +4910,271 @@ describe('parts chunking (issue 635)', () => {
     await handler(s.work.knowledge, again.queue)(job(again.queue, again.data));
 
     expect(tries).toBe(2);
+  }, 60_000);
+});
+
+describe('HTML parts (issue 1306)', () => {
+  const sectionChunking = {
+    minimumLength: 1,
+    maximumLength: 4000,
+    strategy: { kind: 'parts-section', splitMaxLength: 4000 },
+  };
+  /** A generation's recipe kept before html-parts: a parts chunking with the fallback (issue 1275). */
+  const recipeBeforeHtmlParts = {
+    ...sectionChunking,
+    metadataStyle: 'pr',
+    fallback: 'header-based',
+    reads: [
+      { converter: 'docling', derivation: 'docling-parts', version: 3 },
+      { converter: 'docling', derivation: 'docling-parts', version: 2 },
+      { converter: 'docling', derivation: 'docling-parts', version: 1 },
+      { converter: 'text-layer', derivation: 'text-layer-parts', version: 1 },
+    ],
+  };
+  const htmlOnly: AcceptedConverter[] = [
+    { converter: 'html', derivation: htmlPartsDerivation, kept: true },
+  ];
+  const page = (tag: string, words = 'Første versjon') =>
+    encoder.encode(`<!doctype html><html><head><title>Veileder</title></head><body>
+      <nav><a href="/">Meny</a></nav>
+      <main><h1>Veileder for KI ${tag}</h1><p>Innledning.</p>
+        <h2>Ansvar</h2><p>${words} om ansvar.</p>
+        <h2>Personvern</h2><p>${words} om personvern.</p>
+      </main><footer>Bunntekst</footer></body></html>`);
+  const htmlScenario = (options: ScenarioOptions = {}) =>
+    scenario({
+      chunking: sectionChunking,
+      include: ['**/*.html', '**/*.xhtml'],
+      nativeOutputs: seedContainer().store,
+      ...options,
+    });
+  /** Works the scenario's jobs, as `drain`, and ends each index job in the queue, as a worker does. */
+  const work = async (s: Scenario, ran = new Set<object>()) => {
+    for (;;) {
+      const next = s.sent.filter((j) => !ran.has(j));
+      if (next.length === 0) return ran;
+      for (const j of next) {
+        ran.add(j);
+        await handler(s.work.knowledge, j.queue)(job(j.queue, j.data));
+        if (j.queue === knowledgeIndexQueue.name)
+          await admin.query(`delete from pgboss.job where name = 'knowledge.index'`);
+      }
+    }
+  };
+  const sectionChunks = async (generation: string) =>
+    (
+      await admin.query<{ text: string; heading_path: string[]; conversion: string | null }>(
+        `select text, heading_path, conversion::text from ${partitionOf('kn_chunks', generation)}
+          order by position`,
+      )
+    ).rows;
+
+  it('parts-section chunks an HTML file from its parts', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const tag = randomBytes(6).toString('hex');
+    await s.file('veileder.html', page(tag));
+
+    const { run } = await ingest(s);
+    await work(s);
+
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => [c.heading_path, c.text])).toEqual([
+      [[`Veileder for KI ${tag}`], `Veileder for KI ${tag}\n\nInnledning.`],
+      [[`Veileder for KI ${tag}`, 'Ansvar'], 'Ansvar\n\nFørste versjon om ansvar.'],
+      [[`Veileder for KI ${tag}`, 'Personvern'], 'Personvern\n\nFørste versjon om personvern.'],
+    ]);
+    expect(written.every((c) => c.conversion !== null)).toBe(true);
+    expect(written.map((c) => c.text).join(' ')).not.toMatch(/Meny|Bunntekst/);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'parts.html-parts': 1 });
+  }, 60_000);
+
+  it("a parts generation whose recipe names html-parts waits on an HTML file's parts", async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    const { run, sent } = await ingest(s);
+    // The listing sends the index job: an HTML file waits on nothing until its page is read.
+    expect(sent.map((j) => j.queue)).toEqual(['knowledge.index']);
+    await handler(
+      s.work.knowledge,
+      knowledgeIndexQueue.name,
+    )(job(sent[0]?.queue as string, sent[0]?.data as never));
+
+    const convert = s.sent.find((j) => j.queue === 'knowledge.convert');
+    expect(convert?.data).toMatchObject({ file: await sha(bytes), converter: 'html', parts: true });
+    const key = `${conversionKey({ sha256: await sha(bytes), ...htmlConverter })}:parts`;
+    expect(convert?.options?.key).toBe(key);
+    expect(await conversions.waitKeys(run)).toEqual([key]);
+    expect(await chunks(s.generation)).toEqual([]);
+  }, 60_000);
+
+  it('the convert job derives html-parts from the bytes the index job stored, with no second fetch', async () => {
+    await clearConvertJobs();
+    let fetches = 0;
+    const blob = seedContainer();
+    const s = await htmlScenario({
+      nativeOutputs: blob.store,
+      fetchError: () => {
+        fetches += 1;
+        return new Error('no fetch');
+      },
+    });
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    await ingest(s);
+    await work(s);
+
+    expect(fetches).toBe(0);
+    expect(s.converted).toEqual([]);
+    const file = await sha(bytes);
+    const kept = await blob.store.read(nativeOutputEntry({ sha256: file, ...htmlConverter }));
+    expect(kept?.output).toEqual(bytes);
+    const parts = await conversions.find(file, htmlOnly);
+    expect(parts?.derivation).toEqual(htmlPartsDerivation);
+    expect(parts?.outputPath).toBe(kept?.entry.path);
+    expect(parts?.units?.map((u) => u.label)).toEqual([
+      expect.stringMatching(/^Veileder/),
+      'Ansvar',
+      'Personvern',
+    ]);
+  }, 60_000);
+
+  it("a page that changes between loads gets parts from the first fetch's bytes", async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    const tag = randomBytes(6).toString('hex');
+    const first = page(tag, 'Første versjon');
+    await s.file('veileder.html', first);
+    const { sent } = await ingest(s);
+    const ran = new Set<object>([sent[0] as object]);
+    await handler(
+      s.work.knowledge,
+      knowledgeIndexQueue.name,
+    )(job(sent[0]?.queue as string, sent[0]?.data as never));
+    await admin.query(`delete from pgboss.job where name = 'knowledge.index'`);
+    // The page changes before its index job reads it again, and on every read after.
+    await s.file('veileder.html', page(tag, 'Andre versjon'));
+
+    await work(s, ran);
+
+    const written = (await sectionChunks(s.generation)).map((c) => c.text).join('\n');
+    expect(written).toContain('Første versjon om ansvar.');
+    expect(written).not.toContain('Andre versjon');
+    expect(s.sent.filter((j) => j.queue === 'knowledge.convert')).toHaveLength(1);
+  }, 60_000);
+
+  it('a website page with a sitemap lastmod gets its sha256 and waits on its parts', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario({ listsNoFiles: true });
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    await ingest(s);
+    await work(s);
+
+    const convert = s.sent.find((j) => j.queue === 'knowledge.convert');
+    expect(convert?.data).toMatchObject({ file: await sha(bytes), converter: 'html' });
+    const written = await sectionChunks(s.generation);
+    expect(written).toHaveLength(3);
+    expect(written.every((c) => c.conversion !== null)).toBe(true);
+  }, 60_000);
+
+  it('a header-based pipeline reads an HTML file as before, with no convert job', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario({ chunking: { minimumLength: 1 } });
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    await ingest(s);
+    await work(s);
+
+    expect(s.sent.map((j) => j.queue)).toEqual(['knowledge.index']);
+    expect((await chunks(s.generation)).map((c) => c.text).join('\n')).toContain(
+      'Første versjon om ansvar.',
+    );
+    expect(await conversions.find(await sha(bytes), htmlOnly)).toBeUndefined();
+  }, 60_000);
+
+  it('a parts generation from before keeps the heading split for HTML', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    await knowledgeRecordsOf(writer()).chunking(s.generation, 'docs', recipeBeforeHtmlParts);
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    const { run } = await ingest(s);
+    await work(s);
+
+    expect(s.sent.map((j) => j.queue)).toEqual(['knowledge.index']);
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
+    expect(written.every((c) => c.conversion === null)).toBe(true);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+  }, 60_000);
+
+  it('an HTML file whose parts are refused is chunked with the heading split from its text', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario({ htmlPartsMaxBytes: 100 });
+    const bytes = page(randomBytes(6).toString('hex'));
+    await s.file('veileder.html', bytes);
+
+    const { run } = await ingest(s);
+    await work(s);
+
+    const parts = await conversions.find(await sha(bytes), htmlOnly);
+    expect(parts?.failure).toBe('too_large');
+    const written = await sectionChunks(s.generation);
+    expect(written.map((c) => c.text).join('\n')).toContain('Første versjon om ansvar.');
+    expect(written.every((c) => c.conversion === null)).toBe(true);
+    expect((await runRecords.find(run))?.report).toMatchObject({ 'fallback.header-based': 1 });
+  }, 60_000);
+
+  it('an HTML file listed before gets parts in a new parts generation, with no change in its bytes', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    await knowledgeRecordsOf(writer()).chunking(s.generation, 'docs', recipeBeforeHtmlParts);
+    await s.file('veileder.html', page(randomBytes(6).toString('hex')));
+    const first = await ingest(s);
+    await work(s);
+    await endRun(first.run);
+    expect((await sectionChunks(s.generation)).every((c) => c.conversion === null)).toBe(true);
+    // A new generation of the same dataset, whose recipe names html-parts.
+    const next = `${s.generation}-ny`;
+    await prepareGeneration(owner(), s.dataset, next);
+    await attachGeneration(owner(), s.dataset, next);
+    s.dataset.generation = next;
+    Object.assign(s, { generation: next });
+
+    await ingest(s);
+    await work(s);
+
+    const written = await sectionChunks(next);
+    expect(written).toHaveLength(3);
+    expect(written.every((c) => c.conversion !== null)).toBe(true);
+  }, 60_000);
+
+  it('an XHTML file in a folder gets parts as HTML', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario();
+    await s.file(
+      'akt.xhtml',
+      encoder.encode(
+        `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><body>
+        <h2 id="art_25">Article 25 ${randomBytes(4).toString('hex')}</h2><p>Text 25.</p>
+        <h2 id="art_26">Article 26</h2><p>Text 26.</p></body></html>`,
+      ),
+    );
+
+    await ingest(s);
+    await work(s);
+
+    expect((await sectionChunks(s.generation)).map((c) => c.text.split('\n')[0])).toEqual([
+      expect.stringMatching(/^Article 25/),
+      'Article 26',
+    ]);
   }, 60_000);
 });

@@ -18,7 +18,7 @@ import { needsAttention, type DatasetListItem } from './DatasetList';
 export const platformEngine = 'kunnskapsserveren';
 
 export const maxUploadBytes = 50 * 1024 * 1024;
-export const uploadAccept = '.pdf,.docx,.txt,.md,.html';
+export const uploadAccept = '.pdf,.docx,.txt,.md,.html,.htm,.xhtml';
 const uploadPattern = /\.(pdf|docx|txt|md|html?)$/i;
 
 export const skipReasonText: Record<string, PlainKey> = {

@@ -14,9 +14,17 @@ import {
 import { htmlToPage, type ContentExtractor } from './html.js';
 import type { SkipReason } from './pipeline.js';
 
-export const textExtensions: readonly string[] = ['.md', '.txt', '.html', '.htm'];
+export const textExtensions: readonly string[] = ['.md', '.txt', '.html', '.htm', '.xhtml'];
 
-export const readableTextExtensions = ['.md', '.txt', '.html', '.htm', '.yaml', '.yml'] as const;
+export const readableTextExtensions = [
+  '.md',
+  '.txt',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.yaml',
+  '.yml',
+] as const;
 
 export const defaultConvertibleExtensions: readonly string[] = ['.pdf', '.docx'];
 
@@ -96,9 +104,13 @@ export interface ReadDocumentOptions {
   textExtensions?: readonly string[];
 }
 
+/** A name's extension as `readDocument` reads it: `.xhtml` is HTML (issue 1306). */
+const extensionKinds: Record<string, string> = { '.xhtml': '.html' };
+
 const kindOf = (file: DocumentFile, fallback = '') => {
   const mime = (file.mimetype ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
-  return mimeExtensions[mime] ?? (extname(file.name).toLowerCase() || fallback);
+  const ext = extname(file.name).toLowerCase();
+  return mimeExtensions[mime] ?? ((extensionKinds[ext] ?? ext) || fallback);
 };
 
 export const readDocument = async (
@@ -112,7 +124,20 @@ export const readDocument = async (
         new TextDecoder().decode(file.bytes),
         options.extract ? { extract: options.extract } : {},
       );
-      return { text: page.markdown, ...(page.title ? { title: page.title } : {}) };
+      const title = page.title ? { title: page.title } : {};
+      // A generation whose recipe names `html-parts` reads the page's parts (issue 1306); a page
+      // whose parts were refused is read as text, for the heading split.
+      const sha256 = options.converter?.html
+        ? createHash('sha256').update(file.bytes).digest('hex')
+        : undefined;
+      const parts = sha256 ? await options.converter?.html?.({ ...file, sha256 }) : undefined;
+      if (parts && sha256 && !blankConversion({ pages: [], parts }))
+        return {
+          text: textOfConversion({ pages: [], parts }),
+          ...title,
+          file: { name: file.name, sha256, pages: [], parts },
+        };
+      return { text: page.markdown, ...title };
     }
     if ((options.textExtensions ?? textExtensions).includes(kind))
       return { text: new TextDecoder().decode(file.bytes) };

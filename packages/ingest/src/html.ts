@@ -96,19 +96,34 @@ const attr = (element: HtmlElement, name: string) => attrIn(element.attrs, name)
 const textOf = (node: HtmlNode): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
 
-const isBoilerplate = (element: HtmlElement, region: HtmlElement) => {
-  if (droppedTags.has(element.tag)) return true;
-  if (element.tag === 'header' && (region.tag === 'body' || region.tag === '#root')) return true;
-  if (attr(element, 'hidden') !== undefined || attr(element, 'aria-hidden') === 'true') return true;
-  if (droppedRoles.test(attr(element, 'role') ?? '')) return true;
-  const markers = [attr(element, 'class'), attr(element, 'id'), attr(element, 'aria-label')];
+/**
+ * What the extractor leaves out of the page's body (menus, banners, footers, cookie notices,
+ * breadcrumbs, skip links), by an element's tag, attributes and text. Shared with `html-parts`, so
+ * the two never disagree about what is body (issue 1306). `regionTag` is the tag of the region the
+ * element lies in: a `header` is left out only when the region is the whole body.
+ */
+export const leftOut = (
+  tag: string,
+  attribute: (name: string) => string | undefined,
+  text: () => string,
+  regionTag: string,
+) => {
+  if (droppedTags.has(tag)) return true;
+  if (tag === 'header' && (regionTag === 'body' || regionTag === '#root')) return true;
+  if (attribute('hidden') !== undefined || attribute('aria-hidden') === 'true') return true;
+  if (droppedRoles.test(attribute('role') ?? '')) return true;
+  const markers = [attribute('class'), attribute('id'), attribute('aria-label')];
   if (markers.some((m) => m !== undefined && boilerplateMarker.test(m))) return true;
-  return (
-    element.tag === 'a' &&
-    (attr(element, 'href') ?? '').startsWith('#') &&
-    skipLinkText.test(textOf(element))
-  );
+  return tag === 'a' && (attribute('href') ?? '').startsWith('#') && skipLinkText.test(text());
 };
+
+const isBoilerplate = (element: HtmlElement, region: HtmlElement) =>
+  leftOut(
+    element.tag,
+    (name) => attr(element, name),
+    () => textOf(element),
+    region.tag,
+  );
 
 const findFirst = (
   node: HtmlElement,

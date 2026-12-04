@@ -231,6 +231,14 @@ export interface DocumentRecords {
     sha256: string,
     from: FetchedFrom,
   ): Promise<void>;
+  /**
+   * The sha256 an HTML page had at the record's first index fetch since its last change, when one
+   * was kept (issue 1306): an index job reads the parts of those bytes, so a page that changes
+   * between fetches does not wait for ever. A record written again since has none.
+   */
+  firstFetch?(record: IndexRecord): Promise<string | undefined>;
+  /** Keeps a page's sha256 as the record's first fetch at its current change. */
+  keepFirstFetch?(record: IndexRecord, sha256: string): Promise<void>;
   /** New fields per document from `fill`, batch by batch, nothing embedded; see ADR 0042. */
   refreshFields(
     dataset: string,
