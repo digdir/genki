@@ -54,8 +54,7 @@ export interface GuestDay {
 }
 
 export type Redeemed =
-  | { bound: GuestRecord }
-  | { refused: 'unknown' | 'used' | 'expired' | 'not-erased' };
+  { bound: GuestRecord } | { refused: 'unknown' | 'used' | 'expired' | 'not-erased' };
 
 export interface AppGuestStore {
   guest(tenant: string, client: string, personKey: string): Promise<GuestRecord | undefined>;

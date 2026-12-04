@@ -3324,12 +3324,12 @@ export const createPlatform = async (input: PlatformInput) => {
         mayOpenDocuments: (principal, dataset) =>
           principal.kind !== 'guest' &&
           (principal.confinedTo !== undefined ||
-          (principal.kind !== 'employee' && principal.kind !== 'operator') ||
-          holdsAnyRight(
-            principal,
-            config.catalog.get('dataset', dataset)?.scope ?? principal.tenant ?? '',
-            datasetContentReaders,
-          )),
+            (principal.kind !== 'employee' && principal.kind !== 'operator') ||
+            holdsAnyRight(
+              principal,
+              config.catalog.get('dataset', dataset)?.scope ?? principal.tenant ?? '',
+              datasetContentReaders,
+            )),
         remoteFile: { origins: input.documentFileOrigins ?? [] },
         originalFile: documentOriginals(
           blobStore,

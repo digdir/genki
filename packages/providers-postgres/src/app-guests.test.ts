@@ -209,4 +209,45 @@ describe('guests of hosted apps in Postgres', () => {
     );
     expect(await store.invites(TENANT, 'sweep-app')).toEqual([]);
   });
+
+  it('binds a new invite over a person’s earlier guest only once that guest is erased', async () => {
+    const store = stores.appGuests;
+    const first = invite({ client: 'again-app' });
+    await store.addInvite(first);
+    const earlier = guest({ client: 'again-app' });
+    await store.redeem(first.codeHash, earlier, at);
+    await store.removeGuest(TENANT, 'again-app', earlier.id, at);
+    const second = invite({ client: 'again-app' });
+    await store.addInvite(second);
+    const again = guest({ client: 'again-app', personKey: earlier.personKey });
+
+    expect(await store.redeem(second.codeHash, again, at)).toEqual({ refused: 'not-erased' });
+    expect(
+      (await store.invites(TENANT, 'again-app')).find((i) => i.id === second.id)?.usedAt,
+    ).toBeUndefined();
+    await store.erased(TENANT, 'again-app', earlier.id, at);
+    expect(await store.redeem(second.codeHash, again, at)).toMatchObject({
+      bound: { id: again.id },
+    });
+  });
+
+  it('deletes every invite of an app, used or not', async () => {
+    const store = stores.appGuests;
+    const used = invite({ client: 'drop-app' });
+    await store.addInvite(used);
+    await store.redeem(used.codeHash, guest({ client: 'drop-app' }), at);
+    await store.addInvite(invite({ client: 'drop-app' }));
+
+    await store.dropInvites(TENANT, 'drop-app');
+
+    expect(await store.invites(TENANT, 'drop-app')).toEqual([]);
+  });
+
+  it('answers a guest’s cost of the day', async () => {
+    const store = stores.appGuests;
+    await store.addCost(TENANT, 'cost-app', 'person-c', '2026-12-04', 1500);
+
+    expect(await store.costOf(TENANT, 'cost-app', 'person-c', '2026-12-04')).toBe(1500);
+    expect(await store.costOf(TENANT, 'cost-app', 'person-c', '2026-12-05')).toBe(0);
+  });
 });

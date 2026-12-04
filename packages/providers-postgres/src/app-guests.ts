@@ -31,7 +31,8 @@ export interface AppInviteRow {
   guest?: string;
 }
 
-export type AppRedeemed = { bound: AppGuestRow } | { refused: 'unknown' | 'used' | 'expired' | 'not-erased' };
+export type AppRedeemed =
+  { bound: AppGuestRow } | { refused: 'unknown' | 'used' | 'expired' | 'not-erased' };
 
 interface GuestDbRow {
   tenant: string;

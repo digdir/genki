@@ -70,7 +70,7 @@ const LoginMode = z
   .openapi('AppLoginMode');
 const GuestLimit = z
   .object({
-    questionsPerDay: z.number().int().min(1).max(1000).optional(),
+    questionsPerDay: z.number().int().min(1).max(1000).default(50),
     krPerDay: z.number().positive().max(10_000).optional(),
   })
   .openapi('GuestLimit');
