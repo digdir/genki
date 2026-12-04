@@ -366,6 +366,27 @@ describe('dataset Innhold tab', () => {
     ).toEqual(['chunks=0-2', 'chunks=3-12', 'chunks=13-14']);
   });
 
+  it('a chunk with no page, from a file read by section, shows its heading', async () => {
+    const { fetch } = recorded({
+      documents: {
+        '999888777/veiledere': [
+          {
+            id: 'brev',
+            title: 'Brev om tilskudd',
+            fields: {},
+            status: 'indexed',
+            chunkCount: 1,
+            chunks: [{ id: 'c0', position: 0, heading: 'Søknad', text: 'Slik søker du.' }],
+          },
+        ],
+      },
+    });
+    await renderLive(veiledere, fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Brev om tilskudd' }));
+    const panel = await screen.findByRole('dialog', { name: 'Brev om tilskudd' });
+    expect(await within(panel).findByText('Bit 1 av 1 · Søknad')).toBeTruthy();
+  });
+
   it('says about N when the total is an estimate', async () => {
     const page = {
       dataset: '999888777/veiledere',
