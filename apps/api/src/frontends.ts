@@ -192,14 +192,16 @@ export interface FrontendDeps {
   hosting?: HostingRules;
   locked?: boolean;
   now?: () => Date;
-  /** Ends the guests a Client's new login mode, or its removal, no longer lets in; runs before the save, so a failure keeps the old mode. */
+  /** Cuts off the guests a Client's new mode, or its removal, no longer lets in, before the save; the step it returns runs after it. */
   loginChanged?: (
     tenant: string,
     client: string,
     before: LoginMode,
     after: LoginMode | undefined,
-  ) => Promise<void>;
+  ) => Promise<AfterSave | undefined>;
 }
+
+export type AfterSave = () => Promise<void>;
 
 const serviceExists = async (definitions: DefinitionStore, tenant: string, service: string) =>
   Boolean(await definitions.get('Service', tenant, service));
@@ -208,7 +210,7 @@ export const saveClient = async (
   deps: FrontendDeps,
   input: unknown,
   by: string,
-  beforeSave?: (client: StoredClient) => Promise<void>,
+  beforeSave?: (client: StoredClient) => Promise<AfterSave | undefined>,
 ): Promise<
   { ok: true; client: StoredClient } | { ok: false; errors: { path: string; message: string }[] }
 > => {
@@ -238,8 +240,9 @@ export const saveClient = async (
     updatedAt: (deps.now?.() ?? new Date()).toISOString(),
     updatedBy: by,
   };
-  await beforeSave?.(client);
+  const afterSave = await beforeSave?.(client);
   await deps.clients.save(client);
+  await afterSave?.();
   return { ok: true, client };
 };
 
@@ -328,15 +331,16 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
     if (switchedOn && !isOperator(principal)) return refused(target, operatorModeRefusal);
     if (movesOperatorModeService(kept, before?.definition) && !isOperator(principal))
       return refused(target, operatorModeRefusal);
-    const saved = await saveClient(deps, kept, actorOf(principal), async (next) => {
-      if (before)
-        await deps.loginChanged?.(
-          input.tenant,
-          next.definition.metadata.id,
-          loginModeOf(before.definition),
-          loginModeOf(next.definition),
-        );
-    });
+    const saved = await saveClient(deps, kept, actorOf(principal), async (next) =>
+      before
+        ? deps.loginChanged?.(
+            input.tenant,
+            next.definition.metadata.id,
+            loginModeOf(before.definition),
+            loginModeOf(next.definition),
+          )
+        : undefined,
+    );
     if (!saved.ok) return { ok: false, errors: saved.errors, target };
     return {
       ok: true,
@@ -389,8 +393,14 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
       return refused(target, 'only the tenant or an operator removes its clients');
     const before = await deps.clients.get(input.tenant, id);
     if (!before) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
-    await deps.loginChanged?.(input.tenant, id, loginModeOf(before.definition), undefined);
+    const afterRemove = await deps.loginChanged?.(
+      input.tenant,
+      id,
+      loginModeOf(before.definition),
+      undefined,
+    );
     const removed = await deps.clients.remove(input.tenant, id);
+    await afterRemove?.();
     if (!removed) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
     return { ok: true, value: { id }, target, audit: { after: { removed: true } } };
   },

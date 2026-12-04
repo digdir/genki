@@ -79,8 +79,14 @@ export interface AppGuestStore {
     id: string,
     at: Date,
   ): Promise<GuestRecord | undefined>;
-  /** Marks every guest of the Client removed at once, or only those added the given way. */
-  removeGuests(tenant: string, client: string, at: Date, addedBy?: string): Promise<GuestRecord[]>;
+  /** Marks every guest of the Client removed at once, or only those added the given way, or by the given time. */
+  removeGuests(
+    tenant: string,
+    client: string,
+    at: Date,
+    addedBy?: string,
+    addedUpTo?: Date,
+  ): Promise<GuestRecord[]>;
   /** Records that everything else kept about a removed guest is deleted. */
   erased(tenant: string, client: string, id: string, at: Date): Promise<void>;
   /** Guests past their end date, and removed guests not yet erased, in every tenant. */
@@ -122,6 +128,10 @@ const active = (guest: GuestRecord, at: Date) =>
   guest.removedAt === undefined && (guest.endsAt === undefined || guest.endsAt > at.toISOString());
 
 export const isRemoved = (guest: GuestRecord) => guest.removedAt !== undefined;
+
+/** How a guest was added that the mode no longer lets in; undefined is every guest, null none. */
+const notLetInBy = (mode: LoginMode) =>
+  mode === 'anyone-with-id' ? null : mode === 'invited' ? 'anyone-with-id' : undefined;
 
 const key = (...parts: string[]) => parts.join('\u0000');
 
@@ -216,14 +226,15 @@ export class InMemoryAppGuests implements AppGuestStore {
     return found;
   }
 
-  async removeGuests(tenant: string, client: string, at: Date, addedBy?: string) {
+  async removeGuests(tenant: string, client: string, at: Date, addedBy?: string, addedUpTo?: Date) {
     const removed: GuestRecord[] = [];
     for (const g of [...this.#guests.values()])
       if (
         g.tenant === tenant &&
         g.client === client &&
         !isRemoved(g) &&
-        (addedBy === undefined || g.addedBy === addedBy)
+        (addedBy === undefined || g.addedBy === addedBy) &&
+        (addedUpTo === undefined || g.addedAt <= addedUpTo.toISOString())
       ) {
         const found = await this.removeGuest(tenant, client, g.id, at);
         if (found) removed.push(found);
@@ -314,7 +325,8 @@ export const guestDirectory = (deps: GuestDirectoryDeps) => {
       find: async (login) => {
         const at = now();
         const bound = await deps.store.guest(tenant, client, login.personKey);
-        if (bound && active(bound, at)) return bound.name ? { name: bound.name } : {};
+        if (bound && active(bound, at) && notLetInBy(mode) !== bound.addedBy)
+          return bound.name ? { name: bound.name } : {};
         const code = deps.redeeming();
         const name = deps.signedInName()?.trim().slice(0, 120) || login.name;
         if (!code || !inviteCodePattern.test(code)) {
@@ -544,6 +556,7 @@ export interface GuestErasure {
   /** What else goes with a deleted conversation: its files, chunks and thread traces. */
   conversationDeleted?: (owner: { tenant: string; user: string }, id: string) => Promise<void>;
   projects?: UserProjectStore;
+  warn?: (message: string, fields?: Record<string, string>) => void;
   now?: () => Date;
 }
 
@@ -573,10 +586,35 @@ export const eraseGuest = async (
   return removed;
 };
 
-/** Deletes guests whose end date passed or whose erasure did not finish, and invites that expired unused. */
-export const sweepGuests = async (deps: GuestErasure, at: Date) => {
+export interface HostedLogin {
+  tenant: string;
+  client: string;
+  mode: LoginMode;
+}
+
+/** Deletes guests whose end date passed, whose erasure did not finish or whose Client's mode no longer lets them in, and invites that expired unused. */
+export const sweepGuests = async (
+  deps: GuestErasure,
+  at: Date,
+  logins: () => Promise<HostedLogin[]> = async () => [],
+) => {
   let erased = 0;
   let failed = 0;
+  const listed = await logins().catch(() => {
+    failed += 1;
+    deps.warn?.('the guest sweep could not list the hosted apps');
+    return [];
+  });
+  for (const { tenant, client, mode } of listed) {
+    const addedBy = notLetInBy(mode);
+    if (addedBy === null) continue;
+    try {
+      await deps.store.removeGuests(tenant, client, at, addedBy, at);
+      if (addedBy === undefined) await deps.store.dropInvites(tenant, client);
+    } catch {
+      failed += 1;
+    }
+  }
   for (const guest of await deps.store.ended(at, 500)) {
     try {
       if (await eraseGuest(deps, guest.tenant, guest.client, guest.id)) erased += 1;
@@ -588,26 +626,39 @@ export const sweepGuests = async (deps: GuestErasure, at: Date) => {
   return { erased, failed, invites };
 };
 
-/** Erases the guests and invites a Client's new login mode no longer lets in; all of them when it leaves the guest modes or is removed. */
+/** Cuts off the guests and invites a Client's new login mode no longer lets in, and returns the step that runs once the mode is saved. */
 export const endGuestsOnModeChange = async (
   deps: GuestErasure,
   tenant: string,
   client: string,
   before: LoginMode,
   after: LoginMode | undefined,
-) => {
-  if (!guestModes.includes(before) || before === after) return;
+): Promise<(() => Promise<void>) | undefined> => {
+  if (!guestModes.includes(before) || before === after) return undefined;
   const all = after === undefined || !guestModes.includes(after);
-  const at = (deps.now ?? (() => new Date()))();
-  const removed = await deps.store.removeGuests(
-    tenant,
-    client,
-    at,
-    all ? undefined : 'anyone-with-id',
-  );
-  if (all) await deps.store.dropInvites(tenant, client);
-  for (const guest of removed)
-    await eraseGuest(deps, tenant, client, guest.id).catch(() => undefined);
+  const now = deps.now ?? (() => new Date());
+  const cut = async () => {
+    const removed = await deps.store.removeGuests(
+      tenant,
+      client,
+      now(),
+      all ? undefined : 'anyone-with-id',
+    );
+    if (all) await deps.store.dropInvites(tenant, client);
+    return removed;
+  };
+  const first = await cut();
+  return async () => {
+    const late = await cut().catch(() => {
+      deps.warn?.('guests who joined during a login mode change are left to the sweep', {
+        tenant,
+        client,
+      });
+      return [];
+    });
+    for (const guest of [...first, ...late])
+      await eraseGuest(deps, tenant, client, guest.id).catch(() => undefined);
+  };
 };
 
 export const isGuest = (principal: Principal | undefined) => principal?.kind === 'guest';
