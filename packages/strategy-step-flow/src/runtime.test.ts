@@ -1,4 +1,11 @@
-import { textPart } from '@genai/contracts';
+import {
+  FIGURES_MIME,
+  PLAN_MIME,
+  figuresOf,
+  planFrom,
+  textPart,
+  type Part,
+} from '@genai/contracts';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -373,5 +380,70 @@ describe('step-flow runtime', () => {
     const model = builtinBlocks().get('model@1');
     if (!model) throw new Error('model@1 is missing');
     expect(() => builtinBlocks().register(model)).toThrow(/already registered/);
+  });
+
+  describe('a block that declares a part', () => {
+    const figure = {
+      title: { nb: 'Årsrapporter', en: 'Annual reports' },
+      origin: 'extracted',
+      table: {
+        columns: [{ key: 'goal', label: { nb: 'Mål', en: 'Goal' } }],
+        rows: [{ goal: 'Mer deling' }],
+        cites: { '0': { goal: ['c1'] } },
+      },
+      source: { cite: { nb: 'Kilde: årsrapportene.', en: 'Source: the annual reports.' } },
+    };
+    const plan = { questions: ['Hva sier rapportene?'], scope: {}, format: 'table', depth: 'fast' };
+    const giving = (name: string, part: 'figure' | 'plan' | undefined, output: unknown) => ({
+      name,
+      version: '1',
+      description: `gives ${name}`,
+      input: z.looseObject({}),
+      params: z.strictObject({}),
+      output: z.looseObject({}),
+      ...(part ? { part } : {}),
+      run: async function* () {
+        yield* [];
+        return output;
+      },
+    });
+    const blocks = () =>
+      builtinBlocks()
+        .register(giving('fig', 'figure', { figure }))
+        .register(giving('pln', 'plan', { plan }))
+        .register(giving('raw', undefined, { kind: 'figure', figure }));
+
+    it('passes a figure from a middle step as a figures part beside the answer', async () => {
+      const flow = steps('figs', [
+        { id: 'figure', block: 'fig@1' },
+        { id: 'answer', block: 'template@1', input: { text: 'Svar' } },
+      ]);
+
+      const out = await run({ flows: [flow], entry: 'figs@1', blocks: blocks() });
+      const parts = out.result as Part[];
+
+      expect(figuresOf(parts)).toEqual([figure]);
+      expect(parts.filter((p) => p.mime === FIGURES_MIME)).toHaveLength(1);
+      expect(parts.at(-1)?.mime).toBe(FIGURES_MIME);
+      expect(JSON.stringify(parts.slice(0, -1))).toContain('Svar');
+    });
+
+    it('ends a turn with only the plan part when the plan is the last step', async () => {
+      const flow = steps('plans', [{ id: 'plan', block: 'pln@1' }]);
+
+      const out = await run({ flows: [flow], entry: 'plans@1', blocks: blocks() });
+      const parts = out.result as Part[];
+
+      expect(parts.map((p) => p.mime)).toEqual([PLAN_MIME]);
+      expect(planFrom(parts)).toEqual(plan);
+    });
+
+    it('never turns the output of a block that declares no part into a figure', async () => {
+      const flow = steps('raws', [{ id: 'raw', block: 'raw@1' }]);
+
+      const out = await run({ flows: [flow], entry: 'raws@1', blocks: blocks() });
+
+      expect(figuresOf(out.result as Part[])).toEqual([]);
+    });
   });
 });

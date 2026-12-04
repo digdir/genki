@@ -1,6 +1,7 @@
 export interface StepRecord {
   status: 'done' | 'skipped' | 'defaulted';
   output: unknown;
+  part?: 'figure' | 'plan';
 }
 
 export interface Scope {

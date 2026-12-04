@@ -79,7 +79,10 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { aboutYouProps } from './about-you.js';
+import { AfterAnswer } from './after-answer.js';
 import { phrase, useT, type AssemblyTranslator } from './i18n.js';
+import { PlanTurn } from './plan-turn.js';
 import { stepsOf } from './procedure.js';
 import { blockData, blockState, type BlockContext } from './block-data.js';
 import { BlockHostContext, type BlockHost } from './block-events.js';
@@ -681,8 +684,10 @@ const AssistantBody = ({
           onAtEndChange={setAtEnd}
           actions={(turn, parts) => (
             <>
+              <PlanTurn a={a} turn={turn} />
               <SearchedFiles a={a} turn={turn} />
               <AnswerRow a={a} turn={turn} search={parts.search} />
+              <AfterAnswer a={a} turn={turn} />
               {refs.main.length > 0 ? (
                 <div className="uia-answer-blocks">
                   {refs.main.map((ref, i) =>
@@ -1442,6 +1447,7 @@ const AssistantBody = ({
     main =
       settingsView === 'about-you' ? (
         <SettingsAboutYou
+          {...aboutYouProps(a)}
           name={a.profile?.signedInAs}
           organisation={a.profile?.organisation}
           settingsNote={settingsNote}

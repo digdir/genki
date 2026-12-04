@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   FIGURES_MIME,
   figureOf,
+  maxCellCites,
+  maxCiteLength,
   figuresOf,
   figuresPart,
   maxFigureRows,
@@ -65,5 +67,55 @@ describe('figures', () => {
 
     expect(read).toHaveLength(maxFiguresPerAnswer);
     expect(read[0]?.table.rows).toHaveLength(maxFigureRows);
+  });
+
+  it('reads an extracted figure with its cell sources back as it was written', () => {
+    const extracted: Figure = {
+      ...figure,
+      origin: 'extracted',
+      table: { ...figure.table, cites: { '0': { name: ['c1', 'c2'], amount: ['c3'] } } },
+    };
+
+    expect(figuresOf([figuresPart([extracted])])).toEqual([extracted]);
+  });
+
+  it('reads a figure written before origin and cell sources as it was, without them', () => {
+    const read = figureOf(JSON.parse(JSON.stringify(figure)));
+
+    expect(read).toEqual(figure);
+    expect(read).not.toHaveProperty('origin');
+    expect(read?.table).not.toHaveProperty('cites');
+  });
+
+  it('drops an unknown origin', () => {
+    expect(figureOf({ ...figure, origin: 'model' })).not.toHaveProperty('origin');
+  });
+
+  it('keeps only cell sources of a row and column the table has, as text ids within bounds', () => {
+    const long = 'x'.repeat(maxCiteLength + 1);
+    const many = Array.from({ length: maxCellCites + 2 }, (_, i) => `c${i}`);
+    const read = figureOf({
+      ...figure,
+      table: {
+        ...figure.table,
+        cites: {
+          '0': { name: ['c1', 7, '', long, { id: 'c2' }], amount: many, extra: ['c9'] },
+          '1': { name: ['c1'] },
+          '-1': { name: ['c1'] },
+          '01': { name: ['c1'] },
+          x: { name: ['c1'] },
+        },
+      },
+    });
+
+    expect(read?.table.cites).toEqual({
+      '0': { name: ['c1'], amount: many.slice(0, maxCellCites) },
+    });
+  });
+
+  it('drops cell sources that leave nothing', () => {
+    const read = figureOf({ ...figure, table: { ...figure.table, cites: { '0': { name: [] } } } });
+
+    expect(read?.table).not.toHaveProperty('cites');
   });
 });

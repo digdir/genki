@@ -97,6 +97,13 @@ export interface Budget {
   charge(usage: Usage, model?: Ref): Promise<void>;
 }
 
+/** Who the user is and what the assistant remembers of them, read by the server, never from the request. */
+export interface UserContext {
+  goal?: string;
+  about?: { role?: string; subjects?: string[]; note?: string };
+  memories?: string[];
+}
+
 export interface InvocationContext {
   principal: Principal;
   capability: CapabilityDescriptor;
@@ -107,6 +114,7 @@ export interface InvocationContext {
   thread?: string;
   /** The user's own instructions (a project's goal), read by the server from the thread; the guard adds them to answer calls. */
   userInstructions?: string;
+  userContext?: UserContext;
   /** The id of the thread's project, read by the server from the caller's own thread; its documents are searched beside the datasets. */
   project?: string;
   entryPoint?: string;
@@ -129,6 +137,8 @@ export interface InvokeOptions {
   thread?: string;
   /** Read by the server from the caller's own thread, never from the request; not kept for a resume. */
   userInstructions?: string;
+  /** Read by the server for the caller, never from the request; not kept for a resume. */
+  userContext?: UserContext;
   /** The caller's own project of the thread, read by the server, never from the request; not kept for a resume. */
   project?: string;
   entryPoint?: string;

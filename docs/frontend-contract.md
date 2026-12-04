@@ -410,6 +410,14 @@ A service whose steps make media, such as an image, a sound or a PDF, returns it
 - Only media types the deployment allows are made at all; a service step that would make another type fails before the model is called.
 - The run timeline (`GET /tenants/{tenant}/tasks/{task}`) gives a step's media as a block with `media: [{ id, mediaType, bytes }]`; the bytes are at `GET /v1/tasks/{task}/media/{id}` as above. Genki's portal shows each item as a preview card (the image, a player for sound and video, type, size and a download link), never a public link.
 
+### Plan and refine
+
+Not built yet.
+
+### Memory
+
+Not built yet.
+
 ### Errors
 
 - `/v1/*` answers OpenAI's shape: `{ "error": { "message", "type", "code", "param" } }`, plus `errors: [{ path, message }]` for `invalid_input` and `invalid_filters`.

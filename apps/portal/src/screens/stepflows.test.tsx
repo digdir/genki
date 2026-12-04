@@ -296,7 +296,7 @@ describe('new step flow fields', () => {
     expect(within(dialog).getByText('table@1')).toBeTruthy();
     expectAccessible();
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {
-      target: { value: 'tabell' },
+      target: { value: 'tabell med kilder' },
     });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Søk' }), {

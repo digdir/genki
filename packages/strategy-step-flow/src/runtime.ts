@@ -1,4 +1,17 @@
-import { textPart, type Input, type Part } from '@genai/contracts';
+import {
+  figureOf,
+  figuresOf,
+  figuresPart,
+  maxFiguresPerAnswer,
+  planFrom,
+  planOf,
+  planPart,
+  textPart,
+  type Figure,
+  type Input,
+  type Part,
+  type ResearchPlan,
+} from '@genai/contracts';
 import {
   agentBlockRef,
   compileTechnique,
@@ -204,6 +217,33 @@ const withMedia = (result: Part[], progress: Progress, tenant: string): Part[] =
   return made.length ? [...parts, ...made.map(mediaPart)] : parts;
 };
 
+const fieldOf = (output: unknown, field: string): unknown =>
+  typeof output === 'object' && output !== null
+    ? (output as Record<string, unknown>)[field]
+    : undefined;
+
+/** Adds the figures and the plan of the steps whose block declares a part, unless the result has them. */
+export const withBlockParts = (result: Part[], records: readonly StepRecord[]): Part[] => {
+  const done = records.filter((r) => r.status === 'done');
+  const figures: Figure[] = figuresOf(result).length
+    ? []
+    : done
+        .flatMap((r) => {
+          const figure = r.part === 'figure' ? figureOf(fieldOf(r.output, 'figure')) : undefined;
+          return figure ? [figure] : [];
+        })
+        .slice(0, maxFiguresPerAnswer);
+  let plan: ResearchPlan | undefined;
+  if (!planFrom(result))
+    for (const r of done)
+      plan ??= r.part === 'plan' ? planOf(fieldOf(r.output, 'plan')) : undefined;
+  return [
+    ...result,
+    ...(figures.length ? [figuresPart(figures)] : []),
+    ...(plan ? [planPart(plan)] : []),
+  ];
+};
+
 const matches = (when: unknown, value: unknown) =>
   Array.isArray(when) ? when.some((w) => sameValue(w, value)) : sameValue(when, value);
 
@@ -397,7 +437,7 @@ class Runner {
       const checked = block.output.safeParse(output);
       if (!checked.success)
         throw new Error(`block ${ref} returned an output that does not match its contract`);
-      return { status: 'done', output };
+      return { status: 'done', output, ...(block.part ? { part: block.part } : {}) };
     } catch (error) {
       if (error instanceof Paused || error instanceof BudgetExceeded || this.ctx.signal.aborted)
         throw error;
@@ -599,7 +639,10 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
             steps: frame.steps,
           })
         : last;
-      yield { type: 'kernel.result', data: withMedia(resultParts(value), progress, ctx.tenant) };
+      const records = Object.values(progress.done);
+      const ownPart = records.some((r) => r.part !== undefined && r.output === value);
+      const parts = withBlockParts(ownPart ? [] : resultParts(value), records);
+      yield { type: 'kernel.result', data: withMedia(parts, progress, ctx.tenant) };
     } catch (error) {
       if (error instanceof Paused) return;
       throw error;

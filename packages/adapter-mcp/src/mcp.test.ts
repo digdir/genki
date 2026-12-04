@@ -64,6 +64,7 @@ const sources = [
 
 const histories: unknown[] = [];
 const goals: (string | undefined)[] = [];
+const contexts: unknown[] = [];
 
 const tasks: string[] = [];
 
@@ -77,6 +78,7 @@ const strategies: Strategy[] = [
       const { query, history } = input.data as { query: string; history: unknown };
       histories.push(history);
       goals.push(ctx.userInstructions);
+      contexts.push(ctx.userContext);
       yield {
         type: 'kernel.notice',
         data: { event: 'agent/iteration-started', iteration: 1, 'max-iterations': 4 },
@@ -1268,6 +1270,26 @@ describe('MCP wire parity with headless-rag streams and KA', () => {
     await (await call(app, KA, { query: 'hei', conversation_id: 'stored-5' })).json();
 
     expect(goals.at(-1)).toBe('Svar i punkter.');
+  });
+
+  it('gives the run the user context the store read for the thread, and none when it read none', async () => {
+    const context = { about: { role: 'Rådgiver' }, memories: ['Jobber med datadeling'] };
+    const { app } = setup({
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'stored-6',
+          history: [],
+          ...(input.conversationId === 'stored-6' ? { context } : {}),
+        }),
+        append: async () => {},
+      },
+    });
+
+    await (await call(app, KA, { query: 'hei', conversation_id: 'stored-6' })).json();
+    expect(contexts.at(-1)).toEqual(context);
+    await (await call(app, KA, { query: 'hei', conversation_id: 'stored-7' })).json();
+    expect(contexts.at(-1)).toBeUndefined();
   });
 
   it('stores the run id on the assistant turn, the id feedback on the answer names', async () => {
