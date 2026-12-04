@@ -186,3 +186,17 @@
 .v3-overview-line {
   display: block;
 }
+
+.v3-layout-side .ov-who > li:last-child {
+  padding-block-end: 0;
+  border-block-end: none;
+}
+
+.v3-glance {
+  display: grid;
+  gap: var(--ds-size-2);
+}
+
+.v3-glance-line {
+  display: inline-block;
+}

@@ -4949,6 +4949,98 @@
                           required: ['type', 'properties'],
                           additionalProperties: false,
                         },
+                        technique: {
+                          type: 'object',
+                          properties: {
+                            origin: {
+                              type: 'string',
+                              pattern: '^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$',
+                            },
+                            purpose: {
+                              type: 'string',
+                              enum: [
+                                'answer',
+                                'documents',
+                                'write',
+                                'route',
+                                'background',
+                                'check',
+                                'part',
+                              ],
+                            },
+                            trigger: { type: 'string', minLength: 1 },
+                            output: { type: 'string', minLength: 1 },
+                            slots: {
+                              default: [],
+                              type: 'array',
+                              items: { type: 'string', pattern: '^[a-z][a-zA-Z0-9]{0,62}$' },
+                            },
+                            presets: {
+                              minItems: 1,
+                              type: 'array',
+                              items: {
+                                type: 'object',
+                                properties: {
+                                  id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,62}$' },
+                                  title: {
+                                    type: 'object',
+                                    properties: {
+                                      nb: { type: 'string', minLength: 1 },
+                                      en: { type: 'string', minLength: 1 },
+                                    },
+                                    required: ['nb', 'en'],
+                                    additionalProperties: false,
+                                  },
+                                  default: { type: 'boolean' },
+                                  off: {
+                                    type: 'array',
+                                    items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,62}$' },
+                                  },
+                                  settings: {
+                                    type: 'object',
+                                    propertyNames: { type: 'string', minLength: 1 },
+                                    additionalProperties: {},
+                                  },
+                                  models: {
+                                    type: 'object',
+                                    propertyNames: {
+                                      type: 'string',
+                                      enum: [
+                                        'primary',
+                                        'synthesis',
+                                        'planner',
+                                        'judge',
+                                        'verifier',
+                                      ],
+                                    },
+                                    additionalProperties: { type: 'string', minLength: 1 },
+                                  },
+                                  budget: {
+                                    type: 'object',
+                                    properties: {
+                                      seconds: { type: 'integer', minimum: 10, maximum: 600 },
+                                      kr: { type: 'number', exclusiveMinimum: 0 },
+                                    },
+                                    additionalProperties: false,
+                                  },
+                                  residency: { type: 'string', enum: ['norway', 'eu', 'global'] },
+                                  guarantees: {},
+                                },
+                                required: ['id'],
+                                additionalProperties: false,
+                              },
+                            },
+                            testSets: {
+                              default: [],
+                              type: 'array',
+                              items: { type: 'string', minLength: 1 },
+                            },
+                            ownOrganisationOnly: { type: 'boolean', const: true },
+                            guarantees: {},
+                          },
+                          required: ['purpose', 'presets'],
+                          additionalProperties: false,
+                        },
                         steps: { minItems: 1, type: 'array', items: { $ref: '#/$defs/__schema0' } },
                       },
                       required: ['purpose', 'steps'],
@@ -5025,6 +5117,27 @@
                         subflow: {
                           type: 'string',
                           pattern: '^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$',
+                        },
+                        slot: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string', pattern: '^[a-z][a-zA-Z0-9]{0,62}$' },
+                            iface: { type: 'string', pattern: '^[A-Z][A-Za-z0-9]*@\\d+$' },
+                            default: {
+                              type: 'string',
+                              pattern: '^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$',
+                            },
+                          },
+                          required: ['id', 'iface', 'default'],
+                          additionalProperties: false,
+                        },
+                        fills: {
+                          type: 'object',
+                          propertyNames: { type: 'string', pattern: '^[a-z][a-zA-Z0-9]{0,62}$' },
+                          additionalProperties: {
+                            type: 'string',
+                            pattern: '^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$',
+                          },
                         },
                       },
                       required: ['id'],
@@ -5739,7 +5852,8 @@
             color: '#4ad3bb',
             status: 'Strategy plugin',
             packages: ['@genai/strategy-step-flow'],
-            summary: 'Runs StepFlow definitions: blocks, repeat, forEach, switchOn and subflows.',
+            summary:
+              'Runs StepFlow definitions: blocks, repeat, forEach, switchOn and subflows, and techniques with their preset and fills.',
             description:
               "A step has exactly one action and an onError policy (ADR 0007). Built-in blocks call models, classify, extract with cited sources, retrieve, list and read documents, build tables with a source per cell, route, ask for approval, run the agent loop, call a tool from a registered tool source or call a reviewed operation descriptor on one of the service's models.",
             responsibilities: [
@@ -5804,6 +5918,16 @@
                 },
               },
               {
+                to: 'strategy-agent-loop',
+                label: 'Agent-loop config and the claim verifier for agent@2 and source-check@1',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/strategy-step-flow/src/blocks/source-check.ts',
+                  imports: '@genai/strategy-agent-loop',
+                },
+              },
+              {
                 to: 'port-tools',
                 label: 'Tool calls through the tool port',
                 kind: 'call',
@@ -5842,6 +5966,15 @@
                       type: 'object',
                       propertyNames: { type: 'string', enum: ['nb', 'nn', 'en'] },
                       additionalProperties: { type: 'string', minLength: 1, maxLength: 65536 },
+                    },
+                    preset: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,62}$' },
+                    fills: {
+                      type: 'object',
+                      propertyNames: { type: 'string', pattern: '^[a-z][a-zA-Z0-9]{0,62}$' },
+                      additionalProperties: {
+                        type: 'string',
+                        pattern: '^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$',
+                      },
                     },
                   },
                   required: ['flow'],

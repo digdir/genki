@@ -49,6 +49,7 @@ export const shell = {
   showSidebar: 'Show the sidebar',
   menuOnboarding: 'Getting started',
   menuProfile: 'Profile',
+  menuDevTools: 'For developers',
   menuDeveloper: 'Integrations',
   menuDataHandling: 'How data is handled',
 } satisfies Translation<typeof shellSource>;
@@ -154,6 +155,12 @@ export const profile = {
   flagServiceV3: 'New service page and Katalog',
   flagServiceV3Text:
     'The service page with five tabs and Try and Ask in a rail on the right, and Katalog with recipes.',
+  flagServiceV4: 'New catalogue, playground and service page',
+  flagServiceV4Text:
+    'Katalog gathers everything services are built from, with one page per part. The Playground lets you try models, knowledge and services side by side.',
+  flagTechniques: 'Techniques',
+  flagTechniquesText:
+    'Prototype: the service answers with a technique from Katalog that you can open, copy and change step by step.',
   flagForYou: 'Turn on for me',
   flagForOrganisation: 'On for all of {name}',
   flagFollowOrganisation: "Follow the organisation's choice",

@@ -45,6 +45,13 @@ export interface TimelineStep {
   raw?: unknown;
 }
 
+export interface EvidenceEntry {
+  step: string;
+  read: string[];
+  cited: string[];
+  claims?: { checked: number; supported: number };
+}
+
 export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
 
 const phaseTitles: Record<AgentPhase, ApiKey> = {
@@ -554,6 +561,7 @@ export class RunMapper {
   private readonly stepCosts = new Map<TimelineStep, StepCost>();
   private carriedCost: StepCost | undefined;
   private citedSources: number | undefined;
+  readonly evidence: EvidenceEntry[] = [];
 
   constructor(options: RunMapperOptions = {}) {
     this.details = options.details ?? false;
@@ -843,6 +851,8 @@ export class RunMapper {
     if (kind === 'rerank') return this.rerank(e, ts, prev, data);
     if (stage === 'rerank-failed') return this.rerankFailed(e, ts, data);
     if (kind === 'external-step') return this.externalStep(e, ts, data);
+    if (stage === 'evidence') return this.evidenceStep(e, ts, prev, data);
+    if (kind === 'guarantee') return this.guarantee(e, ts, data);
     if (kind === 'step') return this.flowStep(e, ts, data);
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
@@ -1372,7 +1382,9 @@ export class RunMapper {
       summary:
         data.status === 'done' && skipped > 0
           ? t('runs.doneWithSkipped', { count: skipped })
-          : status,
+          : data.status === 'skipped' && data.reason === 'preset'
+            ? t('runs.stepOffInPreset')
+            : status,
       at: open?.at ?? at,
       ...(data.status === 'started' ? { state: 'running' as const } : {}),
       ...(data.status === 'skipped' ? { state: 'skipped' as const } : {}),
@@ -1395,6 +1407,50 @@ export class RunMapper {
     }
     const added = this.add(step);
     if (data.status === 'started') this.flow.set(key, added);
+  }
+
+  private evidenceStep(e: Event, ts: number, prev: number, data: Data) {
+    const claims = record(data.claims);
+    const checked = num(claims.checked);
+    const supported = num(claims.supported);
+    const entry: EvidenceEntry = {
+      step: String(data.step ?? ''),
+      read: strings(data.read),
+      cited: strings(data.cited),
+      ...(checked === undefined || supported === undefined
+        ? {}
+        : { claims: { checked, supported } }),
+    };
+    this.evidence.push(entry);
+    this.add(
+      this.completed(e, ts, prev, {
+        type: 'guard',
+        title: t('runs.evidenceTitle', { step: entry.step }),
+        summary: entry.claims
+          ? t('runs.evidenceClaims', {
+              read: entry.read.length,
+              cited: entry.cited.length,
+              supported: entry.claims.supported,
+              checked: entry.claims.checked,
+            })
+          : t('runs.evidenceSummary', { read: entry.read.length, cited: entry.cited.length }),
+        blocks: [],
+        ...this.rawOf(data),
+      }),
+      true,
+    );
+  }
+
+  private guarantee(e: Event, ts: number, data: Data) {
+    this.add({
+      id: `e${e.seq}`,
+      type: 'guard',
+      title: t('runs.guaranteeTitle', { guarantee: String(data.guarantee ?? '') }),
+      summary: data.status === 'refused' ? t('runs.guaranteeRefused') : t('runs.guaranteeEnforced'),
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
   }
 
   private readSignal(e: Event, ts: number, prev: number, data: Data) {

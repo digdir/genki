@@ -1,0 +1,54 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata:
+  tenant: '991825827'
+  id: t-fact-checker
+  name: Fact Checker
+spec:
+  purpose: Verify claims against document evidence
+  input:
+    claim: string
+  technique:
+    origin: fact-checker@1
+    purpose: check
+    presets:
+      - id: standard
+        default: true
+  steps:
+    - id: retrieve
+      block: retrieve@1
+      input:
+        query: '{{input.claim ?? input.query}}'
+      params:
+        plan: false
+    - id: rerank
+      block: rerank@1
+      input:
+        query: '{{input.claim ?? input.query}}'
+        chunks: '{{retrieve.chunks}}'
+    - id: verify
+      block: synthesize@1
+      input:
+        query: '{{input.claim ?? input.query}}'
+        contextDocs: '{{rerank.contextDocs}}'
+      params:
+        generationPrompt: >-
+          Based on the evidence, verify if the following claim is true, false, or uncertain. Cite
+          specific evidence.
+
+
+          Evidence:
+
+          {context}
+
+
+          Claim: {question}
+
+
+          Verification:
+    - id: answer
+      block: answer@1
+      input:
+        text: '{{verify.response}}'
+        chunks: '{{rerank.contextChunks}}'
+        citations: '{{verify.citations}}'

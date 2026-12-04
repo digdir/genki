@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { discoverWithRetry } from './discovery-retry.js';
+import { withGuarantees } from './guarantees.js';
 import {
   unitPricesFor,
   type PriceSpec,
@@ -922,21 +923,24 @@ export const createRuntime = async (input: RuntimeInput) => {
         withHooks(
           withSourcesSetting(
             settings,
-            guardStrategy(withSettings(settings, strategy), {
-              decisions: true,
-              rules: ruleHooks,
-              answerLanguage: async (ctx, request, config, question) =>
-                answerLanguageFor(
-                  settings,
-                  ctx,
-                  request,
-                  config,
-                  question,
-                  await preferences.of(ctx.tenant, ctx.principal),
-                ),
-              houseStyle: (ctx, _request, config, language) =>
-                houseStyleFor(settings, ctx, config, language),
-            }),
+            withGuarantees(
+              guardStrategy(withSettings(settings, strategy), {
+                decisions: true,
+                rules: ruleHooks,
+                answerLanguage: async (ctx, request, config, question) =>
+                  answerLanguageFor(
+                    settings,
+                    ctx,
+                    request,
+                    config,
+                    question,
+                    await preferences.of(ctx.tenant, ctx.principal),
+                  ),
+                houseStyle: (ctx, _request, config, language) =>
+                  houseStyleFor(settings, ctx, config, language),
+              }),
+              { flows: stepFlowOf, prices: unitPrices },
+            ),
           ),
           { hooks: hookRuntime.forContext, invoke: hookRuntime.invoke },
         ),

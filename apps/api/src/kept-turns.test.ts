@@ -2,7 +2,8 @@ import type { Event, Principal, Task } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { MemoryKeptDocuments } from '@genai/jobs';
-import { hiddenKeptTurns, keptTurnsIn, readsKeptTurn } from './kept-turns.js';
+import { hiddenKeptTurns, keptTurnsIn, readsKeptTurn, withoutTurnContent } from './kept-turns.js';
+import type { TaskTimeline } from './timeline.js';
 import { auth, digdir, files, klarsprak, plugins, principals, setup } from './testkit.js';
 
 const answer = 'Ferien din er i uke 28 og 29';
@@ -106,6 +107,18 @@ describe('a run that read a kept document', () => {
     expect((await timeline('tove')).text).toContain(answer);
     // Without Administrere tjenester a colleague gets no other person's run at all.
     expect((await timeline('ingrid')).status).toBe(403);
+  });
+
+  it('a hidden kept turn shows no evidence of the chunks it read or cited', () => {
+    const timeline = {
+      steps: [],
+      evidence: [{ step: 'svar', read: ['kept:doc#1'], cited: ['kept:doc#1'] }],
+    } as unknown as TaskTimeline;
+
+    const hidden = withoutTurnContent(timeline);
+
+    expect(hidden.contentHidden).toBe('kept-document');
+    expect(JSON.stringify(hidden)).not.toContain('kept:doc#1');
   });
 
   it('never shows the content of a kept turn to an operator, also with a content reason', async () => {

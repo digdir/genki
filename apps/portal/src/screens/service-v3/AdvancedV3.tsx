@@ -13,6 +13,7 @@ import { FlowWay, StrategyWay, useFlow, type LoadedFlow } from './step-composer'
 import { flowRefParts, recipeChangeCount } from './step-flow';
 import { v3AdvancedItemOf, v3AdvancedItems, v3Href, type V3AdvancedItem } from './tabs';
 import './advanced.css';
+import { TechniqueAdvanced, useServiceUsesTechnique } from '../techniques/ServiceTechnique';
 import { wayName } from './way-name';
 
 const itemLabels: Record<V3AdvancedItem, PlainKey> = {
@@ -120,6 +121,7 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
   const { routeId, edition, detail } = useServiceV3();
   const current = v3AdvancedItemOf(detail);
   const lead = itemLeads[current];
+  const techniquesOn = useServiceUsesTechnique();
   return (
     <div className="v3-adv">
       <nav className="v3-adv-menu" aria-label={t('v3Advanced.menu')}>
@@ -130,14 +132,16 @@ export const AdvancedV3 = ({ legacy }: { legacy: (item: V3AdvancedItem) => React
                 href={v3Href(routeId, 'advanced', edition, `/${item}`)}
                 aria-current={item === current ? 'page' : undefined}
               >
-                {t(itemLabels[item])}
+                {item === 'how' && techniquesOn ? t('tech.advancedItem') : t(itemLabels[item])}
               </a>
             </li>
           ))}
         </ul>
       </nav>
       <div className="v3-adv-content">
-        {current === 'how' ? (
+        {current === 'how' && techniquesOn ? (
+          <TechniqueAdvanced />
+        ) : current === 'how' ? (
           <HowItem />
         ) : current === 'config' ? (
           <ConfigView

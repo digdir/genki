@@ -120,6 +120,290 @@
     }
   },
   {
+    "ref": "agent@2",
+    "name": "agent",
+    "version": "2",
+    "description": "Run the agent loop as one step, with typed settings and slots",
+    "title": {
+      "nb": "La modellen søke selv",
+      "en": "Let the model search by itself"
+    },
+    "summary": {
+      "nb": "Lar modellen søke, lese og svare selv, som ett steg i flyten.",
+      "en": "Lets the model search, read and answer by itself, as one step in the flow."
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": ["role", "text"],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt"
+        },
+        "promptSections": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-label": {
+            "nb": "Deler av ledeteksten",
+            "en": "Parts of the prompt"
+          },
+          "x-widget": "map"
+        },
+        "writer": {
+          "type": "object",
+          "properties": {
+            "generationPrompt": {
+              "type": "string",
+              "minLength": 1,
+              "x-label": {
+                "nb": "Ledetekst for svaret",
+                "en": "Prompt for the answer"
+              },
+              "x-widget": "prompt"
+            },
+            "temperature": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2,
+              "x-label": {
+                "nb": "Temperatur",
+                "en": "Temperature"
+              },
+              "x-widget": "number"
+            },
+            "maxTokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-label": {
+                "nb": "Lengste svar (tokens)",
+                "en": "Longest answer (tokens)"
+              },
+              "x-widget": "number"
+            },
+            "citeBy": {
+              "type": "string",
+              "enum": ["document", "excerpt"],
+              "x-label": {
+                "nb": "Kilder vises som",
+                "en": "Sources are shown as"
+              },
+              "x-enumLabels": {
+                "document": {
+                  "nb": "Dokument",
+                  "en": "Document"
+                },
+                "excerpt": {
+                  "nb": "Utdrag",
+                  "en": "Excerpt"
+                }
+              },
+              "x-widget": "select"
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Skriving av svaret",
+            "en": "Writing the answer"
+          }
+        },
+        "stop": {
+          "type": "object",
+          "properties": {
+            "maxIterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "x-label": {
+                "nb": "Flest runder",
+                "en": "Most rounds"
+              },
+              "x-widget": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "searches": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest søk",
+                    "en": "Most searches"
+                  },
+                  "x-widget": "number"
+                },
+                "reads": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest lesinger",
+                    "en": "Most reads"
+                  },
+                  "x-widget": "number"
+                },
+                "readChars": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest tegn som leses",
+                    "en": "Most characters read"
+                  },
+                  "x-widget": "number"
+                },
+                "chunksPerRead": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "x-label": {
+                    "nb": "Flest tekstbiter per lesing",
+                    "en": "Most text chunks per read"
+                  },
+                  "x-widget": "number"
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 600,
+                  "x-label": {
+                    "nb": "Lengste tid (sekunder)",
+                    "en": "Longest time (seconds)"
+                  },
+                  "x-widget": "number"
+                }
+              },
+              "additionalProperties": false,
+              "x-label": {
+                "nb": "Mest den kan søke og lese",
+                "en": "The most it may search and read"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Når agenten stopper",
+            "en": "When the agent stops"
+          }
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["fast", "deep", "custom"],
+          "x-label": {
+            "nb": "Innsats",
+            "en": "Effort"
+          },
+          "x-enumLabels": {
+            "fast": {
+              "nb": "Rask",
+              "en": "Fast"
+            },
+            "deep": {
+              "nb": "Grundig",
+              "en": "Thorough"
+            },
+            "custom": {
+              "nb": "Egendefinert",
+              "en": "Custom"
+            }
+          },
+          "x-widget": "select"
+        },
+        "advanced": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "x-label": {
+            "nb": "Andre innstillinger for agentløkken",
+            "en": "Other agent-loop settings"
+          },
+          "x-widget": "code",
+          "x-advanced": true
+        },
+        "serviceSettings": {
+          "type": "boolean",
+          "x-label": {
+            "nb": "Bruk tjenestens innstillinger for agenten",
+            "en": "Use the service's settings for the agent"
+          },
+          "x-widget": "toggle"
+        },
+        "fills": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*@\\d+(\\.\\d+)*$"
+          },
+          "x-label": {
+            "nb": "Valg for plassene",
+            "en": "Choices for the slots"
+          },
+          "x-widget": "map"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {}
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["parts", "text"],
+      "additionalProperties": {}
+    }
+  },
+  {
     "ref": "answer@1",
     "name": "answer",
     "version": "1",
@@ -1371,6 +1655,120 @@
       },
       "required": ["queue"],
       "additionalProperties": false
+    }
+  },
+  {
+    "ref": "source-check@1",
+    "name": "source-check",
+    "version": "1",
+    "description": "Check each claim in a text against the sources and keep only what they support",
+    "title": {
+      "nb": "source-check",
+      "en": "source-check"
+    },
+    "summary": {
+      "nb": "Check each claim in a text against the sources and keep only what they support",
+      "en": "Check each claim in a text against the sources and keep only what they support"
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": {}
+    },
+    "params": {
+      "type": "object",
+      "properties": {
+        "abstain": {
+          "default": "gaps",
+          "type": "string",
+          "enum": ["gaps", "not-covered"],
+          "x-label": {
+            "nb": "Når bare noe har støtte",
+            "en": "When only part has support"
+          },
+          "x-enumLabels": {
+            "gaps": {
+              "nb": "Vis det som mangler",
+              "en": "Show what is missing"
+            },
+            "not-covered": {
+              "nb": "Svar at kildene ikke dekker det",
+              "en": "Say the sources do not cover it"
+            }
+          },
+          "x-widget": "select"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["answer", "partial", "not-covered"]
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "number"
+              },
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["index", "chunkId"],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": ["text", "outcome", "citations"],
+      "additionalProperties": {}
     }
   },
   {

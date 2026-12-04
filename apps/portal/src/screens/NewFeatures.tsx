@@ -11,6 +11,7 @@ import { useRights } from '../Shell';
 const flagTexts: Record<SelfServiceFlag, { name: PlainKey; text: PlainKey }> = {
   blockStudio: { name: 'profile.flagBlockStudio', text: 'profile.flagBlockStudioText' },
   serviceV3: { name: 'profile.flagServiceV3', text: 'profile.flagServiceV3Text' },
+  serviceV4: { name: 'profile.flagServiceV4', text: 'profile.flagServiceV4Text' },
 };
 
 const statusOf = (state: FlagState): PlainKey => {

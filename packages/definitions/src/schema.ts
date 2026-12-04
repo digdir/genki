@@ -36,6 +36,8 @@ export const versionedRef = z
 const publicName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9._-]{0,127}$/, 'must be a lowercase public name');
+const unique = <T>(list: T[]) => new Set(list).size === list.length;
+
 const mime = z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/, 'must be a MIME type');
 
 export const residencies = ['norway', 'eu', 'global'] as const;
@@ -329,7 +331,26 @@ export interface FlowStep {
   cases?: { when: unknown; steps: FlowStep[] }[] | undefined;
   else?: FlowStep[] | undefined;
   subflow?: string | undefined;
+  slot?: { id: string; iface: string; default: string } | undefined;
+  fills?: Record<string, string> | undefined;
 }
+
+export const slotInterfaceRef = z
+  .string()
+  .regex(/^[A-Z][A-Za-z0-9]*@\d+$/, 'must be a slot interface, like Verifier@1');
+
+export const slotId = z
+  .string()
+  .regex(/^[a-z][a-zA-Z0-9]{0,62}$/, 'must be a slot id, like roundCheck');
+
+export const slotFills = z.record(slotId, versionedRef);
+export type SlotFills = z.infer<typeof slotFills>;
+
+export const slotStep = z.strictObject({
+  id: slotId,
+  iface: slotInterfaceRef,
+  default: versionedRef,
+});
 
 export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
   z
@@ -357,13 +378,21 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
         .optional(),
       else: z.array(flowStep).optional(),
       subflow: versionedRef.optional(),
+      slot: slotStep.optional(),
+      fills: slotFills.optional(),
     })
     .refine(
       (s) =>
-        [s.block, s.repeat, s.forEach, s.switchOn, s.subflow].filter((x) => x !== undefined)
+        [s.block, s.repeat, s.forEach, s.switchOn, s.subflow, s.slot].filter((x) => x !== undefined)
           .length === 1,
-      { message: 'a step needs exactly one of block, repeat, forEach, switchOn or subflow' },
+      {
+        message: 'a step needs exactly one of block, repeat, forEach, switchOn, subflow or slot',
+      },
     )
+    .refine((s) => s.fills === undefined || s.subflow !== undefined || s.block !== undefined, {
+      message: 'only a subflow or block step takes fills',
+      path: ['fills'],
+    })
     .refine((s) => s.switchOn === undefined || (s.cases?.length ?? 0) > 0, {
       message: 'switchOn needs at least one case',
       path: ['cases'],
@@ -373,6 +402,74 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
       path: ['default'],
     }),
 );
+
+export const techniquePurposes = [
+  'answer',
+  'documents',
+  'write',
+  'route',
+  'background',
+  'check',
+  'part',
+] as const;
+
+export const presetModelRoles = ['primary', 'synthesis', 'planner', 'judge', 'verifier'] as const;
+export type PresetModelRole = (typeof presetModelRoles)[number];
+
+const fixedGuarantees = z
+  .unknown()
+  .refine(() => false, 'guarantees are fixed for every technique and cannot be named or dropped')
+  .optional();
+
+const localText = z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) });
+
+export const techniquePreset = z.strictObject({
+  id: slug,
+  title: localText.optional(),
+  default: z.boolean().optional(),
+  off: z.array(slug).optional(),
+  settings: z.record(z.string().min(1), z.unknown()).optional(),
+  models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
+  budget: z
+    .strictObject({
+      seconds: z.number().int().min(10).max(600).optional(),
+      kr: z.number().positive().optional(),
+    })
+    .optional(),
+  residency: z.enum(residencies).optional(),
+  guarantees: fixedGuarantees,
+});
+export type TechniquePreset = z.output<typeof techniquePreset>;
+
+export const techniqueSpec = z
+  .strictObject({
+    origin: versionedRef.optional(),
+    purpose: z.enum(techniquePurposes),
+    trigger: z.string().min(1).optional(),
+    output: z.string().min(1).optional(),
+    slots: z.array(slotId).default([]),
+    presets: z.array(techniquePreset).min(1),
+    testSets: z.array(z.string().min(1)).default([]),
+    ownOrganisationOnly: z.literal(true).optional(),
+    guarantees: fixedGuarantees,
+  })
+  .refine((t) => unique(t.slots), { message: 'list each slot once', path: ['slots'] })
+  .refine((t) => unique(t.presets.map((p) => p.id)), {
+    message: 'preset ids must differ',
+    path: ['presets'],
+  })
+  .refine((t) => t.presets.filter((p) => p.default).length <= 1, {
+    message: 'at most one preset is the default',
+    path: ['presets'],
+  });
+export type TechniqueSpec = z.output<typeof techniqueSpec>;
+
+export const techniqueBindingShape = {
+  preset: slug.optional(),
+  fills: slotFills.optional(),
+};
+export const techniqueBinding = z.strictObject(techniqueBindingShape);
+export type TechniqueBinding = z.output<typeof techniqueBinding>;
 
 export const stepFlowDefinition = z.strictObject({
   apiVersion: z.literal('genai/v1'),
@@ -388,6 +485,7 @@ export const stepFlowDefinition = z.strictObject({
       })
       .optional(),
     settings: flowSettingsSchema.optional(),
+    technique: techniqueSpec.optional(),
     steps: z.array(flowStep).min(1),
   }),
 });
@@ -444,8 +542,6 @@ export const blockLimits = {
 } as const;
 
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-
-const unique = <T>(list: T[]) => new Set(list).size === list.length;
 
 const languageMap = (max: number) =>
   z

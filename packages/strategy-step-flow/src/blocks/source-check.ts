@@ -1,0 +1,103 @@
+import {
+  capEvidence,
+  parseCitations,
+  parseVerdict,
+  partialPolicies,
+  segmentAnswer,
+  stripPageMarkers,
+  verifiedAnswer,
+  verifierRequest,
+} from '@genai/strategy-agent-loop';
+import { z } from 'zod';
+import type { Block, BlockContext } from '../blocks.js';
+import { evidenceNotice } from './agent2.js';
+import { callModel } from './model.js';
+import { chunkSchema } from './retrieval.js';
+
+const checkInput = z.looseObject({
+  text: z.string(),
+  chunks: z.array(chunkSchema).nullish(),
+  query: z.string().nullish(),
+});
+
+const checkParams = z.strictObject({
+  abstain: z.enum(partialPolicies).default('gaps'),
+  temperature: z.number().min(0).max(2).default(0),
+});
+
+const roles = (ctx: BlockContext) =>
+  (ctx.config.model as { roles?: Record<string, string | undefined> } | undefined)?.roles ?? {};
+
+const asVerifier = (ctx: BlockContext): BlockContext => {
+  const id = roles(ctx).verifier ?? roles(ctx).judge;
+  return id && ctx.config.model
+    ? { ...ctx, config: { ...ctx.config, model: { ...ctx.config.model, primary: id } } }
+    : ctx;
+};
+
+export const sourceCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof checkParams>> = {
+  name: 'source-check',
+  version: '1',
+  models: [{ use: 'verifier', fallback: 'primary' }],
+  description: 'Check each claim in a text against the sources and keep only what they support',
+  input: checkInput,
+  params: checkParams,
+  output: z.looseObject({
+    text: z.string(),
+    outcome: z.enum(['answer', 'partial', 'not-covered']),
+    citations: z.array(z.looseObject({ index: z.number(), chunkId: z.string() })),
+  }),
+  run: async function* (ctx, input, params) {
+    const chunks = input.chunks ?? [];
+    const index = new Map(chunks.map((c, i) => [i + 1, c.chunkId]));
+    const evidence = capEvidence(
+      chunks.map((c, i) => ({
+        id: c.chunkId,
+        ...(c.title === undefined ? {} : { title: c.title }),
+        text: stripPageMarkers(c.content ?? ''),
+        markers: [i + 1],
+      })),
+    );
+    const lines = segmentAnswer(input.text);
+    const reply = yield* callModel(
+      asVerifier(ctx),
+      verifierRequest(input.query ?? input.text, lines, evidence, params.temperature),
+    );
+    const verdict = parseVerdict(reply.content);
+    const checked = verifiedAnswer(input.text, verdict, {
+      evidence: new Set(evidence.map((e) => e.id)),
+      keyOf: (id) => id,
+      markerKeys: (text) => parseCitations(text, index).map((c) => c.chunkId),
+    });
+    const outcome =
+      checked.outcome === 'partial' && params.abstain === 'not-covered'
+        ? 'not-covered'
+        : checked.outcome;
+    const position = new Map(chunks.map((c, i) => [c.chunkId, i + 1]));
+    const backing = [
+      ...new Set(
+        verdict.segments
+          .filter((s) => s.claim && s.supported)
+          .flatMap((s) => s.excerpts.filter((id) => position.has(id))),
+      ),
+    ];
+    const citations =
+      outcome === 'not-covered'
+        ? []
+        : backing.map((chunkId) => ({ index: position.get(chunkId) as number, chunkId }));
+    yield evidenceNotice(
+      ctx.step,
+      chunks.map((c) => c.chunkId),
+      citations.map((c) => c.chunkId),
+      { checked: checked.claims, supported: checked.claims - checked.removed },
+    );
+    return {
+      text: outcome === 'not-covered' ? '' : checked.text,
+      outcome,
+      citations,
+      gaps: checked.gaps,
+      claims: checked.claims,
+      removed: checked.removed,
+    };
+  },
+};

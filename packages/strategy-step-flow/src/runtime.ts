@@ -1,7 +1,13 @@
 import { textPart, type Input, type Part } from '@genai/contracts';
 import {
+  agentBlockRef,
+  compileTechnique,
   flowSettingsWithDefaults,
+  isTechnique,
+  techniqueBindingShape,
+  type CompiledTechnique,
   type FlowStep,
+  type SlotFills,
   type StepFlowDefinition,
 } from '@genai/definitions';
 import {
@@ -37,6 +43,7 @@ export const stepFlowConfig = z.strictObject({
   result: z.string().min(1).optional(),
   maxSteps: z.number().int().positive().max(10_000).optional(),
   languageInstructions: languageInstructionsConfig.optional(),
+  ...techniqueBindingShape,
 });
 
 export type StepFlowConfig = z.infer<typeof stepFlowConfig>;
@@ -86,6 +93,44 @@ const frameStep = (step: string, text: string) => untrustedData(`step:${step}`, 
 class Paused extends Error {}
 
 class BudgetExceeded extends Error {}
+
+/** A technique resolved for one preset and its fills; refuses one the runtime cannot run. */
+export const resolveTechnique = (
+  flow: StepFlowDefinition,
+  preset?: string,
+  fills?: SlotFills,
+): CompiledTechnique => {
+  const compiled = compileTechnique(flow, preset, fills);
+  if (!compiled.ok)
+    throw new Error(
+      `technique ${flow.metadata.id} cannot run: ${compiled.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
+    );
+  return compiled.value;
+};
+
+const withPresetModels = (
+  config: FlowRuntimeConfig,
+  models: CompiledTechnique['models'],
+): FlowRuntimeConfig => {
+  const { primary, ...roles } = models ?? {};
+  if (!primary && Object.keys(roles).length === 0) return config;
+  const model = (config.model ?? {}) as NonNullable<FlowRuntimeConfig['model']> & {
+    roles?: Record<string, string>;
+  };
+  return {
+    ...config,
+    model: {
+      ...model,
+      ...(primary ? { primary } : {}),
+      ...(Object.keys(roles).length ? { roles: { ...model.roles, ...roles } } : {}),
+    },
+  };
+};
+
+const presetSkipped = (step: string): Emitted => ({
+  type: 'kernel.notice',
+  data: { kind: 'step', step, path: step, status: 'skipped', reason: 'preset' },
+});
 
 const fileRefs = (input: Input): MediaRef[] =>
   (input.parts ?? []).flatMap((p) => {
@@ -190,6 +235,7 @@ class Runner {
     private readonly progress: Progress,
     private readonly resumed: Input | undefined,
     private readonly settings: Record<string, unknown>,
+    private readonly inTechnique: boolean,
   ) {}
 
   private get owner() {
@@ -310,7 +356,14 @@ class Runner {
       const input = block.input.parse(
         render(step.input ?? {}, scope, block.framesStepText ? frameStep : undefined),
       );
-      const params = block.params.parse(render(step.params ?? {}, scope));
+      const params = block.params.parse(
+        render(
+          ref === agentBlockRef && step.fills
+            ? { ...step.params, fills: step.fills }
+            : (step.params ?? {}),
+          scope,
+        ),
+      );
       const resuming = this.progress.pending === key && this.resumed;
       const output: unknown = yield* block.run(
         {
@@ -455,8 +508,13 @@ class Runner {
     if (frame.flows.includes(ref)) throw new Error(`step ${step.id}: flow ${ref} calls itself`);
     if (frame.flows.length >= (this.options.maxDepth ?? 8))
       throw new Error(`step ${step.id}: subflows are nested too deep`);
-    const flow = await this.options.flows(ref, this.owner);
-    if (!flow) throw new Error(`step ${step.id}: no step flow ${ref}`);
+    const found = await this.options.flows(ref, this.owner);
+    if (!found) throw new Error(`step ${step.id}: no step flow ${ref}`);
+    if (isTechnique(found) && !this.inTechnique)
+      throw new Error(
+        `step ${step.id}: the technique ${ref} runs only inside a technique, where its guarantees hold`,
+      );
+    const flow = isTechnique(found) ? this.asTechnique(found, step.fills) : found;
     const input = step.input
       ? (render(step.input, this.scope(frame)) as Record<string, unknown>)
       : frame.input;
@@ -467,6 +525,13 @@ class Runner {
       flows: [...frame.flows, ref],
     };
     return { status: 'done', output: yield* this.runFlow(flow, child, `${key}>`) };
+  }
+
+  private asTechnique(flow: StepFlowDefinition, fills: SlotFills | undefined): StepFlowDefinition {
+    const open = new Set(flow.spec.technique?.slots ?? []);
+    const own = Object.fromEntries(Object.entries(fills ?? {}).filter(([slot]) => open.has(slot)));
+    const compiled = resolveTechnique(flow, undefined, own);
+    return { ...flow, spec: { ...flow.spec, steps: compiled.steps } };
   }
 }
 
@@ -489,18 +554,31 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       strategy: StepFlowConfig;
     };
     const strategy = config.strategy;
-    const flow = await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant);
-    if (!flow) throw new Error(`no step flow ${strategy.flow}`);
-    const settings = flowSettingsWithDefaults(flow.spec.settings, strategy.settings);
+    const found = await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant);
+    if (!found) throw new Error(`no step flow ${strategy.flow}`);
+    if (!isTechnique(found) && (strategy.preset !== undefined || strategy.fills !== undefined))
+      throw new Error(`${strategy.flow} is not a technique, so it takes no preset or fills`);
+    const technique = isTechnique(found)
+      ? resolveTechnique(found, strategy.preset, strategy.fills)
+      : undefined;
+    const flow = technique ? { ...found, spec: { ...found.spec, steps: technique.steps } } : found;
+    const presetSettings = Object.fromEntries(
+      Object.entries(technique?.preset.settings ?? {}).filter(([key]) => !key.includes('.')),
+    );
+    const settings = flowSettingsWithDefaults(
+      flow.spec.settings,
+      technique ? { ...presetSettings, ...strategy.settings } : strategy.settings,
+    );
     const runner = new Runner(
       ctx,
-      config,
+      technique ? withPresetModels(config, technique.models) : config,
       strategy,
       options,
       services,
       progress,
       resumed,
       settings,
+      technique !== undefined,
     );
     const frame: Frame = {
       steps: {},
@@ -508,6 +586,8 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       vars: { ...strategy.vars },
       flows: [strategy.flow],
     };
+    if (technique && progress.executed === 0 && Object.keys(progress.done).length === 0)
+      for (const step of technique.skipped) yield presetSkipped(step);
     try {
       const last = yield* runner.runFlow(flow, frame, '');
       const value = strategy.result

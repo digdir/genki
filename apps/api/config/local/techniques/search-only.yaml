@@ -1,0 +1,25 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: search-only, name: Bare søk }
+spec:
+  purpose: Finds and ranks the sources for a question without writing an answer
+  technique:
+    origin: rag-single-shot@1
+    purpose: answer
+    trigger: question
+    output: sources
+    slots: [rank]
+    presets:
+      - id: standard
+        title: { nb: Standard, en: Standard }
+        default: true
+  steps:
+    - id: retrieve
+      block: retrieve@1
+      input: { query: '{{input.query}}', history: '{{input.history}}' }
+    - id: rank
+      slot: { id: rank, iface: Reranker@1, default: rerank@1 }
+      input: { query: '{{input.query}}', chunks: '{{retrieve.chunks}}' }
+    - id: answer
+      block: answer@1
+      input: { chunks: '{{rank.contextChunks}}' }

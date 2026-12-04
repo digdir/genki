@@ -1,0 +1,108 @@
+.v3-launcher-dock {
+  position: fixed;
+  inset-block-end: max(var(--ds-size-6), env(safe-area-inset-bottom));
+  inset-inline-end: max(var(--ds-size-6), env(safe-area-inset-right));
+  z-index: 15;
+  inline-size: var(--ds-size-14);
+  block-size: var(--ds-size-14);
+}
+
+/* ds-ok: a round floating launcher, which Designsystemet has no component for */
+.v3-launcher.ds-button {
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0;
+  border-radius: var(--ds-border-radius-full);
+  background: var(--ds-color-neutral-background-default);
+  box-shadow: var(--ds-shadow-md);
+}
+
+/* ds-ok: the launcher keeps its surface on hover, like the panel it opens */
+.v3-launcher.ds-button:hover {
+  background: var(--ds-color-neutral-background-tinted);
+}
+
+.v3-launcher .v3-mascot {
+  inline-size: var(--ds-size-10);
+  block-size: var(--ds-size-10);
+}
+
+.v3-launcher-label {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: calc(100% + var(--ds-size-2));
+  translate: 0 -50%;
+  padding: var(--ds-size-1) var(--ds-size-3);
+  border-radius: var(--ds-border-radius-full);
+  background: var(--ds-color-neutral-base-default);
+  color: var(--ds-color-neutral-base-contrast-default);
+  font-size: var(--ds-body-sm-font-size);
+  white-space: nowrap;
+  box-shadow: var(--ds-shadow-sm);
+  pointer-events: none;
+  animation: v3-launcher-label-in 120ms ease-out;
+}
+
+@keyframes v3-launcher-label-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--ds-size-2));
+  }
+}
+
+.v3-launcher-intro {
+  position: absolute;
+  inset-block-end: calc(100% + var(--ds-size-3));
+  inset-inline-end: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-size-1);
+  inline-size: max-content;
+  max-inline-size: min(18rem, calc(100vw - 2 * var(--ds-size-6)));
+  padding: var(--ds-size-2) var(--ds-size-2) var(--ds-size-2) var(--ds-size-4);
+  border: 1px solid var(--ds-color-neutral-border-subtle);
+  border-radius: var(--ds-border-radius-lg);
+  background: var(--ds-color-neutral-background-default);
+  color: var(--ds-color-neutral-text-default);
+  box-shadow: var(--ds-shadow-md);
+  animation: v3-launcher-intro-in 200ms ease-out;
+}
+
+.v3-launcher-intro p {
+  margin: 0;
+  padding-block: var(--ds-size-1);
+  font-size: var(--ds-body-sm-font-size);
+}
+
+.v3-launcher-intro::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: calc(var(--ds-size-7) - var(--ds-size-2));
+  border: var(--ds-size-2) solid transparent;
+  border-block-start-color: var(--ds-color-neutral-background-default);
+}
+
+@keyframes v3-launcher-intro-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ds-size-2));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3-launcher-label,
+  .v3-launcher-intro {
+    animation: none;
+  }
+}
+
+.v3-page:has(~ .v3-launcher-dock) .v3-main {
+  padding-block-end: var(--ds-size-18);
+}
+
+@media print {
+  .v3-launcher-dock {
+    display: none;
+  }
+}

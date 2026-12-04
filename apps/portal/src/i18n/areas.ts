@@ -178,7 +178,7 @@ export const areas = {
   integrations: ['serviceUi', 'blocksLane', 'integrationsArea', 'settingsArea'],
   log: ['playgroundUi'],
   onboarding: [],
-  playground: ['serviceUi', 'playgroundUi', 'blocksUi', 'modelsLane'],
+  playground: ['serviceUi', 'playgroundUi', 'blocksUi', 'modelsLane', 'catalogueUi'],
   pricePage: [],
   profile: [],
   services: [

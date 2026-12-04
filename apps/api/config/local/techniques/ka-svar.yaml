@@ -1,0 +1,39 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: ka-svar, name: KA-svar }
+spec:
+  purpose: Søker og leser i kildene og svarer med kontrollerte kilder, som Kunnskapsassistenten i dag
+  technique:
+    origin: agent@1
+    purpose: answer
+    trigger: question
+    output: answer
+    slots: [verifier, roundCheck, stopRule, context, afterTools]
+    presets:
+      - id: thorough
+        title: { nb: Grundig, en: Thorough }
+        default: true
+      - id: fast
+        title: { nb: Rask, en: Fast }
+        models: { primary: foundry-openai/gpt-5-mini }
+    testSets: [ka-golden-kudos-til-2026]
+    ownOrganisationOnly: true
+  steps:
+    - id: research
+      block: agent@2
+      input: { query: '{{input.query}}', history: '{{input.history}}' }
+      params:
+        stop:
+          budget: { searches: 4, reads: 6, readChars: 24000 }
+        advanced:
+          temperature: 0.3
+          noToolCallRetry: true
+          noAnswerText: Kildene i Kudos dekker ikke dette.
+          instructionsInAnswer: true
+        serviceSettings: true
+      fills:
+        verifier: cascade-classic@1
+        roundCheck: cascade-classic@1
+        stopRule: model-answers@1
+        context: keep-all@1
+        afterTools: untrusted-note@1
