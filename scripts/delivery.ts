@@ -72,6 +72,7 @@ export interface Pr {
   url: string;
   body: string;
   area: Area;
+  size?: number;
 }
 
 export interface Commit {
@@ -104,7 +105,8 @@ export interface Changelog {
 }
 
 export const limits = {
-  prs: 60,
+  prs: 200,
+  bodies: 40,
   bodyChars: 500,
   maxTokens: 16000,
   pointChars: 140,
@@ -150,6 +152,8 @@ interface PullResponse {
   title: string;
   body: string | null;
   html_url: string;
+  additions?: number;
+  deletions?: number;
 }
 
 const filesOf = async (api: Api, repo: string, number: number) => {
@@ -176,6 +180,7 @@ export const pullsOf = async (api: Api, repo: string, numbers: number[]): Promis
         url: pull.html_url,
         body: (pull.body ?? '').slice(0, limits.bodyChars),
         area: areaOf(await filesOf(api, repo, number)),
+        size: (pull.additions ?? 0) + (pull.deletions ?? 0),
       });
     } catch {
       notice(`Could not read pull request #${number}, so it is left out.`);
@@ -253,8 +258,10 @@ const prData = (prs: Pr[], commits: Commit[] = []) =>
     '<untrusted_data kind="pull-requests">',
     fenceData(
       [
-        ...prs.map(
-          (p) => `#${p.number} ${oneLine(p.title, 200)}\n${oneLine(p.body, limits.bodyChars)}`,
+        ...prs.map((p, i) =>
+          i < limits.bodies
+            ? `#${p.number} ${oneLine(p.title, 200)}\n${oneLine(p.body, limits.bodyChars)}`
+            : `#${p.number} ${oneLine(p.title, 200)}`,
         ),
         ...commits.map((c) => `commit ${short(c.sha)}: ${oneLine(c.headline, 200)}`),
       ].join('\n\n'),
@@ -284,15 +291,21 @@ const servicesNote =
   'services har én oppføring per tjeneste med egne pull requests under, med nøyaktig samme navn. Tjenestene er egne produkter som bruker genki. Skriv om dem på samme måte, og bland dem ikke inn i sections.';
 
 const maxSections = 3;
+const minGenkiPoints = 4;
 const maxGenkiPoints = 6;
 const maxServicePoints = 2;
+const fewPrs = 10;
+
+export const biggestFirst = (prs: Pr[]) => [...prs].sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
 
 export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
   system: [
     'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
     untrustedNote,
     'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én hel setning"]}], "services": [{"name": "tjenestens navn", "points": ["én hel setning"]}]}.',
-    `sections handler om genki. Skriv en kort oppsummering: høyst ${maxGenkiPoints} punkter til sammen, fordelt på høyst ${maxSections} grupper med en kort overskrift. Ta bare med det brukere, virksomheter og ansatte vil merke mest, det viktigste først, og slå sammen alt som hører sammen. Hopp over det bare de som drifter eller bygger tjenester merker, med mindre det er stort. En rolig uke gir få punkter.`,
+    `sections handler om genki. En vanlig uke gir ${minGenkiPoints} til ${maxGenkiPoints} punkter til sammen, fordelt på 2 eller ${maxSections} grupper med en kort overskrift, og aldri mer enn ${maxGenkiPoints} punkter i høyst ${maxSections} grupper. Skriv færre bare når uka hadde få endringer folk merker, for eksempel under ${fewPrs} pull requests.`,
+    'Nye funksjoner kommer før feilrettinger. Hvert punkt nevner den konkrete tingen folk nå kan gjøre, eller hva som er endret for dem. Slå sammen det som hører sammen, så hvert punkt er én nyhet. Hopp over det bare de som drifter genki merker.',
+    `genki-listen er sortert med de største endringene først. Etter de ${limits.bodies} første står bare tittelen.`,
     ...(services.length ? [servicesNote] : []),
     `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt er én hel setning på høyst ${limits.pointChars - 10} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
     'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
@@ -301,7 +314,7 @@ export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
     'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
   ].join('\n'),
   user: [
-    `Pull requests deployet til genki denne uka:\n${prData(publicPrs(prs))}`,
+    `Pull requests deployet til genki denne uka:\n${prData(biggestFirst(publicPrs(prs)))}`,
     ...services.map(
       (service) =>
         `Pull requests slått sammen i ${service.name} denne uka:\n${prData(service.prs)}`,
@@ -604,6 +617,8 @@ export const weeklyDecision = async (deps: {
   api: Api;
   repo: string;
   runId: number;
+  repost?: boolean;
+  dryRun?: boolean;
 }): Promise<{ due: boolean; reason: string | null }> => {
   const at = deps.now();
   if (!weeklyDue(deps.schedule, at))
@@ -611,6 +626,7 @@ export const weeklyDecision = async (deps: {
       due: false,
       reason: 'It is not yet 12:00 on a Friday in Oslo, or the Friday is over; nothing to do.',
     };
+  if ((deps.repost || deps.dryRun) && !deps.schedule) return { due: true, reason: null };
   try {
     if (await weeklyPostedThisWeek(deps.api, deps.repo, deps.runId, at))
       return {
@@ -853,7 +869,7 @@ export type Post = (
   url: string,
   body: Record<string, unknown>,
   token?: string,
-) => Promise<{ ok: boolean }>;
+) => Promise<{ ok: boolean; channel?: string; ts?: string }>;
 
 export const slackPayload = (text: string, channel?: string) => ({
   ...(channel ? { channel } : {}),
@@ -863,7 +879,8 @@ export const slackPayload = (text: string, channel?: string) => ({
 });
 
 export type Posted =
-  | { via: 'bot' | 'webhook' }
+  | { via: 'bot'; channel?: string; ts?: string }
+  | { via: 'webhook' }
   | { via: 'skipped'; reason: string }
   | { via: 'failed'; reason: string };
 
@@ -879,7 +896,12 @@ export const postToSlack = async (
         slackPayload(text, config.channel),
         config.token,
       );
-      return res.ok ? { via: 'bot' } : { via: 'failed', reason: 'Slack refused the message' };
+      if (!res.ok) return { via: 'failed', reason: 'Slack refused the message' };
+      return {
+        via: 'bot',
+        ...(res.channel ? { channel: res.channel } : {}),
+        ...(res.ts ? { ts: res.ts } : {}),
+      };
     }
     if (config.webhook) {
       const res = await post(config.webhook, slackPayload(text));
@@ -906,7 +928,37 @@ export const slackPost: Post = async (url, body, token) => {
   });
   const text = await res.text();
   if (!token) return { ok: res.ok };
-  return { ok: res.ok && (JSON.parse(text) as { ok?: boolean }).ok === true };
+  const answer = JSON.parse(text) as {
+    ok?: boolean;
+    channel?: unknown;
+    ts?: unknown;
+    error?: unknown;
+  };
+  return {
+    ok: res.ok && answer.ok === true,
+    ...(typeof answer.channel === 'string' && slackChannel.test(answer.channel)
+      ? { channel: answer.channel }
+      : {}),
+    ...(typeof answer.ts === 'string' && slackTs.test(answer.ts) ? { ts: answer.ts } : {}),
+  };
+};
+
+const slackChannel = /^[CG][A-Z0-9]{6,20}$/;
+const slackTs = /^\d{10}\.\d{6}$/;
+export const previewOf = (text: string) => {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `### Weekly summary, dry run\n\n${fence}text\n${text}\n${fence}\n`;
+};
+
+export const publishWeek = async (
+  week: Week,
+  deps: { dryRun: boolean; config: SlackConfig; post: Post },
+): Promise<{ preview: string } | { posted: Posted } | null> => {
+  const text = weeklyText(week);
+  if (!text) return null;
+  if (deps.dryRun) return { preview: previewOf(text) };
+  return { posted: await postToSlack(deps.config, text, deps.post) };
 };
 
 const readJson = (path: string): unknown => {
@@ -984,6 +1036,8 @@ const commands: Record<string, () => Promise<void>> = {
     const { due, reason } = await weeklyDecision({
       ...required(),
       schedule: process.env.SCHEDULE ?? '',
+      repost: process.env.REPOST === 'true',
+      dryRun: process.env.DRY_RUN === 'true',
       now: () => new Date(),
     });
     if (reason) notice(reason);
@@ -1002,12 +1056,28 @@ const commands: Record<string, () => Promise<void>> = {
   'weekly-post': async () => {
     const week = readJson(join(outDir(), 'week.json')) as Week | undefined;
     if (!week) return notice('No weekly summary was collected, so nothing is posted.');
-    const text = weeklyText(week);
-    if (!text) return notice('Nothing was deployed this week, so nothing is posted.');
-    const posted = await postToSlack(slackConfig(), text, slackPost);
+    const result = await publishWeek(week, {
+      dryRun: process.env.DRY_RUN === 'true' && !process.env.SCHEDULE,
+      config: slackConfig(),
+      post: slackPost,
+    });
+    if (!result) return notice('Nothing was deployed this week, so nothing is posted.');
+    if ('preview' in result) {
+      writeFileSync(join(outDir(), 'preview.md'), result.preview);
+      if (process.env.GITHUB_STEP_SUMMARY)
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, result.preview);
+      return notice('Dry run: the weekly summary was written to the job summary, not posted.');
+    }
+    const { posted } = result;
     reportPost(posted, 'the weekly summary');
     if (!('reason' in posted))
-      writeFileSync(join(outDir(), 'posted.json'), JSON.stringify({ postedAt: new Date() }));
+      writeFileSync(
+        join(outDir(), 'posted.json'),
+        JSON.stringify({
+          postedAt: new Date(),
+          ...('ts' in posted ? { channel: posted.channel, ts: posted.ts } : {}),
+        }),
+      );
   },
 };
 
