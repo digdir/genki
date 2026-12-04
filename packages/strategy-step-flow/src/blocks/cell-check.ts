@@ -11,7 +11,7 @@ import type { FlowChunk } from '../services.js';
 import { evidenceNotice } from './agent2.js';
 import { callModel } from './model.js';
 import { chunkSchema } from './retrieval.js';
-import { columnLabel, columnText, type CellSource } from './table.js';
+import { columnLabels, columnText, type CellSource } from './table.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -41,7 +41,7 @@ const setAt = (root: unknown, path: string, value: unknown) => {
 const checkInput = z.looseObject({
   row: z.record(z.string(), z.unknown()),
   chunks: z.array(chunkSchema).nullish(),
-  labels: z.array(columnLabel).nullish(),
+  labels: columnLabels,
   document: z.string().nullish(),
   query: z.string().nullish(),
 });
@@ -84,8 +84,20 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
     const { citations: raw, ...values } = input.row;
     const citations = isRecord(raw) ? raw : {};
     const row = structuredClone(values);
-    const cells: Cell[] = leavesOf(row)
-      .filter((leaf) => filled(leaf.value))
+    const labels = input.labels.map((l) => (l ? columnText(l) : undefined));
+    const prefix = `${params.labelsFrom}.`;
+    const indexOf = (path: string) => {
+      const own = path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+      return own && /^\d+$/.test(own) ? Number(own) : undefined;
+    };
+    const unlabelled = (path: string) => {
+      const i = indexOf(path);
+      return input.labels.length > 0 && i !== undefined && labels[i] === undefined;
+    };
+    const leaves = leavesOf(row).filter((leaf) => filled(leaf.value));
+    for (const leaf of leaves) if (unlabelled(leaf.path)) setAt(row, leaf.path, null);
+    const cells: Cell[] = leaves
+      .filter((leaf) => !unlabelled(leaf.path))
       .map((leaf) => ({
         ...leaf,
         sources: (Array.isArray(citations[leaf.path]) ? citations[leaf.path] : []) as CellSource[],
@@ -96,16 +108,12 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
     ];
     const chunks: FlowChunk[] = cited.flatMap((id) => {
       const chunk = pool.get(id);
-      if (chunk?.content) return [chunk];
-      const excerpt = cells.flatMap((c) => c.sources).find((s) => s.chunkId === id)?.excerpt;
-      return excerpt ? [{ chunkId: id, content: excerpt }] : [];
+      return chunk?.content ? [chunk] : [];
     });
     const number = new Map(chunks.map((c, i) => [c.chunkId, i + 1]));
-    const labels = (input.labels ?? []).map(columnText);
     const labelOf = (path: string) => {
-      const prefix = `${params.labelsFrom}.`;
-      const own = path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
-      return (own && /^\d+$/.test(own) ? labels[Number(own)] : undefined) ?? path.split('.').at(-1);
+      const i = indexOf(path);
+      return (i === undefined ? undefined : labels[i]) ?? path.split('.').at(-1);
     };
     const judged = cells.filter((c) => c.sources.some((s) => s.chunkId && number.has(s.chunkId)));
     const kept = new Map<string, Set<string>>();
@@ -137,6 +145,7 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
           markers: [number.get(c.chunkId) as number],
         })),
       );
+      const sent = new Set(evidence.map((e) => e.id));
       const reply = yield* callModel(
         asVerifier(ctx),
         verifierRequest(input.query ?? '', lines, evidence, params.temperature),
@@ -146,7 +155,9 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
       judged.forEach((cell, i) => {
         const said = byId.get(i + 1);
         const own = new Set(cell.sources.flatMap((s) => (s.chunkId ? [s.chunkId] : [])));
-        const backing = new Set(said?.supported ? said.excerpts.filter((id) => own.has(id)) : []);
+        const backing = new Set(
+          said?.supported ? said.excerpts.filter((id) => own.has(id) && sent.has(id)) : [],
+        );
         if (backing.size > 0) kept.set(cell.path, backing);
       });
     }

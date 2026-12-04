@@ -163,13 +163,28 @@ const skippedItem = (item: unknown) =>
 
 const maxLabels = 8;
 
-const labelText = z.string().trim().min(1).max(80);
+const labelText = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((text) => text.slice(0, 80));
 
 export const columnLabel = z.union([labelText, z.strictObject({ nb: labelText, en: labelText })]);
 
 export type ColumnLabel = z.infer<typeof columnLabel>;
 
 export const columnText = (label: ColumnLabel) => (typeof label === 'string' ? label : label.nb);
+
+/** Labels by position, at most eight; one that is not a label leaves a gap. */
+export const columnLabels = z
+  .array(z.unknown())
+  .nullish()
+  .transform((labels) =>
+    (labels ?? []).slice(0, maxLabels).map((l) => {
+      const parsed = columnLabel.safeParse(l);
+      return parsed.success ? parsed.data : undefined;
+    }),
+  );
 
 const labelled = (label: ColumnLabel) =>
   typeof label === 'string' ? { label } : { label: label.nb, text: label };
@@ -182,17 +197,7 @@ const inEnglish = (label: ColumnLabel, en: string | undefined): ColumnLabel => {
 const tableInput = z.looseObject({
   items: z.array(z.unknown()),
   documents: z.array(z.looseObject({ id: z.string() })).optional(),
-  labels: z
-    .array(z.unknown())
-    .nullish()
-    .transform((labels) =>
-      (labels ?? [])
-        .flatMap((l) => {
-          const parsed = columnLabel.safeParse(l);
-          return parsed.success ? [parsed.data] : [];
-        })
-        .slice(0, maxLabels),
-    ),
+  labels: columnLabels,
   labelsEn: z.array(z.string()).nullish(),
 });
 const fieldIs = z.strictObject({ field: z.string().min(1), value: z.string().min(1) });
@@ -266,11 +271,17 @@ export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableP
     const documents = (input.documents ?? []) as FlowDocument[];
     const columns = [
       ...params.columns,
-      ...input.labels.map((given, i) => ({
-        key: `c${i + 1}`,
-        label: inEnglish(given, input.labelsEn?.[i]),
-        from: `${params.labelsFrom}.${i}`,
-      })),
+      ...input.labels.flatMap((given, i) =>
+        given
+          ? [
+              {
+                key: `c${i + 1}`,
+                label: inEnglish(given, input.labelsEn?.[i]),
+                from: `${params.labelsFrom}.${i}`,
+              },
+            ]
+          : [],
+      ),
     ];
     const table: FlowTable = {
       kind: 'table',

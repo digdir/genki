@@ -674,32 +674,7 @@
           "anyOf": [
             {
               "type": "array",
-              "items": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "nb": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80
-                      },
-                      "en": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80
-                      }
-                    },
-                    "required": ["nb", "en"],
-                    "additionalProperties": false
-                  }
-                ]
-              }
+              "items": {}
             },
             {
               "type": "null"
@@ -723,6 +698,10 @@
           "default": "values",
           "type": "string",
           "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
           "x-widget": "text"
         },
         "temperature": {
@@ -2503,8 +2482,7 @@
                 "anyOf": [
                   {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "minLength": 1
                   },
                   {
                     "type": "object",
@@ -2512,7 +2490,6 @@
                       "nb": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 80,
                         "x-label": {
                           "nb": "Bokmål",
                           "en": "Norwegian Bokmål"
@@ -2522,7 +2499,6 @@
                       "en": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 80,
                         "x-label": {
                           "nb": "Engelsk",
                           "en": "English"
@@ -2562,11 +2538,19 @@
           "default": "values",
           "type": "string",
           "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
           "x-widget": "text"
         },
         "context": {
           "default": false,
           "type": "boolean",
+          "x-label": {
+            "nb": "Gi utdragene videre",
+            "en": "Pass the excerpts on"
+          },
           "x-widget": "toggle"
         }
       },
