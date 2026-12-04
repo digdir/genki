@@ -315,6 +315,7 @@ export const serviceUi = {
     queryRequired: 'Skriv noe tjenesten skal svare på.',
     queryOrFile: 'Skriv noe tjenesten skal svare på, eller legg ved en fil.',
     fileTooMany: 'Du kan sende høyst {max} filer med ett spørsmål.',
+    fileKindTooMany: 'Tjenesten tar ikke flere filer av denne typen med ett spørsmål.',
     fileTooLarge: 'En av filene er større enn tjenesten tar imot.',
     fileWrongType:
       'Tjenesten tar ikke imot denne filtypen, eller innholdet er ikke den typen filen sier.',

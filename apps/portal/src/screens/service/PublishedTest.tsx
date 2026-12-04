@@ -19,14 +19,16 @@ import type { ApiClient, PublishedRunResult } from '../../api';
 import { ApiError } from '../../api/error';
 import { Attachments } from '../../components/Attachments';
 import { useAsync } from '../../hooks';
-import { useT, type PlainKey } from '../../i18n';
+import { useT } from '../../i18n';
 import { mediaTypeOf, typeName } from '../shared/upload';
 import {
   acceptedTypes,
   filesPerQuestion,
+  fitsOneRequest,
   kindOf,
   questionFiles,
   refusalOf,
+  refusalWords,
   sharedMaxBytes,
   type FileKind,
   type Refusal,
@@ -38,24 +40,12 @@ interface Props {
   version: number | undefined;
 }
 
-// The API's file refusals, in words (#1311); any other failure shows the API's own message.
-const refusalWords: Record<string, PlainKey> = {
-  document_too_large: 'serviceTest.fileTooLarge',
-  unsupported_document_type: 'serviceTest.fileWrongType',
-  document_encrypted: 'serviceTest.fileEncrypted',
-  document_no_text: 'serviceTest.fileNoText',
-  document_too_long: 'serviceTest.fileTooLong',
-  document_conversion_timeout: 'serviceTest.fileTimeout',
-  invalid_documents: 'serviceTest.filesInvalid',
-  documents_not_accepted: 'serviceTest.filesNotTaken',
-  request_too_large: 'serviceTest.filesTooBig',
-};
-
 // The chips' own refusals; a file over the count is shown as failed, as the hosted assistant does.
 const chipError: Record<Refusal, ComposerAttachmentError> = {
   'wrong-type': 'wrong-type',
   'too-large': 'too-large',
   'too-many': 'failed',
+  'too-many-of-kind': 'unavailable',
 };
 
 interface Picked {
@@ -68,8 +58,10 @@ export const PublishedTest = ({ api, model, version }: Props) => {
   const t = useT();
   const [row] = useAsync(
     async (signal) =>
-      (await api.blocks.serviceInputs(signal).catch(() => [])).find((m) => m.id === model),
-    [api, model],
+      version === undefined
+        ? undefined
+        : (await api.blocks.serviceInputs(signal).catch(() => [])).find((m) => m.id === model),
+    [api, model, version],
   );
   const inputs = row.status === 'ready' ? row.data : undefined;
   const accepts = acceptedTypes(inputs);
@@ -119,6 +111,11 @@ export const PublishedTest = ({ api, model, version }: Props) => {
     if (busy) return;
     if (!text.trim() && chosen.length === 0) {
       setTextErr(t(accepts.length ? 'serviceTest.queryOrFile' : 'serviceTest.queryRequired'));
+      return;
+    }
+    if (!fitsOneRequest(chosen)) {
+      setResult(undefined);
+      setFailed(t('serviceTest.filesTooBig'));
       return;
     }
     setBusy(true);
@@ -191,7 +188,9 @@ export const PublishedTest = ({ api, model, version }: Props) => {
                 error={(code) =>
                   code === 'failed'
                     ? t('serviceTest.fileTooMany', { max: filesPerQuestion })
-                    : chipText.error(code)
+                    : code === 'unavailable'
+                      ? t('serviceTest.fileKindTooMany')
+                      : chipText.error(code)
                 }
                 onRemove={(id) => setPicked((before) => before.filter((one) => one.item.id !== id))}
                 onRetry={undefined}

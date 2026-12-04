@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from '../../api';
 import type { InputLimits } from '../../api/blocks';
 import { PublishedTest } from './PublishedTest';
+import { refusalWords } from './published-files';
 
 document.getAnimations ??= () => [];
 
@@ -46,8 +47,14 @@ const harness = (
     return new Response('{}', { status: 404 });
   }) as typeof globalThis.fetch;
   const api = createApiClient({ baseUrl: '', fetch, token: () => 'kari' });
-  render(<PublishedTest api={api} model={model} version={4} />);
-  return sent;
+  const view = render(<PublishedTest api={api} model={model} version={4} />);
+  return Object.assign(sent, {
+    /** Publishes a new version: the write empties the cache, as every write does. */
+    publish: (version: number) => {
+      api.cache.invalidate('kari');
+      view.rerender(<PublishedTest api={api} model={model} version={version} />);
+    },
+  });
 };
 
 const file = (name: string, type: string, text = name, size?: number) => {
@@ -188,28 +195,150 @@ describe('the published Test page with files', () => {
     expect(body.genai_documents).toHaveLength(2);
   });
 
-  it("the Test page shows the API's file refusals in words, not as a code", async () => {
-    harness(
-      { _files: limits(['application/pdf']) },
-      () =>
-        new Response(
-          JSON.stringify({
-            error: {
-              message: 'A file needs a password.',
-              type: 'invalid_request_error',
-              code: 'document_encrypted',
-            },
-          }),
-          { status: 422, headers: { 'content-type': 'application/json' } },
-        ),
+  const refusals: [code: string, words: string][] = [
+    ['document_too_large', 'En av filene er større enn tjenesten tar imot.'],
+    [
+      'unsupported_document_type',
+      'Tjenesten tar ikke imot denne filtypen, eller innholdet er ikke den typen filen sier.',
+    ],
+    ['document_encrypted', 'En av filene er låst med passord. Fjern passordet og send den igjen.'],
+    ['document_no_text', 'Fant ingen tekst å lese i filen, for eksempel i en skannet PDF.'],
+    ['document_too_long', 'Filene har mer tekst enn tjenesten kan lese med ett spørsmål.'],
+    ['document_conversion_timeout', 'Filen ble ikke lest ferdig innen to minutter. Prøv igjen.'],
+    ['invalid_documents', 'Filene kunne ikke sendes slik de er, eller det var for mange.'],
+    ['documents_not_accepted', 'Tjenesten tar ikke imot filer av denne typen.'],
+    ['request_too_large', 'Filene er for store til å sendes sammen.'],
+  ];
+
+  it('names every file refusal the API gives', () => {
+    expect(Object.keys(refusalWords).sort()).toEqual(refusals.map(([code]) => code).sort());
+  });
+
+  it.each(refusals)(
+    "the Test page shows the API's file refusals in words, not as a code: %s",
+    async (code, words) => {
+      harness(
+        { _files: limits(['application/pdf']) },
+        () =>
+          new Response(
+            JSON.stringify({
+              error: { message: 'Refused.', type: 'invalid_request_error', code },
+            }),
+            { status: 422, headers: { 'content-type': 'application/json' } },
+          ),
+      );
+      await pick(file('brev.pdf', 'application/pdf'));
+      fireEvent.click(screen.getByRole('button', { name: 'Kjør prøve mot v4' }));
+      expect(await screen.findByText(new RegExp(escape(words)))).toBeTruthy();
+      expect(screen.queryByText(new RegExp(code))).toBeNull();
+    },
+  );
+
+  it('sends an audio file with the format its media type names, not its file name', async () => {
+    const sent = harness({ _media: limits(['audio/mp4', 'audio/mpeg', 'audio/wav']) });
+    await pick(
+      file('opptak.m4a', 'audio/mp4'),
+      file('tale.mp3', 'audio/mpeg'),
+      file('klipp.tmp', 'audio/wav'),
     );
-    await pick(file('låst.pdf', 'application/pdf'));
+    const body = await send(sent);
+    expect(body.messages[0]?.content).toEqual([
+      { type: 'input_audio', input_audio: { data: b64('opptak.m4a'), format: 'mp4' } },
+      { type: 'input_audio', input_audio: { data: b64('tale.mp3'), format: 'mp3' } },
+      { type: 'input_audio', input_audio: { data: b64('klipp.tmp'), format: 'wav' } },
+    ]);
+  });
+
+  it('reads a file type with parameters or capitals, or none, as its bare media type', async () => {
+    const sent = harness({
+      _files: limits(['text/plain']),
+      _documents: limits(['text/csv', 'application/json']),
+      _media: limits(['image/gif']),
+    });
+    await pick(
+      file('notat.txt', 'Text/Plain; charset=utf-8'),
+      file('data.csv', ''),
+      file('data.json', ''),
+      file('bilde.gif', ''),
+    );
+    const chips = screen.getByRole('list', { name: 'Vedlegg til spørsmålet' });
+    expect(within(chips).queryByText(/Filtypen støttes ikke/)).toBeNull();
+    const body = await send(sent);
+    expect(body.messages[0]?.content).toEqual([
+      {
+        type: 'file',
+        file: { filename: 'notat.txt', file_data: `data:text/plain;base64,${b64('notat.txt')}` },
+      },
+      { type: 'image_url', image_url: { url: `data:image/gif;base64,${b64('bilde.gif')}` } },
+    ]);
+    expect(body.genai_documents).toEqual([
+      { name: 'data.csv', media_type: 'text/csv', data: b64('data.csv') },
+      { name: 'data.json', media_type: 'application/json', data: b64('data.json') },
+    ]);
+  });
+
+  it('says the service takes no more of a kind when its own limit is below 5', async () => {
+    harness({ _files: { ...limits(['application/pdf']), max_count: 2 } });
+    await pick(
+      file('a.pdf', 'application/pdf'),
+      file('b.pdf', 'application/pdf'),
+      file('c.pdf', 'application/pdf'),
+    );
+    const chips = screen.getByRole('list', { name: 'Vedlegg til spørsmålet' });
+    expect(
+      within(chips).getByText('Tjenesten tar ikke flere filer av denne typen med ett spørsmål.'),
+    ).toBeTruthy();
+    expect(within(chips).queryByText(/høyst 5 filer/)).toBeNull();
+  });
+
+  it('refuses files too large to send together before sending', async () => {
+    const sent = harness({ _files: limits(['application/pdf']) });
+    await pick(
+      file('a.pdf', 'application/pdf', 'a', 9 * mb),
+      file('b.pdf', 'application/pdf', 'b', 9 * mb),
+      file('c.pdf', 'application/pdf', 'c', 9 * mb),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør prøve mot v4' }));
+    expect(await screen.findByText(/Filene er for store til å sendes sammen\./)).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('asks the service again for the files it takes when the published version changes', async () => {
+    const row: Row = {};
+    const sent = harness(row);
+    await screen.findByRole('button', { name: 'Kjør prøve mot v4' });
+    await waitFor(() => expect(screen.queryByLabelText('Last opp dokumenter')).toBeNull());
+    row._files = limits(['application/pdf']);
+    sent.publish(5);
+    expect(await screen.findByLabelText('Last opp dokumenter')).toBeTruthy();
+  });
+
+  it('asks for a question or a file when nothing is sent, and only a question when the service takes no file', async () => {
+    const sent = harness({ _files: limits(['application/pdf']) });
+    await screen.findByLabelText('Last opp dokumenter');
     fireEvent.click(screen.getByRole('button', { name: 'Kjør prøve mot v4' }));
     expect(
-      await screen.findByText(
-        /En av filene er låst med passord\. Fjern passordet og send den igjen\./,
-      ),
+      await screen.findByText('Skriv noe tjenesten skal svare på, eller legg ved en fil.'),
     ).toBeTruthy();
-    expect(screen.queryByText(/document_encrypted/)).toBeNull();
+    expect(sent).toHaveLength(0);
+    cleanup();
+
+    const none = harness({});
+    await waitFor(() => expect(screen.queryByLabelText('Last opp dokumenter')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør prøve mot v4' }));
+    expect(await screen.findByText('Skriv noe tjenesten skal svare på.')).toBeTruthy();
+    expect(none).toHaveLength(0);
+  });
+
+  it('sends only a document when the question is empty', async () => {
+    const sent = harness({ _documents: limits(['text/markdown']) });
+    await pick(file('notat.md', 'text/markdown'));
+    const body = await send(sent);
+    expect(body.messages).toEqual([{ role: 'user', content: '' }]);
+    expect(body.genai_documents).toEqual([
+      { name: 'notat.md', media_type: 'text/markdown', data: b64('notat.md') },
+    ]);
   });
 });
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

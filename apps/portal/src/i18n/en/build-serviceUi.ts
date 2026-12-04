@@ -316,6 +316,7 @@ export const serviceUi = {
     queryRequired: 'Write something for the service to answer.',
     queryOrFile: 'Write something for the service to answer, or attach a file.',
     fileTooMany: 'You can send at most {max} files with one question.',
+    fileKindTooMany: 'The service takes no more files of this type with one question.',
     fileTooLarge: 'One of the files is larger than the service takes.',
     fileWrongType:
       'The service does not take this file type, or the content is not the type the file says.',
