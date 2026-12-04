@@ -751,6 +751,38 @@ describe('a thread in a project', () => {
     expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/Svar i punkter|Fra klienten/);
   });
 
+  it('the user context is the one the server read for the thread, never one from the request', async () => {
+    const { kernel, invoked } = spied();
+    const context = { about: { role: 'Rådgiver' }, memories: ['Jobber med datadeling'] };
+    const { post } = setup({
+      kernel,
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'ny',
+          history: [],
+          ...(input.conversationId === 'med-minne' ? { context } : {}),
+        }),
+        append: async () => {},
+      },
+    });
+    for (const conversation_id of ['med-minne', 'uten-minne'])
+      expect(
+        (
+          await post('/v1/chat/completions', {
+            model: 'kunnskapsassistenten__default',
+            messages: [{ role: 'user', content: 'Hva er fristen?' }],
+            conversation_id,
+            userContext: { memories: ['Fra klienten.'] },
+            user_context: { memories: ['Fra klienten.'] },
+          })
+        ).status,
+      ).toBe(200);
+
+    expect(invoked.map((i) => i.options?.userContext)).toEqual([context, undefined]);
+    expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/datadeling|Fra klienten/);
+  });
+
   it('the project a run searches is the thread\u2019s own, never one the request names', async () => {
     const { kernel, invoked } = spied();
     const { post } = setup({

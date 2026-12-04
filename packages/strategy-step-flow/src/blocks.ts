@@ -49,6 +49,8 @@ export interface Block<I = unknown, P = unknown> {
   needsDataset?: boolean;
   models?: PhaseModel[];
   instructionsParam?: string;
+  /** The output becomes this part of the run's result: `{ figure }` or `{ plan }`. */
+  part?: 'figure' | 'plan';
   run: BlockRun<I, P>;
 }
 

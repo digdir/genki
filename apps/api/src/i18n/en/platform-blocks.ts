@@ -83,4 +83,13 @@ export const platformBlocks = {
   blockCallOperationName: 'Call an operation',
   blockCallOperationDescription:
     "Calls a reviewed kind of model operation on one of the service's models, with values from the flow. It runs under the service's guardrails and is masked, metered and audited.",
+  blockCellCheckName: 'Check the cells against the sources',
+  blockCellCheckDescription: 'Coming: empties a table cell the sources do not support.',
+  blockResearchFigureName: 'Make a figure with sources',
+  blockResearchFigureDescription:
+    'Coming: shows an extracted table as a figure, with the source of each cell.',
+  blockPlanName: 'Make a plan',
+  blockPlanDescription: 'Coming: proposes a plan the user can change before a long search.',
+  blockRefineName: 'Refine the answer',
+  blockRefineDescription: 'Coming: rewrites the previous answer from the sources it already read.',
 } satisfies Translation<typeof source>;

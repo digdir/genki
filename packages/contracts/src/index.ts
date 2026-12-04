@@ -12,6 +12,7 @@ export * from './figures.js';
 export * from './input-fields.js';
 export * from './kudos-earlier-ids.js';
 export * from './phases.js';
+export * from './plan.js';
 export * from './right-names.js';
 export * from './run-errors.js';
 export * from './schema-meta.js';

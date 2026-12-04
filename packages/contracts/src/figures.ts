@@ -17,9 +17,20 @@ export interface FigureColumn {
 
 export type FigureCell = string | number | null;
 
+export type FigureOrigin = 'data' | 'extracted';
+
+/** Chunk ids per cell, keyed by row index and then column key. */
+export type FigureCites = Record<string, Record<string, string[]>>;
+
 export interface Figure {
   title: FigureText;
-  table: { columns: FigureColumn[]; rows: Record<string, FigureCell>[] };
+  /** Absent means `data`: a tool's own data, not text the model extracted. */
+  origin?: FigureOrigin;
+  table: {
+    columns: FigureColumn[];
+    rows: Record<string, FigureCell>[];
+    cites?: FigureCites;
+  };
   tree?: { root: string; items: string[] };
   chart?: { bars: { label: string; value: number }[]; note?: FigureText };
   source: { cite: FigureText; credit?: FigureText; url?: string };
@@ -27,6 +38,8 @@ export interface Figure {
 
 export const maxFigureRows = 500;
 export const maxFiguresPerAnswer = 5;
+export const maxCellCites = 8;
+export const maxCiteLength = 200;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -40,6 +53,29 @@ const cellOf = (v: unknown): FigureCell | undefined =>
   v === null || typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))
     ? v
     : undefined;
+
+const citesOf = (
+  raw: unknown,
+  rowCount: number,
+  columns: readonly FigureColumn[],
+): FigureCites | undefined => {
+  if (!isObject(raw)) return undefined;
+  const keys = new Set(columns.map((c) => c.key));
+  const cites: FigureCites = {};
+  for (const [row, cells] of Object.entries(raw)) {
+    if (!/^(0|[1-9]\d*)$/.test(row) || Number(row) >= rowCount || !isObject(cells)) continue;
+    const kept: Record<string, string[]> = {};
+    for (const [key, ids] of Object.entries(cells)) {
+      if (!keys.has(key) || !Array.isArray(ids)) continue;
+      const valid = ids
+        .filter((id): id is string => typeof id === 'string' && !!id && id.length <= maxCiteLength)
+        .slice(0, maxCellCites);
+      if (valid.length) kept[key] = valid;
+    }
+    if (Object.keys(kept).length) cites[row] = kept;
+  }
+  return Object.keys(cites).length ? cites : undefined;
+};
 
 const httpUrl = (v: unknown) => (typeof v === 'string' && /^https?:\/\//i.test(v) ? v : undefined);
 
@@ -63,6 +99,8 @@ export const figureOf = (raw: unknown): Figure | undefined => {
     for (const { key } of columns) row[key] = cellOf(r[key]) ?? null;
     return [row];
   });
+  const cites = citesOf(raw.table.cites, rows.length, columns);
+  const origin = raw.origin === 'data' || raw.origin === 'extracted' ? raw.origin : undefined;
   const tree =
     isObject(raw.tree) &&
     typeof raw.tree.root === 'string' &&
@@ -86,7 +124,8 @@ export const figureOf = (raw: unknown): Figure | undefined => {
   const url = httpUrl(raw.source.url);
   return {
     title,
-    table: { columns, rows },
+    ...(origin ? { origin } : {}),
+    table: { columns, rows, ...(cites ? { cites } : {}) },
     ...(tree ? { tree } : {}),
     ...(bars.length
       ? { chart: { bars: bars.slice(0, maxFigureRows), ...(note ? { note } : {}) } }
