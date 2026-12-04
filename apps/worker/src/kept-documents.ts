@@ -1,4 +1,4 @@
-import { chunkDocument, type ChunkDocumentConfig } from '@genai/ingest';
+import { documentPiecesOf } from '@genai/ingest';
 import {
   conversationChunks,
   conversationChunksName,
@@ -13,6 +13,7 @@ import {
   type UploadReading,
 } from '@genai/jobs';
 import type { BlobStore } from '@genai/port-blob';
+import type { ConversionUnit } from '@genai/port-knowledge';
 import type { UnreadablePage } from '@genai/providers-documents';
 
 /** Logs a PDF page of a kept document that could not be read: its page and error, never its hash (ADR 0077). */
@@ -20,14 +21,6 @@ export const unreadableKeptPage =
   (log: (message: string, extra: Record<string, unknown>) => void) =>
   ({ page, error }: UnreadablePage) =>
     log('a PDF page of a kept document could not be read', { page, error });
-
-/** How a kept document's pages are cut: by paragraph within a page, so every chunk keeps its page. */
-export const keptChunking: ChunkDocumentConfig = {
-  strategy: { kind: 'page', splitMaxLength: 1500 },
-  minimumLength: 1,
-  maximumLength: 4000,
-  metadataStyle: 'pr',
-};
 
 /** The vectors of a kept document's chunks, embedded through the model gate as the organisation. */
 export type KeptEmbed = (
@@ -55,7 +48,14 @@ export interface KeptReadDeps {
     bytes: Uint8Array,
     deadline: number,
     signal: AbortSignal,
+    /** Given the reader's own output, such as Docling's, when it has one to make parts from. */
+    onOutput?: (output: Uint8Array) => void,
   ): Promise<UploadReading | undefined>;
+  /**
+   * The file's conversion parts from its reader's output, made in memory and kept nowhere (#1309
+   * Q5): Docling's `docling-parts` 3 for a PDF, any format whose reader gives parts later.
+   */
+  parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
   embed?: KeptEmbed;
   chunks: KeptChunkWriter;
   now?: () => number;
@@ -65,8 +65,9 @@ export interface KeptReadDeps {
 const textTypes = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
 
 /**
- * Reads one kept document into the private space: its text by page, chunked, embedded and written
- * under the owner's scope, then `ready`. No shared conversion or vector cache is read or written
+ * Reads one kept document into the private space: its text cut by section from its parts, by page
+ * without them, or at its headings without pages (#1309), embedded and written under the owner's
+ * scope, then `ready`. No shared conversion or vector cache is read or written
  * (ADR 0077). A retry writes the same chunks again, so a run twice leaves the same rows.
  */
 export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal: AbortSignal) => {
@@ -89,12 +90,15 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
   );
   const stored = upload && (await deps.blobs.get({ tenant: job.tenant, path: upload.path }));
   if (!stored) return;
+  let output: Uint8Array | undefined;
   const reading: UploadReading | undefined = textTypes.has(document.mediaType)
     ? {
         pages: [{ text: new TextDecoder().decode(stored.body) }],
         skipped: { pages: [], images: 0 },
       }
-    : await deps.read(stored.body, deadline, signal);
+    : await deps.read(stored.body, deadline, signal, (o) => {
+        output = o;
+      });
   if (signal.aborted) return;
   if (!reading) {
     if (now() >= deadline) await timedOut();
@@ -107,12 +111,18 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
     });
     return;
   }
-  const pieces = reading.pages.flatMap((page) =>
-    chunkDocument(document.id, [page.text], keptChunking).map((chunk) => ({
-      text: chunk.content_markdown,
-      ...(page.page === undefined ? {} : { page: page.page }),
-    })),
-  );
+  // Cut by section from the file's parts, made in memory from its reader's output and kept
+  // nowhere; a file without them, or whose parts fail, is cut from its pages (#1309).
+  const units =
+    output && deps.parts
+      ? await deps.parts(output, stored.body).catch(() => {
+          deps.log?.('a kept document is cut without its parts', { tenant: job.tenant });
+          return undefined;
+        })
+      : undefined;
+  const pieces = documentPiecesOf(reading.pages, {
+    ...(units?.some((unit) => unit.parts.length > 0) ? { units } : {}),
+  });
   if (pieces.length === 0 || pieces.every((p) => p.text.trim() === '')) {
     await deps.store.settle(job.tenant, job.document, {
       status: 'refused',
