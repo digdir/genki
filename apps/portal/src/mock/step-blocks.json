@@ -154,8 +154,7 @@
             "required": ["role", "text"],
             "additionalProperties": {}
           }
-        },
-        "plan": {}
+        }
       },
       "required": ["query"],
       "additionalProperties": {}
