@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { fromTemplate } from '@genai/ui-blocks/builder';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { translator } from '../../i18n';
 import { renderLive } from '../../test-utils';
 import { changeText } from '../services/setup-change-text';
@@ -20,7 +20,7 @@ const json = (body: unknown) =>
 
 const host = 'kunnskap.apps.example.test';
 
-const withHost = (url: string, method: string) =>
+const withHostIn = (state: () => string) => (url: string, method: string) =>
   method === 'GET' && /\/services\/rapportassistenten\/hostnames$/.test(url)
     ? json({
         client: 'rapportassistenten-web',
@@ -35,7 +35,7 @@ const withHost = (url: string, method: string) =>
             apex: false,
             assigned: true,
             managed: true,
-            state: 'active',
+            state: state(),
             failure: null,
             records: [],
             checkedAt: null,
@@ -44,6 +44,8 @@ const withHost = (url: string, method: string) =>
         ],
       })
     : undefined;
+
+const withHost = withHostIn(() => 'active');
 
 const names = { dataset: (r: string) => r, model: (m: string) => m, tool: (r: string) => r };
 const t = translator('nb');
@@ -374,4 +376,52 @@ describe('a gate refusal on Publiser', () => {
       );
     },
   );
+});
+
+describe('the address in the v3 header', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const header = () => document.querySelector('.v3-address');
+
+  it('shows the hostname and the waiting label while DNS is pending, not a link', async () => {
+    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'pending-dns'));
+    await waitFor(() => expect(header()?.textContent).toBe(`${host}Venter på DNS`), {
+      timeout: 12000,
+    });
+    expect(screen.queryByRole('link', { name: host })).toBeNull();
+  });
+
+  it('shows the certificate label while binding', async () => {
+    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'binding'));
+    await waitFor(() => expect(header()?.textContent).toBe(`${host}Venter på sertifikat`), {
+      timeout: 12000,
+    });
+  });
+
+  it('shows the hostname as failed when the address failed', async () => {
+    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'failed'));
+    await waitFor(() => expect(header()?.textContent).toBe(`${host}Feilet`), { timeout: 12000 });
+  });
+
+  it('shows a link once the address is active', async () => {
+    await renderLive('#/services/rapportassistenten', v3On, withHost);
+    const link = await screen.findByRole('link', { name: host }, { timeout: 12000 });
+    expect(link.getAttribute('href')).toBe(`https://${host}/`);
+    expect(header()?.textContent).toBe(host);
+  });
+
+  it('turns into the link by itself when the address becomes active', async () => {
+    let state = 'binding';
+    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => state));
+    await waitFor(() => expect(header()?.textContent).toContain('Venter på sertifikat'), {
+      timeout: 12000,
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    state = 'active';
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    vi.useRealTimers();
+    await screen.findByRole('link', { name: host }, { timeout: 12000 });
+  });
 });

@@ -23,7 +23,7 @@ const stateText: Record<Visible, PlainKey> = {
   removing: 'serviceAddress.stateRemoving',
 };
 
-const stateColor: Record<Visible, string> = {
+export const stateColor: Record<Visible, string> = {
   'pending-dns': 'warning',
   binding: 'info',
   active: 'success',
@@ -120,7 +120,7 @@ const useHostnames = (api: ApiClient, tenant: string, service: string, published
   return { state, error, busy, act, give };
 };
 
-const stateLabel = (h: HostnameView, t: T) => {
+export const stateLabel = (h: HostnameView, t: T) => {
   const failure = h.state === 'failed' ? failureText(h.failure) : undefined;
   return failure
     ? t('serviceAddress.failedWith', { reason: t(failure) })
