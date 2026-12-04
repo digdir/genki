@@ -1,0 +1,10 @@
+### 2026-12-04: who logs in to a hosted app
+
+A hosted app on the platform login chooses who can log in (ADR 0086). The default is unchanged.
+
+- Client `spec.login`: `{ mode, guestLimit? }`. `mode` is `organisation` (default: people with rights in the owning organisation), `invited` (also guests through one-time invite links) or `anyone-with-id` (also anyone with BankID or MinID, as a guest). `open` is refused with 400 `urn:genai:problem:login-mode-not-offered`. The guest modes need `guestLimit` (`questionsPerDay` 1 to 1000 and/or `krPerDay` up to 10000) and a hosted client without its own `oidc`. `PUT /tenants/{tenant}/clients/{id}` keeps `spec.login` when the body leaves it out.
+- New, with manage-services: `GET /tenants/{tenant}/clients/{id}/guests` (mode, limit, guests, unused invites); with a change-reason: `PUT /tenants/{tenant}/clients/{id}/login`, `POST /tenants/{tenant}/clients/{id}/invites` (201 with the link, shown once; 409 `urn:genai:problem:app-has-no-guests` in mode organisation), `DELETE /tenants/{tenant}/clients/{id}/invites/{invite}`, `PUT` and `DELETE /tenants/{tenant}/clients/{id}/guests/{guest}`. Switching on `anyone-with-id` needs a platform operator: 403 `urn:genai:problem:operator-approval-needed` otherwise, also through `PUT /tenants/{tenant}/clients/{id}`. Audited as `platform.client.login`, `.invite`, `.invite.revoke`, `.guest.update`, `.guest.remove` and `.guest.join`.
+- A guest is a new principal kind `guest`. It reaches only the hosted app it logged in to and that app's one service, through `openai`, `conversations`, `feedback` and `facets`; every tenant route, key, MCP and REST tool call answers as for an unknown caller. Its questions past the day's limit are refused like an exhausted quota.
+- The run log's `actor.kind` gains `guest`, with the guest's display name while the guest is kept.
+- `GET /bff/auth/me` on a hosted app gains `guest: { owner? }` for a guest.
+- `GET /me` gains `operator: true` for a platform operator, so apps can show what needs one.

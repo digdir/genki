@@ -332,8 +332,8 @@ describe('kernel: policy and tenants', () => {
 
     await expect(refused).rejects.toMatchObject({ code: 'quota_exhausted' });
     expect(asked).toEqual([
-      { tenant: '999888777', capability: 'eval' },
-      { tenant: '999888777', capability: 'ka' },
+      { tenant: '999888777', capability: 'eval', principal: kari, run: true },
+      { tenant: '999888777', capability: 'ka', principal: kari, run: true },
     ]);
     await expect(kernel.task(kari, 't3')).rejects.toMatchObject({ code: 'not_found' });
   });

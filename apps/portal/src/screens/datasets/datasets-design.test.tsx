@@ -423,7 +423,7 @@ describe('dataset Innhold tab', () => {
         ],
       },
     });
-    renderDetail(fetch, ['use-services']);
+    renderDetail(fetch, ['use-services', 'manage-services']);
     const table = await docsTable();
     expect(within(table).queryByRole('checkbox', { name: 'Velg Side uten fil' })).toBeNull();
     fireEvent.click(within(table).getByRole('checkbox', { name: 'Velg Rundskriv 3-2026' }));

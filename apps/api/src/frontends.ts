@@ -13,11 +13,21 @@ import {
   originAllowed,
   type ClientDefinition,
   type ClientRegistry,
+  type GuestAccess,
   type ClientStore,
   type StoredClient,
   environmentNamePattern,
+  loginModeOf,
+  openModeRefused,
+  operatorLoginModes,
   usesPlatformLogin,
+  type LoginMode,
 } from '@genai/identity';
+import {
+  loginModeNotOfferedType,
+  operatorApprovalType,
+  operatorModeRefusal,
+} from './app-guests.js';
 import type { Context, Env, Hono, MiddlewareHandler, Schema } from 'hono';
 import { enterTenant, tenantAccess } from './access.js';
 import {
@@ -74,6 +84,7 @@ export interface PlatformLoginRegistry {
 export const clientRegistry = (
   clients: ClientStore,
   platformLogin?: PlatformLoginRegistry,
+  guestsOf?: (definition: ClientDefinition) => GuestAccess | undefined,
 ): ClientRegistry => ({
   byClientId: async (clientId) => {
     if (platformLogin && clientId === platformLogin.clientId) {
@@ -81,6 +92,7 @@ export const clientRegistry = (
       const found = acting && (await clients.get(acting.tenant, acting.client));
       if (!found || !usesPlatformLogin(found.definition)) return undefined;
       const { definition } = found;
+      const guests = guestsOf?.(definition);
       return {
         clientId,
         audience: platformLogin.audience,
@@ -89,6 +101,7 @@ export const clientRegistry = (
         client: definition.metadata.id,
         hosted: true,
         platformLogin: true,
+        ...(guests ? { guests } : {}),
       };
     }
     const found = (await clients.list()).find((c) => c.definition.spec.oidc?.clientId === clientId);
@@ -105,6 +118,9 @@ export const clientRegistry = (
   },
 });
 
+/** What a hosted assistant calls; a guest gets no MCP and no REST tools. */
+const guestChannels = new Set(['openai', 'conversations', 'feedback']);
+
 export type ClaimedOrigin = (tenant: string, client: string, origin: string) => Promise<boolean>;
 
 export const admitConfined = async (
@@ -119,6 +135,7 @@ export const admitConfined = async (
   if (path === '/me' && request.method === 'GET') return true;
   const channel = channelOf(path);
   if (!channel) return false;
+  if (principal.kind === 'guest' && !guestChannels.has(channel)) return false;
   if (!confined.client) return true;
   const client = await clients.get(confined.tenant, confined.client);
   if (!client || client.definition.spec.service !== confined.service) return false;
@@ -175,6 +192,13 @@ export interface FrontendDeps {
   hosting?: HostingRules;
   locked?: boolean;
   now?: () => Date;
+  /** Ends the guests a Client's new login mode, or its removal, no longer lets in. */
+  loginChanged?: (
+    tenant: string,
+    client: string,
+    before: LoginMode,
+    after: LoginMode | undefined,
+  ) => Promise<void>;
 }
 
 const serviceExists = async (definitions: DefinitionStore, tenant: string, service: string) =>
@@ -247,6 +271,35 @@ const lockdownProblems = (
   ];
 };
 
+/** A save that leaves out `spec.login` keeps the Client's login mode, so editing other fields never drops it. */
+const keepLogin = (
+  definition: { spec?: Record<string, unknown> },
+  before: ClientDefinition | undefined,
+) =>
+  before?.spec.login && definition.spec && !('login' in definition.spec)
+    ? { ...definition, spec: { ...definition.spec, login: before.spec.login } }
+    : definition;
+
+const operatorModeSwitchedOn = (
+  definition: { spec?: { login?: unknown } },
+  before: ClientDefinition | undefined,
+) => {
+  const mode = (definition.spec?.login as { mode?: unknown } | undefined)?.mode;
+  const was = before?.spec.login?.mode ?? 'organisation';
+  return typeof mode === 'string' && operatorLoginModes.includes(mode as LoginMode) && mode !== was
+    ? mode
+    : undefined;
+};
+
+/** A Client open to anyone with ID may not be pointed at another service without an operator. */
+const movesOperatorModeService = (
+  definition: { spec?: { service?: unknown; login?: unknown } },
+  before: ClientDefinition | undefined,
+) =>
+  before !== undefined &&
+  operatorLoginModes.includes(loginModeOf(before)) &&
+  definition.spec?.service !== before.spec.service;
+
 export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminHandler> => ({
   [webhookTestAction]: routeOnly,
   'platform.clients.save': async (input, principal) => {
@@ -263,13 +316,25 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
         errors: [{ path: 'metadata.tenant', message: 'the client belongs to another tenant' }],
         target,
       };
+    const before = await deps.clients.get(input.tenant, String(definition.metadata?.id ?? ''));
     if (deps.locked && !isOperator(principal)) {
-      const before = await deps.clients.get(input.tenant, String(definition.metadata?.id ?? ''));
       const problems = lockdownProblems(definition, before?.definition);
       if (problems.length > 0) return { ok: false, errors: problems, target };
     }
-    const saved = await saveClient(deps, definition, actorOf(principal));
+    const kept = keepLogin(definition, before?.definition);
+    const switchedOn = operatorModeSwitchedOn(kept, before?.definition);
+    if (switchedOn && !isOperator(principal)) return refused(target, operatorModeRefusal);
+    if (movesOperatorModeService(kept, before?.definition) && !isOperator(principal))
+      return refused(target, operatorModeRefusal);
+    const saved = await saveClient(deps, kept, actorOf(principal));
     if (!saved.ok) return { ok: false, errors: saved.errors, target };
+    if (before)
+      await deps.loginChanged?.(
+        input.tenant,
+        saved.client.definition.metadata.id,
+        loginModeOf(before.definition),
+        loginModeOf(saved.client.definition),
+      );
     return {
       ok: true,
       value: saved.client,
@@ -319,8 +384,11 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
     const target = `client:${input.tenant}/${id}`;
     if (!forTenant(principal, input.tenant))
       return refused(target, 'only the tenant or an operator removes its clients');
+    const before = await deps.clients.get(input.tenant, id);
     const removed = await deps.clients.remove(input.tenant, id);
     if (!removed) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
+    if (before)
+      await deps.loginChanged?.(input.tenant, id, loginModeOf(before.definition), undefined);
     return { ok: true, value: { id }, target, audit: { after: { removed: true } } };
   },
 });
@@ -348,8 +416,9 @@ const problem = (
   status: 400 | 401 | 403 | 404,
   title: string,
   errors: unknown[] = [],
+  type = 'about:blank',
 ) =>
-  c.json({ type: 'about:blank', title, status, errors }, status, {
+  c.json({ type, title, status, errors }, status, {
     'content-type': 'application/problem+json',
   });
 
@@ -415,6 +484,16 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
     c.header('genai-task', result.task);
     if (result.ok) return { ok: true as const, value: result.value };
     if (result.problem) return { ok: false as const, response: rightRefused(c, result.problem) };
+    if (result.errors.some((e) => e.message === operatorModeRefusal))
+      return {
+        ok: false as const,
+        response: problem(c, 403, 'Needs a platform operator', result.errors, operatorApprovalType),
+      };
+    if (result.errors.some((e) => e.message === openModeRefused))
+      return {
+        ok: false as const,
+        response: problem(c, 400, 'Not offered', result.errors, loginModeNotOfferedType),
+      };
     const forbidden = result.errors.some((e) => e.path === 'principal');
     if (!forbidden && result.errors.some((e) => e.path === 'id'))
       return { ok: false as const, response: problem(c, 404, 'Not found', result.errors) };

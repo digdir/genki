@@ -1685,11 +1685,12 @@ const uploadRoutes: RouteConfig[] = (() => {
     createRoute({
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads',
-      summary: 'Files uploaded to a dataset (any member of the tenant, like reading the dataset)',
+      summary: 'Files uploaded to a dataset (manage-datasets or manage-services)',
       request: { params },
       responses: {
         200: json(list(UploadedFile), 'Files'),
         401: failures[401],
+        403: problem('Missing the right manage-datasets or manage-services'),
         404: failures[404],
       },
     }),
@@ -1697,7 +1698,7 @@ const uploadRoutes: RouteConfig[] = (() => {
       method: 'get',
       path: '/tenants/{tenant}/datasets/{id}/uploads/{name}',
       summary:
-        'Download an uploaded file as it was sent (any person in the tenant, own datasets only; not audited)',
+        'Download an uploaded file as it was sent (a person with manage-datasets or manage-services, own datasets only; not audited)',
       description:
         "The bytes as stored, with the file type from its extension, content-disposition attachment, x-content-type-options nosniff and a sandbox content security policy, so the browser saves it and never runs it. A shared dataset's files stay with the organisation that owns it.",
       request: { params: params.extend({ name: param('veileder.pdf') }) },
@@ -1717,7 +1718,7 @@ const uploadRoutes: RouteConfig[] = (() => {
         },
         401: failures[401],
         403: {
-          description: `${uploadPeopleOnlyType}: an API key or system caller`,
+          description: `${uploadPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
           content: problemContent,
         },
         404: {
@@ -2212,7 +2213,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents',
     summary:
-      "One page of the documents in a dataset in the tenant's catalogue (any person in the tenant; not audited)",
+      "One page of the documents in a dataset in the tenant's catalogue (a person with manage-datasets or manage-services; not audited)",
     description: `The tenant's own datasets, the platform datasets shared with it and the datasets other organisations opened to all (searchScope all), by id or alias, read through the dataset's knowledge port. No model is called. ${documentsOrder}`,
     request: {
       params: z.object({ tenant, id: param('digdir/kudos') }),
@@ -2301,7 +2302,10 @@ const documentRoutes: RouteConfig[] = [
         'One page of documents',
       ),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: either("No such tenant for you, or no such dataset in the tenant's catalogue"),
       422: {
         description:
@@ -2325,7 +2329,7 @@ const documentRoutes: RouteConfig[] = [
     method: 'get',
     path: '/tenants/{tenant}/datasets/{id}/documents/{doc}',
     summary:
-      "One document in a dataset in the tenant's catalogue, with the start of its text (any person in the tenant; not audited)",
+      "One document in a dataset in the tenant's catalogue, with the start of its text (a person with manage-datasets or manage-services; not audited)",
     description:
       "The same datasets as the list: the tenant's own, the platform datasets shared with it and those other organisations opened to all. Read through the dataset's knowledge port by the document's id. No model is called.",
     request: {
@@ -2340,7 +2344,10 @@ const documentRoutes: RouteConfig[] = [
     responses: {
       200: json(DatasetDocumentDetail, 'The document'),
       401: either('Not signed in'),
-      403: typedProblem(datasetDocumentsPeopleOnlyType, 'An API key or system caller'),
+      403: {
+        description: `${datasetDocumentsPeopleOnlyType}: an API key or system caller; or a person without manage-datasets or manage-services`,
+        content: problemContent,
+      },
       404: {
         description: `No such tenant for you or no such dataset in the tenant's catalogue; or ${datasetDocumentNotFoundType}: the dataset has no document with that id`,
         content: problemContent,

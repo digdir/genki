@@ -62,6 +62,12 @@ export const problems = {
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',
+  inviteRefusedTitle: 'The invitation cannot be used',
+  inviteRefusedDetail:
+    'The link has been used or has expired. Ask the person who invited you for a new one.',
+  notGuestTitle: 'You do not have access',
+  notGuestDetail:
+    'The service is open only to people who are invited. Ask its owner for an invitation.',
   unreadableDefinition: 'Unreadable definition',
   invalidDefinition: 'Invalid definition',
   skillsPublishedThrough:

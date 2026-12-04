@@ -24,6 +24,11 @@ import {
 import type { FlagKey } from '@genai/contracts/flags';
 import {
   inputFieldsSchema,
+  isPerThousandPrice,
+  pricedUsage,
+  unitPricesFor,
+  type Event,
+  type ModelPrices,
   type PriceSpec,
   type Principal,
   type Task,
@@ -160,7 +165,24 @@ import {
   type Authenticated,
   type ClientStore,
   type WebhookDeliveryStore,
+  guestModes,
+  loginModeOf,
+  type LoginMode,
 } from '@genai/identity';
+import {
+  addGuestCost,
+  guestOfTask,
+  guestQuota,
+  endGuestsOnModeChange,
+  eraseGuest,
+  guestRunKey,
+  GuestRunSlots,
+  InMemoryAppGuests,
+  sweepGuests,
+  type AppGuestStore,
+  type GuestRunRef,
+} from './app-guests.js';
+import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
 import {
   admitConfined,
   clientCors,
@@ -319,7 +341,7 @@ import {
 import { trackedWork } from './tracked-work.js';
 import { tenantGate } from './tenant-gate.js';
 import { platformOperator, testRunnerView } from './test-runner.js';
-import { isOperator } from './rights.js';
+import { datasetContentReaders, holdsAnyRight, isOperator } from './rights.js';
 import { compiledCapabilityCache } from './compiled-capabilities.js';
 import {
   hidingInternalServices,
@@ -666,6 +688,7 @@ export interface PlatformInput {
   organizationRegistry?: { url: string; fetch?: typeof fetch };
   serviceRequirement?: (tenant: string, service: string) => ServiceRequirementShape;
   clients?: ClientStore;
+  appGuests?: AppGuestStore;
   reservedClientIds?: string[];
   hosting?: HostingRules;
   blockOrigin?: string | undefined;
@@ -1525,9 +1548,51 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const ended = new Set(['completed', 'failed', 'cancelled']);
+  const appGuests = input.appGuests ?? new InMemoryAppGuests();
+  const guestLimitOf = async (tenant: string, client: string) => {
+    const found = await clients.get(tenant, client);
+    return found && guestModes.includes(loginModeOf(found.definition))
+      ? found.definition.spec.login?.guestLimit
+      : undefined;
+  };
+  const guestSlots = new GuestRunSlots();
+  const guestRuns = new Map<string, GuestRunRef | null>();
+  const guestOfRun = async (task: string) => {
+    if (guestRuns.has(task)) return guestRuns.get(task) ?? undefined;
+    const found = (await taskStore.get(task))?.task;
+    const guest = found ? guestOfTask(found) : undefined;
+    if (guestRuns.size > 10_000) guestRuns.clear();
+    guestRuns.set(task, guest ?? null);
+    return guest;
+  };
+  const meterGuest = async (event: Pick<Event, 'task' | 'data'>) => {
+    const data = event.data as { usage?: Usage; model?: { id?: string } | string };
+    const model = typeof data.model === 'string' ? data.model : data.model?.id;
+    if (!data.usage || !model) return;
+    const guest = await guestOfRun(event.task);
+    if (!guest) return;
+    const spec = prices[model];
+    const units =
+      unitPricesFor(spec, 'chat') ??
+      (spec && !isPerThousandPrice(spec) ? Object.values(spec as ModelPrices)[0] : undefined);
+    const cost = pricedUsage(data.usage, units).costMicroNok ?? 0;
+    await addGuestCost(appGuests, guest, cost, new Date());
+  };
   const usageLog: EventLog = {
     append: async (event, scope) => {
       const stored = await tracker.log.append(event, scope);
+      if (event.type === 'kernel.usage')
+        await meterGuest(event).catch((error: unknown) =>
+          input.logger?.('guest usage not counted', { error: String(error) }),
+        );
+      if (
+        event.type === 'kernel.task.status' &&
+        ended.has(String((event.data as { status?: unknown }).status))
+      ) {
+        const guest = await guestOfRun(event.task).catch(() => undefined);
+        if (guest) guestSlots.release(guestRunKey(guest));
+        guestRuns.delete(event.task);
+      }
       if (
         event.type === 'kernel.task.status' &&
         ended.has(String((event.data as { status?: unknown }).status))
@@ -1546,7 +1611,15 @@ export const createPlatform = async (input: PlatformInput) => {
       const item = runtime.catalog.get('dataset', dataset);
       return item ? lastImportAt(config.ingestion, item) : undefined;
     },
-    modelQuota: gateQuota(async (tenant) => (await quota(tenant)).exhausted),
+    modelQuota: guestQuota(
+      gateQuota(async (tenant) => (await quota(tenant)).exhausted),
+      {
+        store: appGuests,
+        limitOf: guestLimitOf,
+        priced: (model) => prices[model] !== undefined,
+        slots: guestSlots,
+      },
+    ),
     platformTenant,
     catalogs: input.catalogs,
     secrets: input.secrets,
@@ -2294,6 +2367,15 @@ export const createPlatform = async (input: PlatformInput) => {
   };
   const conversations = input.conversations ?? new InMemoryConversationStore();
   const userProjects = input.userProjects ?? new InMemoryUserProjectStore();
+  const conversationDeleted = async (owner: { tenant: string }, id: string) => {
+    await threadErasure?.erase(owner.tenant, id);
+    // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
+    if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
+    if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
+  };
+  const guestErasure = { conversations, conversationDeleted, projects: userProjects };
+  const guestsLeft = (tenant: string, client: string, before: LoginMode, after?: LoginMode) =>
+    endGuestsOnModeChange({ ...guestErasure, store: appGuests }, tenant, client, before, after);
   /** Whether the caller owns the project, owned as its threads are: another user's is not found. */
   const ownProject = async (principal: Principal, project: string) =>
     principal.tenant !== undefined &&
@@ -2361,6 +2443,7 @@ export const createPlatform = async (input: PlatformInput) => {
   const caseSlots = evalSlots(input.evalSlots);
 
   const limiter = input.rateLimits?.limiter ?? new SlidingWindowLimiter();
+  const guestCallsPerMinute = 30;
   const headlessRagLimited = (c: { req: { method: string; path: string } }) =>
     c.req.method === 'POST' &&
     (c.req.path === '/api/mcp' ||
@@ -2376,6 +2459,22 @@ export const createPlatform = async (input: PlatformInput) => {
     const caller = await callerOf(c.req.raw);
     const tenant = caller?.principal.tenant;
     if (!caller || !tenant) return next();
+    if (caller.principal.kind === 'guest') {
+      const guest = caller.principal;
+      const decision = await limiter.take(
+        `guest:${tenant}:${guest.confinedTo?.client ?? ''}:${guest.subject}`,
+        guestCallsPerMinute,
+      );
+      if (!decision.ok)
+        return tooManyRequests(
+          c,
+          decision.retryAfterSeconds,
+          'urn:genai:problem:rate-limited',
+          'Too many requests',
+          `A guest of this app may make ${guestCallsPerMinute} calls per minute.`,
+        );
+      return next();
+    }
     const headlessRag = headlessRagLimited(c);
     if (caller.key && (headlessRag || c.req.path.startsWith('/a2a'))) {
       const perMinute = caller.key.callsPerMinute ?? defaultKeyCallsPerMinute;
@@ -2756,10 +2855,19 @@ export const createPlatform = async (input: PlatformInput) => {
       ...(testRunnerOperator ? { isOperator: testRunnerOperator } : {}),
     }),
     ...hostnameAdminHandlers(claimDeps()),
+    ...guestAdminHandlers({
+      clients,
+      definitions,
+      hosting,
+      guests: appGuests,
+      erasure: guestErasure,
+      loginChanged: guestsLeft,
+    }),
     ...frontendAdminHandlers({
       clients,
       definitions,
       hosting,
+      loginChanged: guestsLeft,
       locked: input.lockdown !== undefined,
       ...(input.reservedClientIds ? { reservedClientIds: input.reservedClientIds } : {}),
     }),
@@ -2915,6 +3023,8 @@ export const createPlatform = async (input: PlatformInput) => {
         drafts,
         convertsUploads: Boolean(input.uploadConvert),
         names: actorNames(configEntries),
+        guestName: async (tenant, client, personKey) =>
+          (await appGuests.guest(tenant, client, personKey))?.name,
         batchTasks: (tenant) => batchTasksOf(configurables.store, tenant),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
         lifecycle: (tenant, service) => lifecycleOf(configEntries, tenant, service),
@@ -2935,6 +3045,16 @@ export const createPlatform = async (input: PlatformInput) => {
         names: actorNames(configEntries),
         ...(input.lockdown ? { lockdown: input.lockdown } : {}),
         ...(input.endpoints ? { endpoints: input.endpoints } : {}),
+      });
+      registerGuestRoutes(app, {
+        admin,
+        authenticate,
+        clients,
+        definitions,
+        hosting,
+        guests: appGuests,
+        erasure: guestErasure,
+        claims: hostnameSetup.claims,
       });
       registerHostnameRoutes(app, {
         ...claimDeps(),
@@ -3201,6 +3321,15 @@ export const createPlatform = async (input: PlatformInput) => {
             (await boundServiceReads(principal, names))
           );
         },
+        mayOpenDocuments: (principal, dataset) =>
+          principal.kind !== 'guest' &&
+          (principal.confinedTo !== undefined ||
+          (principal.kind !== 'employee' && principal.kind !== 'operator') ||
+          holdsAnyRight(
+            principal,
+            config.catalog.get('dataset', dataset)?.scope ?? principal.tenant ?? '',
+            datasetContentReaders,
+          )),
         remoteFile: { origins: input.documentFileOrigins ?? [] },
         originalFile: documentOriginals(
           blobStore,
@@ -3268,12 +3397,7 @@ export const createPlatform = async (input: PlatformInput) => {
           };
         },
         ...(input.now ? { now: input.now } : {}),
-        onDeleted: async (owner, id) => {
-          await threadErasure?.erase(owner.tenant, id);
-          // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
-          if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
-          if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
-        },
+        onDeleted: conversationDeleted,
         selectAgent: async (caller, requested) => {
           const entries = await resolver.list(caller.principal);
           if (requested) {
@@ -3330,6 +3454,9 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   return {
+    sweepGuests: () => sweepGuests({ ...guestErasure, store: appGuests }, new Date()),
+    eraseGuest: (guest: { tenant: string; client: string; id: string }) =>
+      eraseGuest({ ...guestErasure, store: appGuests }, guest.tenant, guest.client, guest.id),
     kernel,
     settings,
     registry,

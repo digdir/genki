@@ -53,6 +53,13 @@ const people: Record<string, Principal> = {
     tenant,
     authorizedFor: [{ org: tenant, actions: ['use-services'] }],
   },
+  mona: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'mona',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
+  },
   ola: { kind: 'employee', issuer: 'test', subject: 'ola', tenant: other },
   entra: {
     kind: 'operator',
@@ -897,12 +904,12 @@ describe('batch runs over a document set', () => {
     const estimate = await estimateFor(env);
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
 
-    const listed = (await env.send('GET', base, 'erik')).body.data as Record<string, unknown>[];
-    const detail = (await env.send('GET', `${base}/${String(run.id)}`, 'erik')).body;
-    const json = (await env.send('GET', `${base}/${String(run.id)}/export?format=json`, 'erik'))
+    const listed = (await env.send('GET', base, 'mona')).body.data as Record<string, unknown>[];
+    const detail = (await env.send('GET', `${base}/${String(run.id)}`, 'mona')).body;
+    const json = (await env.send('GET', `${base}/${String(run.id)}/export?format=json`, 'mona'))
       .body;
     const csv = String(
-      (await env.send('GET', `${base}/${String(run.id)}/export?format=csv`, 'erik')).body,
+      (await env.send('GET', `${base}/${String(run.id)}/export?format=csv`, 'mona')).body,
     );
     const own = (await env.send('GET', `${base}/${String(run.id)}`, 'kari')).body;
 
@@ -926,7 +933,7 @@ describe('batch runs over a document set', () => {
     expect(own).toHaveProperty('tokens');
   });
 
-  it('keeps runs to their tenant and needs the right to manage services to start one', async () => {
+  it('keeps runs to their tenant and needs the right to manage services to start or read one', async () => {
     const env = await boot();
     const estimate = await estimateFor(env);
     const run = await runTo(env, { estimate: estimate.id, maxCostNok: 5 });
@@ -945,7 +952,9 @@ describe('batch runs over a document set', () => {
     expect(
       (await env.send('POST', base, 'erik', { estimate: estimate.id, maxCostNok: 5 })).status,
     ).toBe(403);
-    expect((await env.send('GET', base, 'erik')).body.data).toHaveLength(1);
+    expect((await env.send('GET', base, 'erik')).status).toBe(403);
+    expect((await env.send('GET', `${base}/${String(run.id)}`, 'erik')).status).toBe(403);
+    expect((await env.send('GET', base, 'mona')).body.data).toHaveLength(1);
   });
 });
 
@@ -1562,7 +1571,7 @@ describe('a run stored by an earlier version of the platform', () => {
 });
 
 describe('who started a batch run', () => {
-  it('stores the name of the person who starts a run and shows it to everyone', async () => {
+  it('stores the name of the person who starts a run and shows it to whoever reads the runs', async () => {
     const env = await boot();
     const estimate = await estimateFor(env);
 
@@ -1574,7 +1583,7 @@ describe('who started a batch run', () => {
       { 'actor-name': encodeURIComponent('Kari Nordmann') },
     );
     await env.settled();
-    const listed = await env.send('GET', base, 'erik');
+    const listed = await env.send('GET', base, 'mona');
 
     expect(started.body.startedByName).toBe('Kari Nordmann');
     expect((listed.body.data as Record<string, unknown>[])[0]?.startedByName).toBe('Kari Nordmann');

@@ -969,6 +969,40 @@ describe('the assistant host', () => {
     expect(screen.queryByRole('banner')).toBeNull();
   });
 
+  it('tells a guest in one line whose service it is', async () => {
+    const fetcher = signedIn(
+      nextLayout,
+      {},
+      {
+        ...kari,
+        organisation: null,
+        organisations: [],
+        guest: { owner: 'Digitaliseringsdirektoratet' },
+      },
+    );
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByText('Du er gjest. Tjenesten tilhører Digitaliseringsdirektoratet.'),
+    ).toBeTruthy();
+  });
+
+  it('shows no guest line to someone of the organisation', async () => {
+    const fetcher = signedIn(nextLayout);
+    render(
+      <LocaleProvider initialPreference="nb">
+        <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={fetcher} />
+      </LocaleProvider>,
+    );
+
+    await screen.findByRole('button', { name: 'Kari Nordmann' });
+    expect(screen.queryByText(/Du er gjest/)).toBeNull();
+  });
+
   it('names the organisation in the profile menu by the name the login gave', async () => {
     const fetcher = signedIn(
       nextLayout,

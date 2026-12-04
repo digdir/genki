@@ -65,6 +65,44 @@ const operatorOnly = problem('Only operators');
 
 const Right = z.enum(rights).openapi('PlatformRight');
 
+const LoginMode = z
+  .enum(['organisation', 'invited', 'anyone-with-id', 'open'])
+  .openapi('AppLoginMode');
+const GuestLimit = z
+  .object({
+    questionsPerDay: z.number().int().min(1).max(1000).optional(),
+    krPerDay: z.number().positive().max(10_000).optional(),
+  })
+  .openapi('GuestLimit');
+const GuestView = z
+  .object({
+    id: z.string(),
+    name: z.string().nullable(),
+    addedAt: z.string(),
+    endsAt: z.string().nullable(),
+    assurance: z.string().optional(),
+  })
+  .openapi('AppGuest');
+const InviteView = z
+  .object({
+    id: z.string(),
+    reason: z.string(),
+    createdBy: z.string(),
+    createdAt: z.string(),
+    expiresAt: z.string(),
+    guestEndsAt: z.string().nullable(),
+    usedAt: z.string().nullable(),
+  })
+  .openapi('AppInvite');
+const GuestsView = z
+  .object({
+    mode: LoginMode,
+    guestLimit: GuestLimit.nullable(),
+    guests: z.array(GuestView),
+    invites: z.array(InviteView),
+  })
+  .openapi('AppGuests');
+
 const ApiKey = z
   .object({
     id: z.string(),
@@ -1232,6 +1270,129 @@ export const accessRoutes: RouteConfig[] = withContentReasons([
       401: unauthorized,
       403: problem('Not a platform operator'),
       404: problem('No such client'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/clients/{id}/guests',
+    summary: 'Who can log in to a hosted app, its guests and its unused invites (manage-services)',
+    request: { params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }) },
+    responses: {
+      200: json(GuestsView, 'Login mode, guests and invites'),
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/clients/{id}/login',
+    summary:
+      'Choose who can log in to a hosted app (manage-services; anyone-with-id needs a platform operator; audited)',
+    description:
+      'organisation (default) lets in people with rights in the owning organisation. invited also lets in guests through one-time invite links. anyone-with-id lets in anyone with BankID or MinID as a guest. open is refused with 400 `urn:genai:problem:login-mode-not-offered`. Guest modes need `guestLimit` and a hosted client on the platform login. Switching on anyone-with-id without being a platform operator answers 403 `urn:genai:problem:operator-approval-needed`. See ADR 0086.',
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }),
+      headers: reason,
+      body: body(z.object({ mode: LoginMode, guestLimit: GuestLimit.optional() })),
+    },
+    responses: {
+      200: json(z.object({ mode: LoginMode, guestLimit: GuestLimit.nullable() }), 'Saved'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+    },
+  }),
+  createRoute({
+    method: 'post',
+    path: '/tenants/{tenant}/clients/{id}/invites',
+    summary: 'Make a one-time invite link for a guest of a hosted app (manage-services, audited)',
+    description:
+      'The link is answered once and works for one login; genki keeps only a hash of its code. 409 `urn:genai:problem:app-has-no-guests` while the app is in mode organisation.',
+    request: {
+      params: z.object({ tenant, id: pathParam('id', 'klarsprak-host') }),
+      headers: reason,
+      body: body(
+        z.object({
+          expiresInDays: z.number().int().min(1).max(30).optional(),
+          guestEndsAt: z
+            .string()
+            .optional()
+            .describe('YYYY-MM-DD: the guest is removed after this day'),
+          hostname: z.string().optional().describe('One of the app’s hostnames for the link'),
+        }),
+        false,
+      ),
+    },
+    responses: {
+      201: json(z.object({ invite: InviteView, url: z.string() }), 'Invite made'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such hosted client, or not a member of this tenant'),
+      409: problem('The app lets no guests in'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/clients/{id}/invites/{invite}',
+    summary: 'Revoke an unused invite (manage-services, audited)',
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        invite: pathParam('invite', 'b0c4f3a2'),
+      }),
+      headers: reason,
+    },
+    responses: {
+      200: json(z.object({ id: z.string() }), 'Revoked'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such invite'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/clients/{id}/guests/{guest}',
+    summary: "Set or clear a guest's end date (manage-services, audited)",
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        guest: pathParam('guest', 'a1b2c3'),
+      }),
+      headers: reason,
+      body: body(z.object({ endsAt: z.string().nullable().describe('YYYY-MM-DD, or null') })),
+    },
+    responses: {
+      200: json(GuestView, 'Saved'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such guest'),
+    },
+  }),
+  createRoute({
+    method: 'delete',
+    path: '/tenants/{tenant}/clients/{id}/guests/{guest}',
+    summary: 'Remove a guest and delete what genki keeps about them (manage-services, audited)',
+    request: {
+      params: z.object({
+        tenant,
+        id: pathParam('id', 'klarsprak-host'),
+        guest: pathParam('guest', 'a1b2c3'),
+      }),
+      headers: reason,
+    },
+    responses: {
+      200: json(z.object({ id: z.string() }), 'Removed'),
+      400: invalid,
+      401: unauthorized,
+      403: forbidden,
+      404: problem('No such guest'),
     },
   }),
   createRoute({

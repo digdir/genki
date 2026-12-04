@@ -3,12 +3,13 @@ import type { Principal } from '@genai/contracts';
 import { isParquetUpload, uploadDocumentId, uploadPrefix } from '@genai/ingest';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { enterTenant } from './access.js';
+import { enterTenant, refusedAnyRight } from './access.js';
 import { actorOf, routeOnlyActions } from './admin.js';
 import type { CatalogItem } from './catalog-registry.js';
 import { changeReasonOf } from './http.js';
 import { t } from './i18n/index.js';
 import type { PushStarted } from './ingestion.js';
+import { datasetContentReaders } from './rights.js';
 import type { PlatformModule, PlatformModuleFactory } from './platform-modules.js';
 
 export const uploadTypes: Record<string, string> = {
@@ -228,6 +229,8 @@ export const createDatasetUploadsModule =
         app.get(base, async (c) => {
           const g = await guard(c);
           if ('response' in g) return g.response;
+          const lacking = refusedAnyRight(c, g.principal, g.tenant, datasetContentReaders);
+          if (lacking) return lacking;
           const prefix = uploadPrefix(g.item.id, g.tenant);
           return c.json({
             data: (await deps.blobs.list(g.tenant, prefix)).map((b) => ({
@@ -244,6 +247,8 @@ export const createDatasetUploadsModule =
           if ('response' in g) return g.response;
           if (!people.has(g.principal.kind))
             return typedProblem(c, uploadPeopleOnlyType, 403, t('problems.uploadPeopleOnly'));
+          const lacking = refusedAnyRight(c, g.principal, g.tenant, datasetContentReaders);
+          if (lacking) return lacking;
           const name = c.req.param('name') ?? '';
           const type = uploadTypes[extname(name).toLowerCase()] ?? 'application/octet-stream';
           const found =

@@ -10,6 +10,7 @@ import { buildingBlocksMock } from './mock/building-blocks';
 import { datasetsMock } from './mock/datasets';
 import { keyPoliciesMock } from './mock/key-policies';
 import { accessMock } from './mock/access';
+import { appLoginMock, exampleGuestApps } from './mock/app-login';
 import { maskinportenMock } from './mock/maskinporten';
 import { hooksMock } from './mock/hooks';
 import { triggersMock } from './mock/triggers';
@@ -609,6 +610,7 @@ const featureMocks = {
   flags: flagsMock,
   platformStatus: platformStatusMock,
   access: accessMock,
+  appLogin: appLoginMock,
   devtools: devtoolsMock,
   settings: settingsMock,
   blocks: blocksMock,
@@ -637,6 +639,7 @@ export interface MockExtras {
   shared?: SharedService[];
   access?: AccessView;
   integrations?: IntegrationsView;
+  clients?: ClientView[];
   example?: boolean;
 }
 
@@ -1017,7 +1020,7 @@ export const mockFetch = (
           hostnames: exampleHostnames(),
           keys: exampleExtraServiceKeys(),
         }
-      : {},
+      : { clients: extras.clients ?? [] },
   );
   const batchRuns = featureMocks.batchRuns(extras.features?.batchRuns);
   let self: typeof fetch = () => Promise.resolve(notFound());
@@ -1054,6 +1057,9 @@ export const mockFetch = (
     featureMocks.access(
       extras.features?.access ??
         (example ? { people: exampleWorldPeople(), limits: exampleWorldLimits() } : undefined),
+    ),
+    featureMocks.appLogin(
+      extras.features?.appLogin ?? (example ? { apps: exampleGuestApps() } : undefined),
     ),
     featureMocks.devtools(extras.features?.devtools),
     featureMocks.settings({ catalog: exampleSettingsCatalog, ...extras.features?.settings }),

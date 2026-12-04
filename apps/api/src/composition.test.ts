@@ -959,6 +959,21 @@ describe('the composed platform', () => {
     expect(turns.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('refuses a person without a dataset right to open a document over REST, and lets one who holds the right', async () => {
+    const { app } = await boot();
+    const open = (as: string) =>
+      app.request('/api/datasets/kudos/documents/d1/file', {
+        headers: { authorization: `Bearer ${as}` },
+      });
+
+    const refused = await open('kari');
+    const allowed = await open('operator');
+
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden' });
+    expect([401, 403]).not.toContain(allowed.status);
+  });
+
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
     const { app, search } = await boot();
 

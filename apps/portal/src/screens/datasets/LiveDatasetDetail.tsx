@@ -25,7 +25,7 @@ import { prefetchSignal } from '../../api/cache';
 import { statusColors, statusKeys, type DatasetStatus } from '../../data/datasets';
 import { navigate, useAsync } from '../../hooks';
 import { useT, type PlainKey } from '../../i18n';
-import { useRights } from '../../Shell';
+import { datasetContentRights, needsRight, useRights } from '../../Shell';
 import { ErrorState, Loading } from '../../states';
 import { admissionRunsOutSoon } from './admission';
 import { backoffDelay } from './backoff';
@@ -256,6 +256,7 @@ const Loaded = ({
   const rights = useRights();
   const editable = view.editable !== false;
   const canEdit = editable && rights.has('manage-datasets');
+  const readsContent = rights.hasAny(datasetContentRights);
   const [pipelines, retryPipelines] = useAsync(
     (signal) => (editable ? api.datasets.pipelines(tenant, view.id, signal) : Promise.resolve([])),
     [api, tenant, view.id, editable],
@@ -275,9 +276,9 @@ const Loaded = ({
       : undefined;
 
   useEffect(() => {
-    if (initial.source === 'upload' && initial.editable !== false)
+    if (initial.source === 'upload' && initial.editable !== false && readsContent)
       void api.datasets.uploads(tenant, initial.id, prefetchSignal()).catch(() => undefined);
-  }, [api, tenant, initial.id, initial.source, initial.editable]);
+  }, [api, tenant, initial.id, initial.source, initial.editable, readsContent]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -721,7 +722,9 @@ const Loaded = ({
       <Tabs value={tab} onChange={(v) => changeTab(v as DetailTab)}>
         <DatasetTabs />
         <Tabs.Panel value="content">
-          {tab === 'content' ? (
+          {tab === 'content' && !readsContent ? (
+            <p className="meta">{needsRight('manage-datasets', t)}</p>
+          ) : tab === 'content' ? (
             <Content
               api={api}
               tenant={tenant}
@@ -883,7 +886,7 @@ const Loaded = ({
                   </Alert>
                 ) : null}
               </section>
-              {view.source === 'upload' ? (
+              {view.source === 'upload' && readsContent ? (
                 <Uploads
                   api={api}
                   tenant={tenant}

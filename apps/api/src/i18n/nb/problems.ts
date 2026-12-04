@@ -61,6 +61,11 @@ export const problems = defineNamespace({
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',
+  inviteRefusedTitle: 'Invitasjonen kan ikke brukes',
+  inviteRefusedDetail: 'Lenken er brukt eller har gått ut. Be den som inviterte deg om en ny.',
+  notGuestTitle: 'Du har ikke tilgang',
+  notGuestDetail:
+    'Tjenesten er bare åpen for dem som er invitert. Be den som eier den om en invitasjon.',
   unreadableDefinition: 'Definisjonen kan ikke leses',
   invalidDefinition: 'Ugyldig definisjon',
   skillsPublishedThrough:

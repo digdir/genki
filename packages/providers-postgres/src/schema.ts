@@ -66,6 +66,9 @@ const tenantTables = [
   'kept_documents',
   'kept_turns',
   'user_projects',
+  'app_guests',
+  'app_invites',
+  'app_guest_usage',
 ];
 
 const publishedTables = { definition_versions: 'tenant', config_entries: 'scope' };
@@ -126,6 +129,8 @@ const definerFunctions = [
   'replace_knowledge_orphans(jsonb)',
   'platform_knowledge_orphans()',
   'platform_dataset_drops()',
+  'ended_app_guests(timestamptz, integer)',
+  'drop_expired_app_invites(timestamptz)',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -532,6 +537,69 @@ const migrations: string[] = [
        return ended;
      end $$`,
   ...tenantIsolation('bff_sessions'),
+  `create table if not exists app_guests (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     person_key text not null,
+     issuer text not null,
+     name text,
+     assurance text,
+     invite text,
+     added_at timestamptz not null,
+     added_by text not null,
+     ends_at timestamptz,
+     removed_at timestamptz,
+     erased_at timestamptz,
+     primary key (tenant, client, id),
+     unique (tenant, client, person_key)
+   )`,
+  `create index if not exists app_guests_ends on app_guests (ends_at) where ends_at is not null`,
+  ...tenantIsolation('app_guests'),
+  `create table if not exists app_invites (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     code_hash text not null,
+     reason text not null,
+     created_by text not null,
+     created_at timestamptz not null,
+     expires_at timestamptz not null,
+     guest_ends_at timestamptz,
+     used_at timestamptz,
+     guest text,
+     primary key (tenant, client, id),
+     unique (tenant, client, code_hash)
+   )`,
+  ...tenantIsolation('app_invites'),
+  `create table if not exists app_guest_usage (
+     tenant text not null,
+     client text not null,
+     person_key text not null,
+     day date not null,
+     questions integer not null default 0,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, client, person_key, day)
+   )`,
+  ...tenantIsolation('app_guest_usage'),
+  `create or replace function ended_app_guests(p_at timestamptz, p_limit integer)
+     returns setof app_guests
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from app_guests
+         where (removed_at is null and ends_at <= p_at)
+            or (removed_at is not null and erased_at is null)
+         order by coalesce(removed_at, ends_at) limit p_limit;
+     end $$`,
+  `create or replace function drop_expired_app_invites(p_at timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; begin
+       perform require_platform_access();
+       delete from app_invites where used_at is null and expires_at <= p_at;
+       get diagnostics dropped = row_count;
+       return dropped;
+     end $$`,
   `create table if not exists request_leases (
      tenant text not null,
      name text not null,

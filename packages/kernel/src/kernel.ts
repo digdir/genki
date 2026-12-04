@@ -794,7 +794,12 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     if (!decision.allow) throw new KernelError('forbidden', decision.reason);
     if (!parent && stopping) throw new KernelError('server_stopped', 'the server is stopping');
     if (!parent) {
-      const spent = await options.quota?.({ tenant, capability: capability.descriptor.id });
+      const spent = await options.quota?.({
+        tenant,
+        capability: capability.descriptor.id,
+        principal,
+        run: true,
+      });
       if (spent) throw new KernelError('quota_exhausted', spent);
     }
     const depth = parent ? parent.depth + 1 : 0;
