@@ -926,7 +926,13 @@ const runtime = await createRuntime({
   secrets,
   vault,
   settings,
-  ...(db ? { configEntries: db.configEntries, datasetDrops: db.datasetDrops } : {}),
+  ...(db
+    ? {
+        configEntries: db.configEntries,
+        datasetDrops: db.datasetDrops,
+        stateAccounts: db.stateAccounts,
+      }
+    : {}),
   definitions: (plugins, sharedSkill) =>
     db
       ? new PostgresDefinitionStore(
@@ -1202,6 +1208,7 @@ const stateLease = leases?.lease('genai-worker-state-register');
 const stateJob = db
   ? {
       configEntries: db.configEntries,
+      stateAccounts: db.stateAccounts,
       guard: stateRegisterGuard(),
       kudos: kudosClient({ profile: kudosProd }),
       log,
@@ -1218,9 +1225,19 @@ const stateRegister = stateJob
     })
   : undefined;
 if (stateJob)
-  void syncRegisterAtStart({ ...stateJob, ...(stateLease ? { lease: stateLease } : {}) }).catch(
-    (error: unknown) => log('state register sync failed', { error: String(error) }),
-  );
+  void syncRegisterAtStart({
+    ...stateJob,
+    // During a deploy the replica being replaced holds the lease for a few minutes.
+    ...(stateLease
+      ? {
+          lease: stateLease,
+          leaseRetry: {
+            times: 12,
+            wait: () => new Promise<void>((done) => setTimeout(done, 5 * 60_000).unref()),
+          },
+        }
+      : {}),
+  }).catch((error: unknown) => log('state register sync failed', { error: String(error) }));
 
 const sweepLease = leases?.lease('genai-worker-provider-objects');
 const providerObjectSweep = db

@@ -92,14 +92,14 @@ const osloDay = (iso: string) =>
 const norwegianDate = (day: string) => day.split('-').reverse().join('.');
 
 /** Lower case without accents, and every run of other characters than letters and digits as one space. */
-const fold = (text: string) =>
+export const foldName = (text: string) =>
   text
     .normalize('NFKD')
     .replace(/\p{M}+/gu, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
-const words = (text: string) => fold(text).split(' ').filter(Boolean);
+export const nameWords = (text: string) => foldName(text).split(' ').filter(Boolean);
 
 interface Listed {
   orgnr: string;
@@ -278,19 +278,19 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
     if (!args.name) throw new Refusal('find needs a name');
     const view = await registerOn(args.date);
     if (!view) throw new Refusal('find works from the register, which starts on its first version');
-    const query = fold(args.name);
-    const asked = [...new Set(words(args.name))];
+    const query = foldName(args.name);
+    const asked = [...new Set(nameWords(args.name))];
     const children = childrenOf(view.units);
     const namesOf = (u: RegisterUnit) =>
       [u.name, names[u.orgnr]?.display, names[u.orgnr]?.abbreviation].filter(
         (n): n is string => typeof n === 'string' && n.length > 0,
       );
-    const exact = view.units.filter((u) => namesOf(u).some((n) => fold(n) === query));
+    const exact = view.units.filter((u) => namesOf(u).some((n) => foldName(n) === query));
     const partial =
       exact.length > 0 || asked.length === 0
         ? []
         : view.units.filter((u) => {
-            const own = namesOf(u).flatMap(words);
+            const own = namesOf(u).flatMap(nameWords);
             return asked.every((w) => own.some((o) => o.startsWith(w)));
           });
     const found = exact.length > 0 ? exact : partial;

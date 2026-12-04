@@ -1,0 +1,401 @@
+import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
+import { z } from 'zod';
+import { accountsSource } from './state-accounts.js';
+import {
+  accountsFilters,
+  codeKinds,
+  kroner,
+  type AccountsCode,
+  type AccountsFilter,
+  type AppropriationRow,
+  type CodeKind,
+  type GroupBy,
+  type StateAccountsStore,
+  type StoredYear,
+} from './state-accounts-store.js';
+import { accountsCredit, foldName, nameWords } from './state-organisation-tool.js';
+
+/** The platform's numbers tool over DFØ's state accounts and appropriations (ADR 0082). */
+
+export const stateAccountsToolRef = 'state-accounts@1';
+
+export interface StateAccountsDeps {
+  store: StateAccountsStore;
+}
+
+const maxGroups = 50;
+const defaultGroups = 20;
+const maxCodes = 30;
+
+const list = (pattern: RegExp, what: string) =>
+  z.array(z.string().regex(pattern, what)).min(1).max(50).optional();
+
+const filters = z.strictObject({
+  agency: list(/^\d{9}$/, 'an org number is nine digits').describe(
+    "Agencies' org numbers; find them with state-organisation's find",
+  ),
+  agency_ministry: list(/^\d{2}$/, 'a ministry code is two digits').describe(
+    'The ministry the booking agency belonged to that year, by its two-digit code in the accounts',
+  ),
+  budget_ministry: list(/^\d{2}$/, 'a ministry code is two digits').describe(
+    'The ministry whose chapter paid, by its two-digit code in the accounts',
+  ),
+  chapter: list(/^\d{4}$/, 'a chapter is four digits').describe('Chapters, such as 1540'),
+  post: list(/^\d{6}$/, 'a post is six digits: its chapter and its post').describe(
+    'Posts as chapter and post, six digits, such as 154023',
+  ),
+  artskonto: list(/^\d{3}$/, 'an artskonto is three digits').describe(
+    'Account types, three digits, such as 670',
+  ),
+  kontogruppe: list(/^\d{2}$/, 'a kontogruppe is two digits').describe(
+    'Account groups, two digits, such as 67',
+  ),
+});
+
+const period = z
+  .string()
+  .regex(/^\d{4}(-(0[1-9]|1[0-2]))?$/, 'a period is YYYY or YYYY-MM')
+  .optional();
+
+const input = z.strictObject({
+  action: z
+    .enum(['sum', 'codes', 'budget'])
+    .describe(
+      'sum: the amount for fixed filters; codes: find chapters, posts, account types, agencies and ministries by word; budget: what Stortinget appropriated on a chapter or post against what was spent',
+    ),
+  year: z.number().int().min(2014).max(2100).optional().describe('One accounting year'),
+  from: period.describe('For sum: the first year or month, YYYY or YYYY-MM'),
+  to: period.describe('For sum: the last year or month, YYYY or YYYY-MM'),
+  filters: filters.optional(),
+  group_by: z
+    .enum([...accountsFilters, 'year', 'month'])
+    .optional()
+    .describe('For sum: split the amount by one field, the largest first'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(maxGroups)
+    .optional()
+    .describe(`For sum with group_by: how many groups to list, ${defaultGroups} by default`),
+  words: z.string().min(1).max(200).optional().describe('For codes: words or a code to look up'),
+  kind: z.enum(codeKinds).optional().describe('For codes: one kind of code only'),
+});
+
+type Input = z.infer<typeof input>;
+
+class Refusal extends Error {}
+
+const filterKind: Record<AccountsFilter, CodeKind> = {
+  agency: 'agency',
+  agency_ministry: 'agency_ministry',
+  budget_ministry: 'budget_ministry',
+  chapter: 'chapter',
+  post: 'post',
+  artskonto: 'artskonto',
+  kontogruppe: 'kontogruppe',
+};
+
+const monthText = (p: number) => `${Math.floor(p / 100)}-${String(p % 100).padStart(2, '0')}`;
+const periodOf = (text: string, end: boolean) =>
+  text.length === 4 ? Number(text) * 100 + (end ? 12 : 1) : Number(text.replace('-', ''));
+
+const cite = (from: number, to: number) => {
+  const span =
+    from === to
+      ? monthText(from)
+      : Math.floor(from / 100) === Math.floor(to / 100) && from % 100 === 1 && to % 100 === 12
+        ? String(Math.floor(from / 100))
+        : `${monthText(from)}–${monthText(to)}`;
+  return {
+    nb: `Kilde: ${accountsSource} (DFØ), ${span}.`,
+    en: `Source: ${accountsSource} (DFØ), ${span}.`,
+  };
+};
+
+const preliminaryNote = (years: StoredYear[]) => {
+  const open = years.filter((y) => !y.final);
+  if (open.length === 0) return undefined;
+  return `Preliminary: ${open
+    .map((y) => `${y.year} (read up to ${monthText(y.period)})`)
+    .join(
+      ', ',
+    )}. DFØ confirms December at the end of April the year after; until then the figures can change.`;
+};
+
+const budgetCaveat = {
+  nb: 'Brukt over eller under bevilgningen er ingen vurdering i seg selv: merinntekter, overføringer og fullmakter kan gi rom for mer, og «overføres» er det DFØ oppgir kan overføres, ikke bevilgning minus brukt.',
+  en: 'Spending above or below the appropriation is not a verdict in itself: extra income, carry-overs and authorisations can allow more, and "carried out" is what DFØ gives as may be carried to the next year, not the appropriation minus what was spent.',
+};
+
+const nameOf = (codes: AccountsCode[]) => {
+  // The latest year's name wins.
+  const names = new Map<string, string>();
+  for (const c of [...codes].sort((a, b) => a.year - b.year))
+    names.set(`${c.kind}:${c.code}`, c.name);
+  return (kind: CodeKind, code: string) => names.get(`${kind}:${code}`);
+};
+
+export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> => {
+  /**
+   * Every year of the span, stored; one that is not refuses: no data is never 0 kr. A span that
+   * starts after the last stored month, or names a month after it, refuses too; a whole year
+   * (`toIsYear`) gives what is stored so far, marked preliminary.
+   */
+  const storedYears = async (from: number, to: number, toIsYear: boolean) => {
+    const stored = new Map((await deps.store.years()).map((y) => [y.year, y]));
+    const years: StoredYear[] = [];
+    for (let y = Math.floor(from / 100); y <= Math.floor(to / 100); y += 1) {
+      const kept = stored.get(y);
+      if (!kept)
+        throw new Refusal(
+          `no data for ${y}: the state accounts for ${y} are not stored${stored.size === 0 ? ' yet' : ''}. Say that the figures are not available; never give 0 kr.`,
+        );
+      years.push(kept);
+    }
+    const last = years.at(-1);
+    if (last && (from > last.period || (to > last.period && !toIsYear)))
+      throw new Refusal(`no data after ${monthText(last.period)}: that is the latest month stored`);
+    return years;
+  };
+
+  const usedCodes = async (years: number[], given: Partial<Record<AccountsFilter, string[]>>) => {
+    const entries = Object.entries(given) as [AccountsFilter, string[]][];
+    if (entries.length === 0) return [];
+    const name = nameOf(
+      await deps.store.codes(
+        years,
+        entries.map(([filter]) => filterKind[filter]),
+      ),
+    );
+    return entries.flatMap(([filter, codes]) =>
+      codes.map((code) => ({
+        filter,
+        code,
+        name: name(filterKind[filter], code) ?? null,
+      })),
+    );
+  };
+
+  const sum = async (args: Input) => {
+    const fromText = args.from ?? (args.year ? String(args.year) : undefined);
+    const toText = args.to ?? (args.year ? String(args.year) : fromText);
+    if (!fromText || !toText) throw new Refusal('sum needs a year, or from and to');
+    const from = periodOf(fromText, false);
+    const to = periodOf(toText, true);
+    if (from > to) throw new Refusal('from comes after to');
+    const years = await storedYears(from, to, toText.length === 4);
+    const given = (args.filters ?? {}) as Partial<Record<AccountsFilter, string[]>>;
+    const groupBy = args.group_by as GroupBy | undefined;
+    const result = await deps.store.sum({
+      from,
+      to,
+      filters: given,
+      ...(groupBy ? { groupBy } : {}),
+      limit: args.limit ?? defaultGroups,
+    });
+    const yearNumbers = years.map((y) => y.year);
+    const codes = await usedCodes(yearNumbers, given);
+    const groupKind =
+      groupBy && groupBy !== 'year' && groupBy !== 'month' ? filterKind[groupBy] : undefined;
+    const name = groupKind ? nameOf(await deps.store.codes(yearNumbers, [groupKind])) : undefined;
+    const notes = [
+      'Expenses are the rows on chapters below 3000, income the rows on chapters from 3000, shown as a positive amount (the accounts book income as negative).',
+      result.noChapterRows > 0
+        ? `${result.noChapterRows} rows the filters matched are on the capital accounts, which have no chapter: they are left out of both sums.`
+        : undefined,
+      given.agency_ministry
+        ? 'agency_ministry is the ministry the booking agency belonged to that year, by the accounts.'
+        : undefined,
+      given.budget_ministry
+        ? 'budget_ministry is the ministry whose chapters paid, whichever agency booked the rows.'
+        : undefined,
+      result.rows === 0 ? 'No rows match these filters in this period.' : undefined,
+      preliminaryNote(years),
+    ].filter(Boolean);
+    return {
+      period: { from: monthText(from), to: monthText(to) },
+      cite: cite(from, to),
+      filters: given,
+      codes_used: codes,
+      preliminary: years.some((y) => !y.final),
+      expenses: kroner(result.expensesMilli),
+      income: kroner(-result.incomeMilli),
+      rows: result.rows,
+      ...(result.groups
+        ? {
+            group_by: groupBy,
+            groups: result.groups.map((g) => ({
+              key: g.key,
+              ...(name ? { name: name(groupKind as CodeKind, g.key) ?? null } : {}),
+              expenses: kroner(g.expensesMilli),
+              income: kroner(-g.incomeMilli),
+              rows: g.rows,
+            })),
+            group_count: result.groupCount,
+          }
+        : {}),
+      note: notes.join(' '),
+    };
+  };
+
+  const codes = async (args: Input) => {
+    if (!args.words) throw new Refusal('codes needs words');
+    const stored = await deps.store.years();
+    const year = args.year ?? stored.at(-1)?.year;
+    const kept = stored.find((y) => y.year === year);
+    if (year === undefined || !kept)
+      throw new Refusal(`no data for ${year ?? 'any year'}: the state accounts are not stored`);
+    const all = await deps.store.codes([year], args.kind ? [args.kind] : undefined);
+    const query = foldName(args.words);
+    const asked = [...new Set(nameWords(args.words))];
+    const code = args.words.trim();
+    const found = all.filter((c) => {
+      if (c.code === code || foldName(c.name) === query) return true;
+      const own = nameWords(c.name);
+      return asked.length > 0 && asked.every((w) => own.some((n) => n.startsWith(w)));
+    });
+    const sorted = found.sort(
+      (a, b) =>
+        codeKinds.indexOf(a.kind) - codeKinds.indexOf(b.kind) || a.code.localeCompare(b.code),
+    );
+    const to = kept.final ? year * 100 + 12 : kept.period;
+    return {
+      period: { from: `${year}-01`, to: monthText(to) },
+      cite: cite(year * 100 + 1, to),
+      year,
+      preliminary: !kept.final,
+      codes: sorted.slice(0, maxCodes).map((c) => ({ kind: c.kind, code: c.code, name: c.name })),
+      note: [
+        found.length === 0
+          ? 'No code has these words. Try a shorter word or another kind.'
+          : found.length > maxCodes
+            ? `${found.length} codes match; the first ${maxCodes} are listed. Use more words or a kind.`
+            : 'Name the codes you use in the answer.',
+        preliminaryNote([kept]),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  };
+
+  const budget = async (args: Input) => {
+    if (!args.year) throw new Refusal('budget needs a year');
+    const given = (args.filters ?? {}) as Partial<Record<AccountsFilter, string[]>>;
+    if (given.agency || given.agency_ministry)
+      throw new Refusal(
+        'budget compares by chapter, post or budget_ministry only: the appropriations have no agency. Spent counts every agency that booked on the chapter or post.',
+      );
+    const other = (['artskonto', 'kontogruppe'] as const).find((f) => given[f]);
+    if (other) throw new Refusal(`budget takes no ${other} filter: appropriations are per post`);
+    if (!given.chapter && !given.post && !given.budget_ministry)
+      throw new Refusal('budget needs a chapter, a post or a budget_ministry');
+    const year = args.year;
+    const [stored] = await storedYears(year * 100 + 1, year * 100 + 12, true);
+    if (!(await deps.store.appropriationsRead()))
+      throw new Refusal('no data: the appropriations are not stored yet');
+    const rows = await deps.store.appropriations({
+      year,
+      ...(given.chapter ? { chapter: given.chapter.map(Number) } : {}),
+      ...(given.post ? { post: given.post.map(Number) } : {}),
+      ...(given.budget_ministry ? { budgetMinistry: given.budget_ministry } : {}),
+    });
+    if (rows.length === 0)
+      throw new Refusal(
+        `no appropriation in ${year} for these filters: check the codes with codes`,
+      );
+    const posts = new Map<number, AppropriationRow[]>();
+    for (const r of rows) posts.set(r.post, [...(posts.get(r.post) ?? []), r]);
+    const spent = await deps.store.sum({
+      from: year * 100 + 1,
+      to: year * 100 + 12,
+      filters: { post: [...posts.keys()].map((p) => String(p).padStart(6, '0')) },
+      groupBy: 'post',
+      limit: posts.size,
+    });
+    const spentBy = new Map((spent.groups ?? []).map((g) => [Number(g.key), g]));
+    const name = nameOf(await deps.store.codes([year], ['chapter', 'post']));
+    const codesUsed = await usedCodes([year], given);
+    const parts = [...posts].map(([post, decisions]) => {
+      const postCode = String(post).padStart(6, '0');
+      const chapterCode = postCode.slice(0, 4);
+      const sumOf = (pick: (r: AppropriationRow) => bigint, keep = (_: AppropriationRow) => true) =>
+        decisions.filter(keep).reduce((t, r) => t + pick(r), 0n);
+      const isSaldert = (r: AppropriationRow) => /saldert budsjett/i.test(r.decision);
+      const isCarry = (r: AppropriationRow) => /^overf/i.test(r.decision);
+      const total = sumOf((r) => r.milli);
+      const income = Math.floor(post / 100) >= 3000;
+      const booked = spentBy.get(post);
+      const accounts = booked ? (income ? -booked.incomeMilli : booked.expensesMilli) : 0n;
+      return {
+        weight: total < 0n ? -total : total,
+        post: {
+          post: postCode,
+          name: name('post', postCode) ?? null,
+          chapter: chapterCode,
+          chapter_name: name('chapter', chapterCode) ?? null,
+          kind: income ? 'income' : 'expense',
+          saldert: kroner(sumOf((r) => r.milli, isSaldert)),
+          changes: decisions
+            .filter((r) => !isSaldert(r) && !isCarry(r) && r.milli !== 0n)
+            .map((r) => ({ decision: r.decision, amount: kroner(r.milli) })),
+          carried_in: kroner(sumOf((r) => r.carryInMilli)),
+          total: kroner(total),
+          [income ? 'taken_in' : 'spent']: kroner(accounts),
+          total_minus_accounts: kroner(total - accounts),
+          carried_out_by_dfo: kroner(sumOf((r) => r.carryOutMilli)),
+        },
+      };
+    });
+    parts.sort((a, b) => (b.weight > a.weight ? 1 : b.weight < a.weight ? -1 : 0));
+    const notes = [
+      'Spent counts every agency that booked on the post, not one agency.',
+      'Income posts (chapters from 3000) give taken_in, shown as a positive amount.',
+      parts.length > maxGroups
+        ? `${parts.length} posts match; the ${maxGroups} largest are listed.`
+        : undefined,
+      preliminaryNote(stored ? [stored] : []),
+    ].filter(Boolean);
+    return {
+      period: { from: `${year}-01`, to: `${year}-12` },
+      cite: cite(year * 100 + 1, year * 100 + 12),
+      filters: given,
+      codes_used: codesUsed,
+      preliminary: !stored?.final,
+      posts: parts.slice(0, maxGroups).map((p) => p.post),
+      caveat: budgetCaveat,
+      note: notes.join(' '),
+    };
+  };
+
+  return {
+    name: 'state-accounts',
+    version: '1',
+    description:
+      "The Norwegian state's accounts from DFØ's Statsregnskapet, every month since 2014, and Stortinget's appropriations. A row is one month, one agency, one chapter and post, one account type (artskonto, in a kontogruppe) and an amount: there are no projects, contracts or suppliers, so a question about one system or project can be answered only when a chapter or post is named for it; otherwise say the accounts are not broken down that way. First turn words into codes with codes (such as consultants into artskonto codes), and agency names into org numbers with state-organisation's find. Then sum adds the amounts for fixed filters, split by one field with group_by; budget gives a year's appropriation on a chapter or post, every part of it, against what was spent. Never add up numbers yourself: ask the tool. Name the codes you used. Say when a year is preliminary. An answer that uses this tool ends with its cite line and its credit line, in the answer's language.",
+    input,
+    run: async (args): Promise<ToolResult> => {
+      try {
+        const result =
+          args.action === 'sum'
+            ? await sum(args)
+            : args.action === 'codes'
+              ? await codes(args)
+              : await budget(args);
+        const answer = { source: `${accountsSource} (DFØ)`, ...result, credit: accountsCredit };
+        return {
+          parts: [
+            {
+              mime: 'application/json',
+              body: { kind: 'json', json: answer },
+              meta: { untrusted: true },
+            },
+          ],
+        };
+      } catch (error) {
+        if (error instanceof Refusal) return errorResult(`state-accounts: ${error.message}`);
+        throw error;
+      }
+    },
+  };
+};

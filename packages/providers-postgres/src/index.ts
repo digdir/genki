@@ -18,6 +18,7 @@ import { PostgresWebhookDeliveries } from './webhook-deliveries.js';
 import { PostgresProviderObjects } from './provider-objects.js';
 import { PostgresTriggerRuns } from './trigger-runs.js';
 import { PostgresConfigEntries } from './config-entries.js';
+import { PostgresStateAccounts } from './state-accounts.js';
 import { PostgresConnections } from './connections.js';
 import {
   PostgresCandidateStore,
@@ -90,6 +91,7 @@ export {
   PostgresThreadRetention,
 } from './retention.js';
 export { PostgresConfigEntries, type PostgresConfigEntry } from './config-entries.js';
+export { PostgresStateAccounts, stateAccountsSumTimeoutMs } from './state-accounts.js';
 export { PostgresConnections } from './connections.js';
 export { PostgresDatasetDrops, type DatasetDropRow } from './dataset-drops.js';
 export { PostgresKnowledgeOrphans, type KnowledgeOrphanRow } from './knowledge-orphans.js';
@@ -257,6 +259,7 @@ export const createPostgresStores = async (
     triggerRuns: new PostgresTriggerRuns(pool),
     providerObjects: new PostgresProviderObjects(pool),
     configEntries: new PostgresConfigEntries(pool),
+    stateAccounts: new PostgresStateAccounts(pool),
     ingestionExecutions: new PostgresIngestionExecutions(pool),
     datasetDrops: new PostgresDatasetDrops(pool),
     knowledgeOrphans: new PostgresKnowledgeOrphans(pool),

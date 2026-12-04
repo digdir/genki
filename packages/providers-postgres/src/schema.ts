@@ -84,6 +84,11 @@ const platformTables = [
   'rate_limit_windows',
   'usage_marks',
   'currency_rates',
+  'state_accounts_rows',
+  'state_accounts_years',
+  'state_accounts_codes',
+  'state_appropriations',
+  'state_appropriations_read',
 ];
 
 const definerFunctions = [
@@ -1409,6 +1414,60 @@ const migrations: string[] = [
   `alter table kept_documents add column if not exists project_id text`,
   `create index if not exists kept_documents_project on kept_documents (tenant, project_id)
      where project_id is not null`,
+  // DFØ's state accounts and appropriations, every row, for state-accounts@1 (ADR 0082). Open data,
+  // the same for every organisation: platform tables without a tenant, like currency_rates.
+  `create table if not exists state_accounts_rows (
+     year smallint not null,
+     period integer not null,
+     agency text not null,
+     agency_ministry text not null,
+     budget_ministry text not null,
+     chapter smallint,
+     post integer,
+     artskonto text not null,
+     kontogruppe text not null,
+     kontoklasse text not null,
+     amount numeric(18, 3) not null
+   )`,
+  `create index if not exists state_accounts_rows_agency on state_accounts_rows (year, agency)`,
+  `create index if not exists state_accounts_rows_post on state_accounts_rows (year, chapter, post)`,
+  `create index if not exists state_accounts_rows_budget
+     on state_accounts_rows (year, budget_ministry)`,
+  `create index if not exists state_accounts_rows_agency_ministry
+     on state_accounts_rows (year, agency_ministry)`,
+  `create table if not exists state_accounts_years (
+     year smallint primary key,
+     period integer not null,
+     read_at timestamptz not null,
+     hash text not null,
+     rows integer not null,
+     final boolean not null
+   )`,
+  `create table if not exists state_accounts_codes (
+     year smallint not null,
+     kind text not null,
+     code text not null,
+     name text not null,
+     primary key (year, kind, code)
+   )`,
+  `create table if not exists state_appropriations (
+     year smallint not null,
+     grant_period integer not null,
+     budget_ministry text not null,
+     chapter smallint not null,
+     post integer not null,
+     decision text not null,
+     amount numeric(18, 3) not null,
+     carry_out numeric(18, 3) not null,
+     carry_in numeric(18, 3) not null
+   )`,
+  `create index if not exists state_appropriations_post on state_appropriations (year, chapter, post)`,
+  `create table if not exists state_appropriations_read (
+     id boolean primary key default true check (id),
+     read_at timestamptz not null,
+     hash text not null,
+     rows integer not null
+   )`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,
