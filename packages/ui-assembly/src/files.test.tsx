@@ -242,7 +242,7 @@ describe('the reading line while a file sent with a question is read (#1316)', (
     answer: { id: 'a1', text: 'Fristen er 1. mars.', sources: [], citations: [], noAnswer: false },
   };
 
-  it('the hosted assistant shows «Leser <file> · N s» from send until the first step or text', async () => {
+  it('the hosted assistant shows «Leser <file> · N s» from send while the file is read, counting up', async () => {
     const { api, go } = waitingApi([{ type: 'text', text: 'Fristen er 1. mars.' }, done]);
     draw(api);
     await sendWith('Hva sier rapporten?', [pdf('rapport.pdf')]);
