@@ -44,29 +44,15 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-/**
- * The document types a service's question takes: those it accepts that genki reads, PDF and Word
- * only where a worker reads them (`converted`).
- */
+/** Every document type genki reads, not `input.accepts`; PDF and Word only with a worker (#1312). */
 export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
-): string[] => {
-  const s = (spec ?? {}) as { input?: { accepts?: unknown } };
+): string[] =>
   // `uploads.conversation`, or the old `knowledge.runtimeDocuments` read the same way (#1170 Q11).
-  if (!takesConversationFiles(spec)) return [];
-  const accepts = Array.isArray(s.input?.accepts) ? s.input.accepts : [];
-  return [
-    ...new Set(
-      accepts.flatMap((a) => {
-        const type = typeof a === 'string' ? (a.split(';')[0]?.trim().toLowerCase() ?? '') : '';
-        return readableTypes.has(type) && (converted || !convertedTypes.includes(type))
-          ? [type]
-          : [];
-      }),
-    ),
-  ];
-};
+  takesConversationFiles(spec)
+    ? [...readableTypes].filter((type) => converted || !convertedTypes.includes(type))
+    : [];
 
 export const runtimeMediaTypes = (spec: unknown): string[] => {
   const accepts = (spec as { input?: { accepts?: unknown } } | undefined)?.input?.accepts;
