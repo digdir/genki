@@ -199,12 +199,13 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     ) as HTMLElement;
     const group = await within(box).findByRole('list', { name: 'Plattformverktøy' });
 
+    const sourceFacts = within(group).getByRole('button', { name: 'Legg til Fakta om kildene' });
+    expect(sourceFacts.getAttribute('aria-disabled')).toBe('true');
     expect(
-      within(group)
-        .getByRole('button', { name: 'Legg til Fakta om kildene' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
+      document.getElementById(sourceFacts.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Legg til en dokumentsamling under Slår opp i først.');
     fireEvent.click(within(group).getByRole('button', { name: 'Legg til Statens organisasjon' }));
     await waitFor(() => expect(drafts.at(-1)?.tools).toEqual(['state-organisation@1']));
+    expect(await screen.findByRole('button', { name: 'Fjern Statens organisasjon' })).toBeTruthy();
   });
 });

@@ -102,6 +102,7 @@ export const v3Setup = defineNamespace({
   groupKnowledge: 'Document collections',
   groupTools: 'Tools',
   groupPlatformTools: 'Platform tools',
+  platformToolNeedsDataset: 'Add a document collection under Looks up first.',
   nothingToAdd: 'Everything in the Catalogue is added.',
   noHits: 'No matches.',
 

@@ -17,8 +17,9 @@ import { datasetName } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
 import { SetupRow, SetupSection, useOpenRow } from './setup-parts';
 
-export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description'>) =>
-  tool.description || tool.name;
+/** An integration's tool is titled by its description; a platform tool has a name of its own. */
+export const toolTitle = (tool: Pick<ToolOption, 'name' | 'description' | 'platform'>) =>
+  tool.platform ? tool.name : tool.description || tool.name;
 
 const Picker = () => {
   const t = useT();
@@ -115,7 +116,7 @@ const Picker = () => {
                 <span className="v3-setup-catalog-name">
                   <span>{x.name}</span>
                   <span className="v3-setup-row-meta" id={reasonId}>
-                    {reasonId ? t('setup.platformToolNeedsDataset') : x.description}
+                    {reasonId ? t('v3Setup.platformToolNeedsDataset') : x.description}
                   </span>
                 </span>
                 {add(x.name, () => patch((cur) => withTool(cur.spec, x.ref, true)), reasonId)}
@@ -249,9 +250,11 @@ export const SourcesSection = () => {
                 label={name}
                 meta={
                   tool
-                    ? tool.description
-                      ? tool.name
-                      : undefined
+                    ? tool.platform
+                      ? tool.description
+                      : tool.description
+                        ? tool.name
+                        : undefined
                     : ref === 'rag@1'
                       ? t('v3Setup.toolSearchWhat')
                       : builtIn(ref)?.reach

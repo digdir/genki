@@ -102,6 +102,7 @@ export const v3Setup = defineNamespace({
   groupKnowledge: 'Dokumentsamlinger',
   groupTools: 'Verktøy',
   groupPlatformTools: 'Plattformverktøy',
+  platformToolNeedsDataset: 'Legg til en dokumentsamling under Slår opp i først.',
   nothingToAdd: 'Alt i Katalog er lagt til.',
   noHits: 'Ingen treff.',
 
