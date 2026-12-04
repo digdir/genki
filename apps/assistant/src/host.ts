@@ -1,6 +1,7 @@
 import type { Locale } from '@genai/i18n';
 import type { RefBlockPayload, ShellSizes } from '@genai/ui-assembly';
 import type { AssistantLayout } from '@genai/ui-blocks/builder';
+import type { Decorations } from '@genai/ui-blocks/seasonal';
 import type { ComponentType, ReactNode } from 'react';
 import type { InterfaceLooks } from './looks.js';
 
@@ -43,6 +44,7 @@ export interface HostTheme {
   css: string | null;
   colorScheme: 'light' | 'dark' | 'auto';
   shell?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const themeStylesheet = (css: string) =>

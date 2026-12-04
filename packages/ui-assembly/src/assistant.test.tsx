@@ -5382,6 +5382,38 @@ describe('a year field’s values', () => {
 });
 
 describe('in a host’s preview', () => {
+  it('hangs the Christmas lights but lets no snow fall over the host’s page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 10, 12));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+    const drawn = async (frameWidth: number | undefined) => {
+      render(
+        <Assistant
+          api={fakeApi().api}
+          layout={fromTemplate('knowledge-assistant-next').layout}
+          service="ka"
+          tenant="digdir"
+          decorations={{ christmas: true }}
+          frameWidth={frameWidth}
+        />,
+      );
+      await screen.findByRole('textbox', { name: questionField });
+      const found = {
+        lights: document.querySelector('.christmas-lights') !== null,
+        snow: document.querySelector('.christmas-snow') !== null,
+      };
+      cleanup();
+      return found;
+    };
+
+    expect(await drawn(1280)).toEqual({ lights: true, snow: false });
+    expect(await drawn(undefined)).toEqual({ lights: true, snow: true });
+  });
+
   it('draws no `h1` and no main landmark of its own, since the page is the host’s', async () => {
     const { api } = fakeApi();
     render(

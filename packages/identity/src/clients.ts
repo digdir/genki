@@ -67,6 +67,36 @@ export const maxHostnames = 4;
 
 export const hostedOrigin = (name: string) => `https://${name}`;
 
+export const loginModes = ['organisation', 'invited', 'anyone-with-id', 'open'] as const;
+export type LoginMode = (typeof loginModes)[number];
+
+/** The modes that let people outside the owning organisation in, each as a guest of one app. */
+export const guestModes: readonly LoginMode[] = ['invited', 'anyone-with-id'];
+
+/** Modes only a platform operator switches on. */
+export const operatorLoginModes: readonly LoginMode[] = ['anyone-with-id', 'open'];
+
+export const openModeRefused =
+  'an app open without login is not offered: genki cannot yet run a service without storing the conversation, and has no client address it can trust for a per-address limit';
+
+export const maxGuestQuestionsPerDay = 1000;
+export const maxGuestKrPerDay = 10_000;
+
+export const defaultGuestQuestionsPerDay = 50;
+export const maxGuestRunsAtOnce = 2;
+
+const guestLimit = z.strictObject({
+  questionsPerDay: z
+    .number()
+    .int()
+    .min(1)
+    .max(maxGuestQuestionsPerDay)
+    .default(defaultGuestQuestionsPerDay),
+  krPerDay: z.number().positive().max(maxGuestKrPerDay).optional(),
+});
+
+export type GuestLimit = z.output<typeof guestLimit>;
+
 export const clientDefinition = z
   .strictObject({
     apiVersion: z.literal('genai/v1'),
@@ -111,6 +141,12 @@ export const clientDefinition = z
         .array(z.strictObject({ hostname, environment: environmentName.default('prod') }))
         .max(maxHostnames)
         .optional(),
+      login: z
+        .strictObject({
+          mode: z.enum(loginModes).default('organisation'),
+          guestLimit: guestLimit.optional(),
+        })
+        .optional(),
     }),
   })
   .superRefine((client, ctx) => {
@@ -149,6 +185,23 @@ export const clientDefinition = z
           message: `the client may not use the environment ${n.environment}`,
         });
     });
+    const mode = client.spec.login?.mode ?? 'organisation';
+    if (mode === 'open')
+      ctx.addIssue({ code: 'custom', path: ['spec', 'login', 'mode'], message: openModeRefused });
+    if (guestModes.includes(mode)) {
+      if (!client.spec.hosted || client.spec.oidc)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['spec', 'login', 'mode'],
+          message: 'guests log in only to a hosted client on genki’s platform login, without oidc',
+        });
+      if (!client.spec.login?.guestLimit)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['spec', 'login', 'guestLimit'],
+          message: 'an app that lets guests in needs a limit per guest',
+        });
+    }
     if (client.spec.kind !== 'browser') return;
     if (!client.spec.oidc && !client.spec.hosted)
       ctx.addIssue({
@@ -261,6 +314,9 @@ const withHostedOrigins = (definition: ClientDefinition): ClientDefinition => {
   const own = (definition.spec.hostnames ?? []).map((n) => hostedOrigin(n.hostname));
   return { ...definition, spec: { ...definition.spec, allowedOrigins: own } };
 };
+
+export const loginModeOf = (definition: ClientDefinition): LoginMode =>
+  definition.spec.login?.mode ?? 'organisation';
 
 /** A hosted Client without its own `oidc` logs in through genki's platform login client (ADR 0061). */
 export const usesPlatformLogin = (definition: ClientDefinition) =>

@@ -45,7 +45,7 @@ export interface Input {
 }
 
 export type PrincipalKind =
-  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen';
+  'employee' | 'agency-system' | 'vendor-system' | 'workload' | 'operator' | 'citizen' | 'guest';
 
 export type Assurance = 'low' | 'substantial' | 'substantial-limited' | 'high' | 'entraid';
 

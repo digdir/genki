@@ -30,6 +30,7 @@ import {
 } from './eval.js';
 import { PostgresBffSessions } from './bff-sessions.js';
 import { PostgresHostnameClaims } from './hostname-claims.js';
+import { PostgresAppGuests } from './app-guests.js';
 import { PostgresBlockDrafts } from './block-drafts.js';
 import { PostgresKeptDocuments } from './kept-documents.js';
 import { PostgresTenantSecrets } from './secrets.js';
@@ -152,6 +153,12 @@ export {
 } from './tenancy.js';
 export { broadcastMaxBytes, PostgresBroadcast } from './broadcast.js';
 export {
+  PostgresAppGuests,
+  type AppGuestRow,
+  type AppInviteRow,
+  type AppRedeemed,
+} from './app-guests.js';
+export {
   PostgresChangeFeed,
   type ChangeTopic,
   type PostgresChangeFeedOptions,
@@ -242,6 +249,7 @@ export const createPostgresStores = async (
     tenantSecrets: new PostgresTenantSecrets(pool, keys),
     bffSessions: new PostgresBffSessions(pool, keys),
     hostnameClaims: new PostgresHostnameClaims(pool),
+    appGuests: new PostgresAppGuests(pool),
     blockDrafts: new PostgresBlockDrafts(pool),
     keptDocuments: new PostgresKeptDocuments(pool, keys),
     connections: new PostgresConnections(pool),

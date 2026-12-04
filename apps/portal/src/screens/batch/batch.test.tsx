@@ -31,6 +31,7 @@ const open = async (
   options: BatchRunsMockOptions = {},
   who: { name: string; organisations: Organisation[] } = kari,
   more: Omit<MockExtras, 'features'> = {},
+  landsOn = 'Massekjøring',
 ) => {
   const calls: Call[] = [];
   const extras: MockExtras = {
@@ -54,7 +55,7 @@ const open = async (
   await auth.login();
   window.location.hash = base;
   render(<App auth={auth} fetch={fetch} live />);
-  await screen.findByRole('heading', { name: 'Massekjøring' });
+  await screen.findByRole('heading', { name: landsOn });
   return {
     writes: () => calls.filter((c) => c.method !== 'GET'),
     starts: () => calls.filter((c) => c.method === 'POST' && /\/batch-runs$/.test(c.path)),
@@ -349,19 +350,18 @@ describe('Massekjøring', () => {
     expect(within(jobs).getByText('Spørsmål fra HR-postkassen')).toBeTruthy();
   });
 
-  it('shows jobs but not the setup to someone who cannot manage services', async () => {
+  it('shows someone who cannot manage services which right the service page needs, and no new batch run', async () => {
     await open(
       {},
       {
         name: 'Erik Larsen',
         organisations: [{ orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] }],
       },
+      {},
+      'Du har ikke tilgang',
     );
-    const section = screen
-      .getByRole('heading', { name: 'Massekjøring' })
-      .closest('.batch') as HTMLElement;
     expect(
-      within(section).getByText('Du trenger rettigheten «Administrere tjenester».'),
+      await screen.findByText('Du trenger rettigheten «Administrere tjenester».'),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ny massekjøring' })).toBeNull();
   });

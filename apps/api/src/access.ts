@@ -1,7 +1,14 @@
 import type { Principal } from '@genai/contracts';
 import type { Context } from 'hono';
 import { actsAsOperator } from './content-reason.js';
-import { requireRight, rightRefused, rights, rightsOf, type Right } from './rights.js';
+import {
+  requireAnyRight,
+  requireRight,
+  rightRefused,
+  rights,
+  rightsOf,
+  type Right,
+} from './rights.js';
 
 export type Access = (
   principal: Principal,
@@ -24,6 +31,16 @@ export const tenantAccess: Access = (principal, tenant) => {
 
 export const refusedRight = (c: Context, principal: Principal, tenant: string, right: Right) => {
   const check = requireRight(principal, tenant, right);
+  return check.ok ? undefined : rightRefused(c, check.problem);
+};
+
+export const refusedAnyRight = (
+  c: Context,
+  principal: Principal,
+  tenant: string,
+  wanted: readonly Right[],
+) => {
+  const check = requireAnyRight(principal, tenant, wanted);
   return check.ok ? undefined : rightRefused(c, check.problem);
 };
 

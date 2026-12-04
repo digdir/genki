@@ -1571,7 +1571,7 @@ export const registerConfigRoutes = <E extends Env, S extends Schema, B extends 
     return c.json({ id: created.metadata?.id, ...created }, 201);
   });
   app.get('/tenants/:tenant/test-sets/:id', async (c) => {
-    const guard = await member(c);
+    const guard = await member(c, 'manage-services');
     if (guard.response) return guard.response;
     const version = c.req.query('version');
     const found = await deps.testSets.get(

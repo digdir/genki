@@ -19,6 +19,7 @@
 @import './settings/settings.css';
 @import './answer-actions/answer-actions.css';
 @import './plan/plan.css';
+@import './seasonal/seasonal.css';
 
 .uib-visually-hidden {
   position: absolute;

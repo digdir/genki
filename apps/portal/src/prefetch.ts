@@ -26,12 +26,24 @@ const withRight =
   (api, tenant, live, signal, rights) =>
     rights.has(right) ? load(api, tenant, live, signal, rights) : Promise.resolve(undefined);
 
+const runLogRights = ['manage-services', 'view-usage'];
+
+const withAnyRight =
+  (wanted: readonly string[], load: Load): Load =>
+  (api, tenant, live, signal, rights) =>
+    wanted.some((right) => rights.has(right))
+      ? load(api, tenant, live, signal, rights)
+      : Promise.resolve(undefined);
+
 const strategies: Load = (api, tenant, _live, signal) => api.listStrategies(tenant, signal);
 
 const logRuns: readonly Load[] = [
-  (api, tenant, _live, signal) => api.tasks(tenant, runsRequest(noFilters, new Date()), signal),
-  (api, tenant, _live, signal) =>
+  withAnyRight(runLogRights, (api, tenant, _live, signal) =>
+    api.tasks(tenant, runsRequest(noFilters, new Date()), signal),
+  ),
+  withAnyRight(runLogRights, (api, tenant, _live, signal) =>
     api.tasks(tenant, { ...runsRequest(noFilters, new Date()), origin: 'playground' }, signal),
+  ),
   serviceNames,
 ];
 
@@ -42,7 +54,9 @@ const areas: Partial<Record<string, Area>> = {
       (api, tenant, _live, signal) => api.usage(tenant, daysThisMonth(), signal),
       (api, tenant, _live, signal) => api.tenantEffectiveSettings(tenant, signal),
       (api, tenant, _live, signal) => api.datasets.list(tenant, signal),
-      (api, tenant, _live, signal) => api.tasks(tenant, failedRunsRequest(), signal),
+      withAnyRight(runLogRights, (api, tenant, _live, signal) =>
+        api.tasks(tenant, failedRunsRequest(), signal),
+      ),
       withRight('manage-services', (api, tenant, _live, signal) => api.audit(tenant, signal)),
       (api, tenant, _live, signal) => api.services(tenant, signal),
       (api, tenant, _live, signal) => api.quality.drafts(tenant, signal),
@@ -58,9 +72,13 @@ const areas: Partial<Record<string, Area>> = {
     ],
     item: (id) => [
       strategies,
-      (api, tenant, _live, signal) => api.getDefinition(tenant, 'Service', id, signal),
+      withRight('manage-services', (api, tenant, _live, signal) =>
+        api.getDefinition(tenant, 'Service', id, signal),
+      ),
       (api, tenant, _live, signal) => api.usage(tenant, 30, signal),
-      (api, tenant, _live, signal) => api.tasks(tenant, { service: id }, signal),
+      withAnyRight(runLogRights, (api, tenant, _live, signal) =>
+        api.tasks(tenant, { service: id }, signal),
+      ),
     ],
   },
   log: {

@@ -1999,6 +1999,7 @@
               "Narrow the documents by the dataset's facets, and show the collection and its documents",
               "Every token a block's stylesheet reads can be changed through its own CSS variable",
               "Draw a declarative block's template with Designsystemet components, data only as text (`@genai/ui-blocks/declarative`)",
+              "Seasonal decorations the portal and a service's assistant share, only where turned on (`@genai/ui-blocks/seasonal`)",
             ],
             files: [
               'packages/ui-blocks/src/approach/Approach.tsx',
@@ -2009,6 +2010,7 @@
               'packages/ui-blocks/src/corpus/Corpus.tsx',
               'packages/ui-blocks/src/documents/Documents.tsx',
               'packages/ui-blocks/src/declarative/Render.tsx',
+              'packages/ui-blocks/src/seasonal/Decorations.tsx',
               'packages/ui-blocks/src/i18n.ts',
             ],
             input: 'Steps, sources, footnotes, counts, facets, documents and state as props',
@@ -4628,6 +4630,20 @@
                                     mainMinWidth: { type: 'integer', minimum: 480, maximum: 960 },
                                     mainMaxWidth: { type: 'integer', minimum: 600, maximum: 1440 },
                                   },
+                                  additionalProperties: false,
+                                },
+                                decorations: {
+                                  type: 'object',
+                                  properties: {
+                                    christmas: { type: 'boolean' },
+                                    until: {
+                                      type: 'string',
+                                      format: 'date',
+                                      pattern:
+                                        '^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$',
+                                    },
+                                  },
+                                  required: ['christmas'],
                                   additionalProperties: false,
                                 },
                               },

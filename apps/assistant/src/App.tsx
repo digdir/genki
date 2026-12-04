@@ -56,6 +56,7 @@ interface Session {
   name: string;
   organisation?: string | undefined;
   person?: string | undefined;
+  guest?: { owner?: string } | undefined;
   /** What every call to genki carries: the bearer token, or the BFF's CSRF header. */
   headers: Record<string, string>;
 }
@@ -183,10 +184,11 @@ const AssistantPane = ({
     };
     return loadLayout(watched, host.service, session.headers);
   }, [host.service, session]);
-  const shown = useMemo(
-    () => (layout.kind === 'ok' ? inLanguage(layout.value.layout, locale) : undefined),
-    [layout, locale],
-  );
+  const shown = useMemo(() => {
+    if (layout.kind !== 'ok') return undefined;
+    const inLocale = inLanguage(layout.value.layout, locale);
+    return session.guest ? withoutGuestBlocks(inLocale) : inLocale;
+  }, [layout, locale, session.guest]);
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
   const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
@@ -218,7 +220,7 @@ const AssistantPane = ({
       ...(session.name && session.organisation ? { organisation: session.organisation } : {}),
       menu: profileMenu(host, locale),
       signOut,
-      ...(files && api ? { documentFile: api.documentFile } : {}),
+      ...(files && api && !session.guest ? { documentFile: api.documentFile } : {}),
     }),
     [session, host, locale, signOut, files, api, t],
   );
@@ -259,6 +261,7 @@ const AssistantPane = ({
       layout={shown}
       refBlocks={refBlocks}
       shellSizes={host.theme?.shell}
+      decorations={host.theme?.decorations}
       service={host.service}
       tenant={host.tenant}
       profile={profile}
@@ -285,12 +288,31 @@ const AssistantPane = ({
   return (
     <>
       <div className="ah-assistant" hidden={!!signedOutPage}>
+        {session.guest ? (
+          <p className="ah-guest" role="note">
+            {session.guest.owner
+              ? t('host.guestLine', { owner: session.guest.owner })
+              : t('host.guestLineNoOwner')}
+          </p>
+        ) : null}
         {LookScope ? <LookScope>{assistant}</LookScope> : assistant}
       </div>
       {signedOutPage}
       {notice}
     </>
   );
+};
+
+const guestHidden = new Set(['filter', 'document-view']);
+
+/** A guest asks the service's own collection only, so Filter and the document view are off. */
+export const withoutGuestBlocks = (layout: ShownInterface['layout']): ShownInterface['layout'] => {
+  const kept = (zone: keyof ShownInterface['layout']['zones']) =>
+    layout.zones[zone].filter((p) => !guestHidden.has(p.block));
+  return {
+    ...layout,
+    zones: { primary: kept('primary'), main: kept('main'), secondary: kept('secondary') },
+  };
 };
 
 /** The login page: one card in the middle, genki's mascot, a heading, and the one way in. */
@@ -411,6 +433,7 @@ export const App = ({
             name: hostSession.value.who.name ?? '',
             organisation: organisationOf(hostSession.value.who),
             person: hostSession.value.who.person,
+            guest: hostSession.value.who.guest,
             headers: bff.headers(),
           }
         : undefined,

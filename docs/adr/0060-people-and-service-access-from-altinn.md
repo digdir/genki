@@ -1,6 +1,6 @@
 # 0060 People and service access from Altinn
 
-Status: proposed, 2026-11-18 (built against the local fakes; not yet run against Altinn tt02 or production; a limit per environment proposed in ADR 0064, 2026-11-19; an empty list when Entra groups give the rights, 2026-11-26; reading the lists needs a right, ADR 0036, 2026-12-01)
+Status: proposed, 2026-11-18 (built against the local fakes; not yet run against Altinn tt02 or production; a limit per environment proposed in ADR 0064, 2026-11-19; an empty list when Entra groups give the rights, 2026-11-26; reading the lists needs a right, ADR 0036, 2026-12-01; reading a definition needs manage-services, ADR 0036, 2026-12-04)
 
 ## Context
 
@@ -26,5 +26,5 @@ Reading rights from Altinn keeps one source of truth and lets the organisation's
 - `apps/api/src/main.ts` mounts the module and wraps the invoke policy with `serviceAccessPolicy`. Without `ALTINN_PEOPLE_URL` outside dev mode the people list answers `altinn_not_configured`, and the invoke check still applies to limited services.
 - `infra/env/test.bicepparam` passes the settings to genki-test from the GitHub variables and adds the secrets to Key Vault's list only once `ALTINN_PEOPLE_URL` is set; the setup steps are in `infra/README.md`, "Tilgang people list". Prod sets none.
 - To confirm with the Altinn team before this is accepted: that the end-user connections API accepts a system user token for these reads, the exact scope, and which access package the system user needs.
-- A limit controls who can use the service, not who can read or copy its setup. Any member can read a service's definition, and a member who can open the playground (Administrere tjenester or Administrere datasett) can run a copy under another id, which the limit does not cover. This is accepted; the Tilgang page says so where a limit is chosen.
+- A limit controls who can use the service, not who can read or copy its setup. Only a member with `manage-services` reads a service's definition, its versions and its draft (ADR 0036, 2026-12-04), and a member who can open the playground (Administrere tjenester or Administrere datasett) can run a copy under another id, which the limit does not cover. This is accepted; the Tilgang page says so where a limit is chosen.
 - Changing `ACCESS_PERSON_KEY_SECRET` makes every stored limit point at unknown ids; rotating it needs a migration of the `service-access` entries.

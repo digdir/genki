@@ -68,6 +68,32 @@ export const demoScreens: Record<DemoApp, readonly string[]> = {
     '/#/settings',
     '/#/demos',
   ],
+  'service-app': ['/', '/innstillinger'],
+};
+
+export interface FocusTarget {
+  target: string;
+  focus: string[];
+}
+
+/** What a scene of a service's hosted app can point at, by the names the app gives them in bokmål. */
+export const demoFocusTargets: Partial<Record<DemoApp, readonly FocusTarget[]>> = {
+  'service-app': [
+    { target: 'question field', focus: ['role', 'textbox', 'Spørsmål til'] },
+    { target: 'send', focus: ['role', 'button', 'Send spørsmålet'] },
+    { target: 'answer', focus: ['text', 'svarte:'] },
+    { target: 'first footnote in the answer', focus: ['label', 'Utdrag 1'] },
+    { target: 'sources', focus: ['role', 'heading', 'Kilder'] },
+    { target: 'figure', focus: ['text', 'Figur 1'] },
+    { target: 'figure as a tree', focus: ['text', 'Tre'] },
+    { target: 'figure as a table', focus: ['text', 'Tabell'] },
+    { target: 'figure as a chart', focus: ['text', 'Diagram'] },
+    { target: 'open the figure large', focus: ['label', 'Åpne figuren i stort format'] },
+    { target: 'new thread', focus: ['role', 'button', 'Ny tråd'] },
+    { target: 'search the threads', focus: ['label', 'Søk i tråder'] },
+    { target: 'feedback', focus: ['role', 'group', 'Var svaret nyttig?'] },
+    { target: 'useful', focus: ['role', 'button', 'Nyttig'] },
+  ],
 };
 
 const linkLike = /https?:|www\.|:\/\//i;
@@ -154,12 +180,20 @@ export const specFromReply = (
   reply: unknown,
   settings: DemoSettings,
   current: DemoSpec | undefined,
+  forced?: { app: DemoApp; service?: string | undefined },
 ): DraftCheck => {
   const parsed = demoDraftReply.safeParse(reply);
   if (!parsed.success) return { ok: false, errors: issuesOf(parsed.error) };
   const draft = parsed.data;
-  const app = current?.app ?? draft.app;
+  const app = current?.app ?? forced?.app ?? draft.app;
   const path = current?.path ?? draft.path;
+  if (!current && app === 'service-app' && !forced?.service)
+    return {
+      ok: false,
+      errors: [
+        { path: 'app', message: "a demo of a service's app starts in the studio with its service" },
+      ],
+    };
   const allowed = new Set([
     ...demoScreens[app],
     ...(current ? [current.path, ...current.steps.flatMap((s) => (s.page ? [s.page] : []))] : []),
@@ -216,6 +250,7 @@ export const specFromReply = (
           voice: settings.voice,
           viewport: settings.viewport,
           app,
+          ...(app === 'service-app' && forced?.service ? { service: forced.service } : {}),
           path,
           ...look,
           steps,
@@ -270,6 +305,7 @@ export const demoAiTokensToday = async (deps: MountDeps, now: Date) => {
 export interface WriterRequest {
   description: string;
   app?: DemoApp | undefined;
+  service?: string | undefined;
   minutes?: number | undefined;
   current?: DemoSpec | undefined;
 }
@@ -298,6 +334,7 @@ export const writeDemo = async (
       ...(request.app ? { app: request.app } : {}),
       ...(request.minutes ? { minutes: request.minutes } : {}),
       screens: demoScreens,
+      targets: demoFocusTargets,
       ...(request.current
         ? {
             current: {
@@ -334,7 +371,12 @@ export const writeDemo = async (
   const tokens = outcome.usage.inputTokens + outcome.usage.outputTokens;
   const part = outcome.parts.find((p) => p.mime === demoDraftMime);
   const reply = part?.body.kind === 'json' ? (part.body.json as { draft?: unknown }).draft : null;
-  const checked = specFromReply(reply, settings, request.current);
+  const checked = specFromReply(
+    reply,
+    settings,
+    request.current,
+    request.app ? { app: request.app, service: request.service } : undefined,
+  );
   return {
     task: outcome.task,
     outcome: checked.ok

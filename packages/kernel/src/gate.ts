@@ -169,6 +169,12 @@ export interface OutsideRun {
 export type QuotaCheck = (call: {
   tenant: string;
   capability?: string;
+  principal?: Principal;
+  /** True when a run starts, with the id its task will have; a model call names its model instead. */
+  run?: boolean;
+  task?: string;
+  model?: string;
+  operation?: string;
 }) => Promise<string | undefined>;
 
 export interface GateOptions {
@@ -307,8 +313,14 @@ export const createGate = (options: GateOptions = {}): Gate => {
       );
   };
 
-  const withinQuota = async (ctx: PortContext) => {
-    const refusal = await options.quota?.(ctx);
+  const withinQuota = async (ctx: PortContext, target: GateTarget) => {
+    const refusal = await options.quota?.({
+      tenant: ctx.tenant,
+      ...(ctx.capability ? { capability: ctx.capability } : {}),
+      principal: ctx.principal,
+      model: target.model.id,
+      operation: target.operation,
+    });
     if (refusal) throw new GateError('quota', refusal);
   };
 
@@ -508,7 +520,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
   ) => {
     try {
       admit(ctx, target);
-      await withinQuota(ctx);
+      await withinQuota(ctx, target);
       mediaAdmitted(payload);
       return await guarded(ctx, target, payload, request);
     } catch (error) {
@@ -701,7 +713,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
     const guards = distinct(ctx.guards ?? []);
     try {
       admit(ctx, target);
-      await withinQuota(ctx);
+      await withinQuota(ctx, target);
       if (sessionOptions.binaryOut && !options.media?.allows(sessionOptions.binaryOut))
         throw new GateError(
           'media',

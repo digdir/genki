@@ -841,6 +841,15 @@ export const demoErrors = defineNamespace({
   samplesByRecorder: 'prøvene lages av demoopptakeren',
   statusQueuedOrMissing: 'status må være queued eller missing',
   sampleTooLarge: 'en prøve er på høyst {maxBytes} byte',
+  serviceAppSignInOff: 'opptakeren logger inn i en tjenestes app bare på testnivået',
+  appSessionOnlyServiceApp: 'bare et opptak av en tjenestes app logger inn i en',
+  hostRefusedRecorder: '{hostname} avviste opptakeren',
+  serviceAppDraftInStudio: 'en demo av en tjenestes app starter i studioet med tjenesten sin',
+  serviceAppNamesService: 'en demo av en tjenestes app navngir tjenesten',
+  onlyServiceAppNamesService: 'bare en demo av en tjenestes app navngir en tjeneste',
+  serviceAppNoExampleData:
+    'en tjenestes app har ingen eksempeldata; den tas opp mot tjenesten selv',
+  serviceAppDraftService: 'et utkast av en tjenestes app navngir tjenesten, og bare det gjør det',
 });
 
 export const hostnameErrors = defineNamespace({

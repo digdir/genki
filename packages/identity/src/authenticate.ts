@@ -16,6 +16,8 @@ export interface AuthenticatorOptions {
   onVerified?: (identity: VerifiedIdentity) => void | Promise<void>;
   actingForHeader?: string;
   now?: () => Date;
+  /** A principal set inside this process for a request that presents no credential, never read from the request. */
+  ambient?: () => Principal | undefined;
 }
 
 export type AuthenticationResult =
@@ -71,6 +73,8 @@ export const createAuthenticator = (options: AuthenticatorOptions) => {
         };
       }
       const key = xApiKey ?? bearer;
+      const ambient = key === undefined ? options.ambient?.() : undefined;
+      if (ambient) return { ok: true, identity: { method: 'token', principal: ambient } };
       if (key === undefined) return { ok: false, status: 401, code: 'missing_credentials' };
       if (!options.apiKeys) return { ok: false, status: 401, code: 'invalid_token' };
       const verified = await verifyApiKey(options.apiKeys, key, options.now?.());

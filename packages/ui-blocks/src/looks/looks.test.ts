@@ -73,7 +73,7 @@ const owners: Record<string, { sheets: string[]; texts: Record<string, Record<st
     },
   };
 
-const notABlock = ['shell', 'declarative', 'markdown', 'states'];
+const notABlock = ['shell', 'declarative', 'markdown', 'states', 'seasonal'];
 
 const variableUses = (css: string) => {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');

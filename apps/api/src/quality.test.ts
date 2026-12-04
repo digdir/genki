@@ -79,6 +79,13 @@ const people: Record<string, Principal> = {
     tenant,
     authorizedFor: [{ org: tenant, actions: ['use-services'] }],
   },
+  mona: {
+    kind: 'employee',
+    issuer: 'test',
+    subject: 'mona',
+    tenant,
+    authorizedFor: [{ org: tenant, actions: ['use-services', 'manage-services'] }],
+  },
   kariReader: {
     kind: 'employee',
     issuer: 'test',
@@ -1016,8 +1023,8 @@ describe('eval runs for a service', () => {
     });
     const id = await runPublished(env);
 
-    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'erik')).body;
-    const list = (await env.send('GET', `${services}/eval-runs`, 'erik')).body.data as Record<
+    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${id}`, 'mona')).body;
+    const list = (await env.send('GET', `${services}/eval-runs`, 'mona')).body.data as Record<
       string,
       unknown
     >[];
@@ -1031,15 +1038,26 @@ describe('eval runs for a service', () => {
     expect(withUsage.cost).toBeGreaterThan(0);
     expect(withUsage.answerCost).toBeGreaterThan(0);
     expect(withUsage.answerCost).toBeLessThan(withUsage.cost as number);
-    const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'erik')).body.data as Record<
+    const all = (await env.send('GET', `/tenants/${tenant}/eval-runs`, 'mona')).body.data as Record<
       string,
       unknown
     >[];
-    const raw = (await env.send('GET', `/eval-runs/${id}`, 'erik')).body;
+    const raw = (await env.send('GET', `/eval-runs/${id}`, 'mona')).body;
     const rawWithUsage = (await env.send('GET', `/eval-runs/${id}`, 'kari')).body;
     expect(all[0]).not.toHaveProperty('usage');
     expect(raw.run).not.toHaveProperty('usage');
     expect(rawWithUsage.run).toHaveProperty('usage');
+  });
+
+  it('refuses a member who holds only use-services an eval run by its id and its comparison', async () => {
+    const env = await boot();
+    const id = await runPublished(env);
+
+    expect((await env.send('GET', `/eval-runs/${id}`, 'erik')).status).toBe(403);
+    expect(
+      (await env.send('GET', `/eval-runs/compare?baseline=${id}&candidate=${id}`, 'erik')).status,
+    ).toBe(403);
+    expect((await env.send('GET', `/eval-runs/${id}`, 'mona')).status).toBe(200);
   });
 
   it('compares only completed runs, and finds a run only under its own tenant', async () => {
@@ -2476,7 +2494,7 @@ describe('Langfuse judges on a run', () => {
     const unseen = await env.send(
       'GET',
       `/tenants/${tenant}/eval-runs/${String(started.body.id)}`,
-      'erik',
+      'mona',
     );
 
     // One case is scored, so one judge call; holdout and cases without criteria cost nothing here.
@@ -2882,7 +2900,7 @@ describe('Langfuse judges on a run', () => {
       sinkJudges: [{ name: judgeRule, reported: { inputTokens: 4321, costUsd: 0.0123 } }],
       sinkOthers: { inputTokens: 4321, outputTokens: 987, costUsd: 0.0123, unread: 0 },
     });
-    expect(await summaryFor('erik')).not.toHaveProperty('sinkOthers');
+    expect(await summaryFor('mona')).not.toHaveProperty('sinkOthers');
   });
 
   it('ends a run cancelled while it waits for scores as cancelled, with no error', async () => {
@@ -3848,7 +3866,7 @@ describe('test-set runs on a shared instance', () => {
       ).find((r) => r.id === id);
 
     const byStarter = await listed('kari');
-    const byOther = await listed('erik');
+    const byOther = await listed('mona');
     await cases.finish(env);
     const ended = await listed('kari');
 
@@ -4977,12 +4995,13 @@ describe('comparing two test runs case by case', () => {
     expect([403, 404]).toContain(notMember.status);
   });
 
-  it('lets any member of the tenant compare, and nobody who is not logged in', async () => {
+  it('lets a member who manages services compare, and not one who holds only use-services or is not logged in', async () => {
     const env = await boot();
     await runPublished(env);
     const draft = await runDraft(env);
 
-    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'erik')).status).toBe(200);
+    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'mona')).status).toBe(200);
+    expect((await env.send('GET', `${compare}?candidate=${draft}`, 'erik')).status).toBe(403);
     expect((await env.send('GET', `${compare}?candidate=${draft}`, 'ingen')).status).toBe(401);
   });
 });
