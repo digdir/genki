@@ -301,6 +301,8 @@ export interface BootOptions {
   demoRecorder?: 'scheduled';
   demoRecorderTrust?: Parameters<typeof createPlatform>[0]['demoRecorderTrust'];
   demoRecorderJob?: (recording: string) => Promise<void>;
+  demoRecorderSignIn?: Parameters<typeof createPlatform>[0]['demoRecorderSignIn'];
+  hosting?: Parameters<typeof createPlatform>[0]['hosting'];
   configEntries?: InMemoryConfigEntryStore;
   blockOrigin?: string;
   assembly?: Assembly;
@@ -369,6 +371,8 @@ export const bootPlatform = async (options: BootOptions = {}) => {
     ...(options.demoRecorder ? { demoRecorder: options.demoRecorder } : {}),
     ...(options.demoRecorderTrust ? { demoRecorderTrust: options.demoRecorderTrust } : {}),
     ...(options.demoRecorderJob ? { demoRecorderJob: options.demoRecorderJob } : {}),
+    ...(options.demoRecorderSignIn ? { demoRecorderSignIn: options.demoRecorderSignIn } : {}),
+    ...(options.hosting ? { hosting: options.hosting } : {}),
     modules: options.modules ?? [...platformModules, maskinportenClientsModule],
     policy: (options.policy ?? ((inner) => inner))(
       altinnPolicy({

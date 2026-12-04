@@ -94,6 +94,8 @@ export const logArea = {
     actorApiKey: 'API-nøkkel {name}',
     actorApiKeyUnnamed: 'API-nøkkel',
     actorSystem: 'Systembruker',
+    actorGuest: 'Gjest: {name}',
+    actorGuestUnnamed: 'Gjest',
     erased: 'Innhold slettet',
   }),
   logSteps: defineNamespace({

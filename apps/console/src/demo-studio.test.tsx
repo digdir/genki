@@ -884,6 +884,32 @@ describe('a new film from an idea', () => {
     });
   });
 
+  it("films a service's app on the hostname it shows, for the service picked", async () => {
+    const { api, writes } = studio();
+    render(<Demos api={api} params={new URLSearchParams('new=1')} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Tjenestens app' }));
+    fireEvent.change(await screen.findByLabelText('Tjeneste'), {
+      target: { value: 'kunnskapsassistenten' },
+    });
+    expect(
+      (await screen.findAllByText('Tas opp på kunnskap.apps.genki-test.digdir.cloud')).length,
+    ).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Melding til regissøren'), {
+      target: { value: 'Vis hvordan assistenten svarer med kilder' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/demos\?demo=/));
+    const [draft, save] = writes();
+    expect(draft?.body).toMatchObject({ app: 'service-app', service: 'kunnskapsassistenten' });
+    expect(save?.body).toMatchObject({
+      app: 'service-app',
+      service: 'kunnskapsassistenten',
+      path: '/',
+    });
+  });
+
   it('offers 3 and 5 minute films and asks the writer for that many minutes', async () => {
     const { api, writes } = studio();
     render(<Demos api={api} params={new URLSearchParams('new=1')} />);

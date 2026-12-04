@@ -1008,6 +1008,12 @@ describe('service summaries and run headers', () => {
       subject: 'erik',
       authorizedFor: [{ org: digdir, actions: ['use-services'] }],
     },
+    una: {
+      kind: 'employee',
+      issuer: 'test',
+      subject: 'una',
+      authorizedFor: [{ org: digdir, actions: ['use-services', 'view-usage'] }],
+    },
   });
 
   it('lists every service in one call with purpose, channels, last change and runs this week, most used first then by name', async () => {
@@ -1109,7 +1115,7 @@ describe('service summaries and run headers', () => {
       await send(`/tenants/${digdir}/tasks`, 'kari'),
     );
     const reader = await json<{ data: Record<string, unknown>[] }>(
-      await send(`/tenants/${digdir}/tasks`, 'erik'),
+      await send(`/tenants/${digdir}/tasks`, 'una'),
     );
     const byId = (rows: Record<string, unknown>[], id: string) => rows.find((r) => r.id === id);
 
@@ -1178,7 +1184,7 @@ describe('service summaries and run headers', () => {
       await send(`/tenants/${digdir}/tasks`, 'kari'),
     );
     const one = await json<Record<string, unknown>>(
-      await send(`/tenants/${digdir}/tasks/t1`, 'erik'),
+      await send(`/tenants/${digdir}/tasks/t1`, 'una'),
     );
 
     const t1 = list.data.find((r) => r.id === 't1');

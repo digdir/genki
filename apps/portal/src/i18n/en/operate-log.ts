@@ -95,6 +95,8 @@ export const logArea = {
     actorApiKey: 'API key {name}',
     actorApiKeyUnnamed: 'API key',
     actorSystem: 'System user',
+    actorGuest: 'Guest: {name}',
+    actorGuestUnnamed: 'Guest',
     erased: 'Content erased',
   },
   logSteps: {

@@ -26,7 +26,7 @@ import { listedServiceCount } from '../listed-services';
 import { useT, type Format, type T } from '../i18n';
 import { useAsync, type AsyncState } from '../hooks';
 import type { ScreenProps } from '../screen';
-import { useRights } from '../Shell';
+import { runLogRights, useRights } from '../Shell';
 import { failureText, lacksSource, needsFollowUp } from './datasets/live-model';
 import { datasetHref, datasetTabPath } from './datasets/model';
 import { ErrorState, limitOf, refusalOf } from '../states';
@@ -490,13 +490,14 @@ export const Overview = ({ api, tenant, tenantName }: ScreenProps) => {
   );
   const { started, retry } = useIngestRetry(api, tenant, retryDatasets);
   const hasServices = overview.status === 'ready' && overview.data.services.length > 0;
+  const readsRunLog = rights.hasAny(runLogRights);
   const [failedRuns, retryFailedRuns] = useAsync(
     async (signal) => {
-      if (!hasServices) return undefined;
+      if (!hasServices || !readsRunLog) return undefined;
       const result = await api.tasks(tenant, failedRunsRequest(now), signal);
       return countFailedRuns(result.data, result.total, now);
     },
-    [api, tenant, now, hasServices],
+    [api, tenant, now, hasServices, readsRunLog],
   );
   const failed = failedRuns.status === 'ready' ? failedRuns.data : undefined;
   const canAnswer = rights.has('use-services') || rights.has('manage-services');

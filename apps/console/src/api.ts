@@ -126,7 +126,24 @@ export interface StateRegisterView {
   }[];
 }
 
-export type DemoApp = 'portal' | 'console';
+export type DemoApp = 'portal' | 'console' | 'service-app';
+
+export interface DemoServiceApp {
+  service: string;
+  name: string | { nb: string; en: string };
+  hostname: string;
+  origin: string;
+  environment: string;
+}
+
+export interface DemoServiceApps {
+  tenant: string | null;
+  signIn: boolean;
+  data: DemoServiceApp[];
+}
+
+export type DemoServiceAppTarget =
+  { hostname: string; origin: string; environment: string } | { problem: string; message: string };
 export type DemoAudience = 'municipality' | 'state-agency' | 'internal';
 
 export type RecordingStatus = 'queued' | 'running' | 'recorded' | 'failed' | 'cancelled';
@@ -201,6 +218,7 @@ export interface DemoSpec {
   voice: string;
   viewport?: [number, number];
   app: DemoApp;
+  service?: string;
   path: string;
   signedIn?: boolean;
   ready?: string;
@@ -245,6 +263,7 @@ export interface DemoStoryboard {
 
 export interface DemoDetail extends Demo {
   sceneTags?: Record<string, string>;
+  serviceApp?: DemoServiceAppTarget;
   genkiVersion: string | null;
   recorder?: RecorderMode;
   storyboard?: DemoStoryboard;
@@ -924,11 +943,13 @@ export const createApiClient = ({
       }),
     draftDemo: (
       description: string,
-      options: { demo?: string; app?: 'portal' | 'console'; minutes?: number } = {},
+      options: { demo?: string; app?: DemoApp; service?: string; minutes?: number } = {},
     ) =>
       call<DemoDraft>('POST', '/operator/demo-drafts', {
         body: { description, ...options },
       }),
+    demoServiceApps: (signal?: AbortSignal) =>
+      call<DemoServiceApps>('GET', '/operator/demo-service-apps', { signal }),
     demoVoices: (signal?: AbortSignal) =>
       call<DemoVoiceSamples>('GET', '/operator/demo-voices', { signal }),
     requestVoiceSample: (voice: string, reason: string, costCapUsd?: number) =>

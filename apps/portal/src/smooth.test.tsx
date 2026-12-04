@@ -252,7 +252,7 @@ describe('a smooth portal', () => {
     },
   );
 
-  it('resting the pointer on Oversikt does not load the change log for someone without manage-services', async () => {
+  it('resting the pointer on Oversikt loads neither the change log nor the run log for someone with only use-services', async () => {
     const api = recording();
     await renderLiveAt('#/log', api.fetch, [
       { orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] },
@@ -262,7 +262,7 @@ describe('a smooth portal', () => {
 
     await hover('Oversikt');
 
-    expect(api.gets(/\/tasks\?status=failed/)).toBe(1);
+    expect(api.gets(/\/tasks\?status=failed/)).toBe(0);
     expect(api.gets(/\/(audit|access)$/)).toBe(0);
   });
 

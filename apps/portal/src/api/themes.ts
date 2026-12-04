@@ -5,12 +5,18 @@ export type ColorScheme = 'light' | 'dark' | 'auto';
 export type ShellSizeName = 'primaryWidth' | 'secondaryWidth' | 'mainMinWidth' | 'mainMaxWidth';
 export type ShellSizes = Partial<Record<ShellSizeName, number>>;
 
+export interface Decorations {
+  christmas: boolean;
+  until?: string;
+}
+
 export interface ThemeLayer {
   colors?: Partial<Record<ThemeColorName, string>>;
   borderRadius?: number;
   typography?: { fontFamily?: 'Inter' };
   colorScheme?: ColorScheme;
   shell?: ShellSizes;
+  decorations?: Decorations;
 }
 
 export interface EffectiveTheme {
@@ -19,6 +25,7 @@ export interface EffectiveTheme {
   typography: { fontFamily: 'Inter' };
   colorScheme: ColorScheme;
   shell: ShellSizes;
+  decorations?: Decorations;
 }
 
 export interface ThemeEntry {

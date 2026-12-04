@@ -33,6 +33,7 @@ const merged = (below: EffectiveTheme, own: ThemeLayer | null): EffectiveTheme =
         typography: { fontFamily: 'Inter' },
         colorScheme: own.colorScheme ?? below.colorScheme,
         shell: { ...below.shell, ...own.shell },
+        ...(own.decorations?.christmas ? { decorations: own.decorations } : {}),
       }
     : below;
 

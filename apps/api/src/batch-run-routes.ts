@@ -384,7 +384,7 @@ export const createBatchRunsModule =
         });
 
         app.get(base, async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const runs = await batches.runsOf(guard.tenant, param(c, 'id'));
           const data = await Promise.all(
@@ -401,7 +401,7 @@ export const createBatchRunsModule =
         });
 
         const found = async (c: Context) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard;
           const run = await batches.runOf(guard.tenant, param(c, 'id'), param(c, 'runId'));
           if (!run) return { response: problem(c, 404, 'Fant ikke kjøringen') };

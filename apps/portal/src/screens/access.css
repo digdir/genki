@@ -589,3 +589,12 @@
     padding: 0 0 18px;
   }
 }
+
+.app-login-save {
+  position: static;
+}
+
+.app-login {
+  padding-top: 16px;
+  border-top: 1px solid var(--ds-color-neutral-border-subtle);
+}

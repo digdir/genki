@@ -533,12 +533,15 @@ describe('feedback privacy', () => {
     const asManager = (await read(`/tenants/${digdir}/feedback?service=svar`, 'per')).body as {
       data: { question?: string }[];
     };
-    const asUser = (await read(`/tenants/${digdir}/feedback?service=svar`, 'erik')).body as {
-      data: { question?: string }[];
-    };
 
     expect(asManager.data.map((f) => f.question)).toEqual(['Spørsmål fra [name] t1']);
-    expect(asUser.data.map((f) => f.question)).toEqual([undefined]);
+  });
+
+  it('refuses a member who holds only use-services to read the feedback', async () => {
+    const { read, feedback } = await boot();
+    await feedback.save(given(1, 'down'));
+
+    expect((await read(`/tenants/${digdir}/feedback?service=svar`, 'erik')).status).toBe(403);
   });
 
   it("never shows a kept turn's question in the feedback list while kept turns are hidden", async () => {

@@ -135,6 +135,10 @@ export interface Demo {
   style?: FilmStyle;
   density?: DemoDensity;
   steps: DemoStep[];
+  /** The one origin a demo of a service's hosted app may show. */
+  appOrigin?: string;
+  /** A one-time address on `appOrigin` that signs the browser in, from the library. */
+  appSignIn?: () => Promise<string>;
 }
 
 export type { TimedLine } from './demo-events.ts';
@@ -587,6 +591,7 @@ export class StepFailure extends Error {
   readonly step: number;
   readonly command: string[] | undefined;
   readonly why: string;
+  left = false;
 
   constructor(message: string, step: number, command?: string[], why = message) {
     super(message);
@@ -599,13 +604,16 @@ export class StepFailure extends Error {
 export class Cancelled extends Error {}
 export class RecordingOpen extends Error {}
 
-export const stepFailure = (index: number, step: DemoStep, command: string[], error: unknown) =>
-  new StepFailure(
+export const stepFailure = (index: number, step: DemoStep, command: string[], error: unknown) => {
+  const failure = new StepFailure(
     `Step ${index + 1} («${step.say.slice(0, 60)}») failed on: ${command.join(' ')}\n  ${firstLine(error)}`,
     index + 1,
     command,
     firstLine(error),
   );
+  failure.left = error instanceof LeftApp;
+  return failure;
+};
 
 export const readyFailure = (demo: Demo, error: unknown) =>
   new StepFailure(
@@ -659,6 +667,51 @@ export const runStep = (
       throw stepFailure(index, step, command, error);
     }
     if (i === cue) hooks.cue?.();
+  }
+};
+
+export const originOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+/** A step that opens an address outside the service's app, which the recorder refuses before it records. */
+export const navigationProblem = (steps: readonly DemoStep[], origin: string) => {
+  for (const [i, step] of steps.entries())
+    for (const command of step.do ?? [])
+      if (command[0] === 'open' && originOf(command[1] ?? '') !== origin)
+        return `step ${i + 1} opens ${command[1] ?? ''}, outside the service's app on ${origin}`;
+  return undefined;
+};
+
+export class LeftApp extends Error {}
+
+/** Fails when the browser shows a page outside the one origin the demo may show. */
+export const stayOn = (origin: string, current: string) => {
+  const url = /https?:\/\/\S+/.exec(current)?.[0] ?? '';
+  if (originOf(url) !== origin)
+    throw new LeftApp(
+      `the browser left the service's app on ${origin} for ${originOf(url) ?? 'another page'}`,
+    );
+};
+
+/** The recorder's sign-in address must be the BFF's recorder route on the app's own origin. */
+export const signInOn = (origin: string, address: string) => {
+  const url = new URL(address);
+  if (url.origin !== origin || url.pathname !== '/auth/recorder')
+    throw new Error(`the sign-in address is not on the service's app on ${origin}`);
+  return url.href;
+};
+
+export const openSignIn = (open: (url: string) => unknown, origin: string, address: string) => {
+  const url = signInOn(origin, address);
+  try {
+    open(url);
+  } catch {
+    throw new Error(`the browser could not open the sign-in page on ${origin}`);
   }
 };
 
@@ -1520,6 +1573,8 @@ export interface RecordingFinish {
 
 export interface Library {
   start(name: string, narrated: boolean, recording?: string): Promise<string>;
+  /** A one-time sign-in address on the service's app the running recording films. */
+  appSession(recording: string): Promise<string>;
   upload(recording: string, name: string, file: string): Promise<void>;
   finish(recording: string, body: RecordingFinish): Promise<void>;
 }
@@ -1564,6 +1619,13 @@ export const libraryOf = (
         'application/json',
       );
       return ((await res.json()) as { id: string }).id;
+    },
+    appSession: async (recording) => {
+      const res = await call(
+        'POST',
+        `/recorder/recordings/${encodeURIComponent(recording)}/app-session`,
+      );
+      return ((await res.json()) as { signIn: string }).signIn;
     },
     upload: async (recording, name, file) => {
       await call(
@@ -1651,13 +1713,32 @@ export interface StoredRecording {
   voice?: string;
   lines?: LineScore[];
   files?: { name: string }[];
-  demoSpec: Omit<Demo, 'start'> & { app: 'portal' | 'console'; path: string };
+  demoSpec: Omit<Demo, 'start' | 'appOrigin' | 'appSignIn'> & {
+    app: 'portal' | 'console' | 'service-app';
+    service?: string;
+    path: string;
+  };
+  serviceApp?: { hostname: string; origin: string } | { problem: string; message: string };
   settings: { viewport: [number, number]; tenant: string | null };
 }
 
+const appOfStored = (stored: StoredRecording) =>
+  stored.serviceApp && 'origin' in stored.serviceApp ? stored.serviceApp : undefined;
+
 export const storedProblem = (stored: StoredRecording, env: NodeJS.ProcessEnv) => {
   const spec = stored.demoSpec;
-  if (!Object.hasOwn(appBases(env), spec.app)) return `genki has no app ${String(spec.app)}`;
+  if (spec.app === 'service-app') {
+    const app = appOfStored(stored);
+    if (!app)
+      return stored.serviceApp && 'message' in stored.serviceApp
+        ? stored.serviceApp.message
+        : "the service's app has no active hostname";
+    if (!app.origin.startsWith('https://'))
+      return `the service's app is not on https: ${app.origin}`;
+    if (spec.exampleData) return "a service's app has no example data mode";
+    const off = navigationProblem(spec.steps, app.origin);
+    if (off) return off;
+  } else if (!Object.hasOwn(appBases(env), spec.app)) return `genki has no app ${String(spec.app)}`;
   const secret = secretPathIn(spec);
   if (secret)
     return `${secret} looks like a key or token; keys belong in Key Vault, never in a demo`;
@@ -1679,12 +1760,16 @@ export const storedProblem = (stored: StoredRecording, env: NodeJS.ProcessEnv) =
 export const demoOfRecording = (stored: StoredRecording, env: NodeJS.ProcessEnv): Demo => {
   const { app, path, ...rest } = stored.demoSpec;
   const steps = stored.upTo ? rest.steps.slice(0, stored.upTo) : rest.steps;
+  const served = app === 'service-app' ? appOfStored(stored) : undefined;
+  if (app === 'service-app' && !served) throw new Error("the service's app has no active hostname");
+  const base = served ? served.origin : appBases(env)[app as 'portal' | 'console'];
   return {
     title: rest.title,
     language: rest.language,
     voice: rest.voice,
     viewport: rest.viewport ?? stored.settings.viewport,
-    start: `${appBases(env)[app].replace(/\/$/, '')}${path}`,
+    start: `${base.replace(/\/$/, '')}${path}`,
+    ...(served ? { appOrigin: served.origin } : {}),
     ...(rest.signedIn !== undefined ? { signedIn: rest.signedIn } : {}),
     ...(rest.ready !== undefined ? { ready: rest.ready } : {}),
     ...(rest.intro ? { intro: rest.intro } : {}),
@@ -1740,6 +1825,9 @@ async function record(path: string, silent: boolean): Promise<DemoResult> {
   );
 }
 
+export const withAppSignIn = (demo: Demo, library: Library, recording: string): Demo =>
+  demo.appOrigin ? { ...demo, appSignIn: () => library.appSession(recording) } : demo;
+
 async function recordStored(id: string, silent: boolean): Promise<DemoResult> {
   const env = process.env;
   const library = libraryFromEnv(env);
@@ -1783,7 +1871,7 @@ async function recordStored(id: string, silent: boolean): Promise<DemoResult> {
     return { name: stored.demo, outcome: 'failed', reason: problem };
   }
   return recordDemo(
-    demoOfRecording(stored, env),
+    withAppSignIn(demoOfRecording(stored, env), library, stored.id),
     stored.demo,
     silent || Boolean(stored.upTo),
     { library, recording: stored.id, tenant: stored.settings.tenant },
@@ -1930,8 +2018,12 @@ async function retakeStored(
 ): Promise<DemoResult> {
   const name = stored.demo;
   const env = process.env;
-  const demo = { ...demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, env) };
-  const key = env.DEMO_API_KEY || undefined;
+  const demo = withAppSignIn(
+    demoOfRecording({ ...stored, demoSpec: retakeVoice(stored) }, env),
+    library,
+    stored.id,
+  );
+  const key = demo.appOrigin ? undefined : env.DEMO_API_KEY || undefined;
   const cache = cacheDir();
   const narrate =
     stored.narrated !== false &&
@@ -1955,7 +2047,7 @@ async function retakeStored(
   try {
     if (stored.narrated !== false && !narrate)
       throw new Error('The retaken lines cannot be voiced here, so the film is left as it is');
-    if (demo.signedIn && !key && !demo.exampleData)
+    if (demo.signedIn && !key && !demo.exampleData && !demo.appOrigin)
       throw new Error('needs DEMO_API_KEY to sign in');
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
@@ -2013,7 +2105,7 @@ export async function recordDemo(
   spend: Spend = spendOf(),
 ): Promise<DemoResult> {
   const env = process.env;
-  const needsKey = Boolean(demo.signedIn && !demo.exampleData);
+  const needsKey = Boolean(demo.signedIn && !demo.exampleData && !demo.appOrigin);
   const read = needsKey
     ? await signInKey().then(
         (found) => ({ key: found || undefined, why: 'needs DEMO_API_KEY to sign in' }),
@@ -2273,7 +2365,7 @@ async function capture(
   const steps: StepLog[] = [];
   try {
     const signIn =
-      demo.signedIn && key && !demo.exampleData
+      demo.signedIn && key && !demo.exampleData && !demo.appOrigin
         ? {
             key,
             apps: {
@@ -2303,16 +2395,29 @@ async function capture(
       ),
     );
     if (signIn) signInBrowser(signIn.apps, Date.now(), ab);
-    ab('open', demo.start);
+    const appOrigin = demo.appOrigin;
+    if (appOrigin && demo.signedIn !== false) {
+      if (!demo.appSignIn)
+        throw new Error("a service's app is recorded only from the library, which signs in to it");
+      openSignIn((url) => ab('open', url), appOrigin, await demo.appSignIn());
+    } else ab('open', demo.start);
     ab('set', 'viewport', String(w), String(h), String(captureScale));
     if (demo.exampleData && demo.signedIn) exampleSignIn(ab, quietly);
     try {
       ab('wait', '--load', 'load');
       if (demo.ready) ab('wait', '--text', demo.ready, '--timeout', '30000');
+      if (appOrigin) stayOn(appOrigin, ab('get', 'url'));
     } catch (error) {
-      quietly('screenshot', join(out, 'failed-step-0.png'));
+      if (!(error instanceof LeftApp)) quietly('screenshot', join(out, 'failed-step-0.png'));
       throw readyFailure(demo, error);
     }
+    const browse = appOrigin
+      ? (...args: string[]) => {
+          const result = ab(...args);
+          stayOn(appOrigin, ab('get', 'url'));
+          return result;
+        }
+      : ab;
 
     ab('record', 'start', raw);
     const t0 = Date.now();
@@ -2330,7 +2435,7 @@ async function capture(
         const seen: { page: ReturnType<typeof pageOf> } = { page: { landmarks: [] } };
         console.log(`${name}: step ${i + 1}/${demo.steps.length}`);
         try {
-          runStep(withPage(step, demo.start), i, ab, undefined, undefined, undefined, {
+          runStep(withPage(step, demo.start), i, browse, undefined, undefined, undefined, {
             point: pointer.glide,
             navigate: () => {
               leftAt = clock();
@@ -2350,7 +2455,8 @@ async function capture(
             },
           });
         } catch (error) {
-          quietly('screenshot', join(out, `failed-step-${i + 1}.png`));
+          if (!(error instanceof StepFailure && error.left))
+            quietly('screenshot', join(out, `failed-step-${i + 1}.png`));
           throw error;
         }
         const shot = join(out, `step-${i + 1}.png`);

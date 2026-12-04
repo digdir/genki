@@ -15,8 +15,10 @@ import {
   createAuthenticator,
   createMockAltinnPdp,
   InMemoryApiKeys,
+  InMemoryClients,
   InMemoryIdentities,
   overrideScope,
+  type ClientDefinition,
 } from '@genai/identity';
 import { fakeHttp, type FakeServer } from '@genai/port-model/testing';
 import {
@@ -342,6 +344,7 @@ const boot = async (
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
     audit?: Parameters<typeof createPlatform>[0]['audit'];
+    clients?: Parameters<typeof createPlatform>[0]['clients'];
   } = {},
 ) => {
   const model = await fakeHttp(modelReply);
@@ -366,6 +369,7 @@ const boot = async (
     ...(extra.configEntries ? { configurables: { store: extra.configEntries } } : {}),
     ...(extra.stateAccounts ? { stateAccounts: extra.stateAccounts } : {}),
     ...(extra.audit ? { audit: extra.audit } : {}),
+    ...(extra.clients ? { clients: extra.clients } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
     // A knowledge server as the API has outside tests; nothing here searches it, so it never connects.
@@ -968,6 +972,46 @@ describe('the composed platform', () => {
     );
     const turns = model.seen.filter((r) => Array.isArray(r.body.tools));
     expect(turns.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('lets a dataset manager of the organisation a shared dataset is used in, and an operator, open its documents over REST, and refuses a use-services member and a guest', async () => {
+    const people: Record<string, Principal> = {
+      mona: {
+        ...kari,
+        subject: 'mona',
+        authorizedFor: [{ org: '991825827', actions: ['manage-datasets'] }],
+      } as Principal,
+      lise: {
+        ...kari,
+        subject: 'lise',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+      } as Principal,
+      operator: { kind: 'operator', issuer: 'test', subject: 'ops' } as Principal,
+      guest: {
+        kind: 'guest',
+        issuer: 'test',
+        subject: 'guest-key',
+        tenant: '991825827',
+        confinedTo: { tenant: '991825827', service: 'svar', client: 'app' },
+      },
+    };
+    const { app } = await boot({
+      authenticate: async (request) => {
+        const person = people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+        return person && { principal: person };
+      },
+    });
+    const open = (as: string) =>
+      app.request('/api/datasets/kudos/documents/d1/file', {
+        headers: { authorization: `Bearer ${as}` },
+      });
+
+    expect([401, 403, 404]).not.toContain((await open('mona')).status);
+    expect([401, 403, 404]).not.toContain((await open('operator')).status);
+    const refused = await open('lise');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden' });
+    expect([401, 403, 404]).toContain((await open('guest')).status);
   });
 
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
@@ -1865,6 +1909,13 @@ describe('a login’s memory in a service', () => {
     confinedTo: { tenant: '991825827', service: 'husk' },
     authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
   } as Principal;
+  const guest: Principal = {
+    kind: 'guest',
+    issuer: 'test',
+    subject: 'guest-key',
+    tenant: '991825827',
+    confinedTo: { tenant: '991825827', service: 'husk', client: 'husk-host' },
+  };
   const service = (id: string, memory?: Record<string, unknown>) => ({
     apiVersion: 'genai/v1',
     kind: 'Service',
@@ -1882,6 +1933,25 @@ describe('a login’s memory in a service', () => {
   const setup = async () => {
     const audit: AuditEntry[] = [];
     const log = new InMemoryEventLog();
+    const clients = new InMemoryClients();
+    await clients.save({
+      definition: {
+        apiVersion: 'genai/v1',
+        kind: 'Client',
+        metadata: { tenant: '991825827', id: 'husk-host', name: 'Husk' },
+        spec: {
+          service: 'husk',
+          kind: 'browser',
+          channels: ['openai', 'conversations'],
+          allowedOrigins: [],
+          hosted: true,
+          login: { mode: 'invited', guestLimit: { questionsPerDay: 5 } },
+        },
+      } as unknown as ClientDefinition,
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'test',
+    });
     const booted = await boot(
       {
         authenticate: async (request) => {
@@ -1890,24 +1960,33 @@ describe('a login’s memory in a service', () => {
             ? { principal: kari }
             : token === 'Bearer ola'
               ? { principal: ola }
-              : token === 'Bearer frontend'
-                ? { principal: frontend, externalUsers: true }
-                : token === 'Bearer test-frontend'
-                  ? {
-                      principal: {
-                        ...frontend,
-                        confinedTo: {
-                          tenant: '991825827',
-                          service: 'husk',
-                          environments: ['test'],
+              : token === 'Bearer guest'
+                ? { principal: guest }
+                : token === 'Bearer frontend'
+                  ? { principal: frontend, externalUsers: true }
+                  : token === 'Bearer test-frontend'
+                    ? {
+                        principal: {
+                          ...frontend,
+                          confinedTo: {
+                            tenant: '991825827',
+                            service: 'husk',
+                            environments: ['test'],
+                          },
                         },
-                      },
-                      externalUsers: true,
-                    }
-                  : undefined;
+                        externalUsers: true,
+                      }
+                    : undefined;
         },
       },
-      { audit: async (entry) => void audit.push(entry), log },
+      {
+        audit: async (entry) => void audit.push(entry),
+        log,
+        clients,
+        prices: {
+          'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
+        },
+      },
     );
     for (const s of [service('husk', {}), service('glemsk')])
       expect((await booted.platform.definitions.publish(s, 'test', 'test')).ok).toBe(true);
@@ -2043,6 +2122,28 @@ describe('a login’s memory in a service', () => {
       'assistant.memory.cleared',
     ]);
     expect(JSON.stringify(audit)).not.toMatch(/Rådgiver|Hemmelig|datadeling|deling/);
+  });
+
+  it('a guest of a hosted app has memory off, and nothing is read or learnt for one', async () => {
+    const { as, ask, model } = await setup();
+    const call = as('guest');
+    for (const [path, method, body] of [
+      ['/api/memory?service=husk', 'GET'],
+      ['/api/memory/settings?service=husk', 'PUT', { remember: true }],
+      ['/api/memory/about?service=husk', 'PUT', { role: 'Rådgiver' }],
+    ] as const) {
+      const off = await call(path, method, body);
+      expect(off.status).toBe(404);
+      expect(((await off.json()) as { code: string }).code).toBe('memory_off');
+    }
+    const seen = await ask(
+      'guest',
+      'husk',
+      'Jeg er rådgiver og jobber med datadeling i kommunene.',
+    );
+    expect(seen).not.toContain('user_context');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(model.seen.some((s) => JSON.stringify(s.body).includes('Du velger hva'))).toBe(false);
   });
 
   it('learns nothing from a channel that does not show «Husket · Angre»', async () => {

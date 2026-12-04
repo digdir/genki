@@ -845,6 +845,15 @@ export const demoErrors = {
   samplesByRecorder: 'samples are made by the demo recorder',
   statusQueuedOrMissing: 'status must be queued or missing',
   sampleTooLarge: 'a sample is at most {maxBytes} bytes',
+  serviceAppSignInOff: "the recorder signs in to a service's app only on the test tier",
+  appSessionOnlyServiceApp: "only a recording of a service's app signs in to one",
+  hostRefusedRecorder: '{hostname} refused the recorder',
+  serviceAppDraftInStudio: "a demo of a service's app starts in the studio with its service",
+  serviceAppNamesService: "a demo of a service's app names the service",
+  onlyServiceAppNamesService: "only a demo of a service's app names a service",
+  serviceAppNoExampleData:
+    "a service's app has no example data mode; it is recorded against the service itself",
+  serviceAppDraftService: "a draft of a service's app names the service, and only it does",
 } satisfies Translation<typeof source.demoErrors>;
 
 export const hostnameErrors = {

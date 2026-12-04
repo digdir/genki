@@ -93,6 +93,7 @@ export const selfAuthenticatedWrites = new Set([
   'POST /recorder/demos/:id/recordings',
   'PUT /recorder/recordings/:id/files/:name',
   'POST /recorder/recordings/:id/finish',
+  'POST /recorder/recordings/:id/app-session',
   'POST /recorder/recordings/:id/director',
   'PUT /recorder/line-previews/:previewId',
   'POST /recorder/line-previews/:previewId/fail',

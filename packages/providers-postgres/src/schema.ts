@@ -66,6 +66,9 @@ const tenantTables = [
   'kept_documents',
   'kept_turns',
   'user_projects',
+  'app_guests',
+  'app_invites',
+  'app_guest_usage',
   'user_memory',
 ];
 
@@ -128,6 +131,8 @@ const definerFunctions = [
   'replace_knowledge_orphans(jsonb)',
   'platform_knowledge_orphans()',
   'platform_dataset_drops()',
+  'ended_app_guests(timestamptz, integer)',
+  'drop_expired_app_invites(timestamptz)',
 ];
 
 const platformAccess = `coalesce(current_setting('app.platform_access', true), '') <> ''`;
@@ -534,6 +539,69 @@ const migrations: string[] = [
        return ended;
      end $$`,
   ...tenantIsolation('bff_sessions'),
+  `create table if not exists app_guests (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     person_key text not null,
+     issuer text not null,
+     name text,
+     assurance text,
+     invite text,
+     added_at timestamptz not null,
+     added_by text not null,
+     ends_at timestamptz,
+     removed_at timestamptz,
+     erased_at timestamptz,
+     primary key (tenant, client, id),
+     unique (tenant, client, person_key)
+   )`,
+  `create index if not exists app_guests_ends on app_guests (ends_at) where ends_at is not null`,
+  ...tenantIsolation('app_guests'),
+  `create table if not exists app_invites (
+     tenant text not null,
+     client text not null,
+     id text not null,
+     code_hash text not null,
+     reason text not null,
+     created_by text not null,
+     created_at timestamptz not null,
+     expires_at timestamptz not null,
+     guest_ends_at timestamptz,
+     used_at timestamptz,
+     guest text,
+     primary key (tenant, client, id),
+     unique (tenant, client, code_hash)
+   )`,
+  ...tenantIsolation('app_invites'),
+  `create table if not exists app_guest_usage (
+     tenant text not null,
+     client text not null,
+     person_key text not null,
+     day date not null,
+     questions integer not null default 0,
+     cost_micro_nok bigint not null default 0,
+     primary key (tenant, client, person_key, day)
+   )`,
+  ...tenantIsolation('app_guest_usage'),
+  `create or replace function ended_app_guests(p_at timestamptz, p_limit integer)
+     returns setof app_guests
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select * from app_guests
+         where (removed_at is null and ends_at <= p_at)
+            or (removed_at is not null and erased_at is null)
+         order by coalesce(removed_at, ends_at) limit p_limit;
+     end $$`,
+  `create or replace function drop_expired_app_invites(p_at timestamptz) returns integer
+     language plpgsql volatile security definer set search_path = public
+     as $$ declare dropped integer; begin
+       perform require_platform_access();
+       delete from app_invites where used_at is null and expires_at <= p_at;
+       get diagnostics dropped = row_count;
+       return dropped;
+     end $$`,
   `create table if not exists request_leases (
      tenant text not null,
      name text not null,
@@ -1412,32 +1480,6 @@ const migrations: string[] = [
   `create index if not exists conversations_project on conversations (tenant, project_id)
      where project_id is not null`,
   // A login's memory in one service (ADR 0088): «Om deg» and learnt facts, sealed per owner.
-  `create table if not exists user_memory (
-     id text primary key,
-     tenant text not null,
-     service text not null,
-     owner_hash text not null,
-     project_id text references user_projects (id) on delete cascade,
-     kind text not null check (kind in ('about', 'learnt')),
-     created bigint not null,
-     updated bigint not null,
-     last_used bigint not null,
-     body bytea not null
-   )`,
-  `create index if not exists user_memory_owner on user_memory (tenant, service, owner_hash, created desc)`,
-  `create unique index if not exists user_memory_about on user_memory (tenant, service, owner_hash)
-     where kind = 'about'`,
-  `create index if not exists user_memory_unused on user_memory (tenant, service, last_used)
-     where kind = 'learnt'`,
-  ...tenantIsolation('user_memory'),
-  // The nightly retention reads which services hold memory, ids only, across organisations.
-  `create or replace function platform_user_memory_services()
-     returns table (tenant text, service text)
-     language plpgsql stable security definer set search_path = public
-     as $$ begin
-       perform require_platform_access();
-       return query select distinct m.tenant, m.service from user_memory m order by 1, 2;
-     end $$`,
   // A login's project documents (#1188) are kept documents with a project. No foreign key: the id
   // stays on a row being deleted after its project went, since its files and chunks are found by it.
   `alter table kept_documents add column if not exists project_id text`,
@@ -1497,6 +1539,32 @@ const migrations: string[] = [
      hash text not null,
      rows integer not null
    )`,
+  `create table if not exists user_memory (
+     id text primary key,
+     tenant text not null,
+     service text not null,
+     owner_hash text not null,
+     project_id text references user_projects (id) on delete cascade,
+     kind text not null check (kind in ('about', 'learnt')),
+     created bigint not null,
+     updated bigint not null,
+     last_used bigint not null,
+     body bytea not null
+   )`,
+  `create index if not exists user_memory_owner on user_memory (tenant, service, owner_hash, created desc)`,
+  `create unique index if not exists user_memory_about on user_memory (tenant, service, owner_hash)
+     where kind = 'about'`,
+  `create index if not exists user_memory_unused on user_memory (tenant, service, last_used)
+     where kind = 'learnt'`,
+  ...tenantIsolation('user_memory'),
+  // The nightly retention reads which services hold memory, ids only, across organisations.
+  `create or replace function platform_user_memory_services()
+     returns table (tenant text, service text)
+     language plpgsql stable security definer set search_path = public
+     as $$ begin
+       perform require_platform_access();
+       return query select distinct m.tenant, m.service from user_memory m order by 1, 2;
+     end $$`,
   // The shared search tables of the retired `connection: platform`: every pgvector dataset is on
   // the knowledge server, and no release since issue 151 reads them (ADR 0042, Consequences).
   `drop table if exists kn_phrases, kn_chunks, kn_docs, kn_active, kn_generations`,

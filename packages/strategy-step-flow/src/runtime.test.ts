@@ -2,9 +2,14 @@ import {
   FIGURES_MIME,
   PLAN_MIME,
   figuresOf,
+  figuresPart,
+  maxFiguresPerAnswer,
   planFrom,
+  planPart,
   textPart,
+  type Figure,
   type Part,
+  type ResearchPlan,
 } from '@genai/contracts';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -23,6 +28,8 @@ import {
   tenant,
   unavailable,
 } from './harness.test-utils.js';
+import type { StepRecord } from './expressions.js';
+import { withBlockParts } from './runtime.js';
 
 const definitionsExample = (name: string) =>
   loadFlow(join(import.meta.dirname, '..', '..', 'definitions', 'examples', name));
@@ -444,6 +451,46 @@ describe('step-flow runtime', () => {
       const out = await run({ flows: [flow], entry: 'raws@1', blocks: blocks() });
 
       expect(figuresOf(out.result as Part[])).toEqual([]);
+    });
+
+    const figureStep = (n: number): StepRecord => ({
+      status: 'done',
+      part: 'figure',
+      output: { figure: { ...figure, title: { nb: `Figur ${n}`, en: `Figure ${n}` } } },
+    });
+    const planStep: StepRecord = { status: 'done', part: 'plan', output: { plan } };
+
+    it('adds no block figures when the answer already carries figures', () => {
+      const own = { ...figure, title: { nb: 'Egen', en: 'Own' } };
+      const result = [textPart('Svar'), figuresPart([own as Figure])];
+
+      const parts = withBlockParts(result, [figureStep(1)]);
+
+      expect(parts).toEqual(result);
+      expect(figuresOf(parts)).toEqual([own]);
+    });
+
+    it('adds no plan part when the answer already carries one', () => {
+      const own = { ...plan, questions: ['Egen plan'] };
+      const result = [textPart('Svar'), planPart(own as ResearchPlan)];
+
+      const parts = withBlockParts(result, [planStep]);
+
+      expect(parts).toEqual(result);
+      expect(planFrom(parts)).toEqual(own);
+    });
+
+    it('gives at most five figures from blocks', () => {
+      const records = Array.from({ length: maxFiguresPerAnswer + 2 }, (_, i) => figureStep(i));
+
+      const parts = withBlockParts([textPart('Svar')], records);
+
+      const given = parts.find((p) => p.mime === FIGURES_MIME);
+      const json = given?.body.kind === 'json' ? (given.body.json as { figures: unknown[] }) : null;
+      expect(json?.figures).toHaveLength(maxFiguresPerAnswer);
+      expect(figuresOf(parts).map((f) => f.title.en)).toEqual(
+        Array.from({ length: maxFiguresPerAnswer }, (_, i) => `Figure ${i}`),
+      );
     });
   });
 });

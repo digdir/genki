@@ -240,6 +240,25 @@ describe('the assistant host', () => {
     expect(await css.text()).toContain('--ds-');
   });
 
+  it('gives Christmas decorations only to a host whose service turned them on', async () => {
+    const { call, publish, saveClient } = await boot();
+    const decorationsOf = async (theme: unknown) => {
+      expect((await publish(service('klarsprak', { ...shown, theme }))).ok).toBe(true);
+      expect((await saveClient('klarsprak-host', client())).status).toBe(200);
+      const answer = (await (await call('/v1/hosts/ka.example.no')).json()) as {
+        theme: { decorations?: unknown } | null;
+      };
+      return answer.theme?.decorations;
+    };
+
+    expect(await decorationsOf({ colorScheme: 'light' })).toBeUndefined();
+    expect(await decorationsOf({ decorations: { christmas: false } })).toBeUndefined();
+    expect(await decorationsOf({ decorations: { christmas: true, until: '2027-01-06' } })).toEqual({
+      christmas: true,
+      until: '2027-01-06',
+    });
+  });
+
   it('gives the service’s icon for the browser tab before login', async () => {
     const { call, publish, saveClient } = await boot();
     const icon = 'data:image/svg+xml;base64,PHN2Zy8+';

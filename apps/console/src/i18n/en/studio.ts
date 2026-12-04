@@ -88,6 +88,7 @@ export const studio = {
   advanced: 'Advanced',
   appConsole: 'The console',
   appPortal: 'The portal',
+  appServiceApp: 'The service’s app',
   askPlaceholder: 'Say what to change',
   askScene: 'What should change in scene {n}?',
   cancel: 'Cancel',

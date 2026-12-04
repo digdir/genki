@@ -75,7 +75,7 @@ import {
   type AdminHandler,
   type AdminOutcome,
 } from './admin.js';
-import { rightRefused, rightsOf, seesUsage, type Right } from './rights.js';
+import { requireRight, rightRefused, rightsOf, seesUsage, type Right } from './rights.js';
 import { backgroundLeases } from './background-lease.js';
 import { interruptedIfAbandoned, shownRun } from './service-eval.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
@@ -982,7 +982,7 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
   };
   app.get('/tenants/:tenant/test-sets', async (c) => {
     const tenant = param(c, 'tenant');
-    const guard = await evalGuard(c, tenant);
+    const guard = await evalGuard(c, tenant, 'manage-services');
     if ('response' in guard) return guard.response;
     const sets = await deps.eval.testSets.list(tenant, c.req.query('service'));
     return c.json({
@@ -991,7 +991,7 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
   });
   app.get('/tenants/:tenant/eval-runs', async (c) => {
     const tenant = param(c, 'tenant');
-    const guard = await evalGuard(c, tenant);
+    const guard = await evalGuard(c, tenant, 'manage-services');
     if ('response' in guard) return guard.response;
     const service = c.req.query('service');
     const runs = await deps.eval.runs.list({ tenant, ...(service ? { service } : {}) });
@@ -1047,6 +1047,15 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
       .split(',')
       .map((field) => field.trim())
       .filter(Boolean);
+    try {
+      for (const id of [c.req.query('baseline') ?? '', c.req.query('candidate') ?? '']) {
+        const run = await evalService.getRun(principal, id);
+        const check = requireRight(principal, run.run.testSet.tenant, 'manage-services');
+        if (!check.ok) return rightRefused(c, check.problem);
+      }
+    } catch (error) {
+      return evalProblem(c, error);
+    }
     const refused = allowDifferent.find((field) => !mayDiffer.has(field));
     if (refused !== undefined)
       return problem(c, 400, 'Invalid request', [
@@ -1076,6 +1085,8 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
     try {
       const found = await evalService.getRun(principal, param(c, 'id'));
       const owner = found.run.testSet.tenant;
+      const check = requireRight(principal, owner, 'manage-services');
+      if (!check.ok) return rightRefused(c, check.problem);
       return c.json({
         ...found,
         run: shownRun(
@@ -1127,7 +1138,7 @@ export const mountExtensions = <E extends Env, S extends Schema, B extends strin
 
   app.get('/tenants/:tenant/feedback', async (c) => {
     const tenant = param(c, 'tenant');
-    const guard = await evalGuard(c, tenant);
+    const guard = await evalGuard(c, tenant, 'manage-services');
     if ('response' in guard) return guard.response;
     const service = c.req.query('service');
     const records = await shownOnly(await deps.eval.feedback.list(tenant), async (record) => {

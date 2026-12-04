@@ -55,7 +55,12 @@ import {
 } from './demo-director.js';
 import { fileTooLargeType, recorderKeyType, recorderModeOf } from './demo-routes.js';
 import { connectorCaller } from './design-connector/acting.js';
-import { demoAiPrincipal, demoAiTokensToday, demoWriterModel } from './demo-writer.js';
+import {
+  demoAiPrincipal,
+  demoAiTokensToday,
+  demoFocusTargets,
+  demoWriterModel,
+} from './demo-writer.js';
 import {
   demoKind,
   demoSpec,
@@ -396,6 +401,7 @@ export const createDemoDirectorModule =
                     history,
                     demo: base,
                     screens,
+                    targets: [...(demoFocusTargets[demo.spec.app] ?? [])],
                     voices: demoVoices.map((v) => ({
                       id: v.id,
                       language: v.language,

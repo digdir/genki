@@ -26,9 +26,15 @@ const card = z.object({ title: z.string(), subtitle: z.string().optional() });
 
 export const demoWriterInput = z.object({
   description: z.string().min(1).max(demoBriefMaxChars),
-  app: z.enum(['portal', 'console']).optional(),
+  app: z.enum(['portal', 'console', 'service-app']).optional(),
   minutes: z.number().int().min(1).max(demoMaxMinutes).optional(),
   screens: z.record(z.string(), z.array(z.string())),
+  targets: z
+    .record(
+      z.string(),
+      z.array(z.object({ target: z.string(), focus: z.array(z.string()).min(2).max(3) })),
+    )
+    .optional(),
   current: z
     .object({
       title: z.string(),
@@ -44,11 +50,19 @@ export const demoWriterInput = z.object({
 
 export type DemoWriterInput = z.infer<typeof demoWriterInput>;
 
-export const demoWriterSystem = (instructions: string, screens: DemoWriterInput['screens']) =>
+export const demoWriterSystem = (
+  instructions: string,
+  screens: DemoWriterInput['screens'],
+  targets: DemoWriterInput['targets'] = {},
+) =>
   [
     instructions,
     ...Object.entries(screens).map(
       ([app, paths]) => `Skjermer i ${app}:\n${paths.map((p) => `- ${p}`).join('\n')}`,
+    ),
+    ...Object.entries(targets).map(
+      ([app, list]) =>
+        `Ringer i ${app}:\n${list.map((t) => `- ${t.target}: ${JSON.stringify(t.focus)}`).join('\n')}`,
     ),
   ].join('\n\n');
 
@@ -101,7 +115,10 @@ export const createDemoWriter = (): Strategy<PlatformServiceConfig> => ({
     const model = await platformModel(ctx, config);
     const reply = await model.chat({
       messages: [
-        { role: 'system', content: demoWriterSystem(config.strategy.instructions, data.screens) },
+        {
+          role: 'system',
+          content: demoWriterSystem(config.strategy.instructions, data.screens, data.targets),
+        },
         { role: 'user', content: demoWriterRequest(data) },
       ],
     });

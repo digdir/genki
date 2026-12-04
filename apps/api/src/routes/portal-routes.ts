@@ -42,7 +42,15 @@ import {
   type DraftRunner,
   type ModelPrice,
 } from '../draft-runner.js';
-import { requireRight, rightRefused, type Right } from '../rights.js';
+import {
+  holdsAnyRight,
+  requireAnyRight,
+  requireRight,
+  rightRefused,
+  runLogReaders,
+  type Right,
+} from '../rights.js';
+import { guestOfTask } from '../app-guests.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from '../http.js';
 import { failureOf, failureReason } from '../failures.js';
 import type { DirectoryEntry } from '../extensions.js';
@@ -232,6 +240,8 @@ export interface PortalRouteDeps {
   serviceHealth?(tenant: string, service: string): Promise<ServiceHealth | undefined>;
   lifecycle?(tenant: string, service: string): Promise<LifecycleView>;
   names?: { namesOf(actors: string[]): Promise<Map<string, string>> };
+  /** The display name of an app's guest who is still kept, for the run log. */
+  guestName?: (tenant: string, client: string, personKey: string) => Promise<string | undefined>;
   lockdown?: Lockdown;
   traces?: { enabled: boolean; content: boolean };
   qualityWarnings?(tenant: string): Promise<{ service: string; message: string }[]>;
@@ -1047,6 +1057,19 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       return { task: t.id, kind: t.principal.kind, issuer, subject, id: actorIdOf(t, tenant) };
     });
     const keys = new Map([...keyed].map(([id, k]) => [id, k.name]));
+    const guestNames = new Map(
+      await Promise.all(
+        tasks.flatMap((t) => {
+          const guest = t.tenant === tenant ? guestOfTask(t) : undefined;
+          return guest
+            ? [
+                (async () =>
+                  [t.id, await deps.guestName?.(tenant, guest.client, guest.personKey)] as const)(),
+              ]
+            : [];
+        }),
+      ),
+    );
     const people = await deps.names?.namesOf(
       refs.filter((r) => r.kind === 'employee').map((r) => `${r.kind}:${r.issuer}:${r.subject}`),
     );
@@ -1060,7 +1083,12 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
             ? { kind: 'api-key' as const, ...id, ...(key ? { name: key } : {}) }
             : r.kind === 'employee'
               ? { kind: 'person' as const, ...id, ...(person ? { name: person } : {}) }
-              : { kind: 'system' as const };
+              : r.kind === 'guest'
+                ? (() => {
+                    const name = guestNames.get(r.task);
+                    return { kind: 'guest' as const, ...(name ? { name } : {}) };
+                  })()
+                : { kind: 'system' as const };
         return [r.task, actor] as const;
       }),
     );
@@ -1617,7 +1645,9 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       warnings: s.warnings,
       runsThisWeek: s.runsThisWeek,
     }));
-    const recent = latest.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+    const recent = holdsAnyRight(g.principal, g.tenant, runLogReaders)
+      ? latest.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)
+      : [];
     const recentUsage = seesUsage
       ? await timedStep('recentUsage', () => usageByTask(recent.map((t) => t.id)))
       : undefined;
@@ -1961,6 +1991,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       return problem(c, 400, 'Invalid request', [
         { path: 'actor', message: 'actor is me, or an actor id from a run row' },
       ]);
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok && actor !== 'me') return rightRefused(c, readsLog.problem);
     const frontend = c.req.query('frontend')?.trim() || undefined;
     if (frontend !== undefined && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(frontend))
       return problem(c, 400, 'Invalid request', [
@@ -2032,6 +2064,8 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
   app.get('/tenants/:tenant/service-failures', async (c) => {
     const g = await guard(c);
     if (g instanceof Response) return g;
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok) return rightRefused(c, readsLog.problem);
     const asked = c.req.query('from');
     const from = asked && !Number.isNaN(Date.parse(asked)) ? new Date(asked) : osloMidnight(now());
     const since = from.toISOString();
@@ -2102,6 +2136,9 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
       ![serviceOrigin, ...trialOrigins].includes(originOf(found.service.capability.id))
     )
       return problem(c, 404, 'Not found');
+    const readsLog = requireAnyRight(g.principal, g.tenant, runLogReaders);
+    if (!readsLog.ok && !startedByCaller(found, g.principal, g.tenant))
+      return rightRefused(c, readsLog.problem);
     const [[view], failures] = await Promise.all([
       taskViews(
         g.tenant,

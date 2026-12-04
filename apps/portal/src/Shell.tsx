@@ -206,9 +206,16 @@ const RightsContext = createContext<readonly PortalRight[]>([]);
 
 export const RightsProvider = RightsContext.Provider;
 
+export const runLogRights: readonly PortalRight[] = ['manage-services', 'view-usage'];
+export const datasetContentRights: readonly PortalRight[] = ['manage-datasets', 'manage-services'];
+
 export const useRights = () => {
   const rights = useContext(RightsContext);
-  return { rights, has: (right: PortalRight) => rights.includes(right) };
+  return {
+    rights,
+    has: (right: PortalRight) => rights.includes(right),
+    hasAny: (wanted: readonly PortalRight[]) => wanted.some((right) => rights.includes(right)),
+  };
 };
 
 export const needsRight = (right: PortalRight, t: T = nbT) =>

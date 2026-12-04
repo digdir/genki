@@ -19,6 +19,7 @@ import { serviceNames } from '../../data/log';
 import { formatKroner, isTrialService, serviceLabel, statusOf } from '../../format';
 import { useAsync } from '../../hooks';
 import { useT, type PlainKey, type T } from '../../i18n';
+import { runLogRights, useRights } from '../../Shell';
 import { Loading } from '../../states';
 import type { TaskRow, TaskStatus } from '../../types';
 import { DateRange } from './DateRange';
@@ -117,7 +118,9 @@ export const RunsTab = ({
 }) => {
   const t = useT();
   const f = useFormat();
-  const filters = parseRunFilters(query);
+  const ownOnly = !useRights().hasAny(runLogRights);
+  const parsed = parseRunFilters(query);
+  const filters = ownOnly ? { ...parsed, mine: true } : parsed;
   const [typed, setTyped] = useState(filters.q);
   useEffect(() => setTyped(filters.q), [filters.q]);
   const [searched, setSearched] = useState(filters.q.trim());
@@ -161,6 +164,7 @@ export const RunsTab = ({
   );
   const frontendOptions = frontends.status === 'ready' ? frontends.data : [];
   const request = runsRequest({ ...filters, q: searched }, now);
+  const mineOnly = ownOnly ? { actor: 'me' } : {};
   const [state, retry, pending] = useAsync(
     async (signal) => {
       const [runs, playground] = await Promise.all([
@@ -177,8 +181,8 @@ export const RunsTab = ({
         asked === '' && runs.total === 0 && trialTotal === 0
           ? (
               await Promise.all([
-                api.tasks(tenant, { limit: 1 }, signal),
-                api.tasks(tenant, { origin: 'playground', limit: 1 }, signal),
+                api.tasks(tenant, { limit: 1, ...mineOnly }, signal),
+                api.tasks(tenant, { origin: 'playground', limit: 1, ...mineOnly }, signal),
               ])
             ).every((r) => r.total === 0)
           : false;
@@ -387,9 +391,11 @@ export const RunsTab = ({
                   {t(label)}
                 </Chip.Radio>
               ))}
-              <Chip.Checkbox checked={filters.mine} onChange={() => go({ mine: !filters.mine })}>
-                {t('logRuns.mine')}
-              </Chip.Checkbox>
+              {ownOnly ? null : (
+                <Chip.Checkbox checked={filters.mine} onChange={() => go({ mine: !filters.mine })}>
+                  {t('logRuns.mine')}
+                </Chip.Checkbox>
+              )}
             </div>
           </Fieldset>
         </form>

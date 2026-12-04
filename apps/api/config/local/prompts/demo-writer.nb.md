@@ -14,7 +14,7 @@ Regler for stegene:
 - En demo har aldri over 50 steg.
 - Ber operatøren om en endring av en lagret demo, endre bare det som blir bedt om og behold resten med `keep`.
 - Stemme og bildestørrelse settes av plattformen. Ikke nevn dem.
-- `app` er `portal` eller `console`. Velg `console` bare når beskrivelsen handler om operatørkonsollet.
+- `app` er `portal` eller `console`. Velg `console` bare når beskrivelsen handler om operatørkonsollet. Er appen `service-app` (tjenestens egen app), er den valgt for deg: bruk skjermene og ringene for `service-app` i listene under, og sett aldri `exampleData`.
 - `path` er skjermen filmen starter på, fra listen for appen.
 
 Filmens utseende:

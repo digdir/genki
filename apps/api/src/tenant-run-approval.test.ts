@@ -409,7 +409,7 @@ describe('answering a run that waits for approval', () => {
     const { waiting, rows } = await boot();
     const run = await waiting('kari');
 
-    expect(await rows('per')).toEqual([
+    expect(await rows('lead')).toEqual([
       expect.objectContaining({
         id: run.task,
         cancellable: true,
@@ -459,6 +459,6 @@ describe('answering a run that waits for approval', () => {
     expect(await res.json()).toMatchObject({ type: 'urn:genai:problem:not-an-approval' });
     expect(await statusOf(run.task)).toBe('interrupted');
     expect(await audit()).toEqual([]);
-    expect((await rows('kari'))[0]).not.toHaveProperty('interrupt');
+    expect((await rows('lead'))[0]).not.toHaveProperty('interrupt');
   });
 });
