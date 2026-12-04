@@ -18,6 +18,7 @@ import {
 } from '@digdir/designsystemet-react';
 import { useState } from 'react';
 import { ApiCallLink } from '../../components/ApiCall';
+import { reservedInputFieldIds } from '@genai/contracts';
 import { alwaysProvided, type FlowInputCheck } from '../../data/flow-inputs';
 import {
   fieldIds,
@@ -65,15 +66,9 @@ interface Props {
 
 export const validId = /^[a-z][a-zA-Z0-9_]{0,63}$/;
 
-const reservedIds = [
-  ...alwaysProvided,
-  'messages',
-  'conversation_id',
-  'overrides',
-  'input',
-  'plan',
-  'refine',
-];
+// The ids a field may not take are the server's. They are not the always-provided flow inputs:
+// `files` is one of those, yet a field may still be called files.
+const reservedIds: readonly string[] = reservedInputFieldIds;
 
 const kinds: [InputKind, PlainKey, PlainKey][] = [
   ['text', 'inputForm.kindText', 'inputForm.kindTextDesc'],

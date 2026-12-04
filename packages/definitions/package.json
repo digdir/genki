@@ -14,6 +14,11 @@
       "source": "./src/uploads.ts",
       "types": "./dist/uploads.d.ts",
       "default": "./dist/uploads.js"
+    },
+    "./flow-inputs": {
+      "source": "./src/flow-inputs.ts",
+      "types": "./dist/flow-inputs.d.ts",
+      "default": "./dist/flow-inputs.js"
     }
   },
   "scripts": {

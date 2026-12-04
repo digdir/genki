@@ -63,6 +63,33 @@ describe('the step flow editor and the API agree', () => {
     expect(withoutDefaultStop(back.spec.steps)).toEqual(definition.spec.steps);
   });
 
+  it('the flow editor accepts input.files', () => {
+    const flow = fromDefinition({
+      apiVersion: 'genai/v1',
+      kind: 'StepFlow',
+      metadata: { tenant: '991825827', id: 'skann-brev' },
+      spec: {
+        purpose: 'Les et brev',
+        steps: [
+          {
+            id: 'les',
+            name: 'les',
+            block: 'tool@1',
+            params: {
+              source: 'skanner',
+              tool: 'les',
+              arguments: { fil: '{{input.files.0}}' },
+              timeoutMs: 20000,
+            },
+            input: { fil: '{{input.files.0}}', navn: 'Brev: {{input.files.0.name}}' },
+          },
+        ],
+      },
+    });
+
+    expect([...analyse(flow, { [flow.id]: flow }).errors.values()].flat()).toEqual([]);
+  });
+
   it('keeps a recipe and its settings through the editor, and reads settings.<name> as a known value', () => {
     const recipe = platformRecipes.find((r) => r.id === 'ordered-sources-answer');
     if (!recipe) throw new Error('no ordered-sources-answer recipe');

@@ -1,3 +1,4 @@
+import { alwaysProvidedInputs } from '@genai/definitions/flow-inputs';
 import {
   blocks,
   type BlockStep,
@@ -123,7 +124,7 @@ const whole = /^\{\{\s*([^}]+?)\s*\}\}$/;
 const template = /\{\{\s*([^}]+?)\s*\}\}/g;
 const literal = /^(true|false|null|-?\d+(\.\d+)?|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")$/;
 const scopes = new Set(['input', 'config', 'vars', 'steps']);
-const alwaysInput = new Set(['query', 'text', 'history', 'parts']);
+const alwaysInput: ReadonlySet<string> = new Set(alwaysProvidedInputs);
 
 export const refParts = (expression: string) =>
   expression

@@ -1,7 +1,8 @@
 import type { FlowStep, ServiceDefinition, StepFlowDefinition } from './schema.js';
 import type { ValidationError } from './validate.js';
 
-export const alwaysProvidedInputs = ['query', 'text', 'history', 'parts'] as const;
+// What every run gives a step flow under `input`; `files` only when a file was sent.
+export const alwaysProvidedInputs = ['query', 'text', 'history', 'parts', 'files'] as const;
 
 const inputRef = /(?<![\w.])input\.([A-Za-z_][A-Za-z0-9_]*)/g;
 

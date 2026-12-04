@@ -13,6 +13,7 @@ export * from './variant-picker/VariantPicker.js';
 export * from './threads/index.js';
 export * from './projects/index.js';
 export * from './composer/Composer.js';
+export { AttachmentList, useAttachmentText } from './composer/Attachments.js';
 export * from './welcome/Welcome.js';
 export * from './filter/Filter.js';
 export * from './corpus/Corpus.js';

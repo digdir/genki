@@ -5,7 +5,7 @@ import type { PlatformToolEntry } from './data/platform-tools';
 import type { StrategyEntry } from './data/strategies';
 import { buildingBlocksApi } from './api/building-blocks';
 import { blockDraftsApi } from './api/block-drafts';
-import { blocksApi } from './api/blocks';
+import { blocksApi, type QuestionFiles } from './api/blocks';
 import { designApi } from './api/design';
 import { themesApi } from './api/themes';
 import { datasetsApi } from './api/datasets';
@@ -402,22 +402,38 @@ export const createApiClient = ({
     stepOperations: async (tenant: string, signal?: AbortSignal) =>
       (await get<{ data: StepOperation[] }>(`${tenantPath(tenant)}/step-flows/operations`, signal))
         .data,
-    runPublished: async (service: string, text: string): Promise<PublishedRunResult> => {
+    /** Runs the published service once, with the files as the frontend contract says (#1311). */
+    runPublished: async (
+      service: string,
+      text: string,
+      files?: QuestionFiles,
+    ): Promise<PublishedRunResult> => {
+      const parts = files?.parts ?? [];
+      const content = parts.length
+        ? [...(text ? [{ type: 'text' as const, text }] : []), ...parts]
+        : text;
       const response = await sendRaw('POST', '/v1/chat/completions', {
         model: service,
-        messages: [{ role: 'user', content: text }],
+        messages: [{ role: 'user', content }],
+        ...(files?.documents.length ? { genai_documents: files.documents } : {}),
       });
       const body = (await response.json().catch(() => undefined)) as
         | {
             choices?: { message?: { content?: string } }[];
             attachments?: Attachment[];
-            error?: { message?: string };
+            error?: { message?: string; code?: string };
           }
         | undefined;
       if (!response.ok) {
         const title = body?.error?.message;
+        const code = body?.error?.code;
         const problem = title
-          ? { type: 'about:blank', title, status: response.status }
+          ? {
+              type: 'about:blank',
+              title,
+              status: response.status,
+              ...(code ? { error: code } : {}),
+            }
           : (body as Problem | undefined);
         throw new ApiError(response.status, problem, retryAfterOf(response));
       }
