@@ -106,6 +106,18 @@ export interface ProjectDocumentsApi {
   remove(projectId: string, id: string): Promise<void>;
 }
 
+/** The reader's own kept documents, «Dine dokumenter» (#1169, #1171). */
+export interface KeptDocumentsApi {
+  /** The largest file taken, in bytes, as the service's interface gives it. */
+  maxBytes: number;
+  /** How often rows still being read are asked about again, in milliseconds; 3 s by default. */
+  pollMs?: number | undefined;
+  list(): Promise<OwnDocument[]>;
+  /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
+  upload(file: File): Promise<OwnDocument>;
+  remove(id: string): Promise<void>;
+}
+
 /** An upload genki refused, with the reason a row shows. */
 export class DocumentUploadError extends Error {
   constructor(readonly reason: UploadError) {
@@ -579,6 +591,8 @@ export interface GenkiApi extends AssistantApi {
   projects: ProjectsApi;
   /** «Egne dokumenter» in projects, for a service whose interface gives `ownDocuments`. */
   projectDocuments(limits: { maxBytes: number }): ProjectDocumentsApi;
+  /** «Dine dokumenter», for a service whose interface gives `ownDocuments`. */
+  keptDocuments(limits: { maxBytes: number }): KeptDocumentsApi;
   documentFile(
     documentId: string,
     signal: AbortSignal,
@@ -756,16 +770,13 @@ export const createGenkiApi = ({
     forget: (service, id) => sendJson('DELETE', memoryPath(service, id)),
     forgetAll: (service) => sendJson('DELETE', memoryPath(service)),
   };
-  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
-    maxBytes,
-    list: async (projectId) =>
-      (await getJson<{ data: KeptDocument[] }>(`${projectPath(projectId)}/documents`)).data.map(
-        ownDocumentOf,
-      ),
-    upload: async (projectId, file) => {
+  /** The rows of one place genki keeps documents in: a project's, or «Dine dokumenter». */
+  const keptPlace = (path: string) => ({
+    list: async () => (await getJson<{ data: KeptDocument[] }>(path)).data.map(ownDocumentOf),
+    upload: async (file: File) => {
       const body = new FormData();
       body.append('file', file, file.name);
-      const response = await send(`${baseUrl}${projectPath(projectId)}/documents`, {
+      const response = await send(`${baseUrl}${path}`, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body,
@@ -773,8 +784,17 @@ export const createGenkiApi = ({
       if (!response.ok) throw new DocumentUploadError(uploadErrorOf(await httpError(response)));
       return ownDocumentOf((await response.json()) as KeptDocument);
     },
-    remove: (projectId, id) =>
-      sendJson('DELETE', `${projectPath(projectId)}/documents/${encodeURIComponent(id)}`),
+    remove: (id: string) => sendJson('DELETE', `${path}/${encodeURIComponent(id)}`),
+  });
+  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
+    maxBytes,
+    list: (projectId) => keptPlace(`${projectPath(projectId)}/documents`).list(),
+    upload: (projectId, file) => keptPlace(`${projectPath(projectId)}/documents`).upload(file),
+    remove: (projectId, id) => keptPlace(`${projectPath(projectId)}/documents`).remove(id),
+  });
+  const keptDocuments = ({ maxBytes }: { maxBytes: number }): KeptDocumentsApi => ({
+    maxBytes,
+    ...keptPlace('/api/kept-documents'),
   });
 
   const fileDataset = (documentId: string) => {
@@ -816,6 +836,7 @@ export const createGenkiApi = ({
     projects,
     memory,
     projectDocuments,
+    keptDocuments,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
 

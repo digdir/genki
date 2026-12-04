@@ -1,17 +1,6 @@
 import { OwnDocuments, type OwnDocument } from '../documents/Documents.js';
-import { limitText } from '../documents/uploadText.js';
+import { keptAccept as accept, limitText } from '../documents/uploadText.js';
 import { useT } from './i18n.js';
-
-const accept = [
-  '.pdf',
-  '.docx',
-  '.txt',
-  '.md',
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'text/plain',
-  'text/markdown',
-].join(',');
 
 /** «Egne dokumenter» in the form and on the project's page: `OwnDocuments` in the project's words. */
 export const ProjectDocuments = ({

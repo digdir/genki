@@ -357,7 +357,10 @@ export interface RuntimeInput {
   modelDiscovery?: ModelDiscoverySettings;
   knowledgeServer?: KnowledgePools;
   /** Each person's own kept documents, searched in their own chat turns (ADR 0077). */
-  keptDocuments?: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'conversationFiles'>;
+  keptDocuments?: Pick<
+    KeptDocumentStore,
+    'userOf' | 'touch' | 'markTurn' | 'conversationFiles' | 'deleting'
+  >;
   /** Sends `kept.read` for a conversation file its run embedded, so the worker writes it (#1170). */
   sendKeptRead?: (job: KeptJob) => Promise<unknown>;
   /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */

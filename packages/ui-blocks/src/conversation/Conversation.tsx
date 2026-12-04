@@ -64,6 +64,12 @@ export interface ConversationProps {
   onFetchAgain?: (() => void) | undefined;
   /** One of the answers a question back offers was chosen. */
   onReply?: ((turn: ConversationClarification, option: string) => void) | undefined;
+  /**
+   * What a file sent with a question offers: `saved` reads «Lagret i Dine dokumenter», `save` is the
+   * button «Lagre i Dine dokumenter»; neither, the name alone (#1171). Without it, one line of names.
+   */
+  keepAttachment?:
+    ((name: string) => { saved: true } | { save: () => void } | undefined) | undefined;
   /** Where a footnote or a document leads, for a new tab and for copying. */
   href?: ((turn: ConversationAnswer, target: SourceTarget) => string | undefined) | undefined;
   /** An id for each footnote, unique in the page: each answer counts its footnotes from 0. */
@@ -211,6 +217,7 @@ export const Conversation = ({
   pending = false,
   onFetchAgain,
   onReply,
+  keepAttachment,
   href,
   citationId,
   target,
@@ -585,7 +592,36 @@ export const Conversation = ({
             </Paragraph>
             {/* Under the words and not over them: the words are what the reader wrote, the
                 documents what they wrote it about. */}
-            {turn.attachments?.length ? (
+            {turn.attachments?.length && keepAttachment ? (
+              <ul className="uib-conversation-attachments uib-conversation-attachment-list">
+                {turn.attachments.map((name, at) => {
+                  const keep = keepAttachment(name);
+                  return (
+                    <li key={`${name}-${at}`} className="uib-conversation-attachment">
+                      <Paragraph data-size="sm" asChild>
+                        <span>{name}</span>
+                      </Paragraph>
+                      {keep && 'saved' in keep ? (
+                        <Paragraph data-size="sm" asChild>
+                          <span className="uib-conversation-attachment-kept">
+                            {t('conversation.attachmentKept')}
+                          </span>
+                        </Paragraph>
+                      ) : keep ? (
+                        <Button
+                          variant="tertiary"
+                          data-size="sm"
+                          aria-label={t('conversation.keepAttachmentName', { name })}
+                          onClick={keep.save}
+                        >
+                          {t('conversation.keepAttachment')}
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : turn.attachments?.length ? (
               <Paragraph data-size="sm" className="uib-conversation-attachments">
                 {t('conversation.attachments', { names: turn.attachments.join(', ') })}
               </Paragraph>

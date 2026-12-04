@@ -76,12 +76,15 @@ import {
   type AnswerData,
   type AssistantApi,
   type DatasetRef,
+  type KeptDocumentsApi,
+  type ProjectDocumentsApi,
   type ProjectsApi,
   type ThreadRow,
   type Turn,
 } from './api.js';
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
+import { withOwnNames } from './own-names.js';
 import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
 import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
@@ -148,6 +151,8 @@ export interface AssistantOptions {
   onDelete?: ((thread: ThreadRow) => Promise<void>) | undefined;
   /** The reader's own projects. Without it, «Prosjekter» is not drawn, whatever the layout says. */
   projects?: ProjectsApi | undefined;
+  /** «Dine dokumenter», where the service keeps documents (`uploads.kept`). Without it, none is drawn. */
+  keptDocuments?: KeptDocumentsApi | undefined;
   /** False where the goal reaches no answer (a design preview): the project's page says so. */
   projectGoalInAnswers?: boolean | undefined;
   /** The thread on screen changed: its id, or `undefined` for a new one. */
@@ -159,6 +164,12 @@ export interface AssistantOptions {
 }
 
 export type View = 'new' | 'loading' | 'ready' | 'notfound' | 'error';
+
+/** «Dine dokumenter»'s key among the places the page keeps rows for; no project has it. */
+const ownPlace = '@kept';
+
+/** What a file sent with a question offers: it is in «Dine dokumenter», or it can be put there. */
+export type AttachmentKeep = { saved: true } | { save: () => void };
 export type Page = 'chat' | 'settings' | 'project';
 
 /** What the main column shows of the reader's projects: all of them, one's page, or its form. */
@@ -347,6 +358,7 @@ export const useAssistant = ({
   onRename,
   onDelete,
   projects: projectsApi,
+  keptDocuments: keptApi,
   projectGoalInAnswers = true,
   onThreadChange,
   onStepsReported,
@@ -577,8 +589,24 @@ export const useAssistant = ({
   useEffect(reloadProjects, [reloadProjects]);
   const [projectView, setProjectView] = useState<ProjectView>();
 
-  // ── A project's own documents (#1188), only where the service keeps them ──
+  // ── A project's own documents (#1188), and «Dine dokumenter» (#1171), only where genki keeps them ──
   const documentsApi = projectsOn ? projectsApi?.documents : undefined;
+  // «Dine dokumenter» is one more place in the per-place rows below, under a key no project has.
+  const keptPlace = useMemo<ProjectDocumentsApi | undefined>(
+    () =>
+      keptApi && {
+        maxBytes: keptApi.maxBytes,
+        pollMs: keptApi.pollMs,
+        list: () => keptApi.list(),
+        upload: (_place, file) => keptApi.upload(file),
+        remove: (_place, id) => keptApi.remove(id),
+      },
+    [keptApi],
+  );
+  const apiOf = useCallback(
+    (place: string) => (place === ownPlace ? keptPlace : documentsApi),
+    [keptPlace, documentsApi],
+  );
   // genki's rows per project, and the uploads still on their way or refused before genki kept them.
   const [keptDocuments, setKeptDocuments] = useState<ReadonlyMap<string, readonly OwnDocument[]>>(
     new Map(),
@@ -606,10 +634,11 @@ export const useAssistant = ({
   }, []);
   const loadDocuments = useCallback(
     (project: string) => {
-      if (!documentsApi) return;
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
       const asked = changeDocuments(project);
       const current = () => documentsChanged.current.get(project) === asked;
-      documentsApi.list(project).then(
+      placeApi.list(project).then(
         (rows) => {
           if (current()) keepRows(project, rows);
         },
@@ -619,7 +648,7 @@ export const useAssistant = ({
         },
       );
     },
-    [documentsApi, keepRows, changeDocuments],
+    [apiOf, keepRows, changeDocuments],
   );
   const sentRow = useCallback(
     (project: string, id: string, row: OwnDocument | undefined) =>
@@ -632,7 +661,8 @@ export const useAssistant = ({
   /** One file to the project: a row while it goes, then genki's row, or the reason it was refused. */
   const uploadDocument = useCallback(
     async (project: string, file: File) => {
-      if (!documentsApi) return;
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
       nextSent.current += 1;
       const id = `sent-${nextSent.current}`;
       const row: OwnDocument = {
@@ -644,10 +674,10 @@ export const useAssistant = ({
       };
       sentRow(project, id, row);
       try {
-        const kept = await documentsApi.upload(project, file);
+        const kept = await placeApi.upload(project, file);
         sentRow(project, id, undefined);
         if (removedSent.current.delete(id)) {
-          await documentsApi.remove(project, kept.id).catch((error: Error) => {
+          await placeApi.remove(project, kept.id).catch((error: Error) => {
             console.error('[assistant] remove project document', error.message);
           });
           return;
@@ -669,8 +699,58 @@ export const useAssistant = ({
         sentRow(project, id, { ...row, status: 'failed', error: reason });
       }
     },
-    [documentsApi, sentRow, changeDocuments],
+    [apiOf, sentRow, changeDocuments],
   );
+  /** A row still on its way or refused goes at once; genki's row goes, and comes back if it stays. */
+  const removeDocument = useCallback(
+    async (project: string, id: string) => {
+      const placeApi = apiOf(project);
+      if (!placeApi) return;
+      const sent = sentDocuments.get(project)?.find((row) => row.id === id);
+      if (sent) {
+        if (sent.status === 'uploading') removedSent.current.add(id);
+        sentRow(project, id, undefined);
+        return;
+      }
+      changeDocuments(project);
+      const rows = keptDocuments.get(project) ?? [];
+      const name = rows.find((row) => row.id === id)?.name ?? '';
+      keepRows(
+        project,
+        rows.filter((row) => row.id !== id),
+      );
+      try {
+        await placeApi.remove(project, id);
+      } catch (error) {
+        console.error('[assistant] remove document', (error as Error).message);
+        onNotice?.(t('projects.documentRemoveFailed', { name }));
+        loadDocuments(project);
+      }
+    },
+    [
+      apiOf,
+      sentDocuments,
+      keptDocuments,
+      sentRow,
+      changeDocuments,
+      keepRows,
+      loadDocuments,
+      onNotice,
+      t,
+    ],
+  );
+  // «Dine dokumenter» is read once it is drawn, and asked again while a row is being read.
+  const ownKept = keptPlace ? keptDocuments.get(ownPlace) : undefined;
+  useEffect(() => {
+    if (keptPlace) loadDocuments(ownPlace);
+  }, [keptPlace, loadDocuments]);
+  useEffect(() => {
+    if (!keptPlace || !ownKept?.some((row) => row.status === 'reading')) return;
+    const timer = setTimeout(() => loadDocuments(ownPlace), keptPlace.pollMs ?? 3000);
+    return () => clearTimeout(timer);
+  }, [keptPlace, ownKept, loadDocuments, listFailed]);
+  // The files sent with a question in this visit, by name: «Lagre i Dine dokumenter» sends one again.
+  const sentFiles = useRef(new Map<string, File>());
   // «Start en tråd i prosjektet»: the next new thread is made in it, before its first question.
   const startsIn = useRef<string>(undefined);
   const threads = useMemo(
@@ -741,6 +821,11 @@ export const useAssistant = ({
   // The thread on screen as the reader last chose it, ahead of the render that shows it.
   const showing = useRef(currentId);
   const [turns, setTurns] = useState<Turn[]>([]);
+  // The answers as drawn: a cited own document by its file name, from the page's own lists (#1171 Q9).
+  const namedTurns = useMemo(
+    () => withOwnNames(turns, keptDocuments.values()),
+    [turns, keptDocuments],
+  );
   const [threadCorpus, setThreadCorpus] = useState<string>();
   const [view, setView] = useState<View>(currentId ? 'loading' : 'new');
   // As `modelsFailed`: the status genki answered with, or none when it was not reached.
@@ -1064,10 +1149,10 @@ export const useAssistant = ({
   // ── The answer shown in Sources and Fremgangsmåte ──
   const active = useMemo(
     () =>
-      turns.find((t) => t.id === activeId && t.answer) ??
-      [...turns].reverse().find((t) => t.answer && (t.answer.sources?.length ?? 0) > 0) ??
-      [...turns].reverse().find((t) => t.answer),
-    [turns, activeId],
+      namedTurns.find((t) => t.id === activeId && t.answer) ??
+      [...namedTurns].reverse().find((t) => t.answer && (t.answer.sources?.length ?? 0) > 0) ??
+      [...namedTurns].reverse().find((t) => t.answer),
+    [namedTurns, activeId],
   );
   const activeAnswer = active?.answer;
   const citations = useMemo(
@@ -1189,6 +1274,7 @@ export const useAssistant = ({
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
+    for (const file of files ?? []) sentFiles.current.set(file.name, file);
     const asking = { question, ...options, ...(files?.length ? { files } : {}) };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
@@ -1423,7 +1509,7 @@ export const useAssistant = ({
   const filterInApproach = threadFiltersOn && approachOn;
   const conversation = useMemo<ConversationTurn[]>(
     () =>
-      turns.flatMap((turn): ConversationTurn[] => {
+      namedTurns.flatMap((turn): ConversationTurn[] => {
         const scopeOf = (): { scope?: ConversationScope } => {
           const asked = turn.scope?.corpus ?? threadCorpus;
           const other = asked && asked !== corpusKey ? corpusLabel(asked) : undefined;
@@ -1464,7 +1550,7 @@ export const useAssistant = ({
         ];
       }),
     // `corpusLabel` reads `corpora` and the profile.
-    [turns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
+    [namedTurns, corpusKey, corpora, threadCorpus, footnotes, filterInApproach],
   );
 
   const firstQuestion = turns.find((t) => t.question)?.question ?? '';
@@ -1527,7 +1613,7 @@ export const useAssistant = ({
   const documentZone = documentOn ? zoneOf(layout, 'document-view') : undefined;
   // In the main column beside Chat, an open document stands in the conversation's place.
   const documentOverChat = documentZone === 'main' && where('chat') === 'main';
-  const documentTurn = openDoc ? turns.find((t) => t.id === openDoc.turnId) : undefined;
+  const documentTurn = openDoc ? namedTurns.find((t) => t.id === openDoc.turnId) : undefined;
   const documentAnswer = documentTurn?.answer;
   // The opened document's file from the host, asked once per document while `file` is on.
   const findFile = profile?.documentFile;
@@ -1831,28 +1917,28 @@ export const useAssistant = ({
           /** genki's documents, as the card counts them: not those on their way or refused before. */
           countOf: (project: string) => keptDocuments.get(project)?.length ?? 0,
           upload: (project: string, file: File) => uploadDocument(project, file),
-          /** A row still on its way or refused goes at once; genki's row goes, and comes back if it stays. */
-          remove: async (project: string, id: string) => {
-            const sent = sentDocuments.get(project)?.find((row) => row.id === id);
-            if (sent) {
-              if (sent.status === 'uploading') removedSent.current.add(id);
-              sentRow(project, id, undefined);
-              return;
-            }
-            changeDocuments(project);
-            const rows = keptDocuments.get(project) ?? [];
-            const name = rows.find((row) => row.id === id)?.name ?? '';
-            keepRows(
-              project,
-              rows.filter((row) => row.id !== id),
+          remove: (project: string, id: string) => removeDocument(project, id),
+        }
+      : undefined,
+    /** «Dine dokumenter» (#1171), only where the service keeps documents. */
+    ownDocuments: keptPlace
+      ? {
+          maxBytes: keptPlace.maxBytes,
+          rows: [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])],
+          upload: (file: File) => uploadDocument(ownPlace, file),
+          remove: (id: string) => removeDocument(ownPlace, id),
+          /**
+           * What a file sent with a question offers: «Lagret» once «Dine dokumenter» has a file by
+           * its name, also after a reload (#1171 Q10); else «Lagre i Dine dokumenter» while this
+           * visit still holds the file; else nothing.
+           */
+          attachment: (name: string): AttachmentKeep | undefined => {
+            const listed = [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])].some(
+              (row) => row.name === name && row.status !== 'failed',
             );
-            try {
-              await documentsApi.remove(project, id);
-            } catch (error) {
-              console.error('[assistant] remove project document', (error as Error).message);
-              onNotice?.(t('projects.documentRemoveFailed', { name }));
-              loadDocuments(project);
-            }
+            if (listed) return { saved: true };
+            const file = sentFiles.current.get(name);
+            return file ? { save: () => void uploadDocument(ownPlace, file) } : undefined;
           },
         }
       : undefined,

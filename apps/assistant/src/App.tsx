@@ -214,6 +214,11 @@ const AssistantPane = ({
         : api.projects),
     [api, ownDocuments],
   );
+  // «Dine dokumenter» only where the interface gives its limit: the service keeps documents (#1171).
+  const keptDocuments = useMemo(
+    () => (api && ownDocuments ? api.keptDocuments(ownDocuments) : undefined),
+    [api, ownDocuments],
+  );
   const profile = useMemo<AssistantProfile>(
     () => ({
       signedInAs: session.name || session.organisation || t('host.signedIn'),
@@ -278,6 +283,7 @@ const AssistantPane = ({
       onRename={api.renameThread}
       onDelete={api.deleteThread}
       projects={projects}
+      keptDocuments={keptDocuments}
       mainId={signedOutPage ? undefined : 'main'}
       signedOut={!!signedOutPage}
       draftOwner={session.person}

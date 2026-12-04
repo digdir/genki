@@ -1,5 +1,6 @@
 import {
   Button,
+  Dialog,
   EXPERIMENTAL_FileUpload as FileUpload,
   Field,
   Heading,
@@ -18,7 +19,7 @@ import { useT } from './i18n.js';
 import { fileSize, limitText } from './uploadText.js';
 
 export * from './InScope.js';
-export { fileType } from './uploadText.js';
+export { fileType, keptAccept, limitText } from './uploadText.js';
 
 /** A document behind the answer on screen, from the answer's `sources[]`. */
 export interface DocumentItem {
@@ -207,6 +208,8 @@ export interface OwnDocumentsProps {
   tag?: boolean | undefined;
   /** A ready row says «Klar», beside rows still being read. */
   showReady?: boolean | undefined;
+  /** «Slette <name>?» before a row genki keeps goes, as a thread's delete asks (#1171 Q8). */
+  confirmRemove?: boolean | undefined;
   headingLevel?: 2 | 3 | 4 | 5 | 6 | undefined;
   className?: string | undefined;
 }
@@ -225,6 +228,7 @@ export const OwnDocuments = ({
   hint,
   tag = true,
   showReady = false,
+  confirmRemove = false,
   headingLevel = 4,
   className,
 }: OwnDocumentsProps) => {
@@ -305,6 +309,13 @@ export const OwnDocuments = ({
     if (button) button.focus();
     else inputRef.current?.focus();
   }, [documents]);
+
+  // The row asked about; a row still on its way or refused is no document yet, and goes at once.
+  const [asking, setAsking] = useState<OwnDocument>();
+  const askRemove = (item: OwnDocument) => {
+    if (confirmRemove && (item.status === 'reading' || item.status === 'ready')) setAsking(item);
+    else remove(item.id);
+  };
 
   const remove = (id: string) => {
     const index = documents.findIndex((item) => item.id === id);
@@ -428,7 +439,7 @@ export const OwnDocuments = ({
                   data-color="neutral"
                   data-size="sm"
                   aria-label={t('documents.remove', { name: item.name })}
-                  onClick={() => remove(item.id)}
+                  onClick={() => askRemove(item)}
                 >
                   <TrashIcon aria-hidden="true" />
                 </Button>
@@ -437,6 +448,66 @@ export const OwnDocuments = ({
           ))}
         </ul>
       )}
+      {confirmRemove ? (
+        <RemoveDialog
+          name={asking?.name}
+          onConfirm={() => {
+            const item = asking;
+            setAsking(undefined);
+            if (item) remove(item.id);
+          }}
+          onCancel={() => {
+            const item = asking;
+            setAsking(undefined);
+            if (item) removeRefs.current.get(item.id)?.focus();
+          }}
+        />
+      ) : null}
     </section>
+  );
+};
+
+/** «Slette notat.pdf?»: always rendered, as the thread's, so it can animate and take focus at once. */
+const RemoveDialog = ({
+  name,
+  onConfirm,
+  onCancel,
+}: {
+  name: string | undefined;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) => {
+  const t = useT();
+  const headingId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const open = name !== undefined;
+  // Not autoFocus, which Designsystemet honours only after the opening animation.
+  useEffect(() => {
+    if (open) cancelRef.current?.focus();
+  }, [open]);
+  return (
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      closedby="closerequest"
+      closeButton={t('documents.removeClose')}
+      aria-labelledby={headingId}
+      data-size="sm"
+    >
+      <Dialog.Block>
+        <Heading level={2} data-size="xs" id={headingId}>
+          {t('documents.removeQuestion', { name: name ?? '' })}
+        </Heading>
+        <Paragraph>{t('documents.removeWarning')}</Paragraph>
+      </Dialog.Block>
+      <Dialog.Block className="uib-documents-own-actions">
+        <Button data-color="danger" onClick={onConfirm}>
+          {t('documents.removeConfirm')}
+        </Button>
+        <Button ref={cancelRef} variant="secondary" onClick={onCancel}>
+          {t('documents.removeCancel')}
+        </Button>
+      </Dialog.Block>
+    </Dialog>
   );
 };

@@ -108,6 +108,7 @@ const setUp = async () => {
     store: {
       userOf: (login, create) => store.userOf(login, create),
       touch: (...args) => store.touch(...args),
+      deleting: (tenant) => store.deleting(tenant),
       markTurn: async (tenant, task, thread) => {
         marked.push(task);
         await store.markTurn(tenant, task, thread);
@@ -261,6 +262,18 @@ describe('searching kept documents in a run', () => {
     expect((await ports.knowledge.search({ query: 'ferieplan' })).hits.map((h) => h.text)).toEqual([
       'Ferieplan i Nav',
     ]);
+  });
+
+  it('a document marked for deletion is never found by the next search', async () => {
+    const { deps, store, kariDoc } = await setUp();
+    const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false)) ?? '';
+    expect(await store.markDeleting(digdir, kariUser, kariDoc.id)).toBe(true);
+    const port = await keptKnowledge(context(kari), kept, deps);
+
+    // Its chunks are still in the private space until the delete job has run.
+    expect((await port?.search({ query: 'ferieplan' }))?.hits).toEqual([]);
+    expect(await port?.fetch([`${kariDoc.id}#0`])).toEqual([]);
+    expect(await port?.range(kariDoc.id, 0, 10)).toEqual([]);
   });
 
   it('cites a kept document by its id and page, and a hit carries no file name', async () => {

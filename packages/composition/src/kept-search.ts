@@ -18,8 +18,11 @@ export interface KeptSearchDeps {
     fetch(reach: PrivateReach, ids: string[]): Promise<PrivateHit[]>;
     range(reach: PrivateReach, document: string, from: number, to: number): Promise<PrivateHit[]>;
   };
-  /** `markTurn` hides the run, and its conversation, from others once it read a kept chunk. */
-  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn'>;
+  /**
+   * `markTurn` hides the run, and its conversation, from others once it read a kept chunk.
+   * `deleting` names the documents whose chunks stay until the delete job has run: no read gets them.
+   */
+  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'deleting'>;
   /** The question's vector with the model kept documents are embedded with, through the gate. */
   embed?(
     ctx: InvocationContext,
@@ -101,6 +104,12 @@ export const keptKnowledge = async (
   const reach: PrivateReach = { tenant: login.tenant, scopes: keptScopesOf(ctx, user) };
   const now = deps.now ?? (() => new Date());
   let marked = false;
+  /** A document marked for deletion is gone at once from every answer, before its chunks are (#1171). */
+  const live = async (hits: PrivateHit[]) => {
+    if (hits.length === 0) return hits;
+    const gone = new Set(await deps.store.deleting(login.tenant));
+    return gone.size === 0 ? hits : hits.filter((hit) => !gone.has(hit.document));
+  };
   /**
    * Restarts the idle clock of the documents read into this turn, and marks the turn and its
    * conversation as kept: a later turn carries this one's answer in its history.
@@ -121,11 +130,13 @@ export const keptKnowledge = async (
   };
   const search = async (request: { query: string; limit?: number }) => {
     const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-    const hits = await deps.reads.search(reach, {
-      query: request.query,
-      ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
-      ...(request.limit === undefined ? {} : { limit: request.limit }),
-    });
+    const hits = await live(
+      await deps.reads.search(reach, {
+        query: request.query,
+        ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
+        ...(request.limit === undefined ? {} : { limit: request.limit }),
+      }),
+    );
     await used(hits);
     return { hits: hits.map(hitOf), found: hits.length };
   };
@@ -143,12 +154,12 @@ export const keptKnowledge = async (
         requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
       ),
     fetch: async (ids) => {
-      const hits = await deps.reads.fetch(reach, ids);
+      const hits = await live(await deps.reads.fetch(reach, ids));
       await used(hits);
       return hits.map(hitOf);
     },
     range: async (document, from, to) => {
-      const hits = await deps.reads.range(reach, document, from, to);
+      const hits = await live(await deps.reads.range(reach, document, from, to));
       await used(hits);
       return hits.map(hitOf);
     },

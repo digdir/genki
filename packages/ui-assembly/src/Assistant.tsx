@@ -28,6 +28,9 @@ import {
   Filter,
   FilterBasis,
   FilterRead,
+  keptAccept,
+  limitText,
+  OwnDocuments,
   MoveThread,
   NotFoundState,
   Projects,
@@ -635,6 +638,7 @@ const AssistantBody = ({
       middle = (
         <Conversation
           turns={a.conversation}
+          {...(a.ownDocuments ? { keepAttachment: a.ownDocuments.attachment } : {})}
           time={false}
           loading={a.view === 'loading'}
           onFetchAgain={a.fetchAgain}
@@ -819,6 +823,25 @@ const AssistantBody = ({
     );
   };
 
+  // ── «Dine dokumenter» (#1171): under the filter, above «Dokumentene som blir med», as the
+  // Genki-design board dev-filter-ny-trad-sol3 draws it; at the primary panel's foot without a filter.
+  const ownDocuments = (headingLevel: 3 | 4) =>
+    a.ownDocuments ? (
+      <OwnDocuments
+        documents={a.ownDocuments.rows}
+        onUpload={a.ownDocuments.upload}
+        onRemove={a.ownDocuments.remove}
+        accept={keptAccept}
+        types={['PDF', 'Word', t('documents.ownText')]}
+        maxBytes={a.ownDocuments.maxBytes}
+        hint={t('documents.ownHint', { max: limitText(a.ownDocuments.maxBytes) })}
+        showReady
+        confirmRemove
+        headingLevel={headingLevel}
+      />
+    ) : null;
+  const ownInFilter = a.ownDocuments !== undefined && filterZone !== undefined;
+
   // ── Filter ──
   // In the strip, the corpus line stands over the filter already: the documents go without it.
   const filter = (
@@ -860,6 +883,7 @@ const AssistantBody = ({
         ) : undefined
       }
     >
+      {ownInFilter ? ownDocuments((headingLevel + 1) as 3 | 4) : null}
       {a.option('filter', 'documents') ? (
         filterPanel ? (
           // «Dokumentene som blir med»: the count from the facets. genki lists no documents for a
@@ -1148,6 +1172,20 @@ const AssistantBody = ({
     primary = { label: t('shell.profileSettings'), foot, footPinned: true };
   } else if (profile) {
     primary = { label: t('shell.profileSettings'), ...nextPrimary };
+  }
+  if (a.ownDocuments && !ownInFilter) {
+    const own = <div key="own-documents">{ownDocuments(3)}</div>;
+    primary = primary
+      ? {
+          ...primary,
+          children: (
+            <>
+              {primary.children}
+              {own}
+            </>
+          ),
+        }
+      : { label: t('documents.own'), children: own };
   }
   if (unavailable.primary.length > 0 || refs.primary.length > 0) {
     const placeholders = [
