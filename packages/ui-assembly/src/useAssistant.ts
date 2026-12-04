@@ -84,6 +84,7 @@ import type { StepFrame } from './procedure.js';
 import { profileOf, type AssistantProfile, type FieldSpec } from './profile.js';
 import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
+import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
 
 export interface AssistantFeedback {
@@ -352,6 +353,7 @@ export const useAssistant = ({
 }: AssistantOptions) => {
   // ── What the service can back, and what the layout holds ──
   const t = useT();
+  const userMemory = useUserMemory(api.memory, service);
   // The host's profile, the layout's filling the rest; the host's own object when the layout has
   // none, so a host that passes one keeps its identity.
   const profile = useMemo(
@@ -1993,6 +1995,7 @@ export const useAssistant = ({
     language,
     onLanguageChange,
     onFeedback,
+    memory: userMemory,
   };
 };
 

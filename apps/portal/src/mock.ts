@@ -1401,6 +1401,8 @@ export const mockFetch = (
     const clientReply = clientRoutes(path, url, init, needsReason);
     if (clientReply) return clientReply;
     if (path === '/shared-services') return json({ data: shared });
+    if (/^\/tenants\/[^/]+\/services\/[^/]+\/memory$/.test(path) && init?.method === 'DELETE')
+      return needsReason() ? missingReason() : json({ cleared: 0 });
     const serviceRoute = /^\/tenants\/[^/]+\/services\/([^/]+)$/.exec(path);
     if (serviceRoute && init?.method === 'DELETE') {
       if (needsReason()) return missingReason();

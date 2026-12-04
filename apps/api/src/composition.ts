@@ -50,12 +50,19 @@ import {
   conversationRoutes,
   conversationTurns,
   InMemoryConversationStore,
+  InMemoryUserMemoryStore,
   InMemoryUserProjectStore,
   nanoId as conversationId,
+  readMemory,
   userKey,
   userProjectRoutes,
+  type AgentSelector,
+  type ConversationCaller,
   type ConversationStore,
   type UserProjectDocuments,
+  type MemoryEvent,
+  type TurnMemory,
+  type UserMemoryStore,
   type UserProjectStore,
 } from '@genai/conversations';
 import {
@@ -227,6 +234,7 @@ import { describeEngines } from './knowledge-engines.js';
 import {
   InMemoryEventLog,
   InMemoryTaskStore,
+  InMemoryTaskContentErasure,
   InMemoryThreadErasure,
   type Capability as KernelCapability,
   type EventLog,
@@ -238,6 +246,7 @@ import {
   type StateStore,
   type Strategy,
   type TaskStore,
+  type TaskContentErasure,
   type ThreadErasure,
   type FederatedTokens,
   type TokenProviders,
@@ -350,6 +359,7 @@ import {
   hidingInternalTasks,
   hidingInternalTestSets,
   isHiddenService,
+  seeingInternalServices,
 } from './internal-services.js';
 import { defaultMonthlyTokens, quotaSettingKey } from './playground.js';
 import { evalCapabilityId, originOf } from './draft-runner.js';
@@ -452,6 +462,7 @@ import { archivedPublishRefusal } from './archived-services.js';
 import {
   allowedEnvironments,
   chooseEnvironment,
+  environmentsOf,
   productionEnvironment,
   serviceEnvironmentsModule,
   type EnvironmentChoice,
@@ -460,6 +471,15 @@ import { environmentBlocksModule } from './environment-blocks.js';
 import { onboardingModule } from './onboarding.js';
 import { documentAccessRoutes } from './openapi/access.js';
 import { modelChoice } from './model-choice.js';
+import {
+  createServiceMemoryModule,
+  serviceMemoryInUse,
+  serviceMemoryOf,
+  userMemoryRoutes,
+} from './memory-routes.js';
+import { scheduleMemoryRetention } from './memory-retention.js';
+import { memoryWriter } from './memory-writer.js';
+import { PROVENANCE_MIME } from '@genai/guardrails';
 import { modelMatrixModule, releaseGate } from './model-matrix.js';
 import { operatorModelsModule } from './operator-models.js';
 import { platformSecretsModule } from './platform-secrets.js';
@@ -645,9 +665,12 @@ export interface PlatformInput {
   conversations?: ConversationStore;
   /** A login's own projects in the hosted assistant (#1172). */
   userProjects?: UserProjectStore;
+  /** A login's memory in a service and «Om deg» (ADR 0088). */
+  userMemory?: UserMemoryStore;
   /** The audit log the portal's «Logg» reads, for events of a user's own projects. */
   audit?: (entry: AuditEntry) => Promise<void>;
   threadErasure?: ThreadErasure;
+  taskErasure?: TaskContentErasure;
   modelClassifications?: ModelClassificationStore;
   discoveredModels?: DiscoveredModelStore;
   modelDiscovery?: ModelDiscoverySettings;
@@ -1439,6 +1462,11 @@ export const createPlatform = async (input: PlatformInput) => {
     input.threadErasure ??
     (eventLog instanceof InMemoryEventLog && taskStore instanceof InMemoryTaskStore
       ? new InMemoryThreadErasure(eventLog, taskStore)
+      : undefined);
+  const taskErasure =
+    input.taskErasure ??
+    (eventLog instanceof InMemoryEventLog && taskStore instanceof InMemoryTaskStore
+      ? new InMemoryTaskContentErasure(eventLog, taskStore)
       : undefined);
   const tracker = trackTasks(webhooks.observe(eventLog, taskStore));
   const taskIndex = input.taskIndex ?? tracker;
@@ -2373,6 +2401,42 @@ export const createPlatform = async (input: PlatformInput) => {
   };
   const conversations = input.conversations ?? new InMemoryConversationStore();
   const userProjects = input.userProjects ?? new InMemoryUserProjectStore();
+  const userMemory = input.userMemory ?? new InMemoryUserMemoryStore();
+  const memoryEnvironments = (tenant: string, service: string) =>
+    environmentsOf(configEntries, tenant, service);
+  const memorySettingOf = serviceMemoryOf(definitions, memoryEnvironments);
+  const memoryPlace = async (caller: ConversationCaller, request: Request, service: string) => {
+    const tenant = caller.principal.tenant ?? '';
+    const asked = Number(request.headers.get('genai-version'));
+    const latest = (await seeingInternalServices(() => definitions.get('Service', tenant, service)))
+      ?.version;
+    const choice = await chooseEnvironment(
+      configEntries,
+      { tenant, id: service },
+      request.headers.get('genai-environment') ?? undefined,
+      await allowedEnvironments(caller.principal, clients),
+      Number.isInteger(asked) && asked > 0 && latest !== undefined
+        ? { version: asked, latest }
+        : undefined,
+    );
+    // A pinned version no environment runs has no setting of its own: memory is off for it.
+    return choice.ok && choice.name ? { ok: true, name: choice.name } : { ok: false };
+  };
+  // Ids and counts, never the text: a memory is what a person said about themselves.
+  const recordMemory = async (event: MemoryEvent) => {
+    await input.audit?.({
+      task: conversationId(),
+      tenant: event.tenant,
+      action: `assistant.memory.${event.action}`,
+      actor: actorOf(event.principal),
+      at: (input.now ? new Date(input.now()) : new Date()).toISOString(),
+      outcome: 'applied',
+      target: event.memory
+        ? `user-memory:${event.service}/${event.memory}`
+        : `user-memory:${event.service}`,
+      reason: event.count === undefined ? '' : `count:${event.count}`,
+    });
+  };
   const conversationDeleted = async (owner: { tenant: string }, id: string) => {
     await threadErasure?.erase(owner.tenant, id);
     // Its searched files' chunks go by the one delete order of ADR 0077 (#1170 Q1).
@@ -2800,6 +2864,66 @@ export const createPlatform = async (input: PlatformInput) => {
       tools: { source: mcp, changed: refreshTools },
     },
   };
+  const memoryModels = modelChoice(moduleDeps);
+  const turnMemory: TurnMemory = {
+    read: async (owner, project, environment) => {
+      const setting = await memorySettingOf(owner.tenant, owner.service, environment);
+      return setting ? readMemory(userMemory, owner, setting, project) : undefined;
+    },
+    environment: memoryPlace,
+    learn: async (turn) => {
+      const run = await kernel.task(turn.principal, turn.task).catch(() => undefined);
+      const refused = (run?.result ?? []).some(
+        (part) =>
+          part.mime === PROVENANCE_MIME &&
+          (part.body as { json?: { refused?: unknown } }).json?.refused === true,
+      );
+      if (run && !refused) await writeMemory(turn);
+    },
+  };
+  const writeMemory = memoryWriter({
+    store: userMemory,
+    settingOf: memorySettingOf,
+    modelFor: async (tenant, setting) => {
+      const usable = (await memoryModels.usable(tenant)).filter(
+        (m) => !setting.residency || m.residency === setting.residency,
+      );
+      return setting.model ? usable.find((m) => m.id === setting.model)?.id : usable[0]?.id;
+    },
+    complete: async (principal, tenant, service, model, system, user) => {
+      let task: string | undefined;
+      try {
+        const outcome = await moduleDeps.drafts.run({
+          principal,
+          tenant,
+          definition: memoryModels.ephemeralService(tenant, service, 'Minne', system, model, {
+            kind: 'answer',
+          }),
+          parts: [{ kind: 'text', text: user }],
+          origin: 'memory',
+        });
+        task = outcome.task;
+        if (!outcome.ok) throw new Error(outcome.errors.map((e) => e.message).join('; '));
+        return outcome.answer;
+      } finally {
+        const erased = task;
+        if (erased)
+          await taskErasure
+            ?.erase(tenant, erased)
+            .catch(() => input.onWarning?.(`memory writer run ${erased} was not erased`));
+      }
+    },
+    onEvent: recordMemory,
+  });
+  if (input.userMemory)
+    scheduleMemoryRetention({
+      store: input.userMemory,
+      settingOf: serviceMemoryInUse(definitions, memoryEnvironments),
+      onError: (error) =>
+        input.onWarning?.(
+          `memory retention failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        ),
+    });
   const configuredBlocks = createBuildingBlocksModule({
     guard: new EgressGuard(input.egress ?? {}),
     secrets: catalogSecrets,
@@ -2838,6 +2962,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       ...(clock ? { now: () => new Date(clock()) } : {}),
     })(moduleDeps),
+    createServiceMemoryModule({ store: userMemory })(moduleDeps),
     createServiceDeleteModule({
       clients,
       apiKeys,
@@ -2852,6 +2977,9 @@ export const createPlatform = async (input: PlatformInput) => {
             })
           )?.ok,
         ),
+      onDeleted: async (tenant, id) => {
+        await userMemory.clearService(tenant, id);
+      },
       ...(input.now ? { now: input.now } : {}),
     })(moduleDeps),
   );
@@ -2940,6 +3068,8 @@ export const createPlatform = async (input: PlatformInput) => {
       '/api/conversations/*',
       '/api/projects',
       '/api/projects/*',
+      '/api/memory',
+      '/api/memory/*',
       '/tenants/:tenant/datasets/:id/enrichment/hypothetical-questions/proposals',
     ])
       app.use(path, serviceLimitsGate);
@@ -3194,7 +3324,13 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
+        conversations: conversationTurns(
+          conversations,
+          callerOf,
+          conversationId,
+          userProjects,
+          turnMemory,
+        ),
       }),
     );
     app.route(
@@ -3205,7 +3341,13 @@ export const createPlatform = async (input: PlatformInput) => {
         auth: principalAuth,
         overridePolicy,
         modelsOf,
-        conversations: conversationTurns(conversations, callerOf, conversationId, userProjects),
+        conversations: conversationTurns(
+          conversations,
+          callerOf,
+          conversationId,
+          userProjects,
+          turnMemory,
+        ),
         ...(blobStore ? { documents: uploads } : {}),
         media: {
           get: async (tenant, path) => {
@@ -3379,6 +3521,67 @@ export const createPlatform = async (input: PlatformInput) => {
         },
       }),
     );
+    const selectAgent: AgentSelector = async (caller, requested) => {
+      const entries = await resolver.list(caller.principal);
+      if (requested) {
+        const chosen = entries.find((e) => e.id === requested || e.agentId === requested);
+        if (chosen?.status === 'paused')
+          return { ok: false, status: 403, error: `Agent is disabled: ${requested}` };
+        if (chosen) return { ok: true, agentId: requested };
+        const owners = (await definitions.capabilities()).filter((c) =>
+          [c.publicName, ...c.aliases].some((name) => {
+            const entry = entryOf(c, name);
+            return entry.id === requested || entry.agentId === requested;
+          }),
+        );
+        const own = owners.find((c) =>
+          entries.some((e) => e.capability === c.capability.descriptor.id && e.status !== 'paused'),
+        );
+        if (own) return { ok: true, agentId: requested };
+        return owners.length > 0
+          ? {
+              ok: false,
+              status: 403,
+              error: 'API key is not allowed to access the selected agent',
+            }
+          : { ok: false, status: 404, error: `Agent not found: ${requested}` };
+      }
+      const candidates = new Map<string, ModelEntry>();
+      for (const entry of entries) {
+        if (entry.status === 'paused') continue;
+        const service = entry.capability.split('/').slice(0, 2).join('/');
+        const seen = candidates.get(service);
+        if (!seen || (entry.default && !seen.default)) candidates.set(service, entry);
+      }
+      const [only, ...more] = [...candidates.values()];
+      if (only && more.length === 0) return { ok: true, agentId: only.agentId ?? only.id };
+      if (only)
+        return {
+          ok: false,
+          status: 400,
+          error: 'Multiple agents are available; specify agent-id',
+          available: entries.map((e) => e.id),
+        };
+      return {
+        ok: false,
+        status: 503,
+        error: grantsOf(caller.principal)
+          ? "None of this API key's granted agents are available"
+          : 'No agents are available',
+      };
+    };
+    app.route(
+      '/',
+      userMemoryRoutes({
+        store: userMemory,
+        auth: { authenticate: (request) => callerOf(request) },
+        settingOf: memorySettingOf,
+        environmentFor: memoryPlace,
+        mayUse: async (caller, service) =>
+          !isBoundToServices(caller.principal) || (await selectAgent(caller, service)).ok,
+        onEvent: recordMemory,
+      }),
+    );
     app.route(
       '/',
       userProjectRoutes({
@@ -3420,57 +3623,7 @@ export const createPlatform = async (input: PlatformInput) => {
         },
         ...(input.now ? { now: input.now } : {}),
         onDeleted: conversationDeleted,
-        selectAgent: async (caller, requested) => {
-          const entries = await resolver.list(caller.principal);
-          if (requested) {
-            const chosen = entries.find((e) => e.id === requested || e.agentId === requested);
-            if (chosen?.status === 'paused')
-              return { ok: false, status: 403, error: `Agent is disabled: ${requested}` };
-            if (chosen) return { ok: true, agentId: requested };
-            const owners = (await definitions.capabilities()).filter((c) =>
-              [c.publicName, ...c.aliases].some((name) => {
-                const entry = entryOf(c, name);
-                return entry.id === requested || entry.agentId === requested;
-              }),
-            );
-            const own = owners.find((c) =>
-              entries.some(
-                (e) => e.capability === c.capability.descriptor.id && e.status !== 'paused',
-              ),
-            );
-            if (own) return { ok: true, agentId: requested };
-            return owners.length > 0
-              ? {
-                  ok: false,
-                  status: 403,
-                  error: 'API key is not allowed to access the selected agent',
-                }
-              : { ok: false, status: 404, error: `Agent not found: ${requested}` };
-          }
-          const candidates = new Map<string, ModelEntry>();
-          for (const entry of entries) {
-            if (entry.status === 'paused') continue;
-            const service = entry.capability.split('/').slice(0, 2).join('/');
-            const seen = candidates.get(service);
-            if (!seen || (entry.default && !seen.default)) candidates.set(service, entry);
-          }
-          const [only, ...more] = [...candidates.values()];
-          if (only && more.length === 0) return { ok: true, agentId: only.agentId ?? only.id };
-          if (only)
-            return {
-              ok: false,
-              status: 400,
-              error: 'Multiple agents are available; specify agent-id',
-              available: entries.map((e) => e.id),
-            };
-          return {
-            ok: false,
-            status: 503,
-            error: grantsOf(caller.principal)
-              ? "None of this API key's granted agents are available"
-              : 'No agents are available',
-          };
-        },
+        selectAgent,
       }),
     );
   };

@@ -471,6 +471,14 @@ const serviceNb = {
   'spec.exposure.rest': { label: 'API' },
   'spec.exposure.a2a': { label: 'A2A-agent' },
   'spec.exposure.a2aPublicCard': { label: 'Offentlig A2A-kort' },
+  'spec.memory': {
+    label: 'Minne',
+    help: 'Husker brukeren på tvers av tråder i tjenesten. Av når feltet mangler.',
+  },
+  'spec.memory.about': { label: '«Om deg»' },
+  'spec.memory.learn': { label: 'Lærer av samtalene' },
+  'spec.memory.retentionDays': { label: 'Dager minnet beholdes' },
+  'spec.memory.model': { label: 'Modell som velger hva som huskes' },
   'spec.availableTo': {
     label: 'Tilgjengelig for',
     help: '* for alle, eller en liste med organisasjonsnumre.',
@@ -631,6 +639,14 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.exposure.rest': { label: 'API' },
   'spec.exposure.a2a': { label: 'A2A agent' },
   'spec.exposure.a2aPublicCard': { label: 'Public A2A card' },
+  'spec.memory': {
+    label: 'Memory',
+    help: 'Remembers the user across threads in the service. Off when absent.',
+  },
+  'spec.memory.about': { label: '«Om deg» (about you)' },
+  'spec.memory.learn': { label: 'Learns from conversations' },
+  'spec.memory.retentionDays': { label: 'Days memory is kept' },
+  'spec.memory.model': { label: 'Model that chooses what to remember' },
   'spec.availableTo': {
     label: 'Available to',
     help: '* for everyone, or a list of organisation numbers.',

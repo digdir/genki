@@ -114,6 +114,14 @@ export const changeText = (t: T, c: DraftChange, names: ChangeNames): string => 
         }),
         { name: subject },
       );
+    case 'memory':
+      return t(
+        byKind(c.kind, {
+          added: 'memorySetup.changeOn',
+          removed: 'memorySetup.changeOff',
+          changed: 'memorySetup.changeRetention',
+        }),
+      );
     case 'files':
       return t(c.kind === 'removed' ? 'serviceDraft.changeFilesOff' : 'serviceDraft.changeFilesOn');
     case 'input':

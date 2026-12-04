@@ -114,6 +114,8 @@ export interface ServiceSpec {
     kept?: boolean;
     keptTurns?: 'hidden' | 'visible';
   };
+  /** Memory across conversations (ADR 0088); absent means off. */
+  memory?: { about?: boolean; learn?: boolean; retentionDays?: number; model?: string };
   tools?: ToolRef[];
   skills?: string[];
   model: {

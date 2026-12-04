@@ -303,6 +303,18 @@
     align-items: start;
   }
 
+  .uib-settings-inline {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: var(--genai-settings-inline-gap, var(--ds-size-2));
+    align-items: center;
+  }
+
+  .uib-settings-forget-all {
+    padding-block-start: var(--genai-settings-row-padding-block, var(--ds-size-4));
+  }
+
   /* The shared threads, each on the quiet ground with «Slutt å dele» at its end. */
   .uib-settings-shared {
     gap: var(--genai-settings-shared-gap, var(--ds-size-2));

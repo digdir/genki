@@ -87,6 +87,7 @@ export const audit = defineNamespace({
   actionPrivateNetworksSave: 'Lagret private nettverk',
   actionServiceLifecycle: 'Endret status på tjeneste',
   actionServiceDelete: 'Slettet tjeneste',
+  actionServiceMemoryCleared: 'Slettet tjenestens minne',
   actionServiceDraftSave: 'Lagret utkast til tjeneste',
   actionServiceDraftRebase: 'Oppdaterte utkast med publiserte endringer',
   actionServiceDraftDelete: 'Slettet utkast til tjeneste',

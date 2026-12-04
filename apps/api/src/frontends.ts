@@ -164,8 +164,8 @@ export const clientCors =
     if (c.req.method === 'OPTIONS')
       return c.body(null, 204, {
         ...corsHeaders(origin),
-        'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'access-control-allow-headers': `authorization, content-type, accept, mcp-session-id, mcp-protocol-version, genai-version, genai-environment, ${actingForHeader}`,
+        'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'access-control-allow-headers': `authorization, content-type, accept, mcp-session-id, mcp-protocol-version, genai-version, genai-environment, genai-memory, ${actingForHeader}`,
         'access-control-max-age': '600',
       });
     await next();

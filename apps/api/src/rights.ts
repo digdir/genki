@@ -118,6 +118,7 @@ export const adminActionRights: Readonly<
   'platform.service.publish': 'manage-services',
   'platform.service.lifecycle': 'manage-services',
   'platform.service.delete': 'manage-services',
+  'platform.service.memory-cleared': 'manage-services',
   'platform.step-flow.archive': 'manage-services',
   'platform.technique.copy': 'manage-services',
   'platform.technique.publish': 'manage-services',

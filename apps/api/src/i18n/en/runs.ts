@@ -8,6 +8,7 @@ export const runs = {
   failStrategy: 'The service failed along the way.',
   originBuilder: 'The builder (draft)',
   originTrial: 'Trial run in the builder (draft)',
+  originMemory: "A user's memory",
   originPlayground: 'The playground (draft)',
   originSkillTest: 'Work instruction test (draft)',
   originAssistant: 'The builder assistant',
