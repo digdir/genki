@@ -145,6 +145,7 @@ export const TryView = ({
         projects={entry.api.projects}
         projectGoalInAnswers={false}
         shellSizes={run.theme?.shell}
+        decorations={run.theme?.decorations}
       />
       {notice}
     </ThemedPreview>

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ApiClient } from '../../../api';
-import type { ColorScheme, ShellSizes } from '../../../api/themes';
+import type { ColorScheme, Decorations, ShellSizes } from '../../../api/themes';
 import { useAsync } from '../../../hooks';
 
 export const previewScope = 'preview-theme';
@@ -61,6 +61,7 @@ export interface PreviewTheme {
   css?: string | undefined;
   shell?: ShellSizes | undefined;
   colorScheme?: ColorScheme | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const usePreviewTheme = (
@@ -84,6 +85,7 @@ export const usePreviewTheme = (
         css: css ? scopeThemeCss(css) : undefined,
         shell: entry.theme.shell,
         colorScheme: entry.theme.colorScheme,
+        decorations: entry.theme.decorations,
       };
     },
     [api, tenant, service, on],

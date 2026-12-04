@@ -23,7 +23,13 @@
       "types": "./dist/declarative/index.d.ts",
       "default": "./dist/declarative/index.js"
     },
-    "./styles.css": "./src/ui-blocks.css"
+    "./seasonal": {
+      "source": "./src/seasonal/index.ts",
+      "types": "./dist/seasonal/index.d.ts",
+      "default": "./dist/seasonal/index.js"
+    },
+    "./styles.css": "./src/ui-blocks.css",
+    "./seasonal.css": "./src/seasonal/seasonal.css"
   },
   "scripts": {
     "build": "tsc -b"

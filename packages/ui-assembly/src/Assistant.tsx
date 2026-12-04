@@ -63,6 +63,7 @@ import {
   type SourceSelection,
   type SourceTarget,
 } from '@genai/ui-blocks';
+import { ChristmasLights, christmasShown, Snow, type Decorations } from '@genai/ui-blocks/seasonal';
 import type { BuiltInLooks } from '@genai/contracts/block-looks';
 import type { TemplateSlotFills } from '@genai/contracts/block-template';
 import { ArrowLeftIcon, FileTextIcon, FolderIcon, PlusIcon } from '@navikt/aksel-icons';
@@ -169,6 +170,7 @@ export interface AssistantProps extends AssistantOptions {
   /** The pinned edition of each `block: ref`, from the interface's `blocks`. */
   refBlocks?: RefBlocks | undefined;
   shellSizes?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 /** The assistant a layout describes, live against the service through `api`. */
@@ -177,6 +179,7 @@ export const Assistant = ({
   frameWidth,
   refBlocks,
   shellSizes,
+  decorations,
   ...options
 }: AssistantProps) => (
   <AssistantBody
@@ -186,6 +189,7 @@ export const Assistant = ({
     refBlocks={refBlocks}
     host={options.tenant}
     shellSizes={shellSizes}
+    decorations={decorations}
   />
 );
 
@@ -393,6 +397,7 @@ interface AssistantViewProps {
   refBlocks?: RefBlocks | undefined;
   host?: string | undefined;
   shellSizes?: ShellSizes | undefined;
+  decorations?: Decorations | undefined;
 }
 
 export const AssistantView = ({
@@ -411,6 +416,7 @@ const AssistantBody = ({
   refBlocks = {},
   host,
   shellSizes = {},
+  decorations,
 }: AssistantViewProps) => {
   const t = useT();
   const approachHeadingId = useId();
@@ -1680,8 +1686,10 @@ const AssistantBody = ({
         onNewProject={() => a.newProject(thread.id)}
       />
     ) : undefined;
+  const christmas = christmasShown(decorations);
   return (
     <Shell
+      {...(christmas ? { className: 'uib-christmas' } : {})}
       primary={primary}
       // P3: «Legg i prosjekt» on the title's line in the next look, over the conversation otherwise.
       {...(moveThread ? (next ? { mainActions: moveThread } : { mainPinned: moveThread }) : {})}
@@ -1716,6 +1724,8 @@ const AssistantBody = ({
         ) : null
       }
     >
+      {christmas ? <ChristmasLights /> : null}
+      {christmas && next && frameWidth === undefined ? <Snow /> : null}
       {settingsPage || projectPage ? (
         <Suspense fallback={<div aria-busy="true" />}>{main}</Suspense>
       ) : (
