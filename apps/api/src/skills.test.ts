@@ -15,7 +15,13 @@ import { appendVersion } from './config-store.js';
 import { resolveCatalog } from './catalogs.js';
 import { publishPlatformServices } from './platform-services.js';
 import { createPlatform } from './composition.js';
-import type { SkillDetail, SkillPublishResult, SkillTestRun, SkillUsage } from './skills.js';
+import {
+  skillAttachmentPath,
+  type SkillDetail,
+  type SkillPublishResult,
+  type SkillTestRun,
+  type SkillUsage,
+} from './skills.js';
 
 const servers: FakeServer[] = [];
 afterEach(async () => {
@@ -1313,6 +1319,17 @@ describe('skill attachments stay in the skills folder', () => {
 
     expect(exported.status).toBe(200);
     expect(zip.includes(Buffer.from(secret))).toBe(false);
+  });
+
+  it("a skill attachment is a file directly in a skill's folder", () => {
+    expect(skillAttachmentPath('skills/klarsprak/ordliste.txt')).toBe(true);
+    expect(skillAttachmentPath('skills/klarsprak/a/b.md')).toBe(false);
+    expect(skillAttachmentPath('skills/ordliste.txt')).toBe(false);
+  });
+
+  it("a skill attachment's folder is named as a skill id", () => {
+    expect(skillAttachmentPath('skills/Klarsprak/x.md')).toBe(false);
+    expect(skillAttachmentPath('skills/-klarsprak/x.md')).toBe(false);
   });
 
   it("lets a skill keep an attachment in another skill's folder", async () => {

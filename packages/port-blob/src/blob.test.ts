@@ -17,6 +17,7 @@ import {
   limited,
   observable,
   partText,
+  pathIn,
   pollFolder,
   sha256,
   type BlobStore,
@@ -160,6 +161,29 @@ describe('blob port', () => {
     expect((await port.list()).map((i) => i.path)).toEqual(['innboks/brev.txt']);
     expect(await store.head({ tenant, path: 'klarsprak/innboks/brev.txt' })).toBeDefined();
     await expect(port.get('../hemmelig/notat.txt')).rejects.toBeInstanceOf(BlobError);
+  });
+});
+
+describe('a path named inside a folder', () => {
+  it('lies inside a folder only when it starts with that folder', () => {
+    expect(pathIn('playground/brev.txt', 'playground')).toBe(true);
+    expect(pathIn('playgroundx/brev.txt', 'playground')).toBe(false);
+    expect(pathIn('users/kari/brev.txt', 'playground')).toBe(false);
+    expect(pathIn(42, 'playground')).toBe(false);
+  });
+
+  it('refuses a path that climbs out of its folder', () => {
+    expect(pathIn('playground/../users/x', 'playground')).toBe(false);
+    expect(pathIn('playground/./brev.txt', 'playground')).toBe(false);
+  });
+
+  it('refuses a path with an empty part', () => {
+    expect(pathIn('skills//a/b', 'skills')).toBe(false);
+    expect(pathIn('skills/a/', 'skills')).toBe(false);
+  });
+
+  it('refuses a percent-encoded part instead of decoding it', () => {
+    expect(pathIn('skills/a/%2e%2e/b', 'skills')).toBe(false);
   });
 });
 
