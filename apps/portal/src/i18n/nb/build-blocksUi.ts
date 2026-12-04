@@ -3,6 +3,11 @@ import { defineNamespace } from '@genai/i18n';
 // The blocks', options', templates' and reasons' words are the UI blocks catalogue's `builder`.
 export const blocksUi = {
   builderBlocks: defineNamespace({
+    residencyWhy:
+      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Tilgang og risiko.',
+    residencyAllow: 'Tillat {where}',
+    residencyAllowAnywhere: 'Tillat hvor som helst',
+    residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
     sectionLabel: 'Utforming',
     tabChat: 'Samtale',
     tabBlocks: 'Designelementer',

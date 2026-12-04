@@ -6,6 +6,7 @@ import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
 import { answered, definition, fakeClient, gate, result } from './draft.test-utils';
 import { ServicePreview } from './ServicePreview';
+import { ResidencyFixProvider, type ResidencyFix } from '../../service-v3/residency';
 
 // A wide window, so the assistant's panels stand beside its main column.
 beforeEach(() => {
@@ -190,6 +191,69 @@ describe('a draft the playground cannot run yet', () => {
     await ask('Trenger jeg søknad for en garasje?');
     const notice = await screen.findByText(/Oppsettet er ikke klart til å prøves ennå\./);
     expect(notice.closest('.service-preview-frame')).toBeNull();
+  });
+
+  it('offers to allow EU/EEA when a Norway requirement is what stops the try', async () => {
+    const client = fakeClient(() => [
+      {
+        event: 'failed',
+        setup: 'setup',
+        problem: {
+          status: 422,
+          title: 'Invalid setup',
+          errors: [
+            {
+              path: 'setup.spec.model.primary',
+              message: 'model foundry/gpt runs in eu, outside norway',
+            },
+          ],
+        },
+      },
+    ]);
+    const allowed: string[] = [];
+    const fix: ResidencyFix = {
+      required: 'norway',
+      needed: 'eu',
+      othersNeed: 'eu',
+      norwayModel: undefined,
+      onAllow: (r) => allowed.push(r),
+      onModel: noop,
+    };
+    render(
+      <ResidencyFixProvider value={fix}>{preview(client, defaultLayout)}</ResidencyFixProvider>,
+    );
+    await ask('Trenger jeg søknad for en garasje?');
+    await screen.findByText(/Tjenesten tillater bare behandling i Norge\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Tillat EU/EØS' }));
+    expect(allowed).toEqual(['eu']);
+  });
+
+  it('offers no residency way out when the try is stopped by something else', async () => {
+    const client = fakeClient(() => [
+      {
+        event: 'failed',
+        setup: 'setup',
+        problem: {
+          status: 422,
+          title: 'Invalid setup',
+          errors: [{ path: 'setup.spec.purpose', message: 'Too small' }],
+        },
+      },
+    ]);
+    const fix: ResidencyFix = {
+      required: 'norway',
+      needed: 'eu',
+      othersNeed: 'eu',
+      norwayModel: undefined,
+      onAllow: noop,
+      onModel: noop,
+    };
+    render(
+      <ResidencyFixProvider value={fix}>{preview(client, defaultLayout)}</ResidencyFixProvider>,
+    );
+    await ask('Trenger jeg søknad for en garasje?');
+    await screen.findByText(/Oppsettet er ikke klart til å prøves ennå\./);
+    expect(screen.queryByRole('button', { name: 'Tillat EU/EØS' })).toBeNull();
   });
 
   it('shows a refused file by its own reason, not as a setup that is not ready', async () => {

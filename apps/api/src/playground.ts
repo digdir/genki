@@ -60,7 +60,7 @@ import {
 } from './model-access.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { publicPrice } from './public-models.js';
-import { datasetDataLocation } from './residency.js';
+import { datasetDataLocation, setupResidency } from './residency.js';
 import { requireRight, rightLabels, type Right } from './rights.js';
 import { strategyTitle } from './schemas.js';
 import { strategyCatalogue, type StrategyEntry } from './strategy-catalogue.js';
@@ -765,6 +765,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
 
     const modelResidency = (id: string) => deps.models.models().get(id)?.residency;
     const datasetResidency = (id: string) => deps.knowledge.datasets().get(id)?.residency;
+    const residencyFor = (model: string, datasets: string[]) =>
+      setupResidency(
+        modelResidency(model),
+        datasets.map((d) => datasetDataLocation(deps.plugins, d)),
+      );
 
     const refusalOf = (policy: BlockPolicy, definition: unknown) => {
       const spec = record(record(definition).spec);
@@ -801,7 +806,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       return schema.safeParse(true).success ? true : {};
     };
 
-    const withModel = (definition: Record<string, unknown>, model: string | undefined) => {
+    const withModel = (
+      definition: Record<string, unknown>,
+      model: string | undefined,
+      datasets: string[] | undefined,
+    ) => {
       if (!model) return definition;
       const spec = record(definition.spec);
       const declared = { ...record(spec.model) };
@@ -817,7 +826,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           model: {
             ...declared,
             primary: model,
-            residency: declared.residency ?? modelResidency(model) ?? 'global',
+            residency: declared.residency ?? residencyFor(model, datasets ?? datasetIds(spec)),
             ...(roles.length ? { roles: Object.fromEntries(roles) } : {}),
           },
         },
@@ -844,7 +853,11 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             } catch (error) {
               return { ok: false, path: 'service.definition', message: (error as Error).message };
             }
-          const changed = withOverrides(tenant, withModel(record(parsed), setup.model), setup);
+          const changed = withOverrides(
+            tenant,
+            withModel(record(parsed), setup.model, setup.datasets),
+            setup,
+          );
           if (!changed.ok) return changed;
           return { ok: true, definition: changed.definition, files: setup.service.files ?? {} };
         }
@@ -853,7 +866,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
           return { ok: false, path: 'service', message: `no version ${version} of ${id}` };
         const changed = withOverrides(
           tenant,
-          withModel(structuredClone(record(found.definition)), setup.model),
+          withModel(structuredClone(record(found.definition)), setup.model, setup.datasets),
           setup,
         );
         if (!changed.ok) return changed;
@@ -902,7 +915,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
             tools,
             skills: await Promise.all((setup.skills ?? []).map((k) => skillRef(tenant, k))),
             guardrails,
-            model: { primary: setup.model, residency: modelResidency(setup.model) ?? 'global' },
+            model: { primary: setup.model, residency: residencyFor(setup.model, datasets) },
           },
         },
       };

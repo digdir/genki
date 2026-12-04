@@ -68,6 +68,8 @@ import {
   withPublicName,
   serviceFromTemplate,
   withConversationFiles,
+  withModel,
+  withResidency,
 } from '../../data/service-form';
 import { sharedInstructionsOf, withSharedInstructions } from '../../data/service-languages';
 import { useFormat, useLocale } from '@genai/i18n/react';
@@ -184,6 +186,8 @@ import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
 import { isGateProblem, refusedGateIds } from '../service-v3/publish-refusal';
 import { v3Redirect, v3TabOf, type V3AdvancedItem } from '../service-v3/tabs';
+import { residencyNeed, ResidencyFixProvider, type ResidencyFix } from '../service-v3/residency';
+import { ResidencyRequirement } from '../service-v3/residency-requirement';
 import '../service/service.css';
 
 const setupSections: SectionId[] = [
@@ -393,6 +397,7 @@ export const Builder = ({
             documents: d.documents,
             updatedAt: d.updatedAt ?? null,
             ...(d.owner ? { owner: d.owner } : {}),
+            residency: d.effectiveResidency ?? d.residency,
           }))
         : [],
     [api, tenant, live],
@@ -539,6 +544,15 @@ export const Builder = ({
     setService(next);
   }, []);
   const patch = useCallback((edit: SpecEdit) => change((d) => applySpec(d, edit)), [change]);
+  const residencyFix: ResidencyFix = {
+    ...residencyNeed(
+      service.spec,
+      catalog.status === 'ready' ? catalog.data : undefined,
+      datasetOptions.status === 'ready' ? datasetOptions.data : undefined,
+    ),
+    onAllow: (residency) => patch((cur) => withResidency(cur.spec, residency)),
+    onModel: (model) => patch((cur) => withModel(cur.spec, model)),
+  };
   const writeLayout = useCallback(
     (layout: AssistantLayout) => patch((d) => ({ interface: { ...d.spec.interface, layout } })),
     [patch],
@@ -2830,6 +2844,11 @@ export const Builder = ({
         )
       ) : item === 'access' ? (
         <>
+          <ResidencyRequirement
+            need={residencyFix}
+            readOnly={readOnly}
+            onChange={residencyFix.onAllow}
+          />
           {setup(setupSections, 'risk')}
           {setup(setupSections, 'guards')}
         </>
@@ -2950,21 +2969,29 @@ export const Builder = ({
       : undefined;
     return (
       <TryViewKeeper>
-        <ServicePageContext.Provider value>
-          <ServiceV3Page
-            key={routeId}
-            base={v3Base}
-            name={name}
-            notices={v3Notices}
-            interfaceTab={content}
-            legacyAdvanced={legacyAdvanced}
-            publish={v3Publish}
-            more={v3More}
-          />
-        </ServicePageContext.Provider>
+        <ResidencyFixProvider value={readOnly ? undefined : residencyFix}>
+          <ServicePageContext.Provider value>
+            <ServiceV3Page
+              key={routeId}
+              base={v3Base}
+              name={name}
+              notices={v3Notices}
+              interfaceTab={content}
+              legacyAdvanced={legacyAdvanced}
+              publish={v3Publish}
+              more={v3More}
+            />
+          </ServicePageContext.Provider>
+        </ResidencyFixProvider>
       </TryViewKeeper>
     );
   }
   // The «Grensesnitt» tab's try view goes on while the reader is on another tab of the page.
-  return <TryViewKeeper>{firstPublishView ?? publishView ?? page}</TryViewKeeper>;
+  return (
+    <TryViewKeeper>
+      <ResidencyFixProvider value={readOnly ? undefined : residencyFix}>
+        {firstPublishView ?? publishView ?? page}
+      </ResidencyFixProvider>
+    </TryViewKeeper>
+  );
 };

@@ -114,6 +114,12 @@ describe('Avansert', () => {
     expect(screen.queryByText(/^Som tjenesten/)).toBeNull();
   });
 
+  it('Tilgang og risiko has a control for where data may be processed', async () => {
+    await renderLive('#/services/rapportassistenten/advanced/access', { features: flags });
+    const control = await screen.findByRole('combobox', { name: 'Hvor data kan behandles' });
+    expect(within(control).getAllByRole('option').length).toBe(3);
+  });
+
   it('shows the other items as links in the submenu', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', { features: flags });
     await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' });

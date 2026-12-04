@@ -100,4 +100,9 @@ export const v3Advanced = defineNamespace({
   phaseModel: 'Modell: {models}',
   otherSettings: 'Andre innstillinger',
   showAdvanced: 'Vis avanserte innstillinger',
+  residencyLabel: 'Hvor data kan behandles',
+  residencyNeeded: 'Det oppsettet trenger ({where})',
+  residencyRequire: 'Bare {where}',
+  residencyBlocked:
+    'Modellen eller kildene behandler data i {where}. Kan ikke prøves eller publiseres.',
 });

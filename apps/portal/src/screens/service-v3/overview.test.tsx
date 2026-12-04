@@ -238,6 +238,14 @@ describe('Oversikt on the v3 service page', () => {
     expect(starts.nextElementSibling?.textContent).toBe(listed.join(', '));
   });
 
+  it('Om tjenesten says where data may be processed in the words Avansert uses', async () => {
+    await renderLive('#/services', v3On);
+    fireEvent.click(await screen.findByRole('link', { name: 'Rapportassistenten' }));
+    const about = await screen.findByRole('region', { name: 'Om tjenesten' });
+    const where = await within(about).findByText('Hvor data kan behandles');
+    expect(where.nextElementSibling?.textContent).toBe('Norge');
+  });
+
   it('the services list counts the same answers as Oversikt, in «svar siste 7 dager»', async () => {
     await renderLive('#/services', v3On);
     const link = await screen.findByRole('link', { name: 'Rapportassistenten' });

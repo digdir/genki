@@ -284,6 +284,17 @@ export const withResidency = (spec: ServiceSpec, residency: Residency): SpecPatc
 export const newServiceResidency = (model: Residency | undefined): Residency =>
   model === 'global' ? 'global' : 'eu';
 
+const residencyOrder: readonly Residency[] = ['norway', 'eu', 'global'];
+
+export const neededResidency = (...places: (Residency | undefined)[]): Residency =>
+  places.reduce<Residency>(
+    (acc, r) => (r && residencyOrder.indexOf(r) > residencyOrder.indexOf(acc) ? r : acc),
+    'norway',
+  );
+
+export const stricterResidency = (required: Residency, needed: Residency) =>
+  residencyOrder.indexOf(required) < residencyOrder.indexOf(needed);
+
 export const withFallback = (spec: ServiceSpec, id: string): SpecPatch => ({
   model: id ? { ...spec.model, fallback: id } : without(spec.model, 'fallback'),
 });
