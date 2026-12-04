@@ -1,6 +1,6 @@
 import type { Event } from '@genai/contracts';
 import { describe, expect, it } from 'vitest';
-import { mapRun, RunMapper, type RunChange } from './run-steps.js';
+import { mapRun, RunMapper, type RunChange, type TimelineStep } from './run-steps.js';
 
 let seq = 0;
 const at = (ms: number, type: string, data: unknown, audience?: 'audit'): Event => ({
@@ -1118,6 +1118,26 @@ describe('the reading step of a question that waited on its files (#1316)', () =
 
     expect(live[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', blocks: [] });
     expect(JSON.stringify([...live, ...gone])).not.toContain('rapport.pdf');
+  });
+
+  it('while the run streams, the reading step comes before «Startet», as when the run is loaded', () => {
+    // A live view adds an unknown id at the end and keeps a known one where it is.
+    const mapper = new RunMapper();
+    let shown: TimelineStep[] = [];
+    for (const change of readRun(byDocling)
+      .slice(0, 3)
+      .flatMap((e) => mapper.push(e))) {
+      if (change.kind === 'remove') shown = shown.filter((s) => s.id !== change.id);
+      if (change.kind !== 'step') continue;
+      const known = shown.findIndex((s) => s.id === change.step.id);
+      if (known >= 0) shown[known] = change.step;
+      else shown.push(change.step);
+    }
+
+    expect(shown.slice(0, 2).map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
   });
 
   it('a run with no reading has no reading step and starts at 0 s', () => {
