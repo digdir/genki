@@ -764,6 +764,41 @@ describe('search notes and links to a run', () => {
   });
 });
 
+describe('the reading step of a question that waited on its files (#1316)', () => {
+  const readRun = {
+    ...playgroundRun,
+    id: 'tp9',
+    steps: [
+      {
+        id: 'tp9-r',
+        type: 'reading',
+        title: 'Leste rapport.pdf',
+        summary: 'Spørsmålet ventet 9 s på filen',
+        at: 0,
+        durationSeconds: 9,
+        blocks: [{ kind: 'kv', rows: [['rapport.pdf', 'Docling · 7 s · i kø 1 s']] }],
+      },
+      {
+        id: 'tp9-t',
+        type: 'trigger',
+        title: 'Startet',
+        summary: 'Spørsmålet ble mottatt',
+        at: 9,
+        blocks: [],
+      },
+    ],
+  };
+
+  it('Logg names the reading step as a reading, not an unknown step', async () => {
+    await renderAt('#/log?oppgave=tp9', mockFetch(undefined, [...logTimelines, readRun]));
+
+    const step = within(await steps()).getByRole('button', { name: /Leste rapport\.pdf/ });
+    expect(within(step).getByText('Spørsmålet ventet 9 s på filen')).toBeTruthy();
+    expect(within(step).queryByText(/Ukjent steg/)).toBeNull();
+    expect(within(step).getByText('Lesing av filer')).toBeTruthy();
+  });
+});
+
 describe('Logg: Endringer', () => {
   it('the mock shows the live Endringer, read from the audit log, with area, person and Digdir filters', async () => {
     await renderAt('#/log/changes');

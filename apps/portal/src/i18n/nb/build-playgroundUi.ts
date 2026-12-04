@@ -306,6 +306,7 @@ export const playgroundUi = {
     typeResult: 'Resultat',
     typeError: 'Feil',
     typeSearchnote: 'Søkemerknad',
+    typeReading: 'Lesing av filer',
     typeStep: 'Steg',
     typeNote: 'Merknad',
     stateWaiting: 'Venter',
