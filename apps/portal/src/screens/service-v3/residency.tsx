@@ -1,11 +1,4 @@
-import {
-  Button,
-  Field,
-  Label,
-  Paragraph,
-  Select,
-  ValidationMessage,
-} from '@digdir/designsystemet-react';
+import { Button, Paragraph } from '@digdir/designsystemet-react';
 import { createContext, useContext } from 'react';
 import { useT, type PlainKey, type T } from '../../i18n';
 import { datasetsOf, neededResidency, stricterResidency } from '../../data/service-form';
@@ -82,63 +75,20 @@ export const ResidencyActions = ({ fix }: { fix: ResidencyFix }) => {
   return (
     <>
       <Paragraph data-size="sm">
-        {t('v3Advanced.residencyWhy', { where: residencyWord(t, fix.required) })}
+        {t('builderBlocks.residencyWhy', { where: residencyWord(t, fix.required) })}
       </Paragraph>
       <div className="actions">
         <Button data-size="sm" variant="secondary" onClick={() => fix.onAllow(fix.needed)}>
           {fix.needed === 'global'
-            ? t('v3Advanced.residencyAllowAnywhere')
-            : t('v3Advanced.residencyAllow', { where: residencyWord(t, fix.needed) })}
+            ? t('builderBlocks.residencyAllowAnywhere')
+            : t('builderBlocks.residencyAllow', { where: residencyWord(t, fix.needed) })}
         </Button>
         {swap ? (
           <Button data-size="sm" variant="tertiary" onClick={() => fix.onModel(swap.id)}>
-            {t('v3Advanced.residencyNorwayModel', { name: displayName(swap) })}
+            {t('builderBlocks.residencyNorwayModel', { name: displayName(swap) })}
           </Button>
         ) : null}
       </div>
     </>
-  );
-};
-
-/** Where the service may process data: what its setup needs, or a stricter place the owner requires. */
-export const ResidencyRequirement = ({
-  need,
-  readOnly,
-  onChange,
-}: {
-  need: ResidencyNeed;
-  readOnly: boolean;
-  onChange: (residency: Residency) => void;
-}) => {
-  const t = useT();
-  const { required, needed } = need;
-  const label = (r: Residency) =>
-    r === needed
-      ? t('v3Advanced.residencyNeeded', { where: residencyWord(t, r) })
-      : needed && stricterResidency(r, needed)
-        ? t('v3Advanced.residencyRequire', { where: residencyWord(t, r) })
-        : residencyWord(t, r);
-  return (
-    <Field className="narrow-field">
-      <Label htmlFor="v3-residency">{t('v3Advanced.residencyLabel')}</Label>
-      <Select
-        id="v3-residency"
-        value={required}
-        disabled={readOnly}
-        aria-invalid={blocksTry(need) || undefined}
-        onChange={(e) => onChange(e.target.value as Residency)}
-      >
-        {(['norway', 'eu', 'global'] as const).map((r) => (
-          <Select.Option key={r} value={r}>
-            {label(r)}
-          </Select.Option>
-        ))}
-      </Select>
-      {blocksTry(need) ? (
-        <ValidationMessage>
-          {t('v3Advanced.residencyBlocked', { where: residencyWord(t, need.needed) })}
-        </ValidationMessage>
-      ) : null}
-    </Field>
   );
 };

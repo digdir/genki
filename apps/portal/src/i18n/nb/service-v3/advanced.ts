@@ -105,9 +105,4 @@ export const v3Advanced = defineNamespace({
   residencyRequire: 'Bare {where}',
   residencyBlocked:
     'Modellen eller kildene behandler data i {where}. Kan ikke prøves eller publiseres.',
-  residencyWhy:
-    'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Tilgang og risiko.',
-  residencyAllow: 'Tillat {where}',
-  residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
-  residencyAllowAnywhere: 'Tillat hvor som helst',
 });

@@ -106,9 +106,4 @@ export const v3Advanced = defineNamespace({
   residencyRequire: 'Only {where}',
   residencyBlocked:
     'The model or the sources process data in {where}. Cannot be tried or published.',
-  residencyWhy:
-    'The service only allows processing in {where}. Change it in Advanced, Access and risk.',
-  residencyAllow: 'Allow {where}',
-  residencyNorwayModel: 'Switch to a model in Norway ({name})',
-  residencyAllowAnywhere: 'Allow anywhere',
 });

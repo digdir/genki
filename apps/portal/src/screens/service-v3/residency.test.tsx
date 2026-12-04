@@ -4,12 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { exampleTemplate } from '../../data/services';
 import type { ServiceSpec } from '../../data/service-definition';
 import type { ModelOption } from '../../types';
-import {
-  residencyNeed,
-  ResidencyActions,
-  ResidencyRequirement,
-  type ResidencyFix,
-} from './residency';
+import { residencyNeed, ResidencyActions, type ResidencyFix } from './residency';
+import { ResidencyRequirement } from './residency-requirement';
 
 afterEach(cleanup);
 

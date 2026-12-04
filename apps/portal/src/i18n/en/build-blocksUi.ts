@@ -3,6 +3,11 @@ import type { blocksUi as source } from '../nb/build-blocksUi';
 
 export const blocksUi = {
   builderBlocks: {
+    residencyWhy:
+      'The service only allows processing in {where}. Change it in Advanced, Access and risk.',
+    residencyAllow: 'Allow {where}',
+    residencyAllowAnywhere: 'Allow anywhere',
+    residencyNorwayModel: 'Switch to a model in Norway ({name})',
     sectionLabel: 'Design',
     tabChat: 'Conversation',
     tabBlocks: 'Design elements',

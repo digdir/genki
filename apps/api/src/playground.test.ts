@@ -129,6 +129,27 @@ const knowledgeWith = (
   return { ...catalog, datasets: datasets(catalog.datasets) };
 };
 
+const modelsWith = (inNorway: string | undefined) => {
+  const catalog = yaml('models.yaml') as { models: Record<string, unknown>[] };
+  return {
+    ...catalog,
+    models: catalog.models.map((m) => (m.id === inNorway ? { ...m, residency: 'norway' } : m)),
+  };
+};
+
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+
+const residencyRun = (platform: Awaited<ReturnType<typeof boot>>['platform']) => {
+  const runDraft = platform.drafts.run.bind(platform.drafts);
+  const seen: unknown[] = [];
+  vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+    seen.push(record(record(record(input.definition).spec).model).residency);
+    return runDraft(input);
+  });
+  return seen;
+};
+
 const otherTenant = '123456789';
 
 const withOthersDataset = (list: Record<string, unknown>[]) => {
@@ -156,8 +177,10 @@ const boot = async ({
   taskIndex,
   store = (plugins) => new InMemoryDefinitionStore(plugins),
   datasets = (list) => list,
+  inNorway,
 }: {
   residencyRule?: boolean;
+  inNorway?: string;
   datasets?: (list: Record<string, unknown>[]) => Record<string, unknown>[];
   taskIndex?: TaskIndex;
   store?: (plugins: PluginSchemas) => DefinitionStore;
@@ -186,7 +209,7 @@ const boot = async ({
       );
     },
     catalogs: {
-      models: resolveCatalog(yaml('models.yaml'), 'models', env).catalog,
+      models: resolveCatalog(modelsWith(inNorway), 'models', env).catalog,
       knowledge: resolveCatalog(knowledgeWith(datasets), 'datasets', env).catalog,
       rerank: resolveCatalog(yaml('rerank.yaml'), 'rerankers', env).catalog,
     },
@@ -565,6 +588,46 @@ describe('the playground', () => {
     });
 
     expect(res.status).toBe(200);
+  });
+
+  it('runs a setup with a Norway model and an EU dataset, holding it to EU/EEA', async () => {
+    const { platform, run } = await boot({ inNorway: euModel });
+    const residencies = residencyRun(platform);
+
+    const res = await run({
+      setup: { model: euModel, datasets: ['digdir/kudos'], output: 'text' },
+      input: { text: 'Hei' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(residencies).toEqual(['eu']);
+  });
+
+  it("holds a draft without a residency to its own datasets' place when the run names none", async () => {
+    const { platform, run } = await boot({ inNorway: euModel });
+    const residencies = residencyRun(platform);
+    const draft = service('svar', 'Svar kort.');
+    const definition = {
+      ...draft,
+      spec: {
+        ...draft.spec,
+        strategy: { id: 'rag-single-shot', version: 1, config: { instructions: 'Svar kort.' } },
+        knowledge: { datasets: [{ dataset: 'digdir/kudos' }] },
+        model: { primary: euModel },
+      },
+    };
+
+    const res = await run({
+      setup: {
+        service: { id: 'svar', version: 'draft', definition },
+        model: euModel,
+        output: 'text',
+      },
+      input: { text: 'Hei' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(residencies).toEqual(['eu']);
   });
 
   it('refuses a playground model that runs wider than the residency the service declares', async () => {
