@@ -15,6 +15,7 @@ import {
 import {
   autoPublicName,
   examplesOf,
+  newServiceResidency,
   piiCategories,
   refuseTopicsOf,
   slug,
@@ -511,7 +512,7 @@ export const exampleTemplate = (job: JobId, name = ''): ServiceDefinition => {
     strategy: { id: 'single-call', version: 1, config: {} },
     knowledge: { datasets: [], runtimeDocuments: false },
     tools: [],
-    model: { primary: BOREALIS, residency: 'norway' },
+    model: { primary: BOREALIS, residency: newServiceResidency('norway') },
     guardrails: { 'pii-before-model': pii, 'pii-out-of-log': pii, language: { mode: 'nb' } },
     exposure: {},
     triggers: [],

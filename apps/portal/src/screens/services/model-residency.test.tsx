@@ -100,10 +100,10 @@ describe('the data requirement row', () => {
         onChange={(d) => (latest = d)}
       />,
     );
-    const row = screen.getByText('Data skal behandles i').closest('li') as HTMLElement;
+    const row = screen.getByText('Hvor data kan behandles').closest('li') as HTMLElement;
     expect(within(row).getByText('EU/EØS')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Endre hvor data skal behandles' }));
-    fireEvent.change(screen.getByLabelText('Data skal behandles i'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Endre hvor data kan behandles' }));
+    fireEvent.change(screen.getByLabelText('Hvor data kan behandles'), {
       target: { value: 'norway' },
     });
     expect(latest?.spec.model.residency).toBe('norway');
@@ -114,7 +114,7 @@ describe('the data requirement row', () => {
     const d = serviceAllowing(undefined);
     const onBorealis = { ...d, spec: { ...d.spec, model: { ...d.spec.model, primary: BOREALIS } } };
     render(<SetupHarness sections={['model']} area="model" initial={onBorealis} />);
-    const row = screen.getByText('Data skal behandles i').closest('li') as HTMLElement;
+    const row = screen.getByText('Hvor data kan behandles').closest('li') as HTMLElement;
     expect(within(row).getByText('EU/EØS')).toBeTruthy();
   });
 });

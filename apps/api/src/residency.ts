@@ -14,6 +14,9 @@ export const widest = (...values: (Residency | undefined)[]): Residency =>
 
 export const newServiceResidency = (model: Residency) => widest(model, platformDataLocation);
 
+export const setupResidency = (model: Residency | undefined, datasets: (Residency | undefined)[]) =>
+  widest(model ?? 'global', platformDataLocation, ...datasets);
+
 export interface LocationDeps {
   catalog: Pick<CatalogRegistry, 'get' | 'qualify'>;
   engines(): EngineDescription[];

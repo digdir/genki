@@ -110,7 +110,7 @@ export const referenceFor = (
     ...(target === 'service'
       ? [
           '- Et datasett er et objekt, ikke tekst: {"op":"add","path":"/spec/knowledge/datasets/-","value":{"dataset":"<id>"}}. Mangler /spec/knowledge, legg til {"op":"add","path":"/spec/knowledge","value":{"datasets":[{"dataset":"<id>"}]}}.',
-          '- spec.model.residency må være lik eller strengere enn der modellen kjører (norway, eu, global).',
+          '- spec.model.residency er hvor tjenesten tillater at data behandles (norway, eu, global). Den må være minst like vid som der modellen og datasettene behandler data. Endre den bare når eieren ber om det.',
           `- Strategier som finnes: ${[...plugins.strategies.keys()].join(', ')}.`,
         ]
       : []),

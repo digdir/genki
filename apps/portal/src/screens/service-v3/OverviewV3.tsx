@@ -9,7 +9,7 @@ import { useAsync, type AsyncState } from '../../hooks';
 import { channelKeys, channelOn, datasetsOf } from '../../data/service-form';
 import { mediaKind } from '../../data/unmasked-input';
 import { useT, type PlainKey } from '../../i18n';
-import type { FeedbackItem, TaskRow, UsageReport, VersionSummary } from '../../types';
+import type { FeedbackItem, Residency, TaskRow, UsageReport, VersionSummary } from '../../types';
 import { shortWhen } from '../service/dev-format';
 import {
   monthCost,
@@ -37,6 +37,7 @@ import { answerPeriods, periodStart, type AnswerPeriod } from './log-answers';
 import { appliesTo, gateStopText, judgeGate } from './quality-gates';
 import { useRecipeLine } from './recipe-line';
 import { useModelName } from './run-answer';
+import { residencyWord } from './residency';
 import { modelKey } from './setup-models';
 import { v3Href } from './tabs';
 import { V3Layout, V3Section } from './layout';
@@ -401,6 +402,12 @@ const About = () => {
             </span>
           ) : null}
         </dd>
+        {s.model.residency ? (
+          <>
+            <dt>{t('v3Advanced.residencyLabel')}</dt>
+            <dd>{residencyWord(t, s.model.residency as Residency)}</dd>
+          </>
+        ) : null}
         <dt>{t(recipe ? 'v3Overview.recipe' : 'v3Overview.how')}</dt>
         <dd>{how ?? notSet}</dd>
         <dt>{t('v3Overview.sources')}</dt>

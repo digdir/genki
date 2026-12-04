@@ -17,6 +17,7 @@ import { previewDrawWidth, previewScale } from './preview-size';
 import { describeProblem } from '../../service/publish';
 import type { TryRun } from './TryView';
 import { KeepTryView, useKeptTryView } from './TryViewKeeper';
+import { isResidencyProblem, ResidencyActions, useResidencyFix } from '../../service-v3/residency';
 
 export type PreviewMode = 'setup' | 'try';
 
@@ -95,6 +96,7 @@ const Preview = ({
   const t = useT();
   const titleId = useId();
   const { place, show, restart, problem } = useKeptTryView();
+  const residency = useResidencyFix();
   // The try view follows the layout and the draft, on screen or not.
   useLayoutEffect(() => {
     show(run ? { layout, run } : undefined);
@@ -190,6 +192,9 @@ const Preview = ({
                   })
                 : titled(problem.title, problem.detail)}
           </Paragraph>
+          {residency && problem.errors.some(isResidencyProblem) ? (
+            <ResidencyActions fix={residency} />
+          ) : null}
         </Alert>
       ) : null}
       <div
