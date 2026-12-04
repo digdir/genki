@@ -56,6 +56,7 @@ import {
   type AcceptedConverter,
   type ConversionUnit,
   type DatasetConfig,
+  type DocumentRecords,
   type Derivation,
   type FetchedFrom,
   type StoredConversion,
@@ -251,6 +252,8 @@ interface ScenarioOptions {
   listsNoFiles?: boolean;
   /** The most bytes an HTML file's parts are derived from (issue 1306). */
   htmlPartsMaxBytes?: number;
+  /** Wraps the worker's document records, such as to write a record again during a job. */
+  records?: (records: DocumentRecords) => DocumentRecords;
 }
 
 /** A folder dataset on the knowledge database whose worker stores conversions. */
@@ -305,14 +308,15 @@ const scenario = async (options: ScenarioOptions = {}) => {
       return id;
     },
   };
+  const records = options.fetchedWriteError
+    ? Object.assign(knowledgeRecordsOf(writer()), {
+        fetched: async () => {
+          throw options.fetchedWriteError;
+        },
+      })
+    : knowledgeRecordsOf(writer());
   const deps: Parameters<typeof knowledgeWork>[0] = {
-    records: options.fetchedWriteError
-      ? Object.assign(knowledgeRecordsOf(writer()), {
-          fetched: async () => {
-            throw options.fetchedWriteError;
-          },
-        })
-      : knowledgeRecordsOf(writer()),
+    records: options.records ? options.records(records) : records,
     conversions,
     converter,
     ...(options.nativeOutputs ? { nativeOutputs: options.nativeOutputs } : {}),
@@ -5270,6 +5274,37 @@ describe('HTML parts (issue 1306)', () => {
     const written = await sectionChunks(s.generation);
     expect(written.map((c) => c.text).join('\n')).toContain(`Dyp tekst ${tag}.`);
     expect(written.every((c) => c.conversion === null)).toBe(true);
+  }, 60_000);
+
+  it('a first fetch is kept at the change its job read, never at a change written since', async () => {
+    await clearConvertJobs();
+    const s = await htmlScenario({
+      // The record is written again once the index job has read its first fetch.
+      records: (records) => ({
+        ...records,
+        firstFetch: async (record) => {
+          await admin.query(
+            `update src_documents set change = change + 1 where number = $1::bigint`,
+            [record.number],
+          );
+          return records.firstFetch?.(record);
+        },
+      }),
+    });
+    await s.file('veileder.html', page(randomBytes(6).toString('hex')));
+    const { sent } = await ingest(s);
+
+    await handler(
+      s.work.knowledge,
+      knowledgeIndexQueue.name,
+    )(job(sent[0]?.queue as string, sent[0]?.data as never));
+
+    const { rows } = await admin.query<{ first_fetch: unknown }>(
+      `select first_fetch from src_documents where number = $1::bigint`,
+      [(sent[0]?.data as { record: string }).record],
+    );
+    // The newer change's job fetches the page again rather than read this job's bytes.
+    expect(rows).toEqual([{ first_fetch: null }]);
   }, 60_000);
 
   it('an XHTML file in a folder gets parts as HTML', async () => {

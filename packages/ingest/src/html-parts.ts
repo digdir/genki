@@ -117,8 +117,8 @@ export class HtmlTooDeep extends Error {
 }
 
 /**
- * The deepest a page's elements may nest for its parts: Blink's HTML parser stops nesting at 512, so
- * a deeper page is no page a browser shows, and the walk below is recursive.
+ * The deepest a page's elements may nest for its parts: Blink's HTML parser stops nesting at 512,
+ * and the walk below is recursive.
  */
 const maxDepth = 512;
 
