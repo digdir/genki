@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { htmlMeta, htmlParts, partsSectionChunks } from '@genai/ingest';
+import { htmlMeta, htmlParts, partsSectionChunks, pipelineSpec } from '@genai/ingest';
+import { datasetFields } from '../apps/api/src/config-routes.ts';
 import {
   actFiles,
   commissionFiles,
@@ -450,5 +451,32 @@ describe('the AI Act through parts-section', () => {
       }
       expect(new Set(sectioned.map((c) => c.headingPath[0])).size).toBe(own.length);
     }
+  });
+});
+
+describe("the dataset in Digdir's organisation", () => {
+  const request = (name: string) =>
+    JSON.parse(readFileSync(join(repo, 'scripts/eu-documents', name), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+
+  it('the dataset and pipeline request files are accepted as the API reads them', () => {
+    const dataset = datasetFields.parse(request('dataset.json'));
+    expect(dataset).toMatchObject({
+      id: 'eu-documents',
+      searchScope: 'all',
+      filters: { celex: 'multiselect', document_type: 'multiselect' },
+    });
+    expect(dataset.description).toContain('© European Union, https://eur-lex.europa.eu/');
+    const { id, ...spec } = request('pipeline.json');
+    expect(id).toBe('eu-documents');
+    expect(pipelineSpec.parse(spec)).toMatchObject({
+      source: {
+        kind: 'upload',
+        meta: ['celex', 'eli', 'document_type', 'consolidated_to', 'licence'],
+      },
+      chunking: { strategy: { kind: 'parts-section' } },
+    });
   });
 });

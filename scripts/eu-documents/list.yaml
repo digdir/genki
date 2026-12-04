@@ -1,4 +1,4 @@
-# The EU documents that go into digdir/eu-documents (issue 1283). A reviewed list, not a search:
+# The EU documents that go into Digdir's eu-documents dataset (issue 1283). A reviewed list, not a search:
 # each line is one CELLAR work, by its CELEX number, with its short name, type, licence and why it
 # is here. A pull request that changes this list is how a line is approved. Run `npm run
 # eu-documents` to turn it into the XHTML files to upload to the dataset (docs/curated-list-sources.md).

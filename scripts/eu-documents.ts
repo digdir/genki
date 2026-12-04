@@ -1,6 +1,6 @@
 /**
  * Turns the reviewed list of EU documents (scripts/eu-documents/list.yaml) into XHTML files for the
- * digdir/eu-documents dataset (issue 1283). The texts come from CELLAR, the Publications Office's
+ * eu-documents dataset in Digdir's organisation (issue 1283). The texts come from CELLAR, the Publications Office's
  * open store behind EUR-Lex, by content negotiation. Each act is written with its recital blocks,
  * articles and annexes as h2 headings that keep CELLAR's ids, so `html-parts` gives them parts and
  * `parts-section` chunks them by article; each Commission document file by file, in CELLAR's order.
@@ -14,7 +14,7 @@
  *
  *   npm run eu-documents -- --out <folder> [--list scripts/eu-documents/list.yaml]
  *
- * Then upload the files it names to digdir/eu-documents (docs/curated-list-sources.md).
+ * Then upload the files it names to Digdir's eu-documents dataset (docs/curated-list-sources.md).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -695,7 +695,7 @@ const main = async () => {
     console.log(file.name);
   }
   console.log(
-    `wrote ${files.length} files from ${list.length} documents to ${out}. Upload exactly these to digdir/eu-documents, delete any file there not named above, and run the eu-documents pipeline.`,
+    `wrote ${files.length} files from ${list.length} documents to ${out}. Upload exactly these to Digdir's eu-documents dataset, delete any file there not named above, and run the eu-documents pipeline.`,
   );
 };
 

@@ -1,16 +1,22 @@
 # Curated list sources
 
-A curated list source is a dataset filled from a reviewed list kept in this repository, not from a search or a crawl: a person approves each line in a pull request, and a dev script turns the list into files that an `upload` pipeline reads. It suits a source whose texts are open but whose selection matters. The files are HTML with real headings, so the pipeline's `parts-section` chunking cuts them by section from their conversion parts ([ADR 0055](adr/0055-conversion-parts.md), "Formats"), and their meta tags become the documents' fields ([Meta tags as fields](api/datasets.md#meta-tags-as-fields)). The first one is `digdir/eu-documents`, EU acts and Commission documents from CELLAR (issue [#1283](https://github.com/digdir/genki/issues/1283)).
+A curated list source is a dataset filled from a reviewed list kept in this repository, not from a search or a crawl: a person approves each line in a pull request, and a dev script turns the list into files that an `upload` pipeline reads. It suits a source whose texts are open but whose selection matters. The files are HTML with real headings, so the pipeline's `parts-section` chunking cuts them by section from their conversion parts ([ADR 0055](adr/0055-conversion-parts.md), "Formats"), and their meta tags become the documents' fields ([Meta tags as fields](api/datasets.md#meta-tags-as-fields)). The first one is Digdir's `eu-documents`, EU acts and Commission documents from CELLAR (issue [#1283](https://github.com/digdir/genki/issues/1283)).
 
 ## The parts
 
-| Part                                                                                      | For `digdir/eu-documents`                                                 |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| The list: one line per document, with its id, short name, type, licence and why           | `scripts/eu-documents/list.yaml`                                          |
-| A dev script that fetches each line's text and writes one XHTML file per document or part | `scripts/eu-documents.ts`, run with `npm run eu-documents -- --out <dir>` |
-| The rules for headings, names, versions and refusals, as tested functions                 | `scripts/eu-documents.test.ts`                                            |
-| The dataset's catalogue entry, with its filters and the credit in its description         | `digdir/eu-documents` in `apps/api/config/local/knowledge.yaml`           |
-| The pipeline: an `upload` source that keeps the files' meta tags, chunked by section      | `apps/api/config/local/pipelines/eu-documents.yaml`                       |
+| Part                                                                                                                           | For `eu-documents`                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| The list: one line per document, with its id, short name, type, licence and why                                                | `scripts/eu-documents/list.yaml`                                                                            |
+| A dev script that fetches each line's text and writes one XHTML file per document or part                                      | `scripts/eu-documents.ts`, run with `npm run eu-documents -- --out <dir>`                                   |
+| The rules for headings, names, versions and refusals, as tested functions                                                      | `scripts/eu-documents.test.ts`                                                                              |
+| The dataset, in Digdir's organisation and searchable by every organisation, with its filters and the credit in its description | `scripts/eu-documents/dataset.json`, the body of `POST /tenants/991825827/datasets`                         |
+| The pipeline: an `upload` source that keeps the files' meta tags, chunked by section                                           | `scripts/eu-documents/pipeline.json`, the body of `POST /tenants/991825827/datasets/eu-documents/pipelines` |
+
+The dataset belongs to an organisation, not to the platform, because only the organisation that owns a dataset can upload its files: a dataset in the platform catalogue (`apps/api/config/local/knowledge.yaml`) has no uploads. Its `searchScope: all` lets every organisation search it, as they search Kudos, while its files, pipeline and runs stay with Digdir.
+
+## Creating the dataset
+
+Once per environment, a person in Digdir with `manage-datasets` creates the dataset and its pipeline from the two request files, each with a `change-reason` header: `POST /tenants/991825827/datasets` with `scripts/eu-documents/dataset.json`, then `POST /tenants/991825827/datasets/eu-documents/pipelines` with `scripts/eu-documents/pipeline.json`. The portal has no field for the pipeline's `meta` list, so the pipeline is created through the API. A change to either file is made the same way, with `PUT`.
 
 ## Adding or changing a line
 
@@ -18,7 +24,7 @@ A curated list source is a dataset filled from a reviewed list kept in this repo
 2. Run the script. It prints the name of every file it wrote, and refuses a line it cannot read as the list says.
 3. Upload exactly the files it printed to the dataset: in the portal, the dataset's uploads, or `POST /tenants/{tenant}/datasets/{id}/uploads` with the files in the field `files`. A file's name holds the short name and the id, never a date, so a file of the same name replaces the last one and stays the same document. A file whose bytes have not changed is the same as before.
 4. Delete from the dataset every file the script did not print: a file whose line left the list, or one uploaded by hand. Only the script's files belong in the dataset, so it holds what the reviewed list says and nothing else.
-5. Run the pipeline.
+5. Run the pipeline, if the upload did not start a run.
 
 Each file must stay under the upload cap of 50 MB; the script refuses to write one that is larger.
 
