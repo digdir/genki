@@ -16,6 +16,7 @@ import {
   guestQuota,
   guestRunEnded,
   guestRunKey,
+  guestRunNotStarted,
   GuestRunSlots,
   InMemoryAppGuests,
   inviteCodeHash,
@@ -832,6 +833,41 @@ describe('deleting guests', () => {
     expect(await guests.invites(digdir, 'klarsprak-host')).toEqual([]);
   });
 
+  it('keeps the old login mode when ending the guests fails on a whole-client save, so a retry ends them', async () => {
+    const { call, guests } = await withGuests();
+    const removeGuests = guests.removeGuests.bind(guests);
+    guests.removeGuests = async () => {
+      throw new Error('database down');
+    };
+    const save = () =>
+      call(`/tenants/${digdir}/clients/klarsprak-host`, {
+        method: 'PUT',
+        as: 'kari',
+        body: app({ login: { mode: 'invited', guestLimit: limit } }),
+      });
+
+    expect((await save()).status).toBeGreaterThanOrEqual(500);
+    expect((await left(guests)).sort()).toEqual(['anyone-with-id', 'invite']);
+    guests.removeGuests = removeGuests;
+    expect((await save()).status).toBe(200);
+    expect(await left(guests)).toEqual(['invite']);
+  });
+
+  it('keeps the old login mode when ending the guests fails on a mode change, so a retry ends them', async () => {
+    const { login: setMode, guests } = await withGuests();
+    const removeGuests = guests.removeGuests.bind(guests);
+    guests.removeGuests = async () => {
+      throw new Error('database down');
+    };
+
+    expect((await setMode({ mode: 'invited', guestLimit: limit })).status).toBeGreaterThanOrEqual(
+      500,
+    );
+    guests.removeGuests = removeGuests;
+    expect((await setMode({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    expect(await left(guests)).toEqual(['invite']);
+  });
+
   it('cuts every guest off when the app leaves the guest modes even when erasing fails, and leaves the rest to the sweep', async () => {
     const store = new InMemoryAppGuests();
     for (const id of ['g1', 'g2'])
@@ -1025,6 +1061,28 @@ describe('limits per guest', () => {
     slots.release(guestKey, 'r1');
     expect(await check(run('r2'))).toBe(guestLimitReached);
     expect(slots.take(guestKey, 'r3')).toBe(true);
+  });
+
+  it('gives a run slot back when counting the question fails', async () => {
+    const slots = new GuestRunSlots(1);
+    const store = new InMemoryAppGuests();
+    store.admitQuestion = async () => {
+      throw new Error('database down');
+    };
+    const check = quota(store, { questionsPerDay: 10 }, slots);
+
+    await expect(check(run('r1'))).rejects.toThrow('database down');
+    expect(slots.take(guestKey, 'r2')).toBe(true);
+  });
+
+  it('gives a run slot back when the admitted run fails to start', async () => {
+    const slots = new GuestRunSlots(1);
+    const check = quota(new InMemoryAppGuests(), { questionsPerDay: 10 }, slots);
+    expect(await check(run('r1'))).toBeUndefined();
+
+    guestRunNotStarted(slots, { tenant: digdir, task: 'r1', principal: guest });
+
+    expect(slots.take(guestKey, 'r2')).toBe(true);
   });
 
   it('refuses every guest once the app no longer lets guests in', async () => {

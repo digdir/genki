@@ -135,9 +135,9 @@ export const guestAdminHandlers = (deps: GuestDeps): Record<string, AdminHandler
         deps,
         { ...found.definition, spec: login ? { ...spec, login } : spec },
         actorOf(principal),
+        async () => deps.loginChanged?.(input.tenant, found.definition.metadata.id, before, mode),
       );
       if (!saved.ok) return { ok: false, errors: saved.errors, target };
-      await deps.loginChanged?.(input.tenant, found.definition.metadata.id, before, mode);
       return {
         ok: true,
         value: saved.client,

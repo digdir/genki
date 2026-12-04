@@ -477,14 +477,32 @@ export const guestQuota = (inner: QuotaCheck | undefined, deps: GuestQuotaDeps):
     const key = guestRunKey(guest);
     const task = call.task ?? randomUUID();
     if (!deps.slots.take(key, task)) return guestBusy;
-    const admitted = await deps.store.admitQuestion(call.tenant, client, principal.subject, day, {
-      questions: limit.questionsPerDay,
-      ...(costLimit === undefined ? {} : { costMicroNok: costLimit }),
-    });
+    const admitted = await deps.store
+      .admitQuestion(call.tenant, client, principal.subject, day, {
+        questions: limit.questionsPerDay,
+        ...(costLimit === undefined ? {} : { costMicroNok: costLimit }),
+      })
+      .catch((error: unknown) => {
+        deps.slots.release(key, task);
+        throw error;
+      });
     if (admitted) return undefined;
     deps.slots.release(key, task);
     return guestLimitReached;
   };
+};
+
+/** Gives a guest's slot back when its admitted run failed to start. */
+export const guestRunNotStarted = (
+  slots: GuestRunSlots,
+  run: { tenant: string; task: string; principal: Principal },
+) => {
+  const client = run.principal.confinedTo?.client;
+  if (run.principal.kind !== 'guest' || !client) return;
+  slots.release(
+    guestRunKey({ tenant: run.tenant, client, personKey: run.principal.subject }),
+    run.task,
+  );
 };
 
 export interface GuestRunRef {

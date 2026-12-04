@@ -192,7 +192,7 @@ export interface FrontendDeps {
   hosting?: HostingRules;
   locked?: boolean;
   now?: () => Date;
-  /** Ends the guests a Client's new login mode, or its removal, no longer lets in. */
+  /** Ends the guests a Client's new login mode, or its removal, no longer lets in; runs before the save, so a failure keeps the old mode. */
   loginChanged?: (
     tenant: string,
     client: string,
@@ -208,6 +208,7 @@ export const saveClient = async (
   deps: FrontendDeps,
   input: unknown,
   by: string,
+  beforeSave?: (client: StoredClient) => Promise<void>,
 ): Promise<
   { ok: true; client: StoredClient } | { ok: false; errors: { path: string; message: string }[] }
 > => {
@@ -237,6 +238,7 @@ export const saveClient = async (
     updatedAt: (deps.now?.() ?? new Date()).toISOString(),
     updatedBy: by,
   };
+  await beforeSave?.(client);
   await deps.clients.save(client);
   return { ok: true, client };
 };
@@ -326,15 +328,16 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
     if (switchedOn && !isOperator(principal)) return refused(target, operatorModeRefusal);
     if (movesOperatorModeService(kept, before?.definition) && !isOperator(principal))
       return refused(target, operatorModeRefusal);
-    const saved = await saveClient(deps, kept, actorOf(principal));
+    const saved = await saveClient(deps, kept, actorOf(principal), async (next) => {
+      if (before)
+        await deps.loginChanged?.(
+          input.tenant,
+          next.definition.metadata.id,
+          loginModeOf(before.definition),
+          loginModeOf(next.definition),
+        );
+    });
     if (!saved.ok) return { ok: false, errors: saved.errors, target };
-    if (before)
-      await deps.loginChanged?.(
-        input.tenant,
-        saved.client.definition.metadata.id,
-        loginModeOf(before.definition),
-        loginModeOf(saved.client.definition),
-      );
     return {
       ok: true,
       value: saved.client,
