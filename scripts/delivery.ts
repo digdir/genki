@@ -107,7 +107,7 @@ export const limits = {
   prs: 60,
   bodyChars: 500,
   maxTokens: 16000,
-  pointChars: 240,
+  pointChars: 140,
   slackChars: 40000,
 };
 
@@ -283,14 +283,18 @@ export interface ServicePrs {
 const servicesNote =
   'services har én oppføring per tjeneste med egne pull requests under, med nøyaktig samme navn. Tjenestene er egne produkter som bruker genki. Skriv om dem på samme måte, og bland dem ikke inn i sections.';
 
+const maxSections = 3;
+const maxGenkiPoints = 6;
+const maxServicePoints = 2;
+
 export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => ({
   system: [
     'Du skriver ukas endringslogg for genki, Digdirs felles plattform for KI-tjenester, på norsk bokmål. Den går til alle som er involvert: kolleger i Digdir og i virksomhetene som bruker genki. De fleste leser ikke kode.',
     untrustedNote,
-    'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én eller to hele setninger"]}], "services": [{"name": "tjenestens navn", "points": ["én eller to hele setninger"]}]}.',
-    'sections handler om genki. Ta med hver endring som brukere, virksomheter eller de som drifter genki vil merke, hver i sitt eget punkt, og ikke noe mer. Hvor mange punkter det blir, avhenger bare av hva som skjedde: en rolig uke gir få, en travel uke flere. Del punktene i grupper med en kort overskrift, det viktigste først.',
+    'Svar bare med JSON: {"sections": [{"heading": "kort overskrift", "points": ["én hel setning"]}], "services": [{"name": "tjenestens navn", "points": ["én hel setning"]}]}.',
+    `sections handler om genki. Skriv en kort oppsummering: høyst ${maxGenkiPoints} punkter til sammen, fordelt på høyst ${maxSections} grupper med en kort overskrift. Ta bare med det brukere, virksomheter og ansatte vil merke mest, det viktigste først, og slå sammen alt som hører sammen. Hopp over det bare de som drifter eller bygger tjenester merker, med mindre det er stort. En rolig uke gir få punkter.`,
     ...(services.length ? [servicesNote] : []),
-    `Hvert punkt er én eller to hele setninger på høyst ${limits.pointChars - 40} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
+    `Hver tjeneste får høyst ${maxServicePoints} punkter. Hvert punkt er én hel setning på høyst ${limits.pointChars - 10} tegn om hva folk nå kan gjøre, eller hva som er endret for dem.`,
     'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
     'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
     'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
@@ -358,11 +362,12 @@ export interface Section {
   points: string[];
 }
 
-const pointsOf = (value: unknown) =>
+const pointsOf = (value: unknown, max: number) =>
   (Array.isArray(value) ? (value as unknown[]) : [])
     .filter((p): p is string => typeof p === 'string')
     .map((p) => wholeSentences(p, limits.pointChars))
-    .filter((p) => p !== '');
+    .filter((p) => p !== '')
+    .slice(0, max);
 
 const itemsOf = (value: unknown) =>
   (Array.isArray(value) ? (value as unknown[]) : []).map((raw) =>
@@ -376,14 +381,21 @@ export interface WeeklyAnswer {
 
 export const parseWeekly = (text: string, names: string[] = []): WeeklyAnswer | null => {
   const value = jsonIn(text);
-  const sections = itemsOf(value?.sections)
-    .map((item) => ({ heading: heading(item.heading, 60), points: pointsOf(item.points) }))
-    .filter((section) => section.points.length);
+  let room = maxGenkiPoints;
+  const sections: Section[] = [];
+  for (const item of itemsOf(value?.sections)) {
+    if (sections.length >= maxSections || room <= 0) break;
+    const points = pointsOf(item.points, room);
+    if (!points.length) continue;
+    room -= points.length;
+    sections.push({ heading: heading(item.heading, 60), points });
+  }
   const services: Record<string, string[]> = {};
   for (const item of itemsOf(value?.services)) {
     const name = names.find((n) => n === item.name);
-    const points = pointsOf(item.points);
-    if (name && points.length) services[name] = [...(services[name] ?? []), ...points];
+    const points = pointsOf(item.points, maxServicePoints);
+    if (name && points.length)
+      services[name] = [...(services[name] ?? []), ...points].slice(0, maxServicePoints);
   }
   return sections.length || Object.keys(services).length ? { sections, services } : null;
 };
@@ -544,35 +556,24 @@ export const collectDeploy = async (deps: {
   return log;
 };
 
-const osloHour = (at: Date) =>
-  Number(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Oslo',
-      hour: '2-digit',
-      hourCycle: 'h23',
-    }).format(at),
-  );
+const osloWeekday = (at: Date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Oslo',
+    weekday: 'short',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { weekday: part('weekday'), hour: Number(part('hour')) };
+};
 
 export const summaryHour = 12;
 
-const lateAllowance = 2 * 60 * 60 * 1000;
-const earlyAllowance = 60 * 1000;
-
 export const weeklyDue = (schedule: string, now: Date) => {
   if (!schedule) return true;
-  const match = /^(\d{1,2}) (\d{1,2}) /.exec(schedule);
-  if (!match) return false;
-  const planned = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-      Number(match[2]),
-      Number(match[1]),
-    ),
-  );
-  const late = now.getTime() - planned.getTime();
-  return osloHour(planned) === summaryHour && late >= -earlyAllowance && late <= lateAllowance;
+  if (!/^\d{1,2} \d{1,2} /.test(schedule)) return false;
+  const { weekday, hour } = osloWeekday(now);
+  return weekday === 'Fri' && hour >= summaryHour;
 };
 
 export const postedArtifact = 'weekly-posted';
@@ -608,8 +609,7 @@ export const weeklyDecision = async (deps: {
   if (!weeklyDue(deps.schedule, at))
     return {
       due: false,
-      reason:
-        'This schedule is not the one for 12:00 in Oslo today, or it started more than two hours late; nothing to do.',
+      reason: 'It is not yet 12:00 on a Friday in Oslo, or the Friday is over; nothing to do.',
     };
   try {
     if (await weeklyPostedThisWeek(deps.api, deps.repo, deps.runId, at))
