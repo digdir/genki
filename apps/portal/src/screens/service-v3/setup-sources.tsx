@@ -13,7 +13,7 @@ import {
 import type { ServiceSpec } from '../../data/service-definition';
 import { useT } from '../../i18n';
 import { platformToolBlock } from '../../data/platform-tools';
-import { datasetName } from '../services/SetupTab';
+import { datasetName, platformToolReason } from '../services/SetupTab';
 import { useServiceV3, type ToolOption } from './context';
 import { SetupRow, SetupSection, useOpenRow } from './setup-parts';
 
@@ -251,7 +251,12 @@ export const SourcesSection = () => {
                 meta={
                   tool
                     ? tool.platform
-                      ? tool.description
+                      ? (platformToolReason(
+                          platformToolBlock(tool.platform, definition.spec),
+                          definition.spec,
+                          t,
+                          t('v3Setup.platformToolNeedsDataset'),
+                        ) ?? tool.description)
                       : tool.description
                         ? tool.name
                         : undefined

@@ -1,6 +1,10 @@
 import { takesConversationFiles } from '@genai/definitions/uploads';
 import { ChevronDownIcon, XMarkIcon } from '@navikt/aksel-icons';
-import { platformToolBlock, type PlatformToolEntry } from '../../data/platform-tools';
+import {
+  platformToolBlock,
+  type PlatformToolBlock,
+  type PlatformToolEntry,
+} from '../../data/platform-tools';
 import type { FlowInputCheck } from '../../data/flow-inputs';
 import {
   Alert,
@@ -758,6 +762,11 @@ export const SetupTab = ({
   fileInput = { status: 'loading' },
 }: Props) => {
   const t = useT();
+  const toolsByWhatTheyDo = useFlag('serviceV3');
+  // The new service page has no Kunnskap section, so its reason points at Slår opp i (#669).
+  const needsDatasetText = toolsByWhatTheyDo
+    ? t('v3Setup.platformToolNeedsDataset')
+    : t('setup.platformToolNeedsDataset');
   const userName = useUserName();
   const rights = useRights();
   const canManage = rights.has('manage-services');
@@ -1426,6 +1435,7 @@ export const SetupTab = ({
         <LiveTools
           state={live.tools}
           spec={s}
+          needsDatasetText={needsDatasetText}
           chosen={toolRefs}
           onAdd={(ref) => patch((cur) => withTool(cur.spec, ref, true))}
           onRemove={(ref) => patch((cur) => withTool(cur.spec, ref, false))}
@@ -2172,15 +2182,18 @@ export const SetupTab = ({
   const liveToolName = (ref: string) => liveTool(ref)?.name ?? toolName(ref);
   const liveToolText = (ref: string) =>
     liveTool(ref)?.description ?? tools.find((x) => x.ref === ref)?.reach;
-  // A platform tool already chosen that the strategy cannot call keeps its row, with why (#669).
-  const unusableTool = (ref: string) => {
+  // A platform tool already chosen that the service cannot use keeps its row, with why (#669).
+  const toolBlockReason = (ref: string) => {
     const platform = liveTool(ref)?.platform;
-    return platform !== undefined && platformToolBlock(platform, s) === 'strategy';
+    return platform
+      ? platformToolReason(platformToolBlock(platform, s), s, t, needsDatasetText)
+      : undefined;
   };
-  const toolsByWhatTheyDo = useFlag('serviceV3');
   const toolRowText = (ref: string) => {
     if (toolsByWhatTheyDo && ref === 'rag@1') return { title: t('v3Setup.toolSearch') };
-    const described = toolsByWhatTheyDo ? liveTool(ref)?.description : undefined;
+    // A platform tool has a name of its own; an integration's tool is titled by what it does.
+    const platformTool = liveTool(ref)?.platform !== undefined;
+    const described = toolsByWhatTheyDo && !platformTool ? liveTool(ref)?.description : undefined;
     return described
       ? { title: described, text: liveToolName(ref) }
       : { title: liveToolName(ref), text: liveToolText(ref) };
@@ -2230,10 +2243,8 @@ export const SetupTab = ({
                 ...toolRefs.map((ref) => ({
                   key: ref,
                   ...toolRowText(ref),
-                  tag: unusableTool(ref)
-                    ? t('setup.platformToolUnusable', {
-                        strategy: strategyEntry(s.strategy.id)?.title[t.locale] ?? s.strategy.id,
-                      })
+                  tag: toolBlockReason(ref)
+                    ? toolBlockReason(ref)
                     : !inUse
                       ? undefined
                       : inUseTools.includes(ref)
@@ -2517,15 +2528,32 @@ const DatasetPicker = ({
   );
 };
 
+/** Why a service cannot use a platform tool, in words, or undefined when it can (#669). */
+export const platformToolReason = (
+  block: PlatformToolBlock | undefined,
+  spec: ServiceSpec,
+  t: T,
+  needsDatasetText: string,
+) =>
+  block === 'strategy'
+    ? t('setup.platformToolUnusable', {
+        strategy: strategyEntry(spec.strategy.id)?.title[t.locale] ?? spec.strategy.id,
+      })
+    : block === 'dataset'
+      ? needsDatasetText
+      : undefined;
+
 const LiveTools = ({
   state,
   spec,
+  needsDatasetText,
   chosen,
   onAdd,
   onRemove,
 }: {
   state: AsyncState<ToolOption[]>;
   spec: ServiceSpec;
+  needsDatasetText: string;
   chosen: string[];
   onAdd: (ref: string) => void;
   onRemove: (ref: string) => void;
@@ -2534,7 +2562,6 @@ const LiveTools = ({
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const options = state.status === 'ready' ? state.data : [];
-  const strategyName = strategyEntry(spec.strategy.id)?.title[t.locale] ?? spec.strategy.id;
   const blockOf = (tool: ToolOption) =>
     tool.platform ? platformToolBlock(tool.platform, spec) : undefined;
   // A platform tool the strategy cannot call is not offered; one that lacks a dataset is shown disabled.
@@ -2573,7 +2600,9 @@ const LiveTools = ({
     <>
       {chosen.map((ref) => {
         const tool = options.find((o) => o.ref === ref);
-        const unusable = tool && blockOf(tool) === 'strategy';
+        const unusable = tool
+          ? platformToolReason(blockOf(tool), spec, t, needsDatasetText)
+          : undefined;
         return (
           <div key={ref} className="item-row">
             <span className="item-text">
@@ -2590,7 +2619,7 @@ const LiveTools = ({
                 ) : null}
                 {unusable ? (
                   <Tag data-size="sm" data-color="warning">
-                    {t('setup.platformToolUnusable', { strategy: strategyName })}
+                    {unusable}
                   </Tag>
                 ) : null}
                 <code className="meta">{ref}</code>
@@ -2629,10 +2658,7 @@ const LiveTools = ({
           <div className="stack-xs">
             <h3 className="catalog-group">{t('setup.platformTools')}</h3>
             {platform.map((tool) =>
-              item(
-                tool,
-                blockOf(tool) === 'dataset' ? t('setup.platformToolNeedsDataset') : undefined,
-              ),
+              item(tool, blockOf(tool) === 'dataset' ? needsDatasetText : undefined),
             )}
           </div>
         </div>

@@ -407,8 +407,10 @@ export const Builder = ({
     async (signal): Promise<ToolOption[]> => {
       if (!live) return [];
       // Platform tools come from one listing in the API, beside the connections' tools (#669).
+      // A failed listing, such as a 404 from an older API during a deploy, leaves the
+      // integrations' tools in place.
       const [platform, integrations] = await Promise.all([
-        api.platformTools(tenant, signal),
+        api.platformTools(tenant, signal).catch(() => []),
         api.integrations(tenant, signal),
       ]);
       return [
