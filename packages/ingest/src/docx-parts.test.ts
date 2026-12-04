@@ -112,6 +112,31 @@ describe('docx-parts', () => {
     expect([part.kind, part.level, part.layer]).toEqual(['text', null, 'body']);
   });
 
+  it('a paragraph with numbering is a list item part, through its style too, and numbering 0 is text', async () => {
+    const styles = style(
+      'Punkt',
+      'List Bullet',
+      '<w:pPr><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr>',
+    );
+    const numbered = (id: string) =>
+      `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`;
+    const units = await docxParts(
+      await docx(
+        [
+          p('Et nummerert punkt', undefined, numbered('2')),
+          p('Et punkt fra stilen', 'Punkt'),
+          p('Nummerering slått av', 'Punkt', numbered('0')),
+          p('Vanlig tekst'),
+        ].join(''),
+        { styles },
+      ),
+    );
+    expect(byText(units, 'Et nummerert punkt').kind).toBe('list_item');
+    expect(byText(units, 'Et punkt fra stilen').kind).toBe('list_item');
+    expect(byText(units, 'Nummerering slått av').kind).toBe('text');
+    expect(byText(units, 'Vanlig tekst').kind).toBe('text');
+  });
+
   it('a paragraph in a caption style is a caption part', async () => {
     const styles = [
       style('Bildetekst', 'caption'),
@@ -313,6 +338,23 @@ describe('docx-parts', () => {
       ),
     );
     expect(allText(units)).toEqual(['Første.', 'Andre. Flyttet setning.', 'Se side 7 og Lovdata']);
+  });
+
+  it('a field whose code has no end hides nothing past its paragraph', async () => {
+    const begin = '<w:r><w:fldChar w:fldCharType="begin"/></w:r>';
+    const code = '<w:r><w:instrText> PAGE </w:instrText></w:r>';
+    const units = await docxParts(
+      await docx(
+        [
+          `<w:p>${begin}${code}<w:r><w:t>Før feltet.</w:t></w:r></w:p>`,
+          p('Teksten etter feltet.'),
+          p('Siste avsnitt.'),
+        ].join(''),
+      ),
+    );
+    expect(allText(units)).toEqual(
+      expect.arrayContaining(['Teksten etter feltet.', 'Siste avsnitt.']),
+    );
   });
 
   it("a text box's paragraphs are body parts at its anchor", async () => {

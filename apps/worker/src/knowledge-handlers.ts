@@ -6,6 +6,7 @@ import {
   ConversionRefused,
   DoclingFailed,
   DocxRefused,
+  NotDocx,
   docxParts,
   copyOwner,
   doclingIdentity,
@@ -1182,8 +1183,8 @@ export const knowledgeWork = (
    * A Word file's parts, `docx-parts` 1 (issue 1277), stored by a parts job that read the file,
    * before the refusal of parts that ends its waits, so the index job it sends finds them. A file
    * past the derivation's limits, one it cannot read or one with no body text gets a refusal, which a
-   * generation that reads docx-parts reads with the heading split; a file that is no zip gets the
-   * `unsupported_type` the job refuses it with. Stored once: a later parts job finds them.
+   * generation that reads docx-parts reads with the heading split; a file that is no Word file (no
+   * zip, or a zip with no `word/document.xml`) gets only the `unsupported_type` the job refuses it with. Stored once: a later parts job finds them.
    */
   async function storeDocxParts(
     conversions: StoredConversions,
@@ -1192,7 +1193,7 @@ export const knowledgeWork = (
     failure: string | undefined,
   ) {
     if (await conversions.find(sha256, docxPartsOnly)) return;
-    let derived: { units: ConversionUnit[] } | { failure: string };
+    let derived: { units: ConversionUnit[] } | { failure: string } | undefined;
     if (file && looksLikeZip(file.bytes))
       try {
         const units = await docxParts(file.bytes);
@@ -1201,17 +1202,20 @@ export const knowledgeWork = (
         );
         derived = body ? { units } : { failure: 'conversion_failed' };
       } catch (error) {
-        // Its name only: an XML error's message quotes the file.
-        if (!(error instanceof DocxRefused))
-          deps.log?.('parts could not be derived', {
-            sha256,
-            derivation: docxPartsDerivation.name,
-            error: (error as Error).name,
-          });
-        derived = { failure: error instanceof DocxRefused ? error.reason : 'conversion_failed' };
+        // A zip that is no Word file, such as a spreadsheet, is read as any other file below.
+        if (!(error instanceof NotDocx)) {
+          // Its name only: an XML error's message quotes the file.
+          if (!(error instanceof DocxRefused))
+            deps.log?.('parts could not be derived', {
+              sha256,
+              derivation: docxPartsDerivation.name,
+              error: (error as Error).name,
+            });
+          derived = { failure: error instanceof DocxRefused ? error.reason : 'conversion_failed' };
+        }
       }
-    else if (failure === 'unsupported_type') derived = { failure };
-    else return;
+    if (!derived && failure === 'unsupported_type') derived = { failure };
+    if (!derived) return;
     await storeDerived(conversions, { sha256, ...docxConverter }, docxPartsDerivation, derived);
   }
 

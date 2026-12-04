@@ -11,7 +11,7 @@
  *
  * A pass, on the 19 files of that comparison (`sources.tsv`, `make_synthetic.py`): at least 783 of
  * 791 headings found at their level, at least 437 of 439 captions, every footnote and endnote a part
- * at its anchor, every header and footer text in the furniture layer and none in the body, and no
+ * at its anchor (right after the paragraph or table its reference sits in), every header and footer text in the furniture layer and none in the body, and no
  * more body words lost than mammoth (0.31 %). Paragraphs in a table-of-contents style are furniture
  * by decision (issue 1277), so their words are left out of the body reference and counted apart.
  *
@@ -97,6 +97,8 @@ interface Reference {
   heads: { text: string; level: number }[];
   captions: string[];
   notes: number;
+  /** Each note's text, by its `native` (`footnote2`), and the text of the paragraph its reference sits in. */
+  anchors: Map<string, string>;
   furniture: string[];
   body: Words;
   toc: Words;
@@ -138,6 +140,7 @@ const reference = async (zip: JSZip): Promise<Reference> => {
     heads: [],
     captions: [],
     notes: 0,
+    anchors: new Map(),
     furniture: [],
     body: new Map(),
     toc: new Map(),
@@ -163,7 +166,12 @@ const reference = async (zip: JSZip): Promise<Reference> => {
   for (const p of descendants(body)) {
     if (isW(p, 'footnoteReference') || isW(p, 'endnoteReference')) {
       const kind = isW(p, 'footnoteReference') ? 'footnote' : 'endnote';
-      if ((noteTexts.get(`${kind}:${attr(p, 'id')}`) ?? '').trim()) ref.notes += 1;
+      if ((noteTexts.get(`${kind}:${attr(p, 'id')}`) ?? '').trim()) {
+        ref.notes += 1;
+        let at: Node | null = p.parentNode;
+        while (at && !(at.nodeType === 1 && isW(at as Element, 'p'))) at = at.parentNode;
+        ref.anchors.set(`${kind}${attr(p, 'id')}`, at ? norm(textOf(at as Element)) : '');
+      }
     }
     if (!isW(p, 'p')) continue;
     const t = textOf(p);
@@ -263,8 +271,18 @@ for (const name of (await readdir(folder)).filter((f) => f.endsWith('.docx')).so
       captionPool.splice(at, 1);
     }
   }
-  // A note is anchored when it is a footnote part in the body, right after the part it sits in.
-  const notesAnchored = body.filter((p) => p.kind === 'footnote').length;
+  // A note is anchored when it is a footnote part in the body right after the part its reference
+  // sits in (a paragraph, or the table that holds it), with only other notes between them.
+  let notesAnchored = 0;
+  for (const [i, p] of body.entries()) {
+    const anchor = p.kind === 'footnote' ? ref.anchors.get(p.native ?? '') : undefined;
+    if (anchor === undefined) continue;
+    let j = i - 1;
+    while (j >= 0 && body[j]?.kind === 'footnote') j -= 1;
+    // Without spaces: the reference reads a no-break hyphen as nothing, the parts as a hyphen.
+    const flat = (text: string) => text.replace(/ /g, '');
+    if (flat(norm(body[j]?.text ?? '')).includes(flat(anchor))) notesAnchored += 1;
+  }
   const furnitureWords = words(furniture.map((p) => p.text).join(' '));
   const bodyWords = words(body.map((p) => p.text).join(' '));
   const furnitureKept = ref.furniture.filter((f) => lost(words(f), furnitureWords) === 0).length;

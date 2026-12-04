@@ -41,6 +41,7 @@ import {
   nativeOutputEntry,
   nativeOutputStore,
   settingsHash,
+  storeZip,
 } from '@genai/port-blob';
 import type { EmbeddingPort } from '@genai/port-embedding';
 import {
@@ -4651,6 +4652,39 @@ describe('parts chunking (issue 635)', () => {
       { derivation: 'docx-parts', failure: null },
       { derivation: 'text-layer-parts', failure: 'unsupported_type' },
     ]);
+  }, 60_000);
+
+  it('a zip that is no Word file is refused by docx-parts as any file without parts, not as a Word file it could not read', async () => {
+    await clearConvertJobs();
+    // A converter that reads spreadsheets: a parts job on one derives no parts from its pages.
+    const s = await scenario({
+      chunking: partsChunking,
+      include: ['**/*.xlsx'],
+      converter: {
+        extensions: ['.xlsx'],
+        convert: async () => ({
+          pages: ['Ark 1'],
+          converter: textLayerIdentity,
+        }),
+      },
+    });
+    // A zip with no word/document.xml.
+    const sheet = storeZip([
+      {
+        name: 'xl/workbook.xml',
+        data: new TextEncoder().encode(`<workbook>${randomBytes(8).toString('hex')}</workbook>`),
+      },
+    ]);
+    await s.file('regneark.xlsx', sheet);
+
+    await ingest(s);
+    await drain(s);
+
+    const { rows } = await admin.query(
+      `select failure from src_conversions where sha256 = $1 and derivation = 'docx-parts'`,
+      [await sha(sheet)],
+    );
+    expect(rows).toEqual([{ failure: 'unsupported_type' }]);
   }, 60_000);
 
   it('a Word file has its pages and parts stored before its parts refusal, so the index job the refusal sends finds them', async () => {

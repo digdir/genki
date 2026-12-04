@@ -825,17 +825,27 @@ const search = async (env: ToolEnvironment, raw: unknown): Promise<ToolOutcome> 
   };
 };
 
+/** The units of a read that are pages: a section unit, a Word file's or a web page's, is no page (issue 1277). */
+const pageUnits = (read: PartsAround) => {
+  const notPages = new Set(
+    read.units.filter((u) => u.kind !== undefined && u.kind !== 'page').map((u) => u.unit),
+  );
+  return { has: (unit: number) => !notPages.has(unit) };
+};
+
 /**
  * The read's parts in order, each run headed by the PDF page it starts on, the page a citation
- * names, with the page number printed on it beside it when it has one (ADR 0055).
+ * names, with the page number printed on it beside it when it has one (ADR 0055). Parts on a unit
+ * that is no page get no heading: their own headings are what a citation names.
  */
 const aroundText = (read: PartsAround) => {
   const labels = new Map(read.units.map((u) => [u.unit, u.label]));
+  const pages = pageUnits(read);
   const blocks: string[] = [];
   let page: number | undefined;
   for (const part of read.parts) {
     const unit = part.regions[0]?.unit;
-    if (unit !== undefined && unit !== page) {
+    if (unit !== undefined && unit !== page && pages.has(unit)) {
       page = unit;
       const label = labels.get(unit);
       const printed = label && label !== String(unit) ? ` label=${JSON.stringify(label)}` : '';
@@ -906,8 +916,11 @@ const readAround = async (
         ? readBudgetTooSmallMessage(budget)
         : `There is nothing to read around chunk ${JSON.stringify(id)}: its document is read by chunk, not by its parts, or it is gone. Read it by doc_num and chunk_range instead.`,
     };
-  const units = found.parts.flatMap((p) => p.regions.map((r) => r.unit));
-  // Parts with no region keep the hit's own pages, which the read always holds.
+  const isPage = pageUnits(found);
+  const units = found.parts
+    .flatMap((p) => p.regions.map((r) => r.unit))
+    .filter((u) => isPage.has(u));
+  // Parts with no page keep the hit's own pages, which the read always holds: none for a section.
   const pages = units.length ? { page: Math.min(...units), pageEnd: Math.max(...units) } : {};
   const excerpt = found.parts.map((p) => p.text).join('\n\n');
   // The read budget is charged for what the agent sees, headings included.

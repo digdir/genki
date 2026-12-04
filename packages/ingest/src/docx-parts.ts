@@ -34,6 +34,14 @@ export class DocxRefused extends Error {
   }
 }
 
+/** Thrown for a zip with no `word/document.xml`, such as a spreadsheet: it is no Word file. */
+export class NotDocx extends Error {
+  override readonly name = 'NotDocx';
+  constructor() {
+    super('the zip is no Word file');
+  }
+}
+
 /** The most bytes a Word file may have for its parts, as fetched. */
 export const docxPartsMaxBytes = 20 * 1024 * 1024;
 
@@ -304,6 +312,16 @@ const readRuns = (walk: Walk, node: Element, read: Read) => {
   }
 };
 
+/**
+ * Reads a paragraph's runs. A field still reading its code at the paragraph's end is read as its
+ * result from there: Word keeps a field's code in one paragraph, so a code with no `separate` or
+ * `end` would otherwise hide the rest of the file. The field stays open, so its `end` still closes it.
+ */
+const readParagraph = (walk: Walk, paragraph: Element, read: Read) => {
+  readRuns(walk, paragraph, read);
+  walk.fields = walk.fields.map(() => false);
+};
+
 /** The `w:txbxContent` elements under a drawing or a shape, outermost only. */
 const collectBoxes = (node: Element, boxes: Element[]) => {
   for (const child of children(node)) {
@@ -325,7 +343,7 @@ const textOf = (raw: string) =>
 /** A paragraph's text alone, for a table cell or a note, with its boxes and notes left out. */
 const paragraphText = (walk: Walk, paragraph: Element) => {
   const read: Read = { text: '', notes: [], boxes: [] };
-  readRuns(walk, paragraph, read);
+  readParagraph(walk, paragraph, read);
   return textOf(read.text);
 };
 
@@ -348,7 +366,7 @@ const noteText = (walk: Walk, note: Element) =>
 /** A cell's paragraph as lines of the cell: its text, then its text boxes' paragraphs. */
 const cellLines = (walk: Walk, paragraph: Element): string[] => {
   const read: Read = { text: '', notes: [], boxes: [] };
-  readRuns(walk, paragraph, read);
+  readParagraph(walk, paragraph, read);
   const text = oneLine(textOf(read.text));
   const own =
     text === ''
@@ -438,7 +456,7 @@ const tableCells = (walk: Walk, table: Element): FlowCell[][] | undefined => {
 const addParagraph = (walk: Walk, paragraph: Element, furniture: boolean) => {
   const native = `p${walk.index++}`;
   const read: Read = { text: '', notes: [], boxes: [] };
-  readRuns(walk, paragraph, read);
+  readParagraph(walk, paragraph, read);
   const text = textOf(read.text);
   const what = paragraphKind(walk.styles, childW(paragraph, 'pPr'));
   if (text !== '')
@@ -487,7 +505,7 @@ const addTable = (walk: Walk, table: Element, furniture: boolean) => {
   const notes: Read['notes'] = [];
   for (const p of paragraphsIn(table)) {
     const read: Read = { text: '', notes: [], boxes: [] };
-    readRuns(walk, p, read);
+    readParagraph(walk, p, read);
     notes.push(...read.notes);
   }
   addNotes(walk, notes, furniture);
@@ -537,8 +555,8 @@ const furnitureNames = (zip: JSZip, kind: 'header' | 'footer') =>
  * The parts of a Word file as ADR 0055 stores them: a section a unit (`sectionUnits`), split past
  * `sectionSize` characters, each part's `native` its paragraph or table in `document.xml` in order
  * (`p12`, `tbl13`) or its note (`footnote2`). The file's headers come first and its footers last, as
- * furniture. Throws `DocxRefused` for a file past `maxBytes` or an XML part past `maxXmlBytes`, one that is no Word file
- * or one whose XML cannot be read or nests too deep.
+ * furniture. Throws `NotDocx` for a zip with no `word/document.xml`, and `DocxRefused` for a file
+ * past `maxBytes` or an XML part past `maxXmlBytes`, or one whose XML cannot be read or nests too deep.
  */
 export const docxParts = async (
   bytes: Uint8Array,
@@ -557,6 +575,7 @@ export const docxParts = async (
     const text = await entryText(zip, name, maxXmlBytes);
     return text === undefined ? undefined : parseXml(text);
   };
+  if (!zip.file('word/document.xml')) throw new NotDocx();
   const document = await read('word/document.xml');
   const body = childW(document, 'body');
   if (!body) throw new DocxRefused('conversion_failed');
