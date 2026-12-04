@@ -273,6 +273,12 @@ const uploadDocling = process.env.DOCLING_URL
         onTask: (task) => log('docling upload task', { ...task, gaveUp: gaveUp() }),
       })
   : undefined;
+/** A PDF's parts from Docling's output and the PDF's layout: `docling-parts` 3, for its sections. */
+const uploadParts = async (output: Uint8Array, bytes: Uint8Array) =>
+  doclingParts(readDoclingOutput(output), {
+    layout: await readPdfLayout(bytes),
+    runningHeaders: true,
+  }).units;
 log('document converter', {
   converter: docling ? 'docling' : 'text-layer',
   convertConcurrency,
@@ -360,11 +366,7 @@ const work = [
     pdfNeedsPassword,
     concurrency: uploadConvertConcurrency,
     // A conversation file's parts, kept beside it for its section chunks (#1170 Q20).
-    parts: async (output, bytes) =>
-      doclingParts(readDoclingOutput(output), {
-        layout: await readPdfLayout(bytes),
-        runningHeaders: true,
-      }).units,
+    parts: uploadParts,
     log,
   }),
   ...(db && polledSources.length > 0
@@ -701,7 +703,7 @@ const keptWork =
         keptReadWork({
           store: db.keptDocuments,
           blobs: uploadBlobs,
-          read: (bytes, deadline, signal) =>
+          read: (bytes, deadline, signal, onOutput) =>
             readUpload(
               {
                 blobs: uploadBlobs,
@@ -715,7 +717,10 @@ const keptWork =
               deadline,
               signal,
               Date.now,
+              onOutput,
             ),
+          // Cut by section from the same parts, made in memory and kept nowhere (#1309).
+          parts: uploadParts,
           // Embedded as the organisation, as knowledge jobs are, through the model gate.
           embed: async (tenant, texts, signal) => {
             const runtime = runtimeFor('embed a kept document');
