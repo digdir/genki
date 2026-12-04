@@ -6,6 +6,7 @@ import { serviceDefinition, toCapabilities } from '@genai/definitions';
 import { createKernel } from '@genai/kernel';
 import { ModelError, type ChatResult } from '@genai/port-model';
 import { ToolRegistry } from '@genai/port-tools';
+import { FIGURES_MIME, figuresOf, maxFiguresPerAnswer, type Figure } from '@genai/contracts';
 import { z } from 'zod';
 import {
   baseConfig,
@@ -33,6 +34,7 @@ import {
   exhaustionDefaults,
   evaluatorSystemPrompt,
   exhaustionNudge,
+  figureNote,
   honestMisses,
   noToolCallNudge,
   toolsOnlySystemPrompt,
@@ -847,6 +849,96 @@ describe('agent-loop strategy', () => {
 
     expect(out.loops[0]?.tools?.map((t) => t.name)).toContain('klarsprak');
     expect(toolMessages(out.loops[1])[0]).toBe('Klart: vanskelig');
+  });
+
+  const figure = (n: number): Figure => ({
+    title: { nb: `Figur ${n}`, en: `Figure ${n}` },
+    table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [{ name: 'A' }] },
+    source: { cite: { nb: 'Kilde: X.', en: 'Source: X.' } },
+  });
+  const figureRegistry = (count: number) =>
+    new ToolRegistry().register({
+      name: 'register',
+      version: '1',
+      description: 'Units',
+      input: z.object({}),
+      run: async () => ({
+        parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'A' } }],
+        figures: Array.from({ length: count }, (_, i) => figure(i + 1)),
+      }),
+    });
+  const figureRun = (count: number, calls = 1) =>
+    run({
+      registry: figureRegistry(count),
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            ...Array.from({ length: calls }, () => () => result('', [call('register', {})])),
+            () => result('Ferdig (figur 1).'),
+          ],
+        },
+      },
+    });
+
+  it("a tool's figures come with the answer as a figures part, and the model is told their numbers", async () => {
+    const out = await figureRun(1);
+
+    expect(figuresOf(out.parts)).toEqual([figure(1)]);
+    expect(toolMessages(out.loops[1])[0]).toBe(`A\n\n${figureNote(1)}`);
+  });
+
+  it('an answer without figures has no figures part', async () => {
+    const out = await run({
+      registry: githubRegistry(),
+      tools: ['issues@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'issues@1'] },
+      scripts: {
+        primary: {
+          loop: [() => result('', [call('issues', { repo: 'tavla' })]), () => result('Ok.')],
+        },
+      },
+    });
+
+    expect(out.parts.some((p) => p.mime === FIGURES_MIME)).toBe(false);
+  });
+
+  it('a clarification question carries no figures', async () => {
+    const out = await run({
+      registry: figureRegistry(1),
+      tools: ['register@1'],
+      config: { ...baseConfig, tools: ['rag@1', 'register@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['x'] })]),
+            () => result('', [call('register', {})]),
+            () => result('', [call('generate_response', { query: 'x' })]),
+          ],
+          sufficiency: [
+            () =>
+              decision('insufficient', 'ask-clarification', {
+                clarification_question: 'Hvilken enhet mener du?',
+                options: ['A', 'B'],
+                context_summary: 'Flere enheter.',
+              }),
+          ],
+        },
+      },
+    });
+
+    expect(out.clarification).toMatchObject({ question: 'Hvilken enhet mener du?' });
+    expect(out.parts.some((p) => p.mime === FIGURES_MIME)).toBe(false);
+  });
+
+  it('figures are numbered in call order across calls and capped per answer', async () => {
+    const out = await figureRun(4, 2);
+
+    expect(figuresOf(out.parts)).toHaveLength(maxFiguresPerAnswer);
+    const second = toolMessages(out.loops[2]).at(-1);
+    expect(second).toContain(figureNote(5));
+    expect(second).not.toContain(figureNote(6));
   });
 
   const githubRegistry = () =>

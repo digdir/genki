@@ -2,6 +2,7 @@ import { apiErrorFrom, ApiError } from './errors.js';
 import { dataFrames } from './sse.js';
 import type {
   Answer,
+  AnswerFigure,
   AnswerMarker,
   TextQuote,
   AskHandlers,
@@ -183,6 +184,24 @@ const serviceOf = (raw: Json): Service => {
 
 const stepOf = (raw: Json): Step => raw as Step;
 
+const isText = (v: unknown) => isRecord(v) && typeof v.nb === 'string' && typeof v.en === 'string';
+
+/** `figures`: those with a title, a table and a cite line; the rest is left out. */
+const figuresOf = (raw: unknown): AnswerFigure[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const figures = raw.filter(
+    (f): f is AnswerFigure =>
+      isRecord(f) &&
+      isText(f.title) &&
+      isRecord(f.table) &&
+      Array.isArray(f.table.columns) &&
+      Array.isArray(f.table.rows) &&
+      isRecord(f.source) &&
+      isText(f.source.cite),
+  );
+  return figures.length ? figures : undefined;
+};
+
 /** `searched_documents`: each file's name and state; anything else in it is left out. */
 const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
   Array.isArray(raw)
@@ -206,6 +225,7 @@ class Accumulator {
   notice: string | undefined;
   table: unknown;
   csv: string | undefined;
+  figures: AnswerFigure[] | undefined;
   searchedDocuments: SearchedDocument[] | undefined;
   constructor(
     readonly taskId: string | undefined,
@@ -226,6 +246,7 @@ class Accumulator {
       ...(this.notice === undefined ? {} : { notice: this.notice }),
       ...(this.table === undefined ? {} : { table: this.table }),
       ...(this.csv === undefined ? {} : { csv: this.csv }),
+      ...(this.figures === undefined ? {} : { figures: this.figures }),
       ...(this.searchedDocuments === undefined
         ? {}
         : { searchedDocuments: this.searchedDocuments }),
@@ -386,6 +407,8 @@ export const createClient = (options: ClientOptions) => {
       }
       if (chunk.table !== undefined) acc.table = chunk.table;
       if (typeof chunk.csv === 'string') acc.csv = chunk.csv;
+      const figures = figuresOf(chunk.figures);
+      if (figures) acc.figures = figures;
       if (finish === 'error') {
         const error = isRecord(chunk.error) ? chunk.error : {};
         failure = new ApiError(
@@ -413,6 +436,7 @@ export const createClient = (options: ClientOptions) => {
       const csv = str(body.csv);
       const markers = markersOf(body.markers);
       const searchedDocuments = searchedOf(body.searched_documents);
+      const figures = figuresOf(body.figures);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -435,6 +459,7 @@ export const createClient = (options: ClientOptions) => {
           : {}),
         ...(body.table === undefined ? {} : { table: body.table }),
         ...(csv === undefined ? {} : { csv }),
+        ...(figures === undefined ? {} : { figures }),
         ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
       };
     }

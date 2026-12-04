@@ -331,6 +331,7 @@ export class PostgresConversationStore implements ConversationStore {
       chunks: input.chunks ?? [],
       ...(input.sources?.length ? { sources: input.sources } : {}),
       ...(input.markers?.length ? { markers: input.markers } : {}),
+      ...(input.figures?.length ? { figures: input.figures } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),

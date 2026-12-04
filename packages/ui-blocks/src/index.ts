@@ -1,4 +1,5 @@
 export * from './answer/index.js';
+export * from './figure/index.js';
 export * from './conversation/index.js';
 export * from './approach/Approach.js';
 export * from './sources/pairing.js';

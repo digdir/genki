@@ -45,6 +45,11 @@
       "types": "./dist/block-bridge.d.ts",
       "default": "./dist/block-bridge.js"
     },
+    "./figures": {
+      "source": "./src/figures.ts",
+      "types": "./dist/figures.d.ts",
+      "default": "./dist/figures.js"
+    },
     "./flags": {
       "source": "./src/flags.ts",
       "types": "./dist/flags.d.ts",

@@ -10,8 +10,8 @@ const repo = join(import.meta.dirname, '..');
 export const budgets: Record<string, number> = {
   portal: 400_000,
   console: 200_000,
-  // 265 kB since a project's own documents (#1188): their upload, status and words load up front.
-  assistant: 265_000,
+  // 272 kB since figures in answers (#758): the tree, table, chart and large format load up front.
+  assistant: 272_000,
   docs: 300_000,
 };
 

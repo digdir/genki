@@ -309,6 +309,12 @@
   .uib-answer-references-reference {
     overflow-wrap: anywhere;
   }
+  .uib-answer-references-group {
+    margin-block: 0 var(--genai-answer-references-group-gap, var(--ds-size-3));
+  }
+  .uib-answer-references-list + .uib-answer-references-group {
+    margin-block-start: var(--genai-answer-references-group-spacing, var(--ds-size-5));
+  }
   .uib-answer-references-divider {
     margin-block: var(--genai-answer-references-divider-spacing, var(--ds-size-6))
       var(--genai-answer-references-divider-spacing-end, var(--ds-size-4));

@@ -239,6 +239,36 @@ describe('the state-organisation tool', () => {
     });
   });
 
+  it('under carries the tree of the units, with their names, abbreviations and org numbers in a table', async () => {
+    const { call } = await toolOn();
+
+    const result = await call({ action: 'under', unit: dfd, depth: 2 });
+    const [figure] = result.figures ?? [];
+
+    expect(result.figures).toHaveLength(1);
+    expect(figure?.title.nb).toBe(
+      'Virksomheter under Digitaliserings- og forvaltningsdepartementet',
+    );
+    expect(figure?.tree?.root).toBe('Digitaliserings- og forvaltningsdepartementet');
+    expect(figure?.tree?.items).toContain('Digitaliseringsdirektoratet (Digdir)');
+    expect(figure?.tree?.items).toHaveLength(6);
+    expect(figure?.table.rows).toContainEqual({
+      name: 'Digitaliseringsdirektoratet',
+      abbreviation: 'Digdir',
+      orgnr: digdir,
+    });
+    expect(figure?.source.cite.nb).toBe('Kilde: Enhetsregisteret, per 17.11.2026.');
+    expect(figure?.source.credit?.nb).toMatch(/NLOD.*Brønnøysundregistrene/);
+  });
+
+  it('over, find and the top units carry no figure', async () => {
+    const { call } = await toolOn();
+
+    expect((await call({ action: 'over', unit: oppdragskrav })).figures).toBeUndefined();
+    expect((await call({ action: 'find', name: 'Digdir' })).figures).toBeUndefined();
+    expect((await call({ action: 'under' })).figures).toBeUndefined();
+  });
+
   it('lists deeper levels under a unit only when asked for depth', async () => {
     const { answer } = await toolOn();
 

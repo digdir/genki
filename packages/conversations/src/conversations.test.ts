@@ -452,6 +452,31 @@ describe('conversation routes for frontends', () => {
     expect(answer).toMatchObject({ sources, markers });
   });
 
+  it('returns the figures an answer was stored with', async () => {
+    const { send, store } = setup();
+    const { json } = await create(send, 'ka', 'u');
+    const owner = { tenant: '991825827', user: 'legacy-api-key|key-ka#u' };
+    const figures = [
+      {
+        title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+        table: {
+          columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+          rows: [{ name: 'Digdir' }],
+        },
+        source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+      },
+    ];
+    await store.append(owner, json.conversation.id, {
+      role: 'assistant',
+      text: 'Se figur 1.',
+      figures,
+    });
+
+    const answer = (await messagesOf(send, json.conversation.id)).at(-1);
+
+    expect(answer).toMatchObject({ figures });
+  });
+
   it('returns the cited words a stored marker carries', async () => {
     const { send, store } = setup();
     const { json } = await create(send, 'ka', 'u');

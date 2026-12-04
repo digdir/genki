@@ -1,4 +1,5 @@
 import { Button, Card, Link, Paragraph, Skeleton, Spinner } from '@digdir/designsystemet-react';
+import type { Figure } from '@genai/contracts/figures';
 import { useFormat } from '@genai/i18n/react';
 import { ArrowsCirclepathIcon, InformationSquareIcon } from '@navikt/aksel-icons';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
@@ -8,10 +9,12 @@ import {
   type MarkdownHighlight,
   type TableFacts,
 } from '../markdown/Markdown.js';
+import { AnswerFigure } from '../figure/Figure.js';
 import { documentKeys, readingOrder } from '../sources/pairing.js';
 import { distinctNames, isOwn } from '../sources/Sources.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
 import { documentNumbers, readFootnotes, type AnswerMarker } from './citations.js';
+import { figurePlaces } from './figurePlaces.js';
 import { useT } from './i18n.js';
 import { references } from './referenceList.js';
 import { References } from './References.js';
@@ -73,6 +76,8 @@ export interface AnswerProps {
    * by excerpt only: without markers, `[N]` names a document, and no footnote is drawn for it.
    */
   markers?: readonly AnswerMarker[] | undefined;
+  /** The contract's `figures`: each drawn after the paragraph that names it, «(figur 1)». */
+  figures?: readonly Figure[] | undefined;
   /** Footnotes that name documents drawn with each document's number, 1, 2, 3 by first citation. */
   documentFootnotes?: boolean | undefined;
   numberEachFootnote?: boolean | undefined;
@@ -262,6 +267,7 @@ export const Answer = ({
   status = 'complete',
   sources,
   markers,
+  figures,
   documentFootnotes = false,
   numberEachFootnote = false,
   shownFootnote,
@@ -465,6 +471,25 @@ export const Answer = ({
     });
   }, [sources, pairing, byExcerpt, byDocument, keys, names]);
 
+  const places = useMemo(
+    () => (figures?.length ? figurePlaces(text, figures.length) : undefined),
+    [text, figures],
+  );
+  const after = places
+    ? (index: number) =>
+        places.get(index)?.map((n) => {
+          const figure = figures?.[n - 1];
+          return figure ? (
+            <AnswerFigure
+              key={`figure-${n}`}
+              figure={figure}
+              number={n}
+              headingLevel={headingLevel}
+            />
+          ) : null;
+        })
+    : undefined;
+
   const plain = variant === 'plain';
   const referenceList = useMemo(
     () =>
@@ -512,6 +537,7 @@ export const Answer = ({
             className="uib-markdown uib-answer-text"
             headingLevel={headingLevel}
             tableName={tableName}
+            after={after}
             highlight={highlight}
           />
         )}
@@ -548,7 +574,12 @@ export const Answer = ({
           </div>
         ) : null}
         {finished && sourcesUsed && plain ? (
-          <References list={referenceList} onCopy={onCopyReferences} />
+          <References
+            list={referenceList}
+            figures={figures}
+            headingLevel={Math.min(headingLevel + 1, 5) as 3 | 4 | 5}
+            onCopy={onCopyReferences}
+          />
         ) : null}
         {finished && sourcesUsed && !plain ? (
           <SourcesUsed

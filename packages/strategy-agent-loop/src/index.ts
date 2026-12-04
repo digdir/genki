@@ -1,4 +1,11 @@
-import { textPart, type Input, type Ref } from '@genai/contracts';
+import {
+  figuresPart,
+  maxFiguresPerAnswer,
+  textPart,
+  type Figure,
+  type Input,
+  type Ref,
+} from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import {
   baseInstructions,
@@ -145,6 +152,9 @@ export * from './skills.js';
 export * from './service-facts.js';
 export * from './source-facts.js';
 export * from './sources.js';
+
+export const figureNote = (n: number) =>
+  `The reader sees this data under the answer as figure ${n} (bokmål «figur ${n}»), with its source and credit. Refer to it as «(figur ${n})» in the answer's language, and do not repeat its rows.`;
 export * from './structured.js';
 export * from './sufficiency.js';
 export * from './tools.js';
@@ -689,6 +699,7 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     ];
     let messages = [...initialMessages];
     const extraSources: SourceRecord[] = [];
+    const figures: Figure[] = [];
     const toolEvidence: Evidence[] = [];
     const evaluator: Evaluator = async (system, user) =>
       (
@@ -1015,6 +1026,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             content = result.parts.some((part) => part.meta?.untrusted === true)
               ? untrustedData(`tool:${call.name}`, textOf(result))
               : textOf(result);
+            for (const figure of result.figures ?? []) {
+              if (figures.length >= maxFiguresPerAnswer) break;
+              figures.push(figure);
+              content = `${content}\n\n${figureNote(figures.length)}`;
+            }
             evidence = true;
             for (const s of result.sources ?? [])
               extraSources.push({
@@ -1680,6 +1696,9 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
             }),
           },
         ),
+        ...(figures.length && verifiedOutcome !== 'not-covered' && !clarification
+          ? [figuresPart(figures)]
+          : []),
       ],
     };
   },

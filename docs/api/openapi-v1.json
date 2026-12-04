@@ -928,6 +928,196 @@
   },
   "components": {
     "schemas": {
+      "AnswerFigure": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "nb": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nb",
+              "en"
+            ]
+          },
+          "table": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "nb": {
+                          "type": "string"
+                        },
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "nb",
+                        "en"
+                      ]
+                    },
+                    "numeric": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "label"
+                  ]
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "description": "Each row by column key."
+              }
+            },
+            "required": [
+              "columns",
+              "rows"
+            ]
+          },
+          "tree": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "root",
+              "items"
+            ],
+            "description": "When the data is a unit and the units under it."
+          },
+          "chart": {
+            "type": "object",
+            "properties": {
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "note": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              }
+            },
+            "required": [
+              "bars"
+            ],
+            "description": "When the data is one number per row, as horizontal bars."
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "cite": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              },
+              "credit": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nb",
+                  "en"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cite"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "table",
+          "source"
+        ],
+        "description": "A figure drawn from a tool's own data, not written by the model, in bokmål and English. Its number is its place in `figures`, from 1; the answer refers to it as «(figur N)» (ADR 0085)."
+      },
       "Attachment": {
         "type": "object",
         "properties": {
@@ -1252,6 +1442,13 @@
               ]
             },
             "description": "The conversation's files too big to read whole, which the run searched instead: `searched` once its text could be searched, `reading` when it was still being read and the answer was made without it; a later question then searches it (ADR 0077, #1170). A stream sends it in a chunk just before the one with `finish_reason: stop`."
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnswerFigure"
+            },
+            "description": "Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`."
           },
           "no_answer": {
             "type": "boolean"

@@ -18,6 +18,7 @@ import * as conversation from '../conversation/i18n.js';
 import * as corpus from '../corpus/i18n.js';
 import * as documentView from '../document-view/i18n.js';
 import * as documents from '../documents/i18n.js';
+import * as figure from '../figure/i18n.js';
 import * as filter from '../filter/i18n.js';
 import * as settings from '../settings/i18n.js';
 import * as sources from '../sources/i18n.js';
@@ -31,12 +32,21 @@ const src = `${import.meta.dirname}/..`;
 const owners: Record<string, { sheets: string[]; texts: Record<string, Record<string, unknown>> }> =
   {
     chat: {
-      sheets: ['answer', 'answer-actions', 'composer', 'conversation', 'variant-picker', 'welcome'],
+      sheets: [
+        'answer',
+        'answer-actions',
+        'composer',
+        'conversation',
+        'figure',
+        'variant-picker',
+        'welcome',
+      ],
       texts: {
         answer: answer.nb.answer,
         answerActions: answerActions.nb.answerActions,
         composer: composer.nb.composer,
         conversation: conversation.nb.conversation,
+        figure: figure.nb.figure,
         variantPicker: variantPicker.nb.variantPicker,
         welcome: welcome.nb.welcome,
       },

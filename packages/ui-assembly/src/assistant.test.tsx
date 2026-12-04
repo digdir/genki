@@ -3545,6 +3545,23 @@ describe('leaving a thread while its answer streams', () => {
   const region = () =>
     document.querySelector('.uib-conversation > [aria-live="polite"]')?.textContent;
 
+  it('draws the figures an answer ends with, right after the paragraph that names them', async () => {
+    const { api, streams } = streaming();
+    draw(state('without-filter').layout, api, true);
+    await send('Hva ligger under DFD?');
+    const text = 'Det er 17 virksomheter (figur 1).\n\nDigdir samordner.';
+    const figure = {
+      title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+      table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [] },
+      source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+    };
+    const end = done(text);
+    if (end.type === 'done') end.answer.figures = [figure];
+    await streams[0]?.send(named, { type: 'text', text }, end);
+    const drawn = await screen.findByRole('figure', { name: 'Virksomheter under DFD' });
+    expect(drawn.previousElementSibling?.textContent).toContain('(figur 1)');
+  });
+
   it('keeps reading an answer while the reader is in another thread, and shows it as far as it has come on the way back, not the thread genki has stored without it', async () => {
     const { api, streams } = streaming();
     draw(state('without-filter').layout, api, true);

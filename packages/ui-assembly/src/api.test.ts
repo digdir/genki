@@ -563,6 +563,17 @@ describe('the excerpt markers a service names', () => {
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
 
+  it('keeps a stored answer’s figures when the thread is opened again, and drops one that is not', async () => {
+    const figure = {
+      title: { nb: 'Virksomheter', en: 'Units' },
+      table: { columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }], rows: [] },
+      source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+    };
+    const answer = await reloadTurn({ figures: [figure, { title: 'no table' }] });
+
+    expect(answer?.figures).toEqual([figure]);
+  });
+
   it('keeps the words a stored marker rests on when the thread is opened again', async () => {
     const quote = {
       type: 'TextQuoteSelector',

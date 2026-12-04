@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { textPart, type CapabilityDescriptor, type Part, type Principal } from '@genai/contracts';
+import {
+  figuresPart,
+  textPart,
+  type CapabilityDescriptor,
+  type Figure,
+  type Part,
+  type Principal,
+} from '@genai/contracts';
 import { createKernel, type Capability, type Emitted, type Strategy } from '@genai/kernel';
 import {
   SOURCES_MIME,
@@ -47,6 +54,7 @@ const byDocument = {
   } as Record<string, unknown>,
 };
 let reply = byDocument;
+let extraParts: Part[] = [];
 
 const strategy: Strategy = {
   id: 'echo',
@@ -62,6 +70,7 @@ const strategy: Strategy = {
     const parts: Part[] = [
       { ...textPart(reply.answer), meta: reply.meta },
       { mime: SOURCES_MIME, body: { kind: 'json', json: { sources: pool } } },
+      ...extraParts,
     ];
     yield { type: 'kernel.result', data: parts };
   },
@@ -182,6 +191,59 @@ type Source = {
   document_id?: string;
   excerpts: { chunk_id: string; text: string; page?: number; url?: string }[];
 };
+
+const figure: Figure = {
+  title: { nb: 'Virksomheter under DFD', en: 'Units under DFD' },
+  table: {
+    columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+    rows: [{ name: 'Digitaliseringsdirektoratet' }],
+  },
+  tree: { root: 'DFD', items: ['Digitaliseringsdirektoratet'] },
+  source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+};
+
+describe('/v1 frontend contract: figures', () => {
+  const withFigure = () => {
+    reply = byDocument;
+    extraParts = [figuresPart([figure])];
+  };
+  const reset = () => {
+    extraParts = [];
+  };
+
+  it("gives a tool's figures as top-level figures beside the answer", async () => {
+    withFigure();
+    const body = (await (await setup().ask({})).json()) as { figures?: unknown };
+    reset();
+
+    expect(body.figures).toEqual([figure]);
+  });
+
+  it('sends the figures in their own chunk when the answer is streamed', async () => {
+    withFigure();
+    const text = await (await setup().ask({ stream: true })).text();
+    reset();
+
+    expect(text).toContain(`"figures":${JSON.stringify([figure])}`);
+  });
+
+  it('keeps the figures on the stored turn, so a reopened thread shows them', async () => {
+    withFigure();
+    const { ask, stored } = setup();
+    await (await ask({ genai_conversation: true, stream: true })).text();
+    reset();
+
+    expect(stored.get('conv-1')?.[1]?.figures).toEqual([figure]);
+  });
+
+  it('an answer without figures has no figures field', async () => {
+    reset();
+    reply = byDocument;
+    const body = (await (await setup().ask({})).json()) as Record<string, unknown>;
+
+    expect('figures' in body).toBe(false);
+  });
+});
 
 describe('/v1 frontend contract: conversations', () => {
   it('stays stateless without conversation_id: no id in the response and nothing stored', async () => {

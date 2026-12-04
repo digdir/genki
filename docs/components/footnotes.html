@@ -121,6 +121,17 @@
                 source with <code>index: N</code>.
               </li>
               <li>
+                <code>figures</code>: the contract's <code>figures</code> (ADR 0085), each drawn as
+                <code>AnswerFigure</code> right after the first paragraph that names it, «(figur
+                1)», or after the last one. A figure is a tool's data, not the model's words: a
+                tree, a table that can always be shown and sorted, or a bar chart, chosen with «Vis
+                som», with its source and «Laget av dataene fra kilden, ikke skrevet av kunstig
+                intelligens.» under it, and a large format in a Dialog. With
+                <code>variant="plain"</code>, the reference list groups the documents under
+                «Dokumenter» and the figures under «Data i figurer». Canvas: dev-figur-1 to -4 on
+                Ready for dev.
+              </li>
+              <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
                 names a document is drawn too, with the document's number, 1, 2, 3 in the order the
                 answer first cites it, named «Kilde 1: …». It leads to the document, not an excerpt.
@@ -579,6 +590,16 @@
                   <td>stopped color</td>
                 </tr>
                 <tr>
+                  <td><code>--genai-answer-references-group-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>gap under «Dokumenter» and «Data i figurer» in the reference list</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-references-group-spacing</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>space over «Data i figurer»</td>
+                </tr>
+                <tr>
                   <td><code>--genai-answer-writing-color</code></td>
                   <td><code>--ds-color-text-subtle</code></td>
                   <td>writing color</td>
@@ -592,6 +613,279 @@
                   <td><code>--genai-answer-writing-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>writing gap</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <h3>Figures</h3>
+            <p>
+              <code>AnswerFigure</code> has its own variables. The tree, the table and the canvas in
+              the large format stay grey; the bars are pinned to accent, since their colour shows
+              the data. Designsystemet has no tree view and no charts, so those two are drawn here.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Variable</th>
+                  <th scope="col">Default</th>
+                  <th scope="col">Styles</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--genai-figure-bar-background</code></td>
+                  <td><code>--ds-color-accent-base-default</code></td>
+                  <td>bar background</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-border-radius</code></td>
+                  <td><code>--ds-border-radius-sm</code></td>
+                  <td>bar border radius</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-height</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>bar height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-label-width</code></td>
+                  <td><code>180px</code></td>
+                  <td>bar label width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-track-background</code></td>
+                  <td><code>--ds-color-neutral-surface-tinted</code></td>
+                  <td>bar track background</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-value-font-weight</code></td>
+                  <td><code>--ds-font-weight-medium</code></td>
+                  <td>bar value font weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-bar-value-width</code></td>
+                  <td><code>32px</code></td>
+                  <td>bar value width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-bar-height</code></td>
+                  <td><code>--ds-size-9</code></td>
+                  <td>big bar height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-bar-label-width</code></td>
+                  <td><code>220px</code></td>
+                  <td>big bar label width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-bar-value-width</code></td>
+                  <td><code>40px</code></td>
+                  <td>big bar value width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-chart-font-size</code></td>
+                  <td><code>--ds-font-size-3</code></td>
+                  <td>big chart font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-gap</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>big gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-big-source-padding</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>big source padding</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-body-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>body gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-button-pull-block</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>button pull block</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-button-pull-inline</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>button pull inline</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-canvas-background</code></td>
+                  <td><code>--ds-color-background-default</code></td>
+                  <td>canvas background</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-canvas-border-color</code></td>
+                  <td><code>--ds-color-border-subtle</code></td>
+                  <td>canvas border color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-canvas-border-radius</code></td>
+                  <td><code>--ds-border-radius-lg</code></td>
+                  <td>canvas border radius</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-canvas-padding</code></td>
+                  <td><code>--ds-size-6</code></td>
+                  <td>canvas padding</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-chart-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>chart font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-chart-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>chart gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-chart-note-font-size</code></td>
+                  <td><code>--ds-font-size-1</code></td>
+                  <td>chart note font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-dialog-margin</code></td>
+                  <td><code>64px</code></td>
+                  <td>dialog margin</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-dialog-width</code></td>
+                  <td><code>1080px</code></td>
+                  <td>dialog width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-gap</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-kind-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>kind gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-line-width</code></td>
+                  <td><code>--ds-border-width-default</code></td>
+                  <td>line width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-spacing</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>spacing</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-subtle-color</code></td>
+                  <td><code>--ds-color-text-subtle</code></td>
+                  <td>subtle color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-table-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>table font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-table-max-height</code></td>
+                  <td><code>320px</code></td>
+                  <td>table max height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-title-gap</code></td>
+                  <td><code>--ds-size-3</code></td>
+                  <td>title gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-titles-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>titles gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-background</code></td>
+                  <td><code>--ds-color-background-tinted</code></td>
+                  <td>tree background</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-big-column-gap</code></td>
+                  <td><code>--ds-size-10</code></td>
+                  <td>tree big column gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-big-row-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>tree big row gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-border-radius</code></td>
+                  <td><code>--ds-border-radius-md</code></td>
+                  <td>tree border radius</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-branch</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>tree branch</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-branch-gap</code></td>
+                  <td><code>6px</code></td>
+                  <td>tree branch gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-branch-top</code></td>
+                  <td><code>0.75em</code></td>
+                  <td>tree branch top</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-font-size</code></td>
+                  <td><code>--ds-font-size-2</code></td>
+                  <td>tree font size</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>tree gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-indent</code></td>
+                  <td><code>7px</code></td>
+                  <td>tree indent</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-item-gap</code></td>
+                  <td><code>--ds-size-1</code></td>
+                  <td>tree item gap</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-line-color</code></td>
+                  <td><code>--ds-color-border-default</code></td>
+                  <td>tree line color</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-line-height</code></td>
+                  <td><code>1.5</code></td>
+                  <td>tree line height</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-padding-block</code></td>
+                  <td><code>--ds-size-4</code></td>
+                  <td>tree padding block</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-padding-inline</code></td>
+                  <td><code>--ds-size-5</code></td>
+                  <td>tree padding inline</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-root-font-weight</code></td>
+                  <td><code>--ds-font-weight-semibold</code></td>
+                  <td>tree root font weight</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-tree-root-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>tree root gap</td>
                 </tr>
               </tbody>
             </table>

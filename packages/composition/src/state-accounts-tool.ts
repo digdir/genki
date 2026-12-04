@@ -1,3 +1,4 @@
+import type { Figure, FigureColumn, FigureText } from '@genai/contracts';
 import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
 import { accountsSource } from './state-accounts.js';
@@ -100,13 +101,15 @@ const monthText = (p: number) => `${Math.floor(p / 100)}-${String(p % 100).padSt
 const periodOf = (text: string, end: boolean) =>
   text.length === 4 ? Number(text) * 100 + (end ? 12 : 1) : Number(text.replace('-', ''));
 
+const spanOf = (from: number, to: number) =>
+  from === to
+    ? monthText(from)
+    : Math.floor(from / 100) === Math.floor(to / 100) && from % 100 === 1 && to % 100 === 12
+      ? String(Math.floor(from / 100))
+      : `${monthText(from)}–${monthText(to)}`;
+
 const cite = (from: number, to: number) => {
-  const span =
-    from === to
-      ? monthText(from)
-      : Math.floor(from / 100) === Math.floor(to / 100) && from % 100 === 1 && to % 100 === 12
-        ? String(Math.floor(from / 100))
-        : `${monthText(from)}–${monthText(to)}`;
+  const span = spanOf(from, to);
   return {
     nb: `Kilde: ${accountsSource} (DFØ), ${span}.`,
     en: `Source: ${accountsSource} (DFØ), ${span}.`,
@@ -134,6 +137,101 @@ const nameOf = (codes: AccountsCode[]) => {
   for (const c of [...codes].sort((a, b) => a.year - b.year))
     names.set(`${c.kind}:${c.code}`, c.name);
   return (kind: CodeKind, code: string) => names.get(`${kind}:${code}`);
+};
+
+/** Thousandths as whole kroner, half away from zero, without going through floating point. */
+export const wholeKroner = (milli: bigint): number => {
+  const abs = milli < 0n ? -milli : milli;
+  const whole = (abs + 500n) / 1000n;
+  return Number(milli < 0n ? -whole : whole);
+};
+
+const groupWords: Record<GroupBy, FigureText> = {
+  agency: { nb: 'virksomhet', en: 'agency' },
+  agency_ministry: { nb: 'departement', en: 'ministry' },
+  budget_ministry: { nb: 'departement som betalte', en: 'paying ministry' },
+  chapter: { nb: 'kapittel', en: 'chapter' },
+  post: { nb: 'post', en: 'post' },
+  artskonto: { nb: 'artskonto', en: 'account type' },
+  kontogruppe: { nb: 'kontogruppe', en: 'account group' },
+  year: { nb: 'år', en: 'year' },
+  month: { nb: 'måned', en: 'month' },
+};
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+interface FigureGroup {
+  key: string;
+  name?: string | null;
+  expensesMilli: bigint;
+  incomeMilli: bigint;
+}
+
+/** A grouped sum as a figure: a table, and bars when the groups are all expenses or all income. */
+export const sumFigure = (
+  groupBy: GroupBy,
+  groups: FigureGroup[],
+  span: string,
+  source: { cite: FigureText },
+): Figure => {
+  const word = groupWords[groupBy];
+  const named = groups.some((g) => g.name);
+  const anyExpenses = groups.some((g) => g.expensesMilli !== 0n);
+  const anyIncome = groups.some((g) => g.incomeMilli !== 0n);
+  const columns: FigureColumn[] = [
+    ...(named ? [{ key: 'code', label: { nb: 'Kode', en: 'Code' } }] : []),
+    { key: 'name', label: { nb: capital(word.nb), en: capital(word.en) } },
+    ...(anyExpenses || !anyIncome
+      ? [{ key: 'expenses', label: { nb: 'Utgifter (kr)', en: 'Expenses (NOK)' }, numeric: true }]
+      : []),
+    ...(anyIncome
+      ? [{ key: 'income', label: { nb: 'Inntekter (kr)', en: 'Income (NOK)' }, numeric: true }]
+      : []),
+  ];
+  const label = (g: FigureGroup) => g.name ?? g.key;
+  const what =
+    anyExpenses && anyIncome
+      ? { nb: 'Utgifter og inntekter', en: 'Expenses and income' }
+      : anyIncome
+        ? { nb: 'Inntekter', en: 'Income' }
+        : { nb: 'Utgifter', en: 'Expenses' };
+  const bars =
+    anyExpenses && anyIncome
+      ? undefined
+      : groups.map((g) => ({
+          label: label(g),
+          value: wholeKroner(anyIncome ? -g.incomeMilli : g.expensesMilli),
+        }));
+  return {
+    title: {
+      nb: `${what.nb} ${span} fordelt på ${word.nb}`,
+      en: `${what.en} ${span} by ${word.en}`,
+    },
+    table: {
+      columns,
+      rows: groups.map((g) => ({
+        ...(named ? { code: g.key } : {}),
+        name: label(g),
+        expenses: wholeKroner(g.expensesMilli),
+        income: wholeKroner(-g.incomeMilli),
+      })),
+    },
+    ...(bars
+      ? {
+          chart: {
+            bars,
+            note: anyIncome
+              ? { nb: 'Inntekter i kroner', en: 'Income in kroner' }
+              : { nb: 'Utgifter i kroner', en: 'Expenses in kroner' },
+          },
+        }
+      : {}),
+    source: {
+      cite: source.cite,
+      credit: { nb: accountsCredit.nb, en: accountsCredit.en },
+      url: accountsCredit.source,
+    },
+  };
 };
 
 export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> => {
@@ -213,7 +311,20 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       result.rows === 0 ? 'No rows match these filters in this period.' : undefined,
       preliminaryNote(years),
     ].filter(Boolean);
+    const figure =
+      groupBy && result.groups?.length
+        ? sumFigure(
+            groupBy,
+            result.groups.map((g) => ({
+              ...g,
+              ...(name ? { name: name(groupKind as CodeKind, g.key) ?? null } : {}),
+            })),
+            spanOf(from, to),
+            { cite: cite(from, to) },
+          )
+        : undefined;
     return {
+      figure,
       period: { from: monthText(from), to: monthText(to) },
       cite: cite(from, to),
       filters: given,
@@ -382,8 +493,10 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
             : args.action === 'codes'
               ? await codes(args)
               : await budget(args);
-        const answer = { source: `${accountsSource} (DFØ)`, ...result, credit: accountsCredit };
+        const { figure, ...rest } = 'figure' in result ? result : { ...result, figure: undefined };
+        const answer = { source: `${accountsSource} (DFØ)`, ...rest, credit: accountsCredit };
         return {
+          ...(figure ? { figures: [figure] } : {}),
           parts: [
             {
               mime: 'application/json',

@@ -94,8 +94,26 @@ export interface Answer {
   usage?: Usage;
   table?: unknown;
   csv?: string;
+  figures?: AnswerFigure[];
   /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
   searchedDocuments?: SearchedDocument[];
+}
+
+export interface FigureText {
+  nb: string;
+  en: string;
+}
+
+/** A figure under an answer, made from a tool's own data (ADR 0085). */
+export interface AnswerFigure {
+  title: FigureText;
+  table: {
+    columns: { key: string; label: FigureText; numeric?: boolean }[];
+    rows: Record<string, string | number | null>[];
+  };
+  tree?: { root: string; items: string[] };
+  chart?: { bars: { label: string; value: number }[]; note?: FigureText };
+  source: { cite: FigureText; credit?: FigureText; url?: string };
 }
 
 /** A file sent in the conversation, too long to read whole: searched, or still being read. */
