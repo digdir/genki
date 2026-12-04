@@ -479,9 +479,9 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candida
           ]
           probes: [
             // 503 until the models are loaded. Every 2 s, so a ready replica takes a file within 2 s, not up
-            // to 10; the start-up budget stays 300 s (#1316)
+            // to 10; the start-up budget stays 300 s, and readiness still allows 30 s of failed checks (#1316)
             { type: 'Startup', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 2, failureThreshold: 150 }
-            { type: 'Readiness', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 2 }
+            { type: 'Readiness', httpGet: { path: '/ready', port: 5001 }, periodSeconds: 2, failureThreshold: 15 }
             { type: 'Liveness', httpGet: { path: '/livez', port: 5001 }, periodSeconds: 30 }
           ]
         }
@@ -495,8 +495,8 @@ resource docling 'Microsoft.App/containerApps@2025-02-02-preview' = if (!candida
         rules: [
           { name: 'connections', tcp: { metadata: { concurrentConnections: '1' } } }
           // One replica waits on weekdays 07-17 Oslo time, so a file sent with a question in working hours
-          // is read within seconds, not after a 60-70 s start from zero (#1316). Nights, weekends and
-          // public holidays on a weekday are as before: a weekday holiday is warm too.
+          // is read within seconds, not after a 60-70 s start from zero (#1316). Nights and weekends start
+          // from zero; a public holiday on a weekday is warm like any weekday.
           {
             name: 'working-hours'
             custom: {

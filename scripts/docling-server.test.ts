@@ -292,6 +292,20 @@ describe.skipIf(!hasAz && !process.env.CI)('the Docling server in the template',
     expect((startup?.periodSeconds ?? 0) * (startup?.failureThreshold ?? 0)).toBe(300);
   });
 
+  it("Docling's readiness probe still allows 30 s of failed checks before a replica is taken out", () => {
+    const [container] = (
+      docling().properties.template as {
+        containers: {
+          probes: { type: string; periodSeconds: number; failureThreshold?: number }[];
+        }[];
+      }
+    ).containers;
+    const readiness = container?.probes.find((p) => p.type === 'Readiness');
+    // A replica busy converting answers /ready slowly: checks every 2 s must not take it out sooner
+    // than the 10 s checks did, three failures in a row (#1316).
+    expect((readiness?.periodSeconds ?? 0) * (readiness?.failureThreshold ?? 3)).toBe(30);
+  });
+
   it("sets DOCLING_URL on the worker to the Docling app's name, which reaches its TCP ingress", () => {
     const { env: worker, url } = workerDocling();
     // The internal FQDN goes to the environment's HTTP ingress, which has nothing on 5001 (issue 867).
