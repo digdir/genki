@@ -1,10 +1,7 @@
 import type { FlowStep, ServiceDefinition, StepFlowDefinition } from './schema.js';
 import type { ValidationError } from './validate.js';
 
-// What every run gives a step flow under input, whatever the service's input fields are.
-// `files` holds the caller's files (media type, size, SHA-256) and is present only when a file
-// was sent, so a flow reads it with a `??` default.
-// The server's publish check and the portal's flow editor and input check all read this list.
+// What every run gives a step flow under `input`; `files` only when a file was sent.
 export const alwaysProvidedInputs = ['query', 'text', 'history', 'parts', 'files'] as const;
 
 const inputRef = /(?<![\w.])input\.([A-Za-z_][A-Za-z0-9_]*)/g;
