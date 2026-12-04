@@ -2793,7 +2793,11 @@ describe('Dokumentvisning in the assistant', () => {
     try {
       draw(withView().layout, fakeApi().api);
       await waitFor(() => expect(tools()?.dataset.mode).toBe('tabs'));
-      const view = document.querySelector<HTMLElement>('.uib-document-view');
+      const view = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>('.uib-document-view');
+        expect(found).not.toBeNull();
+        return found;
+      });
       const region = view?.closest<HTMLElement>('.uib-shell-content');
       expect(region?.style.getPropertyValue('--uib-shell-pinned-block-size')).toBe('52px');
       expect(view?.parentElement?.style.getPropertyValue('--genai-document-view-jumps-inset')).toBe(
