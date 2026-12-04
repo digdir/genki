@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import { FIGURES_MIME, type Principal } from '@genai/contracts';
 import {
   InMemoryDefinitionStore,
   platformSettings,
@@ -271,6 +271,31 @@ const own = (instructions: string) => ({
   output: 'text',
 });
 
+const figure = (n: number) => ({
+  title: { nb: `Figur ${n}`, en: `Figure ${n}` },
+  table: {
+    columns: [{ key: 'name', label: { nb: 'Navn', en: 'Name' } }],
+    rows: [{ name: 'Digdir' }],
+  },
+  source: { cite: { nb: 'Kilde: Enhetsregisteret.', en: 'Source: Enhetsregisteret.' } },
+});
+
+// The run's parts carry the given figures, as the agent loop adds them from its tools.
+const withFigures = (
+  platform: Awaited<ReturnType<typeof boot>>['platform'],
+  figures: unknown[],
+) => {
+  const runDraft = platform.drafts.run.bind(platform.drafts);
+  vi.spyOn(platform.drafts, 'run').mockImplementationOnce(async (input) => {
+    const outcome = await runDraft(input);
+    if (!outcome.ok) return outcome;
+    return {
+      ...outcome,
+      parts: [...outcome.parts, { mime: FIGURES_MIME, body: { kind: 'json', json: { figures } } }],
+    };
+  });
+};
+
 // The run answers with excerpts c7 and c8 of two documents, and the answer part cites as given.
 const citing = (
   platform: Awaited<ReturnType<typeof boot>>['platform'],
@@ -430,6 +455,47 @@ describe('the playground', () => {
     const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     expect(body.citations).toEqual([{ index: 1, chunkId: 'c7' }]);
     expect(body).not.toHaveProperty('markers');
+  });
+
+  it('gives the figures from the tools of the run, read as /v1 reads them and at most 5', async () => {
+    const { platform, run } = await boot();
+    const unsafe = {
+      ...figure(1),
+      script: '<b>x</b>',
+      source: { ...figure(1).source, url: 'javascript:alert(1)' },
+    };
+    withFigures(platform, [unsafe, 'no figure', ...[2, 3, 4, 5, 6].map(figure)]);
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body.figures).toEqual([figure(1), ...[2, 3, 4, 5].map(figure)]);
+  });
+
+  it('gives the figures of the compared run on compare', async () => {
+    const { platform, run } = await boot();
+    const runDraft = platform.drafts.run.bind(platform.drafts);
+    vi.spyOn(platform.drafts, 'run').mockImplementation(async (input) => {
+      const outcome = await runDraft(input);
+      if (!outcome.ok) return outcome;
+      return {
+        ...outcome,
+        parts: [
+          ...outcome.parts,
+          { mime: FIGURES_MIME, body: { kind: 'json', json: { figures: [figure(2)] } } },
+        ],
+      };
+    });
+    const { body } = await run({
+      setup: own('Svar på bokmål.'),
+      compareWith: own('Svar på nynorsk.'),
+      input: { text: 'Hei' },
+    });
+    expect(body.figures).toEqual([figure(2)]);
+    expect((body as unknown as PlaygroundRunResponse).compare?.figures).toEqual([figure(2)]);
+  });
+
+  it('gives no figures when the run has none', async () => {
+    const { run } = await boot();
+    const { body } = await run({ setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    expect(body).not.toHaveProperty('figures');
   });
 
   it('a failed model call answers a 502 problem, stores nothing and is not counted', async () => {
@@ -1350,6 +1416,14 @@ describe('the playground run stream', () => {
     const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
     const result = res.frames.find((f) => f.event === 'result')?.data.result;
     expect(result).toMatchObject({ markers: [{ marker: '1', chunk_id: 'c7', document: 'd1' }] });
+  });
+
+  it('gives the figures of the run in the result it streams', async () => {
+    const app = await boot();
+    withFigures(app.platform, [figure(1)]);
+    const res = await stream(app, { setup: own('Svar på bokmål.'), input: { text: 'Hei' } });
+    const result = res.frames.find((f) => f.event === 'result')?.data.result;
+    expect(result).toMatchObject({ figures: [figure(1)] });
   });
 
   it('streams status, steps, the answer, usage stats, the result and the quota', async () => {

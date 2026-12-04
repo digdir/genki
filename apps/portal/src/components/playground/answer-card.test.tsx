@@ -3,6 +3,7 @@ import { inEnglish } from '@genai/i18n/react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PlaygroundResult } from '../../api/playground';
+import { exampleOrganisationFigure } from '../../data/playground';
 import { AnswerCard, groupSources } from './AnswerCard';
 
 afterEach(cleanup);
@@ -38,6 +39,21 @@ describe('an answer in Prøveområde', () => {
 
     expect(screen.getByText('Du har rett til permisjon.')).toBeTruthy();
     expect(screen.queryByText('Fant ikke noe svar i kildene')).toBeNull();
+  });
+
+  it('draws the figures of the answer under it, with the table among their views', () => {
+    card(result({ text: 'Fire virksomheter (figur 1).', figures: [exampleOrganisationFigure] }));
+
+    const figure = screen.getByRole('figure', { name: exampleOrganisationFigure.title.nb });
+    expect(within(figure).getByText('Figur 1')).toBeTruthy();
+    fireEvent.click(within(figure).getByRole('radio', { name: 'Tabell' }));
+    expect(within(figure).getByRole('cell', { name: 'Statsbygg' })).toBeTruthy();
+  });
+
+  it('draws no figures when there is no answer', () => {
+    card(result({ text: '', noAnswer: true, figures: [exampleOrganisationFigure] }));
+
+    expect(screen.queryByRole('figure')).toBeNull();
   });
 
   it('says Ikke priset when the model has no price, not 0,00 kr', () => {

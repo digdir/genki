@@ -1,3 +1,4 @@
+import { figuresFrom } from '@genai/contracts/figures';
 import {
   base64Of,
   failureOf,
@@ -617,11 +618,13 @@ export const createDraftApi = ({
             // Kept with the collection's links, so the thread opened again links as the answer did.
             const corpus = corpusProfile(params.dataset?.key);
             const markers = markersOf(event.result);
+            const figures = figuresFrom(event.result.figures);
             answer = {
               text,
               status: 'complete',
               sources: sources.map((s, at) => sourceFromWire(s, corpus, at)),
               ...(markers ? { markers } : {}),
+              ...(figures.length ? { figures } : {}),
               noAnswer,
               created: now(),
             };
@@ -634,6 +637,7 @@ export const createDraftApi = ({
                 sources,
                 citations: [],
                 ...(markers ? { markers } : {}),
+                ...(figures.length ? { figures } : {}),
                 noAnswer,
               },
             };

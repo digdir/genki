@@ -2,6 +2,7 @@ import { Link } from '@digdir/designsystemet-react';
 import { useFormat } from '@genai/i18n/react';
 import { useId } from 'react';
 import type { PlaygroundResult, PlaygroundSource } from '../../api/playground';
+import { AnswerFigures } from '../../components/AnswerFigures';
 import { AnswerMarkdown, type CiteRenderer } from '../../components/AnswerMarkdown';
 import { formatKr, formatSecondsShort, sourceUrl } from '../../data/playground';
 import { useT, type T } from '../../i18n';
@@ -152,6 +153,7 @@ export const SideAnswer = ({ side }: { side: TrySide }) => {
           cite={citeOf(cited, prefix, t)}
         />
       )}
+      {noAnswer ? null : <AnswerFigures figures={side.result?.figures} />}
       {removed.length ? (
         <p className="v3-run-removed">
           <span className="visually-hidden">{t('v3Try.removedLabel')} </span>

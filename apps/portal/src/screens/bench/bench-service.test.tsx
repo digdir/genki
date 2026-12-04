@@ -59,6 +59,25 @@ afterEach(cleanup);
 
 describe('Prøveområdet with a service', () => {
   it(
+    'draws the figures a run of the service gives under its answer',
+    { timeout: 30000 },
+    async () => {
+      await setup('#/playground?service=rapportassistenten&edition=test');
+      await screen.findByRole('combobox', { name: 'Modell' }, { timeout: 15000 });
+      await ask('Hvilke virksomheter ligger under DFD, ifølge statens organisering?');
+      const figure = await screen.findByRole(
+        'figure',
+        { name: 'Virksomheter under Digitaliserings- og forvaltningsdepartementet' },
+        { timeout: 10000 },
+      );
+      fireEvent.click(within(figure).getByRole('radio', { name: 'Tabell' }));
+      expect(
+        within(figure).getByRole('cell', { name: 'Digitaliseringsdirektoratet' }),
+      ).toBeTruthy();
+    },
+  );
+
+  it(
     'overrides in the Playground do not change the service until «Lagre som endring i testutgaven» is used',
     { timeout: 30000 },
     async () => {

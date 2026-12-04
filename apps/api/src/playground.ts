@@ -14,8 +14,10 @@ import { sharedRecipeFinder } from '@genai/composition';
 import { failureReason } from './failures.js';
 import { requestLocale, t } from './i18n/index.js';
 import {
+  figuresOf,
   withPlainHeadings,
   type Event,
+  type Figure,
   type InputField,
   type Part,
   type Principal,
@@ -136,6 +138,7 @@ export interface PlaygroundResult {
   citations?: { index: number; chunkId: string }[];
   /** The excerpt each `[N]` cites, as `/v1` gives them; left out when none names an excerpt. */
   markers?: AnswerMarker[];
+  figures?: Figure[];
   clarification?: { question: string; options: string[] };
   byModel: { model: string; inputTokens: number; outputTokens: number; costNok: number }[];
   steps: TimelineStep[];
@@ -946,6 +949,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
       const citations = citationsOf(run.parts);
       const markers = markersOf(run.parts);
       const clarification = clarificationOf(run.parts);
+      const figures = figuresOf(run.parts);
       return {
         ...(fields ? { fields } : table ? table : { text: run.answer }),
         ...(run.noAnswer && !clarification ? { noAnswer: true as const } : {}),
@@ -955,6 +959,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
         }),
         ...(citations.length ? { citations } : {}),
         ...(markers.length ? { markers } : {}),
+        ...(figures.length ? { figures } : {}),
         ...(clarification ? { clarification } : {}),
         byModel: run.usage.byModel.map((m) => ({
           model: m.model,

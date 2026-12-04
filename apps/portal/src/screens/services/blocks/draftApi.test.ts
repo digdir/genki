@@ -2,6 +2,7 @@ import { HttpError, NotAsked, profileOf } from '@genai/ui-assembly';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/error';
 import type { PlaygroundStreamEvent } from '../../../api/playground';
+import { exampleOrganisationFigure } from '../../../data/playground';
 import { answered, definition, fakeClient as fake, gate, result } from './draft.test-utils';
 import { createDraftApi, narrowedDefinition, type DraftApiOptions } from './draftApi';
 import type { DraftSource, RunProblem } from './draftService';
@@ -213,6 +214,18 @@ describe('the draft API for the try view', () => {
     ];
     expect(done?.type === 'done' && done.answer.markers).toEqual(markers);
     expect((await draftApi.loadThread('draft-1')).turns[0]?.answer?.markers).toEqual(markers);
+  });
+
+  it('gives the figures of the run with the answer, also in the kept thread', async () => {
+    const withFigure = result('Fire virksomheter (figur 1).');
+    if (withFigure.event !== 'result') throw new Error('expected a result');
+    withFigure.result.figures = [exampleOrganisationFigure];
+    const { draftApi } = draft({ definition }, () => [withFigure]);
+    const done = (await ask(draftApi, 'Hva ligger under DFD?')).at(-1);
+    expect(done?.type === 'done' && done.answer.figures).toEqual([exampleOrganisationFigure]);
+    expect((await draftApi.loadThread('draft-1')).turns[0]?.answer?.figures).toEqual([
+      exampleOrganisationFigure,
+    ]);
   });
 
   it('keeps the words a footnote rests on, also in the kept thread', async () => {

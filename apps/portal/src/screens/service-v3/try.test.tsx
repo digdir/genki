@@ -614,6 +614,33 @@ describe('saving two testspørsmål quickly', () => {
 
 describe('Prøv answers', () => {
   it(
+    'an answer whose tool gave a figure draws it under the answer, with its table',
+    { timeout: 30000 },
+    async () => {
+      await renderLive('#/services/rapportassistenten/setup', withRuns([]));
+      const box = await within(await rail()).findByRole('textbox', {
+        name: 'Spørsmål til tjenesten',
+      });
+      await firstChip();
+      fireEvent.change(box, {
+        target: { value: 'Hvilke virksomheter ligger under DFD, ifølge statens organisering?' },
+      });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      const answer = await within(await rail()).findByRole('article', { name: 'Svar' });
+      const figure = await within(answer).findByRole(
+        'figure',
+        { name: 'Virksomheter under Digitaliserings- og forvaltningsdepartementet' },
+        { timeout: 10000 },
+      );
+      fireEvent.click(within(figure).getByRole('radio', { name: 'Tabell' }));
+      const table = within(figure).getByRole('table');
+      expect(within(table).getByRole('cell', { name: 'Digitaliseringsdirektoratet' })).toBeTruthy();
+      expect(within(table).getByRole('cell', { name: '991825827' })).toBeTruthy();
+      expect(within(figure).getByText(/Kilde:/u)).toBeTruthy();
+    },
+  );
+
+  it(
     'an answer to a question that is already a testspørsmål offers no «Lagre som testspørsmål»',
     { timeout: 30000 },
     async () => {

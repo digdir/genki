@@ -5,7 +5,7 @@ import { evalRunStates, metricSummary } from '@genai/eval';
 import { caseChanges } from '../eval-compare.js';
 import { serviceIntents, skillIntents, unavailableReasons } from '@genai/strategy-builder';
 import { turnBody } from '../assistant.js';
-import { InputField } from '../frontend-openapi.js';
+import { AnswerFigure, InputField } from '../frontend-openapi.js';
 import { changeReason, problemContent } from '../http.js';
 import { ServiceAddressOutcome } from './access.js';
 import { blockDraftRoutes } from './block-drafts.js';
@@ -1448,6 +1448,13 @@ const PlaygroundResult = z
       .optional()
       .describe(
         'The excerpt each `[N]` in the answer cites, in marker order, as `/v1` gives them. Left out when the answer cites documents, where `[N]` names the N-th document, or cites no excerpt among the sources.',
+      ),
+    figures: z
+      .array(AnswerFigure)
+      .max(5)
+      .optional()
+      .describe(
+        "The figures drawn from the tools' data, as `/v1` gives them; the answer refers to figure N as «(figur N)». Left out when there are none (ADR 0085).",
       ),
     clarification: z.object({ question: z.string(), options: z.array(z.string()) }).optional(),
     byModel: z.array(

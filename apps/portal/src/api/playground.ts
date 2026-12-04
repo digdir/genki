@@ -1,3 +1,4 @@
+import type { Figure } from '@genai/contracts/figures';
 import type { ApiContext } from '../api';
 import type { Problem, Residency, TimelineStep } from '../types';
 import { ApiError } from './error';
@@ -213,6 +214,7 @@ export interface PlaygroundResult {
   citations?: PlaygroundCitation[];
   /** The excerpt each `[N]` cites; left out when no `[N]` names an excerpt among the sources. */
   markers?: PlaygroundMarker[];
+  figures?: Figure[];
   byModel?: PlaygroundModelUsage[];
   clarification?: PlaygroundClarification;
   steps?: TimelineStep[];

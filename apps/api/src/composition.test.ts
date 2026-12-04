@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import type { Principal } from '@genai/contracts';
+import type { Figure, Principal } from '@genai/contracts';
 import { InMemoryDefinitionStore, platformSettings, SettingsRegistry } from '@genai/definitions';
 import { createClient } from '@genai/client';
 import { frontendContract } from '@genai/client/contract';
@@ -699,6 +699,56 @@ describe('the composed platform', () => {
     expect(granted).toContain('Enhetsregisteret');
     expect(refused).toContain('Unknown tool: state-organisation');
     expect(refused).not.toContain('DIGITALISERINGSDIREKTORATET');
+  });
+
+  it('a playground run of a service whose tool gives a figure answers with the figure', async () => {
+    const configEntries = await registerWithDfd();
+    const { platform } = await boot(undefined, { configEntries });
+    const app = new Hono();
+    platform.mount(
+      app,
+      createAdmin({
+        store: platform.definitions,
+        plugins: platform.plugins,
+        settings: new SettingsRegistry([]),
+        extensions: platform.extensions,
+      }),
+    );
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const published = await platform.definitions.publish(
+      {
+        ...service,
+        metadata: { ...service.metadata, id: 'ka-figures' },
+        spec: { ...service.spec, tools: ['state-organisation@1'] },
+      },
+      'test',
+      'test',
+    );
+    expect(published.ok).toBe(true);
+
+    const res = await app.request('/tenants/991825827/playground/runs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer kari' },
+      body: JSON.stringify({
+        setup: { service: { id: 'ka-figures', version: 1 }, output: 'text' },
+        input: { text: 'Hvilke virksomheter ligger under DFD, ifølge statens organisering?' },
+      }),
+    });
+    const body = (await res.json()) as { figures?: Figure[] };
+
+    expect(res.status).toBe(200);
+    expect(body.figures).toHaveLength(1);
+    expect(body.figures?.[0]?.tree).toEqual({
+      root: 'DIGITALISERINGS- OG FORVALTNINGSDEPARTEMENTET (DFD)',
+      items: ['DIGITALISERINGSDIREKTORATET'],
+    });
+    expect(body.figures?.[0]?.table.rows).toContainEqual(
+      expect.objectContaining({ orgnr: '991825827' }),
+    );
+    expect(body.figures?.[0]?.source.cite.nb).toMatch(/^Kilde: Enhetsregisteret/);
   });
 
   it('the local KA definition grants state-accounts@1', () => {
