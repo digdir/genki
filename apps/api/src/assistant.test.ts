@@ -295,6 +295,51 @@ describe('the builder assistant API', () => {
     expect(body.turnId).toEqual(expect.any(String));
   });
 
+  it("lets the builder assistant propose a platform tool the service's strategy can use", async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Statens organisasjon',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['state-organisation@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Lagt til.' }]);
+    const agent = draft();
+    agent.spec.strategy = {
+      id: 'agent-loop',
+      version: 1,
+      config: { instructions: 'Svar kort.' },
+    } as never;
+
+    const body = await json(
+      await turn({ message: 'Legg til statens organisasjon', draft: { definition: agent } }),
+    );
+
+    expect(body).toMatchObject({ status: 'completed', proposals: [{ validation: { ok: true } }] });
+    expect(body).not.toHaveProperty('policy');
+  });
+
+  it('does not let the builder assistant propose a platform tool the strategy cannot use', async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Statens organisasjon',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['state-organisation@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Det går ikke.' }]);
+
+    const body = await json(await turn({ message: 'Legg til statens organisasjon' }));
+
+    expect(body.proposals).toEqual([]);
+    expect(body).toMatchObject({
+      policy: {
+        code: 'block',
+        rule: 'Verktøyet «Statens organisasjon» kan ikke brukes av strategien single-call.',
+      },
+    });
+  });
+
   it('assistant turns are left out of Kjøringer, Forbruk and the service quota', async () => {
     const { app, turn } = await boot([{ text: 'Ingen endring trengs.', tokens: [300, 40] }]);
     expect((await turn({ message: 'Ser oppsettet greit ut?' })).status).toBe(200);

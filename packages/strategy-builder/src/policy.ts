@@ -157,8 +157,17 @@ const blockRefusal = (
   id: string,
   context: BuilderContext,
   owner: string,
+  strategy: string | undefined,
 ): PolicyRefusal | undefined => {
-  if (context.available.some((b) => b.kind === kind && b.id === id)) return undefined;
+  const usable = context.available.find((b) => b.kind === kind && b.id === id);
+  if (usable?.strategies && !(strategy && usable.strategies.includes(strategy)))
+    return {
+      code: 'block',
+      rule: `${kindNames[kind]} «${usable.name}» kan ikke brukes av strategien ${strategy ?? 'tjenesten har'}.`,
+      ownedBy: 'Digdir',
+      alternative: `Bytt til en strategi som bruker verktøy: ${usable.strategies.join(', ')}.`,
+    };
+  if (usable) return undefined;
   const refused = context.refused.find((b) => b.kind === kind && b.id === id);
   if (refused)
     return {
@@ -190,10 +199,11 @@ export const checkAfter = (
     return riskRule(owner);
   if (!sameJson(record(before.spec).riskClass, record(after.spec).riskClass))
     return riskClassRule(owner);
+  const strategyId = text(record(record(after.spec).strategy).id);
   const existing = new Set(usedBlocks(before).map(([k, id]) => `${k}:${id}`));
   for (const [kind, id] of usedBlocks(after)) {
     if (existing.has(`${kind}:${id}`)) continue;
-    const refusal = blockRefusal(kind, id, context, owner);
+    const refusal = blockRefusal(kind, id, context, owner, strategyId);
     if (refusal) return refusal;
   }
   const residency = text(record(record(after.spec).model).residency) as Residency | undefined;

@@ -101,6 +101,7 @@ export const v3Setup = defineNamespace({
   searchCatalog: 'Søk i Katalog',
   groupKnowledge: 'Dokumentsamlinger',
   groupTools: 'Verktøy',
+  groupPlatformTools: 'Plattformverktøy',
   nothingToAdd: 'Alt i Katalog er lagt til.',
   noHits: 'Ingen treff.',
 

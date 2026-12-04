@@ -315,6 +315,10 @@ export const setup = defineNamespace({
   loadingTools: 'Henter verktøyene …',
   noToolsConnected:
     'Ingen verktøy er koblet til ennå. Koble til et verktøy under <link>Katalog</link>.',
+  platformTools: 'Plattformverktøy',
+  integrationTools: 'Fra integrasjoner',
+  platformToolNeedsDataset: 'Legg til en dokumentsamling under Kunnskap først.',
+  platformToolUnusable: 'Brukes ikke av {strategy}',
 });
 
 export const setupList = defineNamespace({

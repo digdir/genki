@@ -93,6 +93,7 @@ import {
   SetupTab,
   withPromptFiles,
   type SectionId,
+  type ToolOption,
 } from './SetupTab';
 import {
   newVariantsOf,
@@ -403,18 +404,31 @@ export const Builder = ({
     [api, tenant, live],
   );
   const [toolOptions] = useAsync(
-    async (signal) =>
-      live
-        ? (await api.integrations(tenant, signal)).connections.flatMap((c) =>
-            c.tools.map((t) => ({
-              ref: `${t.name}@${c.version}`,
-              name: t.name,
-              description: t.description,
-              connection: c.name,
-            })),
-          )
-        : [],
-    [api, tenant, live],
+    async (signal): Promise<ToolOption[]> => {
+      if (!live) return [];
+      // Platform tools come from one listing in the API, beside the connections' tools (#669).
+      const [platform, integrations] = await Promise.all([
+        api.platformTools(tenant, signal),
+        api.integrations(tenant, signal),
+      ]);
+      return [
+        ...platform.map((tool) => ({
+          ref: tool.ref,
+          name: tool.name[locale],
+          description: tool.description[locale],
+          platform: { strategies: tool.strategies, needs: tool.needs },
+        })),
+        ...integrations.connections.flatMap((c) =>
+          c.tools.map((t) => ({
+            ref: `${t.name}@${c.version}`,
+            name: t.name,
+            description: t.description,
+            connection: c.name,
+          })),
+        ),
+      ];
+    },
+    [api, tenant, live, locale],
   );
   const userName = useUserName();
   const { id, isNew } = init;

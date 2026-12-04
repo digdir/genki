@@ -317,6 +317,10 @@ export const setup = {
   notInCatalogue: 'Not in the catalogue',
   loadingTools: 'Fetching the tools …',
   noToolsConnected: 'No tools are connected yet. Connect a tool under <link>Catalogue</link>.',
+  platformTools: 'Platform tools',
+  integrationTools: 'From integrations',
+  platformToolNeedsDataset: 'Add a document collection under Knowledge first.',
+  platformToolUnusable: 'Not used by {strategy}',
 } satisfies Translation<typeof source>;
 
 export const setupList = {

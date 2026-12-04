@@ -66,6 +66,7 @@ export const builderTurnInput = z.object({
         description: z.string().optional(),
         dataLocation: residency.nullable().optional(),
         capabilities: z.array(z.string()).optional(),
+        strategies: z.array(z.string()).optional(),
       }),
     ),
     refused: z.array(

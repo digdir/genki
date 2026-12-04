@@ -130,12 +130,7 @@ import {
   retrievalConfig,
   sourceFacts,
 } from '@genai/retrieval';
-import {
-  agentLoopConfig,
-  createAgentLoop,
-  serviceFactsToolRef,
-  sourceFactsToolRef,
-} from '@genai/strategy-agent-loop';
+import { agentLoopConfig, createAgentLoop } from '@genai/strategy-agent-loop';
 import { createRagSingleShot, ragConfig } from '@genai/strategy-rag';
 import {
   createRemoteAgent,
@@ -202,9 +197,10 @@ import {
 import type { KeptSearchDeps } from './kept-search.js';
 import { embedOnRun, type ConversationFileDeps } from './conversation-files.js';
 import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
-import { stateOrganisationTool, stateOrganisationToolRef } from './state-organisation-tool.js';
+import { stateOrganisationTool } from './state-organisation-tool.js';
 import { MemoryStateAccounts, type StateAccountsStore } from './state-accounts-store.js';
-import { stateAccountsTool, stateAccountsToolRef } from './state-accounts-tool.js';
+import { stateAccountsTool } from './state-accounts-tool.js';
+import { platformTools } from './platform-tools.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
   agentStepSettings,
@@ -971,12 +967,9 @@ export const createRuntime = async (input: RuntimeInput) => {
       ],
       ...(input.extraStrategyConfigs ?? []),
     ]),
-    tools: new Map<string, z.ZodType>([
-      [sourceFactsToolRef, zod.strictObject({})],
-      [serviceFactsToolRef, zod.strictObject({})],
-      [stateOrganisationToolRef, zod.strictObject({})],
-      [stateAccountsToolRef, zod.strictObject({})],
-    ]),
+    tools: new Map<string, z.ZodType>(
+      platformTools.map((tool) => [tool.ref, zod.strictObject({})]),
+    ),
     guardrails: guardrailSchemas,
     blocks: new Set(blocks.refs()),
     models: models.models(),
