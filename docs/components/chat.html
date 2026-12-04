@@ -111,7 +111,9 @@
                 the question is sent, go with it as <code>genai_documents</code>, and their names
                 then stand under the question, also after a reload. Under the answer, each file too
                 long to read whole says «Søkte i rapport.pdf: for lang til å leses hel.», or
-                «rapport.pdf leses fortsatt» while it is still being read.
+                «rapport.pdf leses fortsatt» while it is still being read. The picker's
+                <code>accept</code> is the row's <code>_documents.accepts</code>: every document
+                type genki reads, not the service's <code>input.accepts</code> (#1312).
               </li>
             </ul>
           </div>
@@ -549,6 +551,12 @@
           <div class="wide">
             <h2>What we have learned</h2>
             <ul>
+              <li>
+                A chat service's <code>input.accepts</code> says <code>text/plain</code> because the
+                person types. Read as the types a file may have, it gave the picker
+                <code>accept="text/plain"</code>, and macOS greyed out every PDF, Word and CSV file
+                (#1312).
+              </li>
               <li>
                 Kunnskapsassistenten's question field and welcome were close to generic: its name in
                 two sentences was the only thing tied to it.

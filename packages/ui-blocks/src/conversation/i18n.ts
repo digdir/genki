@@ -5,6 +5,9 @@ import { enAnswer, nbAnswer } from '../answer/i18n.js';
 export const nbConversation = defineNamespace({
   youWrote: 'Du skrev:',
   attachments: 'Med vedlegg: {names}',
+  keepAttachment: 'Lagre i Dine dokumenter',
+  keepAttachmentName: 'Lagre i Dine dokumenter: {name}',
+  attachmentKept: 'Lagret i Dine dokumenter',
   asked: '{name} spurte:',
   askedUnnamed: 'KI-assistenten spurte:',
   answerScope: 'Svaret er',
@@ -44,6 +47,9 @@ export const nbConversation = defineNamespace({
 export const enConversation = {
   youWrote: 'You wrote:',
   attachments: 'With attachments: {names}',
+  keepAttachment: 'Save in Your documents',
+  keepAttachmentName: 'Save in Your documents: {name}',
+  attachmentKept: 'Saved in Your documents',
   asked: '{name} asked:',
   askedUnnamed: 'The AI assistant asked:',
   answerScope: 'The answer is',

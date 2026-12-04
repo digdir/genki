@@ -28,6 +28,19 @@ const principals: Record<string, Principal> = {
     tenant: digdir,
     confinedTo: { tenant: digdir, service: 'assistent' },
   },
+  // A key and a login confined to a hosted client that has the conversations channel (#1171).
+  'client-key': {
+    kind: 'agency-system',
+    issuer: 'genai-legacy-key',
+    subject: 'key-3',
+    tenant: digdir,
+    confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
+  },
+  'kari-hosted': {
+    ...kari,
+    client: 'assistent-web',
+    confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
+  },
   // An organisation key with no confinement: it reaches tenant routes, but is no person's login.
   'admin-key': {
     kind: 'agency-system',
@@ -112,6 +125,23 @@ const boot = async (
       return principal ? { principal } : undefined;
     },
     modules: [keptDocumentsModule],
+  });
+  await platform.clients.save({
+    definition: {
+      apiVersion: 'genai/v1',
+      kind: 'Client',
+      metadata: { tenant: digdir, id: 'assistent-web' },
+      spec: {
+        service: 'assistent',
+        kind: 'browser',
+        channels: ['openai', 'conversations'],
+        allowedOrigins: [],
+        hosted: true,
+      },
+    },
+    version: 1,
+    updatedAt: '2026-12-02T10:00:00.000Z',
+    updatedBy: 'drift',
   });
   const admin = createAdmin({
     store: platform.definitions,
@@ -229,6 +259,24 @@ describe('the kept-document routes', () => {
     expect(b.store.users.size).toBe(1);
   });
 
+  it('gives a login confined to a hosted client its own kept documents, and an API key bound to that client none', async () => {
+    const b = await boot();
+    await b.upload('ingrid');
+    expect((await b.upload('kari-hosted')).status).toBe(202);
+    const own = await b.call('/api/kept-documents', 'kari-hosted');
+    expect(own.status).toBe(200);
+    const rows = ((await own.json()) as { data: { name: string }[] }).data;
+    expect(rows.map((r) => r.name)).toEqual(['Budsjett 2027 Kari.pdf']);
+    expect(await list(b, 'ingrid')).toHaveLength(1);
+
+    const keyed = await b.call('/api/kept-documents', 'client-key', {
+      headers: { 'x-user-id': 'kari' },
+    });
+    expect(keyed.status).toBe(403);
+    expect(((await keyed.json()) as { type: string }).type).toBe(keptLoginsOnlyType);
+    expect((await b.upload('client-key', pdf(), { 'x-user-id': 'kari' })).status).toBe(403);
+  });
+
   it('gives an API key and a Maskinporten client no kept documents', async () => {
     const b = await boot();
     for (const as of ['key', 'maskinporten']) {
@@ -255,11 +303,31 @@ describe('the kept-document routes', () => {
     expect(await list(b, 'kari')).toEqual([]);
   });
 
-  it('deletes the stored file when its row cannot be added', async () => {
+  it('an upload whose row fails leaves no file behind', async () => {
     const b = await boot();
     b.store.add = () => Promise.reject(new Error('database down'));
+    // The clean-up delete would fail too: no file may be there to clean up.
+    b.blobs.delete = () => Promise.reject(new Error('blob store down'));
     expect((await b.upload('kari')).status).toBe(500);
-    expect(await b.blobs.list(digdir, 'users/')).toEqual([]);
+    expect(await b.blobs.list(digdir, '')).toEqual([]);
+  });
+
+  it('an upload whose row turned deleting while it stored its file sends its delete again', async () => {
+    const b = await boot();
+    const put = b.blobs.put.bind(b.blobs);
+    // Another tab deletes the document while its file is stored.
+    b.blobs.put = async (key, body, type) => {
+      const [, user = '', id = ''] = key.path.split('/');
+      await b.store.markDeleting(digdir, user, id);
+      return put(key, body, type);
+    };
+    const res = await b.upload('kari');
+    expect(res.status).toBe(404);
+    const [document] = [...b.store.documents.values()];
+    expect(b.deletes).toEqual([{ tenant: digdir, document: document?.id }]);
+    expect(b.reads).toEqual([]);
+    expect((await b.audit()).filter((e) => e.action === 'platform.kept-document.add')).toEqual([]);
+    expect(await list(b, 'kari')).toEqual([]);
   });
 
   it('refuses a kept upload in lockdown from a person who may not use models', async () => {
@@ -541,6 +609,21 @@ describe("a project's own documents (#1188)", () => {
     expect(((await res.json()) as { code: string }).code).toBe('project_not_found');
     expect(await b.blobs.list(digdir, '')).toEqual([]);
     expect(b.store.documents.size).toBe(0);
+    expect(b.reads).toEqual([]);
+  });
+
+  it('a project upload whose document is deleted while it stores its file answers 404 project_not_found', async () => {
+    const b = await boot();
+    const project = await makeProject(b);
+    const put = b.blobs.put.bind(b.blobs);
+    // The project is deleted while the file is stored, which marks its documents deleting.
+    b.blobs.put = async (key, body, type) => {
+      for (const document of b.store.documents.values()) document.status = 'deleting';
+      return put(key, body, type);
+    };
+    const res = await addTo(b, project);
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { code: string }).code).toBe('project_not_found');
     expect(b.reads).toEqual([]);
   });
 

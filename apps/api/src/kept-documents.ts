@@ -8,10 +8,12 @@ import {
   KeptProjectGoneError,
   keptReadingMs,
   keptScopeOf,
+  storeKeptUpload,
   type KeptDocument,
   type KeptDocumentStore,
   type KeptJob,
   type KeptLogin,
+  type KeptUpload,
 } from '@genai/jobs';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -182,32 +184,33 @@ export const keptDocumentsModule: PlatformModuleFactory = (deps): PlatformModule
         const id = randomUUID();
         const tenant = g.login.tenant;
         const owner = { user, id, ...(project === undefined ? {} : { project }) };
-        // The file first, then its row, then the job: a job never finds a row without its file.
-        const path = `${keptFolderOf(owner)}/${name}`;
-        await deps.blobs.put({ tenant, path }, body, mediaType);
-        let document: KeptDocument;
+        let stored: KeptUpload;
         try {
-          document = await g.kept.store.add(tenant, {
-            ...owner,
-            name: file.name.normalize('NFC').slice(0, 200),
-            mediaType,
-            size: body.byteLength,
-          });
+          stored = await storeKeptUpload(
+            {
+              store: g.kept.store,
+              blobs: deps.blobs,
+              sendRead: g.kept.sendRead,
+              sendDelete: g.kept.sendDelete,
+            },
+            tenant,
+            {
+              ...owner,
+              name: file.name.normalize('NFC').slice(0, 200),
+              mediaType,
+              size: body.byteLength,
+            },
+            { name, body, mediaType },
+          );
         } catch (error) {
-          // No row points at the file, so nothing would ever delete it (ADR 0077).
-          await deps.blobs.delete({ tenant, path }).catch(() => undefined);
           // The project was deleted after the route found it: the upload answers as for a missing one.
           if (error instanceof KeptProjectGoneError) return projectGone(c);
           throw error;
         }
-        try {
-          await g.kept.sendRead({ tenant, document: id });
-        } catch (error) {
-          // Without its job it would stay `reading`: its files and row go again at once.
-          await g.kept.store.markDeleting(tenant, user, id);
-          await g.kept.sendDelete({ tenant, document: id }).catch(() => undefined);
-          throw error;
-        }
+        // Deleted while its file was stored (a project delete, an erase, another tab): gone, as asked.
+        if ('gone' in stored)
+          return project === undefined ? problem(c, 404, 'Not found') : projectGone(c);
+        const document = stored.document;
         // Never the file's name: a name can name a person (ADR 0077).
         await mounted.admin.recordOwnChange(
           g.principal,

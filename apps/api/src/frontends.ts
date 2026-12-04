@@ -164,8 +164,8 @@ export const clientCors =
     if (c.req.method === 'OPTIONS')
       return c.body(null, 204, {
         ...corsHeaders(origin),
-        'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'access-control-allow-headers': `authorization, content-type, accept, mcp-session-id, mcp-protocol-version, genai-version, genai-environment, ${actingForHeader}`,
+        'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'access-control-allow-headers': `authorization, content-type, accept, mcp-session-id, mcp-protocol-version, genai-version, genai-environment, genai-memory, ${actingForHeader}`,
         'access-control-max-age': '600',
       });
     await next();
@@ -192,14 +192,16 @@ export interface FrontendDeps {
   hosting?: HostingRules;
   locked?: boolean;
   now?: () => Date;
-  /** Ends the guests a Client's new login mode, or its removal, no longer lets in. */
+  /** Cuts off the guests a Client's new mode, or its removal, no longer lets in, before the save; the step it returns runs after it. */
   loginChanged?: (
     tenant: string,
     client: string,
     before: LoginMode,
     after: LoginMode | undefined,
-  ) => Promise<void>;
+  ) => Promise<AfterSave | undefined>;
 }
+
+export type AfterSave = () => Promise<void>;
 
 const serviceExists = async (definitions: DefinitionStore, tenant: string, service: string) =>
   Boolean(await definitions.get('Service', tenant, service));
@@ -208,6 +210,7 @@ export const saveClient = async (
   deps: FrontendDeps,
   input: unknown,
   by: string,
+  beforeSave?: (client: StoredClient) => Promise<AfterSave | undefined>,
 ): Promise<
   { ok: true; client: StoredClient } | { ok: false; errors: { path: string; message: string }[] }
 > => {
@@ -237,7 +240,9 @@ export const saveClient = async (
     updatedAt: (deps.now?.() ?? new Date()).toISOString(),
     updatedBy: by,
   };
+  const afterSave = await beforeSave?.(client);
   await deps.clients.save(client);
+  await afterSave?.();
   return { ok: true, client };
 };
 
@@ -326,15 +331,17 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
     if (switchedOn && !isOperator(principal)) return refused(target, operatorModeRefusal);
     if (movesOperatorModeService(kept, before?.definition) && !isOperator(principal))
       return refused(target, operatorModeRefusal);
-    const saved = await saveClient(deps, kept, actorOf(principal));
+    const saved = await saveClient(deps, kept, actorOf(principal), async (next) =>
+      before
+        ? deps.loginChanged?.(
+            input.tenant,
+            next.definition.metadata.id,
+            loginModeOf(before.definition),
+            loginModeOf(next.definition),
+          )
+        : undefined,
+    );
     if (!saved.ok) return { ok: false, errors: saved.errors, target };
-    if (before)
-      await deps.loginChanged?.(
-        input.tenant,
-        saved.client.definition.metadata.id,
-        loginModeOf(before.definition),
-        loginModeOf(saved.client.definition),
-      );
     return {
       ok: true,
       value: saved.client,
@@ -386,8 +393,14 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
       return refused(target, 'only the tenant or an operator removes its clients');
     const before = await deps.clients.get(input.tenant, id);
     if (!before) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
-    await deps.loginChanged?.(input.tenant, id, loginModeOf(before.definition), undefined);
+    const afterRemove = await deps.loginChanged?.(
+      input.tenant,
+      id,
+      loginModeOf(before.definition),
+      undefined,
+    );
     const removed = await deps.clients.remove(input.tenant, id);
+    await afterRemove?.();
     if (!removed) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
     return { ok: true, value: { id }, target, audit: { after: { removed: true } } };
   },
@@ -439,6 +452,8 @@ const channelPaths = {
     'POST /api/projects',
     'GET /api/projects/{project}/documents',
     'POST /api/projects/{project}/documents',
+    'GET /api/kept-documents',
+    'POST /api/kept-documents',
   ],
   feedback: ['POST /api/feedback'],
   facets: ['GET /api/facets', 'GET /api/datasets', 'GET /api/datasets/{id}/documents/{doc}/file'],

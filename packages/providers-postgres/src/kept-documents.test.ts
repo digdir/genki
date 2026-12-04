@@ -356,6 +356,53 @@ describe('kept documents in Postgres', () => {
   });
 });
 
+describe('kept documents still reading in Postgres (#1318)', () => {
+  it('lists and marks only kept documents still reading from before the cutoff', async () => {
+    const store = stores.keptDocuments;
+    const user = (await store.userOf({ tenant: digdir, issuer, subject: 'les-kari' }, true)) ?? '';
+    const add = () =>
+      store.add(digdir, {
+        id: randomUUID(),
+        user,
+        name: 'a.pdf',
+        mediaType: 'application/pdf',
+        size: 1,
+      });
+    const old = await add();
+    const ready = await add();
+    await store.settle(digdir, ready.id, { status: 'ready' });
+    const file = await store.addConversationFile(digdir, {
+      id: randomUUID(),
+      conversation: 'samtale-les',
+      folder: 'run-documents/x/conversations/c-samtale-les/u1',
+      name: 'a.pdf',
+      mediaType: 'application/pdf',
+      size: 1,
+    });
+    const young = await add();
+    await owner.query(
+      "update kept_documents set created_at = now() - interval '2 days' where id = any($1)",
+      [[old.id, ready.id, file.id]],
+    );
+    const cutoff = new Date(Date.now() - 86_400_000).toISOString();
+
+    const stale = (await store.staleReading(digdir, cutoff)).map((d) => d.id);
+    expect(stale).toContain(old.id);
+    expect(stale).not.toContain(ready.id);
+    expect(stale).not.toContain(file.id);
+    expect(stale).not.toContain(young.id);
+    expect(await store.markAbandonedDeleting(digdir, file.id)).toBe(false);
+    expect(await store.markAbandonedDeleting(digdir, ready.id)).toBe(false);
+    expect(await store.markAbandonedDeleting(nav, old.id)).toBe(false);
+    expect(await store.markAbandonedDeleting(digdir, old.id)).toBe(true);
+    expect(await store.find(digdir, old.id)).toMatchObject({
+      status: 'deleting',
+      deletedBy: 'retention',
+    });
+    expect((await store.find(digdir, file.id))?.status).toBe('reading');
+  });
+});
+
 describe("a project's documents in Postgres (#1188)", () => {
   const ownerOf = (subject: string) => ({ tenant: digdir, user: `${issuer}|${subject}` });
   const setup = async (subject: string) => {

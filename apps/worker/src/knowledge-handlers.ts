@@ -8,6 +8,7 @@ import {
   copyOwner,
   doclingIdentity,
   FileUnreachable,
+  htmlParts,
   isPartsStrategy,
   indexRecord,
   ingestListing,
@@ -28,6 +29,7 @@ import {
   type CopyListing,
   type DocumentFile,
   type DocumentRecords,
+  type HtmlPages,
   type KnowledgeListingScope,
   type Listing,
   type PdfLayout,
@@ -59,6 +61,8 @@ import {
   doclingPartsDerivation,
   doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
+  htmlConverter,
+  htmlPartsDerivation,
   isPartsKey,
   GenerationBusy,
   textLayerDerivation,
@@ -68,6 +72,7 @@ import {
   type Derivation,
   type ConversionWaiter,
   type ConverterKey,
+  type IndexRecord,
   type StoredConversions,
 } from '@genai/port-knowledge';
 import type { EmbeddingOpenOptions, EmbeddingPort } from '@genai/port-embedding';
@@ -130,6 +135,8 @@ export interface KnowledgeHandlerDeps {
       pages: number,
     ): Promise<{ path: string }>;
   } & Partial<Pick<NativeOutputStore, 'files' | 'read'>>;
+  /** The most bytes an HTML file's parts are derived from (issue 1306); `htmlPartsMaxBytes` when left out. */
+  htmlPartsMaxBytes?: number;
   /** How many convert jobs this worker works at once; 2 when left out. */
   convertConcurrency?: number;
   /** `knowledge.heavyThreshold` and `knowledge.nightWindow`, read again for every job. */
@@ -249,6 +256,21 @@ const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
 
 const readsParts = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
   acceptedFor(chunking) === acceptedPartsConverters;
+
+/**
+ * Whether a generation's kept recipe reads an HTML page's parts: one recorded since `html-parts` was
+ * added names it (issue 1306); one recorded before reads the page as text, with the heading split.
+ */
+const readsHtmlParts = (kept: unknown) =>
+  typeof kept === 'object' &&
+  kept !== null &&
+  Array.isArray((kept as { reads?: unknown }).reads) &&
+  (kept as { reads: { derivation?: unknown }[] }).reads.some(
+    (r) => r.derivation === htmlPartsDerivation.name,
+  );
+
+/** The most bytes an HTML file's parts are derived from: a larger page is read as text (issue 1306). */
+export const htmlPartsMaxBytes = 20 * 1024 * 1024;
 
 /**
  * The converters a generation's parts chunking reads a file from when its parts are refused, such
@@ -413,9 +435,23 @@ const doclingDetailOf = (error: unknown) => {
   return undefined;
 };
 
-/** A convert job's converter by the name its data gives: Docling, else the text layer (issue 477). */
+/** HTML's parts as a converter: the derivation reads the page's own bytes (issue 1306). */
+const htmlIdentity = {
+  name: htmlConverter.converter,
+  version: htmlConverter.version,
+  settings: htmlConverter.settings,
+};
+
+/**
+ * A convert job's converter by the name its data gives: Docling, HTML's parts (issue 1306), else the
+ * text layer (issue 477).
+ */
 const identityOf = (converter: string | undefined) =>
-  converter === doclingIdentity.name ? doclingIdentity : textLayer;
+  converter === doclingIdentity.name
+    ? doclingIdentity
+    : converter === htmlIdentity.name
+      ? htmlIdentity
+      : textLayer;
 
 /** What a convert job converts with, and the key its waits and its conversion are stored under. */
 const conversionTarget = (sha256: string, converter?: string): ConversionTarget => {
@@ -576,6 +612,7 @@ export const knowledgeWork = (
             record: waiter.record,
             tenants: waiter.tenant,
             ...(converter === doclingIdentity.name ? { converter: 'docling' as const } : {}),
+            ...(converter === htmlIdentity.name ? { converter: 'html' as const } : {}),
             ...(parts ? { parts: true as const } : {}),
           },
           {
@@ -706,6 +743,32 @@ export const knowledgeWork = (
     deps.admission,
   );
 
+  /**
+   * Where an index job keeps an HTML page for its convert job (issue 1306): the bytes it fetched, in
+   * Blob storage as the page's native output, and their sha256 on the record as its first fetch.
+   * None without a Blob container: the page is then read as text.
+   */
+  const htmlPagesOf = (number: string): HtmlPages | undefined => {
+    const outputs = deps.nativeOutputs;
+    if (!outputs) return undefined;
+    // The record as this job read it for its first fetch, so the fetch is kept at that change and
+    // never at a change written since, whose job fetches the page again.
+    let read: Promise<IndexRecord | undefined> | undefined;
+    const record = () => (read ??= deps.records.find(number));
+    return {
+      maxBytes: deps.htmlPartsMaxBytes ?? htmlPartsMaxBytes,
+      first: async () => {
+        const found = await record();
+        return found && deps.records.firstFetch ? deps.records.firstFetch(found) : undefined;
+      },
+      keep: async (sha256, bytes) => {
+        await outputs.put({ sha256, ...htmlConverter }, bytes, 1);
+        const found = await record();
+        if (found) await deps.records.keepFirstFetch?.(found, sha256);
+      },
+    };
+  };
+
   const documentOptions = { concurrency: deps.indexConcurrency ?? 1 };
 
   const documentWork = (queue: typeof knowledgeIndexQueue | typeof knowledgeFillQueue) =>
@@ -737,19 +800,20 @@ export const knowledgeWork = (
             run,
             signal,
             conversions
-              ? async (chunking) =>
-                  storedConverter(
+              ? async (chunking) => {
+                  const kept = await deps.records.chunking(
+                    job.data.generation,
+                    run.pipeline,
+                    recipeChunking(chunking),
+                  );
+                  return storedConverter(
                     deps.converter ?? {},
                     conversions,
                     acceptedFor(chunking),
-                    fallbackFor(
-                      await deps.records.chunking(
-                        job.data.generation,
-                        run.pipeline,
-                        recipeChunking(chunking),
-                      ),
-                    ),
-                  )
+                    fallbackFor(kept),
+                    readsHtmlParts(kept) ? htmlPagesOf(job.data.record) : undefined,
+                  );
+                }
               : undefined,
           );
           const listing = found.listing;
@@ -814,7 +878,7 @@ export const knowledgeWork = (
               ...(embedder ? { embedder } : {}),
               ...(conversions
                 ? {
-                    pending: async (files: { sha256: string }[]) => {
+                    pending: async (files: { sha256: string; converter?: string }[]) => {
                       const waiter = {
                         dataset: run.dataset,
                         record: job.data.record,
@@ -832,8 +896,9 @@ export const knowledgeWork = (
                             waiter,
                             undefined,
                             undefined,
-                            undefined,
-                            parts,
+                            file.converter,
+                            // An HTML page waits on its parts (issue 1306).
+                            parts || file.converter === htmlIdentity.name,
                           )) || waiting;
                       if (!waiting)
                         throw new ConversionStoredMeanwhile(
@@ -1133,12 +1198,55 @@ export const knowledgeWork = (
       );
   }
 
+  /**
+   * An HTML page's parts (issue 1306), derived from the bytes its index job kept in Blob storage,
+   * with no fetch: the page a source serves can change between two fetches. A page over
+   * `htmlPartsMaxBytes`, with no body text or that html-parts cannot read, is stored as a refusal, which its documents read as
+   * text; a copy missing from Blob storage is stored as unreachable, so the index job keeps it again.
+   */
+  async function htmlPartsJob(
+    conversions: StoredConversions,
+    key: ConversionTarget,
+    jobKey: string,
+  ) {
+    const found = deps.nativeOutputs?.read
+      ? await deps.nativeOutputs.read(nativeOutputEntry(key))
+      : undefined;
+    // html-parts reads untrusted pages: one it cannot read, such as a page nested too deep, is
+    // refused like a page with no body text and read as text; deriving it again gives the same.
+    const derived = !found
+      ? { failure: 'unreachable' }
+      : found.output.byteLength > (deps.htmlPartsMaxBytes ?? htmlPartsMaxBytes)
+        ? { failure: 'too_large' }
+        : (deriveParts(key, htmlPartsDerivation, () =>
+            htmlParts(new TextDecoder().decode(found.output)),
+          ) ?? { failure: 'conversion_failed' });
+    const body =
+      'units' in derived &&
+      derived.units.some((unit) => unit.parts.some((p) => p.layer === 'body' && p.text !== ''));
+    endParts(
+      await storeDerived(
+        conversions,
+        key,
+        htmlPartsDerivation,
+        'units' in derived && !body ? { failure: 'conversion_failed' } : derived,
+        found?.entry.path,
+        jobKey,
+      ),
+    );
+  }
+
   async function convertFile({ job, run, sender, cancelled }: ConvertJob) {
     deps.bound?.();
     const conversions = deps.conversions;
     // Stored under the converter's version and settings as this worker has them; it also ends the
     // waits under the key the job was sent with (issue 945).
     const key = conversionTarget(job.data.file, converterOf(job.data));
+    // An HTML page's parts need no converter: they are derived from its kept bytes (issue 1306).
+    if (conversions && key.converter === htmlIdentity.name) {
+      if (await cancelled()) return;
+      return htmlPartsJob(conversions, key, jobKeyOf(job));
+    }
     const converter = key.converter === doclingIdentity.name ? deps.docling : deps.converter;
     if (!conversions || !converter)
       throw new Error(`this worker keeps no stored conversions with ${key.converter}`);

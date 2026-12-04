@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { citationPdfUrl } from './kudos.js';
 import { headingLevels } from './heading-levels.js';
 import { extractMainContent, htmlToMarkdown } from './html.js';
+import { htmlParts } from './html-parts.js';
 import { ingestDocuments, type DocumentLoopOptions } from './pipeline.js';
 import { parseFrontmatter, parseSitemapXml } from './website.js';
 
@@ -70,6 +71,25 @@ describe('ingestion parsers on adversarial input', () => {
     expect(htmlToMarkdown('<p>Før<br/>etter <a href="/x" title=\'«a»\'>lenke</a></p>')).toContain(
       'lenke',
     );
+  });
+
+  it('closes self-closed XHTML elements in linear time when tags, quotes or slashes never close', async () => {
+    const xhtml = '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>';
+    const tails = [
+      (n: number) => `<a${' x'.repeat(n)}`,
+      (n: number) => `<a${'/'.repeat(n)}`,
+      (n: number) => `<a"${'"<a"'.repeat(n)}`,
+      (n: number) => '<a/'.repeat(n),
+      (n: number) => `<a${'-'.repeat(n)}`,
+      (n: number) => `<a:${'b'.repeat(n)}`,
+      (n: number) => `<a x="${'/>'.repeat(n)}`,
+    ];
+    for (const tail of tails) await expectLinear((n) => `${xhtml}${tail(n)}`, htmlParts, 40_000);
+  });
+
+  it('derives the parts of a page with many paragraphs, siblings or furniture in linear time', async () => {
+    await expectLinear((n) => `<main>${'<p>Et avsnitt.</p>'.repeat(n)}</main>`, htmlParts, 40_000);
+    await expectLinear((n) => `<main>${'<nav>Meny</nav>'.repeat(n)}</main>`, htmlParts, 120_000);
   });
 
   it('writes tables in linear time when their spans or widths are hostile', async () => {

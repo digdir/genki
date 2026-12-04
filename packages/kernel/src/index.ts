@@ -43,6 +43,7 @@ export {
 export {
   InMemoryOutsideRunRetention,
   InMemoryRetentionStore,
+  InMemoryTaskContentErasure,
   InMemoryThreadErasure,
   minimumRetentionDays,
   outsideRunLogPrefix,
@@ -58,6 +59,7 @@ export {
   type RetentionGroup,
   type RetentionPolicy,
   type RetentionStore,
+  type TaskContentErasure,
   type ThreadCutoff,
   type ThreadErasure,
   type ThreadRetentionStore,

@@ -36,6 +36,7 @@ Rate limits apply per key. `401` means no or bad credentials, `403` a key that m
 | Stop an answer the person asked for         | `POST /v1/tasks/{task}/cancel` with the `genai-task` header value (see Stopping a run)                          |
 | Conversations                               | `GET/POST /api/conversations`, `GET/PUT/DELETE /api/conversations/{id}`                                         |
 | Projects of the caller                      | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{id}`, `PUT /api/conversations/{id}/project`            |
+| «Om deg» and memory of the caller           | `GET/DELETE /api/memory`, `PUT /api/memory/about`, `PUT /api/memory/settings`, `PATCH/DELETE /api/memory/{id}`  |
 | Datasets a service searches, with filters   | `_datasets` on `GET /v1/models` (see Datasets and filters)                                                      |
 | Datasets and the filter fields they declare | `GET /api/datasets`, `GET /api/datasets/{id}`                                                                   |
 | Facet values to build filters               | `GET /api/facets?tenant=&dataset-config-key=&fields=a,b&filter=<json>`                                          |
@@ -277,7 +278,7 @@ A person signed in with their own login can add documents to one of their projec
 
 ### Attached documents
 
-- A service takes documents with the question when `GET /v1/models` shows `_documents` on it: `accepts` (the media types this service takes), `max_bytes` (10 MiB) and `max_count` (5). `_documents.accepts` is authoritative; offer only those types. The platform can read `text/plain`, `text/markdown`, `text/csv`, `application/json`, PDF (`application/pdf`) and Word (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`, .docx), and each service picks its own subset. A PDF or Word file can also be sent as a `file` content part when the service takes documents of its type.
+- A service takes documents with the question when `GET /v1/models` shows `_documents` on it: `accepts` (the media types this service takes), `max_bytes` (10 MiB) and `max_count` (5). `_documents.accepts` is authoritative; offer only those types. The platform can read `text/plain`, `text/markdown`, `text/csv`, `application/json`, PDF (`application/pdf`) and Word (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`, .docx). A service that takes documents takes all of them, PDF and Word only where a worker reads them; a service's own choice of types can come with #36. A PDF or Word file can also be sent as a `file` content part when the service takes documents of its type.
 - A service that accepts audio or images shows `_media: {accepts, max_bytes, max_count}` (10 MiB, 5). Send them in the last user message as `{ "type": "input_audio", "input_audio": { "data": "<base64>", "format": "wav" } }` or `{ "type": "image_url", "image_url": { "url": "data:image/png;base64,..." } }`, with the same errors as documents.
 - A service whose step flow takes a file shows `_files: {accepts, max_bytes, max_count}` (10 MiB, 5 with audio and images). A step-flow file is checked like a document but goes to its step as it is, not read to text. Send it in the last user message as `{ "type": "file", "file": { "filename": "brev.txt", "file_data": "data:text/plain;base64,..." } }`, with the same errors. The step gets it as `{{input.files.0}}`; it is not given to the model as a source.
 - Send them as `genai_documents: [{ "name": "brev.md", "media_type": "text/markdown", "data": "<base64>" }]` on `POST /v1/chat/completions`. Each file's type is checked from its content, not only from `media_type`. A question takes at most 5 files in all, documents, audio, images and file parts together. Errors:
@@ -313,7 +314,7 @@ A person signed in with their own login keeps documents of their own in the orga
 - A `KeptDocument` is `{ id, name, mediaType, size, status, reason?, createdAt, lastUsed }`. `status` is `reading` while the worker reads it, `ready` once it is searched, or `refused` with a `reason`: `document_encrypted`, `document_no_text`, `unsupported_document_type` or `document_conversion_timeout` (still reading after 15 minutes). Poll the list while one is `reading`.
 - PDF, Word (`.docx`), text and Markdown, up to 10 MiB, checked by their content. Over the limit is `413` with code `document_too_large`, another type `415`, a Word file with a password `422` with type `urn:genai:problem:upload-encrypted`. In lockdown a person who may not use models gets `403` with code `model_use_refused`.
 - Where this genki keeps no documents (no database, worker or knowledge server), every call answers `503` with type `urn:genai:problem:kept-documents-unavailable`. Hide «Dine dokumenter» then.
-- A frontend signed in through a registered client, such as the hosted assistant, cannot reach these routes yet: no client channel covers them (#1171). Its person's turns still search the kept documents of that login.
+- A frontend signed in through a registered client, such as the hosted assistant, reaches these routes through its `conversations` channel, for its own login only (#1171). The platform login gives a person another subject in each hosted client, so each hosted assistant has its own set.
 - Reading a document into an answer or opening its file restarts its clock: the nightly retention deletes one unused for `uploads.keptIdleDays` (365 days by default).
 - In an answer, a kept document is cited as «Eget dokument» with its page, never by its name. Its question and answer, and every turn of the same genki conversation (`conversation_id`), are shown to colleagues only when the service sets `uploads.keptTurns: visible`, and never to operators.
 
@@ -443,7 +444,21 @@ Show the plan so the user can change, remove or add a sub-question and change th
 
 ### Memory
 
-Not built yet.
+«Om deg» and what the assistant remembers of the caller in one service ([ADR 0088](adr/0088-a-login-s-memory-in-a-service.md)). Off unless the service has `spec.memory`; learning also waits until the user sets `remember`. Always the caller's own: another login's memory answers the same 404 as one that does not exist. Every route takes `?service=<id>`; a service without `spec.memory` answers `404 memory_off`.
+
+| Route                      | Body                                                                    | Answer                                                                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/memory`          |                                                                         | `{ service, offers: { about, learn }, about: { role?, subjects?, note? }, remember, retentionDays, memories: [{ id, text, project, thread, task, created, updated, lastUsed }] }`, newest first |
+| `PUT /api/memory/about`    | `{ "role"?, "subjects"?, "note"? }` (200, 10 x 60 and 1,000 characters) | `{ about }`                                                                                                                                                                                     |
+| `PUT /api/memory/settings` | `{ "remember": true }`                                                  | `{ remember }`                                                                                                                                                                                  |
+| `PATCH /api/memory/{id}`   | `{ "text" }` (at most 300 characters)                                   | `{ memory }`                                                                                                                                                                                    |
+| `DELETE /api/memory/{id}`  |                                                                         | `{ success: true }`                                                                                                                                                                             |
+| `DELETE /api/memory`       |                                                                         | `{ success: true, forgotten }`: every memory and «Om deg», and the key they were sealed with                                                                                                    |
+
+- Memory is read only for one person: a key needs `X-User-Id` (a frontend bound to the service reaches these routes through its conversations channel), and the service's setting is the one of the environment the request may use, chosen as for a run (prod by default). «Om deg» or an edit that the service's own input rules would refuse answers `400 memory_refused`.
+- Learning needs `genai-memory: learn` on `POST /v1/chat/completions`, which a frontend sends only if it shows «Husket: … · Angre». After such an answer is stored, the server may save at most two short facts from the user's own question, never from the sources. Each carries the `task` of that answer's run, so a frontend can show «Husket: … · Angre» under it once a later `GET /api/memory` lists it; «Angre» is `DELETE /api/memory/{id}`.
+- In a project thread, only memories learnt in that project are used; elsewhere, only those learnt in no project.
+- Memory is context for the answer, never a source: it is not in `sources` or `markers`.
 
 ### Errors
 

@@ -38,6 +38,7 @@ const metadataRoutes = new Set([
   'DELETE /tenants/:tenant/secrets/:name',
   'DELETE /tenants/:tenant/services/:id',
   'DELETE /tenants/:tenant/services/:id/draft',
+  'DELETE /tenants/:tenant/services/:id/memory',
   'DELETE /tenants/:tenant/services/:id/draft/blocks/:publisher/:blockId',
   'DELETE /tenants/:tenant/services/:id/environments/:environment',
   'DELETE /tenants/:tenant/settings/:key',

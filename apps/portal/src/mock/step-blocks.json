@@ -631,28 +631,138 @@
     "ref": "cell-check@1",
     "name": "cell-check",
     "version": "1",
-    "description": "Check each table cell against its own excerpts and empty the unsupported ones (not built yet)",
+    "description": "Check each cell of an extracted row against its own excerpts and empty the ones they don't support",
     "title": {
       "nb": "Sjekk cellene mot kildene",
       "en": "Check the cells against the sources"
     },
     "summary": {
-      "nb": "Kommer: tømmer en tabellcelle som kildene ikke støtter.",
-      "en": "Coming: empties a table cell the sources do not support."
+      "nb": "Tømmer en tabellcelle som utdragene den bygger på ikke støtter.",
+      "en": "Empties a table cell its own excerpts do not support."
     },
     "input": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "row": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "document": {
+          "type": ["string", "null"]
+        },
+        "query": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["row"],
       "additionalProperties": {}
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "labelsFrom": {
+          "default": "values",
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
+          "x-widget": "text"
+        },
+        "temperature": {
+          "default": 0,
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "x-label": {
+            "nb": "Temperatur",
+            "en": "Temperature"
+          },
+          "x-widget": "number"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "citations": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "checked": {
+          "type": "object",
+          "properties": {
+            "cells": {
+              "type": "number"
+            },
+            "supported": {
+              "type": "number"
+            }
+          },
+          "required": ["cells", "supported"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["citations", "evidence", "checked"],
       "additionalProperties": {}
     }
   },
@@ -789,6 +899,25 @@
             "type": "string"
           },
           "additionalProperties": {}
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "document": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": {}
@@ -1748,35 +1877,133 @@
     "ref": "research-figure@1",
     "name": "research-figure",
     "version": "1",
-    "description": "Turn an extracted table into a figure that shows the source of each cell (not built yet)",
+    "description": "Turn an extracted table into a figure that shows the source of each cell, beside the cited summary",
     "title": {
       "nb": "Lag figur med kilder",
       "en": "Make a figure with sources"
     },
     "summary": {
-      "nb": "Kommer: viser en uthentet tabell som figur, med kilden til hver celle.",
-      "en": "Coming: shows an extracted table as a figure, with the source of each cell."
+      "nb": "Viser en uthentet tabell som figur, med kilden til hver celle.",
+      "en": "Shows an extracted table as a figure, with the source of each cell."
     },
     "input": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "table": {},
+        "text": {
+          "type": ["string", "null"]
+        },
+        "citations": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "index": {
+                    "type": "number"
+                  },
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["index", "chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunks": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "chunkId": {
+                    "type": "string"
+                  }
+                },
+                "required": ["chunkId"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["table"],
       "additionalProperties": {}
     },
     "params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Tittel",
+            "en": "Title"
+          },
+          "x-widget": "text"
+        }
+      },
       "additionalProperties": false
     },
     "output": {
       "type": "object",
       "properties": {
         "figure": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "number"
+              },
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["index", "chunkId"],
+            "additionalProperties": {}
+          }
         }
       },
-      "required": ["figure"],
+      "required": ["figure", "text", "chunks", "citations"],
       "additionalProperties": {}
     }
   },
@@ -2244,6 +2471,30 @@
             "required": ["id"],
             "additionalProperties": {}
           }
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "labelsEn": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["items"],
@@ -2401,13 +2652,41 @@
                 "x-widget": "text"
               },
               "label": {
-                "type": "string",
-                "minLength": 1,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "nb": {
+                        "type": "string",
+                        "minLength": 1,
+                        "x-label": {
+                          "nb": "Bokmål",
+                          "en": "Norwegian Bokmål"
+                        },
+                        "x-widget": "text"
+                      },
+                      "en": {
+                        "type": "string",
+                        "minLength": 1,
+                        "x-label": {
+                          "nb": "Engelsk",
+                          "en": "English"
+                        },
+                        "x-widget": "text"
+                      }
+                    },
+                    "required": ["nb", "en"],
+                    "additionalProperties": false
+                  }
+                ],
                 "x-label": {
                   "nb": "Overskrift",
                   "en": "Heading"
-                },
-                "x-widget": "text"
+                }
               },
               "from": {
                 "type": "string",
@@ -2427,6 +2706,25 @@
             "en": "Columns"
           },
           "x-widget": "list"
+        },
+        "labelsFrom": {
+          "default": "values",
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Feltet med verdiene til kolonnene",
+            "en": "Field with the column values"
+          },
+          "x-widget": "text"
+        },
+        "context": {
+          "default": false,
+          "type": "boolean",
+          "x-label": {
+            "nb": "Gi utdragene videre",
+            "en": "Pass the excerpts on"
+          },
+          "x-widget": "toggle"
         }
       },
       "required": ["columns"],
@@ -2452,6 +2750,19 @@
               },
               "label": {
                 "type": "string"
+              },
+              "text": {
+                "type": "object",
+                "properties": {
+                  "nb": {
+                    "type": "string"
+                  },
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": ["nb", "en"],
+                "additionalProperties": false
               }
             },
             "required": ["key", "label"],
@@ -2504,6 +2815,35 @@
             },
             "required": ["index"],
             "additionalProperties": {}
+          }
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chunkId": {
+                "type": "string"
+              }
+            },
+            "required": ["chunkId"],
+            "additionalProperties": {}
+          }
+        },
+        "contextDocs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": ["content", "source"],
+            "additionalProperties": false
           }
         }
       },

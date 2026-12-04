@@ -10,7 +10,7 @@ import {
   type SkippedDocument,
 } from '@genai/adapter-openai';
 import type { Part } from '@genai/contracts';
-import { partsSectionChunks, splitIntoChunksByHeaders, textLayerParts } from '@genai/ingest';
+import { documentPieceLength, documentPiecesOf } from '@genai/ingest';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import { attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
 import {
@@ -44,29 +44,15 @@ const readableTypes = new Set([
   ...convertedTypes,
 ]);
 
-/**
- * The document types a service's question takes: those it accepts that genki reads, PDF and Word
- * only where a worker reads them (`converted`).
- */
+/** Every document type genki reads, not `input.accepts`; PDF and Word only with a worker (#1312). */
 export const runtimeDocumentTypes = (
   spec: unknown,
   { converted = true }: { converted?: boolean } = {},
-): string[] => {
-  const s = (spec ?? {}) as { input?: { accepts?: unknown } };
+): string[] =>
   // `uploads.conversation`, or the old `knowledge.runtimeDocuments` read the same way (#1170 Q11).
-  if (!takesConversationFiles(spec)) return [];
-  const accepts = Array.isArray(s.input?.accepts) ? s.input.accepts : [];
-  return [
-    ...new Set(
-      accepts.flatMap((a) => {
-        const type = typeof a === 'string' ? (a.split(';')[0]?.trim().toLowerCase() ?? '') : '';
-        return readableTypes.has(type) && (converted || !convertedTypes.includes(type))
-          ? [type]
-          : [];
-      }),
-    ),
-  ];
-};
+  takesConversationFiles(spec)
+    ? [...readableTypes].filter((type) => converted || !convertedTypes.includes(type))
+    : [];
 
 export const runtimeMediaTypes = (spec: unknown): string[] => {
   const accepts = (spec as { input?: { accepts?: unknown } } | undefined)?.input?.accepts;
@@ -210,7 +196,7 @@ interface ReadFile {
 type Read = ReadFile | DocumentProblem;
 
 /** The longest piece a too-big conversation file is cut into, in characters (#1170). */
-export const conversationPieceLength = 4000;
+export const conversationPieceLength = documentPieceLength;
 
 const textLength = (parts: Part[]) =>
   parts.reduce(
@@ -220,69 +206,27 @@ const textLength = (parts: Part[]) =>
   );
 
 /**
- * A section's text in slices of at most `max` characters, cut at the last space before the limit
- * when there is one: the section chunker keeps a part longer than its limit whole (#1170).
- */
-const slicesOf = (text: string, max: number): string[] => {
-  const slices: string[] = [];
-  let rest = text;
-  while (rest.length > max) {
-    const space = rest.lastIndexOf(' ', max);
-    const at = space > max / 2 ? space : max;
-    slices.push(rest.slice(0, at));
-    rest = rest.slice(at).trimStart();
-  }
-  return rest ? [...slices, rest] : slices;
-};
-
-/**
- * A too-big file's pieces for the search (#1170 Q17 to Q19): by section from its conversion parts,
- * Docling's when it read the file, or one part a page from a PDF's text layer, keeping the page a
- * piece starts on. A file with neither, Word or text, is cut at its Markdown headings. Every piece
- * starts with the line «file > heading path».
+ * A too-big file's pieces for the search (#1170 Q17 to Q19), cut by the one cutter kept documents
+ * use too (#1309): every piece starts with the line «file > heading path».
  */
 export const conversationPiecesOf = (
   file: Pick<ReadFile, 'name' | 'parts'>,
   units?: readonly ConversionUnit[],
-): ConversationPieces => {
-  const texts = file.parts.flatMap((part) =>
-    part.body.kind === 'text'
-      ? [{ text: part.body.text, page: typeof part.meta?.page === 'number' ? part.meta.page : 0 }]
-      : [],
-  );
-  // A PDF's reading has a page on every part; its text layer is one part a page.
-  const paged = texts.length > 0 && texts.every((t) => t.page > 0);
-  const pages: string[] = [];
-  if (!units && paged) for (const t of texts) pages[t.page - 1] = t.text;
-  const fromParts =
-    units ?? (paged ? textLayerParts(Array.from(pages, (p) => p ?? '')) : undefined);
-  if (fromParts)
-    return {
-      pieces: partsSectionChunks(fromParts, { splitMaxLength: conversationPieceLength })
-        .filter((chunk) => chunk.text.trim() !== '')
-        .flatMap((chunk) =>
-          slicesOf(chunk.text, conversationPieceLength).map((slice) => ({
-            text: `${[file.name, ...chunk.headingPath].join(' > ')}\n\n${slice}`,
-            page: chunk.pageFrom,
-          })),
-        ),
-    };
-  // A file with no parts, Word or text, is cut at its headings (#1170 Q18).
-  const text = texts.map((t) => t.text).join('\n\n');
-  return {
-    pieces: splitIntoChunksByHeaders(
-      { minimumLength: 1, splitMaxLength: conversationPieceLength },
-      text,
-    )
-      .filter((chunk) => chunk.content.trim() !== '')
-      .map((chunk) => {
-        const path = [...chunk.metadata.entries()]
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([, heading]) => heading);
-        return { text: `${[file.name, ...path].join(' > ')}\n\n${chunk.content}` };
-      }),
-  };
-};
+): ConversationPieces => ({
+  pieces: documentPiecesOf(
+    file.parts.flatMap((part) =>
+      part.body.kind === 'text'
+        ? [
+            {
+              text: part.body.text,
+              ...(typeof part.meta?.page === 'number' ? { page: part.meta.page } : {}),
+            },
+          ]
+        : [],
+    ),
+    { ...(units ? { units } : {}), label: file.name },
+  ),
+});
 
 /** The parts `upload.convert` kept beside the upload, when Docling read it (#1170 Q20). */
 const keptUnits = async (blobs: BlobStore, tenant: string, folder: string) => {

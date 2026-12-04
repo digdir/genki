@@ -61,6 +61,7 @@ export type ChangeTopic =
   | 'design'
   | 'gate'
   | 'sourceRule'
+  | 'memory'
   | 'other';
 
 export interface DraftChange {
@@ -126,6 +127,7 @@ const handled = new Set([
   'strategy',
   'knowledge',
   'uploads',
+  'memory',
   'tools',
   'skills',
   'model',
@@ -225,6 +227,13 @@ const specChangesOf = (was: ServiceSpec, now: ServiceSpec): DraftChange[] => {
     )
   )
     out.push({ area: 'other', topic: 'other', kind: 'changed', subject: 'uploads' });
+
+  if (differs('memory'))
+    out.push({
+      area: 'sources',
+      topic: 'memory',
+      kind: was.memory ? (now.memory ? 'changed' : 'removed') : 'added',
+    });
 
   const fieldId = (f: { id?: unknown; label?: unknown }) =>
     typeof f.id === 'string' ? f.id : String(f.label ?? '');

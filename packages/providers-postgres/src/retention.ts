@@ -8,6 +8,7 @@ import {
   type RetentionGroup,
   type RetentionStore,
   type ThreadCutoff,
+  type TaskContentErasure,
   type ThreadErasure,
   type ThreadRetentionStore,
 } from '@genai/kernel';
@@ -172,6 +173,14 @@ export class PostgresThreadRetention implements ThreadRetentionStore {
       await this.keys.erase(cutoff.tenant, threadScope(id), 'retention');
     if (removed.rows.length) await cutoff.onRemoved?.(removed.rows.map((r) => r.id));
     return removed.rows.length;
+  }
+}
+
+export class PostgresTaskContentErasure implements TaskContentErasure {
+  constructor(private readonly keys: ContentKeys) {}
+
+  async erase(tenant: string, task: string): Promise<void> {
+    await this.keys.erase(tenant, JSON.stringify(['task', task]), 'erased');
   }
 }
 

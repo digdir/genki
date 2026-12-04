@@ -2859,7 +2859,7 @@
               "End a knowledge run with VACUUM (ANALYZE), and send a run's documents as fill jobs past knowledge.heavyThreshold",
               "Cancel a knowledge run whose document dead letters reach its pipeline's failure budget",
               'Check that the knowledge server is bound to its platform server, and answer /readyz with 503 while it is not',
-              "Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row (ADR 0077)",
+              "Work kept.read - read a person's kept document with the upload intake's reader, chunk it, embed it through the model gate as the worker's system user, and write it into the organisation's private space, refusing it after 15 minutes; and kept.delete - chunks, then files, then the audit event, then the content key and the row, failing to be tried again while an upload may still store the file of a document whose folder is empty (ADR 0077)",
             ],
             files: [
               'apps/worker/src/main.ts',
@@ -4015,6 +4015,21 @@
                               type: 'string',
                               enum: ['hidden', 'visible'],
                             },
+                          },
+                          additionalProperties: false,
+                        },
+                        memory: {
+                          type: 'object',
+                          properties: {
+                            about: { default: true, type: 'boolean' },
+                            learn: { default: true, type: 'boolean' },
+                            retentionDays: {
+                              default: 180,
+                              type: 'integer',
+                              minimum: 1,
+                              maximum: 365,
+                            },
+                            model: { type: 'string', minLength: 1 },
                           },
                           additionalProperties: false,
                         },
@@ -6919,6 +6934,7 @@
               },
               "Wait out a throttled embedding model in an index job, with one pause per model shared by the worker's jobs (throttledEmbedder)",
               "Chunk a file's stored conversion parts a page a chunk, with no furniture and each chunk's span of the conversion's text (partsUnitChunks, ADR 0055)",
+              'Parts from an HTML or XHTML page (htmlParts, derivation html-parts 1), parsed with parse5 as a browser parses it, a section a unit, with what the extractor leaves out as furniture and a CssSelector for each part (ADR 0055, issue 1306)',
             ],
             files: [
               'packages/ingest/src/throttled-embedder.ts',
@@ -6934,10 +6950,12 @@
               'packages/ingest/src/docling-pages.ts',
               'packages/ingest/src/docling-parts.ts',
               'packages/ingest/src/heading-levels.ts',
+              'packages/ingest/src/html-parts.ts',
               'packages/ingest/src/docling-output.ts',
               'packages/ingest/src/text-layer-parts.ts',
               'packages/ingest/src/parts-unit.ts',
               'packages/ingest/src/parts-section.ts',
+              'packages/ingest/src/document-pieces.ts',
               'packages/ingest/src/docling-walk.ts',
               'packages/ingest/src/docling.ts',
             ],
@@ -7127,7 +7145,10 @@
                               items: {
                                 type: 'object',
                                 properties: {
-                                  id: { type: 'string', enum: ['claim-support', 'trajectory'] },
+                                  id: {
+                                    type: 'string',
+                                    enum: ['claim-support', 'cell-support', 'trajectory'],
+                                  },
                                   model: { type: 'string', minLength: 1 },
                                 },
                                 required: ['id'],
@@ -7471,7 +7492,7 @@
               'Trigger bindings from definitions',
               'Batch fan-out and scoring',
               'Nightly purge of expired task content and envelopes (ADR 0011)',
-              "Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone",
+              "Kept documents (ADR 0077) - a person's own and their projects' own, the kept.read and kept.delete queues, one delete order for every delete, the upload order (row as reading, then file, then job), and the nightly step that deletes documents idle for uploads.keptIdleDays or whose project is gone, and settles a kept document still reading a day after upload (refused when its file is there, deleted when not)",
             ],
             files: [
               'packages/jobs/src/triggers.ts',

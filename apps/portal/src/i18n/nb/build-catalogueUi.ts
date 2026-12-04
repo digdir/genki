@@ -258,6 +258,10 @@ export const catalogueUi = {
     rows: 'Radene i tabellen.',
     pair: 'Kobler rader fra to kilder.',
     columns: 'Kolonnene i tabellen og hvor de hentes fra.',
+    labelsFrom:
+      'Feltet i hver rad som har verdiene til kolonnene som først blir kjent under kjøringen.',
+    context:
+      'Gir utdragene tabellen bygger på videre, så neste steg kan skrive et kildebelagt sammendrag.',
     source: 'Koblingen verktøyet kommer fra.',
     tool: 'Verktøyet steget kaller.',
     arguments: 'Verdiene verktøyet får.',

@@ -1,5 +1,6 @@
 export * from './chunk-document.js';
 export * from './parts-section.js';
+export * from './document-pieces.js';
 export * from './parts-unit.js';
 export * from './chunking.js';
 export * from './converter.js';
@@ -11,6 +12,7 @@ export * from './episerver.js';
 export * from './enrichment.js';
 export * from './folder.js';
 export * from './html.js';
+export * from './html-parts.js';
 export * from './ids.js';
 export * from './index-writer.js';
 export * from './kudos.js';

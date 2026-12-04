@@ -286,8 +286,20 @@
                 <code>SettingsAboutYou</code>: <code>name</code> and <code>organisation</code> from
                 the sign-in, locked; <code>role</code>, <code>subjects</code>, <code>note</code>,
                 <code>remember</code> and <code>memories</code> (groups of what the assistant
-                remembers, with <code>onForget</code> and <code>onEdit</code>), which tailor the
-                answers and bring the page's line and box.
+                remembers, with <code>onForget</code>, <code>onEdit(id, text)</code> as an edit in
+                place with «Lagre» and «Avbryt», and <code>onForgetAll</code> for «Glem alt» after a
+                confirm in place), which tailor the answers and bring the page's line and box.
+                <code>subjects.onAdd(subject)</code> takes a subject typed in place. «Fagområder»
+                has no line of its own: the subjects reach the answer, not the search (ADR 0088).
+              </li>
+              <li>
+                <code>MemoryLine</code>, the «Husket» line under an answer:
+                <code>memories</code> (<code>id</code> and <code>text</code> of what that answer's
+                question taught) and <code>onUndo</code>. Each reads «Husket: …» with «Angre», named
+                by what it forgets, and then «Glemt» as a status. Nothing is drawn when the answer
+                saved nothing. The assembled assistant draws it from <code>/api/memory</code>,
+                matched on the answer's run, and asks again 4 and 10 seconds after the latest
+                answer, since the memory writer runs after it.
               </li>
               <li>
                 <code>SettingsBeta</code>: <code>experiments</code> and
@@ -381,6 +393,26 @@
                     <td><code>--genai-settings-divider-color</code></td>
                     <td><code>--ds-color-neutral-border-subtle</code></td>
                     <td>the line over each row, pinned to neutral, as the shell's dividers</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-settings-inline-gap</code></td>
+                    <td><code>--ds-size-2</code></td>
+                    <td>
+                      between a field and its buttons when a memory or a subject is edited in place,
+                      and in «Glem alt»
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-memory-line-gap</code></td>
+                    <td><code>--ds-size-1</code></td>
+                    <td>between the «Husket» lines, and between a line's words and «Angre»</td>
+                  </tr>
+                  <tr>
+                    <td><code>--genai-memory-line-color</code></td>
+                    <td><code>--ds-color-neutral-text-subtle</code></td>
+                    <td>
+                      the «Husket» line's words, pinned to neutral: a quiet note, not the answer
+                    </td>
                   </tr>
                   <tr>
                     <td><code>--genai-settings-memory-group-font-size</code></td>

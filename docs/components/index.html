@@ -38,9 +38,43 @@
             two variants of one service as a toggle, such as «Rask / Grundig» (ADR 0089).
           </li>
           <li>
+            <strong>4 December 2026:</strong> <a href="documents.html">Documents</a>: «Dine
+            dokumenter» works in the hosted assistant where the service keeps documents: upload, a
+            file going from «Leses» to «Klar» or refused with its reason, and delete after «Slette
+            notat.pdf?». A file sent with a question gets «Lagre i Dine dokumenter», and a cited own
+            document is named by its file name.
+          </li>
+          <li>
+            <strong>4 December 2026:</strong> Documents: a reader's own documents are cut by
+            section, as a conversation file too big for the prompt is, each piece with its heading
+            path and the page it starts on (<a href="https://github.com/digdir/genki/issues/1309"
+              >genki#1309</a
+            >). Pieces are up to 4,000 characters, where a kept document's were about 1,500. A PDF
+            read by its text layer is cut a page at a time, for conversation files too.
+          </li>
+          <li>
+            <strong>4 December 2026:</strong> <a href="footnotes.html">Footnotes</a> draws a figure
+            extracted from the sources: each cell carries the footnote marks of its own excerpts and
+            opens them in «Kilder», an unsupported cell reads «Ikke funnet», and the line under it
+            says the table was extracted by AI (ADR 0087).
+          </li>
+          <li>
             <strong>4 December 2026:</strong> <a href="shell.html">Shell</a> can wear Christmas
             decorations from 1 December to 6 January when the service's theme turns them on: lights
             over the main column, snow on the field and a hat on the reader's avatar.
+          </li>
+          <li>
+            <strong>4 December 2026:</strong> <a href="settings.html">«Om deg»</a> is wired to a
+            service's memory (ADR 0088): role, subjects and a note save as you type, «Endre» edits a
+            memory in place, «Glem» and «Glem alt» forget, and «Husk» turns learning on. A new
+            «Husket: … · Angre» line under an answer shows what it saved. Nothing is drawn for a
+            service without <code>spec.memory</code>.
+          </li>
+          <li>
+            <strong>4 December 2026:</strong> <a href="chat.html">Chat</a>: with «Filer i samtalen»
+            on, «+» lets a person pick every document type genki reads (PDF, Word, text, Markdown,
+            CSV, JSON) in the hosted assistant and the builder's preview, where it let through only
+            <code>.txt</code> for a service whose input is text (#1312).
           </li>
           <li>
             <strong>4 December 2026:</strong> A thread started from a

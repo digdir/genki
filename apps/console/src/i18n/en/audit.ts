@@ -88,6 +88,7 @@ export const audit = {
   actionPrivateNetworksSave: 'Saved private networks',
   actionServiceLifecycle: 'Changed service status',
   actionServiceDelete: 'Deleted service',
+  actionServiceMemoryCleared: 'Deleted memory in a service',
   actionServiceDraftSave: 'Saved service draft',
   actionServiceDraftRebase: 'Updated draft with published changes',
   actionServiceDraftDelete: 'Deleted service draft',

@@ -131,7 +131,11 @@
                 «Dokumenter» and the figures under «Data i figurer». Canvas: dev-figur-1 to -4 on
                 Ready for dev. The portal's «Prøv» panel, Prøveområde and its compare columns draw
                 the same <code>AnswerFigure</code> from <code>@genai/ui-blocks/figure</code>, all of
-                an answer's figures under it rather than after the paragraph.
+                an answer's figures under it rather than after the paragraph. A figure extracted
+                from the sources (<code>origin: extracted</code>, ADR 0087) carries the answer's
+                footnote marks in its cells, each opening its excerpt in «Kilder»; a cell the
+                sources do not support reads «Ikke funnet», and the line under it says «Hentet ut av
+                KI fra kildene. Hver celle viser kilden.»
               </li>
               <li>
                 <code>documentFootnotes</code>: until a service cites excerpts, a footnote that
@@ -758,6 +762,11 @@
                   <td><code>--genai-figure-dialog-width</code></td>
                   <td><code>1080px</code></td>
                   <td>dialog width</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-figure-missing-color</code></td>
+                  <td><code>--ds-color-neutral-text-subtle</code></td>
+                  <td>«Ikke funnet» in a cell</td>
                 </tr>
                 <tr>
                   <td><code>--genai-figure-gap</code></td>

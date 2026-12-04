@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-12-04 (built for `state-organisation@1` and `state-accounts@1`; the portal's playground and testutgave preview carry figures since 2026-12-04)
 
-Left: the step in «Fremgangsmåte» that links to a figure, a register lookup in the sources panel, figures from step flows and remote strategies, figures in A2A, MCP and REST (there the answer's «(figur N)» has nothing to point at), and colours per category in the chart.
+Left: the step in «Fremgangsmåte» that links to a figure, a register lookup in the sources panel, figures from remote strategies, figures in A2A, MCP and REST (there the answer's «(figur N)» has nothing to point at), and colours per category in the chart.
 
 ## Context
 
@@ -28,6 +28,6 @@ A tool such as `state-organisation@1` or `state-accounts@1` returns exact data: 
 
 - A new tool that returns data worth seeing adds `figures`; the agent loop and the frontend contract need no change for it.
 - Answers made before this release have no figures, and a stored message keeps the figures it had.
-- Only the agent loop passes figures on. A step flow or a remote strategy gives none yet.
+- The agent loop passes a tool's figures on, and a step flow a block's (`research-figure@1`, ADR 0087). A remote strategy gives none yet.
 - Only `POST /v1/chat/completions`, the stored conversation and the playground carry figures. A2A, MCP and REST get the answer text only, so a «(figur N)» in it points at nothing until they carry them too.
 - Numbers in a figure are display values: `state-accounts@1` rounds thousandths to whole kroner exactly, and the exact amounts stay in the tool's text to the model.

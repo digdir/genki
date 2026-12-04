@@ -428,7 +428,7 @@ const newServiceTemplate = tool({
       { query: { kind: 'Service' } },
     );
     return {
-      text: `${stringify(definition)}\nFields: riskClass is minimal, limited or high, and a person confirms limited and high in the portal. model.residency must allow where the model runs (list_models). strategy is one of describe_strategy. knowledge.datasets lists the datasets to search. input.accepts lists the media types a run may send.`,
+      text: `${stringify(definition)}\nFields: riskClass is minimal, limited or high, and a person confirms limited and high in the portal. model.residency must allow where the model runs (list_models). strategy is one of describe_strategy. knowledge.datasets lists the datasets to search. input.accepts lists the media types a run may send; with uploads.conversation on, a question also takes every document type genki reads.`,
       data: { definition },
     };
   },

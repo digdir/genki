@@ -16,6 +16,7 @@ import {
   guestQuota,
   guestRunEnded,
   guestRunKey,
+  guestRunNotStarted,
   GuestRunSlots,
   InMemoryAppGuests,
   inviteCodeHash,
@@ -534,6 +535,14 @@ describe('redeeming an invite at login', () => {
     expect(await store.guests(digdir, 'klarsprak-host')).toEqual([]);
   });
 
+  it('refuses a guest who joined with ID once the app lets only invited guests in, before any sweep', async () => {
+    const store = new InMemoryAppGuests();
+    const anyone = { ...login, nationalId: true };
+    await directoryWith(store).access(definition('anyone-with-id'))?.find(anyone);
+
+    expect(await directoryWith(store).access(definition('invited'))?.find(anyone)).toBeUndefined();
+  });
+
   it('keeps an anyone-with-id guest past its end date out', async () => {
     const store = new InMemoryAppGuests();
     const anyone = { ...login, nationalId: true };
@@ -832,6 +841,186 @@ describe('deleting guests', () => {
     expect(await guests.invites(digdir, 'klarsprak-host')).toEqual([]);
   });
 
+  it('keeps the old login mode when ending the guests fails on a whole-client save, so a retry ends them', async () => {
+    const { call, guests } = await withGuests();
+    const removeGuests = guests.removeGuests.bind(guests);
+    guests.removeGuests = async () => {
+      throw new Error('database down');
+    };
+    const save = () =>
+      call(`/tenants/${digdir}/clients/klarsprak-host`, {
+        method: 'PUT',
+        as: 'kari',
+        body: app({ login: { mode: 'invited', guestLimit: limit } }),
+      });
+
+    expect((await save()).status).toBeGreaterThanOrEqual(500);
+    expect((await left(guests)).sort()).toEqual(['anyone-with-id', 'invite']);
+    guests.removeGuests = removeGuests;
+    expect((await save()).status).toBe(200);
+    expect(await left(guests)).toEqual(['invite']);
+  });
+
+  it('keeps the old login mode when ending the guests fails on a mode change, so a retry ends them', async () => {
+    const { login: setMode, guests } = await withGuests();
+    const removeGuests = guests.removeGuests.bind(guests);
+    guests.removeGuests = async () => {
+      throw new Error('database down');
+    };
+
+    expect((await setMode({ mode: 'invited', guestLimit: limit })).status).toBeGreaterThanOrEqual(
+      500,
+    );
+    guests.removeGuests = removeGuests;
+    expect((await setMode({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    expect(await left(guests)).toEqual(['invite']);
+  });
+
+  it('ends a guest who joins with ID during the switch to invited once the switch completes', async () => {
+    const { call, guests } = await withGuests();
+    const removeGuests = guests.removeGuests.bind(guests);
+    let first = true;
+    guests.removeGuests = async (...args) => {
+      const removed = await removeGuests(...args);
+      if (first) {
+        first = false;
+        await guests.join({
+          id: 'in-the-window',
+          tenant: digdir,
+          client: 'klarsprak-host',
+          personKey: 'person-c',
+          issuer: login.issuer,
+          addedAt: at.toISOString(),
+          addedBy: 'anyone-with-id',
+        });
+      }
+      return removed;
+    };
+
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ login: { mode: 'invited', guestLimit: limit } }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(await left(guests)).toEqual(['invite']);
+  });
+
+  it('ends in the sweep any guest the Client’s current mode no longer lets in', async () => {
+    const store = new InMemoryAppGuests();
+    const add = (id: string, client: string, addedBy: string) =>
+      store.join({
+        id,
+        tenant: digdir,
+        client,
+        personKey: `person-${id}`,
+        issuer: login.issuer,
+        addedAt: at.toISOString(),
+        addedBy,
+      });
+    await add('joined', 'invited-app', 'anyone-with-id');
+    await add('invited', 'invited-app', 'invite');
+    await add('org', 'org-app', 'invite');
+    await add('open', 'open-app', 'anyone-with-id');
+
+    const swept = await sweepGuests({ store, now: () => at }, at, async () => [
+      { tenant: digdir, client: 'invited-app', mode: 'invited' },
+      { tenant: digdir, client: 'org-app', mode: 'organisation' },
+      { tenant: digdir, client: 'open-app', mode: 'anyone-with-id' },
+    ]);
+
+    expect(swept.erased).toBe(2);
+    expect((await store.guests(digdir, 'invited-app')).map((g) => g.id)).toEqual(['invited']);
+    expect(await store.guests(digdir, 'org-app')).toEqual([]);
+    expect((await store.guests(digdir, 'open-app')).map((g) => g.id)).toEqual(['open']);
+  });
+
+  const joinAt = (store: InMemoryAppGuests, id: string, client: string, addedAt = at) =>
+    store.join({
+      id,
+      tenant: digdir,
+      client,
+      personKey: `person-${id}`,
+      issuer: login.issuer,
+      addedAt: addedAt.toISOString(),
+      addedBy: 'anyone-with-id',
+    });
+
+  it('spares in the sweep a guest who joined after the app list was read', async () => {
+    const store = new InMemoryAppGuests();
+    await joinAt(store, 'before', 'switched-app');
+
+    await sweepGuests({ store, now: () => at }, at, async () => {
+      await joinAt(store, 'after', 'switched-app', new Date(at.getTime() + 1000));
+      return [{ tenant: digdir, client: 'switched-app', mode: 'invited' }];
+    });
+
+    expect((await store.guests(digdir, 'switched-app')).map((g) => g.id)).toEqual(['after']);
+  });
+
+  it('drops in the sweep the invites of an app that lets no guests in', async () => {
+    const store = new InMemoryAppGuests();
+    await store.addInvite(invite(newInviteCode(), { client: 'org-app' }));
+    await store.addInvite(invite(newInviteCode(), { id: 'invite-2', client: 'invited-app' }));
+
+    await sweepGuests({ store, now: () => at }, at, async () => [
+      { tenant: digdir, client: 'org-app', mode: 'organisation' },
+      { tenant: digdir, client: 'invited-app', mode: 'invited' },
+    ]);
+
+    expect(await store.invites(digdir, 'org-app')).toEqual([]);
+    expect(await store.invites(digdir, 'invited-app')).toHaveLength(1);
+  });
+
+  it('still erases ended guests in the sweep when the hosted apps cannot be listed, and warns', async () => {
+    const store = new InMemoryAppGuests();
+    await joinAt(store, 'removed', 'any-app');
+    await store.removeGuest(digdir, 'any-app', 'removed', at);
+    const warnings: string[] = [];
+
+    const swept = await sweepGuests(
+      { store, now: () => at, warn: (message) => warnings.push(message) },
+      at,
+      async () => {
+        throw new Error('database down');
+      },
+    );
+
+    expect(swept).toMatchObject({ erased: 1, failed: 1 });
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('warns with only the app when guests who joined during a mode change cannot be marked removed', async () => {
+    const store = new InMemoryAppGuests();
+    await joinAt(store, 'joined', 'klarsprak-host');
+    const removeGuests = store.removeGuests.bind(store);
+    let calls = 0;
+    store.removeGuests = async (...args) => {
+      calls += 1;
+      if (calls > 1) throw new Error('database down');
+      return removeGuests(...args);
+    };
+    const warned: unknown[] = [];
+
+    const finish = await endGuestsOnModeChange(
+      { store, now: () => at, warn: (message, fields) => warned.push({ message, fields }) },
+      digdir,
+      'klarsprak-host',
+      'anyone-with-id',
+      'invited',
+    );
+    await finish?.();
+
+    expect(warned).toEqual([
+      {
+        message: expect.any(String) as string,
+        fields: { tenant: digdir, client: 'klarsprak-host' },
+      },
+    ]);
+    expect((await store.ended(at, 10)).filter((g) => !g.erasedAt)).toEqual([]);
+  });
+
   it('cuts every guest off when the app leaves the guest modes even when erasing fails, and leaves the rest to the sweep', async () => {
     const store = new InMemoryAppGuests();
     for (const id of ['g1', 'g2'])
@@ -1025,6 +1214,28 @@ describe('limits per guest', () => {
     slots.release(guestKey, 'r1');
     expect(await check(run('r2'))).toBe(guestLimitReached);
     expect(slots.take(guestKey, 'r3')).toBe(true);
+  });
+
+  it('gives a run slot back when counting the question fails', async () => {
+    const slots = new GuestRunSlots(1);
+    const store = new InMemoryAppGuests();
+    store.admitQuestion = async () => {
+      throw new Error('database down');
+    };
+    const check = quota(store, { questionsPerDay: 10 }, slots);
+
+    await expect(check(run('r1'))).rejects.toThrow('database down');
+    expect(slots.take(guestKey, 'r2')).toBe(true);
+  });
+
+  it('gives a run slot back when the admitted run fails to start', async () => {
+    const slots = new GuestRunSlots(1);
+    const check = quota(new InMemoryAppGuests(), { questionsPerDay: 10 }, slots);
+    expect(await check(run('r1'))).toBeUndefined();
+
+    guestRunNotStarted(slots, { tenant: digdir, task: 'r1', principal: guest });
+
+    expect(slots.take(guestKey, 'r2')).toBe(true);
   });
 
   it('refuses every guest once the app no longer lets guests in', async () => {

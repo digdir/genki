@@ -70,6 +70,8 @@ export interface KernelOptions {
   ports: Record<string, PortProvider>;
   policy: PolicyDecisionPoint;
   quota?: QuotaCheck;
+  /** Gives back what `quota` held for a run that then failed to start. */
+  quotaReturned?: (run: { tenant: string; task: string; principal: Principal }) => void;
   log?: EventLog;
   tasks?: TaskStore;
   state?: StateStore;
@@ -903,21 +905,27 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       );
     }
     live.set(l.task.id, l);
-    await persist(l);
-    await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
-    await emit(
-      l,
-      {
-        type: 'kernel.task.input',
-        data: {
-          input,
-          ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+    try {
+      await persist(l);
+      await emit(l, { type: 'kernel.task.status', data: { status: 'queued' } }, 'kernel');
+      await emit(
+        l,
+        {
+          type: 'kernel.task.input',
+          data: {
+            input,
+            ...(invokeOptions.evaluation ? { evaluation: invokeOptions.evaluation } : {}),
+          },
+          audience: 'audit',
         },
-        audience: 'audit',
-      },
-      principalRef(principal),
-    );
-    await persist(l);
+        principalRef(principal),
+      );
+      await persist(l);
+    } catch (error) {
+      live.delete(l.task.id);
+      if (!parent) options.quotaReturned?.({ tenant, task: taskId, principal });
+      throw error;
+    }
 
     const run = runFor(l, 0);
     runInBackground(l, () => strategy.run(contextFor(l), input, capability.config));

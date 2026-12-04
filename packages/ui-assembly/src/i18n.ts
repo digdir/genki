@@ -33,6 +33,7 @@ const nbAssembly = defineNamespace({
   fieldFollowUpPlaceholder: 'Spør videre …',
   // Under an answer, a file of the conversation too long to read whole (#1170).
   searchedFile: 'Søkte i {name}: for lang til å leses hel.',
+  memoryFromThreads: 'Fra tråder',
   readingFile: '{name} leses fortsatt',
   approachEmpty: 'Fremgangsmåten vises her når du stiller et spørsmål.',
   approachNotKept:
@@ -94,6 +95,7 @@ const enAssembly = {
   fieldFollowUp: 'Ask a follow-up',
   fieldFollowUpPlaceholder: 'Ask a follow-up …',
   searchedFile: 'Searched {name}: too long to read whole.',
+  memoryFromThreads: 'From threads',
   readingFile: '{name} is still being read',
   approachEmpty: 'The approach shows here when you ask a question.',
   approachNotKept:

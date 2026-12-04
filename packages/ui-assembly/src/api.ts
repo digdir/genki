@@ -32,6 +32,7 @@ import type {
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
 import type { StepFrame } from './procedure.js';
+import type { MemoryApi, MemoryView } from './memory.js';
 import type { AssistantFeedback } from './useAssistant.js';
 
 export interface AnswerData {
@@ -111,6 +112,18 @@ export interface ProjectDocumentsApi {
   remove(projectId: string, id: string): Promise<void>;
 }
 
+/** The reader's own kept documents, «Dine dokumenter» (#1169, #1171). */
+export interface KeptDocumentsApi {
+  /** The largest file taken, in bytes, as the service's interface gives it. */
+  maxBytes: number;
+  /** How often rows still being read are asked about again, in milliseconds; 3 s by default. */
+  pollMs?: number | undefined;
+  list(): Promise<OwnDocument[]>;
+  /** The new row, `reading`; a refusal rejects with a `DocumentUploadError` that says why. */
+  upload(file: File): Promise<OwnDocument>;
+  remove(id: string): Promise<void>;
+}
+
 /** An upload genki refused, with the reason a row shows. */
 export class DocumentUploadError extends Error {
   constructor(readonly reason: UploadError) {
@@ -164,6 +177,8 @@ export interface AssistantApi {
   loadAbout(dataset: DatasetRef, documentId: string): Promise<readonly string[] | undefined>;
   /** Makes the thread first when there is none, then asks into it, as kunnskapsassistenten does. */
   ask(params: AskParams): AsyncGenerator<StreamEvent, void>;
+  /** «Om deg» and what the assistant remembers, for a service with `spec.memory`. */
+  memory?: MemoryApi | undefined;
 }
 
 export class HttpError extends Error {
@@ -622,6 +637,8 @@ export interface GenkiApi extends AssistantApi {
   projects: ProjectsApi;
   /** «Egne dokumenter» in projects, for a service whose interface gives `ownDocuments`. */
   projectDocuments(limits: { maxBytes: number }): ProjectDocumentsApi;
+  /** «Dine dokumenter», for a service whose interface gives `ownDocuments`. */
+  keptDocuments(limits: { maxBytes: number }): KeptDocumentsApi;
   documentFile(
     documentId: string,
     signal: AbortSignal,
@@ -691,7 +708,15 @@ export const createGenkiApi = ({
     new Headers(init?.headers).forEach((value, name) => merged.set(name, value));
     return request(input, { ...init, headers: merged });
   };
-  const client = createClient({ baseUrl, fetch: send });
+  // The assistant shows «Husket · Angre» under an answer, so only its turns may teach memory.
+  const askClient = createClient({
+    baseUrl,
+    fetch: (input, init) => {
+      const merged = new Headers(init?.headers);
+      merged.set('genai-memory', 'learn');
+      return send(input, { ...init, headers: merged });
+    },
+  });
   const corpusProfile = (key: string | undefined) => (key ? profile?.corpora?.[key] : undefined);
   // A thread that names no collection is read in the profile's, when it describes only one.
   const threadProfile = (key: string | undefined) => {
@@ -772,16 +797,32 @@ export const createGenkiApi = ({
     },
     moveThread,
   };
-  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
-    maxBytes,
-    list: async (projectId) =>
-      (await getJson<{ data: KeptDocument[] }>(`${projectPath(projectId)}/documents`)).data.map(
-        ownDocumentOf,
-      ),
-    upload: async (projectId, file) => {
+  const memoryPath = (service: string, id?: string) =>
+    `/api/memory${id === undefined ? '' : `/${encodeURIComponent(id)}`}?service=${encodeURIComponent(service)}`;
+  const memory: MemoryApi = {
+    load: async (service) => {
+      try {
+        return await getJson<MemoryView>(memoryPath(service));
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return undefined;
+        throw error;
+      }
+    },
+    saveAbout: (service, about) =>
+      sendJson('PUT', `/api/memory/about?service=${encodeURIComponent(service)}`, about),
+    setRemember: (service, remember) =>
+      sendJson('PUT', `/api/memory/settings?service=${encodeURIComponent(service)}`, { remember }),
+    edit: (service, id, text) => sendJson('PATCH', memoryPath(service, id), { text }),
+    forget: (service, id) => sendJson('DELETE', memoryPath(service, id)),
+    forgetAll: (service) => sendJson('DELETE', memoryPath(service)),
+  };
+  /** The rows of one place genki keeps documents in: a project's, or «Dine dokumenter». */
+  const keptPlace = (path: string) => ({
+    list: async () => (await getJson<{ data: KeptDocument[] }>(path)).data.map(ownDocumentOf),
+    upload: async (file: File) => {
       const body = new FormData();
       body.append('file', file, file.name);
-      const response = await send(`${baseUrl}${projectPath(projectId)}/documents`, {
+      const response = await send(`${baseUrl}${path}`, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         body,
@@ -789,8 +830,17 @@ export const createGenkiApi = ({
       if (!response.ok) throw new DocumentUploadError(uploadErrorOf(await httpError(response)));
       return ownDocumentOf((await response.json()) as KeptDocument);
     },
-    remove: (projectId, id) =>
-      sendJson('DELETE', `${projectPath(projectId)}/documents/${encodeURIComponent(id)}`),
+    remove: (id: string) => sendJson('DELETE', `${path}/${encodeURIComponent(id)}`),
+  });
+  const projectDocuments = ({ maxBytes }: { maxBytes: number }): ProjectDocumentsApi => ({
+    maxBytes,
+    list: (projectId) => keptPlace(`${projectPath(projectId)}/documents`).list(),
+    upload: (projectId, file) => keptPlace(`${projectPath(projectId)}/documents`).upload(file),
+    remove: (projectId, id) => keptPlace(`${projectPath(projectId)}/documents`).remove(id),
+  });
+  const keptDocuments = ({ maxBytes }: { maxBytes: number }): KeptDocumentsApi => ({
+    maxBytes,
+    ...keptPlace('/api/kept-documents'),
   });
 
   const fileDataset = (documentId: string) => {
@@ -830,7 +880,9 @@ export const createGenkiApi = ({
     renameThread: (thread, title) => sendJson('PUT', conversationPath(thread), { title }),
     deleteThread: (thread) => sendJson('DELETE', conversationPath(thread)),
     projects,
+    memory,
     projectDocuments,
+    keptDocuments,
 
     loadModels: async () => (await getJson<{ data: ModelRow[] }>('/v1/models')).data,
 
@@ -1029,7 +1081,7 @@ export const createGenkiApi = ({
           if (conversationId) yield { type: 'conversation', conversationId };
         }
       }
-      yield* client.stream(
+      yield* askClient.stream(
         {
           service: params.model,
           question: params.question,

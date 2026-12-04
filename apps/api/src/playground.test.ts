@@ -1085,7 +1085,7 @@ describe('the playground', () => {
       });
       const wrongType = await run({
         setup: draft(takingFiles()),
-        input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+        input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
       });
 
       expect([none.status, wrongType.status]).toEqual([415, 415]);
@@ -1104,14 +1104,18 @@ describe('the playground', () => {
           },
           body: JSON.stringify({
             setup: draft(takingFiles()),
-            input: { text: 'Hvem søker?', files: [file('data.csv', 'a,b', 'text/csv')] },
+            input: { text: 'Hvem søker?', files: [file('arkiv.zip', 'PK', 'application/zip')] },
           }),
         });
         return JSON.stringify(await res.json());
       };
 
-      expect(await refusal('nb')).toContain('data.csv: tjenesten tar ikke filer av typen text/csv');
-      expect(await refusal('en')).toContain('data.csv: the service takes no text/csv files');
+      expect(await refusal('nb')).toContain(
+        'arkiv.zip: tjenesten tar ikke filer av typen application/zip',
+      );
+      expect(await refusal('en')).toContain(
+        'arkiv.zip: the service takes no application/zip files',
+      );
     });
 
     it("a file too long to read whole is refused in the caller's language", async () => {

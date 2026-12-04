@@ -2,6 +2,8 @@ import {
   blankEndOf,
   blankPage,
   conversionKey,
+  htmlConverter,
+  htmlPartsDerivation,
   isPartsDerivation,
   isPartsKey,
   partsDerivations,
@@ -130,6 +132,16 @@ const unitBatch = 200;
 
 const partsNames = [...new Set(partsDerivations.map((d) => d.name))];
 
+/**
+ * The parts a wait on parts is over with: an HTML page's only with `html-parts`, which its index job
+ * reads, and another file's with any parts but those (issue 1306), so a refusal of the same bytes
+ * by another converter never ends a wait its index job would only start again.
+ */
+const partsEnding = (converter: string) =>
+  converter === htmlConverter.converter
+    ? [htmlPartsDerivation.name]
+    : partsNames.filter((name) => name !== htmlPartsDerivation.name);
+
 /** Stored conversions on the knowledge server, as the worker's writer role reaches them (ADR 0042). */
 export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
   find: async (sha256, accepted) => {
@@ -184,14 +196,15 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
     const run = async (client: RecordTransaction) => {
       await lock(client, key);
       // A wait on parts is over once the file has parts of any converter, as a parts pipeline
-      // accepts them; a wait on pages, once it has this converter's pages (issue 635).
+      // accepts them, but an HTML page's only with html-parts (issue 1306); a wait on pages, once
+      // it has this converter's pages (issue 635).
       const { rows } = target.parts
         ? await client.query(
             `select 1 from src_conversions
               where sha256 = $1 and failure is distinct from 'unreachable'
                 and derivation = any($2::text[])
               limit 1`,
-            [target.sha256, partsNames],
+            [target.sha256, partsEnding(target.converter)],
           )
         : await client.query(
             `select 1 from src_conversions

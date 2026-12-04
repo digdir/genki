@@ -1,0 +1,211 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata:
+  tenant: '991825827'
+  id: deep-research
+  name: Dyp gjennomgang
+spec:
+  purpose: >-
+    Finner dokumentene spørsmålet gjelder, leser hvert av dem og setter funnene opp i en tabell der
+    hver celle viser kilden sin, med et kort oppsummert svar over
+  settings:
+    type: object
+    properties:
+      maxDocuments:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+        x-label:
+          nb: Høyst antall dokumenter
+          en: Most documents
+        x-order: 1
+      columns:
+        type: array
+        maxItems: 8
+        items:
+          type: string
+        x-label:
+          nb: Kolonner
+          en: Columns
+        x-help:
+          nb: Tomt betyr at kolonnene velges ut fra spørsmålet.
+          en: Empty means the columns are chosen from the question.
+        x-order: 2
+      columnsEn:
+        type: array
+        maxItems: 8
+        items:
+          type: string
+        x-label:
+          nb: Kolonnene på engelsk
+          en: Columns in English
+        x-help:
+          nb: Samme rekkefølge som Kolonner. Vises på engelske skjermer.
+          en: Same order as Columns. Shown on English screens.
+        x-order: 3
+        x-advanced: true
+  technique:
+    origin: deep-research@1
+    purpose: documents
+    trigger: question
+    output: answer
+    presets:
+      - id: standard
+        title: { nb: Standard, en: Standard }
+        default: true
+        settings: { maxDocuments: 20 }
+      - id: bred
+        title: { nb: Bred, en: Broad }
+        settings: { maxDocuments: 50 }
+  steps:
+    - id: search
+      name: Søk etter dokumentene
+      block: retrieve@1
+      input:
+        query: '{{input.query}}'
+        history: '{{input.history}}'
+    - id: ranked
+      name: Ranger treffene
+      block: rerank@1
+      input:
+        query: '{{input.query}}'
+        chunks: '{{search.chunks}}'
+    - id: find
+      name: Velg dokumentene
+      block: documents@1
+      input:
+        chunks: '{{ranked.chunks}}'
+      params:
+        limit: '{{settings.maxDocuments}}'
+    - id: propose
+      name: Velg kolonnene
+      switchOn: settings.columns.0 ?? ''
+      cases:
+        - when: ''
+          steps:
+            - id: proposed
+              name: Foreslå kolonnene
+              block: extract@1
+              input:
+                prompt: >-
+                  Choose the columns of a table that answers the question below, one row per
+                  document. Give two to five short column names, each in Norwegian bokmål (nb)
+                  and English (en), without a column for the document itself. Use the names the
+                  question gives, if it gives any.
+
+
+                  Question: {{input.query}}
+              params:
+                name: columns
+                temperature: 0
+                schema:
+                  type: object
+                  properties:
+                    columns:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          nb: { type: string }
+                          en: { type: string }
+                        required: [nb, en]
+                        additionalProperties: false
+                  required: [columns]
+                  additionalProperties: false
+    - id: each
+      name: Les hvert dokument
+      onError: skip
+      forEach:
+        in: find.documents
+        as: doc
+        steps:
+          - id: read
+            name: Les dokumentet
+            block: read-document@1
+            input:
+              document: '{{doc.id}}'
+              query: '{{input.query}}'
+            params:
+              topK: 8
+          - id: row
+            name: Hent ut én rad
+            block: extract@1
+            input:
+              prompt: >-
+                Fill one row of a table for the document «{{doc.title}}». The columns are, in
+                this order: {{proposed.columns ?? settings.columns}}. Give exactly one short
+                value per column, in the same order, in the language of the question. Leave a
+                value empty when the excerpts do not say it.
+
+
+                Question: {{input.query}}
+              chunks: '{{read.chunks}}'
+            params:
+              name: row
+              temperature: 0
+              schema:
+                type: object
+                properties:
+                  values:
+                    type: array
+                    items: { type: string }
+                required: [values]
+                additionalProperties: false
+          - id: check
+            name: Sjekk cellene mot kildene
+            block: cell-check@1
+            input:
+              row: '{{row}}'
+              chunks: '{{read.chunks}}'
+              labels: '{{proposed.columns ?? settings.columns}}'
+              document: '{{doc.title}}'
+              query: '{{input.query}}'
+    - id: table
+      name: Sett opp tabellen
+      block: table@1
+      input:
+        items: '{{each}}'
+        documents: '{{find.documents}}'
+        labels: '{{proposed.columns ?? settings.columns}}'
+        labelsEn: '{{settings.columnsEn}}'
+      params:
+        context: true
+        columns:
+          - { key: document, label: { nb: Dokument, en: Document }, from: document.title }
+    - id: summary
+      name: Skriv oppsummeringen
+      block: synthesize@1
+      input:
+        query: '{{input.query}}'
+        contextDocs: '{{table.contextDocs}}'
+      params:
+        answerLength: short
+        generationPrompt: >-
+          A table under your answer shows what each document says, with a source for every
+          cell. Write a short summary of what the documents say together about the question, in
+          two to four sentences, in the language of the question. Cite the numbered excerpts with
+          [N]. Do not repeat the table row by row; refer to it as «(figur 1)».
+
+
+          Excerpts:
+
+          {context}
+
+
+          Question: {question}
+    - id: figure
+      name: Lag figuren
+      block: research-figure@1
+      input:
+        table: '{{table}}'
+        text: '{{summary.response}}'
+        citations: '{{summary.citations}}'
+    - id: answer
+      name: Svar
+      block: answer@1
+      input:
+        text: '{{figure.text}}'
+        chunks: '{{figure.chunks}}'
+        citations: '{{figure.citations}}'
+        meta: { citeBy: excerpt }

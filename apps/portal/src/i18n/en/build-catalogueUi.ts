@@ -259,6 +259,9 @@ export const catalogueUi: Translation<typeof nb> = {
     rows: "The table's rows.",
     pair: 'Matches rows from two sources.',
     columns: "The table's columns and where they come from.",
+    labelsFrom: 'The field in each row that holds the values of columns known only at run time.',
+    context:
+      'Passes on the excerpts the table rests on, so the next step can write a cited summary.',
     source: 'The connection the tool comes from.',
     tool: 'The tool the step calls.',
     arguments: 'The values passed to the tool.',

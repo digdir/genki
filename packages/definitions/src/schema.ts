@@ -230,7 +230,7 @@ export const serviceSpec = z.strictObject({
   // Where a person's uploads go (ADR 0077). `conversation`: the service takes files sent with a
   // question, kept for that conversation; one too big for the prompt is searched there (#1170). It
   // means what `knowledge.runtimeDocuments` means, which is read the same way until a later release
-  // drops it; the types stay in `input.accepts` until #36. `kept`: the service searches each
+  // drops it; it takes every type genki reads, whatever `input.accepts` says (#1312). `kept`: the service searches each
   // person's own kept documents («Dine dokumenter») beside its datasets. `keptTurns`: whether
   // colleagues with Administrere tjenester see the question and answer of a turn that read one;
   // operators and trace sinks never do.
@@ -239,6 +239,15 @@ export const serviceSpec = z.strictObject({
       conversation: z.boolean().default(false),
       kept: z.boolean().default(false),
       keptTurns: z.enum(['hidden', 'visible']).default('hidden'),
+    })
+    .optional(),
+  // Memory across conversations (ADR 0088); absent means off.
+  memory: z
+    .strictObject({
+      about: z.boolean().default(true),
+      learn: z.boolean().default(true),
+      retentionDays: z.number().int().min(1).max(365).default(180),
+      model: z.string().min(1).optional(),
     })
     .optional(),
   tools: z.array(tool).default([]),

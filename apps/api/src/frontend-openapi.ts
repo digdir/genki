@@ -1,6 +1,7 @@
 import { createRoute, z, type RouteConfig } from '@hono/zod-openapi';
 import type { PlatformModuleFactory } from './platform-modules.js';
 import { keptDocumentRoutes } from './openapi/kept-documents.js';
+import { memoryRoutes } from './openapi/memory.js';
 
 const V1Error = z
   .object({
@@ -1002,6 +1003,7 @@ export const frontendOpenApiModule: PlatformModuleFactory = () => ({
     const registry = (app as { openAPIRegistry?: { registerPath(r: RouteConfig): void } })
       .openAPIRegistry;
     if (registry)
-      for (const route of [...frontendRoutes, ...keptDocumentRoutes]) registry.registerPath(route);
+      for (const route of [...frontendRoutes, ...keptDocumentRoutes, ...memoryRoutes])
+        registry.registerPath(route);
   },
 });

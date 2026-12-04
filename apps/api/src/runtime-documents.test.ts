@@ -34,6 +34,9 @@ import { documentTypes, modelRowsFromDefinition } from '@genai/ui-blocks/builder
 import { digdir, files, klarsprak } from './testkit.js';
 import { kernelTaskReader, toTimeline } from './timeline.js';
 
+// The text types the API reads itself; PDF and Word need a worker.
+const textTypes = ['text/plain', 'text/markdown', 'text/csv', 'application/json'];
+
 const servers: FakeServer[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.close()));
@@ -182,7 +185,7 @@ const ask = (documents: unknown) => ({
 });
 
 describe('documents an employee attaches to a question', () => {
-  it('offers only types it can read, PDF and Word too, and only when the service takes runtime documents', () => {
+  it('offers every type it can read, PDF and Word too, whatever input.accepts says, and only when the service takes runtime documents', () => {
     expect(
       runtimeDocumentTypes({
         knowledge: { runtimeDocuments: true },
@@ -190,8 +193,24 @@ describe('documents an employee attaches to a question', () => {
           accepts: ['text/plain', 'application/pdf', 'image/png', 'text/markdown; charset=utf-8'],
         },
       }),
-    ).toEqual(['text/plain', 'application/pdf', 'text/markdown']);
+    ).toEqual([...textTypes, pdfType, docxType]);
     expect(runtimeDocumentTypes({ input: { accepts: ['text/plain'] } })).toEqual([]);
+  });
+
+  it('with files in the conversation on, a person can pick PDF and Word though input.accepts only says text', () => {
+    // `text/plain` in `input.accepts` is the builder's «Tekst» choice: the person types (#1312).
+    const spec = {
+      uploads: { conversation: true },
+      exposure: { chat: true },
+      input: { accepts: ['text/plain'] },
+    };
+    const every = [...textTypes, pdfType, docxType];
+    const [row] = modelRowsFromDefinition({ metadata: { tenant: digdir, id: 'svar' }, spec });
+
+    expect(runtimeDocumentTypes(spec)).toEqual(every);
+    expect(row?._documents).toEqual({ accepts: every });
+    // PDF and Word only where a worker reads them.
+    expect(runtimeDocumentTypes(spec, { converted: false })).toEqual(textTypes);
   });
 
   it("the builder's preview offers the same file types the API takes", () => {
@@ -209,7 +228,7 @@ describe('documents an employee attaches to a question', () => {
     const accepts = ['text/plain', 'application/pdf'];
     expect(
       runtimeDocumentTypes({ knowledge: { runtimeDocuments: true }, input: { accepts } }),
-    ).toEqual(accepts);
+    ).toEqual([...textTypes, pdfType, docxType]);
     // klarsprak is published with `knowledge.runtimeDocuments: true` and no `uploads`.
     const { send, model } = await boot();
     const res = await send(
@@ -219,6 +238,18 @@ describe('documents an employee attaches to a question', () => {
     );
     expect(res.status).toBe(200);
     expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('Fristen er 1. mai.');
+  });
+
+  it('takes a CSV file with a question though input.accepts does not list it', async () => {
+    // klarsprak's input.accepts names text, Markdown, PDF and Word, not CSV (#1312).
+    const { send, model } = await boot();
+    const res = await send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'frister.csv', media_type: 'text/csv', data: encoded('sak,frist\nA,1. mai') }]),
+    );
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(model.seen.at(-1)?.body)).toContain('1. mai');
   });
 
   it('uploads.conversation true takes documents as runtimeDocuments did', () => {
@@ -245,7 +276,7 @@ describe('documents an employee attaches to a question', () => {
     };
 
     expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents).toEqual({
-      accepts: ['text/plain', 'text/markdown', pdfType, docxType],
+      accepts: [...textTypes, pdfType, docxType],
       max_bytes: 10 * 1024 * 1024,
       max_count: 5,
     });
@@ -794,7 +825,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     });
 
     expect(files.documents).toEqual({
-      accepts: ['text/plain', pdfType, docxType],
+      accepts: [...textTypes, pdfType, docxType],
       maxBytes: 10 * 1024 * 1024,
       maxCount: 5,
     });
@@ -949,10 +980,9 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       data: { id: string; _documents?: { accepts: string[] } }[];
     };
 
-    expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents?.accepts).toEqual([
-      'text/plain',
-      'text/markdown',
-    ]);
+    expect(body.data.find((m) => m.id === 'klarsprak__default')?._documents?.accepts).toEqual(
+      textTypes,
+    );
     expect(
       fileInputOf(
         {
@@ -963,6 +993,6 @@ describe('the one intake reads PDF and Word sent with a question', () => {
         },
         { converted: false },
       ).documents?.accepts,
-    ).toEqual(['text/plain']);
+    ).toEqual(textTypes);
   });
 });

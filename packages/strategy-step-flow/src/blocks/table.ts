@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Block } from '../blocks.js';
 import type { FlowChunk, FlowDocument } from '../services.js';
+import { contextFromChunks } from './context.js';
 
 export const TABLE_MIME = 'application/vnd.genai.table+json';
 
@@ -24,7 +25,7 @@ export interface TableCell {
 export interface FlowTable {
   kind: 'table';
   title?: string;
-  columns: { key: string; label: string }[];
+  columns: { key: string; label: string; text?: { nb: string; en: string } }[];
   rows: { document?: string; cells: Record<string, TableCell> }[];
   skipped: { index: number; document?: CellSource; error?: string; code?: string }[];
 }
@@ -160,9 +161,44 @@ export const pairReportedRows = (
 const skippedItem = (item: unknown) =>
   item === null || item === undefined || (isRecord(item) && item.skipped === true);
 
+const maxLabels = 8;
+
+const labelText = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((text) => text.slice(0, 80));
+
+export const columnLabel = z.union([labelText, z.strictObject({ nb: labelText, en: labelText })]);
+
+export type ColumnLabel = z.infer<typeof columnLabel>;
+
+export const columnText = (label: ColumnLabel) => (typeof label === 'string' ? label : label.nb);
+
+/** Labels by position, at most eight; one that is not a label leaves a gap. */
+export const columnLabels = z
+  .array(z.unknown())
+  .nullish()
+  .transform((labels) =>
+    (labels ?? []).slice(0, maxLabels).map((l) => {
+      const parsed = columnLabel.safeParse(l);
+      return parsed.success ? parsed.data : undefined;
+    }),
+  );
+
+const labelled = (label: ColumnLabel) =>
+  typeof label === 'string' ? { label } : { label: label.nb, text: label };
+
+const inEnglish = (label: ColumnLabel, en: string | undefined): ColumnLabel => {
+  const english = en?.trim().slice(0, 80);
+  return typeof label === 'string' && english ? { nb: label, en: english } : label;
+};
+
 const tableInput = z.looseObject({
   items: z.array(z.unknown()),
   documents: z.array(z.looseObject({ id: z.string() })).optional(),
+  labels: columnLabels,
+  labelsEn: z.array(z.string()).nullish(),
 });
 const fieldIs = z.strictObject({ field: z.string().min(1), value: z.string().min(1) });
 
@@ -185,14 +221,27 @@ const tableParams = z.strictObject({
     .array(
       z.strictObject({
         key: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
-        label: z.string().min(1),
+        label: columnLabel,
         from: z.string().min(1),
       }),
     )
     .min(1),
+  labelsFrom: z.string().min(1).default('values'),
+  context: z.boolean().default(false),
 });
 
 const cellSchema = z.strictObject({ value: z.unknown(), sources: z.array(z.looseObject({})) });
+
+const evidenceOf = (items: unknown[]): FlowChunk[] => {
+  const seen = new Set<string>();
+  return items.flatMap((item) =>
+    (isRecord(item) && Array.isArray(item.evidence) ? item.evidence : []).flatMap((c) => {
+      if (!isRecord(c) || typeof c.chunkId !== 'string' || seen.has(c.chunkId)) return [];
+      seen.add(c.chunkId);
+      return [c as unknown as FlowChunk];
+    }),
+  );
+};
 
 export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableParams>> = {
   name: 'table',
@@ -203,19 +252,41 @@ export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableP
   output: z.strictObject({
     kind: z.literal('table'),
     title: z.string().optional(),
-    columns: z.array(z.strictObject({ key: z.string(), label: z.string() })),
+    columns: z.array(
+      z.strictObject({
+        key: z.string(),
+        label: z.string(),
+        text: z.strictObject({ nb: z.string(), en: z.string() }).optional(),
+      }),
+    ),
     rows: z.array(
       z.strictObject({ document: z.string().optional(), cells: z.record(z.string(), cellSchema) }),
     ),
     skipped: z.array(z.looseObject({ index: z.number() })),
+    chunks: z.array(z.looseObject({ chunkId: z.string() })).optional(),
+    contextDocs: z.array(z.strictObject({ content: z.string(), source: z.string() })).optional(),
   }),
   run: async function* (_ctx, input, params) {
     yield* [];
     const documents = (input.documents ?? []) as FlowDocument[];
+    const columns = [
+      ...params.columns,
+      ...input.labels.flatMap((given, i) =>
+        given
+          ? [
+              {
+                key: `c${i + 1}`,
+                label: inEnglish(given, input.labelsEn?.[i]),
+                from: `${params.labelsFrom}.${i}`,
+              },
+            ]
+          : [],
+      ),
+    ];
     const table: FlowTable = {
       kind: 'table',
       ...optional('title', params.title),
-      columns: params.columns.map(({ key, label }) => ({ key, label })),
+      columns: columns.map(({ key, label }) => ({ key, ...labelled(label) })),
       rows: [],
       skipped: [],
     };
@@ -238,7 +309,7 @@ export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableP
       const list = params.rows ? walk(item, params.rows) : [item];
       (Array.isArray(list) ? list : []).forEach((row, j) => {
         const cells: Record<string, TableCell> = {};
-        for (const column of params.columns) {
+        for (const column of columns) {
           const [head = '', ...rest] = column.from.split('.');
           const tail = rest.join('.');
           if (head === 'document') {
@@ -262,7 +333,14 @@ export const tableBlock: Block<z.infer<typeof tableInput>, z.infer<typeof tableP
         table.rows.push({ ...optional('document', doc?.id), cells });
       });
     });
-    return params.pair ? pairReportedRows(table, documents, params.pair) : table;
+    const built = params.pair ? pairReportedRows(table, documents, params.pair) : table;
+    if (!params.context) return built;
+    const chunks = evidenceOf(input.items);
+    return {
+      ...built,
+      chunks,
+      contextDocs: contextFromChunks(chunks, chunks.length, Infinity).docs,
+    };
   },
 };
 

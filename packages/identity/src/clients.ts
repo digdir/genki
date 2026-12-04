@@ -343,7 +343,11 @@ export const channelOf = (pathname: string): ClientChannel | undefined => {
     path === '/api/conversations' ||
     path.startsWith('/api/conversations/') ||
     path === '/api/projects' ||
-    path.startsWith('/api/projects/')
+    path.startsWith('/api/projects/') ||
+    path === '/api/memory' ||
+    path.startsWith('/api/memory/') ||
+    path === '/api/kept-documents' ||
+    path.startsWith('/api/kept-documents/')
   )
     return 'conversations';
   if (path === '/api/feedback' || /^\/tasks\/[^/]+\/feedback$/.test(path)) return 'feedback';

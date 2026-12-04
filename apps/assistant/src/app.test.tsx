@@ -846,6 +846,35 @@ describe('the assistant host', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
 
+  it('draws «Dine dokumenter» only when the interface says the service keeps documents', async () => {
+    const asked: string[] = [];
+    const drawWith = async (shown: Record<string, unknown>) => {
+      const fetcher = signedIn(nextLayout, {
+        '/api/v1/models/klarsprak__default/interface': () => json({ layout: nextLayout, ...shown }),
+      });
+      const recording: typeof fetch = (input, init) => {
+        asked.push(String(input));
+        return fetcher(input, init);
+      };
+      vi.stubGlobal('fetch', recording);
+      render(
+        <LocaleProvider preference="nb">
+          <App hostname="ka.example.no" path="/" signIn={browser().signIn} fetcher={recording} />
+        </LocaleProvider>,
+      );
+      await screen.findByRole('button', { name: 'Kari Nordmann' });
+    };
+
+    await drawWith({});
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
+    cleanup();
+
+    await drawWith({ ownDocuments: { maxBytes: 10_485_760 } });
+    expect(await screen.findByRole('heading', { name: 'Dine dokumenter' })).toBeTruthy();
+    await waitFor(() => expect(asked.some((url) => url.endsWith('/kept-documents'))).toBe(true));
+  });
+
   it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {
     const css = `/v1/looks/${'a'.repeat(64)}.css`;
     const drawWith = async (looks: unknown, linked = true) => {

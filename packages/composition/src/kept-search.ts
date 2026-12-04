@@ -1,7 +1,7 @@
 import { keptLoginOf, type KeptDocumentStore, type KeptLogin } from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
-import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
+import { privateSearchLimit, type PrivateHit, type PrivateReach } from '@genai/providers-pgvector';
 
 /** The source name a person's kept documents have beside the service's datasets in a search. */
 export const keptSource = '@kept';
@@ -18,8 +18,11 @@ export interface KeptSearchDeps {
     fetch(reach: PrivateReach, ids: string[]): Promise<PrivateHit[]>;
     range(reach: PrivateReach, document: string, from: number, to: number): Promise<PrivateHit[]>;
   };
-  /** `markTurn` hides the run, and its conversation, from others once it read a kept chunk. */
-  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn'>;
+  /**
+   * `markTurn` hides the run, and its conversation, from others once it read a kept chunk.
+   * `deleting` names the documents whose chunks stay until the delete job has run: no read gets them.
+   */
+  store: Pick<KeptDocumentStore, 'userOf' | 'touch' | 'markTurn' | 'deleting'>;
   /** The question's vector with the model kept documents are embedded with, through the gate. */
   embed?(
     ctx: InvocationContext,
@@ -101,6 +104,13 @@ export const keptKnowledge = async (
   const reach: PrivateReach = { tenant: login.tenant, scopes: keptScopesOf(ctx, user) };
   const now = deps.now ?? (() => new Date());
   let marked = false;
+  /** A document marked for deletion is gone at once from every answer, before its chunks are (#1171). */
+  const gone = async () => new Set(await deps.store.deleting(login.tenant));
+  const live = async (hits: PrivateHit[]) => {
+    if (hits.length === 0) return hits;
+    const deleting = await gone();
+    return deleting.size === 0 ? hits : hits.filter((hit) => !deleting.has(hit.document));
+  };
   /**
    * Restarts the idle clock of the documents read into this turn, and marks the turn and its
    * conversation as kept: a later turn carries this one's answer in its history.
@@ -121,11 +131,24 @@ export const keptKnowledge = async (
   };
   const search = async (request: { query: string; limit?: number }) => {
     const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-    const hits = await deps.reads.search(reach, {
+    // While a document is being deleted its chunks still rank: ask for as many as the space gives
+    // (50) and fill the limit with the live ones among them. One with 50 or more matching chunks
+    // can still crowd them out until its delete job has run.
+    const deleting = await gone();
+    const limit = request.limit ?? 10;
+    const found = await deps.reads.search(reach, {
       query: request.query,
       ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
-      ...(request.limit === undefined ? {} : { limit: request.limit }),
+      ...(deleting.size > 0
+        ? { limit: privateSearchLimit }
+        : request.limit === undefined
+          ? {}
+          : { limit: request.limit }),
     });
+    const hits =
+      deleting.size === 0
+        ? found
+        : found.filter((hit) => !deleting.has(hit.document)).slice(0, limit);
     await used(hits);
     return { hits: hits.map(hitOf), found: hits.length };
   };
@@ -143,12 +166,12 @@ export const keptKnowledge = async (
         requests.map((r) => (contentOnly(r) ? search(r) : Promise.resolve({ hits: [] }))),
       ),
     fetch: async (ids) => {
-      const hits = await deps.reads.fetch(reach, ids);
+      const hits = await live(await deps.reads.fetch(reach, ids));
       await used(hits);
       return hits.map(hitOf);
     },
     range: async (document, from, to) => {
-      const hits = await deps.reads.range(reach, document, from, to);
+      const hits = await live(await deps.reads.range(reach, document, from, to));
       await used(hits);
       return hits.map(hitOf);
     },
