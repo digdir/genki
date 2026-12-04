@@ -460,6 +460,32 @@ describe('projects in the hosted assistant', () => {
     expect(asked[0]?.conversationId).toBeUndefined();
   });
 
+  it('a thread started from a project’s page shows only its own turns', async () => {
+    const given = fakes();
+    const asked: AskParams[] = [];
+    given.api.ask = async function* (params: AskParams): AsyncGenerator<StreamEvent, void> {
+      asked.push(params);
+      if (!params.conversationId)
+        yield { type: 'conversation', conversationId: `t-${asked.length}` } as StreamEvent;
+      yield { type: 'text', text: `Svar ${asked.length}` } as StreamEvent;
+    };
+    draw(given);
+    const chat = await screen.findByRole('textbox', { name: /Still et spørsmål|Spørsmål til/ });
+    fireEvent.change(chat, { target: { value: 'Hva sa vi i går?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(await within(mainArea()).findByText('Svar 1')).toBeTruthy();
+    await openProject();
+    const field = await screen.findByRole('textbox', { name: 'Start en tråd i prosjektet' });
+    fireEvent.change(field, { target: { value: 'Hva er fristen?' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    expect(await within(mainArea()).findByText('Svar 2')).toBeTruthy();
+    // The model hears nothing of the earlier thread: no id, and the API sends no turns.
+    expect(asked[1]).toMatchObject({ question: 'Hva er fristen?', projectId: 'p1' });
+    expect(asked[1]?.conversationId).toBeUndefined();
+    expect(within(mainArea()).queryByText('Hva sa vi i går?')).toBeNull();
+    expect(within(mainArea()).queryByText('Svar 1')).toBeNull();
+  });
+
   it('asks the project’s question even when the thread on screen before could not be found', async () => {
     history.replaceState(null, '', '/?t=gone');
     const given = fakes();
