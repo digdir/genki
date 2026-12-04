@@ -46,6 +46,7 @@ import {
   type Run,
   type StateScope,
   type Strategy,
+  type TurnSteering,
   type UserContext,
 } from './spi.js';
 
@@ -206,6 +207,7 @@ interface Live {
   entryPoint?: string;
   userInstructions?: string;
   userContext?: UserContext;
+  steering?: TurnSteering;
   project?: string;
   checkpoint?: unknown;
   responder?: Principal;
@@ -705,6 +707,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(l.entryPoint === undefined ? {} : { entryPoint: l.entryPoint }),
       ...(l.userInstructions === undefined ? {} : { userInstructions: l.userInstructions }),
       ...(l.userContext === undefined ? {} : { userContext: l.userContext }),
+      ...(l.steering === undefined ? {} : { steering: l.steering }),
       ...(l.project === undefined ? {} : { project: l.project }),
       signal: l.controller.signal,
       budget,
@@ -876,6 +879,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
       ...(invokeOptions.userContext === undefined
         ? {}
         : { userContext: invokeOptions.userContext }),
+      ...(invokeOptions.steering === undefined ? {} : { steering: invokeOptions.steering }),
       ...(invokeOptions.project === undefined ? {} : { project: invokeOptions.project }),
       lastSeq: -1,
       chain: Promise.resolve(),

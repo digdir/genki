@@ -56,7 +56,7 @@ export interface SlotOption {
   ref: string;
   title: Text;
   honoured: boolean;
-  agent?: { verification?: 'final'; ablate?: AgentLoopStage[] };
+  agent?: { verification?: 'final'; ablate?: AgentLoopStage[]; stopRule?: 'plan-covered' };
   step?: { block: string; params?: Record<string, unknown> };
 }
 
@@ -136,7 +136,8 @@ export const slotInterfaces: Record<SlotInterfaceId, SlotInterface> = {
       {
         ref: 'plan-covered@1',
         title: { nb: 'Stopp når planen har kilder', en: 'Stop when the plan has sources' },
-        honoured: false,
+        honoured: true,
+        agent: { stopRule: 'plan-covered' },
       },
     ],
   },
@@ -239,6 +240,7 @@ export const agentLoopKeys = [
   'ablate',
   'verification',
   'abstain',
+  'stopRule',
 ] as const;
 
 const typedKeys = [
@@ -252,6 +254,7 @@ const typedKeys = [
   'citeBy',
   'ablate',
   'verification',
+  'stopRule',
 ] as const;
 
 export const agent2Params = z.strictObject({
@@ -295,11 +298,13 @@ export const agentLoopConfigOf = (
   const effective = fillsFor(fills);
   const ablate = new Set<AgentLoopStage>();
   let verification: 'final' | undefined;
+  let stopRule: 'plan-covered' | undefined;
   for (const [slot, ref] of Object.entries(effective)) {
     const option = slotOption(agentSlots[slot as AgentSlot], ref);
     if (!option?.honoured || !option.agent) throw new Error(`slot ${slot} cannot run ${ref} yet`);
     for (const stage of option.agent.ablate ?? []) ablate.add(stage);
     verification = option.agent.verification ?? verification;
+    stopRule = option.agent.stopRule ?? stopRule;
   }
   const values: Record<string, unknown> = {
     ...params.advanced,
@@ -313,6 +318,7 @@ export const agentLoopConfigOf = (
     citeBy: params.writer?.citeBy,
     ablate: ablate.size > 0 ? agentLoopStages.filter((s) => ablate.has(s)) : undefined,
     verification,
+    stopRule,
   };
   const known = new Set<string>(agentLoopKeys);
   return Object.fromEntries(
@@ -468,6 +474,16 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
       else if (!stepIds.has(id))
         problems.push({ path: `${base}.off[${j}]`, message: `there is no step ${id}` });
     });
+    for (const [slot, ref] of Object.entries(preset.fills ?? {})) {
+      const iface = technique.slots.includes(slot) ? slots.get(slot)?.iface : undefined;
+      const problem = iface
+        ? fillProblem(iface, slot, ref, `${base}.fills.${slot}`)
+        : {
+            path: `${base}.fills.${slot}`,
+            message: `the slot ${slot} is not open in this technique`,
+          };
+      if (problem) problems.push(problem);
+    }
     for (const key of Object.keys(preset.settings ?? {})) {
       const [head] = key.split('.');
       if (!(key in declared) && !(head !== undefined && stepIds.has(head) && key.includes('.')))
@@ -575,7 +591,10 @@ const resolveTechnique = (
   const technique = definition.spec.technique;
   const slots = slotsOf(definition.spec.steps);
   const effective = Object.fromEntries(
-    technique.slots.map((slot) => [slot, callerFills[slot] ?? slots.get(slot)?.default ?? '']),
+    technique.slots.map((slot) => [
+      slot,
+      callerFills[slot] ?? chosen.fills?.[slot] ?? slots.get(slot)?.default ?? '',
+    ]),
   );
   const off = new Set(chosen.off ?? []);
   const stepSettings = Object.entries(chosen.settings ?? {}).filter(([key]) => key.includes('.'));

@@ -92,6 +92,18 @@ describe('service input fields', () => {
     ]);
   });
 
+  it('refuses plan and refine as field ids: only the server sets a turn’s plan and refine', () => {
+    expect(
+      errorsOf([
+        { id: 'plan', label: 'Plan', kind: 'text' },
+        { id: 'refine', label: 'Omskriv', kind: 'text' },
+      ]),
+    ).toEqual([
+      { path: 'spec.input.fields[0].id', message: 'plan is reserved for the platform' },
+      { path: 'spec.input.fields[1].id', message: 'refine is reserved for the platform' },
+    ]);
+  });
+
   it('rejects ids that cannot be read as input.<id> in a step flow', () => {
     expect(errorsOf([{ id: 'Mål-år', label: 'År', kind: 'year' }])[0]?.path).toBe(
       'spec.input.fields[0].id',

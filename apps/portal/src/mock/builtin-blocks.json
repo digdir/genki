@@ -90,6 +90,12 @@
             "x-label": "builder.chatVariantPicker",
             "x-widget": "switch"
           },
+          "refine": {
+            "type": "boolean",
+            "default": false,
+            "x-label": "builder.chatRefine",
+            "x-widget": "switch"
+          },
           "attachments": {
             "type": "boolean",
             "default": false,

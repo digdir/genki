@@ -4,7 +4,10 @@
 import {
   ApiError,
   createClient,
+  planOf,
+  type AnswerPlan,
   type FilterSet,
+  type RefineRequest,
   type SearchedDocument,
   type StreamEvent,
 } from '@genai/client';
@@ -38,6 +41,7 @@ export interface AnswerData {
   sources?: SourceDocument[] | undefined;
   markers?: AnswerMarker[] | undefined;
   figures?: readonly Figure[] | undefined;
+  plan?: AnswerPlan | undefined;
   noAnswer?: boolean | undefined;
   created: number;
   error?: string | undefined;
@@ -55,6 +59,8 @@ export interface Turn {
   askedAt: number;
   /** The names of the files sent with the question (#1170). */
   attachments?: readonly string[] | undefined;
+  /** The plan it started or the answer it rewrote, sent again when it is regenerated. */
+  steering?: TurnSteering | undefined;
   answer?: AnswerData | undefined;
   /** The step frames of a question asked here, for «Fremgangsmåte». */
   approach?:
@@ -146,6 +152,10 @@ export interface AskParams {
   steps: boolean;
   /** Files sent with the question, kept for the conversation (#1170). */
   files?: readonly File[] | undefined;
+  /** The edited plan this turn starts. */
+  plan?: AnswerPlan | undefined;
+  /** The earlier answer this turn rewrites. */
+  refine?: RefineRequest | undefined;
   signal: AbortSignal;
 }
 
@@ -390,6 +400,9 @@ interface ApiMessage {
   /** The names of the files a question was sent with. */
   attachments?: unknown;
   figures?: unknown;
+  /** A user message's input; `refine.of` names the answer a refine turn rewrote. */
+  input?: unknown;
+  plan?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -525,6 +538,34 @@ export const figuresField = (raw: unknown) => {
   return figures.length ? { figures } : {};
 };
 
+export interface TurnSteering {
+  plan?: AnswerPlan;
+  refine?: RefineRequest;
+}
+
+const refineAsks: readonly string[] = ['shorter', 'longer', 'bullets', 'table', 'scope'];
+
+export const steeringOf = (input: unknown): TurnSteering | undefined => {
+  if (typeof input !== 'object' || input === null) return undefined;
+  const { plan: rawPlan, refine: raw } = input as { plan?: unknown; refine?: unknown };
+  const plan = planOf(rawPlan);
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const refine: RefineRequest | undefined =
+    typeof r.of === 'string' && typeof r.ask === 'string' && refineAsks.includes(r.ask)
+      ? {
+          of: r.of,
+          ask: r.ask as RefineRequest['ask'],
+          ...(typeof r.scope === 'string' ? { scope: r.scope } : {}),
+        }
+      : undefined;
+  return plan || refine ? { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } : undefined;
+};
+
+export const planField = (raw: unknown) => {
+  const plan = planOf(raw);
+  return plan ? { plan } : {};
+};
+
 const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerData => {
   const keptMarkers = storedMarkers(message.markers);
   const stored = {
@@ -533,6 +574,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     created: message.created,
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
+    ...planField(message.plan),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));
@@ -551,7 +593,11 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
  * a retry as a new turn, so a reload would show a retried question two or three times.
  */
 const withoutRetriedAttempts = (messages: readonly ApiMessage[]): ApiMessage[] => {
-  const question = (m: ApiMessage) => m.text.trim().replace(/\s+/g, ' ');
+  const question = (m: ApiMessage) => {
+    const refined = (m.input as { refine?: { of?: unknown } } | undefined)?.refine?.of;
+    const text = m.text.trim().replace(/\s+/g, ' ');
+    return typeof refined === 'string' ? `${text}\u0000${refined}` : text;
+  };
   const lastAsked = new Map<string, number>();
   messages.forEach((m, at) => {
     if (m.role === 'user') lastAsked.set(question(m), at);
@@ -879,11 +925,13 @@ export const createGenkiApi = ({
           const attachments = Array.isArray(message.attachments)
             ? message.attachments.filter((name): name is string => typeof name === 'string')
             : [];
+          const steering = steeringOf(message.input);
           turns.push({
             id: message.id,
             question: message.text,
             askedAt: message.created,
             ...(attachments.length ? { attachments } : {}),
+            ...(steering ? { steering } : {}),
           });
         } else if (message.role === 'assistant') {
           const last = turns.at(-1);
@@ -1041,6 +1089,8 @@ export const createGenkiApi = ({
           ...(params.filters ? { filters: params.filters } : {}),
           ...(params.dataset ? { dataset: params.dataset } : {}),
           ...(params.files?.length ? { documents: await Promise.all(params.files.map(sent)) } : {}),
+          ...(params.plan ? { plan: params.plan } : {}),
+          ...(params.refine ? { refine: params.refine } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );

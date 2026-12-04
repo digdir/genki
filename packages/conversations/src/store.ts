@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Figure } from '@genai/contracts';
+import type { Figure, ResearchPlan } from '@genai/contracts';
 import { activeLeaf } from './branches.js';
 
 export interface Owner {
@@ -68,6 +68,7 @@ export interface Message {
   sources?: MessageSource[];
   markers?: MessageMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
@@ -93,6 +94,7 @@ export interface NewMessage {
   sources?: MessageSource[];
   markers?: MessageMarker[];
   figures?: Figure[];
+  plan?: ResearchPlan;
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
@@ -252,6 +254,7 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.sources?.length ? { sources: input.sources } : {}),
       ...(input.markers?.length ? { markers: input.markers } : {}),
       ...(input.figures?.length ? { figures: input.figures } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),

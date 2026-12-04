@@ -1,0 +1,124 @@
+apiVersion: genai/v1
+kind: StepFlow
+metadata: { tenant: '991825827', id: sparring, name: Sparring }
+spec:
+  purpose: Svarer raskt eller grundig, viser en plan før brede spørsmål og skriver om svaret uten nytt søk
+  settings:
+    type: object
+    properties:
+      plan:
+        type: string
+        enum: [auto, always, never]
+        default: auto
+        x-label: { nb: Plan før svaret, en: Plan before the answer }
+        x-enumLabels:
+          auto: { nb: Ved brede spørsmål, en: For broad questions }
+          always: { nb: Alltid, en: Always }
+          never: { nb: Aldri, en: Never }
+  technique:
+    origin: agent@1
+    purpose: answer
+    trigger: question
+    output: answer
+    slots: [verifier, roundCheck, context, afterTools]
+    presets:
+      - id: thorough
+        title: { nb: Grundig, en: Thorough }
+        default: true
+        models: { planner: foundry-openai/gpt-5.4-mini }
+      - id: fast
+        title: { nb: Rask, en: Fast }
+        models:
+          primary: foundry-openai/gpt-5.4-mini
+          planner: foundry-openai/gpt-5.4-mini
+        fills: { verifier: verify-claims-final@1, roundCheck: empty@1 }
+        settings:
+          route.depth: fast
+          direct.stop.budget: { searches: 3, reads: 4, readChars: 16000 }
+          run.stop.budget: { searches: 3, reads: 4, readChars: 16000 }
+    testSets: [ka-golden-kudos-til-2026]
+    ownOrganisationOnly: true
+  steps:
+    - id: route
+      block: plan@1
+      input:
+        query: '{{input.query}}'
+        history: '{{input.history}}'
+        plan: '{{input.plan}}'
+        refine: '{{input.refine}}'
+      params: { mode: '{{settings.plan}}' }
+    - id: by-mode
+      switchOn: route.next
+      cases:
+        - when: plan
+          steps:
+            - id: shown
+              block: answer@1
+              input: { text: '{{route.text}}' }
+        - when: refine
+          steps:
+            - id: rewrite
+              block: refine@1
+              input: { query: '{{input.query}}', refine: '{{input.refine}}' }
+            - id: checked
+              switchOn: rewrite.chunks.length
+              cases:
+                - when: 0
+                  steps:
+                    - id: uncovered
+                      block: answer@1
+                      input: { text: '{{rewrite.fallback}}' }
+              else:
+                - id: check
+                  block: source-check@1
+                  input:
+                    text: '{{rewrite.text}}'
+                    chunks: '{{rewrite.chunks}}'
+                    query: '{{input.query}}'
+                - id: refined
+                  block: answer@1
+                  input:
+                    text: '{{check.text ?? rewrite.fallback}}'
+                    chunks: '{{rewrite.chunks}}'
+                    citations: '{{check.citations}}'
+        - when: run
+          steps:
+            - id: run
+              block: agent@2
+              input:
+                query: '{{input.query}}'
+                history: '{{input.history}}'
+              params:
+                stop:
+                  budget: { searches: 6, reads: 9, readChars: 36000 }
+                advanced:
+                  temperature: 0.3
+                  noToolCallRetry: true
+                  noAnswerText: Kildene dekker ikke dette.
+                  instructionsInAnswer: true
+                serviceSettings: true
+              fills:
+                verifier: cascade-classic@1
+                roundCheck: cascade-classic@1
+                stopRule: plan-covered@1
+                context: keep-all@1
+                afterTools: untrusted-note@1
+      else:
+        - id: direct
+          block: agent@2
+          input: { query: '{{input.query}}', history: '{{input.history}}' }
+          params:
+            stop:
+              budget: { searches: 4, reads: 6, readChars: 24000 }
+            advanced:
+              temperature: 0.3
+              noToolCallRetry: true
+              noAnswerText: Kildene dekker ikke dette.
+              instructionsInAnswer: true
+            serviceSettings: true
+          fills:
+            verifier: cascade-classic@1
+            roundCheck: cascade-classic@1
+            stopRule: model-answers@1
+            context: keep-all@1
+            afterTools: untrusted-note@1

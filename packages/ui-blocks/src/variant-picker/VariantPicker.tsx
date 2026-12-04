@@ -1,4 +1,4 @@
-import { Dropdown } from '@digdir/designsystemet-react';
+import { Dropdown, ToggleGroup } from '@digdir/designsystemet-react';
 import { CheckmarkIcon, ChevronDownIcon } from '@navikt/aksel-icons';
 import { Fragment, useId, useRef, useState } from 'react';
 import { useT } from './i18n.js';
@@ -50,8 +50,8 @@ export interface VariantPickerProps {
 const colored = (color: string | undefined) => (color ? { 'data-color': color } : {});
 
 /**
- * Which variant of the service answers. A `Dropdown` of buttons, not an ARIA menu, which without
- * arrow keys and typeahead is worse than none. The chosen one says so with `aria-current`.
+ * Which variant of the service answers: two of one service as a `ToggleGroup`, more as a
+ * `Dropdown` of buttons, not an ARIA menu, which without arrow keys and typeahead is worse than none.
  */
 export const VariantPicker = ({
   variants,
@@ -69,6 +69,25 @@ export const VariantPicker = ({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   if (variants.length < 2) return null;
+  const [first, second] = variants;
+  if (variants.length === 2 && first && second && first.service === second.service)
+    return (
+      <ToggleGroup
+        aria-label={t('variantPicker.heading')}
+        className={['uib-variant-picker-toggle', className].filter(Boolean).join(' ')}
+        {...colored(color)}
+        data-size="sm"
+        variant="secondary"
+        value={chosen ?? first.id}
+        onChange={(id) => (onChange ?? onChoose)?.(id)}
+      >
+        {variants.map((variant) => (
+          <ToggleGroup.Item key={variant.id} value={variant.id} title={variant.description}>
+            {variant.title}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup>
+    );
   const title =
     variants.find((variant) => variant.id === chosen)?.title ?? t('variantPicker.default');
 

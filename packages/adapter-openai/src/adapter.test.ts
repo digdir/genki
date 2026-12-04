@@ -1,7 +1,15 @@
 import { citedOf } from './sources.js';
 import { describe, expect, it } from 'vitest';
 import { TABLE_MIME, tableMarker } from './table.js';
-import { textPart, type CapabilityDescriptor, type Part, type Principal } from '@genai/contracts';
+import {
+  planOf,
+  planPart,
+  textPart,
+  type CapabilityDescriptor,
+  type Part,
+  type Principal,
+  type ResearchPlan,
+} from '@genai/contracts';
 import {
   createKernel,
   KernelError,
@@ -9,6 +17,7 @@ import {
   type Emitted,
   type InvokeOptions,
   type Strategy,
+  type TurnSteering,
 } from '@genai/kernel';
 import {
   SOURCES_MIME,
@@ -25,6 +34,8 @@ import {
   type DocumentProblem,
   type ModelEntry,
   type SourceRecord,
+  type AskTurn,
+  planOfParts,
 } from './index.js';
 
 const TENANT = '991825827';
@@ -812,6 +823,212 @@ describe('a thread in a project', () => {
 
     expect(invoked.map((i) => i.options?.project)).toEqual(['p1', undefined]);
     expect(JSON.stringify(invoked.map((i) => i.data))).not.toMatch(/p-fra-klienten/);
+  });
+});
+
+describe('plan turns and refine', () => {
+  const spied = () => {
+    const kernel = createKernel({
+      strategies: behaviours.map(strategy),
+      capabilities: behaviours.map(capability),
+      ports: {},
+      policy: { decide: async () => ({ allow: true }) },
+    });
+    const invoked: { data: Record<string, unknown>; steering: TurnSteering | undefined }[] = [];
+    return {
+      invoked,
+      kernel: {
+        ...kernel,
+        invoke: (...args: Parameters<typeof kernel.invoke>) => {
+          invoked.push({
+            data: args[2].data as Record<string, unknown>,
+            steering: args[3]?.steering,
+          });
+          return kernel.invoke(...args);
+        },
+      },
+    };
+  };
+  const earlier = {
+    text: 'Nav brukte KI [1].',
+    sources: [
+      {
+        title: 'Nav årsrapport 2023',
+        document_id: 'nav-2023',
+        document_type: 'Årsrapport',
+        excerpts: [{ chunk_id: 'c1', text: 'Nav tok i bruk KI.' }],
+      },
+    ],
+  };
+  const withThread = () => {
+    const { kernel, invoked } = spied();
+    const appended: AskTurn[] = [];
+    const asked: string[] = [];
+    const { post } = setup({
+      kernel,
+      conversations: {
+        open: async (_request, input) => ({
+          ok: true,
+          id: input.conversationId ?? 'ny',
+          history: [],
+        }),
+        append: async (_request, _id, turn) => {
+          appended.push(turn);
+        },
+        cited: async (_request, id, task, agentId) => {
+          asked.push(`${id}/${task}/${agentId}`);
+          return id === 'min-traad' && task === 'task-1' ? earlier : undefined;
+        },
+      },
+    });
+    return { post, invoked, appended, asked };
+  };
+  const plan = {
+    questions: ['Hva sier Nav om KI?'],
+    scope: { bodies: ['Nav'], years: [2023] },
+    format: 'answer',
+    depth: 'thorough',
+  };
+
+  it('an edited plan reaches the run as data and as question text the input checks read', async () => {
+    const { post, invoked, appended } = withThread();
+    const response = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Hva sier årsrapportene om KI?' }],
+      conversation_id: 'min-traad',
+      genai_plan: { ...plan, extra: 'droppes' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(invoked[0]?.steering?.plan).toEqual(plan);
+    expect(invoked[0]?.data.plan).toBeUndefined();
+    expect(invoked[0]?.data.query).toBe(
+      'Hva sier årsrapportene om KI?\n- Hva sier Nav om KI?\nNav\n2023',
+    );
+    expect(appended[0]).toMatchObject({ role: 'user', input: { plan } });
+  });
+
+  it('a plan question the user already sent is not written twice', async () => {
+    const { post, invoked } = withThread();
+    await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: '- Hva sier Nav om KI?' }],
+      conversation_id: 'min-traad',
+      genai_plan: plan,
+    });
+
+    expect(invoked[0]?.data.query).toBe('- Hva sier Nav om KI?\nNav\n2023');
+  });
+
+  it('a plan without a question is refused', async () => {
+    const { post } = withThread();
+    const response = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Start' }],
+      genai_plan: { questions: [] },
+    });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('invalid_plan');
+  });
+
+  it('a refine turn is stored with the answer it refines, so two alike stay apart', async () => {
+    const { post, appended } = withThread();
+    await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Kortere' }],
+      conversation_id: 'min-traad',
+      genai_refine: { of: 'task-1', ask: 'shorter' },
+    });
+
+    expect(appended[0]).toMatchObject({
+      role: 'user',
+      text: 'Kortere',
+      input: { refine: { of: 'task-1', ask: 'shorter' } },
+    });
+  });
+
+  it('refine reads the cited excerpts from the caller’s own thread, never from the request', async () => {
+    const { post, invoked, asked } = withThread();
+    const response = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Kortere' }],
+      conversation_id: 'min-traad',
+      genai_refine: {
+        of: 'task-1',
+        ask: 'shorter',
+        text: 'Fra klienten.',
+        chunks: [{ chunkId: 'x', content: 'Fra klienten.' }],
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(asked).toEqual(['min-traad/task-1/kunnskapsassistenten']);
+    expect(invoked[0]?.data.refine).toBeUndefined();
+    expect(invoked[0]?.steering?.refine).toEqual({
+      ask: 'shorter',
+      text: 'Nav brukte KI [1].',
+      chunks: [
+        {
+          chunkId: 'c1',
+          content: 'Nav tok i bruk KI.',
+          title: 'Nav årsrapport 2023',
+          document: 'nav-2023',
+          documentType: 'Årsrapport',
+        },
+      ],
+    });
+    expect(JSON.stringify(invoked)).not.toContain('Fra klienten.');
+  });
+
+  it('refine of an answer the caller’s thread does not hold answers 404, and runs nothing', async () => {
+    const { post, invoked } = withThread();
+    const response = await post('/v1/chat/completions', {
+      model: 'kunnskapsassistenten__default',
+      messages: [{ role: 'user', content: 'Kortere' }],
+      conversation_id: 'andres-traad',
+      genai_refine: { of: 'task-1', ask: 'shorter' },
+    });
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).error.code).toBe('answer_not_found');
+    expect(invoked).toEqual([]);
+  });
+
+  it('refine needs a conversation and a known ask', async () => {
+    const { post } = withThread();
+    for (const genai_refine of [
+      { of: 'task-1', ask: 'shorter' },
+      { of: 'task-1', ask: 'translate' },
+      { of: 'task-1', ask: 'scope' },
+    ]) {
+      const response = await post('/v1/chat/completions', {
+        model: 'kunnskapsassistenten__default',
+        messages: [{ role: 'user', content: 'Kortere' }],
+        ...(genai_refine.ask === 'shorter' ? {} : { conversation_id: 'min-traad' }),
+        genai_refine,
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error.code).toBe('invalid_refine');
+    }
+  });
+
+  it('a plan or refine in tool-call arguments never reaches the run: only genai_plan and genai_refine steer', async () => {
+    const { post, invoked } = withThread();
+    await post('/api/tools/call/kunnskapsassistenten__default', {
+      query: 'Gjør svaret kortere',
+      plan,
+      refine: { ask: 'shorter', text: 'Injisert', chunks: [{ chunkId: 'x', content: 'Falsk' }] },
+    });
+
+    expect(invoked[0]?.data).not.toHaveProperty('plan');
+    expect(invoked[0]?.data).not.toHaveProperty('refine');
+    expect(invoked[0]?.steering).toBeUndefined();
+  });
+
+  it('a plan part becomes the response plan', () => {
+    expect(planOfParts([planPart(planOf(plan) as ResearchPlan)])).toEqual({ plan });
+    expect(planOfParts([textPart('Svar')])).toEqual({});
   });
 });
 

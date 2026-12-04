@@ -44,6 +44,8 @@ export const nbBuilder = defineNamespace({
   chatFeedbackHelp: 'Tommel opp eller ned på hvert svar',
   chatVariantPicker: 'Velg variant',
   chatVariantPickerHelp: 'Leseren velger mellom tjenestens varianter',
+  chatRefine: 'Endre svaret',
+  chatRefineHelp: '«Kortere», «Som tabell» og lignende under hvert svar, uten nytt søk',
   chatAttachments: 'Filer i samtalen',
   chatAttachmentsHelp:
     'Personen kan laste opp dokumenter med spørsmålet. Et dokument som er for langt til å leses helt, blir søkt i.',
@@ -149,6 +151,8 @@ export const enBuilder = {
   chatFeedbackHelp: 'Thumbs up or down on each answer',
   chatVariantPicker: 'Pick a variant',
   chatVariantPickerHelp: 'The reader picks between the service’s variants',
+  chatRefine: 'Change the answer',
+  chatRefineHelp: '“Shorter”, “As a table” and the like under each answer, without a new search',
   chatAttachments: 'Files in the conversation',
   chatAttachmentsHelp:
     'The person can upload documents with the question. A document too long to read whole is searched.',

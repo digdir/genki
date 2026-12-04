@@ -44,7 +44,15 @@ const plugins: PluginSchemas = {
   strategies: new Map(),
   tools: new Map(),
   guardrails: new Map(),
-  blocks: new Set([...builtIns, 'agent@2', 'source-check@1', 'cell-check@1', 'research-figure@1']),
+  blocks: new Set([
+    ...builtIns,
+    'agent@2',
+    'source-check@1',
+    'cell-check@1',
+    'research-figure@1',
+    'plan@1',
+    'refine@1',
+  ]),
   models: new Map(),
 };
 
@@ -130,13 +138,60 @@ describe('techniques', () => {
   });
 
   it('publish refuses a fill that is not honoured yet', () => {
-    expect(errorsOf(withAgentFill({ stopRule: 'plan-covered@1' }))).toEqual([
-      'plan-covered@1 for the slot stopRule is not something the runtime can run yet',
+    expect(errorsOf(withAgentFill({ context: 'ledger@1' }))).toEqual([
+      'ledger@1 for the slot context is not something the runtime can run yet',
     ]);
     expect(compileTechnique(technique('agent'), undefined, { context: 'ledger@1' })).toMatchObject({
       ok: false,
       errors: [{ path: 'fills.context' }],
     });
+  });
+
+  it('plan-covered@1 runs: the agent stops on the plan', () => {
+    expect(errorsOf(withAgentFill({ stopRule: 'plan-covered@1' }))).toEqual([]);
+    expect(agentLoopConfigOf({}, { stopRule: 'plan-covered@1' })).toEqual({
+      stopRule: 'plan-covered',
+    });
+  });
+
+  it('a preset fills slots, and a service binding still overrides them', () => {
+    const sparring = technique('sparring');
+
+    expect(compiled(sparring, 'fast').fills).toMatchObject({
+      verifier: 'verify-claims-final@1',
+      roundCheck: 'empty@1',
+    });
+    expect(compiled(sparring, 'thorough').fills).toMatchObject({
+      verifier: 'cascade-classic@1',
+      roundCheck: 'cascade-classic@1',
+    });
+    expect(compiled(sparring, 'fast', { verifier: 'cascade-classic@1' }).fills.verifier).toBe(
+      'cascade-classic@1',
+    );
+  });
+
+  it('the plan run of sparring stops on the plan whatever the preset', () => {
+    for (const preset of ['fast', 'thorough'])
+      expect(compiled(technique('sparring'), preset).agents.run).toMatchObject({
+        stopRule: 'plan-covered',
+      });
+  });
+
+  it('publish refuses a preset fill for a slot the technique does not open', () => {
+    const agent = technique('agent');
+    const closed = {
+      ...agent,
+      spec: {
+        ...agent.spec,
+        technique: {
+          ...techniqueOf(agent),
+          slots: [],
+          presets: [{ id: 'lukket', fills: { verifier: 'cascade-classic@1' } }],
+        },
+      },
+    };
+
+    expect(errorsOf(closed)).toContain('the slot verifier is not open in this technique');
   });
 
   it('publish refuses a preset whose step settings make the agent params invalid', () => {

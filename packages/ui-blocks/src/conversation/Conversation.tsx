@@ -678,7 +678,7 @@ export const Conversation = ({
           documentFootnotes={documentFootnotes}
           numberEachFootnote={numberEachFootnote}
           shownFootnote={shownFootnote?.turnId === turn.id ? shownFootnote.citation : undefined}
-          closingQuestion={closingQuestion}
+          closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
           actions={rowFor(turn)}

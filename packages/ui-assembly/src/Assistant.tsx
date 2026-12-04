@@ -43,7 +43,6 @@ import {
   Sources,
   Suggestions,
   Threads,
-  VariantPicker,
   Welcome,
   answerCopy,
   experimentsOn,
@@ -112,6 +111,7 @@ const projectPages = () => import('./project-pages.js');
 const ProjectForm = lazy(async () => ({ default: (await projectPages()).ProjectForm }));
 const ProjectList = lazy(async () => ({ default: (await projectPages()).ProjectList }));
 const ProjectPage = lazy(async () => ({ default: (await projectPages()).ProjectPage }));
+const VariantPicker = lazy(() => import('./variant-picker.js'));
 
 // The next look's field in a conversation is one line until the question grows (dev-chat-samtale).
 const oneLineField = {
@@ -688,7 +688,7 @@ const AssistantBody = ({
           onRegenerate={(turn, question) => {
             const own = a.turns.find((t) => t.id === turn.id || `${t.id}-q` === question?.id);
             const asked = question?.text ?? own?.question;
-            if (asked) a.send(asked, { replaces: own?.id ?? turn.id });
+            if (asked) a.send(asked, { replaces: own?.id ?? turn.id, ...own?.steering });
           }}
           closingQuestion
           onAtEndChange={setAtEnd}
@@ -779,7 +779,11 @@ const AssistantBody = ({
                 })}
             actions={
               a.option('chat', 'variantPicker') ? (
-                <VariantPicker variants={a.variants} value={a.model} onChange={a.setModel} />
+                <Suspense fallback={null}>
+                  {a.variants.length > 1 ? (
+                    <VariantPicker variants={a.variants} value={a.model} onChange={a.setModel} />
+                  ) : null}
+                </Suspense>
               ) : undefined
             }
             // Docked, the field keeps the rest of the column clear of itself (WCAG 2.4.11) with a

@@ -86,7 +86,8 @@ export const platformBlocks = defineNamespace({
   blockResearchFigureName: 'Lag figur med kilder',
   blockResearchFigureDescription: 'Viser en uthentet tabell som figur, med kilden til hver celle.',
   blockPlanName: 'Lag en plan',
-  blockPlanDescription: 'Kommer: foreslår en plan brukeren kan endre før et langt søk.',
+  blockPlanDescription:
+    'Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.',
   blockRefineName: 'Juster svaret',
-  blockRefineDescription: 'Kommer: skriver forrige svar om fra kildene det allerede leste.',
+  blockRefineDescription: 'Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.',
 });

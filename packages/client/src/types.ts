@@ -95,6 +95,8 @@ export interface Answer {
   table?: unknown;
   csv?: string;
   figures?: AnswerFigure[];
+  /** A plan to edit and start instead of an answer (`plan`). */
+  plan?: AnswerPlan;
   /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
   searchedDocuments?: SearchedDocument[];
 }
@@ -114,6 +116,24 @@ export interface AnswerFigure {
   tree?: { root: string; items: string[] };
   chart?: { bars: { label: string; value: number }[]; note?: FigureText };
   source: { cite: FigureText; credit?: FigureText; url?: string };
+}
+
+/** A research plan, as `plan` gives it and `genai_plan` takes it back. */
+export interface AnswerPlan {
+  questions: string[];
+  scope: { types?: string[]; bodies?: string[]; years?: number[] };
+  columns?: string[];
+  format: 'answer' | 'bullets' | 'table';
+  depth: 'fast' | 'thorough';
+  estimateSeconds?: number;
+}
+
+/** A rewrite of an earlier answer from the excerpts it read (`genai_refine`). */
+export interface RefineRequest {
+  /** The task id of the answer to rewrite. */
+  of: string;
+  ask: 'shorter' | 'longer' | 'bullets' | 'table' | 'scope';
+  scope?: string;
 }
 
 /** A file sent in the conversation, too long to read whole: searched, or still being read. */
@@ -146,6 +166,10 @@ export interface AskRequest {
   overrides?: Record<string, unknown>;
   /** Files sent with the question (`genai_documents`). */
   documents?: QuestionDocument[];
+  /** The edited plan this turn starts (`genai_plan`). */
+  plan?: AnswerPlan;
+  /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
+  refine?: RefineRequest;
 }
 
 export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<

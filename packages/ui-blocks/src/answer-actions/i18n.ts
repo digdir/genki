@@ -29,6 +29,12 @@ export const nbAnswerActions = defineNamespace({
   thanksDetails: 'Takk! Tilbakemeldingen lagres for tjenesten, ikke for deg som person.',
   thanks: 'Takk!',
   notSent: 'Tilbakemeldingen ble ikke sendt. Prøv igjen om litt.',
+  refine: 'Endre svaret',
+  refineShorter: 'Kortere',
+  refineLonger: 'Mer utfyllende',
+  refineBullets: 'Som punktliste',
+  refineTable: 'Som tabell',
+  refineScope: 'Bare {type}',
 });
 
 export const enAnswerActions = {
@@ -59,6 +65,12 @@ export const enAnswerActions = {
   thanksDetails: 'Thank you! The feedback is stored for the service, not for you as a person.',
   thanks: 'Thank you!',
   notSent: 'The feedback was not sent. Please try again in a moment.',
+  refine: 'Change the answer',
+  refineShorter: 'Shorter',
+  refineLonger: 'More detail',
+  refineBullets: 'As a list',
+  refineTable: 'As a table',
+  refineScope: 'Only {type}',
 } satisfies Translation<typeof nbAnswerActions>;
 
 /**

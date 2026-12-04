@@ -60,11 +60,13 @@ import {
   type VariantOption,
   type Zone,
 } from '@genai/ui-blocks';
+import type { AnswerPlan, RefineRequest } from '@genai/client';
 import type { Locale } from '@genai/i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   failureOf,
   figuresField,
+  planField,
   FILTER_VALUES_LIMIT,
   filterSet,
   FilterTooLarge,
@@ -199,6 +201,10 @@ interface Asking {
   about?: DocumentQuestion | undefined;
   /** Files sent with it, from the field's chips (#1170). */
   files?: readonly File[] | undefined;
+  /** The edited plan it starts. */
+  plan?: AnswerPlan | undefined;
+  /** The earlier answer it rewrites. */
+  refine?: RefineRequest | undefined;
 }
 
 /** What `/v1/models` says the service takes with a question (`_documents`), when it takes files. */
@@ -1298,7 +1304,15 @@ export const useAssistant = ({
     // `start` is new on every render; what it waits for is what starts it.
   }, [waiting, models, modelsFailed, ownerKnown, ownerLost, working, view]);
 
-  const start = async ({ question: typed, replaces, fromField, about, files }: Asking) => {
+  const start = async ({
+    question: typed,
+    replaces,
+    fromField,
+    about,
+    files,
+    plan,
+    refine,
+  }: Asking) => {
     const controller = new AbortController();
     const startedIn = currentId;
     // Taken once: a new thread is made in the project only by the question that makes it.
@@ -1349,6 +1363,9 @@ export const useAssistant = ({
       question,
       askedAt: Date.now(),
       ...(files?.length ? { attachments: files.map((file) => file.name) } : {}),
+      ...(plan || refine
+        ? { steering: { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } }
+        : {}),
       answer: { text: '', status: 'streaming', created: Date.now() },
       ...(approachOn ? { approach: { frames: [], startedAt: Date.now() } } : {}),
       scope: {
@@ -1399,6 +1416,8 @@ export const useAssistant = ({
         dataset: corpusKey ? { tenant: corpusTenant || tenant, key: corpusKey } : undefined,
         steps: approachOn,
         ...(files?.length ? { files } : {}),
+        ...(plan ? { plan } : {}),
+        ...(refine ? { refine } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -1441,6 +1460,7 @@ export const useAssistant = ({
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
                 ...figuresField(event.answer.figures),
+                ...planField(event.answer.plan),
                 status: 'complete',
                 created: Date.now(),
                 ...(event.answer.taskId ? { runId: event.answer.taskId } : {}),
@@ -1544,8 +1564,11 @@ export const useAssistant = ({
                   // Without footnotes, no `[N]` and no sources: a footnote never points nowhere.
                   text: footnotes ? answer.text : withoutFootnotes(answer.text),
                   status: answer.status,
-                  ...(footnotes ? { sources: answer.sources, markers: answer.markers } : {}),
+                  ...(footnotes && !answer.plan
+                    ? { sources: answer.sources, markers: answer.markers }
+                    : {}),
                   ...(answer.figures?.length ? { figures: answer.figures } : {}),
+                  ...(answer.plan ? { plan: answer.plan } : {}),
                   noAnswer: answer.noAnswer,
                   failure: answer.failure,
                   ...scopeOf(),

@@ -1720,7 +1720,7 @@ export const slotInterfacesCopy: SlotInterfaceView[] = [
       {
         ref: 'plan-covered@1',
         title: { nb: 'Stopp når planen har kilder', en: 'Stop when the plan has sources' },
-        honoured: false,
+        honoured: true,
       },
     ],
   },

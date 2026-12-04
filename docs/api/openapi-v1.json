@@ -1243,6 +1243,19 @@
           "genai_steps": {
             "type": "boolean"
           },
+          "genai_plan": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResearchPlan"
+              },
+              {
+                "description": "A plan a service shows before a long run: sub-questions, scope and format. The user edits it and sends it back as `genai_plan` to start (ADR 0089)."
+              }
+            ]
+          },
+          "genai_refine": {
+            "$ref": "#/components/schemas/RefineRequest"
+          },
           "genai_documents": {
             "type": "array",
             "items": {
@@ -1465,6 +1478,9 @@
               "$ref": "#/components/schemas/AnswerFigure"
             },
             "description": "Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ResearchPlan"
           },
           "no_answer": {
             "type": "boolean"
@@ -1867,6 +1883,102 @@
           "title",
           "status"
         ]
+      },
+      "RefineRequest": {
+        "type": "object",
+        "properties": {
+          "of": {
+            "type": "string",
+            "description": "The task id of the earlier answer in this conversation."
+          },
+          "ask": {
+            "type": "string",
+            "enum": [
+              "shorter",
+              "longer",
+              "bullets",
+              "table",
+              "scope"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The document type to keep, for `scope`."
+          }
+        },
+        "required": [
+          "of",
+          "ask"
+        ],
+        "description": "Rewrite an earlier answer of this conversation from the excerpts it cited, without a new search; needs `conversation_id` (ADR 0089)."
+      },
+      "ResearchPlan": {
+        "type": "object",
+        "properties": {
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bodies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "years": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "answer",
+              "bullets",
+              "table"
+            ]
+          },
+          "depth": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "thorough"
+            ]
+          },
+          "estimateSeconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "questions",
+          "scope",
+          "format",
+          "depth"
+        ],
+        "description": "A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`."
       },
       "ServiceDataset": {
         "type": "object",

@@ -9,7 +9,13 @@ import {
   type MemoryOwner,
 } from './memory.js';
 import type { UserProjectStore } from './projects.js';
-import { defaultTopic, type ConversationStore, type NewMessage, type Owner } from './store.js';
+import {
+  defaultTopic,
+  type ConversationStore,
+  type MessageSource,
+  type NewMessage,
+  type Owner,
+} from './store.js';
 
 export interface PriorTurn {
   role: 'user' | 'assistant';
@@ -65,6 +71,12 @@ export interface ConversationTurns {
   append(request: Request, conversationId: string, message: NewMessage): Promise<void>;
   discard(request: Request, conversationId: string): Promise<void>;
   owns(request: Request, conversationId: string): Promise<boolean>;
+  cited(
+    request: Request,
+    conversationId: string,
+    task: string,
+    agentId: string,
+  ): Promise<{ text: string; sources: MessageSource[] } | undefined>;
 }
 
 const turnOwner = (
@@ -225,6 +237,16 @@ export const conversationTurns = (
     owns: async (request, conversationId) => {
       const found = await ownerFor(request);
       return found ? (await store.get(found.owner, conversationId)) !== undefined : false;
+    },
+    cited: async (request, conversationId, task, agentId) => {
+      const found = await ownerFor(request);
+      if (!found) return undefined;
+      const conversation = await store.get(found.owner, conversationId).catch(() => undefined);
+      if (conversation?.agentId !== agentId) return undefined;
+      const answer = (await store.messages(found.owner, conversationId))?.find(
+        (m) => m.role === 'assistant' && m.task === task && !m.stopped,
+      );
+      return answer ? { text: answer.text, sources: answer.sources ?? [] } : undefined;
     },
   };
 };

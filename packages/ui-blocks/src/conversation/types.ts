@@ -1,3 +1,4 @@
+import type { ResearchPlan } from '@genai/contracts';
 import type { Figure } from '@genai/contracts/figures';
 import type { ReactNode } from 'react';
 import type { AnswerFailure, AnswerStatus } from '../answer/Answer.js';
@@ -28,6 +29,8 @@ export interface ConversationAnswer {
   markers?: readonly AnswerMarker[] | undefined;
   /** The contract's `figures`, drawn in the answer from a tool's data. */
   figures?: readonly Figure[] | undefined;
+  /** The contract's `plan`: a plan to edit and start, in place of an answer. */
+  plan?: ResearchPlan | undefined;
   /** The text is the service's notice that it found nothing (`no_answer`), not an answer. */
   noAnswer?: boolean | undefined;
   /** When the answer came, as ISO 8601 or a date. Without it, no time is shown. */

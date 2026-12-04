@@ -137,6 +137,13 @@ const nb = {
     label: 'Når bare noe har støtte',
     values: { gaps: 'Vis det som mangler', 'not-covered': 'Svar at kildene ikke dekker det' },
   },
+  mode: {
+    label: 'Plan før svaret',
+    values: { auto: 'Ved brede spørsmål', always: 'Alltid', never: 'Aldri' },
+  },
+  depth: { label: 'Dybde', values: { fast: 'Rask', thorough: 'Grundig' } },
+  maxQuestions: { label: 'Flest delspørsmål i planen' },
+  secondsPerQuestion: { label: 'Anslått tid per delspørsmål (sekunder)' },
 } satisfies Record<string, LabelText>;
 
 const en: Record<keyof typeof nb, LabelText> = {
@@ -238,6 +245,13 @@ const en: Record<keyof typeof nb, LabelText> = {
     label: 'When only part has support',
     values: { gaps: 'Show what is missing', 'not-covered': 'Say the sources do not cover it' },
   },
+  mode: {
+    label: 'Plan before the answer',
+    values: { auto: 'For broad questions', always: 'Always', never: 'Never' },
+  },
+  depth: { label: 'Depth', values: { fast: 'Fast', thorough: 'Thorough' } },
+  maxQuestions: { label: 'Most sub-questions in the plan' },
+  secondsPerQuestion: { label: 'Estimated time per sub-question (seconds)' },
 };
 
 const prompt = { 'x-widget': 'prompt' } as const;

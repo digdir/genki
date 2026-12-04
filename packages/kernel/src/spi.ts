@@ -7,6 +7,7 @@ import type {
   Part,
   Principal,
   Ref,
+  ResearchPlan,
   ResourceProvenance,
   ServiceProvenance,
   Task,
@@ -104,6 +105,12 @@ export interface UserContext {
   memories?: string[];
 }
 
+/** How the user steers this turn: an edited plan, or an earlier answer to rewrite; built by the server, never from the request. */
+export interface TurnSteering {
+  plan?: ResearchPlan;
+  refine?: Record<string, unknown>;
+}
+
 export interface InvocationContext {
   principal: Principal;
   capability: CapabilityDescriptor;
@@ -115,6 +122,7 @@ export interface InvocationContext {
   /** The user's own instructions (a project's goal), read by the server from the thread; the guard adds them to answer calls. */
   userInstructions?: string;
   userContext?: UserContext;
+  steering?: TurnSteering;
   /** The id of the thread's project, read by the server from the caller's own thread; its documents are searched beside the datasets. */
   project?: string;
   entryPoint?: string;
@@ -139,6 +147,8 @@ export interface InvokeOptions {
   userInstructions?: string;
   /** Read by the server for the caller, never from the request; not kept for a resume. */
   userContext?: UserContext;
+  /** Built by the server for this turn, never from the request; not kept for a resume. */
+  steering?: TurnSteering;
   /** The caller's own project of the thread, read by the server, never from the request; not kept for a resume. */
   project?: string;
   entryPoint?: string;

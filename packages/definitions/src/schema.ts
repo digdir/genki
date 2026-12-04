@@ -439,6 +439,7 @@ export const techniquePreset = z.strictObject({
   off: z.array(slug).optional(),
   settings: z.record(z.string().min(1), z.unknown()).optional(),
   models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
+  fills: slotFills.optional(),
   budget: z
     .strictObject({
       seconds: z.number().int().min(10).max(600).optional(),

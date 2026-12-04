@@ -28,6 +28,12 @@
     min-inline-size: 0;
   }
 
+  /* The plan card and the refine chips: a line of their own in the answer's row. */
+  .uia-plan,
+  .uia-refine {
+    flex: 1 0 100%;
+  }
+
   /* While a document stands in the conversation's place. */
   .uia-main > .uia-main-chat[hidden] {
     display: none;

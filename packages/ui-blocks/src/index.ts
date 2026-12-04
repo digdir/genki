@@ -20,6 +20,7 @@ export * from './documents/Documents.js';
 export * from './settings/index.js';
 export * from './answer-actions/index.js';
 export * from './memory/index.js';
+export * from './plan/index.js';
 export * from './builder/index.js';
 export * from './looks/index.js';
 export { nb as uiBlocksNb, en as uiBlocksEn } from './catalogues.js';

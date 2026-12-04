@@ -288,6 +288,35 @@ export const AnswerFigure = z
   )
   .openapi('AnswerFigure');
 
+export const ResearchPlan = z
+  .object({
+    questions: z.array(z.string()).min(1).max(10),
+    scope: z.object({
+      types: z.array(z.string()).optional(),
+      bodies: z.array(z.string()).optional(),
+      years: z.array(z.number().int()).optional(),
+    }),
+    columns: z.array(z.string()).optional(),
+    format: z.enum(['answer', 'bullets', 'table']),
+    depth: z.enum(['fast', 'thorough']),
+    estimateSeconds: z.number().int().optional(),
+  })
+  .describe(
+    'A plan a service shows before a long run: sub-questions, scope and format. The user edits it and sends it back as `genai_plan` to start (ADR 0089).',
+  )
+  .openapi('ResearchPlan');
+
+const RefineRequest = z
+  .object({
+    of: z.string().describe('The task id of the earlier answer in this conversation.'),
+    ask: z.enum(['shorter', 'longer', 'bullets', 'table', 'scope']),
+    scope: z.string().max(100).optional().describe('The document type to keep, for `scope`.'),
+  })
+  .describe(
+    'Rewrite an earlier answer of this conversation from the excerpts it cited, without a new search; needs `conversation_id` (ADR 0089).',
+  )
+  .openapi('RefineRequest');
+
 const ChatRequest = z
   .object({
     model: z.string(),
@@ -309,6 +338,8 @@ const ChatRequest = z
     stream: z.boolean().optional(),
     genai_stream: z.enum(['live']).optional(),
     genai_steps: z.boolean().optional(),
+    genai_plan: ResearchPlan.optional(),
+    genai_refine: RefineRequest.optional(),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))
       .optional(),
@@ -387,6 +418,9 @@ const ChatResponse = z
       .describe(
         'Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`.',
       ),
+    plan: ResearchPlan.optional().describe(
+      'A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`.',
+    ),
     no_answer: z.boolean().optional(),
     notice: z.string().optional(),
     table: z
@@ -480,6 +514,7 @@ const StoredMessage = z
       .array(AnswerFigure)
       .optional()
       .describe('Assistant messages: the figures under the answer, as it gave them.'),
+    plan: ResearchPlan.optional().describe('Assistant messages that answered with a plan.'),
     task: z
       .string()
       .optional()

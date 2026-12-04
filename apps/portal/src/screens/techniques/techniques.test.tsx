@@ -197,7 +197,7 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
     await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
     await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
     fireEvent.click(screen.getByRole('button', { name: 'Vis stegene i Søk, les og svar' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Er vi ferdige\?/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Flytt brukte verktøysvar/ }));
     const coming = await screen.findByRole('radio', { name: /\(kommer\)/ });
     expect((coming as HTMLInputElement).disabled).toBe(true);
   });
