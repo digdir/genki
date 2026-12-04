@@ -338,6 +338,30 @@ describe('the reader’s own documents, as a project page draws them', () => {
     expect(screen.getByText('PDF · 2,4 MB · Laster opp …')).toBeTruthy();
   });
 
+  it('gives focus back to the row’s delete button on «Avbryt» only once the dialog has closed', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+    const onRemove = vi.fn();
+    render(own({ documents: [doc()], onRemove, confirmRemove: true }));
+    const trash = screen.getByRole('button', { name: 'Fjern Årsrapport 2025.pdf' });
+    // Behind an open modal dialog the page is inert: a focus given then is lost.
+    const openWhenFocused: boolean[] = [];
+    const focus = trash.focus.bind(trash);
+    trash.focus = (options) => {
+      openWhenFocused.push(document.querySelector('dialog[open]') !== null);
+      focus(options);
+    };
+    fireEvent.click(trash);
+    fireEvent.click(await screen.findByRole('button', { name: 'Avbryt' }));
+    await waitFor(() => expect(openWhenFocused).toEqual([false]));
+    expect(document.activeElement).toBe(trash);
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
   it('leaves «Klar» out of a ready row unless asked, as «Dine dokumenter» draws it', () => {
     render(own({ documents: [doc({ status: 'ready' })] }));
     expect(screen.getByText('PDF · 2,4 MB')).toBeTruthy();

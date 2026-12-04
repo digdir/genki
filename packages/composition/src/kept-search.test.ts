@@ -44,11 +44,13 @@ const privateSpace = (chunks: Chunk[]) => {
   return {
     reads,
     space: {
-      search: async (reach: PrivateReach, request: { query: string }) => {
+      // As kn_private_search: at most `limit` hits, 10 when none is asked for, never over 50.
+      search: async (reach: PrivateReach, request: { query: string; limit?: number }) => {
         reads.push(`search:${reach.tenant}:${reach.scopes.join(',')}`);
         const words = request.query.toLowerCase().split(/\s+/);
         return within(reach)
           .filter((c) => words.some((w) => c.text.toLowerCase().includes(w)))
+          .slice(0, Math.min(Math.max(request.limit ?? 10, 1), 50))
           .map(hit);
       },
       fetch: async (reach: PrivateReach, ids: string[]) =>
@@ -274,6 +276,33 @@ describe('searching kept documents in a run', () => {
     expect((await port?.search({ query: 'ferieplan' }))?.hits).toEqual([]);
     expect(await port?.fetch([`${kariDoc.id}#0`])).toEqual([]);
     expect(await port?.range(kariDoc.id, 0, 10)).toEqual([]);
+  });
+
+  it('a document marked for deletion leaves room for the other hits within the limit', async () => {
+    const { deps, store, kariDoc } = await setUp();
+    const kariUser = (await store.userOf({ tenant: digdir, issuer, subject: 'kari' }, false)) ?? '';
+    const other = '44444444-4444-4444-8444-444444444444';
+    const { space } = privateSpace([
+      ...[0, 1, 2].map((position) => ({
+        tenant: digdir,
+        scope: `user:${kariUser}`,
+        document: kariDoc.id,
+        position,
+        text: `Ferieplanen for juli, del ${position}`,
+      })),
+      {
+        tenant: digdir,
+        scope: `user:${kariUser}`,
+        document: other,
+        position: 0,
+        text: 'Ferieplan',
+      },
+    ]);
+    expect(await store.markDeleting(digdir, kariUser, kariDoc.id)).toBe(true);
+    const port = await keptKnowledge(context(kari), kept, { ...deps, reads: space });
+
+    const found = await port?.search({ query: 'ferieplan', limit: 2 });
+    expect(found?.hits.map((h) => h.id)).toEqual([`${other}#0`]);
   });
 
   it('cites a kept document by its id and page, and a hit carries no file name', async () => {

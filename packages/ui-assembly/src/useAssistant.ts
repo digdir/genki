@@ -749,8 +749,13 @@ export const useAssistant = ({
     const timer = setTimeout(() => loadDocuments(ownPlace), keptPlace.pollMs ?? 3000);
     return () => clearTimeout(timer);
   }, [keptPlace, ownKept, loadDocuments, listFailed]);
-  // The files sent with a question in this visit, by name: «Lagre i Dine dokumenter» sends one again.
+  // The files sent with a question in this visit, by thread and name: «Lagre i Dine dokumenter»
+  // sends one again, and only in the thread it was sent in.
   const sentFiles = useRef(new Map<string, File>());
+  const sentFileKey = (thread: string, name: string) => `${thread}\n${name}`;
+  const keepSentFiles = (thread: string, files: readonly File[] | undefined) => {
+    for (const file of files ?? []) sentFiles.current.set(sentFileKey(thread, file.name), file);
+  };
   // «Start en tråd i prosjektet»: the next new thread is made in it, before its first question.
   const startsIn = useRef<string>(undefined);
   const threads = useMemo(
@@ -1274,7 +1279,6 @@ export const useAssistant = ({
       ? picked.flatMap((one) => (one.file ? [one.file] : []))
       : undefined;
     if (options.fromField && picked.length) setPicked([]);
-    for (const file of files ?? []) sentFiles.current.set(file.name, file);
     const asking = { question, ...options, ...(files?.length ? { files } : {}) };
     if (!working && models && ownerKnown && view !== 'loading') {
       void start(asking);
@@ -1354,6 +1358,7 @@ export const useAssistant = ({
         ...(readFrom === undefined ? {} : { documents: readFrom }),
       },
     };
+    if (startedIn) keepSentFiles(startedIn, files);
     const run: Run = {
       controller,
       thread: startedIn,
@@ -1404,6 +1409,7 @@ export const useAssistant = ({
         if (event.type === 'conversation' && !startedIn && !opened) {
           opened = true;
           run.thread = event.conversationId;
+          keepSentFiles(event.conversationId, files);
           if (askedWith) keepFilter(event.conversationId, askedWith);
           // Named while the reader is elsewhere, it waits in the list.
           if (shown.current === run) {
@@ -1928,16 +1934,19 @@ export const useAssistant = ({
           upload: (file: File) => uploadDocument(ownPlace, file),
           remove: (id: string) => removeDocument(ownPlace, id),
           /**
-           * What a file sent with a question offers: «Lagret» once «Dine dokumenter» has a file by
-           * its name, also after a reload (#1171 Q10); else «Lagre i Dine dokumenter» while this
-           * visit still holds the file; else nothing.
+           * What a file sent with a question offers: «Lagret» once genki has a file by its name in
+           * «Dine dokumenter», also after a reload (#1171 Q10); nothing while one is on its way or
+           * was refused, since the list shows why; else «Lagre i Dine dokumenter» while this visit
+           * still holds the file sent in this thread; else nothing.
            */
           attachment: (name: string): AttachmentKeep | undefined => {
-            const listed = [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])].some(
-              (row) => row.name === name && row.status !== 'failed',
+            const named = [...(sentDocuments.get(ownPlace) ?? []), ...(ownKept ?? [])].filter(
+              (row) => row.name === name,
             );
-            if (listed) return { saved: true };
-            const file = sentFiles.current.get(name);
+            if (named.some((row) => row.status === 'reading' || row.status === 'ready'))
+              return { saved: true };
+            if (named.length > 0 || !currentId) return undefined;
+            const file = sentFiles.current.get(sentFileKey(currentId, name));
             return file ? { save: () => void uploadDocument(ownPlace, file) } : undefined;
           },
         }

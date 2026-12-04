@@ -10,7 +10,13 @@ import {
 } from '@genai/ui-blocks';
 import type { StreamEvent } from '@genai/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AskParams, AssistantApi, KeptDocumentsApi, Turn } from './api.js';
+import {
+  DocumentUploadError,
+  type AskParams,
+  type AssistantApi,
+  type KeptDocumentsApi,
+  type Turn,
+} from './api.js';
 import { Assistant } from './Assistant.js';
 
 // «Dine dokumenter» in the hosted assistant (#1171): genki's kept documents, wired to OwnDocuments.
@@ -176,6 +182,19 @@ const pickIn = (section: HTMLElement, ...files: File[]) =>
     target: { files },
   });
 const pdf = (name: string) => new File(['%PDF-1.7'], name, { type: 'application/pdf' });
+/** Asks a question with a file from the field, as a reader does. */
+const sendWithFile = async (file: File) => {
+  const field = await screen.findByRole('textbox', { name: 'Still et spørsmål' });
+  await screen.findByRole('button', { name: 'Last opp dokumenter' });
+  const composerPicker = [
+    ...document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
+  ].find((input) => !input.closest('.uib-documents-own')) as HTMLInputElement;
+  fireEvent.change(composerPicker, { target: { files: [file] } });
+  fireEvent.change(field, { target: { value: 'Når er fristen?' } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send spørsmålet' }));
+  });
+};
 
 describe('«Dine dokumenter» in the hosted assistant', () => {
   it('«Dine dokumenter» is not shown when the service does not keep documents', async () => {
@@ -276,6 +295,78 @@ describe('«Dine dokumenter» in the hosted assistant', () => {
     await waitFor(() => expect(given.kept.upload).toHaveBeenCalledWith(rapport));
     expect(await screen.findByText('Lagret i Dine dokumenter')).toBeTruthy();
     expect(within(await ownSection()).getByText('Rapport.pdf')).toBeTruthy();
+  });
+
+  it('a chat file reads «Lagret» only once genki has it', async () => {
+    const given = fakes({ rows: [] });
+    let accept: (row: OwnDocument) => void = () => {};
+    given.kept.upload = vi.fn(
+      (file: File) =>
+        new Promise<OwnDocument>((resolve) => {
+          accept = (row) => {
+            given.rows.unshift(row);
+            resolve(row);
+          };
+          void file;
+        }),
+    );
+    draw(given);
+    await ownSection();
+    await sendWithFile(pdf('Rapport.pdf'));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Lagre i Dine dokumenter: Rapport.pdf' }),
+    );
+    await waitFor(() => expect(given.kept.upload).toHaveBeenCalled());
+    // On its way: no «Lagret» yet, and no second button to send it twice.
+    expect(screen.queryByText('Lagret i Dine dokumenter')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Lagre i Dine dokumenter/ })).toBeNull();
+    await act(async () => {
+      accept({ ...notat, id: 'n1', name: 'Rapport.pdf', status: 'reading' });
+    });
+    expect(await screen.findByText('Lagret i Dine dokumenter')).toBeTruthy();
+  });
+
+  it('a chat file the intake refused is not offered again', async () => {
+    const given = fakes({ rows: [] });
+    given.kept.upload = vi.fn(async () => {
+      throw new DocumentUploadError('encrypted');
+    });
+    draw(given);
+    const section = await ownSection();
+    await sendWithFile(pdf('Rapport.pdf'));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Lagre i Dine dokumenter: Rapport.pdf' }),
+    );
+    expect(await within(section).findByText('Filen er beskyttet med passord.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Lagre i Dine dokumenter/ })).toBeNull();
+    expect(screen.queryByText('Lagret i Dine dokumenter')).toBeNull();
+  });
+
+  it('a chat file is offered for saving only in the thread it was sent in', async () => {
+    const stored: Turn[] = [
+      {
+        id: 'turn-1',
+        question: 'Hva står i rapporten?',
+        askedAt: 1,
+        attachments: ['Rapport.pdf'],
+        answer: { text: 'Fristen er 1. mars.', status: 'complete', created: 1 },
+      },
+    ];
+    const given = fakes({ stored, rows: [] });
+    given.api.loadThread = vi.fn(async (id: string) => ({
+      title: 'Fristen',
+      turns: id === 't-1' ? stored : [],
+    }));
+    draw(given);
+    await ownSection();
+    await sendWithFile(pdf('Rapport.pdf'));
+    expect(
+      await screen.findByRole('button', { name: 'Lagre i Dine dokumenter: Rapport.pdf' }),
+    ).toBeTruthy();
+    // Another thread, with a file of the same name that this visit never held.
+    fireEvent.click(await screen.findByRole('link', { name: /Fristen/ }));
+    expect(await screen.findByText('Hva står i rapporten?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Lagre i Dine dokumenter/ })).toBeNull();
   });
 
   it('a chat file whose name is in «Dine dokumenter» reads «Lagret» and has no button, also after a reload', async () => {

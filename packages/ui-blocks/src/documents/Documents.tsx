@@ -312,6 +312,15 @@ export const OwnDocuments = ({
 
   // The row asked about; a row still on its way or refused is no document yet, and goes at once.
   const [asking, setAsking] = useState<OwnDocument>();
+  // «Avbryt» gives focus back to the row's button once the dialog has closed: behind an open modal
+  // dialog the page is inert, and a focus given then is lost.
+  const focusAfterCancel = useRef<string>(undefined);
+  useEffect(() => {
+    const target = focusAfterCancel.current;
+    if (asking || target === undefined) return;
+    focusAfterCancel.current = undefined;
+    removeRefs.current.get(target)?.focus();
+  }, [asking]);
   const askRemove = (item: OwnDocument) => {
     if (confirmRemove && (item.status === 'reading' || item.status === 'ready')) setAsking(item);
     else remove(item.id);
@@ -457,9 +466,8 @@ export const OwnDocuments = ({
             if (item) remove(item.id);
           }}
           onCancel={() => {
-            const item = asking;
+            focusAfterCancel.current = asking?.id;
             setAsking(undefined);
-            if (item) removeRefs.current.get(item.id)?.focus();
           }}
         />
       ) : null}

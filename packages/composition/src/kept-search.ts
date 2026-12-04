@@ -1,7 +1,7 @@
 import { keptLoginOf, type KeptDocumentStore, type KeptLogin } from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
-import type { PrivateHit, PrivateReach } from '@genai/providers-pgvector';
+import { privateSearchLimit, type PrivateHit, type PrivateReach } from '@genai/providers-pgvector';
 
 /** The source name a person's kept documents have beside the service's datasets in a search. */
 export const keptSource = '@kept';
@@ -105,10 +105,11 @@ export const keptKnowledge = async (
   const now = deps.now ?? (() => new Date());
   let marked = false;
   /** A document marked for deletion is gone at once from every answer, before its chunks are (#1171). */
+  const gone = async () => new Set(await deps.store.deleting(login.tenant));
   const live = async (hits: PrivateHit[]) => {
     if (hits.length === 0) return hits;
-    const gone = new Set(await deps.store.deleting(login.tenant));
-    return gone.size === 0 ? hits : hits.filter((hit) => !gone.has(hit.document));
+    const deleting = await gone();
+    return deleting.size === 0 ? hits : hits.filter((hit) => !deleting.has(hit.document));
   };
   /**
    * Restarts the idle clock of the documents read into this turn, and marks the turn and its
@@ -130,13 +131,23 @@ export const keptKnowledge = async (
   };
   const search = async (request: { query: string; limit?: number }) => {
     const embedded = request.query.trim() ? await deps.embed?.(ctx, request.query) : undefined;
-    const hits = await live(
-      await deps.reads.search(reach, {
-        query: request.query,
-        ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
-        ...(request.limit === undefined ? {} : { limit: request.limit }),
-      }),
-    );
+    // While a document is being deleted its chunks still rank: ask for as many as the space gives,
+    // so the live hits behind them still fill the limit asked for.
+    const deleting = await gone();
+    const limit = request.limit ?? 10;
+    const found = await deps.reads.search(reach, {
+      query: request.query,
+      ...(embedded ? { vector: embedded.vector, model: embedded.model } : {}),
+      ...(deleting.size > 0
+        ? { limit: privateSearchLimit }
+        : request.limit === undefined
+          ? {}
+          : { limit: request.limit }),
+    });
+    const hits =
+      deleting.size === 0
+        ? found
+        : found.filter((hit) => !deleting.has(hit.document)).slice(0, limit);
     await used(hits);
     return { hits: hits.map(hitOf), found: hits.length };
   };
