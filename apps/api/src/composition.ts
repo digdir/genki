@@ -176,6 +176,7 @@ import {
   endGuestsOnModeChange,
   eraseGuest,
   guestRunEnded,
+  guestRunNotStarted,
   GuestRunSlots,
   InMemoryAppGuests,
   sweepGuests,
@@ -1624,6 +1625,7 @@ export const createPlatform = async (input: PlatformInput) => {
         slots: guestSlots,
       },
     ),
+    modelQuotaReturned: (run) => guestRunNotStarted(guestSlots, run),
     platformTenant,
     catalogs: input.catalogs,
     secrets: input.secrets,
@@ -2377,7 +2379,13 @@ export const createPlatform = async (input: PlatformInput) => {
     if (input.kept) await deleteConversationFiles(input.kept, owner.tenant, id, 'user');
     if (blobStore) await deleteConversationDocuments(blobStore, owner.tenant, id);
   };
-  const guestErasure = { conversations, conversationDeleted, projects: userProjects };
+  const guestErasure = {
+    conversations,
+    conversationDeleted,
+    projects: userProjects,
+    warn: (message: string, fields?: Record<string, string>) =>
+      input.logger?.(message, fields ?? {}),
+  };
   const guestsLeft = (tenant: string, client: string, before: LoginMode, after?: LoginMode) =>
     endGuestsOnModeChange({ ...guestErasure, store: appGuests }, tenant, client, before, after);
   /** Whether the caller owns the project, owned as its threads are: another user's is not found. */
@@ -3468,7 +3476,16 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   return {
-    sweepGuests: () => sweepGuests({ ...guestErasure, store: appGuests }, new Date()),
+    sweepGuests: () =>
+      sweepGuests({ ...guestErasure, store: appGuests }, new Date(), async () =>
+        (await clients.list())
+          .filter((c) => c.definition.spec.hosted === true)
+          .map((c) => ({
+            tenant: c.definition.metadata.tenant,
+            client: c.definition.metadata.id,
+            mode: loginModeOf(c.definition),
+          })),
+      ),
     eraseGuest: (guest: { tenant: string; client: string; id: string }) =>
       eraseGuest({ ...guestErasure, store: appGuests }, guest.tenant, guest.client, guest.id),
     kernel,

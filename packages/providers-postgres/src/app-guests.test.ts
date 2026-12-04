@@ -246,6 +246,23 @@ describe('guests of hosted apps in Postgres', () => {
     expect(await store.guests(TENANT, 'mode-app')).toEqual([]);
   });
 
+  it('marks only the guests added by the given time removed when a cutoff is given', async () => {
+    const store = stores.appGuests;
+    const early = guest({ client: 'cutoff-app', addedBy: 'anyone-with-id' });
+    const late = guest({
+      client: 'cutoff-app',
+      addedBy: 'anyone-with-id',
+      addedAt: new Date(at.getTime() + 1000).toISOString(),
+    });
+    await store.join(early);
+    await store.join(late);
+
+    const removed = await store.removeGuests(TENANT, 'cutoff-app', at, 'anyone-with-id', at);
+
+    expect(removed.map((g) => g.id)).toEqual([early.id]);
+    expect((await store.guests(TENANT, 'cutoff-app')).map((g) => g.id)).toEqual([late.id]);
+  });
+
   it('deletes every invite of an app, used or not', async () => {
     const store = stores.appGuests;
     const used = invite({ client: 'drop-app' });

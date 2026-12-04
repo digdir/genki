@@ -49,6 +49,7 @@ import {
   type EventLog,
   type GateOptions,
   type Kernel,
+  type KernelOptions,
   type MediaOutputConfig,
   type ProviderObjectStore,
   type PolicyDecisionPoint,
@@ -337,6 +338,7 @@ export interface RuntimeInput {
   policy: PolicyDecisionPoint | ((parts: PolicyParts) => PolicyDecisionPoint);
   admitsModelUse?: (principal: Principal) => boolean;
   modelQuota?: GateOptions['quota'];
+  modelQuotaReturned?: KernelOptions['quotaReturned'];
   environmentTier?: EnvironmentTier;
   descriptors?: DescriptorRegistry;
   published?: (capabilityId: string) => boolean;
@@ -682,6 +684,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     models: modelSeed,
     adapters: rerankAdapters,
     secrets: catalogSecrets,
+    priceOf: (id) => unitPricesFor(unitPrices[id], 'rerank'),
     ...(input.tokenProviders ? { tokenProviders: input.tokenProviders } : {}),
     ...(input.federatedTokens ? { federatedTokens: input.federatedTokens } : {}),
     ...(input.onWarning ? { onWarning: input.onWarning } : {}),
@@ -1066,6 +1069,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     ports,
     policy: operationTryPolicy(policy),
     ...(input.modelQuota ? { quota: input.modelQuota } : {}),
+    ...(input.modelQuotaReturned ? { quotaReturned: input.modelQuotaReturned } : {}),
     log,
     tasks: taskStore,
     ...(input.state ? { state: input.state } : {}),
