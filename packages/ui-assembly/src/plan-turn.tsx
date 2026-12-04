@@ -1,8 +1,8 @@
-import { PlanCard, type ConversationAnswer } from '@genai/ui-blocks';
-import type { ReactNode } from 'react';
+import type { ConversationAnswer } from '@genai/ui-blocks';
+import { lazy, Suspense, type ReactNode } from 'react';
 import type { AssistantState } from './useAssistant.js';
 
-const lastAnswerId = (a: AssistantState) => a.conversation.findLast((t) => t.kind === 'answer')?.id;
+const PlanTurnCard = lazy(() => import('./plan-card.js'));
 
 /** The plan card of a turn that answered with a plan; read only once a later turn started. */
 export const PlanTurn = ({
@@ -13,10 +13,7 @@ export const PlanTurn = ({
   turn: ConversationAnswer;
 }): ReactNode =>
   turn.plan && turn.status === 'complete' ? (
-    <PlanCard
-      className="uia-plan"
-      disabled={a.working || lastAnswerId(a) !== turn.id}
-      onStart={(plan) => a.send(plan.questions.map((q) => `- ${q}`).join('\n'), { plan })}
-      plan={turn.plan}
-    />
+    <Suspense fallback={null}>
+      <PlanTurnCard a={a} plan={turn.plan} turn={turn} />
+    </Suspense>
   ) : null;
