@@ -23,7 +23,7 @@ export const demos = {
   serviceAppsLoading: 'Fetching the services',
   serviceAppsNone: 'No service in the test organisation has an active address.',
   serviceAppsNoTenant: 'Choose the test organisation in the settings first.',
-  serviceAppsOff: 'The recorder signs in to the services’ apps only in the test environment.',
+  serviceAppsOff: 'The recorder signs in to the services’ apps only in genki-test.',
   audienceMunicipality: 'Municipality',
   audienceStateAgency: 'State agency',
   audienceInternal: 'Internal',

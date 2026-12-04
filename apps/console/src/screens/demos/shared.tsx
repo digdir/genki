@@ -1,4 +1,4 @@
-import { Label, Link, Paragraph, Select, Spinner, Tag } from '@digdir/designsystemet-react';
+import { Label, Link, Paragraph, Select, Skeleton, Tag } from '@digdir/designsystemet-react';
 import { useFormat, useLocale } from '@genai/i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -62,7 +62,9 @@ export const ServiceAppPicker = ({
   const { locale } = useLocale();
   const [apps] = useAsync((signal) => api.demoServiceApps(signal), [api]);
   if (apps.status === 'loading')
-    return <Spinner aria-label={t('demos.serviceAppsLoading')} data-size="sm" />;
+    return (
+      <Skeleton variant="rectangle" height="40px" aria-label={t('demos.serviceAppsLoading')} />
+    );
   if (apps.status === 'error') return null;
   const { tenant, signIn, data } = apps.data;
   const note = !signIn

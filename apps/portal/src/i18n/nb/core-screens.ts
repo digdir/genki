@@ -227,6 +227,7 @@ export const changes = defineNamespace({
   demoDraft: 'ba demoregissøren om et utkast',
   demoDelete: 'slettet en demo og opptakene av den',
   demoRecordingFinish: 'avsluttet et opptak av en demo',
+  demoAppSession: 'logget opptakeren inn i en tjenestes app',
   descriptorUpload: 'lastet opp en operasjonsbeskrivelse',
   descriptorStatus: 'endret statusen til en operasjonsbeskrivelse',
   descriptorWithdraw: 'trakk tilbake en operasjonsbeskrivelse',

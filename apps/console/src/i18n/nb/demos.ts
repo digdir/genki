@@ -22,7 +22,7 @@ export const demos = defineNamespace({
   serviceAppsLoading: 'Henter tjenestene',
   serviceAppsNone: 'Ingen tjeneste i testorganisasjonen har en aktiv adresse.',
   serviceAppsNoTenant: 'Velg testorganisasjonen i innstillingene først.',
-  serviceAppsOff: 'Opptakeren logger inn i tjenestenes apper bare i testmiljøet.',
+  serviceAppsOff: 'Opptakeren logger inn i tjenestenes apper bare i genki-test.',
   audienceMunicipality: 'Kommune',
   audienceStateAgency: 'Statlig virksomhet',
   audienceInternal: 'Intern',
