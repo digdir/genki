@@ -128,6 +128,26 @@ describe('the weekly summary workflow', () => {
     expect(collect.if).toBe("github.ref == 'refs/heads/main'");
   });
 
+  it('reposts in the same week only when the repost input is set by hand', () => {
+    const inputs = (weekly.on.workflow_dispatch as { inputs: Record<string, { default: unknown }> })
+      .inputs;
+    expect(inputs.repost?.default).toBe(false);
+    const due = collect.steps.find((s) => s.id === 'due');
+    expect(due?.env?.REPOST).toBe('${{ inputs.repost }}');
+  });
+
+  it('a dry run by hand posts nothing and uploads the text, and a schedule never dry runs', () => {
+    const inputs = (weekly.on.workflow_dispatch as { inputs: Record<string, { default: unknown }> })
+      .inputs;
+    expect(inputs.dry_run?.default).toBe(false);
+    expect(collect.steps.find((s) => s.id === 'due')?.env?.DRY_RUN).toBe('${{ inputs.dry_run }}');
+    const step = post.steps.find((s) => s.run === 'node scripts/delivery.ts weekly-post');
+    expect(step?.env?.DRY_RUN).toBe('${{ inputs.dry_run }}');
+    expect(step?.env?.SCHEDULE).toBe('${{ github.event.schedule }}');
+    const upload = post.steps.find((s) => s.with?.name === 'weekly-preview');
+    expect(upload?.with?.path).toBe('delivery-out/preview.md');
+  });
+
   it('posts once a week: runs queue, and only a real post leaves the posted artifact', () => {
     expect(weekly.concurrency).toEqual({ group: 'weekly-summary', 'cancel-in-progress': false });
     const upload = post.steps.find((s) => s.with?.name === 'weekly-posted');
