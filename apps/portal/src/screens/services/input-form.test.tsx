@@ -327,9 +327,9 @@ describe('the ids of input form fields', () => {
         onChange={() => undefined}
       />,
     );
-    expect(screen.queryByRole('link', { name: 'Id-en «files» er reservert for plattformen.' })).toBe(
-      null,
-    );
+    expect(
+      screen.queryByRole('link', { name: 'Id-en «files» er reservert for plattformen.' }),
+    ).toBe(null);
     expect(
       screen.getByRole('link', { name: 'Id-en «query» er reservert for plattformen.' }),
     ).toBeTruthy();
