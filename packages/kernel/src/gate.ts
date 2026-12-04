@@ -170,9 +170,11 @@ export type QuotaCheck = (call: {
   tenant: string;
   capability?: string;
   principal?: Principal;
-  /** True when a run starts; a model call names its model instead. */
+  /** True when a run starts, with the id its task will have; a model call names its model instead. */
   run?: boolean;
+  task?: string;
   model?: string;
+  operation?: string;
 }) => Promise<string | undefined>;
 
 export interface GateOptions {
@@ -317,6 +319,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
       ...(ctx.capability ? { capability: ctx.capability } : {}),
       principal: ctx.principal,
       model: target.model.id,
+      operation: target.operation,
     });
     if (refusal) throw new GateError('quota', refusal);
   };

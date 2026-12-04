@@ -175,7 +175,7 @@ import {
   guestQuota,
   endGuestsOnModeChange,
   eraseGuest,
-  guestRunKey,
+  guestRunEnded,
   GuestRunSlots,
   InMemoryAppGuests,
   sweepGuests,
@@ -1590,7 +1590,8 @@ export const createPlatform = async (input: PlatformInput) => {
         ended.has(String((event.data as { status?: unknown }).status))
       ) {
         const guest = await guestOfRun(event.task).catch(() => undefined);
-        if (guest) guestSlots.release(guestRunKey(guest));
+        const endedTask = guest ? (await taskStore.get(event.task))?.task : undefined;
+        if (endedTask) guestRunEnded(guestSlots, endedTask, guest);
         guestRuns.delete(event.task);
       }
       if (
@@ -2473,7 +2474,6 @@ export const createPlatform = async (input: PlatformInput) => {
           'Too many requests',
           `A guest of this app may make ${guestCallsPerMinute} calls per minute.`,
         );
-      return next();
     }
     const headlessRag = headlessRagLimited(c);
     if (caller.key && (headlessRag || c.req.path.startsWith('/a2a'))) {
@@ -3327,7 +3327,7 @@ export const createPlatform = async (input: PlatformInput) => {
             (principal.kind !== 'employee' && principal.kind !== 'operator') ||
             holdsAnyRight(
               principal,
-              config.catalog.get('dataset', dataset)?.scope ?? principal.tenant ?? '',
+              principal.tenant ?? config.catalog.get('dataset', dataset)?.scope ?? '',
               datasetContentReaders,
             )),
         remoteFile: { origins: input.documentFileOrigins ?? [] },

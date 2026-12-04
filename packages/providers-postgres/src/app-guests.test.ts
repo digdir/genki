@@ -231,6 +231,21 @@ describe('guests of hosted apps in Postgres', () => {
     });
   });
 
+  it('marks every guest of an app removed in one go, or only those added the given way', async () => {
+    const store = stores.appGuests;
+    await store.join(guest({ client: 'mode-app', addedBy: 'anyone-with-id' }));
+    const invited = invite({ client: 'mode-app' });
+    await store.addInvite(invited);
+    await store.redeem(invited.codeHash, guest({ client: 'mode-app', addedBy: 'invite' }), at);
+
+    const joined = await store.removeGuests(TENANT, 'mode-app', at, 'anyone-with-id');
+    expect(joined.map((g) => g.addedBy)).toEqual(['anyone-with-id']);
+    expect((await store.guests(TENANT, 'mode-app')).map((g) => g.addedBy)).toEqual(['invite']);
+
+    await store.removeGuests(TENANT, 'mode-app', at);
+    expect(await store.guests(TENANT, 'mode-app')).toEqual([]);
+  });
+
   it('deletes every invite of an app, used or not', async () => {
     const store = stores.appGuests;
     const used = invite({ client: 'drop-app' });

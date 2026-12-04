@@ -842,6 +842,7 @@ describe('lockdown', () => {
       organisations: [
         { orgNumber: digdir, name: expect.any(String), rights: [...PLATFORM_RIGHTS] },
       ],
+      operator: true,
     });
   });
 

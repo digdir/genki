@@ -385,10 +385,10 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
     if (!forTenant(principal, input.tenant))
       return refused(target, 'only the tenant or an operator removes its clients');
     const before = await deps.clients.get(input.tenant, id);
+    if (!before) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
+    await deps.loginChanged?.(input.tenant, id, loginModeOf(before.definition), undefined);
     const removed = await deps.clients.remove(input.tenant, id);
     if (!removed) return { ok: false, errors: [{ path: 'id', message: 'no such client' }], target };
-    if (before)
-      await deps.loginChanged?.(input.tenant, id, loginModeOf(before.definition), undefined);
     return { ok: true, value: { id }, target, audit: { after: { removed: true } } };
   },
 });

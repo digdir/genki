@@ -273,6 +273,25 @@ export class PostgresAppGuests {
     });
   }
 
+  async removeGuests(tenant: string, client: string, at: Date, addedBy?: string) {
+    return withTenant(this.pool, tenant, async (db) => {
+      const { rows } = await db.query<GuestDbRow>(
+        `update app_guests set name = null, assurance = null, invite = null, ends_at = null,
+           removed_at = $3
+         where tenant = $1 and client = $2 and removed_at is null
+           and ($4::text is null or added_by = $4)
+         returning *`,
+        [tenant, client, at, addedBy ?? null],
+      );
+      await db.query(
+        `delete from app_guest_usage
+         where tenant = $1 and client = $2 and person_key = any($3::text[])`,
+        [tenant, client, rows.map((r) => r.person_key)],
+      );
+      return rows.map(guestOf);
+    });
+  }
+
   async erased(tenant: string, client: string, id: string, at: Date) {
     await withTenant(this.pool, tenant, (db) =>
       db.query(

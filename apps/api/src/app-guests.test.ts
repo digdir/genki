@@ -7,12 +7,14 @@ import { envSecrets } from '@genai/kernel';
 import { actorNames } from './actor-names.js';
 import { createAdmin, type AuditEntry } from './admin.js';
 import {
+  endGuestsOnModeChange,
   eraseGuest,
   guestDirectory,
   guestBusy,
   guestLimitReached,
   guestModelUnpriced,
   guestQuota,
+  guestRunEnded,
   guestRunKey,
   GuestRunSlots,
   InMemoryAppGuests,
@@ -590,6 +592,25 @@ describe('redeeming an invite at login', () => {
     expect((await conversations.list(owner, { pageSize: 10, pageIndex: 0 })).total).toBe(0);
   });
 
+  it('erases nothing of an earlier guest for an invite code that does not work', async () => {
+    const store = new InMemoryAppGuests();
+    const first = newInviteCode();
+    await store.addInvite(invite(first));
+    await directoryWith(store, first).access(definition('invited'))?.find(login);
+    const [bound] = await store.guests(digdir, 'klarsprak-host');
+    await store.setEnd(digdir, 'klarsprak-host', bound?.id ?? '', '2026-12-01T00:00:00.000Z');
+    const erased: string[] = [];
+
+    for (const code of [first, newInviteCode()])
+      expect(
+        await directoryWith(store, code, at, async (g) => erased.push(g.id))
+          .access(definition('invited'))
+          ?.find(login),
+      ).toBeUndefined();
+
+    expect(erased).toEqual([]);
+  });
+
   it('refuses a new invite while the person’s earlier guest cannot be erased, and leaves the invite unused', async () => {
     const store = new InMemoryAppGuests();
     const first = newInviteCode();
@@ -811,6 +832,36 @@ describe('deleting guests', () => {
     expect(await guests.invites(digdir, 'klarsprak-host')).toEqual([]);
   });
 
+  it('cuts every guest off when the app leaves the guest modes even when erasing fails, and leaves the rest to the sweep', async () => {
+    const store = new InMemoryAppGuests();
+    for (const id of ['g1', 'g2'])
+      await store.join({
+        id,
+        tenant: digdir,
+        client: 'klarsprak-host',
+        personKey: `person-${id}`,
+        issuer: login.issuer,
+        addedAt: at.toISOString(),
+        addedBy: 'anyone-with-id',
+      });
+    const failing = {
+      list: async () => {
+        throw new Error('down');
+      },
+    } as unknown as InMemoryConversationStore;
+
+    await endGuestsOnModeChange(
+      { store, conversations: failing, now: () => at },
+      digdir,
+      'klarsprak-host',
+      'anyone-with-id',
+      'organisation',
+    );
+
+    expect(await store.guests(digdir, 'klarsprak-host')).toEqual([]);
+    expect((await store.ended(at, 10)).map((g) => g.id).sort()).toEqual(['g1', 'g2']);
+  });
+
   it('erases every guest and invite when the client is removed', async () => {
     const { call, guests } = await withGuests();
 
@@ -893,49 +944,87 @@ describe('limits per guest', () => {
   it('refuses a guest a model that has no price', async () => {
     const check = quota(new InMemoryAppGuests());
 
-    expect(await check({ tenant: digdir, principal: guest, model: 'free-model' })).toBe(
-      guestModelUnpriced,
-    );
+    expect(
+      await check({ tenant: digdir, principal: guest, model: 'free-model', operation: 'chat' }),
+    ).toBe(guestModelUnpriced);
     expect(
       await check({ tenant: digdir, principal: principals.kari as Principal, model: 'free-model' }),
     ).toBeUndefined();
   });
 
+  it('lets a guest’s run embed and rerank with a model that has no price', async () => {
+    const check = quota(new InMemoryAppGuests());
+
+    for (const operation of ['embed', 'rerank'])
+      expect(
+        await check({ tenant: digdir, principal: guest, model: 'free-model', operation }),
+      ).toBeUndefined();
+  });
+
+  const guestKey = guestRunKey({
+    tenant: digdir,
+    client: 'klarsprak-host',
+    personKey: 'guest-key',
+  });
+  const run = (task: string) => ({ ...start, task });
+
   it('refuses a guest a third question while two of its runs are going, and admits one when a run ends', async () => {
     const slots = new GuestRunSlots(maxGuestRunsAtOnce);
     const check = quota(new InMemoryAppGuests(), { questionsPerDay: 10 }, slots);
 
-    expect(await check(start)).toBeUndefined();
-    expect(await check(start)).toBeUndefined();
-    expect(await check(start)).toBe(guestBusy);
-    slots.release(
-      guestRunKey({ tenant: digdir, client: 'klarsprak-host', personKey: 'guest-key' }),
+    expect(await check(run('r1'))).toBeUndefined();
+    expect(await check(run('r2'))).toBeUndefined();
+    expect(await check(run('r3'))).toBe(guestBusy);
+    guestRunEnded(
+      slots,
+      { id: 'r1' },
+      { tenant: digdir, client: 'klarsprak-host', personKey: 'guest-key' },
     );
-    expect(await check(start)).toBeUndefined();
+    expect(await check(run('r4'))).toBeUndefined();
+  });
+
+  it('keeps a guest at two runs at once when a finished sub-run ends, which held no slot', async () => {
+    const slots = new GuestRunSlots(maxGuestRunsAtOnce);
+    const check = quota(new InMemoryAppGuests(), { questionsPerDay: 10 }, slots);
+    const guestRef = { tenant: digdir, client: 'klarsprak-host', personKey: 'guest-key' };
+
+    expect(await check(run('r1'))).toBeUndefined();
+    expect(await check(run('r2'))).toBeUndefined();
+    guestRunEnded(slots, { id: 'sub-of-r1', parent: 'r1' }, guestRef);
+    guestRunEnded(slots, { id: 'sub-of-r2', parent: 'r2' }, guestRef);
+
+    expect(await check(run('r3'))).toBe(guestBusy);
+  });
+
+  it('gives back only the slot of the run that ended', () => {
+    const slots = new GuestRunSlots(2);
+    slots.take(guestKey, 'r1');
+    slots.take(guestKey, 'r2');
+
+    slots.release(guestKey, 'r9');
+    expect(slots.take(guestKey, 'r3')).toBe(false);
+    slots.release(guestKey, 'r2');
+    expect(slots.take(guestKey, 'r3')).toBe(true);
   });
 
   it('frees a guest’s run slot that was never given back after its hold time', () => {
     let now = 0;
     const slots = new GuestRunSlots(1, 1000, () => now);
 
-    expect(slots.take('g')).toBe(true);
-    expect(slots.take('g')).toBe(false);
+    expect(slots.take('g', 'r1')).toBe(true);
+    expect(slots.take('g', 'r2')).toBe(false);
     now = 1001;
-    expect(slots.take('g')).toBe(true);
+    expect(slots.take('g', 'r2')).toBe(true);
   });
 
   it('gives a run slot back when the day’s limit refuses the question', async () => {
     const slots = new GuestRunSlots(1);
     const check = quota(new InMemoryAppGuests(), { questionsPerDay: 1 }, slots);
 
-    expect(await check(start)).toBeUndefined();
-    slots.release(
-      guestRunKey({ tenant: digdir, client: 'klarsprak-host', personKey: 'guest-key' }),
-    );
-    expect(await check(start)).toBe(guestLimitReached);
-    expect(
-      slots.take(guestRunKey({ tenant: digdir, client: 'klarsprak-host', personKey: 'guest-key' })),
-    ).toBe(true);
+    expect(await check(run('r1'))).toBeUndefined();
+    slots.release(guestKey, 'r1');
+    expect(await check(run('r2'))).toBe(guestLimitReached);
+    expect(slots.take(guestKey, 'r3')).toBe(true);
   });
 
   it('refuses every guest once the app no longer lets guests in', async () => {
@@ -1013,24 +1102,27 @@ describe('where a guest is let in', () => {
       expect(await admitConfined(store, confinedRequest(path), guest)).toBe(false);
   });
 
-  it('counts a guest’s calls in a bucket of its own, never in its organisation’s', async () => {
+  it('counts a guest’s calls in a bucket of its own as well as its organisation’s', async () => {
     const buckets: string[] = [];
+    let guestFull = false;
     const limiter: RateLimiter = {
       take: async (bucket) => {
         buckets.push(bucket);
-        return bucket.startsWith('guest:') ? { ok: false, retryAfterSeconds: 30 } : { ok: true };
+        return guestFull && bucket.startsWith('guest:')
+          ? { ok: false, retryAfterSeconds: 30 }
+          : { ok: true };
       },
     };
     const { call } = await boot({ limiter });
 
-    const asGuest = await call('/api/conversations', { as: 'guest' });
-    const guestBuckets = [...buckets];
-    const asKari = await call('/api/conversations', { as: 'kari' });
-
-    expect(asGuest.status).toBe(429);
-    expect(guestBuckets).toEqual([`guest:${digdir}:klarsprak-host:guest-key`]);
-    expect(asKari.status).not.toBe(429);
-    expect(buckets.slice(1).every((b) => b === `tenant:${digdir}`)).toBe(true);
+    await call('/api/conversations', { as: 'guest' });
+    expect(buckets.slice(0, 2)).toEqual([
+      `guest:${digdir}:klarsprak-host:guest-key`,
+      `tenant:${digdir}`,
+    ]);
+    guestFull = true;
+    expect((await call('/api/conversations', { as: 'guest' })).status).toBe(429);
+    expect((await call('/api/conversations', { as: 'kari' })).status).not.toBe(429);
   });
 
   it('refuses a guest the routes of another organisation', async () => {

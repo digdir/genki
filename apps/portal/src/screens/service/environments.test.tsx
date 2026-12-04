@@ -628,7 +628,11 @@ describe('service environments in the portal', () => {
       const [route] = useRoute();
       return <RunsTab api={api} tenant={tenant} live query={route.query} />;
     };
-    render(<Routed />);
+    render(
+      <RightsProvider value={['manage-services']}>
+        <Routed />
+      </RightsProvider>,
+    );
 
     expect(await screen.findByRole('option', { name: 'Klarspråk' })).toBeTruthy();
     expect(screen.queryByLabelText('Testutgave eller i bruk')).toBeNull();

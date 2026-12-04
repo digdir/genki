@@ -40,6 +40,8 @@ export const guestRemoveAction = 'platform.client.guest.remove';
 export const noGuestsType = 'urn:genai:problem:app-has-no-guests';
 const invalidType = 'urn:genai:problem:invalid-request';
 const notFoundType = 'urn:genai:problem:not-found';
+const unauthorizedType = 'urn:genai:problem:unauthorized';
+const forbiddenType = 'urn:genai:problem:forbidden';
 
 export const maxInviteDays = 30;
 export const defaultInviteDays = 7;
@@ -254,7 +256,7 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
 
   const guard = async (c: Context) => {
     const principal = await deps.authenticate(c.req.raw);
-    if (!principal) return problem(c, 401, 'urn:genai:problem:unauthorized', 'Unauthorized');
+    if (!principal) return problem(c, 401, unauthorizedType, 'Unauthorized');
     if (principal.confinedTo || principal.kind === 'guest')
       return problem(c, 404, notFoundType, 'Not found');
     const tenant = c.req.param('tenant') ?? '';
@@ -294,7 +296,7 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
     if (result.errors.some((e) => e.path === 'principal'))
       return {
         ok: false as const,
-        response: problem(c, 403, 'urn:genai:problem:forbidden', 'Forbidden', result.errors),
+        response: problem(c, 403, forbiddenType, 'Forbidden', result.errors),
       };
     if (result.errors.some((e) => e.message === openModeRefused))
       return {

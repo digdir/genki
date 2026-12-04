@@ -79,6 +79,8 @@ export interface AppGuestStore {
     id: string,
     at: Date,
   ): Promise<GuestRecord | undefined>;
+  /** Marks every guest of the Client removed at once, or only those added the given way. */
+  removeGuests(tenant: string, client: string, at: Date, addedBy?: string): Promise<GuestRecord[]>;
   /** Records that everything else kept about a removed guest is deleted. */
   erased(tenant: string, client: string, id: string, at: Date): Promise<void>;
   /** Guests past their end date, and removed guests not yet erased, in every tenant. */
@@ -214,6 +216,21 @@ export class InMemoryAppGuests implements AppGuestStore {
     return found;
   }
 
+  async removeGuests(tenant: string, client: string, at: Date, addedBy?: string) {
+    const removed: GuestRecord[] = [];
+    for (const g of [...this.#guests.values()])
+      if (
+        g.tenant === tenant &&
+        g.client === client &&
+        !isRemoved(g) &&
+        (addedBy === undefined || g.addedBy === addedBy)
+      ) {
+        const found = await this.removeGuest(tenant, client, g.id, at);
+        if (found) removed.push(found);
+      }
+    return removed;
+  }
+
   async erased(tenant: string, client: string, id: string, at: Date) {
     const found = this.#guests.get(key(tenant, client, id));
     if (found) this.#guests.set(key(tenant, client, id), { ...found, erasedAt: at.toISOString() });
@@ -328,6 +345,11 @@ export const guestDirectory = (deps: GuestDirectoryDeps) => {
           return joined.name ? { name: joined.name } : {};
         }
         if (bound && !bound.erasedAt) {
+          const hash = inviteCodeHash(code);
+          const usable = (await deps.store.invites(tenant, client)).some(
+            (i) => i.codeHash === hash && !i.usedAt && i.expiresAt > at.toISOString(),
+          );
+          if (!usable) return undefined;
           const erased = await deps.erase?.(bound).then(
             () => true,
             () => false,
@@ -380,14 +402,15 @@ export interface GuestQuotaDeps {
 
 export const guestLimitReached = 'the day’s limit for guests of this app is reached';
 export const guestBusy = `a guest runs at most ${maxGuestRunsAtOnce} questions at once`;
+const retrievalOperations = new Set(['embed', 'rerank']);
 export const guestModelUnpriced = 'a guest may not use a model that has no price';
 
 export const guestRunKey = (guest: { tenant: string; client: string; personKey: string }) =>
   `${guest.tenant}\0${guest.client}\0${guest.personKey}`;
 
-/** The runs each guest has going on this instance; a slot not given back frees itself after `holdMs`. */
+/** The runs each guest has going on this instance, by task; a hold not given back frees itself after `holdMs`. */
 export class GuestRunSlots {
-  #held = new Map<string, number[]>();
+  #held = new Map<string, Map<string, number>>();
 
   constructor(
     readonly max = maxGuestRunsAtOnce,
@@ -395,23 +418,31 @@ export class GuestRunSlots {
     readonly now: () => number = Date.now,
   ) {}
 
-  take(key: string) {
+  take(key: string, task: string) {
     const at = this.now();
-    const held = (this.#held.get(key) ?? []).filter((until) => until > at);
-    if (held.length >= this.max) {
-      this.#held.set(key, held);
-      return false;
-    }
-    this.#held.set(key, [...held, at + this.holdMs]);
+    const held = this.#held.get(key) ?? new Map<string, number>();
+    for (const [id, until] of held) if (until <= at) held.delete(id);
+    this.#held.set(key, held);
+    if (held.size >= this.max) return false;
+    held.set(task, at + this.holdMs);
     return true;
   }
 
-  release(key: string) {
-    const held = this.#held.get(key)?.slice(1) ?? [];
-    if (held.length > 0) this.#held.set(key, held);
-    else this.#held.delete(key);
+  release(key: string, task: string) {
+    const held = this.#held.get(key);
+    held?.delete(task);
+    if (held?.size === 0) this.#held.delete(key);
   }
 }
+
+/** Gives a guest's slot back when its run ends; a sub-run holds none of its own. */
+export const guestRunEnded = (
+  slots: GuestRunSlots,
+  task: { id: string; parent?: string },
+  guest: GuestRunRef | undefined,
+) => {
+  if (guest && task.parent === undefined) slots.release(guestRunKey(guest), task.id);
+};
 
 /** Holds a guest to the app's limits: questions and kroner per day, runs at once, and priced models only. */
 export const guestQuota = (inner: QuotaCheck | undefined, deps: GuestQuotaDeps): QuotaCheck => {
@@ -430,7 +461,12 @@ export const guestQuota = (inner: QuotaCheck | undefined, deps: GuestQuotaDeps):
     const costLimit =
       limit.krPerDay === undefined ? undefined : Math.round(limit.krPerDay * 1_000_000);
     if (!call.run) {
-      if (call.model !== undefined && !deps.priced(call.model)) return guestModelUnpriced;
+      if (
+        call.model !== undefined &&
+        !retrievalOperations.has(call.operation ?? '') &&
+        !deps.priced(call.model)
+      )
+        return guestModelUnpriced;
       if (
         costLimit !== undefined &&
         (await deps.store.costOf(call.tenant, client, principal.subject, day)) >= costLimit
@@ -439,13 +475,14 @@ export const guestQuota = (inner: QuotaCheck | undefined, deps: GuestQuotaDeps):
       return undefined;
     }
     const key = guestRunKey(guest);
-    if (!deps.slots.take(key)) return guestBusy;
+    const task = call.task ?? randomUUID();
+    if (!deps.slots.take(key, task)) return guestBusy;
     const admitted = await deps.store.admitQuestion(call.tenant, client, principal.subject, day, {
       questions: limit.questionsPerDay,
       ...(costLimit === undefined ? {} : { costMicroNok: costLimit }),
     });
     if (admitted) return undefined;
-    deps.slots.release(key);
+    deps.slots.release(key, task);
     return guestLimitReached;
   };
 };
@@ -543,10 +580,16 @@ export const endGuestsOnModeChange = async (
 ) => {
   if (!guestModes.includes(before) || before === after) return;
   const all = after === undefined || !guestModes.includes(after);
-  for (const guest of await deps.store.guests(tenant, client))
-    if (all || guest.addedBy === 'anyone-with-id')
-      await eraseGuest(deps, tenant, client, guest.id).catch(() => undefined);
+  const at = (deps.now ?? (() => new Date()))();
+  const removed = await deps.store.removeGuests(
+    tenant,
+    client,
+    at,
+    all ? undefined : 'anyone-with-id',
+  );
   if (all) await deps.store.dropInvites(tenant, client);
+  for (const guest of removed)
+    await eraseGuest(deps, tenant, client, guest.id).catch(() => undefined);
 };
 
 export const isGuest = (principal: Principal | undefined) => principal?.kind === 'guest';

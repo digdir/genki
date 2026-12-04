@@ -332,8 +332,8 @@ describe('kernel: policy and tenants', () => {
 
     await expect(refused).rejects.toMatchObject({ code: 'quota_exhausted' });
     expect(asked).toEqual([
-      { tenant: '999888777', capability: 'eval', principal: kari, run: true },
-      { tenant: '999888777', capability: 'ka', principal: kari, run: true },
+      { tenant: '999888777', capability: 'eval', principal: kari, run: true, task: 't1' },
+      { tenant: '999888777', capability: 'ka', principal: kari, run: true, task: 't3' },
     ]);
     await expect(kernel.task(kari, 't3')).rejects.toMatchObject({ code: 'not_found' });
   });
@@ -814,6 +814,28 @@ describe('kernel: budgets, deadlines and limits', () => {
     await kernel.invoke(kari, 'ka', {});
 
     await expect(kernel.invoke(kari, 'ka', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
+  });
+
+  it('asks the quota only for a run the tenant limit lets start, so a refused one is not counted', async () => {
+    const slow = strategy('slow', async function* () {
+      yield* [];
+      await never();
+    });
+    const asked: string[] = [];
+    const kernel = kernelWith({
+      strategies: [slow],
+      capabilities: [capability('ka', 'slow')],
+      limits: { maxConcurrentPerTenant: 1 },
+      quota: async (call) => {
+        asked.push(call.task ?? '');
+        return undefined;
+      },
+    });
+
+    await kernel.invoke(kari, 'ka', {});
+    await expect(kernel.invoke(kari, 'ka', {})).rejects.toMatchObject({ code: 'limit_exceeded' });
+
+    expect(asked).toEqual(['t1']);
   });
 
   it('still fails a task that stores more events than the cap', async () => {
