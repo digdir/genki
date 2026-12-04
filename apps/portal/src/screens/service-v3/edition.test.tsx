@@ -384,7 +384,11 @@ describe('the address in the v3 header', () => {
   const header = () => document.querySelector('.v3-address');
 
   it('shows the hostname and the waiting label while DNS is pending, not a link', async () => {
-    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'pending-dns'));
+    await renderLive(
+      '#/services/rapportassistenten',
+      v3On,
+      withHostIn(() => 'pending-dns'),
+    );
     await waitFor(() => expect(header()?.textContent).toBe(`${host}Venter på DNS`), {
       timeout: 12000,
     });
@@ -392,14 +396,22 @@ describe('the address in the v3 header', () => {
   });
 
   it('shows the certificate label while binding', async () => {
-    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'binding'));
+    await renderLive(
+      '#/services/rapportassistenten',
+      v3On,
+      withHostIn(() => 'binding'),
+    );
     await waitFor(() => expect(header()?.textContent).toBe(`${host}Venter på sertifikat`), {
       timeout: 12000,
     });
   });
 
   it('shows the hostname as failed when the address failed', async () => {
-    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => 'failed'));
+    await renderLive(
+      '#/services/rapportassistenten',
+      v3On,
+      withHostIn(() => 'failed'),
+    );
     await waitFor(() => expect(header()?.textContent).toBe(`${host}Feilet`), { timeout: 12000 });
   });
 
@@ -412,16 +424,20 @@ describe('the address in the v3 header', () => {
 
   it('turns into the link by itself when the address becomes active', async () => {
     let state = 'binding';
-    await renderLive('#/services/rapportassistenten', v3On, withHostIn(() => state));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await renderLive(
+      '#/services/rapportassistenten',
+      v3On,
+      withHostIn(() => state),
+    );
     await waitFor(() => expect(header()?.textContent).toContain('Venter på sertifikat'), {
       timeout: 12000,
     });
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     state = 'active';
     await act(async () => {
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(15_000);
     });
     vi.useRealTimers();
-    await screen.findByRole('link', { name: host }, { timeout: 12000 });
+    await screen.findByRole('link', { name: host }, { timeout: 2000 });
   });
 });

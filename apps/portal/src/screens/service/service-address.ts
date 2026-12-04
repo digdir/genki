@@ -19,7 +19,7 @@ export const serviceAddress = (
 
 const unfinished = new Set(['pending-dns', 'binding', 'failed', 'lapsed']);
 const underway = new Set(['pending-dns', 'binding']);
-const pollEvery = 10_000;
+const pollEvery = 15_000;
 
 /** The address Åpne tjenesten opens, and whether both lookups answered so none is known. */
 export const useServiceAddress = (
