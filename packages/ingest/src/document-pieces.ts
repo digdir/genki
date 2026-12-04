@@ -40,7 +40,7 @@ const withTopLine = (line: string[], text: string) =>
 
 /**
  * A file cut for a private search (#1170 Q17 to Q19, #1309): by section from its conversion parts
- * when the read gave any, whatever the format; a PDF read without parts a page at a time;
+ * when the read gave any with body text, whatever the format; a PDF read without parts a page at a time;
  * a file with neither, Word or text today, at its Markdown headings. Every piece starts with the
  * line «label > heading path»: a conversation file's label is its name, a kept document has none,
  * since it is cited as «Eget dokument» and never by its name. A piece keeps the page it starts on.
@@ -59,7 +59,10 @@ export const documentPiecesOf = (
           page: page ?? chunk.pageFrom,
         })),
       );
-  if (options.units) return pieces(options.units);
+  // Parts with no body text, only running headers or no parts at all, give no pieces: the pages
+  // the reading gave are cut instead, so such a file is never refused for having no text.
+  const fromUnits = options.units ? pieces(options.units) : [];
+  if (fromUnits.length > 0) return fromUnits;
   // A PDF's reading has a page on every part. Read by its text layer it has no headings, so each
   // page is cut on its own and never joined with the next: a piece cites its own page (#1309 Q7).
   if (texts.length > 0 && texts.every((t) => (t.page ?? 0) > 0))

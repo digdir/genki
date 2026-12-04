@@ -482,10 +482,11 @@
                 A kept document is cut by section, as a conversation file too big for the prompt is
                 (<a href="https://github.com/digdir/genki/issues/1309">genki#1309</a>): a PDF
                 Docling read from its parts, a PDF read by its text layer a page at a time, Word and
-                text at their headings. A piece starts with its heading path, never the file's name,
-                and cites the page it starts on, so a section over a page break is one piece cited
-                at its first page. A document kept before keeps its paragraph pieces until it is
-                deleted or kept again.
+                text at their headings, in pieces of up to 4,000 characters where they were about
+                1,500 before. A piece starts with its heading path, never the file's name, and cites
+                the page it starts on, so a section over a page break is one piece cited at its
+                first page. A document kept before keeps its paragraph pieces until it is deleted or
+                kept again.
               </li>
               <li>
                 A project's «Egne dokumenter» (<a href="projects.html">Projects</a>, genki#1188) is
@@ -516,6 +517,12 @@
                 has a <code>picked</code> state, for a file chosen in a form before there is
                 anything to send it to, and a <code>reading</code> state, «Leses», between «Laster
                 opp» and ready, which the host asks about again until it ends.
+              </li>
+              <li>
+                A piece cites only the page its section starts on. In one real 12-page PDF read by
+                Docling, 4 of 7 passages checked were cited a page early, since their section began
+                on the page before (genki#1309). An end page per piece would need a column in the
+                private space.
               </li>
             </ul>
           </div>

@@ -799,6 +799,23 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
     ]);
   });
 
+  it('a short text-layer PDF is cut a page at a time, so text on page 2 cites page 2 (#1309 Q7)', () => {
+    const page = (text: string, n: number) => ({
+      mime: 'text/plain',
+      body: { kind: 'text' as const, text },
+      meta: { page: n },
+    });
+    const { pieces } = conversationPiecesOf({
+      name: 'a.pdf',
+      parts: [page('Side 1', 1), page('Side 2', 2)],
+    });
+
+    expect(pieces).toEqual([
+      { text: 'a.pdf\n\nSide 1', page: 1 },
+      { text: 'a.pdf\n\nSide 2', page: 2 },
+    ]);
+  });
+
   it("a page longer than a piece is split, so no piece's text passes 4,000 characters after its file line", () => {
     const long = 'Driftsresultatet var 42 millioner kroner i året. '.repeat(170);
     const page = {

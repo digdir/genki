@@ -107,6 +107,9 @@ const setup = async (
     parts?: KeptReadDeps['parts'];
     /** A read of its own, in place of the one intake's. */
     read?: KeptReadDeps['read'];
+    /** The worker's clock, in place of one fixed a second after the upload. */
+    now?: () => number;
+    log?: KeptReadDeps['log'];
   } = {},
 ) => {
   const store = new MemoryKeptDocuments(() => new Date(start));
@@ -133,7 +136,7 @@ const setup = async (
   await put({ tenant, path: `${keptFolder(user, id)}/upload` }, bytes, 'application/octet-stream');
   puts.length = 0;
   const written: Written[] = [];
-  const now = () => start + 1000;
+  const now = options.now ?? (() => start + 1000);
   const uploadDeps = {
     blobs,
     ...(options.output
@@ -151,6 +154,7 @@ const setup = async (
       options.read ??
       ((b, deadline, s, onOutput) => readUpload(uploadDeps, b, deadline, s, now, onOutput)),
     ...(options.parts ? { parts: options.parts } : {}),
+    ...(options.log ? { log: options.log } : {}),
     chunks: {
       replace: async (doc) => void written.push(doc),
       remove: async () => {},
@@ -293,5 +297,76 @@ describe('how a kept document is cut (#1309)', () => {
 
     expect(await read()).toHaveLength(2);
     expect(puts).toEqual([]);
+  });
+
+  it('a kept PDF whose parts hold only running headers is cut from its pages, not refused', async () => {
+    const header: Spec[] = [{ text: 'Årsrapport 2026', page: 1 }];
+    const furniture = async (output: Uint8Array) =>
+      output === doclingOutput
+        ? unitsOf(header).map((unit) => ({
+            ...unit,
+            parts: unit.parts.map((part) => ({ ...part, layer: 'furniture' as const })),
+          }))
+        : undefined;
+    const { read, store, id } = await setup({
+      pages: ['Årsrapport 2026'],
+      output: doclingOutput,
+      parts: furniture,
+    });
+
+    expect((await read()).map((c) => [c.page, c.text])).toEqual([[1, 'Årsrapport 2026']]);
+    expect((await store.find(tenant, id))?.status).toBe('ready');
+  });
+
+  it('a kept Markdown file is decoded and cut at its headings', async () => {
+    const { read } = await setup({
+      name: 'Notat.md',
+      mediaType: 'text/markdown',
+      bytes: new TextEncoder().encode(
+        '# Innledning\n\nKort om året.\n\n# Økonomi\n\nDriftsresultatet var 42 millioner.',
+      ),
+    });
+
+    expect((await read()).map((c) => [c.page, c.text])).toEqual([
+      [undefined, 'Innledning\n\nKort om året.'],
+      [undefined, 'Økonomi\n\nDriftsresultatet var 42 millioner.'],
+    ]);
+  });
+
+  it('a kept document whose parts outlast its reading time is refused for the timeout', async () => {
+    let clock = start + 1000;
+    const { read, store, id } = await setup({
+      now: () => clock,
+      output: doclingOutput,
+      parts: async (output) => {
+        clock = start + 24 * 60 * 60 * 1000;
+        return doclingParts(budget)(output);
+      },
+    });
+
+    expect(await read()).toEqual([]);
+    expect(await store.find(tenant, id)).toMatchObject({
+      status: 'refused',
+      reason: 'document_conversion_timeout',
+    });
+  });
+
+  it("a kept document's failed parts are logged with the error's name and never its message", async () => {
+    const logged: unknown[] = [];
+    const { read } = await setup({
+      output: doclingOutput,
+      parts: async () => {
+        throw new TypeError('Kari Nordmann sitt budsjett');
+      },
+      log: (msg, extra) => void logged.push([msg, extra]),
+    });
+
+    await read();
+
+    expect(logged).toContainEqual([
+      'a kept document is cut without its parts',
+      { tenant, reason: 'TypeError' },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain('Kari Nordmann');
   });
 });

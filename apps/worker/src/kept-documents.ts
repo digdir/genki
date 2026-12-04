@@ -115,14 +115,17 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
   // nowhere; a file without them, or whose parts fail, is cut from its pages (#1309).
   const units =
     output && deps.parts
-      ? await deps.parts(output, stored.body).catch(() => {
-          deps.log?.('a kept document is cut without its parts', { tenant: job.tenant });
+      ? await deps.parts(output, stored.body).catch((error: unknown) => {
+          // The error's name only: its message may quote the document.
+          const reason = error instanceof Error ? error.name : typeof error;
+          deps.log?.('a kept document is cut without its parts', { tenant: job.tenant, reason });
           return undefined;
         })
       : undefined;
-  const pieces = documentPiecesOf(reading.pages, {
-    ...(units?.some((unit) => unit.parts.length > 0) ? { units } : {}),
-  });
+  // Making parts takes no signal, so its time is checked after it, as the read's is.
+  if (signal.aborted) return;
+  if (now() >= deadline) return void (await timedOut());
+  const pieces = documentPiecesOf(reading.pages, units ? { units } : {});
   if (pieces.length === 0 || pieces.every((p) => p.text.trim() === '')) {
     await deps.store.settle(job.tenant, job.document, {
       status: 'refused',
