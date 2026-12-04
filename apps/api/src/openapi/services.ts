@@ -2846,6 +2846,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       201: audited(SkillDetail, 'Created'),
+      400: problem('An attachment outside skills/<id>/, named by spec.attachments.<i>.blob'),
       ...signedIn,
       404: problem('The tenant is not reachable for the caller'),
       403: problem('Missing right'),
@@ -2895,7 +2896,9 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       200: audited(SkillDetail, 'Saved'),
-      400: problem('Missing definition'),
+      400: problem(
+        'Missing definition, or an attachment outside skills/<id>/, named by spec.attachments.<i>.blob',
+      ),
       ...signedIn,
       403: problem('Missing right'),
       404: problem('No such own skill, or the tenant is not reachable for the caller'),
@@ -3133,6 +3136,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     },
     responses: {
       201: audited(SkillDetail, 'Copied'),
+      400: problem('The version names an attachment outside skills/<id>/'),
       ...signedIn,
       403: problem('Missing right'),
       404: problem('No such skill or version, or the tenant is not reachable for the caller'),

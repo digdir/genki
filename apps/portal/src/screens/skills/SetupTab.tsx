@@ -360,9 +360,12 @@ export const SetupTab = ({
             <li key={file.blob}>
               <span>
                 <span className="skill-file-name">{file.name}</span>
-                {sizes[file.blob] !== undefined ? (
-                  <span className="small subtle"> {fileSize(f, sizes[file.blob] ?? 0)}</span>
-                ) : null}
+                <span className="small subtle">
+                  {' '}
+                  {sizes[file.blob] !== undefined
+                    ? fileSize(f, sizes[file.blob] ?? 0)
+                    : t('skills.fileMissing')}
+                </span>
               </span>
               {canEdit ? (
                 <Button

@@ -54,6 +54,20 @@ export const checkPath = (path: string, { folder = false } = {}) => {
     throw new BlobError('bad_key', `not a valid blob path: ${path}`);
 };
 
+/**
+ * Whether a path a client or a stored definition names lies inside `folder`: every part clean
+ * (no empty, `.`, `..` or `%` part, nothing tidied first), so it cannot climb out (ADR 0077).
+ */
+export const pathIn = (path: unknown, folder: string): path is string => {
+  if (typeof path !== 'string' || !path.startsWith(`${folder}/`)) return false;
+  try {
+    checkPath(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const checkKey = (key: BlobKey) => {
   checkTenant(key.tenant);
   checkPath(key.path);

@@ -22,7 +22,7 @@ import {
   type UiText,
   type UsagePrice,
 } from '@genai/contracts';
-import { BlobError } from '@genai/port-blob';
+import { BlobError, pathIn } from '@genai/port-blob';
 import { TABLE_MIME } from '@genai/strategy-step-flow';
 import type { Residency } from '@genai/port-model';
 import type { Context } from 'hono';
@@ -1032,10 +1032,7 @@ export const playgroundModule: PlatformModuleFactory = () => ({
     > => {
       // Only a file the playground stored itself: never another place in the organisation's blobs,
       // such as a person's kept documents under `users/` (ADR 0077).
-      const ours =
-        typeof file === 'string' &&
-        file.startsWith(`${uploadFolder}/`) &&
-        !file.split('/').some((segment) => segment === '..' || segment === '.' || segment === '');
+      const ours = pathIn(file, uploadFolder);
       const found = ours ? await deps.blobs.get({ tenant, path: file }) : undefined;
       if (typeof file === 'string' && !found)
         return { path: 'input.file', message: `no file ${file}` };
