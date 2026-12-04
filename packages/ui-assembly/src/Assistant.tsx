@@ -22,7 +22,6 @@ import {
   CorpusLine,
   Documents,
   DocumentsInScope,
-  DocumentView,
   EmptyState,
   ErrorState,
   Filter,
@@ -107,6 +106,8 @@ const SettingsAboutYou = lazy(async () => ({ default: (await settingsPages()).Se
 const SettingsBeta = lazy(async () => ({ default: (await settingsPages()).SettingsBeta }));
 const SettingsGeneral = lazy(async () => ({ default: (await settingsPages()).SettingsGeneral }));
 const SettingsPrivacy = lazy(async () => ({ default: (await settingsPages()).SettingsPrivacy }));
+const documentViewModule = () => import('./document-view.js');
+const DocumentView = lazy(async () => ({ default: (await documentViewModule()).DocumentView }));
 // The project screens open on a click, so they load then and stay out of the first load.
 const projectPages = () => import('./project-pages.js');
 const ProjectForm = lazy(async () => ({ default: (await projectPages()).ProjectForm }));
@@ -435,6 +436,9 @@ const AssistantBody = ({
   const threadsOn = a.has('threads');
   const sourcesOn = a.has('sources');
   const documentOn = a.has('document-view');
+  useEffect(() => {
+    if (documentOn) void documentViewModule();
+  }, [documentOn]);
   const settingsOn = a.has('settings');
   const unavailable = {
     primary: unavailableIn(a.layout, 'primary', refBlocks),
@@ -1344,26 +1348,28 @@ const AssistantBody = ({
     event.preventDefault();
   };
   const documentView = (titled: boolean) => (
-    <DocumentView
-      color="neutral"
-      {...(titled ? {} : { title: false })}
-      sources={a.documentAnswer?.sources}
-      target={a.openDoc?.target}
-      file={a.documentFile}
-      citations={a.documentCitations}
-      answerIndex={a.documentIndex}
-      answerCount={a.answered.length}
-      onShowUse={a.footnotes ? a.showDocumentUse : undefined}
-      onReturn={a.openDoc ? a.returnFromDocument : undefined}
-      returnTo={a.openDoc?.returnTo}
-      // Asked in the thread, where Chat is: without it there is nowhere to ask.
-      onAsk={chatZone ? a.askAboutDocument : undefined}
-      // Its hint names what opens a document here: «Vis i dokumentet» in Kilder, or else a
-      // footnote, which goes to Kilder whenever Kilder is placed.
-      opensFrom={sourcesOn ? 'sources' : 'answer'}
-      corpus={a.corpus?.label}
-      headingLevel={3}
-    />
+    <Suspense fallback={null}>
+      <DocumentView
+        color="neutral"
+        {...(titled ? {} : { title: false })}
+        sources={a.documentAnswer?.sources}
+        target={a.openDoc?.target}
+        file={a.documentFile}
+        citations={a.documentCitations}
+        answerIndex={a.documentIndex}
+        answerCount={a.answered.length}
+        onShowUse={a.footnotes ? a.showDocumentUse : undefined}
+        onReturn={a.openDoc ? a.returnFromDocument : undefined}
+        returnTo={a.openDoc?.returnTo}
+        // Asked in the thread, where Chat is: without it there is nowhere to ask.
+        onAsk={chatZone ? a.askAboutDocument : undefined}
+        // Its hint names what opens a document here: «Vis i dokumentet» in Kilder, or else a
+        // footnote, which goes to Kilder whenever Kilder is placed.
+        opensFrom={sourcesOn ? 'sources' : 'answer'}
+        corpus={a.corpus?.label}
+        headingLevel={3}
+      />
+    </Suspense>
   );
   // Stored answers carry no steps, so a thread that has some says why none are shown.
   const approachSteps = approachOf(a, a.active?.id, t, cardPlace);
