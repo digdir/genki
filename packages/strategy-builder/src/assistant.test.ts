@@ -399,8 +399,12 @@ describe('the builder assistant', () => {
     it('does not let the builder assistant add source facts to a service with no dataset', async () => {
       const { model } = adding('source-facts@1');
       const agent = draft();
-      agent.spec.strategy = { id: 'agent-loop', version: 1, config: { instructions: 'Svar.' } };
-      agent.spec.knowledge = { datasets: [] };
+      agent.spec.strategy = {
+        id: 'agent-loop',
+        version: 1,
+        config: { instructions: 'Svar.' },
+      } as never;
+      agent.spec.knowledge = { datasets: [] } as never;
 
       const { result } = await run(
         input({ draft: agent, context: context([sourceFacts]) }),

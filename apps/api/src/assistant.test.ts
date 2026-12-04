@@ -340,6 +340,35 @@ describe('the builder assistant API', () => {
     });
   });
 
+  it('does not let the builder assistant propose source facts for a service with no dataset', async () => {
+    const addTool = {
+      name: 'propose_change',
+      args: {
+        title: 'Fakta om kildene',
+        patch: [{ op: 'add', path: '/spec/tools', value: ['source-facts@1'] }],
+      },
+    };
+    const { turn } = await boot([{ calls: [addTool] }, { text: 'Det går ikke.' }]);
+    const agent = draft();
+    agent.spec.strategy = {
+      id: 'agent-loop',
+      version: 1,
+      config: { instructions: 'Svar kort.' },
+    } as never;
+
+    const body = await json(
+      await turn({ message: 'Legg til fakta om kildene', draft: { definition: agent } }),
+    );
+
+    expect(body.proposals).toEqual([]);
+    expect(body).toMatchObject({
+      policy: {
+        code: 'block',
+        rule: 'Verktøyet «Fakta om kildene» trenger minst én dokumentsamling i tjenesten.',
+      },
+    });
+  });
+
   it('assistant turns are left out of Kjøringer, Forbruk and the service quota', async () => {
     const { app, turn } = await boot([{ text: 'Ingen endring trengs.', tokens: [300, 40] }]);
     expect((await turn({ message: 'Ser oppsettet greit ut?' })).status).toBe(200);

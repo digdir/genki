@@ -301,6 +301,25 @@ describe('platform tools in the builder', { timeout: 90_000 }, () => {
     expect(window.location.hash).toMatch(/\/advanced\/tools$/);
   });
 
+  it('points source facts at Slår opp i in the tool editor on the new service page', async () => {
+    const { fetch } = platform({
+      strategy: 'agent-loop',
+      tools: ['source-facts@1'],
+      flags: { serviceV3: true },
+    });
+    await openV3(fetch);
+    window.location.hash = window.location.hash.replace(/\/setup.*$/, '/advanced/tools');
+    await screen.findByRole('heading', { level: 2, name: 'Verktøy' });
+    fireEvent.click(screen.getByRole('button', { name: 'Legg til verktøy' }));
+
+    const editorRow = (
+      await screen.findByRole('button', { name: 'Fjern verktøyet Fakta om kildene' })
+    ).closest('.item-row') as HTMLElement;
+    expect(
+      within(editorRow).getByText('Legg til en dokumentsamling under Slår opp i først.'),
+    ).toBeTruthy();
+  });
+
   it("does not offer a platform tool in the new service page's picker on a strategy that cannot use it", async () => {
     const { fetch } = platform({ strategy: 'single-call', flags: { serviceV3: true } });
     await openV3(fetch);
