@@ -351,7 +351,7 @@ export const createQualityModule =
 
         // 200 with a JSON null body when the service has no draft
         app.get('/tenants/:tenant/services/:id/draft', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const draft = await evals.draftOf(guard.tenant, service);
@@ -366,7 +366,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/draft/checks', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const draft = await evals.draftOf(guard.tenant, service);
@@ -535,7 +535,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/test-sets', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const sets = await deps.evalStores.testSets.list(guard.tenant, service);
@@ -561,7 +561,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/test-sets/:setId/cases', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const set = await deps.evalStores.testSets.get(guard.tenant, param(c, 'setId'));
           if (!set) return problem(c, 404, 'Fant ikke');
@@ -813,7 +813,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs/sending', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const service = param(c, 'id');
           const version = c.req.query('version');
@@ -841,7 +841,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const runs = await evals.runsOf(guard.tenant, param(c, 'id'));
           const usage = seesUsage(guard.principal, guard.tenant);
@@ -878,7 +878,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/eval-runs/compare', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const { tenant } = guard;
           const service = param(c, 'id');
@@ -954,7 +954,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/eval-runs/:runId', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const stored = await evals.runOf(guard.tenant, param(c, 'runId'));
           if (
@@ -1008,7 +1008,7 @@ export const createQualityModule =
         });
 
         app.get('/tenants/:tenant/services/:id/improvements', async (c) => {
-          const guard = await member(c);
+          const guard = await member(c, 'manage-services');
           if (guard.response) return guard.response;
           const data = await improving.list(guard.tenant, param(c, 'id'));
           return c.json({ data: data.map(improvementView) });

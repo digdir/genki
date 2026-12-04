@@ -73,6 +73,7 @@ import {
 } from './demo-storyboard.js';
 import { sceneTag, sceneTags, withSceneIds } from './demo-director.js';
 import { connectorCaller } from './design-connector/acting.js';
+import { serviceAppProblems, type ServiceAppTarget } from './demo-service-apps.js';
 import { documentDemoRoutes } from './openapi/demos.js';
 import type { MountDeps, PlatformModuleFactory } from './platform-modules.js';
 import { storedSystemReason } from './system-reasons.js';
@@ -83,6 +84,7 @@ export const demoActions = [
   'platform.demo.recording.finish',
   'platform.demo.draft',
   'platform.demo.delete',
+  'platform.demo.app-session',
 ] as const;
 
 const titles = {
@@ -104,6 +106,7 @@ export const recorderNotSetUpType = 'urn:genai:problem:recorder-not-set-up';
 export const recordingOpenType = 'urn:genai:problem:recording-open';
 export const voiceSampleExistsType = 'urn:genai:problem:voice-sample-exists';
 export const voiceSampleNotRequestedType = 'urn:genai:problem:voice-sample-not-requested';
+export const serviceAppSignInOffType = 'urn:genai:problem:demo-service-app-sign-in-off';
 
 export type RecorderMode = 'job' | 'scheduled' | 'workflow';
 
@@ -258,6 +261,48 @@ export const createDemosModule =
     const storyboardFor = async (id: string, actor: string) =>
       storyboardOf(await demoVersions(id), await latestStoryboard(store, id), actor);
 
+    /** Where a demo of a service's app records, for the demo settings' test organisation; undefined for the portal and console. */
+    const appTarget = async (spec: {
+      app?: DemoSpec['app'] | undefined;
+      service?: string | undefined;
+    }): Promise<ServiceAppTarget | undefined> => {
+      if (spec.app !== 'service-app') return undefined;
+      const tenantOfDemos = (await settingsOf(store)).tenant;
+      if (!deps.demoServiceApps)
+        return {
+          ok: false,
+          problem: {
+            code: 'demo-service-not-hosted',
+            message: 'this genki hosts no service apps to record',
+          },
+        };
+      return deps.demoServiceApps.target(tenantOfDemos, spec.service ?? '');
+    };
+
+    const targetProblem = (c: Context, target: Extract<ServiceAppTarget, { ok: false }>) =>
+      problem(
+        c,
+        409,
+        [{ path: 'service', message: target.problem.message }],
+        serviceAppProblems[target.problem.code],
+      );
+
+    const serviceAppView = (target: ServiceAppTarget | undefined) =>
+      target === undefined
+        ? {}
+        : {
+            serviceApp: target.ok
+              ? {
+                  hostname: target.app.hostname,
+                  origin: target.app.origin,
+                  environment: target.app.environment,
+                }
+              : {
+                  problem: serviceAppProblems[target.problem.code],
+                  message: target.problem.message,
+                },
+          };
+
     const conflictOr = (c: Context, error: unknown) => {
       if (error instanceof VersionConflict)
         return problem(c, 409, [{ path: 'version', message: error.message }]);
@@ -342,6 +387,7 @@ export const createDemosModule =
               spec: { ...scenes, steps: scenes.steps.map((s) => ({ ...s, version: sceneTag(s) })) },
             }),
             sceneTags: sceneTags(scenes),
+            ...serviceAppView(await appTarget(demo.spec)),
             genkiVersion: deps.appVersion ?? null,
             recorder: mode,
             storyboard: storyboardOf(
@@ -357,14 +403,33 @@ export const createDemosModule =
           });
         });
 
+        app.get('/operator/demo-service-apps', async (c) => {
+          const g = await viewer(c, mounted);
+          if ('response' in g) return g.response;
+          const tenantOfDemos = (await settingsOf(store)).tenant;
+          return c.json({
+            tenant: tenantOfDemos,
+            signIn: deps.demoServiceApps?.signIn !== undefined,
+            data: (await deps.demoServiceApps?.list(tenantOfDemos)) ?? [],
+          });
+        });
+
         app.post('/operator/demos/validate', async (c) => {
           const g = await viewer(c, mounted, true);
           if ('response' in g) return g.response;
           const body = await bodyOf(c);
           if (!body.ok) return c.json({ valid: false, errors: body.errors, warnings: [] });
           const spec = body.spec;
+          const target = await appTarget(spec);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return c.json({
+              valid: false,
+              errors: [{ path: 'service', message: target.problem.message }],
+              warnings: [],
+            });
           const screens = new Set(demoScreens[spec.app]);
           const warnings: DemoProblem[] = [
+            ...(target && !target.ok ? [{ path: 'service', message: target.problem.message }] : []),
             ...(screens.has(spec.path)
               ? []
               : [{ path: 'path', message: 'not a known screen of the demo app' }]),
@@ -442,6 +507,9 @@ export const createDemosModule =
             return problem(c, 400, [{ path: 'change-reason', message: reasonTooShort }]);
           const body = await bodyOf(c);
           if (!body.ok) return problem(c, 400, body.errors);
+          const target = await appTarget(body.spec);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return targetProblem(c, target);
           const ifMatch = c.req.header('if-match')?.replace(/"/g, '');
           const expected = ifMatch === undefined ? undefined : Number(ifMatch);
           if (expected !== undefined && !Number.isInteger(expected))
@@ -631,6 +699,22 @@ export const createDemosModule =
                   'editOf is a recorded recording of this demo with its capture and edit list',
               },
             ]);
+          if (!editOf && demo.spec.app === 'service-app') {
+            const target = await appTarget(demo.spec);
+            if (target && !target.ok) return targetProblem(c, target);
+            if (!deps.demoServiceApps?.signIn)
+              return problem(
+                c,
+                409,
+                [
+                  {
+                    path: 'service',
+                    message: "the recorder signs in to a service's app only on the test tier",
+                  },
+                ],
+                serviceAppSignInOffType,
+              );
+          }
           const unsourced = claimsWithoutSource(demo.spec.claims);
           if (!silent && unsourced.length > 0)
             return problem(
@@ -921,6 +1005,7 @@ export const createDemosModule =
           const settings = await settingsOf(store);
           return c.json({
             ...recordingView(found),
+            ...serviceAppView(await appTarget(version.spec)),
             demoSpec: version.spec,
             settings: {
               voice: settings.voice,
@@ -928,6 +1013,67 @@ export const createDemosModule =
               tenant: settings.tenant,
               login: settings.login,
             },
+          });
+        });
+
+        app.post('/recorder/recordings/:id/app-session', async (c) => {
+          const principal = await recorder(c);
+          if (!principal) return problem(c, 401, [], recorderKeyType);
+          const found = await latestRecording(store, c.req.param('id') ?? '');
+          if (!found) return problem(c, 404);
+          if (found.spec.status !== 'running') return finished(c);
+          const version = (await demoVersions(found.spec.demo)).find(
+            (v) => v.version === found.spec.demoVersion,
+          );
+          if (!version || version.spec.app !== 'service-app' || !version.spec.service)
+            return problem(c, 400, [
+              { path: 'app', message: "only a recording of a service's app signs in to one" },
+            ]);
+          const target = await appTarget(version.spec);
+          if (!target) return problem(c, 404);
+          if (!target.ok) return targetProblem(c, target);
+          const signIn = deps.demoServiceApps?.signIn;
+          if (!signIn)
+            return problem(
+              c,
+              409,
+              [
+                {
+                  path: 'service',
+                  message: "the recorder signs in to a service's app only on the test tier",
+                },
+              ],
+              serviceAppSignInOffType,
+            );
+          const tenantOfDemos = (await settingsOf(store)).tenant ?? '';
+          const service = version.spec.service;
+          const done = await audited(
+            principal,
+            'platform.demo.app-session',
+            storedSystemReason('demoRecorder'),
+            `demo-recording:${found.id}`,
+            async () =>
+              signIn({
+                tenant: tenantOfDemos,
+                service,
+                hostname: target.app.hostname,
+                recording: found.id,
+                demo: found.spec.demo,
+                next: version.spec.path,
+              }),
+          );
+          if (!done.value)
+            return problem(
+              c,
+              409,
+              [{ path: 'service', message: `${target.app.hostname} refused the recorder` }],
+              serviceAppProblems['demo-service-not-hosted'],
+            );
+          c.header('cache-control', 'no-store');
+          return c.json({
+            hostname: target.app.hostname,
+            origin: target.app.origin,
+            signIn: done.value,
           });
         });
 
@@ -1139,6 +1285,9 @@ export const createDemosModule =
           const settings = await settingsOf(store);
           const current = body.data.demo ? await latestDemo(store, body.data.demo) : undefined;
           if (body.data.demo && !current) return problem(c, 404);
+          const target = current ? undefined : await appTarget(body.data);
+          if (target && !target.ok && target.problem.code !== 'demo-service-not-hosted')
+            return targetProblem(c, target);
           const model = await demoWriterModel(mounted);
           if (model)
             return answerWithModel(

@@ -61,6 +61,11 @@ export const problems = defineNamespace({
   serviceLocked: 'Denne assistenten er bare åpen for ansatte i Digdir',
   serviceLockedDetail:
     'Logg inn med Digdir-kontoen din (Entra ID). Har du gjort det og kommer likevel ikke inn, kan du be teamet bak tjenesten om tilgang.',
+  inviteRefusedTitle: 'Invitasjonen kan ikke brukes',
+  inviteRefusedDetail: 'Lenken er brukt eller har gått ut. Be den som inviterte deg om en ny.',
+  notGuestTitle: 'Du har ikke tilgang',
+  notGuestDetail:
+    'Tjenesten er bare åpen for dem som er invitert. Be den som eier den om en invitasjon.',
   unreadableDefinition: 'Definisjonen kan ikke leses',
   invalidDefinition: 'Ugyldig definisjon',
   skillsPublishedThrough:
@@ -310,4 +315,15 @@ export const problems = defineNamespace({
   themeConfigInvalid: 'Konfigurasjonen er ikke et tema fra Designsystemet.',
   themeConfigUnknown: 'Ukjent farge: {names}. Bruk accent, neutral, brand1, brand2 og brand3.',
   themeConfigFont: 'Skriften {font} kan ikke brukes. Bruk Inter.',
+  appLoginOwnTenant: 'bare virksomheten selv eller en operatør kan endre den',
+  appLoginUnknownMode: 'ukjent innloggingsmåte',
+  appLoginPlatformOnly: 'gjester logger bare inn i en driftet app med genkis plattforminnlogging',
+  appInviteNotFound: 'fant ingen ubrukt invitasjon med denne id-en',
+  appGuestNotFound: 'fant ingen gjest med denne id-en',
+  appInviteDays: 'et helt antall dager fra 1 til {maxInviteDays}',
+  appGuestEndDate: 'en dato etter i dag, som ÅÅÅÅ-MM-DD',
+  appInviteHostname: 'appen har ikke dette domenet',
+  appGuestEndDateOrNull: 'en dato etter i dag, som ÅÅÅÅ-MM-DD, eller null',
+  appLoginOperatorNeeded: 'Trenger en plattformoperatør',
+  appLoginNotOffered: 'Tilbys ikke',
 });

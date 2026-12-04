@@ -1116,6 +1116,46 @@ describe('the composed platform', () => {
     expect(turns.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('lets a dataset manager of the organisation a shared dataset is used in, and an operator, open its documents over REST, and refuses a use-services member and a guest', async () => {
+    const people: Record<string, Principal> = {
+      mona: {
+        ...kari,
+        subject: 'mona',
+        authorizedFor: [{ org: '991825827', actions: ['manage-datasets'] }],
+      } as Principal,
+      lise: {
+        ...kari,
+        subject: 'lise',
+        authorizedFor: [{ org: '991825827', actions: ['use-services'] }],
+      } as Principal,
+      operator: { kind: 'operator', issuer: 'test', subject: 'ops' } as Principal,
+      guest: {
+        kind: 'guest',
+        issuer: 'test',
+        subject: 'guest-key',
+        tenant: '991825827',
+        confinedTo: { tenant: '991825827', service: 'svar', client: 'app' },
+      },
+    };
+    const { app } = await boot({
+      authenticate: async (request) => {
+        const person = people[request.headers.get('authorization')?.replace(/^Bearer /, '') ?? ''];
+        return person && { principal: person };
+      },
+    });
+    const open = (as: string) =>
+      app.request('/api/datasets/kudos/documents/d1/file', {
+        headers: { authorization: `Bearer ${as}` },
+      });
+
+    expect([401, 403, 404]).not.toContain((await open('mona')).status);
+    expect([401, 403, 404]).not.toContain((await open('operator')).status);
+    const refused = await open('lise');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'forbidden' });
+    expect([401, 403, 404]).toContain((await open('guest')).status);
+  });
+
   it("serves KA's datasets and facets over REST from the knowledge catalog", async () => {
     const { app, search } = await boot();
 

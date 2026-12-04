@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockAnsattporten } from '../auth';
 import { mockFetch } from '../mock';
-import { go } from '../test-utils';
 import type { Organisation, UsageReport } from '../types';
 
 document.getAnimations ??= () => [];
@@ -15,6 +14,9 @@ afterEach(cleanup);
 
 const useOnly: Organisation[] = [
   { orgNumber: '999888777', name: 'Testetaten', actions: ['use-services', 'view-usage'] },
+];
+const userOnly: Organisation[] = [
+  { orgNumber: '999888777', name: 'Testetaten', actions: ['use-services'] },
 ];
 const manager: Organisation[] = [
   {
@@ -85,32 +87,18 @@ describe('buttons the person has no right for', () => {
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
   });
 
-  it('test set and run buttons are disabled with the reason, and nothing is sent', async () => {
-    const calls = await renderAs('#/services/rapportassistenten/quality?view=testsets', useOnly);
-    await screen.findByText('Hvor mange tilsyn hadde vi i 2025?');
-    expectLockedWithReason(screen.getByRole('button', { name: 'Nytt testtilfelle' }));
-    const run = screen.getByRole('button', { name: 'Kjør testsettet' });
-    expect(run.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById('run-hint')?.textContent).toBe(reason);
-    expectLockedWithReason(
-      screen.getByRole('button', { name: /^Slett testtilfellet «Hvor mange tilsyn/ }),
-    );
-    fireEvent.click(run);
-    expect(screen.queryByRole('button', { name: 'Start kjøringen' })).toBeNull();
-    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
-  });
-
-  it('candidate review buttons are disabled with the reason, and nothing is sent', async () => {
-    const calls = await renderAs('#/services/rapportassistenten/quality?view=testsets', useOnly);
-    const section = await screen.findByRole('region', { name: 'Forslag til testtilfeller' });
-    const item = (await within(section).findByText('Hva var ventetiden på telefon i fjor?'))
-      .parentElement as HTMLElement;
-    const accept = within(item).getByRole('button', { name: 'Godta' });
-    expectLockedWithReason(accept);
-    expectLockedWithReason(within(item).getByRole('button', { name: 'Avvis' }));
-    fireEvent.click(accept);
-    fireEvent.click(within(item).getByRole('button', { name: 'Avvis' }));
-    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+  it('a service page names the missing right instead of reading the service without manage-services', async () => {
+    for (const path of [
+      '#/services/rapportassistenten/setup',
+      '#/services/rapportassistenten/quality?view=testsets',
+      '#/services/rapportassistenten/log/changes',
+    ]) {
+      const calls = await renderAs(path, useOnly);
+      expect(await screen.findByText(reason)).toBeTruthy();
+      expect(screen.queryByRole('heading', { level: 2, name: 'Grunnleggende' })).toBeNull();
+      expect(calls.filter((c) => /\/definitions\/services\/|\/draft(\?|$)/.test(c))).toEqual([]);
+      cleanup();
+    }
   });
 
   it('opening a new service without manage-services explains it up front and saves no draft', async () => {
@@ -119,27 +107,6 @@ describe('buttons the person has no right for', () => {
     expect(screen.queryByRole('button', { name: /Lag med KI|Start/ })).toBeNull();
     expect(window.location.hash).toBe('#/services/new');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
-  });
-
-  it('the builder is read-only without manage-services', async () => {
-    const calls = await renderAs('#/services/rapportassistenten/setup', useOnly);
-    expect(
-      await screen.findByRole('heading', { name: 'Du ser tjenesten uten å kunne endre den' }),
-    ).toBeTruthy();
-    await screen.findByRole('heading', { level: 2, name: 'Grunnleggende' });
-    const editable = () =>
-      document.querySelectorAll(
-        '.setup-form-area input:not(:disabled), .setup-form-area textarea:not(:disabled), .advanced-body input:not(:disabled), .advanced-body textarea:not(:disabled)',
-      );
-    expect(document.querySelectorAll('.setup-form-area').length).toBeGreaterThan(4);
-    expect(editable().length).toBe(0);
-    for (const part of ['how', 'tools', 'variants', 'channels']) {
-      go(`#/services/rapportassistenten/advanced/${part}`);
-      await screen.findAllByRole('heading', { level: 2 });
-      expect(editable().length).toBe(0);
-    }
-    expect(screen.queryByRole('region', { name: 'Utkast' })?.querySelector('button')).toBeFalsy();
-    expect(calls.some((c) => c.startsWith('PUT') && c.includes('/draft'))).toBe(false);
   });
 
   it('calls certain to be refused are not fired on load for people without the right', async () => {
@@ -211,20 +178,6 @@ describe('Prøv on the v3 service page', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   });
 
-  it('offers no way to save a testspørsmål without manage-services', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-    await renderAs(
-      '#/services/rapportassistenten/setup',
-      useOnly,
-      mockFetch(undefined, undefined, undefined, undefined, {
-        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
-      }),
-    );
-    const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
-    await within(rail).findByText('Mine testspørsmål');
-    expect(within(rail).queryByRole('button', { name: 'Nytt' })).toBeNull();
-  });
-
   it('offers «Nytt» to save a testspørsmål to someone with manage-services', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
     await renderAs(
@@ -237,33 +190,6 @@ describe('Prøv on the v3 service page', () => {
     const rail = await screen.findByRole('complementary', { name: 'Prøv og Spør' });
     await within(rail).findByText('Mine testspørsmål');
     expect(within(rail).getByRole('button', { name: 'Nytt' })).toBeTruthy();
-  });
-
-  it('offers no «Gjenopprett i testutgaven» on Logg › Endringer to someone without manage-services', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-    await renderAs(
-      '#/services/rapportassistenten/log/changes',
-      useOnly,
-      mockFetch(undefined, undefined, undefined, undefined, {
-        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
-      }),
-    );
-    await screen.findByText('Nye kilder fra Kudos', {}, { timeout: 10000 });
-    expect(screen.queryByRole('button', { name: 'Gjenopprett i testutgaven' })).toBeNull();
-  });
-
-  it('shows no Publiser to someone without manage-services', async () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-    await renderAs(
-      '#/services/rapportassistenten/setup',
-      useOnly,
-      mockFetch(undefined, undefined, undefined, undefined, {
-        features: { quality: {}, flags: { tenant: { serviceV3: true } } },
-      }),
-    );
-    await screen.findByRole('complementary', { name: 'Prøv og Spør' });
-    await screen.findByRole('tablist', { name: /^Deler av / });
-    expect(screen.queryByRole('link', { name: 'Publiser' })).toBeNull();
   });
 });
 
@@ -306,5 +232,53 @@ describe('runs waiting for approval in «Trenger deg nå»', () => {
     const calls = await renderAs('#/overview', manager);
     await waitFor(() => expect(asksFor(calls)).toHaveLength(1));
     expect(asksFor(calls)[0]).not.toContain('actor=');
+  });
+});
+
+describe('the run log for someone who may only use services', () => {
+  const runLists = (calls: string[]) =>
+    calls.filter((c) => c.startsWith('GET') && /\/tasks(\?|$)/.test(c));
+
+  it('the log asks only for my own runs and offers no «Bare mine» filter', async () => {
+    const calls = await renderAs('#/log/runs', userOnly);
+    await waitFor(() => expect(runLists(calls).length).toBeGreaterThan(0));
+    expect(runLists(calls).filter((c) => !c.includes('actor=me'))).toEqual([]);
+    expect(screen.queryByRole('checkbox', { name: 'Bare mine' })).toBeNull();
+  });
+
+  it('the log offers «Bare mine» and asks for every run to someone who views usage', async () => {
+    const calls = await renderAs('#/log/runs', useOnly);
+    await waitFor(() => expect(runLists(calls).length).toBeGreaterThan(0));
+    expect(runLists(calls).some((c) => !c.includes('actor='))).toBe(true);
+    expect(await screen.findByRole('checkbox', { name: 'Bare mine' })).toBeTruthy();
+  });
+
+  it('the overview asks for no failed runs of others', async () => {
+    const calls = await renderAs('#/overview', userOnly);
+    await screen.findByRole('heading', { name: 'Siste endringer' });
+    expect(runLists(calls).filter((c) => !c.includes('actor=me'))).toEqual([]);
+  });
+});
+
+describe("a dataset's contents for someone who may only use services", () => {
+  it('the Innhold tab names the missing right and reads no documents', async () => {
+    const calls = await renderAs(
+      `#/datasets/${encodeURIComponent('999888777/nettsider')}`,
+      userOnly,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
+    expect(
+      await screen.findByText('Du trenger rettigheten «Administrere dokumentsamlinger».'),
+    ).toBeTruthy();
+    expect(calls.filter((c) => /\/(documents|uploads)(\/|\?|$)/.test(c))).toEqual([]);
+  });
+
+  it('the Innhold tab reads the documents for someone who manages services', async () => {
+    const calls = await renderAs(
+      `#/datasets/${encodeURIComponent('999888777/nettsider')}`,
+      manager,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Nettsidene til Testetaten' });
+    await waitFor(() => expect(calls.some((c) => c.includes('/documents'))).toBe(true));
   });
 });

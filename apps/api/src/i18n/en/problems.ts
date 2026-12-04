@@ -62,6 +62,12 @@ export const problems = {
   serviceLocked: 'This assistant is only open to Digdir employees',
   serviceLockedDetail:
     'Log in with your Digdir account (Entra ID). If you have and still cannot get in, ask the team behind the service for access.',
+  inviteRefusedTitle: 'The invitation cannot be used',
+  inviteRefusedDetail:
+    'The link has been used or has expired. Ask the person who invited you for a new one.',
+  notGuestTitle: 'You do not have access',
+  notGuestDetail:
+    'The service is open only to people who are invited. Ask its owner for an invitation.',
   unreadableDefinition: 'Unreadable definition',
   invalidDefinition: 'Invalid definition',
   skillsPublishedThrough:
@@ -308,4 +314,15 @@ export const problems = {
   themeConfigInvalid: 'The configuration is not a Designsystemet theme.',
   themeConfigUnknown: 'Unknown colour: {names}. Use accent, neutral, brand1, brand2 and brand3.',
   themeConfigFont: 'The font {font} cannot be used. Use Inter.',
+  appLoginOwnTenant: 'only the tenant or an operator changes it',
+  appLoginUnknownMode: 'unknown login mode',
+  appLoginPlatformOnly: 'guests log in only to a hosted client on genki’s platform login',
+  appInviteNotFound: 'no unused invite with that id',
+  appGuestNotFound: 'no guest with that id',
+  appInviteDays: 'a whole number of days from 1 to {maxInviteDays}',
+  appGuestEndDate: 'a date after today, as YYYY-MM-DD',
+  appInviteHostname: 'the app has no such hostname',
+  appGuestEndDateOrNull: 'a date after today, as YYYY-MM-DD, or null',
+  appLoginOperatorNeeded: 'Needs a platform operator',
+  appLoginNotOffered: 'Not offered',
 } satisfies Translation<typeof source>;

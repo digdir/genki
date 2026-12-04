@@ -310,3 +310,39 @@ describe('demo voices', () => {
     expect(read.ok && read.spec.voice).toBe('de-DE-KatjaNeural');
   });
 });
+
+describe("a demo of a service's app", () => {
+  const spec = (extra: Record<string, unknown>) =>
+    readDemo(
+      [
+        'title: Spør assistenten',
+        'language: nb-NO',
+        'voice: nb-NO-PernilleNeural',
+        'path: /',
+        'steps:',
+        '  - say: Vi stiller et spørsmål.',
+        ...Object.entries(extra).map(([k, v]) => `${k}: ${String(v)}`),
+      ].join('\n'),
+    );
+
+  it('refuses a demo of a service app that names no service', () => {
+    expect(spec({ app: 'service-app' }).ok).toBe(false);
+  });
+
+  it('refuses a service on a demo of the portal or the console', () => {
+    expect(spec({ app: 'portal', service: 'kunnskap' }).ok).toBe(false);
+    expect(spec({ app: 'console', service: 'kunnskap' }).ok).toBe(false);
+  });
+
+  it('refuses example data in a demo of a service app', () => {
+    expect(spec({ app: 'service-app', service: 'kunnskap', exampleData: true }).ok).toBe(false);
+  });
+
+  it('reads a demo of a service app that names its service, and portal demos as before', () => {
+    expect(spec({ app: 'service-app', service: 'kunnskap' })).toMatchObject({
+      ok: true,
+      spec: { app: 'service-app', service: 'kunnskap' },
+    });
+    expect(spec({ app: 'portal' }).ok).toBe(true);
+  });
+});

@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApiClient } from '../../api';
 import type { Residency } from '../../types';
 import { useAsync } from '../../hooks';
+import { datasetContentRights, useRights } from '../../Shell';
 import type {
   DatasetDeleteResult,
   DatasetDetailView,
@@ -175,14 +176,15 @@ export const SourceSettings = ({
   useEffect(() => {
     if (active) setShown(true);
   }, [active]);
+  const readsContent = useRights().hasAny(datasetContentRights);
   const [sample] = useAsync(
     (signal) =>
-      ownEndpoint || !shown
+      ownEndpoint || !shown || !readsContent
         ? Promise.resolve([])
         : api.datasets
             .documents(tenant, view.id, { limit: filterSample, offset: 0 }, signal)
             .then((page) => page.documents),
-    [api, tenant, view.id, ownEndpoint, shown],
+    [api, tenant, view.id, ownEndpoint, shown, readsContent],
   );
   const seen: Record<string, ValueType> = sample.status === 'ready' ? seenFields(sample.data) : {};
   const filterFields = [...new Set([...Object.keys(form.filters), ...Object.keys(seen)])].sort();

@@ -1561,7 +1561,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/draft',
     summary:
-      "The service's saved draft, or null when it has none. With rebase=clean a draft built on an older published version is rebased on read when that has no conflicts (audited, needs manage-services); otherwise the conflicts are returned for the person to choose. Any member",
+      "The service's saved draft, or null when it has none. With rebase=clean a draft built on an older published version is rebased on read when that has no conflicts (audited, needs manage-services); otherwise the conflicts are returned for the person to choose. Needs manage-services, else 403",
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1617,7 +1617,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/draft/checks',
     summary:
-      "Run the checks a publish runs on the service's saved draft, without publishing it (any member; not audited)",
+      "Run the checks a publish runs on the service's saved draft, without publishing it (manage-services, else 403; not audited)",
     description:
       'The same checks as publishing the draft: the definition schema, an archived service, the platform modules (building block policy, risk confirmation, models and the rest), step flows, datasets and the evaluation gates against test runs already recorded. on_publish hooks are not run, so `ready` cannot promise they let the publish through. No model is called and nothing is stored.',
     request: { params: z.object({ tenant, id: service }) },
@@ -1695,7 +1695,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/test-sets',
-    summary: "The service's test sets with case counts per split. Any member",
+    summary: "The service's test sets with case counts per split. Needs manage-services",
     request: { params: z.object({ tenant, id: service }) },
     responses: {
       200: json(z.object({ data: z.array(TestSetSummary) }), 'Test sets'),
@@ -1751,7 +1751,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs/sending',
     summary:
-      'Where a run would be sent and which Langfuse judges would score it, before it starts. Any member',
+      'Where a run would be sent and which Langfuse judges would score it, before it starts. Needs manage-services',
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1773,7 +1773,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs',
-    summary: "The service's evaluation runs without case results. Any member",
+    summary: "The service's evaluation runs without case results. Needs manage-services",
     request: { params: z.object({ tenant, id: service }) },
     responses: { 200: json(z.object({ data: z.array(EvalRunSummary) }), 'Runs'), ...tenantErrors },
   }),
@@ -1807,7 +1807,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/eval-runs/compare',
     summary:
-      'Two test runs of the service on the same test set, case by case: each verdict and whether the candidate did better or worse. Any member',
+      'Two test runs of the service on the same test set, case by case: each verdict and whether the candidate did better or worse. Needs manage-services',
     request: {
       params: z.object({ tenant, id: service }),
       query: z.object({
@@ -1864,7 +1864,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/improvements',
-    summary: 'Improvement proposals for the service. Any member',
+    summary: 'Improvement proposals for the service. Needs manage-services',
     request: { params: z.object({ tenant, id: service }) },
     responses: {
       200: json(z.object({ data: z.array(Improvement) }), 'Proposals'),
@@ -2344,14 +2344,14 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs',
-    summary: 'Runs over documents for the service, with totals. Any member',
+    summary: 'Runs over documents for the service, with totals. Needs manage-services, else 403',
     request: { params: z.object({ tenant, id: service }) },
     responses: { 200: json(z.object({ data: z.array(BatchRun) }), 'Runs'), ...tenantErrors },
   }),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs/{runId}',
-    summary: 'One run with every item. Any member',
+    summary: 'One run with every item. Needs manage-services, else 403',
     request: { params: z.object({ tenant, id: service, runId }) },
     responses: {
       200: json(BatchRun.extend({ items: z.array(BatchItem) }), 'Run'),
@@ -2362,7 +2362,8 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/batch-runs/{runId}/export',
-    summary: 'Download the results as JSON or as semicolon-separated CSV with a BOM. Any member',
+    summary:
+      'Download the results as JSON or as semicolon-separated CSV with a BOM. Needs manage-services, else 403',
     request: {
       params: z.object({ tenant, id: service, runId }),
       query: z.object({ format: z.enum(['json', 'csv']).optional() }),

@@ -324,7 +324,7 @@ export interface UsageTotals {
 export type UsageSourceId = 'genki' | 'gateway';
 
 export interface TaskActor {
-  kind: 'person' | 'api-key' | 'system';
+  kind: 'person' | 'api-key' | 'system' | 'guest';
   id?: string;
   name?: string;
 }

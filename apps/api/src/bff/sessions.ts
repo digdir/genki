@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import type { RecorderSession } from './recorder.js';
 
 export interface BffSessionRow {
   hostname: string;
@@ -41,7 +42,10 @@ export interface SessionPayload {
   organisations: Organisation[];
   operator?: boolean;
   person?: string;
+  /** Set when the login is a guest of the app, with the name of the organisation that owns it. */
+  guest?: { owner?: string };
   logoutKeys?: string[];
+  recorder?: RecorderSession;
 }
 
 export const newSessionId = () => randomBytes(32).toString('base64url');

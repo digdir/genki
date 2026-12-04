@@ -1,6 +1,6 @@
 # 0036 Delegating platform rights
 
-Status: proposed, 2026-10-16 (amended with the model #42 closed on, the mock aligned and a right needed to read colleagues' rights, 2026-12-01)
+Status: proposed, 2026-10-16 (amended with the model #42 closed on, the mock aligned and a right needed to read colleagues' rights, 2026-12-01; use-services alone reads no definitions, dataset contents or run logs, and guests of hosted apps hold no right, ADR 0086, 2026-12-04)
 
 ## Context
 
@@ -32,6 +32,7 @@ Rejected: roles for everything (too coarse, and roles differ between organisatio
 - The tt02 policy is updated to grant the five actions to DAGL and make them delegable, with `read` and `write` DAGL-only; the production resource is created the same way.
 - A new or revoked right takes effect within about four minutes: the rights lookup and the per-action decision each cache for two minutes. The tt02 test for #42 measures both grant and revoke. PDP errors fail closed: the person gets no rights for that organisation.
 - Delegation governs people logging in through Ansattporten only. Trusted Entra logins (ADR 0033) and machine clients and API keys bound to a tenant keep full access in their tenant and are controlled by who may create those credentials.
-- A person Ansattporten lists for an organisation without any of the five rights can open the tenant and see what routes without a right requirement show. The people and limit lists are no longer among them; the remaining routes are still to be listed, or entering a tenant made to require at least one right, before production.
+- A member reads a service's definition (its spec, versions and draft) only with `manage-services`. A dataset's contents (documents, chunks and uploaded files) need `manage-datasets` or `manage-services`. The run log (run lists, one run, failure causes per service and a trigger's runs) needs `manage-services` or `view-usage`; run content (feedback and batch-run results) needs `manage-services`. A member with only `use-services`, or with no right, sees the service list and their own runs (`actor=me`, `/tasks/mine`, and a run they started), and gets 403 on the rest; an organisation the caller cannot reach still answers 404. The quality area (improvements, test sets, evaluation runs) needs `manage-services`; step flows, skills and blocks are read as before. Tests in `apps/api/src/use-only-reads.test.ts`.
+- A guest of a hosted app (ADR 0086) holds none of the five rights and reaches no tenant route.
 - [docs/giving-access.md](../giving-access.md) is the short guide for organisations: who has access from the start, how to give an employee one of the five rights, and why «Legge til i katalogen» needs care.
 - To be confirmed with Digdir's Altinn team before this is accepted: that the five actions can be delegated one by one on this resource, and the plan for access packages. Checking rights against the live PDP (fixtures for deny, behaviour when Altinn is slow or down) continues in #43.

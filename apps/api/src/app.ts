@@ -29,6 +29,7 @@ import {
 } from './hardening.js';
 import { localeMiddleware, t } from './i18n/index.js';
 import { refuseLockedRoutes, refuseUntrustedEntra } from './lockdown.js';
+import { isRecorderSession } from './bff/recorder.js';
 import { keepsOwnErrorShape, problemResponses } from './problem-responses.js';
 import { problem, type Authenticator } from './http.js';
 import { withChangeReasons, withTags, withUndocumentedRoutes } from './openapi-routes.js';
@@ -298,7 +299,7 @@ export const createApp = (version: string, options: AppOptions = {}) => {
           new Set(options.platform.platformClientIds ?? []),
         ),
       );
-    if (lockdown) app.use('*', refuseLockedRoutes(caller));
+    app.use('*', refuseLockedRoutes(caller, lockdown ? undefined : isRecorderSession));
     app.use('*', refuseOutsideTestRunnerScope(caller));
     app.use('*', requireChangeReason(caller));
     app.use('/tenants/:tenant/*', refuseHiddenServices(store));

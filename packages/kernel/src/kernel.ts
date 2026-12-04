@@ -796,10 +796,6 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (!decision.allow) throw new KernelError('forbidden', decision.reason);
     if (!parent && stopping) throw new KernelError('server_stopped', 'the server is stopping');
-    if (!parent) {
-      const spent = await options.quota?.({ tenant, capability: capability.descriptor.id });
-      if (spent) throw new KernelError('quota_exhausted', spent);
-    }
     const depth = parent ? parent.depth + 1 : 0;
     if (depth > limits.maxDepth)
       throw new KernelError('limit_exceeded', `invocation depth over ${limits.maxDepth}`);
@@ -808,6 +804,17 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     );
     if (running.length >= limits.maxConcurrentPerTenant) {
       throw new KernelError('limit_exceeded', `tenant ${tenant} has too many running tasks`);
+    }
+    const taskId = newId();
+    if (!parent) {
+      const spent = await options.quota?.({
+        tenant,
+        capability: capability.descriptor.id,
+        principal,
+        run: true,
+        task: taskId,
+      });
+      if (spent) throw new KernelError('quota_exhausted', spent);
     }
 
     const thread = invokeOptions.thread ?? parent?.task.thread;
@@ -829,7 +836,7 @@ export const createKernel = (options: KernelOptions): StoppableKernel => {
     const controller = new AbortController();
     const l: Live = {
       task: {
-        id: newId(),
+        id: taskId,
         service: {
           capability: { id: capability.descriptor.id, version: capability.descriptor.version },
           strategy: { id: strategy.id, version: strategy.version },
