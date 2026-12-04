@@ -256,7 +256,19 @@ describe('the reading line while a file sent with a question is read (#1316)', (
     await act(async () => go());
 
     expect(await screen.findByText('Fristen er 1. mars.')).toBeTruthy();
-    expect(screen.queryByText(/^Leser rapport\.pdf/)).toBeNull();
+    expect(screen.queryByText(/^Leser rapport\.pdf · /)).toBeNull();
+  });
+
+  it('the reading line goes when the run starts, before any step or word', async () => {
+    // With the approach panel off no step comes, and the answer's first word can be far off.
+    const { api, go } = waitingApi([{ type: 'task', taskId: 't1' }]);
+    draw(api);
+    await sendWith('Hva sier rapporten?', [pdf('rapport.pdf')]);
+    expect(await screen.findByText(/^Leser rapport\.pdf · \d+ s$/)).toBeTruthy();
+
+    await act(async () => go());
+
+    await waitFor(() => expect(screen.queryByText(/^Leser rapport\.pdf · /)).toBeNull());
   });
 
   it('the reading line goes when the question is refused or fails', async () => {
@@ -267,6 +279,6 @@ describe('the reading line while a file sent with a question is read (#1316)', (
 
     await act(async () => go());
 
-    await waitFor(() => expect(screen.queryByText(/^Leser rapport\.pdf/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Leser rapport\.pdf · /)).toBeNull());
   });
 });

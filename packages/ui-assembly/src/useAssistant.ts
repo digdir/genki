@@ -1438,6 +1438,9 @@ export const useAssistant = ({
           reloadThreads();
         } else if (event.type === 'reading')
           update((a) => ({ ...a, reading: { documents: event.documents, since: Date.now() } }));
+        // The run has started, so its files are read, though no step or word may come for a while.
+        else if (event.type === 'task')
+          update((a) => (a.reading ? { ...a, reading: undefined } : a));
         else if (event.type === 'step') {
           frames += 1;
           const frame = event.step as StepFrame;
