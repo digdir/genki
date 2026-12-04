@@ -581,6 +581,7 @@ export const qualityErrors = defineNamespace({
   skillIncomplete: 'arbeidsinstruksen er ikke komplett',
   invalidAttachment: 'Ugyldig vedlegg',
   fileNeedsName: 'fila trenger et navn',
+  attachmentOutsideSkills: 'et vedlegg er en fil i skills/<id>/',
   fileLarge: 'fila er for stor',
   onlyOperatorsShares: 'bare operatører avgjør deling av ferdigheter',
   onlyOperatorsShareRecipes: 'bare operatører deler oppskrifter',

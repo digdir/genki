@@ -154,6 +154,7 @@ export const skillsLane = {
       'Templates and reference files the instructions refer to. They come with the package.',
     filesNone: 'No attachments.',
     fileRemove: 'Remove {name}',
+    fileMissing: 'Missing',
     fileAdd: 'Add attachment',
 
     cardUndone: 'Undone',
