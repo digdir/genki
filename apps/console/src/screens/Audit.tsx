@@ -98,6 +98,7 @@ export const actionKey: Record<string, PlainKey> = {
   'platform.private-networks.save': 'audit.actionPrivateNetworksSave',
   'platform.service.lifecycle': 'audit.actionServiceLifecycle',
   'platform.service.delete': 'audit.actionServiceDelete',
+  'platform.service.memory-cleared': 'audit.actionServiceMemoryCleared',
   'platform.service.draft.save': 'audit.actionServiceDraftSave',
   'platform.service.draft.rebase': 'audit.actionServiceDraftRebase',
   'platform.service.draft.delete': 'audit.actionServiceDraftDelete',

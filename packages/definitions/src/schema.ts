@@ -241,6 +241,15 @@ export const serviceSpec = z.strictObject({
       keptTurns: z.enum(['hidden', 'visible']).default('hidden'),
     })
     .optional(),
+  // Memory across conversations (ADR 0088); absent means off.
+  memory: z
+    .strictObject({
+      about: z.boolean().default(true),
+      learn: z.boolean().default(true),
+      retentionDays: z.number().int().min(1).max(365).default(180),
+      model: z.string().min(1).optional(),
+    })
+    .optional(),
   tools: z.array(tool).default([]),
   skills: z.array(versionedRef).default([]),
   model: z.strictObject({

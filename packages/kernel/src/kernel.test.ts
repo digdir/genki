@@ -860,6 +860,34 @@ describe('kernel: budgets, deadlines and limits', () => {
     expect(asked).toEqual(['t1']);
   });
 
+  it('gives back what the quota held when a run cannot be stored, and lets the tenant start the next', async () => {
+    const tasks = new InMemoryTaskStore();
+    const put = tasks.put.bind(tasks);
+    let down = true;
+    tasks.put = async (...args) => {
+      if (down) throw new Error('database down');
+      return put(...args);
+    };
+    const returned: string[] = [];
+    const kernel = kernelWith({
+      strategies: [
+        strategy('noop', async function* () {
+          yield { type: 'kernel.result', data: [] };
+        }),
+      ],
+      capabilities: [capability('ka', 'noop')],
+      tasks,
+      limits: { maxConcurrentPerTenant: 1 },
+      quota: async () => undefined,
+      quotaReturned: (run) => returned.push(`${run.tenant}/${run.task}/${run.principal.subject}`),
+    });
+
+    await expect(kernel.invoke(kari, 'ka', {})).rejects.toThrow('database down');
+    expect(returned).toEqual([`999888777/t1/${kari.subject}`]);
+    down = false;
+    await expect((await kernel.invoke(kari, 'ka', {})).result).resolves.toEqual([]);
+  });
+
   it('still fails a task that stores more events than the cap', async () => {
     const chatty = strategy('chatty', async function* () {
       for (let i = 0; i < 20; i += 1) yield { type: 'x.test.tick', data: i };

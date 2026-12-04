@@ -8,6 +8,7 @@ import * as corpus from './corpus/i18n.js';
 import * as documentView from './document-view/i18n.js';
 import * as documents from './documents/i18n.js';
 import * as figure from './figure/i18n.js';
+import * as memory from './memory/i18n.js';
 import * as filter from './filter/i18n.js';
 import * as shared from './i18n.js';
 import * as settings from './settings/i18n.js';
@@ -43,6 +44,7 @@ export const nb = defineCatalogue({
   ...documents.nb,
   ...settings.nb,
   ...answerActions.nb,
+  ...memory.nb,
   ...shell.nb,
 });
 export const en = {
@@ -64,5 +66,6 @@ export const en = {
   ...documents.en,
   ...settings.en,
   ...answerActions.en,
+  ...memory.en,
   ...shell.en,
 } satisfies Translation<typeof nb>;

@@ -114,6 +114,7 @@ import { InputFieldsEditor, type InputOptionLookup } from './InputFormEditor';
 import { TableColumnsEditor, type TableSpec } from './TableOutputEditor';
 import { VariantsEditor } from './VariantsEditor';
 import type { ApiClient } from '../../api';
+import { MemorySwitch } from './MemorySwitch';
 import { A2aChannel } from '../integrations/A2aChannel';
 import { VariantsList } from '../service/VariantsList';
 import { ServiceWebPageSection } from '../service/ServiceAddress';
@@ -1313,6 +1314,14 @@ export const SetupTab = ({
       {examplesBlock}
     </>
   );
+  const memorySwitch = (
+    <MemorySwitch
+      spec={s}
+      patch={patch}
+      readOnly={readOnly}
+      clear={api && tenant && inUse && canManage ? { api, tenant, service: serviceId } : undefined}
+    />
+  );
   const knowledgeBody = (
     <>
       {datasets.map((ref, i) => {
@@ -1404,6 +1413,7 @@ export const SetupTab = ({
           patch((cur) => withConversationFiles(cur.spec, !takesConversationFiles(cur.spec)))
         }
       />
+      {memorySwitch}
     </>
   );
   const toolsBody = (
@@ -2177,6 +2187,7 @@ export const SetupTab = ({
             <div className="stack area-stack">
               {sourcesArea}
               <MoreSources service={serviceId} canCreate={!readOnly && canCreateDataset} />
+              {memorySwitch}
             </div>
           ) : (
             <>

@@ -259,6 +259,23 @@ describe('rerank router', () => {
       { usage: { requests: 1 }, model: { kind: 'reranker', id: 'omrangering' } },
     ]);
   });
+
+  it('meters the cost of a rerank when the reranker has a price', async () => {
+    const metered: unknown[] = [];
+    const { r } = router(async () => [{ index: 0, score: 1, rank: 1 }], 'degrade', {
+      priceOf: (id: string) => (id === 'omrangering' ? { request: 0.002 } : undefined),
+    });
+    const ctx: PortContext = {
+      ...context(),
+      meter: async (usage) => {
+        metered.push(usage);
+      },
+    };
+
+    await r.open({ kind: 'reranker', id: 'omrangering' }, ctx).rerank(docs);
+
+    expect(metered).toEqual([{ requests: 1, costMicroNok: 2000 }]);
+  });
 });
 
 describe('rerankers in the model catalogue (ADR 0048)', () => {

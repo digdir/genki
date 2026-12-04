@@ -4018,6 +4018,21 @@
                           },
                           additionalProperties: false,
                         },
+                        memory: {
+                          type: 'object',
+                          properties: {
+                            about: { default: true, type: 'boolean' },
+                            learn: { default: true, type: 'boolean' },
+                            retentionDays: {
+                              default: 180,
+                              type: 'integer',
+                              minimum: 1,
+                              maximum: 365,
+                            },
+                            model: { type: 'string', minLength: 1 },
+                          },
+                          additionalProperties: false,
+                        },
                         tools: {
                           default: [],
                           type: 'array',

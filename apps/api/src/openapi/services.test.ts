@@ -32,6 +32,7 @@ const withoutBody = new Set([
   'put /operator/recipes/shares/{flow}',
   'delete /tenants/{tenant}/step-flows/{id}',
   'delete /tenants/{tenant}/services/{id}',
+  'delete /tenants/{tenant}/services/{id}/memory',
   'delete /operator/recipes/shares/{flow}',
   'post /tenants/{tenant}/services/{service}/address-requests',
 ]);

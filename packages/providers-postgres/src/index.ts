@@ -2,6 +2,7 @@ import pg, { type Pool } from 'pg';
 import { createPool, withClientErrorListener, type PostgresPoolOptions } from './pool.js';
 import { PostgresConversationStore } from './conversations.js';
 import { PostgresUserProjectStore } from './user-projects.js';
+import { PostgresUserMemoryStore } from './user-memory.js';
 import type { KeyWrapper } from './crypto.js';
 import { PostgresEventLog } from './event-log.js';
 import { PostgresIdentities } from './identities.js';
@@ -45,6 +46,7 @@ import { PostgresRateLimiter } from './rate-limits.js';
 import {
   PostgresOutsideRunRetention,
   PostgresRetentionStore,
+  PostgresTaskContentErasure,
   PostgresThreadErasure,
   PostgresThreadRetention,
 } from './retention.js';
@@ -88,6 +90,7 @@ export { PostgresRateLimiter, type PostgresRateDecision } from './rate-limits.js
 export {
   PostgresOutsideRunRetention,
   PostgresRetentionStore,
+  PostgresTaskContentErasure,
   PostgresThreadErasure,
   PostgresThreadRetention,
 } from './retention.js';
@@ -119,6 +122,7 @@ export {
 } from './api-keys.js';
 export { PostgresConversationStore, threadScope } from './conversations.js';
 export { PostgresUserProjectStore, userProjectScope } from './user-projects.js';
+export { PostgresUserMemoryStore, userMemoryScope } from './user-memory.js';
 export { LocalKeyWrapper, type KeyWrapper, type MasterKey } from './crypto.js';
 export {
   rewrapContentKeys,
@@ -240,6 +244,7 @@ export const createPostgresStores = async (
     state: new PostgresStateStore(pool, keys),
     conversations: new PostgresConversationStore(pool, keys),
     userProjects: new PostgresUserProjectStore(pool, keys),
+    userMemory: new PostgresUserMemoryStore(pool, keys),
     identities: new PostgresIdentities(pool, keys),
     tenants: new PostgresTenants(pool),
     apiKeys: new PostgresApiKeys(pool),
@@ -277,6 +282,7 @@ export const createPostgresStores = async (
     outsideRunRetention: new PostgresOutsideRunRetention(pool),
     threadRetention: new PostgresThreadRetention(pool, keys),
     threadErasure: new PostgresThreadErasure(pool, keys),
+    taskErasure: new PostgresTaskContentErasure(keys),
     erase: (tenant: string, scope: string) => keys.erase(tenant, scope),
     pool: owner,
     runtimePool: pool,

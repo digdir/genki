@@ -1514,3 +1514,27 @@ describe('a sign-in that has ended', () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 });
+
+describe('memory from the assistant (ADR 0088)', () => {
+  it('asks genki to learn only from the assistant’s own questions, where «Husket» is shown', async () => {
+    const own = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).endsWith('/chat/completions')
+        ? stream({ id: 'a1', choices: [{ delta: { content: 'Ja.' } }] }, '[DONE]')
+        : json({ data: [] }),
+    );
+    const sent = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own });
+    for await (const _ of sent.ask({
+      question: 'Hei',
+      model: 'ka__default',
+      conversationId: 't1',
+      steps: false,
+      signal: new AbortController().signal,
+    }))
+      void _;
+    await sent.loadModels();
+    for (const [url, init] of own.mock.calls as unknown as [string, RequestInit][])
+      expect(new Headers(init?.headers).get('genai-memory')).toBe(
+        String(url).endsWith('/chat/completions') ? 'learn' : null,
+      );
+  });
+});

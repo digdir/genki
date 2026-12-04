@@ -73,6 +73,7 @@ const throughAdminTasks = [
   'DELETE /tenants/:tenant/techniques/:id',
   'DELETE /tenants/:tenant/services/:id',
   'DELETE /tenants/:tenant/services/:id/draft',
+  'DELETE /tenants/:tenant/services/:id/memory',
   'DELETE /tenants/:tenant/services/:id/environments/:environment',
   'DELETE /tenants/:tenant/settings/:key',
   'DELETE /tenants/:tenant/skills/:id/share',

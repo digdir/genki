@@ -93,7 +93,7 @@ export type OpenedConversation =
 export interface McpConversations {
   open(
     request: Request,
-    input: { conversationId?: string; agentId: string },
+    input: { conversationId?: string; agentId: string; capability?: string },
   ): Promise<OpenedConversation>;
   append(request: Request, conversationId: string, turn: ConversationTurn): Promise<void>;
   discard?(request: Request, conversationId: string): Promise<void>;
@@ -369,6 +369,7 @@ export const createMcpApp = (options: McpAppOptions) => {
         const opened = await options.conversations.open(hooks.request, {
           ...(requested ? { conversationId: requested } : {}),
           agentId: entry.agentId ?? entry.id,
+          capability: entry.capability,
         });
         if (!opened.ok) return outcomeOf(result(id, toolError(opened.message, opened.code)));
         conversationId = opened.id;

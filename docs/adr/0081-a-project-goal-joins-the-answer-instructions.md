@@ -1,8 +1,8 @@
 # 0081 A project's goal joins the answer instructions
 
-Status: proposed, 2026-12-01 (built)
+Status: proposed, 2026-12-01 (built; «Om deg» placed before the goal by ADR 0088, 2026-12-04)
 
-Left: «Om deg» in the order, the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run, the goal in a playground run (the portal's preview keeps a visit's projects in memory and says on a project's page that the goal is not used there).
+Left: the goal in step-flow model steps that do not stream and in live-session, sharing a project, the goal on a resumed run, the goal in a playground run (the portal's preview keeps a visit's projects in memory and says on a project's page that the goal is not used there).
 
 ## Context
 
@@ -27,6 +27,6 @@ A person who works on one case over several threads gives the same context in ea
 ## Consequences
 
 - A run resumed after an interrupt (a person's review or approval, a tool approval) answers without the goal: `userInstructions` is not kept with the task, as `entryPoint` is not.
-- «Om deg» reaches no model today, so where it goes in the order is not decided.
+- «Om deg» and learnt memories come between the service's instructions and the goal ([ADR 0088](0088-a-login-s-memory-in-a-service.md)).
 - Retention deletes old threads but not projects: a project stays until its owner deletes it.
 - Tests: "the service's instructions come before the project's goal", "the house style and answer language come after the project's goal", "every strategy that answers with a model gets the goal", "remote-agent does not get the project's goal", "the goal is read from the thread's project, never from the request", "the audit log never holds a project's name or goal", "masks personal data in the goal before the model, as in the question", "a service's input checks read the project's goal with the question", "the user_projects table forces row-level security on the tenant".
