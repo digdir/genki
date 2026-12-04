@@ -115,6 +115,8 @@ describe('client definitions', () => {
     expect(channelOf('/api/memory')).toBe('conversations');
     expect(channelOf('/api/memory/m1')).toBe('conversations');
     expect(channelOf('/api/memoryx')).toBeUndefined();
+    expect(channelOf('/api/kept-documents')).toBe('conversations');
+    expect(channelOf('/api/kept-documents/d1/file')).toBe('conversations');
     expect(channelOf('/tasks/t1/feedback')).toBe('feedback');
     expect(channelOf('/api/facets')).toBe('facets');
     expect(channelOf('/tenants/991825827/overview')).toBeUndefined();

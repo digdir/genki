@@ -28,6 +28,19 @@ const principals: Record<string, Principal> = {
     tenant: digdir,
     confinedTo: { tenant: digdir, service: 'assistent' },
   },
+  // A key and a login confined to a hosted client that has the conversations channel (#1171).
+  'client-key': {
+    kind: 'agency-system',
+    issuer: 'genai-legacy-key',
+    subject: 'key-3',
+    tenant: digdir,
+    confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
+  },
+  'kari-hosted': {
+    ...kari,
+    client: 'assistent-web',
+    confinedTo: { tenant: digdir, service: 'assistent', client: 'assistent-web' },
+  },
   // An organisation key with no confinement: it reaches tenant routes, but is no person's login.
   'admin-key': {
     kind: 'agency-system',
@@ -112,6 +125,23 @@ const boot = async (
       return principal ? { principal } : undefined;
     },
     modules: [keptDocumentsModule],
+  });
+  await platform.clients.save({
+    definition: {
+      apiVersion: 'genai/v1',
+      kind: 'Client',
+      metadata: { tenant: digdir, id: 'assistent-web' },
+      spec: {
+        service: 'assistent',
+        kind: 'browser',
+        channels: ['openai', 'conversations'],
+        allowedOrigins: [],
+        hosted: true,
+      },
+    },
+    version: 1,
+    updatedAt: '2026-12-02T10:00:00.000Z',
+    updatedBy: 'drift',
   });
   const admin = createAdmin({
     store: platform.definitions,
@@ -227,6 +257,24 @@ describe('the kept-document routes', () => {
     expect([401, 403]).toContain(listed.status);
     expect([401, 403]).toContain((await b.upload('key', pdf(), asKari)).status);
     expect(b.store.users.size).toBe(1);
+  });
+
+  it('gives a login confined to a hosted client its own kept documents, and an API key bound to that client none', async () => {
+    const b = await boot();
+    await b.upload('ingrid');
+    expect((await b.upload('kari-hosted')).status).toBe(202);
+    const own = await b.call('/api/kept-documents', 'kari-hosted');
+    expect(own.status).toBe(200);
+    const rows = ((await own.json()) as { data: { name: string }[] }).data;
+    expect(rows.map((r) => r.name)).toEqual(['Budsjett 2027 Kari.pdf']);
+    expect(await list(b, 'ingrid')).toHaveLength(1);
+
+    const keyed = await b.call('/api/kept-documents', 'client-key', {
+      headers: { 'x-user-id': 'kari' },
+    });
+    expect(keyed.status).toBe(403);
+    expect(((await keyed.json()) as { type: string }).type).toBe(keptLoginsOnlyType);
+    expect((await b.upload('client-key', pdf(), { 'x-user-id': 'kari' })).status).toBe(403);
   });
 
   it('gives an API key and a Maskinporten client no kept documents', async () => {

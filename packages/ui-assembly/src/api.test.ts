@@ -406,6 +406,38 @@ describe("a project's own documents", () => {
     ]);
   });
 
+  it('«Dine dokumenter» lists, uploads and deletes at /api/kept-documents', async () => {
+    const seen: string[] = [];
+    const own = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      seen.push(`${method} ${String(url)}`);
+      if (method === 'POST') return json(kept({ id: 'd9', status: 'reading' }));
+      if (method === 'DELETE') return new Response(null, { status: 202 });
+      return json({ data: [kept({ id: 'd2', status: 'refused', reason: 'document_encrypted' })] });
+    });
+    const docs = createGenkiApi({ baseUrl: '/genki', tenant: 'digdir', fetch: own }).keptDocuments({
+      maxBytes: 1024,
+    });
+    expect(docs.maxBytes).toBe(1024);
+    expect(await docs.list()).toEqual([
+      {
+        id: 'd2',
+        name: 'Notat.pdf',
+        type: 'PDF',
+        size: 400_000,
+        status: 'failed',
+        error: 'encrypted',
+      },
+    ]);
+    expect((await docs.upload(new File(['a'], 'Notat.pdf'))).status).toBe('reading');
+    await docs.remove('d9');
+    expect(seen).toEqual([
+      'GET /genki/api/kept-documents',
+      'POST /genki/api/kept-documents',
+      'DELETE /genki/api/kept-documents/d9',
+    ]);
+  });
+
   it('names why an upload was refused, from the status and the code the server gives', async () => {
     const answers = [
       problem(413, 'document_too_large'),
