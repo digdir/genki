@@ -174,6 +174,7 @@ export interface AskTurn {
   markers?: AnswerMarker[];
   figures?: Figure[];
   plan?: ResearchPlan;
+  followUps?: string[];
   task?: string;
   stopped?: true;
   attachments?: string[];
@@ -1866,6 +1867,11 @@ const followUpsAnswerField = (parts: Part[]) => {
   return questions.length ? { follow_ups: questions } : {};
 };
 
+const storedFollowUps = (parts: Part[]) => {
+  const followUps = followUpsOf(parts);
+  return followUps.length ? { followUps } : {};
+};
+
 const figuresField = (parts: Part[]) => {
   const figures = figuresOf(parts);
   return figures.length ? { figures } : {};
@@ -1882,6 +1888,7 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
     ...planOfParts(parts),
+    ...storedFollowUps(parts),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

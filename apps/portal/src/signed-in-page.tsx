@@ -8,7 +8,7 @@ import { priceSegment } from './screens/about/public-pages';
 import { apiReferenceHashFor, developerHashFor } from './screens/developer-routes';
 import { useFlag, useFlags, useTechniquesPrototype } from './flags';
 import { Overview } from './screens/Overview';
-import { catalogueHomeOf } from './screens/catalogue-v4/redirects';
+import { catalogueHomeOf, techniqueHashOfRecipe } from './screens/catalogue-v4/redirects';
 import { navigation } from './Shell';
 import { Loading, PageLoading } from './states';
 import './not-found.css';
@@ -174,7 +174,8 @@ const Screen = (props: ScreenProps) => {
   const [area = 'overview', id, sub] = props.route.segments;
   const v4 = useFlag('serviceV4');
   const proto = useTechniquesPrototype();
-  const moved = v4 ? catalogueHomeOf(props.route, proto) : undefined;
+  const moved =
+    techniqueHashOfRecipe(props.route) ?? (v4 ? catalogueHomeOf(props.route, proto) : undefined);
   if (moved) return <MovedTo hash={moved} />;
   if (area === 'overview') return <Overview {...props} />;
   if (area === 'services') return <Services {...props} />;

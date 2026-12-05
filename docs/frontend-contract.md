@@ -449,7 +449,7 @@ A service can end an answer with two or three questions the reader may ask next,
 
 - A stream sends them in a frame of their own, `{ "follow_ups": ["Hva var ventetiden i 2023?", "Hvordan ble den målt?"] }`, after the answer and its sources and before the frame with `finish_reason: "stop"`. An answer that is not streamed carries `follow_ups` at the top level.
 - They come in the language the answer is written in, at most 160 characters each. Show them under the latest answer only, and send the one the reader picks as the next question, as it reads.
-- None come for an answer that found nothing (`no_answer`), a refusal, a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are not stored with the turn, so a reopened thread shows none.
+- None come for an answer that found nothing (`no_answer`), a refusal, a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are stored with the answer's message as `followUps`, so a reopened thread shows them under its latest answer.
 - Each costs one small model call in the run, on the service's `followUps` model role or else its primary model, at most 400 output tokens: about 0.01 kr per answer on `gpt-5-mini`. `genai_follow_ups` on a plan turn is ignored.
 
 ### Memory

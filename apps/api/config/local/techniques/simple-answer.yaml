@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: simple-answer, name: Enkelt svar }
 spec:
-  purpose: Answers in one model call without searching
+  purpose: 'Svarer i ett kall til modellen, uten å søke.'
   technique:
     origin: single-call@1
     purpose: answer

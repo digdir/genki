@@ -4805,6 +4805,31 @@
                           propertyNames: { type: 'string' },
                           additionalProperties: {},
                         },
+                        listing: {
+                          type: 'object',
+                          properties: {
+                            title: {
+                              type: 'object',
+                              properties: {
+                                nb: { type: 'string', minLength: 1 },
+                                en: { type: 'string', minLength: 1 },
+                              },
+                              required: ['nb', 'en'],
+                              additionalProperties: false,
+                            },
+                            summary: {
+                              type: 'object',
+                              properties: {
+                                nb: { type: 'string', minLength: 1 },
+                                en: { type: 'string', minLength: 1 },
+                              },
+                              required: ['nb', 'en'],
+                              additionalProperties: false,
+                            },
+                          },
+                          required: ['title', 'summary'],
+                          additionalProperties: false,
+                        },
                         recipe: {
                           type: 'object',
                           properties: {

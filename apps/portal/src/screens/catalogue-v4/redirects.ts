@@ -1,5 +1,22 @@
 import type { ScreenProps } from '../../screen';
 
+export const techniqueHashOfRecipe = (
+  route: Pick<ScreenProps['route'], 'segments' | 'query'>,
+): string | undefined => {
+  const [area, kind, ...rest] = route.segments;
+  const query = new URLSearchParams(route.query);
+  const listsRecipes = area === 'building-blocks' && !kind && query.get('type') === 'recipe';
+  if (!(area === 'building-blocks' && kind === 'recipe') && !listsRecipes) return undefined;
+  if (listsRecipes) query.set('type', 'technique');
+  const text = query.toString();
+  const path = [
+    '#/building-blocks',
+    ...(kind ? ['technique'] : []),
+    ...rest.map(encodeURIComponent),
+  ];
+  return `${path.join('/')}${text ? `?${text}` : ''}`;
+};
+
 export const catalogueHomeOf = (
   route: Pick<ScreenProps['route'], 'segments'>,
   proto = false,

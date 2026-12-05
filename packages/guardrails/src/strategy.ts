@@ -2,6 +2,7 @@ import {
   FOLLOW_UPS_MIME,
   followUpsOf,
   followUpsPart,
+  isPlanTurn,
   textPart,
   type Input,
   type Part,
@@ -615,7 +616,7 @@ export const guardStrategy = <C>(
 
     let answer = answerText(parts) ?? held;
     let rewritten = false;
-    if (guardrails.requireSources && !hasValidCitation(parts)) {
+    if (guardrails.requireSources && !hasValidCitation(parts) && !isPlanTurn(parts)) {
       answer = say(guardrails.requireSources.message);
       parts = [textPart(answer)];
     } else if (target && guardrails.language && guardrails.language.rewrite && answer) {

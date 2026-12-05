@@ -370,6 +370,32 @@ describe('the gate', () => {
     expect(audit).toMatchObject([{ outcome: 'refused', refusal: 'guard' }]);
   });
 
+  it('tells every guard of a call that failed, and not of one that finished', async () => {
+    const failed: string[] = [];
+    const guard: PayloadGuard = {
+      request: (_call, body) => body,
+      failed: (call) => {
+        failed.push(call.model);
+      },
+    };
+    const gate = createGate();
+    const target = targetFor({}, 'model', 'chat', 'admitted');
+    await expect(
+      gate.call(contextFor({ guards: [guard] }, [], []), target, chat, { messages: ['hei'] }, () =>
+        Promise.reject(new Error('the provider is down')),
+      ),
+    ).rejects.toThrow('the provider is down');
+    expect(failed).toHaveLength(1);
+    await gate.call(
+      contextFor({ guards: [guard] }, [], []),
+      target,
+      chat,
+      { messages: ['hei'] },
+      async () => 'svar',
+    );
+    expect(failed).toHaveLength(1);
+  });
+
   it('turns a refusal into the error the port gives', async () => {
     const target: GateTarget = {
       ...targetFor({ residency: 'global' }, 'model', 'chat', 'admitted'),

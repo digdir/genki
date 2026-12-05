@@ -296,6 +296,44 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
   });
 });
 
+describe('adjusting a bound technique for the service', { timeout: 30_000 }, () => {
+  it('saves the service own instructions on the technique binding in the test edition', async () => {
+    const { calls } = await openLive(
+      '#/services/rapportassistenten/setup',
+      { serviceV3: true, techniques: true },
+      bindTo('rapportassistenten', 'ka-svar@2'),
+    );
+    await screen.findByRole(
+      'heading',
+      { level: 2, name: 'Slik svarer tjenesten' },
+      { timeout: 15_000 },
+    );
+    const summary = screen.getByText('Tilpass for tjenesten');
+    fireEvent.click(summary);
+    const instructions = await within(summary.closest('details') as HTMLElement).findByLabelText(
+      'Egne instruksjoner',
+    );
+    fireEvent.change(instructions, { target: { value: 'Svar for saksbehandlere.' } });
+    fireEvent.blur(instructions);
+
+    await waitFor(
+      () => {
+        const draft = calls.findLast(
+          (c) => c.method === 'PUT' && /rapportassistenten/.test(c.url) && /draft/.test(c.url),
+        );
+        const config = (
+          draft?.body as { definition?: { spec?: { strategy?: { config?: unknown } } } }
+        )?.definition?.spec?.strategy?.config;
+        expect(config).toMatchObject({
+          flow: 'ka-svar@2',
+          serviceInstructions: 'Svar for saksbehandlere.',
+        });
+      },
+      { timeout: 5_000 },
+    );
+  });
+});
+
 describe('converting a technique definition', () => {
   const detail = (steps: Record<string, unknown>[]): TechniqueDetail => ({
     id: 'own',

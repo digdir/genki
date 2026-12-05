@@ -58,6 +58,11 @@ const optionalReason = (fallback: string) =>
       }),
   });
 
+const withOldRecipePath = (route: RouteConfig, old: string): RouteConfig[] => [
+  route,
+  { ...route, path: old, deprecated: true, summary: `Old path of ${route.path}` },
+];
+
 const signedIn = { 401: problem('Not signed in') };
 const tenantErrors = {
   ...signedIn,
@@ -2639,57 +2644,60 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       404: problem('The tenant is not reachable for the caller'),
     },
   }),
-  createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/step-flows/recipes',
-    summary:
-      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in strategies as Digdir recipes. Any member",
-    request: {
-      params: z.object({ tenant }),
-      query: z.object({
-        builtin: z
-          .enum(['true', 'false'])
-          .optional()
-          .openapi({ description: 'true adds the built-in strategies, read-only' }),
-      }),
-    },
-    responses: {
-      200: json(
-        z.object({
-          recipes: z.array(
-            z.object({
-              ref: z.string(),
-              id: z.string(),
-              version: z.number(),
-              name: z.string().optional(),
-              title: z.object({ nb: z.string(), en: z.string() }),
-              summary: z.object({ nb: z.string(), en: z.string() }),
-              origin: z.enum(['own', 'shared']),
-              shared: z.boolean().optional(),
-              from: z.literal('digdir').optional(),
-              readOnly: z.literal(true).optional(),
-              builtin: z
-                .object({ strategy: z.string(), version: z.number(), config: record })
-                .optional()
-                .openapi({
-                  description:
-                    'A built-in strategy: a service uses it as its strategy with this config',
-                }),
-              purpose: z.string(),
-              settings: record,
-              steps: z.array(record),
-              phases: z.array(StrategyPhase).openapi({
-                description: 'One phase per step; for a built-in strategy, the strategy phases',
-              }),
-            }),
-          ),
+  ...withOldRecipePath(
+    createRoute({
+      method: 'get',
+      path: '/tenants/{tenant}/step-flows/techniques',
+      summary:
+        "The tenant's own step flows offered as techniques, then those Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in strategies as Digdir techniques. The list is under recipes, its old name. Any member",
+      request: {
+        params: z.object({ tenant }),
+        query: z.object({
+          builtin: z
+            .enum(['true', 'false'])
+            .optional()
+            .openapi({ description: 'true adds the built-in strategies, read-only' }),
         }),
-        'Recipes',
-      ),
-      ...signedIn,
-      404: problem('Not a member of this tenant'),
-    },
-  }),
+      },
+      responses: {
+        200: json(
+          z.object({
+            recipes: z.array(
+              z.object({
+                ref: z.string(),
+                id: z.string(),
+                version: z.number(),
+                name: z.string().optional(),
+                title: z.object({ nb: z.string(), en: z.string() }),
+                summary: z.object({ nb: z.string(), en: z.string() }),
+                origin: z.enum(['own', 'shared']),
+                shared: z.boolean().optional(),
+                from: z.literal('digdir').optional(),
+                readOnly: z.literal(true).optional(),
+                builtin: z
+                  .object({ strategy: z.string(), version: z.number(), config: record })
+                  .optional()
+                  .openapi({
+                    description:
+                      'A built-in strategy: a service uses it as its strategy with this config',
+                  }),
+                purpose: z.string(),
+                settings: record,
+                steps: z.array(record),
+                phases: z.array(StrategyPhase).openapi({
+                  description: 'One phase per step; for a built-in strategy, the strategy phases',
+                }),
+              }),
+            ),
+          }),
+          'Recipes',
+        ),
+        ...signedIn,
+        404: problem('Not a member of this tenant'),
+      },
+    }),
+    '/tenants/{tenant}/step-flows/recipes',
+  ),
   createRoute({
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/recipe-source',
@@ -3300,73 +3308,88 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       409: problem('Refused'),
     },
   }),
-  createRoute({
-    method: 'get',
-    path: '/tenants/{tenant}/step-flows/recipes/{id}/versions/{version}',
-    summary:
-      'One version of a recipe the tenant owns or that is or was shared with it, for a variant pinned to that version. Any member',
-    request: {
-      params: z.object({ tenant, id: pathParam('id'), version: pathParam('version', '1') }),
-    },
-    responses: {
-      200: json(
-        z.object({
-          recipe: z.object({
-            ref: z.string(),
-            id: z.string(),
-            version: z.number(),
-            origin: z.enum(['own', 'shared']),
-            title: record,
-            summary: record,
-            purpose: z.string(),
-            settings: record,
-            steps: z.array(record),
-            phases: z.array(StrategyPhase).openapi({
-              description: 'One phase per step; for a built-in strategy, the strategy phases',
-            }),
-          }),
-        }),
-        'Recipe',
-      ),
-      ...signedIn,
-      404: problem('No such recipe version for this tenant'),
-    },
-  }),
-  createRoute({
-    method: 'get',
-    path: '/operator/recipes/shares',
-    summary: "Digdir's recipes and whether each is shared with every organisation. Operators only",
-    responses: {
-      200: json(
-        z.object({
-          data: z.array(
-            z.object({ flow: z.string(), version: z.number(), title: record, shared: z.boolean() }),
-          ),
-        }),
-        'Recipes',
-      ),
-      ...operatorErrors,
-    },
-  }),
-  ...(['put', 'delete'] as const).map((method) =>
+  ...withOldRecipePath(
     createRoute({
-      method,
-      path: '/operator/recipes/shares/{flow}',
+      method: 'get',
+      path: '/tenants/{tenant}/step-flows/techniques/{id}/versions/{version}',
       summary:
-        method === 'put'
-          ? "Share one of Digdir's recipes with every organisation. Operators only; audited"
-          : 'Stop sharing a recipe; services already published keep their pinned version. Operators only; audited',
+        'One version of a technique the tenant owns or that is or was shared with it, for a variant pinned to that version, under recipe, its old name. Any member',
       request: {
-        params: z.object({ flow: pathParam('flow', 'ordered-sources-answer') }),
-        headers: changeReason,
+        params: z.object({ tenant, id: pathParam('id'), version: pathParam('version', '1') }),
       },
       responses: {
-        200: audited(z.object({ flow: z.string(), shared: z.boolean() }), 'Changed'),
-        400: problem('Missing or short change reason'),
-        ...operatorErrors,
-        404: problem('No published recipe with this id'),
+        200: json(
+          z.object({
+            recipe: z.object({
+              ref: z.string(),
+              id: z.string(),
+              version: z.number(),
+              origin: z.enum(['own', 'shared']),
+              title: record,
+              summary: record,
+              purpose: z.string(),
+              settings: record,
+              steps: z.array(record),
+              phases: z.array(StrategyPhase).openapi({
+                description: 'One phase per step; for a built-in strategy, the strategy phases',
+              }),
+            }),
+          }),
+          'Recipe',
+        ),
+        ...signedIn,
+        404: problem('No such technique version for this tenant'),
       },
     }),
+    '/tenants/{tenant}/step-flows/recipes/{id}/versions/{version}',
+  ),
+  ...withOldRecipePath(
+    createRoute({
+      method: 'get',
+      path: '/operator/techniques/shares',
+      summary:
+        "Digdir's techniques and whether each is shared with every organisation. Operators only",
+      responses: {
+        200: json(
+          z.object({
+            data: z.array(
+              z.object({
+                flow: z.string(),
+                version: z.number(),
+                title: record,
+                shared: z.boolean(),
+              }),
+            ),
+          }),
+          'Recipes',
+        ),
+        ...operatorErrors,
+      },
+    }),
+    '/operator/recipes/shares',
+  ),
+  ...(['put', 'delete'] as const).flatMap((method) =>
+    withOldRecipePath(
+      createRoute({
+        method,
+        path: '/operator/techniques/shares/{flow}',
+        summary:
+          method === 'put'
+            ? "Share one of Digdir's techniques with every organisation. Operators only; audited"
+            : 'Stop sharing a technique; services already published keep their pinned version. Operators only; audited',
+        request: {
+          params: z.object({ flow: pathParam('flow', 'ordered-sources-answer') }),
+          headers: changeReason,
+        },
+        responses: {
+          200: audited(z.object({ flow: z.string(), shared: z.boolean() }), 'Changed'),
+          400: problem('Missing or short change reason'),
+          ...operatorErrors,
+          404: problem('No published technique with this id'),
+        },
+      }),
+      '/operator/recipes/shares/{flow}',
+    ),
   ),
   createRoute({
     method: 'get',

@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-summarization
-  name: Summarization
+  name: Oppsummer
 spec:
-  purpose: Generate a summary of the given content
+  purpose: Lager et sammendrag av innholdet.
   input:
     text: string
   technique:

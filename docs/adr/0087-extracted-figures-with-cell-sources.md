@@ -1,6 +1,6 @@
 # 0087 Extracted figures show the source of every cell
 
-Status: proposed, 2026-12-04 (built: the `deep-research` technique, `cell-check@1`, `research-figure@1`, `citations@1` over extracted figures, the figure's cell footnotes and «Ikke funnet», and the `cell-support` evaluator; amended 2026-12-05: documents chosen by what the question names, and a cheaper model for rows and checks)
+Status: proposed, 2026-12-04 (built: the `deep-research` technique, `cell-check@1`, `research-figure@1`, `citations@1` over extracted figures, the figure's cell footnotes and «Ikke funnet», and the `cell-support` evaluator; amended 2026-12-05: documents chosen by what the question names, and a cheaper model for rows and checks; amended 2026-12-05: a kroner cap per preset)
 
 Left: a slot for the cell check's verifier, the plan's columns from a plan turn (ADR 0089) and a no-decrease publishing gate on `cell-support`, all for the integration lane, and figures in A2A, MCP and REST, as ADR 0085 leaves them.
 
@@ -28,6 +28,7 @@ A question such as «Lag en tabell over hva årsrapportene 2023 for Skatteetaten
 
 ## Consequences
 
+- Each `deep-research` preset caps a run in kroner (`budget.kr`: 10 kr for «Standard», 25 kr for «Bred»), enforced by `budget@1` (ADR 0084), which reserves every call in flight so reading documents four at a time cannot pass the cap. Test: `gives every shipped preset a kroner cap`.
 - A run of `deep-research` costs about one extraction and one check per document plus a summary. Run dd2249c2 read 20 documents with everything on Opus 5.5: 40 calls, 380,000 tokens in and 13,500 out, 16.2 kr. With rows and checks on gpt-5.4-mini at the platform's prices, the same 20 documents cost about 3.3 kr for rows and checks plus about 1.2 kr for planning, columns and summary on Opus: about 4.5 kr. A question that names three annual reports reads three documents: about 1.7 kr.
 - A service that binds a preset must be granted gpt-5.4-mini (primary, fallback or a role), or publishing refuses the preset.
 - `table@1` takes `labels` for columns known only at run time, each a string or a `{ nb, en }` map, with `labelsEn` for English names of string labels; a column `label` in its params may be a map too and `context: true` to give the checked excerpts as `chunks` and `contextDocs`; `documents@1` takes `chunks` to list the documents of ranked hits, and `detections`, `query` and `typeField` to list them by what the question names. Flows that use none of these are unchanged.
