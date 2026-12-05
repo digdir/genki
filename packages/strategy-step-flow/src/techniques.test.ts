@@ -100,6 +100,47 @@ describe('techniques in the step-flow runtime', () => {
     expect(configs[0]?.model).toMatchObject({ primary: 'mini', roles: { judge: 'judge' } });
   });
 
+  it('a service binding gives every agent turn its instructions, answer settings and model roles', async () => {
+    const { agent, configs } = recordingAgent();
+    const flow = agentTechnique();
+    if (flow.spec.technique) flow.spec.technique.limits = { maxTokens: 12000, sayWhenCut: true };
+    await run(
+      {
+        flows: [flow],
+        entry: 'agent@1',
+        agent,
+        strategy: {
+          serviceInstructions: 'Svar som Kunnskapsassistenten.',
+          answer: { maxTokens: 12000, sayWhenCut: true },
+          models: { verifier: 'mini' },
+        },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({
+      instructions: 'Svar som Kunnskapsassistenten.',
+      instructionsInAnswer: true,
+      synthesisMaxTokens: 12000,
+      strictAnswers: true,
+    });
+    expect(configs[0]?.model).toMatchObject({ roles: { verifier: 'mini' } });
+  });
+
+  it('a service binding over the technique limits refuses the run', async () => {
+    const { agent, configs } = recordingAgent();
+    const { result } = await run(
+      {
+        flows: [agentTechnique()],
+        entry: 'agent@1',
+        agent,
+        strategy: { answer: { maxTokens: 12000 } },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(result).toBeInstanceOf(Error);
+    expect(configs).toHaveLength(0);
+  });
+
   it('agent@2 reports what it read, cited and checked as evidence', async () => {
     const { agent } = recordingAgent();
     const { events } = await run(
