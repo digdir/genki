@@ -149,14 +149,51 @@ describe('host pacer', () => {
     expect(() => pacer.refused(url, third, held)).toThrow(third);
   });
 
-  it('a Retry-After past the limit still holds the host for other jobs', async () => {
-    const { pacer, request, times, now } = clocked();
-    await request('https://www.regjeringen.no/a');
-    const tooLong = refusal(429, '900');
-    expect(() => pacer.refused('https://www.regjeringen.no/a', tooLong, 0)).toThrow(tooLong);
-    const refusedAt = now();
-    await request('https://www.regjeringen.no/b');
-    expect(times['www.regjeringen.no']?.at(-1)).toBeGreaterThanOrEqual(refusedAt + 900_000);
+  it('a Retry-After past the limit holds the host for other jobs for the limit, no longer', async () => {
+    for (const retryAfter of ['900', '86400']) {
+      const { pacer, request, times, now } = clocked();
+      await request('https://www.regjeringen.no/a');
+      const tooLong = refusal(429, retryAfter);
+      expect(() => pacer.refused('https://www.regjeringen.no/a', tooLong, 0)).toThrow(tooLong);
+      const refusedAt = now();
+      await request('https://www.regjeringen.no/b');
+      expect(times['www.regjeringen.no']?.at(-1)).toBe(refusedAt + 600_000);
+    }
+  });
+
+  it('a robots.txt that answers 503 is read again after five minutes, and a 404 is kept for the day', async () => {
+    const answers: Record<string, Response[]> = {
+      'www.example.no': [
+        new Response('', { status: 503 }),
+        new Response('User-agent: *\nCrawl-delay: 5\n'),
+      ],
+      'www.digdir.no': [
+        new Response('', { status: 404 }),
+        new Response('User-agent: *\nCrawl-delay: 5\n'),
+      ],
+    };
+    const read: string[] = [];
+    const web = {
+      resolve: async () => ['93.184.216.34'],
+      fetch: (async (url: string | URL | Request) => {
+        const host = new URL(String(url)).hostname;
+        read.push(host);
+        return answers[host]?.shift() ?? new Response('', { status: 404 });
+      }) as typeof fetch,
+    };
+    let clock = 0;
+    const pacer = hostPacer({
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    for (const host of ['www.example.no', 'www.digdir.no']) {
+      await pacer.take(`https://${host}/1`, { web });
+      clock += robotsRetryMs;
+      await pacer.take(`https://${host}/2`, { web });
+    }
+    expect(read).toEqual(['www.example.no', 'www.example.no', 'www.digdir.no']);
   });
 
   it('a timer that wakes late does not let the next request come early', async () => {

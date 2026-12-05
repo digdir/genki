@@ -8,7 +8,7 @@ import { documentId } from './ids.js';
 import { toIndexDocument } from './index-writer.js';
 import { metadataHash, PageGone, type ListedDocument, type Listing } from './document-records.js';
 import { parquetSource } from './parquet.js';
-import { hostPacer } from './host-pacer.js';
+import { hostPacer, type HostTurnOptions } from './host-pacer.js';
 import {
   knowledgeListingOf,
   knowledgeSourceRefusal,
@@ -721,6 +721,32 @@ describe('a website fill keeps its host pace', () => {
       ),
     );
     expect(gapsOf(sent)).toEqual([5000, 5000]);
+  });
+
+  it('two pipelines with a pace on one site keep their own lanes', async () => {
+    const lanes: (string | undefined)[] = [];
+    const hosts = {
+      take: async (_url: string, turn?: HostTurnOptions) => {
+        lanes.push(turn?.pipeline);
+      },
+      refused: () => 0,
+      served: () => undefined,
+    };
+    const { options } = clockedSite(pagesOf(1));
+    for (const name of ['Docs', 'News'])
+      await all(
+        await knowledgeListingOf(
+          pipelineSpec.parse({
+            name,
+            source: { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml', pace: 5 },
+          }),
+          { ...options, hosts },
+          scope,
+          signal,
+        ),
+      );
+    expect(new Set(lanes).size).toBe(2);
+    expect(lanes.every((lane) => typeof lane === 'string')).toBe(true);
   });
 
   it('a redirect hop waits its turn', async () => {

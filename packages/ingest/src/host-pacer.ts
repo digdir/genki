@@ -307,8 +307,8 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
       if (refusal.retryAfter !== undefined)
         wait = Math.max(wait, retryAfterMs(refusal.retryAfter, now()));
       const held = heldMs + wait;
-      // Held first, so the other jobs wait it out even when this request gives up.
-      state.heldUntil = Math.max(state.heldUntil, now() + wait);
+      // Held first, so other jobs wait even when this request gives up; never past the limit.
+      state.heldUntil = Math.max(state.heldUntil, now() + Math.min(wait, holdLimit));
       options.onWait?.({ host, waitMs: wait, cause: `HTTP ${refusal.status}` });
       if (held > holdLimit) throw refusal;
       return held;
