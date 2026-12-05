@@ -12,6 +12,7 @@ export type DatasetSource =
   | 'database'
   | 'parquet'
   | 'episerver'
+  | 'cellar'
   | 'endpoint'
   | 'none';
 

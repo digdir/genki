@@ -26,7 +26,9 @@ export type SkipReason =
   | 'outside_access'
   | 'conversion_failed'
   | 'unreachable'
-  | 'too_large';
+  | 'too_large'
+  /** An amended EU act CELLAR has no consolidated text of in force yet (issue 1376). */
+  | 'not_consolidated';
 
 export interface SkippedDocument {
   document: string;
