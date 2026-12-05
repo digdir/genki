@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -149,16 +149,23 @@ export const bicepComments = (source: string): Comment[] => {
 };
 
 const pragma =
-  /^(\/\/\/\s*<reference|\/[/*]+\s*(eslint-(disable|enable)|eslint\s|@ts-(expect-error|ignore|nocheck|check)|prettier-ignore|(istanbul|c8|v8)\s+ignore|@vitest-environment|@jsx|#?__PURE__|@__PURE__|webpack|vite-ignore|@vite-ignore|global\s))/;
+  /^(\/\/\/\s*<reference\b|\/\*\s*globals?\s|\/[/*]+\s*(eslint-(disable|enable|env)\b|eslint\s+[\w/@-]+\s*:|@ts-(expect-error|ignore|nocheck|check)\b|prettier-ignore\b|(istanbul|c8|v8)\s+ignore\b|@vitest-environment\b|@jsx(Frag|ImportSource|Runtime)?\b|[#@]__PURE__|webpack[A-Z]\w*\s*:|@?vite-ignore\b))/;
 
-const licence = /licen[cs]e|SPDX|copyright/i;
+const licence = /SPDX-License-Identifier|@license|copyright|licensed under/i;
 
 const generated = /generated/i;
 const doNotEdit = /do not edit|@generated/i;
 
-const isGenerated = (comments: Comment[]) => {
-  const first = comments[0];
-  return !!first && first.line <= 2 && generated.test(first.text) && doNotEdit.test(first.text);
+const headerComments = (source: string, comments: Comment[]) => {
+  const header: Comment[] = [];
+  let from = /^#![^\n]*\n/.exec(source)?.[0].length ?? 0;
+  for (const comment of comments) {
+    const gap = source.slice(from, comment.start);
+    if (!/^\s*$/.test(gap) || (header.length > 0 && gap.split('\n').length > 2)) break;
+    header.push(comment);
+    from = comment.start + comment.text.length;
+  }
+  return header;
 };
 
 const url = /https?:\/\//;
@@ -166,11 +173,12 @@ const url = /https?:\/\//;
 export const commentFindings = (path: string, source: string, added: Set<number>): Finding[] => {
   if (!checksFile(path) || !added.size) return [];
   const comments = isBicep(path) ? bicepComments(source) : scriptComments(path, source);
-  if (isGenerated(comments)) return [];
-  const header = /^(#![^\n]*\n)?\s*$/;
-  const counted = comments.filter(
-    (c) => !pragma.test(c.text) && !(licence.test(c.text) && header.test(source.slice(0, c.start))),
-  );
+  const header = headerComments(source, comments);
+  const headerText = header.map((c) => c.text).join('\n');
+  if (header[0] && header[0].line <= 2 && generated.test(headerText) && doNotEdit.test(headerText))
+    return [];
+  const exempt = new Set(licence.test(headerText) ? header : []);
+  const counted = comments.filter((c) => !pragma.test(c.text) && !exempt.has(c));
   const addedIn = (from: number, to: number) => {
     let count = 0;
     for (let line = from; line <= to; line++) if (added.has(line)) count++;
@@ -213,9 +221,15 @@ export const findingMessage = ({ path, line, lines, length, changed }: Finding) 
 export const addedLines = (diff: string): Map<string, Set<number>> => {
   const added = new Map<string, Set<number>>();
   let current: Set<number> | undefined;
+  let inHeader = false;
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) {
-      const target = line.slice(4).replace(/^"(.*)"$/, '$1');
+    if (line.startsWith('diff --git ')) inHeader = true;
+    else if (line.startsWith('@@')) inHeader = false;
+    if (inHeader && line.startsWith('+++ ')) {
+      const target = line
+        .slice(4)
+        .replace(/\t$/, '')
+        .replace(/^"(.*)"$/, '$1');
       if (target === '/dev/null') current = undefined;
       else {
         current = new Set();
@@ -241,6 +255,14 @@ const git = (root: string, args: string[]) =>
     maxBuffer: 1 << 28,
   });
 
+const regularFile = (path: string) => {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
 const untracked = (root: string) =>
   git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', ':/'])
     .split('\0')
@@ -248,17 +270,27 @@ const untracked = (root: string) =>
 
 // Without a head it reads the working tree, new untracked files included.
 export const scanChange = (root: string, base: string, head?: string): Finding[] => {
-  const diffArgs = ['diff', '-U0', '--no-color', '--no-ext-diff', '-M', base];
+  const diffArgs = [
+    'diff',
+    '-U0',
+    '--no-color',
+    '--no-ext-diff',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '-M',
+    base,
+  ];
   const added = addedLines(git(root, [...diffArgs, ...(head ? [head] : []), '--', ':/']));
   if (!head)
     for (const path of untracked(root)) {
+      if (!checksFile(path) || !regularFile(join(root, path))) continue;
       const count = readFileSync(join(root, path), 'utf8').split('\n').length;
       added.set(path, new Set(Array.from({ length: count }, (_, i) => i + 1)));
     }
   return [...added]
     .filter(([path]) => checksFile(path))
     .flatMap(([path, lines]) => {
-      if (!head && !existsSync(join(root, path))) return [];
+      if (!head && !regularFile(join(root, path))) return [];
       const source = head
         ? git(root, ['show', `${head}:${path}`])
         : readFileSync(join(root, path), 'utf8');
