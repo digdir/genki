@@ -340,6 +340,12 @@ const ChatRequest = z
     genai_steps: z.boolean().optional(),
     genai_plan: ResearchPlan.optional(),
     genai_refine: RefineRequest.optional(),
+    genai_follow_ups: z
+      .boolean()
+      .optional()
+      .describe(
+        'Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090).',
+      ),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))
       .optional(),
@@ -417,6 +423,12 @@ const ChatResponse = z
       .optional()
       .describe(
         'Figures under the answer from the tools it used, at most 5. A stream sends them in a chunk of their own before the one with `finish_reason: stop`.',
+      ),
+    follow_ups: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Follow-up questions the reader can ask next, in the language of the answer, when `genai_follow_ups` was sent. A stream sends them in a chunk of their own before the one with `finish_reason: stop` (ADR 0090).',
       ),
     plan: ResearchPlan.optional().describe(
       'A plan instead of an answer: the text is one lead line. A stream sends it in a chunk of its own before the one with `finish_reason: stop`.',

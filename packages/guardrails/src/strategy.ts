@@ -1,4 +1,12 @@
-import { textPart, type Input, type Part, type ServiceProvenance } from '@genai/contracts';
+import {
+  FOLLOW_UPS_MIME,
+  followUpsOf,
+  followUpsPart,
+  textPart,
+  type Input,
+  type Part,
+  type ServiceProvenance,
+} from '@genai/contracts';
 import {
   withUse,
   type Emitted,
@@ -183,6 +191,28 @@ const finalParts = (parts: Part[], provenance: Provenance): Part[] => [
   ),
   provenancePart(provenance),
 ];
+
+const checkedFollowUps = async (
+  parts: Part[],
+  rules: CustomRule[],
+  runtime: RuleRuntime,
+  rewritten: boolean,
+): Promise<Part[]> => {
+  if (!parts.some((p) => p.mime === FOLLOW_UPS_MIME)) return parts;
+  const kept = rewritten
+    ? []
+    : (
+        await Promise.all(
+          followUpsOf(parts).map(async (question) => {
+            const checked = await applyRules(rules, 'output', question, runtime);
+            return checked.refused || checked.masked.length > 0 ? [] : [question];
+          }),
+        )
+      ).flat();
+  return parts.flatMap((p) =>
+    p.mime !== FOLLOW_UPS_MIME ? [p] : kept.length > 0 ? [followUpsPart(kept)] : [],
+  );
+};
 
 const passesThroughUnchanged = new Set(['kernel.part']);
 
@@ -584,6 +614,7 @@ export const guardStrategy = <C>(
     if (!parts) return;
 
     let answer = answerText(parts) ?? held;
+    let rewritten = false;
     if (guardrails.requireSources && !hasValidCitation(parts)) {
       answer = say(guardrails.requireSources.message);
       parts = [textPart(answer)];
@@ -592,6 +623,7 @@ export const guardStrategy = <C>(
       if (said !== 'unknown' && said !== target) {
         answer = await rewrite(answer, target, await primaryModel(scoped));
         parts = withAnswer(parts, answer);
+        rewritten = true;
       }
     }
 
@@ -607,6 +639,9 @@ export const guardStrategy = <C>(
         parts = withAnswer(parts, answer);
       }
     }
+
+    if (rewritten || rules.some((r) => appliesTo(r, 'output')))
+      parts = await checkedFollowUps(parts, rules, runtime, rewritten);
 
     if (notice && answer) {
       answer = notice + answer;

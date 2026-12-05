@@ -255,12 +255,12 @@ describe('the options on a block', () => {
     expect(optionInForce(chat.layout, 'chat', 'attachments')).toBe(false);
   });
 
-  it('puts follow-ups in force only in the current look, since the next look draws none', () => {
+  it('puts follow-ups in force only when the owner turns them on, in either look', () => {
     const chat = turnOn(empty, 'chat');
-    expect(optionInForce(chat.layout, 'chat', 'followUps')).toBe(true);
-    expect(optionInForce(withLook(chat, 'next').layout, 'chat', 'followUps')).toBe(false);
-    const stored = { ...chat.layout, template: 'knowledge-assistant-next' };
-    expect(optionInForce(stored, 'chat', 'followUps')).toBe(false);
+    expect(optionInForce(chat.layout, 'chat', 'followUps')).toBe(false);
+    const on = withSetting(chat, 'chat', 'followUps', true);
+    expect(optionInForce(on.layout, 'chat', 'followUps')).toBe(true);
+    expect(optionInForce(withLook(on, 'next').layout, 'chat', 'followUps')).toBe(true);
   });
 });
 

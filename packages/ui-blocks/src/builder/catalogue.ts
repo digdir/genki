@@ -177,8 +177,7 @@ export const blockCatalogue: readonly BlockSpec[] = [
         needs: ['component:sources|document-view'],
       },
       { id: 'suggestions', kind: 'switch', default: true },
-      // The next look draws no follow-ups: no board has them.
-      { id: 'followUps', kind: 'switch', default: true, looks: ['current'] },
+      { id: 'followUps', kind: 'switch', default: false },
       { id: 'disclaimer', kind: 'switch', default: true },
       { id: 'copy', kind: 'switch', default: true },
       // Off by default, as in kunnskapsassistenten since 6 October (AnswerActions' `feedback`).

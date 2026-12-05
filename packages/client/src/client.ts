@@ -247,6 +247,12 @@ const searchedOf = (raw: unknown): SearchedDocument[] | undefined =>
       )
     : undefined;
 
+const followUpsOf = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const questions = raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '');
+  return questions.length ? questions : undefined;
+};
+
 class Accumulator {
   id = '';
   text = '';
@@ -261,6 +267,7 @@ class Accumulator {
   figures: AnswerFigure[] | undefined;
   plan: AnswerPlan | undefined;
   searchedDocuments: SearchedDocument[] | undefined;
+  followUps: string[] | undefined;
   constructor(
     public taskId: string | undefined,
     readonly serviceVersion: number | undefined,
@@ -285,6 +292,7 @@ class Accumulator {
       ...(this.searchedDocuments === undefined
         ? {}
         : { searchedDocuments: this.searchedDocuments }),
+      ...(this.followUps === undefined ? {} : { followUps: this.followUps }),
     };
   }
 }
@@ -359,6 +367,7 @@ export const createClient = (options: ClientOptions) => {
       : {}),
     ...(request.plan ? { genai_plan: request.plan } : {}),
     ...(request.refine ? { genai_refine: request.refine } : {}),
+    ...(request.followUps ? { genai_follow_ups: true } : {}),
     ...extra,
   });
 
@@ -454,6 +463,11 @@ export const createClient = (options: ClientOptions) => {
       if (figures) acc.figures = figures;
       const plan = planOf(chunk.plan);
       if (plan) acc.plan = plan;
+      const followUps = followUpsOf(chunk.follow_ups);
+      if (followUps) {
+        acc.followUps = followUps;
+        yield { type: 'follow-ups', questions: followUps };
+      }
       if (finish === 'error') {
         const error = isRecord(chunk.error) ? chunk.error : {};
         failure = new ApiError(
@@ -483,6 +497,7 @@ export const createClient = (options: ClientOptions) => {
       const searchedDocuments = searchedOf(body.searched_documents);
       const figures = figuresOf(body.figures);
       const plan = planOf(body.plan);
+      const followUps = followUpsOf(body.follow_ups);
       return {
         id: str(body.id) ?? '',
         text: str(message.content) ?? '',
@@ -508,6 +523,7 @@ export const createClient = (options: ClientOptions) => {
         ...(figures === undefined ? {} : { figures }),
         ...(plan === undefined ? {} : { plan }),
         ...(searchedDocuments === undefined ? {} : { searchedDocuments }),
+        ...(followUps === undefined ? {} : { followUps }),
       };
     }
     let answer: Answer | undefined;

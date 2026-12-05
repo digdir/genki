@@ -35,6 +35,7 @@ export const nbAnswerActions = defineNamespace({
   refineBullets: 'Som punktliste',
   refineTable: 'Som tabell',
   refineScope: 'Bare {type}',
+  followUps: 'Forslag til oppfølgingsspørsmål',
 });
 
 export const enAnswerActions = {
@@ -71,6 +72,7 @@ export const enAnswerActions = {
   refineBullets: 'As a list',
   refineTable: 'As a table',
   refineScope: 'Only {type}',
+  followUps: 'Suggested follow-up questions',
 } satisfies Translation<typeof nbAnswerActions>;
 
 /**

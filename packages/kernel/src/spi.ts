@@ -110,6 +110,7 @@ export interface UserContext {
 export interface TurnSteering {
   plan?: ResearchPlan;
   refine?: Record<string, unknown>;
+  followUps?: true;
 }
 
 export interface InvocationContext {

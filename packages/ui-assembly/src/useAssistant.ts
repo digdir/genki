@@ -1418,6 +1418,7 @@ export const useAssistant = ({
         ...(files?.length ? { files } : {}),
         ...(plan ? { plan } : {}),
         ...(refine ? { refine } : {}),
+        ...(option('chat', 'followUps') ? { followUps: true } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -1455,6 +1456,7 @@ export const useAssistant = ({
           update((a) => ({ ...a, reading: undefined, text: a.text + event.text }));
         else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
+        else if (event.type === 'follow-ups') update((a) => ({ ...a, followUps: event.questions }));
         else if (event.type === 'sources') {
           update((a) => withMarkers({ ...a, sources: event.sources.map(fromWire) }, event.markers));
           offerSources(event.sources.length);

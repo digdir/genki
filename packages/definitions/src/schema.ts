@@ -261,6 +261,7 @@ export const serviceSpec = z.strictObject({
         planner: z.string().min(1).optional(),
         judge: z.string().min(1).optional(),
         verifier: z.string().min(1).optional(),
+        followUps: z.string().min(1).optional(),
       })
       .optional(),
     operations: z
