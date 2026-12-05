@@ -370,6 +370,13 @@ const ChatRequest = z
       .describe(
         'Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090).',
       ),
+    genai_keep: z
+      .array(z.string().min(1).max(200))
+      .max(60)
+      .optional()
+      .describe(
+        'Ids of documents a `screen` step frame listed as dropped that the user added back, at most 60; `screen@1` keeps them without asking its model, and an id that is not among its candidates changes nothing. Else 400 `invalid_keep` (ADR 0089).',
+      ),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))
       .optional(),
