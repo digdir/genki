@@ -206,6 +206,15 @@ describe('comments a change adds', () => {
     ]);
   });
 
+  it('checks a file whose header only mentions @generated code later on', () => {
+    const source = lines('// Wraps the @generated client.', '// It retries on 429.', 'x;');
+    expect(found('a.ts', source)).toEqual([{ line: 1, lines: 2 }]);
+  });
+
+  it('skips a file whose header opens with @generated', () => {
+    expect(found('a.ts', lines('// @generated', '// by the client tool', 'x;'))).toEqual([]);
+  });
+
   it('allows a long comment line that holds a URL', () => {
     const source = lines(`// See https://example.com/${'path/'.repeat(30)} for the format.`);
     expect(found('a.ts', source)).toEqual([]);
