@@ -139,13 +139,13 @@ Flags are on only for the exact value `true`.
 | Tool                   | What it does                                                                                                                                                                                                        | Kind        |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | `list_services`        | The organisation's services with id, name, latest version, status and variants                                                                                                                                      | Reads       |
-| `get_service`          | A definition as YAML (latest or a given `version`), its prompt files, version history and who called it in the last 50 runs                                                                                         | Reads       |
+| `get_service`          | A definition as YAML (latest, a given `version` or the testutgave with `testutgave: true`), its prompt files, version history and who called it in the last 50 runs                                                 | Reads       |
 | `new_service_template` | A minimal valid definition for a new service, with the platform's defaults                                                                                                                                          | Reads       |
 | `describe_strategy`    | Without `id`, the strategies; with `id`, its phases with the config keys, instructions, models and tools of each, the config keys (also what a variant may override), the starting config and built-in instructions | Reads       |
 | `list_models`          | The models the organisation can choose, whether it may use them, where data is processed and the price per 1,000 tokens                                                                                             | Reads       |
 | `search_dataset`       | Searches a dataset as a service run does, with filters, and shows the raw hits; no chat model call                                                                                                                  | Reads       |
 | `validate_definition`  | Checks a definition without saving it and lists the fields that differ from the published version                                                                                                                   | Reads       |
-| `publish_definition`   | Validates, then publishes the next version to the testutgave with a `reason` of at least 10 characters; `newService: true` for a new service                                                                        | Writes      |
+| `publish_definition`   | Validates, then saves into the service's testutgave (its draft) with a `reason` of at least 10 characters; `newService: true` publishes a new service as version 1                                                  | Writes      |
 | `run_playground`       | Runs a published version or an unsaved `yaml`, optionally next to a second setup in `compareWith`, and returns answer, sources, cost, time                                                                          | Costs money |
 | `list_runs`            | Recent service runs or playground runs (`origin`), filtered by `service` or `status`                                                                                                                                | Reads       |
 | `get_run`              | One run with its timeline, compact by default; `full: true` gives the steps as JSON; read steps name the chunks they read                                                                                           | Reads       |
@@ -184,8 +184,8 @@ Details worth knowing:
 4. `validate_definition` with `yaml` and `files` until it is valid. Read the list of changed fields: it should only show what you meant to change.
 5. `run_playground` with `yaml`, `files` and `compareWith: {}` to run the change next to the published version. Compare the steps, not only the answers.
 6. If the service has a test set, `evaluate_change` with `yaml` and `files` to see which cases the change fixes or breaks.
-7. `publish_definition` with a `reason` that says what changed and why.
-8. Check with `get_service` and one more playground run.
+7. `publish_definition` with a `reason` that says what changed and why. It saves into the testutgave; a person publishes it in the portal.
+8. Check with `get_service` and `testutgave: true`, and one more playground run.
 
 ### Investigate a slow or failed run
 
@@ -211,9 +211,9 @@ The design element tools need Utforming switched on for the person (Nye funksjon
 
 ### Risk classes
 
-`publish_definition` changes only the testutgave (`test`): users keep the version «I bruk» until a person publishes it from the portal, and the answer says both versions. It refuses a service whose `prod` follows every publish, since there users would get the change at once; a person adds a test edition in the portal first. A new service's first version is the exception, as nobody uses it yet.
+`publish_definition` changes only the testutgave: the service's draft (`PUT /tenants/{tenant}/services/{id}/draft`), the same one a person edits on the service page and publishes from Publiser. Users keep the version «I bruk» until then, and the answer gives the link to the publish page. It refuses a definition that would undo unpublished changes already in the testutgave and lists them; read the testutgave with `get_service` and `testutgave: true` and change that. A new service's first version is the exception: it is published as version 1, as nobody uses it yet.
 
-`publish_definition` also refuses a new service with a risk class above `minimal`, and any change to `riskClass` or `riskConfirmation`, before it calls the API. The error gives a link to the service in the portal, where a person confirms the risk class. Publish the other changes without touching those fields, or let the person publish in the portal.
+`publish_definition` also refuses a new service with a risk class above `minimal`, and any change to `riskClass` or `riskConfirmation`, before it calls the API. The error gives a link to the service in the portal, where a person confirms the risk class. Save the other changes without touching those fields, or let the person make the change in the portal.
 
 ## The skill
 
