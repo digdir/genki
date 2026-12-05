@@ -111,10 +111,12 @@ const reasons = (t: T, needs: readonly Need[]) => needs.map((need) => t(needKey(
 /** Chat's «Filer i samtalen»: the definition's `spec.uploads.conversation`, not a layout setting. */
 export interface ConversationFiles {
   on: boolean;
-  /** The service's strategy searches, so a file too long to read whole can be searched (#1170 Q6). */
   offered: boolean;
+  searches?: boolean;
   onChange: (on: boolean) => void;
 }
+
+export const readsConversationFiles = (strategy: unknown) => strategy !== 'remote-agent';
 
 /** The switch as a draft has it: on with the new field or the old `knowledge.runtimeDocuments`. */
 export const conversationFilesOf = (
@@ -124,7 +126,8 @@ export const conversationFilesOf = (
   const spec = (definition.spec ?? {}) as { strategy?: { id?: unknown } };
   return {
     on: takesConversationFiles(spec),
-    offered: strategySearchesFiles(spec.strategy?.id),
+    offered: readsConversationFiles(spec.strategy?.id),
+    searches: strategySearchesFiles(spec.strategy?.id),
     onChange,
   };
 };
@@ -201,13 +204,17 @@ const BlockOptions = ({
         {files?.offered ? (
           <Switch
             label={filesLabel}
-            description={t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)}
+            description={
+              files.searches === false
+                ? t('builderBlocks.filesWhole')
+                : t(`${optionKey('chat', 'attachments')}Help` as BuilderKey)
+            }
             checked={files.on}
             onChange={() => files.onChange(!files.on)}
           />
         ) : files ? (
           <Paragraph data-size="sm" className="meta">
-            {t('builderBlocks.noFileSearch', { option: filesLabel })}
+            {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
           </Paragraph>
         ) : null}
         {notes.map((note) => (

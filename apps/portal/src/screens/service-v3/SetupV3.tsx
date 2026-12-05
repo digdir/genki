@@ -15,6 +15,7 @@ import {
 import { AboutSection, HowSection } from './setup-how';
 import { BigEditor, InstructionsSection } from './setup-instructions';
 import { ModelSection } from './setup-model';
+import { MoreSection } from './setup-more';
 import { useModelName } from './setup-models';
 import {
   ComparedEdition,
@@ -183,6 +184,7 @@ export const SetupV3 = () => {
               classic={cardLayout}
             />
           ) : null}
+          {settingsShown ? <MoreSection catalog={catalog} /> : null}
         </V3Layout>
       </OpenRowContext.Provider>
     </NoticeContext.Provider>

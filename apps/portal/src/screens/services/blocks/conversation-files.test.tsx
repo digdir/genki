@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// Chat's «Filer i samtalen» switch (#1170 Q6): the definition's `spec.uploads.conversation`,
-// offered where the service's strategy searches, so a file too long to read whole can be searched.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { defaultLayout } from '@genai/ui-blocks/builder';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,15 +37,21 @@ const filesSwitch = () => {
 };
 
 describe('Chat’s conversation files switch', () => {
-  it('the builder offers the conversation switch only where the strategy searches', () => {
-    for (const strategy of ['agent-loop', 'rag-single-shot', 'step-flow']) {
+  it('offers files in the conversation for every technique that reads them, and says why not for a remote agent', () => {
+    for (const strategy of ['agent-loop', 'rag-single-shot', 'step-flow', 'single-call']) {
       render(<Harness definition={draft(strategy)} onChange={() => {}} />);
       expect(filesSwitch(), strategy).not.toBeNull();
       cleanup();
     }
-    render(<Harness definition={draft('single-call')} onChange={() => {}} />);
+    render(<Harness definition={draft('remote-agent')} onChange={() => {}} />);
     expect(filesSwitch()).toBeNull();
-    expect(screen.getByText(/Filer i samtalen: .*kan ikke søke i filer/)).toBeTruthy();
+    expect(screen.getByText(/Filer i samtalen: Ikke mulig/)).toBeTruthy();
+  });
+
+  it('tells that a too long file is refused where the technique does not search', () => {
+    render(<Harness definition={draft('single-call')} onChange={() => {}} />);
+    expect(filesSwitch()).not.toBeNull();
+    expect(screen.getByText(/for langt til å leses helt, blir avvist/)).toBeTruthy();
   });
 
   it('writes the switch to the definition, and reads an old runtimeDocuments as on', () => {
