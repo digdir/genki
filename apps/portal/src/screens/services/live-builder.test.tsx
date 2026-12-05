@@ -1013,6 +1013,25 @@ describe('the live builder and the server draft', () => {
     );
   });
 
+  it('names the copy with the name typed in the copy dialog', async () => {
+    const { calls } = await openService('#/services/rapportassistenten');
+    fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.change(await screen.findByLabelText('Navn på kopien'), {
+      target: { value: 'Rapporthjelperen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lag kopien', hidden: true }));
+
+    const copyPath = /\/services\/(utkast-[0-9a-f]{8})\/draft$/;
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'PUT' && copyPath.test(c.url))).toBe(true),
+    );
+    const saved = calls.find((c) => c.method === 'PUT' && copyPath.test(c.url));
+    expect(saved?.body).toMatchObject({
+      definition: { metadata: { name: 'Rapporthjelperen', version: 1 } },
+    });
+  });
+
   it('publishes a second copy of a service as a new service under the next free id, with the public name of that id', async () => {
     const { calls } = await openService('#/services/rapportassistenten', {}, (url, init) =>
       /\/tenants\/[^/]+\/services$/.test(url) && (init?.method ?? 'GET') === 'GET'

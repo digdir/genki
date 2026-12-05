@@ -1610,9 +1610,8 @@ export const Builder = ({
     }
   };
 
-  const copyService = async () => {
+  const copyService = async (copyName: string) => {
     const source = service.metadata.name || id;
-    const copyName = tRef.current('serviceLifecycle.copyName', { name: source });
     const copyId = newDraftId();
     const copy = applySpec(renamed(service, copyName), (d) =>
       withPublicName(d.spec, autoPublicName(copyName)),
@@ -2411,7 +2410,7 @@ export const Builder = ({
                     reloadLifecycle();
                     onPublished?.();
                   }}
-                  {...(live ? { onCopy: () => void copyService() } : {})}
+                  {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
                 />
               ) : null}
               {address && !archived ? (
@@ -2955,7 +2954,7 @@ export const Builder = ({
             reloadLifecycle();
             onPublished?.();
           }}
-          {...(live ? { onCopy: () => void copyService() } : {})}
+          {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
         />
       ) : canDelete && !deleting ? (
         <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />
