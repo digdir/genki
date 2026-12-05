@@ -62,7 +62,7 @@
           },
           "followUps": {
             "type": "boolean",
-            "default": true,
+            "default": false,
             "x-label": "builder.chatFollowUps",
             "x-widget": "switch"
           },

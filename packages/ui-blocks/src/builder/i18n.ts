@@ -33,8 +33,8 @@ export const nbBuilder = defineNamespace({
     'Nummer i svaret som peker til utdraget i Kilder eller Dokumentvisning, og «Kilder brukt i svaret» under svaret',
   chatSuggestions: 'Forslag til spørsmål',
   chatSuggestionsHelp: 'Tre spørsmål å starte med under feltet',
-  chatFollowUps: 'Forslag til oppfølging',
-  chatFollowUpsHelp: 'Knapper over feltet etter et svar. Ikke med «Nytt utseende».',
+  chatFollowUps: 'Foreslå oppfølgingsspørsmål',
+  chatFollowUpsHelp: 'To eller tre spørsmål under svaret. Ett lite modellkall per svar.',
   chatDisclaimer: 'Merknad om feil',
   chatDisclaimerHelp:
     'Under feltet: «Assistenten kan gjøre feil. Husk å sjekke viktig informasjon.», med assistentens navn',
@@ -140,8 +140,8 @@ export const enBuilder = {
     'Numbers in the answer that point to the excerpt in Sources or Document view, and “Sources used in the answer” under it',
   chatSuggestions: 'Suggested questions',
   chatSuggestionsHelp: 'Three questions to start with under the field',
-  chatFollowUps: 'Suggested follow-ups',
-  chatFollowUpsHelp: 'Buttons over the field after an answer. Not with the “New look”.',
+  chatFollowUps: 'Suggest follow-up questions',
+  chatFollowUpsHelp: 'Two or three questions under the answer. One small model call per answer.',
   chatDisclaimer: 'Note on mistakes',
   chatDisclaimerHelp:
     'Under the field: “The assistant can make mistakes. Remember to check important information.”, with the assistant’s name',

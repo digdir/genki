@@ -8,6 +8,7 @@ import {
   publicSourceUrl,
   runErrorCode,
   figuresOf,
+  followUpsOf,
   textPart,
   type Event,
   type Figure,
@@ -157,6 +158,8 @@ export const environmentHeader = 'genai-environment';
 export const liveStreamField = 'genai_stream';
 
 export const stepsField = 'genai_steps';
+
+export const followUpsField = 'genai_follow_ups';
 
 export const conversationField = 'conversation_id';
 
@@ -971,6 +974,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (askedRefine.refine && typeof requestedConversation !== 'string')
       return fail(c, 'invalid_refine', '`genai_refine` needs `conversation_id`.', 400);
     if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
+    const followUps =
+      body[followUpsField] === true && !askedPlan.plan ? (true as const) : undefined;
     const sentDocuments =
       body[documentsField] === undefined
         ? []
@@ -1090,11 +1095,12 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
           ...(conversationId ? { thread: conversationId } : {}),
           ...(userInstructions ? { userInstructions } : {}),
           ...(userContext ? { userContext } : {}),
-          ...(askedPlan.plan || refine
+          ...(askedPlan.plan || refine || followUps
             ? {
                 steering: {
                   ...(askedPlan.plan ? { plan: askedPlan.plan } : {}),
                   ...(refine ? { refine } : {}),
+                  ...(followUps ? { followUps } : {}),
                 },
               }
             : {}),
@@ -1278,6 +1284,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       ...tableMarker(outcome.parts),
       ...figuresField(outcome.parts),
       ...planOfParts(outcome.parts),
+      ...followUpsAnswerField(outcome.parts),
       ...skippedField(skipped),
       ...searchedField(await searchedOf(documents.searched)),
       ai_generated: true,
@@ -1477,6 +1484,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             answer.settle(answerOf(parts));
             if (live) sourcesChunk();
             if (noAnswerOf(parts)) send(chunk({}, null, noAnswerMarker(parts)));
+            const followUpQuestions = followUpsOf(parts);
+            if (followUpQuestions.length) send(chunk({}, null, { follow_ups: followUpQuestions }));
             const searched = await stream.searched().catch(() => []);
             if (searched.length) send(chunk({}, null, searchedField(searched)));
             send(chunk({}, 'stop'));
@@ -1712,6 +1721,11 @@ export const datasetOf = (d: ServiceDataset) => ({
   'dataset-config-key': d.datasetConfigKey,
   filters: d.filters.map((f) => ({ field: f.field, kinds: f.kinds, 'value-type': f.valueType })),
 });
+
+const followUpsAnswerField = (parts: Part[]) => {
+  const questions = followUpsOf(parts);
+  return questions.length ? { follow_ups: questions } : {};
+};
 
 const figuresField = (parts: Part[]) => {
   const figures = figuresOf(parts);

@@ -92,12 +92,12 @@ describe('the templates', () => {
 
   it('turn feedback on and follow-ups off in knowledge-assistant-next, as kunnskapsassistenten’s next client runs', () => {
     const { layout } = fromTemplate('knowledge-assistant-next');
-    expect(settingsOf(layout, 'chat')).toMatchObject({ feedback: true, followUps: false });
+    expect(settingsOf(layout, 'chat')).toMatchObject({ feedback: true });
     expect(optionInForce(layout, 'chat', 'feedback')).toBe(true);
     expect(optionInForce(layout, 'chat', 'followUps')).toBe(false);
     // «Kunnskapsassistenten» keeps the catalogue's defaults.
     const today = fromTemplate('knowledge-assistant').layout;
-    expect(settingsOf(today, 'chat')).toMatchObject({ feedback: false, followUps: true });
+    expect(settingsOf(today, 'chat')).toMatchObject({ feedback: false, followUps: false });
   });
 
   it('keep Approach at the standard level in knowledge-assistant-next, its tool the detailed one by its place', () => {

@@ -106,6 +106,10 @@
                 or more document types. A chip asks the service to rewrite the answer from the
                 excerpts it already read, without a new search (ADR 0089).
               </li>
+              <li>
+                <strong>Follow-ups</strong>, <code>FollowUpChips</code>: the two or three questions
+                genki wrote for the answer (ADR 0090). A chip asks its question as written.
+              </li>
             </ul>
             <p>
               «Kopier» is drawn when the app passes a copy event, each answer choice only with its
@@ -154,6 +158,11 @@
                 the document type to offer, from <code>refineScope(sources)</code>;
                 <code>disabled</code> while an answer is coming; <code>color</code> and
                 <code>className</code>.
+              </li>
+              <li>
+                <code>FollowUpChips</code>: <code>questions</code> and <code>onAsk(question)</code>;
+                <code>disabled</code>, <code>color</code> and <code>className</code>. It draws
+                nothing without questions.
               </li>
             </ul>
             <h2>Related</h2>
@@ -247,6 +256,11 @@
                   <td><code>--genai-answer-actions-refine-gap</code></td>
                   <td><code>--ds-size-2</code></td>
                   <td>space between the refine chips</td>
+                </tr>
+                <tr>
+                  <td><code>--genai-answer-actions-follow-ups-gap</code></td>
+                  <td><code>--ds-size-2</code></td>
+                  <td>space between the follow-up chips</td>
                 </tr>
                 <tr>
                   <td><code>--genai-answer-actions-gap</code></td>
@@ -360,6 +374,10 @@
               <li>
                 The refine chips are Designsystemet's <code>Chip.Button</code> in a labelled group.
                 The app sends the rewrite as <code>genai_refine</code> on the answer's run.
+              </li>
+              <li>
+                The follow-up chips are Designsystemet's <code>Chip.Button</code> in a labelled
+                list, «Forslag til oppfølgingsspørsmål»; each wraps a long question.
               </li>
               <li>
                 The block never calls the platform; tests check that it copies and sends nothing.

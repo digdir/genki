@@ -1,6 +1,7 @@
 import { inputFieldsSchema, type CapabilityDescriptor } from '@genai/contracts';
 import type { Capability } from '@genai/kernel';
 import { resolvePrompts, type PromptFiles } from './prompts.js';
+import { chatFollowUpsOn } from './service-interface.js';
 import {
   decisionModelOf,
   operationModelsOf,
@@ -116,6 +117,7 @@ export const toCapabilities = (
           ? { ...spec.knowledge, filters: variantFilters(variant) }
           : spec.knowledge,
         ...(spec.uploads ? { uploads: spec.uploads } : {}),
+        ...(chatFollowUpsOn(spec.interface?.layout) ? { followUps: true } : {}),
         tools: spec.tools.map(toolRef),
         guardrails: spec.guardrails,
         ...(spec.riskConfirmation?.unmaskedInput?.length

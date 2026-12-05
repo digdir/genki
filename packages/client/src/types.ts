@@ -99,6 +99,7 @@ export interface Answer {
   plan?: AnswerPlan;
   /** The files sent in the conversation that were searched for this answer, or are still being read (#1170). */
   searchedDocuments?: SearchedDocument[];
+  followUps?: string[];
 }
 
 export interface FigureText {
@@ -170,6 +171,7 @@ export interface AskRequest {
   plan?: AnswerPlan;
   /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
   refine?: RefineRequest;
+  followUps?: boolean;
 }
 
 export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<
@@ -188,6 +190,7 @@ export type StreamEvent =
   /** The files sent with the question that are being read before it is answered. */
   | { type: 'reading'; documents: string[] }
   | { type: 'searched'; documents: SearchedDocument[] }
+  | { type: 'follow-ups'; questions: string[] }
   | { type: 'done'; answer: Answer };
 
 export interface StreamOptions {

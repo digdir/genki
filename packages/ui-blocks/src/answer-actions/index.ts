@@ -1,5 +1,6 @@
 export { AnswerActions, RECEIPT_MS, type AnswerActionsProps } from './AnswerActions.js';
 export { FEEDBACK_MAX_LENGTH } from './Feedback.js';
+export { FollowUpChips, type FollowUpChipsProps } from './FollowUpChips.js';
 export type { AnswerCopied, AnswerFeedback, AnswerFeedbackStatus, AnswerRating } from './types.js';
 export {
   RefineChips,

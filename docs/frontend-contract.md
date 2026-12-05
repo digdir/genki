@@ -442,6 +442,15 @@ Show the plan so the user can change, remove or add a sub-question and change th
 - Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
+### Suggested follow-up questions
+
+A service can end an answer with two or three questions the reader may ask next, written from the answer and its sources (ADR 0090). Its owner turns them on with Chat's «Foreslå oppfølgingsspørsmål» (`followUps` in `spec.interface.layout`); a frontend asks for them per question with `"genai_follow_ups": true`. Without both, none are written and nothing is spent.
+
+- A stream sends them in a frame of their own, `{ "follow_ups": ["Hva var ventetiden i 2023?", "Hvordan ble den målt?"] }`, after the answer and its sources and before the frame with `finish_reason: "stop"`. An answer that is not streamed carries `follow_ups` at the top level.
+- They come in the language the answer is written in, at most 160 characters each. Show them under the latest answer only, and send the one the reader picks as the next question, as it reads.
+- None come for an answer that found nothing (`no_answer`), a refusal, a clarifying question, a plan turn, an output that is not an answer, or when writing them failed or took more than 8 seconds; the answer is the same either way. They are not stored with the turn, so a reopened thread shows none.
+- Each costs one small model call in the run, on the service's `followUps` model role or else its primary model, at most 400 output tokens: about 0.01 kr per answer on `gpt-5-mini`. `genai_follow_ups` on a plan turn is ignored.
+
 ### Memory
 
 «Om deg» and what the assistant remembers of the caller in one service ([ADR 0088](adr/0088-a-login-s-memory-in-a-service.md)). Off unless the service has `spec.memory`; learning also waits until the user sets `remember`. Always the caller's own: another login's memory answers the same 404 as one that does not exist. Every route takes `?service=<id>`; a service without `spec.memory` answers `404 memory_off`.
@@ -484,6 +493,8 @@ Frames in order for a live stream with a conversation (each line is `data: <json
 ```
 
 Without `genai_stream: "live"` the `sources` frame comes before the text and there is no `retract`. A table service sends one frame with `table` before the text. `genai_steps: true` adds `{"genai_step":{...}}` frames between text frames.
+
+With `genai_follow_ups: true` a frame with `follow_ups` comes before the one with `finish_reason: "stop"` (see Suggested follow-up questions).
 
 An answer whose tools gave data to show carries `figures`: at most 5, each with a `title`, a `table` (`columns` and `rows` by column key), an optional `tree` and `chart`, and a `source` with its cite line and credit, every text as `{ "nb", "en" }`. A stream sends them in a frame of their own before the one with `finish_reason: stop`, and a stored assistant message keeps them. Figure N is the Nth in the list, and the answer refers to it as «(figur N)». `@genai/client` gives them as `figures` on the answer ([ADR 0085](adr/0085-figures-come-from-a-tools-data.md)).
 
@@ -556,7 +567,7 @@ await platform.facets({ tenant: 'digdir', datasetConfigKey: 'kudos', fields: ['o
 await platform.feedback({ taskId: answer.taskId!, rating: 'up' });
 ```
 
-`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources` and `done` events. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
+`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
 
 `platform.cancel(taskId)` stops a run, as in Stopping a run, and answers `{ taskId, status }`. `platform.stream` yields the run's id first, as a `task` event, so a stream can be stopped while it runs.
 

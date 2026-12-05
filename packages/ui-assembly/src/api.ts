@@ -51,6 +51,7 @@ export interface AnswerData {
   runId?: string | undefined;
   /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
   searched?: readonly SearchedDocument[] | undefined;
+  followUps?: readonly string[] | undefined;
 }
 
 export interface Turn {
@@ -156,6 +157,7 @@ export interface AskParams {
   plan?: AnswerPlan | undefined;
   /** The earlier answer this turn rewrites. */
   refine?: RefineRequest | undefined;
+  followUps?: boolean | undefined;
   signal: AbortSignal;
 }
 
@@ -1091,6 +1093,7 @@ export const createGenkiApi = ({
           ...(params.files?.length ? { documents: await Promise.all(params.files.map(sent)) } : {}),
           ...(params.plan ? { plan: params.plan } : {}),
           ...(params.refine ? { refine: params.refine } : {}),
+          ...(params.followUps ? { followUps: true } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );

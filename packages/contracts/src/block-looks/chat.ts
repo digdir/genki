@@ -19,6 +19,7 @@ export const chatLook = {
     '--genai-memory-line-color': { type: 'textColor', default: 'color.neutral.text-subtle' },
     '--genai-answer-actions-reasons-gap': { type: 'size', default: 'size.2' },
     '--genai-answer-actions-refine-gap': { type: 'size', default: 'size.2' },
+    '--genai-answer-actions-follow-ups-gap': { type: 'size', default: 'size.2' },
     '--genai-answer-actions-receipt-color': {
       type: 'textColor',
       default: 'color.neutral.text-subtle',
@@ -438,6 +439,7 @@ export const chatLook = {
     'answerActions.thanks': [],
     'answerActions.notSent': [],
     'answerActions.refine': [],
+    'answerActions.followUps': [],
     'answerActions.refineShorter': [],
     'answerActions.refineLonger': [],
     'answerActions.refineBullets': [],

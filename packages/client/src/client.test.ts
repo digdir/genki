@@ -715,6 +715,62 @@ describe('@genai/client streaming', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', answer: { searchedDocuments: searched } });
   });
 
+  it('asks for follow-up questions with genai_follow_ups only when the request says so', async () => {
+    const { calls, fetchFn } = recording(() =>
+      Response.json({ id: 'c', choices: [{ message: { content: 'Svar.' } }] }),
+    );
+    const client = createClient({ baseUrl: 'http://api', fetch: fetchFn });
+
+    await client.ask({ service: 's', question: 'q', followUps: true });
+    await client.ask({ service: 's', question: 'q' });
+
+    expect(bodyOf(calls[0]).genai_follow_ups).toBe(true);
+    expect(bodyOf(calls[1])).not.toHaveProperty('genai_follow_ups');
+  });
+
+  it('yields the follow-up questions as their own event and keeps them on the answer', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({ content: 'Svar.' }),
+        frame({}, { follow_ups: ['Hva med 2023?', 7, 'Hvem målte?'] }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(events).toContainEqual({
+      type: 'follow-ups',
+      questions: ['Hva med 2023?', 'Hvem målte?'],
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      answer: { followUps: ['Hva med 2023?', 'Hvem målte?'] },
+    });
+  });
+
+  it('reads the follow-up questions of an answer that is not streamed', async () => {
+    const { fetchFn } = recording(() =>
+      Response.json({
+        id: 'c',
+        choices: [{ message: { content: 'Svar.' } }],
+        follow_ups: ['Hva med 2023?', 'Hvem målte?'],
+      }),
+    );
+
+    const answer = await createClient({ baseUrl: 'http://api', fetch: fetchFn }).ask({
+      service: 's',
+      question: 'q',
+    });
+
+    expect(answer.followUps).toEqual(['Hva med 2023?', 'Hvem målte?']);
+  });
+
   it('reads the searched files of an answer that is not streamed', async () => {
     const { fetchFn } = recording(() =>
       Response.json({

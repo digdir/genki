@@ -105,4 +105,13 @@
     gap: var(--genai-answer-actions-refine-gap, var(--ds-size-2));
     font-family: var(--genai-answer-actions-font-family, var(--ds-font-family)), sans-serif;
   }
+  .uib-follow-up-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--genai-answer-actions-follow-ups-gap, var(--ds-size-2));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--genai-answer-actions-font-family, var(--ds-font-family)), sans-serif;
+  }
 }
