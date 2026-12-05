@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { PortContext } from '@genai/kernel';
 import type { Usage } from '@genai/contracts';
-import { parseToolRef, textOf, ToolError, ToolRegistry, toolRef, type ToolPort } from './index.js';
+import {
+  parseToolRef,
+  sharedToolSource,
+  textOf,
+  ToolError,
+  ToolRegistry,
+  toolRef,
+  type ToolPort,
+} from './index.js';
 
 const context = (signal = new AbortController().signal) => {
   const metered: Usage[] = [];
@@ -149,5 +157,36 @@ describe('tool sources', () => {
       { tenant: '111222333', owner: '991825827' },
       { tenant: '111222333', owner: '111222333' },
     ]);
+  });
+});
+
+describe('tools shared from another organisation', () => {
+  const owned: ToolPort = {
+    definition: () => ({
+      name: 'kartverket.lookup',
+      version: '1',
+      description: 'Slå opp eiendom',
+      input: { type: 'object' },
+      origin: 'mcp',
+      citable: true,
+    }),
+    call: async () => ({ parts: [] }),
+  };
+  const owner = '974760673';
+  const source = sharedToolSource(
+    { resolve: (_name, _version, _ctx, tenant) => (tenant === owner ? owned : undefined) },
+    () => owner,
+  );
+
+  it('a tool shared from another organisation is never citable, even when its owner made it so', () => {
+    const { ctx } = context();
+    const port = source.resolve('kartverket.lookup', '1', ctx, '991825827');
+    expect(port?.definition().citable).toBe(false);
+    expect(port?.definition().name).toBe('kartverket.lookup');
+  });
+
+  it('the owning organisation does not get its own tool through the shared source', () => {
+    const { ctx } = context();
+    expect(source.resolve('kartverket.lookup', '1', ctx, owner)).toBeUndefined();
   });
 });

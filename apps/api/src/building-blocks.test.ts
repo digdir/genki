@@ -619,6 +619,25 @@ describe('building blocks API', () => {
     });
   });
 
+  it('a connection is citable as a source only when its owner registers it so', async () => {
+    const { send, serve, connections } = await setup();
+    serve([{ name: 'lookup', description: 'Slår opp en sak', inputSchema: { type: 'object' } }]);
+    const input = {
+      type: 'mcp',
+      endpoint: 'https://arkiv.testetaten.example.no/mcp',
+      auth: { kind: 'none' },
+    };
+
+    await send(base, 'kari', { body: { ...input, name: 'Arkiv' }, reason: 'Nytt arkivverktøy' });
+    await send(base, 'kari', {
+      body: { ...input, name: 'Kildearkiv', citable: true },
+      reason: 'Svar kan vise til arkivet',
+    });
+
+    expect((await connections.get(digdir, 'arkiv'))?.connection.citable).toBeUndefined();
+    expect((await connections.get(digdir, 'kildearkiv'))?.connection.citable).toBe(true);
+  });
+
   it('the secrets route lists names from the secret store and never values', async () => {
     const { send, admin, vault } = await setup();
     await vault.set(digdir, 'arkiv-nokkel', 'hemmelig-verdi', ['https://arkiv.example.no']);

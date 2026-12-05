@@ -328,6 +328,7 @@ export const adminExtensions = (deps: {
             ...(registered.protocol ? { protocol: registered.protocol } : {}),
             ...(registered.operations ? { operations: registered.operations } : {}),
             ...(registered.writes === undefined ? {} : { writes: registered.writes }),
+            ...(registered.citable ? { citable: true } : {}),
           },
         },
       };

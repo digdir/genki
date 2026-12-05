@@ -441,6 +441,7 @@ export const sourceExcerpt = (source: PlaygroundSource) =>
   (source.excerpt ?? source.text ?? '').trim() || undefined;
 
 export const sourceFacts = (source: PlaygroundSource, f: Format = nbFormat, t: T = nbT) => {
+  if (source.tool) return t('playground.sourceTool');
   const date = source.publishedAt ? new Date(source.publishedAt) : undefined;
   return date && !Number.isNaN(date.getTime())
     ? t('playground.sourcePublished', { date: f.date(date, 'long') })

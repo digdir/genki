@@ -30,7 +30,7 @@ These routes let your own logic run outside the platform, with the platform's id
 ### Tool step: logic that fits one step
 
 1. Run an MCP server, an OpenAPI service or an A2A agent. Register it as a tool source and sync it. Tools are named `<source>.<tool>`, for example `saker.sok`.
-2. List the tool in the service: `tools: [saker.sok@1]`. This is the grant. A flow cannot call a tool the service has not listed.
+2. List the tool in the service: `tools: [saker.sok@1]`. This is the grant. A flow cannot call a tool the service has not listed. An agent answer may cite what the tool returned as a source only when the connection is registered with `citable: true` (off by default, and never when the connection is shared from another organisation); the platform's own data tools are citable without it.
 3. Add a step with the block `tool@1`:
 
 ```yaml

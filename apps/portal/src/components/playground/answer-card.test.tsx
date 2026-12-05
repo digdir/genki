@@ -34,6 +34,31 @@ describe('an answer in Prøveområde', () => {
     expect(screen.getByRole('link', { name: 'Veileder om permisjon' })).toBeTruthy();
   });
 
+  it('says a source came from a tool, not a document, in bokmål and English', () => {
+    const r = result({
+      text: 'Digdir ligger under Digitaliseringsdepartementet [1].',
+      citations: [{ index: 1, chunkId: 'tool:1' }],
+      sources: [
+        {
+          chunkId: 'tool:1',
+          document: 'tool:1',
+          title: 'state_organisation',
+          tool: 'state_organisation',
+          text: 'Digdir ligger under Digitaliseringsdepartementet.',
+        },
+      ],
+    });
+    card(r);
+    expect(screen.getByText('Svar fra verktøyet')).toBeTruthy();
+    cleanup();
+    render(
+      inEnglish(
+        <AnswerCard result={r} saveExpanded={false} onSave={() => {}} onShowCall={() => {}} />,
+      ),
+    );
+    expect(screen.getByText('Result from the tool')).toBeTruthy();
+  });
+
   it('shows the text when there is an answer', () => {
     card(result({ text: 'Du har rett til permisjon.' }));
 
