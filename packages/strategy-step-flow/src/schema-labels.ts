@@ -6,7 +6,7 @@ const configNb = {
   result: { label: 'Resultat fra steget' },
   maxSteps: { label: 'Flest steg som kjøres' },
   settings: {
-    label: 'Innstillinger for oppskriften',
+    label: 'Innstillinger for teknikken',
     help: 'Verdiene stegene leser som settings.<navn>.',
   },
   preset: { label: 'Forhåndsvalg', help: 'Et av forhåndsvalgene teknikken har.' },
@@ -19,7 +19,7 @@ const configEn: Record<keyof typeof configNb, LabelText> = {
   result: { label: 'Result from the step' },
   maxSteps: { label: 'Most steps run' },
   settings: {
-    label: 'Recipe settings',
+    label: 'Technique settings',
     help: 'The values the steps read as settings.<name>.',
   },
   preset: { label: 'Preset', help: 'One of the presets of the technique.' },

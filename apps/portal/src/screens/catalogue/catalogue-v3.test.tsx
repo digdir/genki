@@ -74,18 +74,18 @@ describe('Katalog without the serviceV3 flag', () => {
     await open('#/building-blocks', false);
     expect(await screen.findByRole('heading', { level: 2, name: 'Typer' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Har sitt eget sted' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Start fra en oppskrift' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Start fra en teknikk' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Typer' })).toBeNull();
   });
 });
 
 describe('Katalog v3 overview', () => {
-  it('opens with «Start fra en oppskrift» before any other type', async () => {
+  it('opens with «Start fra en teknikk» before any other type', async () => {
     await open('#/building-blocks');
     const headings = (await screen.findAllByRole('heading', { level: 2 })).map(
       (h) => h.textContent,
     );
-    expect(headings[0]).toBe('Start fra en oppskrift');
+    expect(headings[0]).toBe('Start fra en teknikk');
     expectAccessible();
   });
 
@@ -162,7 +162,7 @@ describe('Katalog v3 detail', () => {
     await open('#/building-blocks/step/retrieve%401');
     expect(await screen.findByRole('heading', { level: 1, name: 'Søk' })).toBeTruthy();
     expect(screen.getAllByText(/Planlegger søk og henter tekstbiter/)).toHaveLength(1);
-    const used = await section('Brukes i oppskrifter');
+    const used = await section('Brukes i teknikker');
     expect(within(used).getAllByRole('link').length).toBeGreaterThan(0);
   });
 
@@ -191,7 +191,7 @@ describe('Katalog v3 recipe page', () => {
 
   it('marks the recommended recipe «Anbefalt» on its card and its page', async () => {
     await open('#/building-blocks?type=recipe');
-    const recipes = await section('Start fra en oppskrift');
+    const recipes = await section('Start fra en teknikk');
     const tagged = within(recipes)
       .getAllByText('Anbefalt')
       .map((tag) => tag.closest('li')?.querySelector('h3 a') as HTMLAnchorElement);
@@ -213,10 +213,10 @@ describe('what you can do from a Katalog page', () => {
   it("a Digdir step's page offers a way to use it in a recipe", async () => {
     const { calls } = await open('#/building-blocks/step/documents%401');
     expect(await screen.findByText(/Steget kan ikke endres/)).toBeTruthy();
-    const [use] = await screen.findAllByRole('button', { name: 'Bruk i en oppskrift' });
+    const [use] = await screen.findAllByRole('button', { name: 'Bruk i en teknikk' });
     fireEvent.click(use as HTMLElement);
     const panel = await rail();
-    fireEvent.click(within(panel).getByRole('radio', { name: 'Ny oppskrift' }));
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Ny teknikk' }));
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Navn' }), {
       target: { value: 'Finn og svar' },
     });
@@ -235,7 +235,7 @@ describe('what you can do from a Katalog page', () => {
 
   it('adds a step last to an own recipe and keeps the steps it had', async () => {
     const { calls } = await open('#/building-blocks/step/documents%401', true, true);
-    const [use] = await screen.findAllByRole('button', { name: 'Bruk i en oppskrift' });
+    const [use] = await screen.findAllByRole('button', { name: 'Bruk i en teknikk' });
     fireEvent.click(use as HTMLElement);
     const panel = await rail();
     fireEvent.click(within(panel).getByRole('radio', { name: 'Svar med kilder' }));
@@ -295,7 +295,7 @@ describe('what you can do from a Katalog page', () => {
     expect(screen.queryByRole('link', { name: 'Endre' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Lag din egen kopi' }));
     const panel = await rail();
-    fireEvent.click(within(panel).getByRole('button', { name: 'Lagre oppskrift' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Lagre teknikk' }));
     await within(await rail()).findByText(/er lagret/);
     const body = published(calls)[0]?.body as {
       definition: { metadata: { id: string }; spec: { steps: unknown[] } };
@@ -317,7 +317,7 @@ describe('Katalog opened for one service (?service=)', () => {
       '#/building-blocks/recipe/compare-documents?service=rapportassistenten',
     );
     expect(screen.queryByRole('button', { name: 'Lag tjeneste fra denne' })).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Velg denne arbeidsmåten' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Velg denne teknikken' }));
     const panel = await rail();
     expect(within(panel).queryByRole('radio')).toBeNull();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Legg i testutgaven' }));
@@ -341,8 +341,8 @@ describe('Katalog opened for one service (?service=)', () => {
 
   it('says which service the choice is for and keeps ?service= on the recipe links', async () => {
     await open('#/building-blocks?type=recipe&service=rapportassistenten');
-    expect(await screen.findByText(/Du velger arbeidsmåte for Rapportassistenten/)).toBeTruthy();
-    const recipes = await section('Start fra en oppskrift');
+    expect(await screen.findByText(/Du velger teknikk for Rapportassistenten/)).toBeTruthy();
+    const recipes = await section('Start fra en teknikk');
     const link = within(recipes).getByRole('link', { name: 'Sammenlign dokumenter' });
     expect(link.getAttribute('href')).toBe(
       '#/building-blocks/recipe/compare-documents?service=rapportassistenten',
@@ -425,7 +425,7 @@ describe('recipes', () => {
     const name = await screen.findByRole('textbox', { name: 'Navn' });
     fireEvent.change(name, { target: { value: 'Sammenlign og svar' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Alle virksomheter' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre oppskrift' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre teknikk' }));
 
     const saved = await within(await rail()).findByText(
       'Sammenlign og svar er lagret. Dere kan bruke den nå.',
@@ -442,7 +442,7 @@ describe('recipes', () => {
       },
     });
     expect(calls.some((c) => c.url.includes('/operator/'))).toBe(false);
-    const recipes = await section('Start fra en oppskrift');
+    const recipes = await section('Start fra en teknikk');
     const card = within(recipes)
       .getByRole('link', { name: 'Sammenlign og svar' })
       .closest('li') as HTMLElement;

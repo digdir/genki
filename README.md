@@ -159,7 +159,7 @@ Press Ctrl-C in the terminal running `npm start`. Postgres and the knowledge ser
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
-    <img src="docs/images/architecture.svg" alt="Architecture: sign-in and access on the left; interfaces and channels, AI services, the kernel and ways of working, and data and tools stacked in the middle on an application platform; model routing and the models on the right" width="100%">
+    <img src="docs/images/architecture.svg" alt="Architecture: sign-in and access on the left; interfaces and channels, AI services, the kernel and techniques, and data and tools stacked in the middle on an application platform; model routing and the models on the right" width="100%">
   </picture>
 </p>
 
@@ -184,20 +184,20 @@ The platform's operators choose the models. Your organisation adds its data and 
 
 ### Five words
 
-The platform uses five nouns, the same in the portal, the API and the docs ([ADR 0031](docs/adr/0031-services-variants-and-ways-of-working.md)).
+The platform uses five nouns, the same in the portal, the API and the docs ([ADR 0031](docs/adr/0031-services-variants-and-ways-of-working.md), [ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)).
 
-| Word               | Norwegian   | What it is                                                                           |
-| ------------------ | ----------- | ------------------------------------------------------------------------------------ |
-| **Service**        | Tjeneste    | What people and integrations pick, such as Kunnskapsassistenten                      |
-| **Variant**        | Variant     | Another way to use the same service: a faster model, search only, a specialised flow |
-| **Way of working** | Arbeidsmåte | How a variant answers: a ready-made strategy with settings, or a step flow           |
-| **Step**           | Steg        | One step in a step flow                                                              |
-| **Building block** | Byggekloss  | Something in the catalogue: a model, a dataset, a tool or a skill                    |
+| Word               | Norwegian  | What it is                                                                                   |
+| ------------------ | ---------- | -------------------------------------------------------------------------------------------- |
+| **Service**        | Tjeneste   | What people and integrations pick, such as Kunnskapsassistenten                              |
+| **Variant**        | Variant    | Another way to use the same service: a faster model, search only, a specialised flow         |
+| **Technique**      | Teknikk    | The steps a variant follows to make its answer: a built-in one with settings, or a step flow |
+| **Step**           | Steg       | One step in a step flow                                                                      |
+| **Building block** | Byggekloss | Something in the catalogue: a model, a dataset, a tool or a skill                            |
 
-In the portal, each variant shows its way of working as plain steps, so a service owner can see what it does without reading configuration:
+In the portal, each variant shows its technique as plain steps, so a service owner can see what it does without reading configuration:
 
 <p align="center">
-  <img src="docs/images/portal-variants.png" alt="The Varianter section of a service in the portal: the standard variant, its names, and its way of working as four steps: plan, search and read, check the sources, answer" width="560">
+  <img src="docs/images/portal-variants.png" alt="The Varianter section of a service in the portal: the standard variant, its names, and its technique as four steps: plan, search and read, check the sources, answer" width="560">
 </p>
 
 ### From draft to answer
@@ -252,7 +252,7 @@ Three variants, one service:
 | Change                                                      | How                                                                                    |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | A new service, variant, prompt, dataset choice or guardrail | Definition, in the portal or YAML, versioned with a reason                             |
-| A variant with its own flow of steps                        | Step flow, picked as the variant's way of working                                      |
+| A variant with its own flow of steps                        | Step flow, picked as the variant's technique                                           |
 | A new model, an OpenAI-compatible vendor, prices            | `models.yaml`, `prices.yaml`                                                           |
 | A dataset on another search engine                          | `knowledge.yaml` ([ADR 0025](docs/adr/0025-search-engine-switching.md))                |
 | A tool from an MCP server, an OpenAPI spec or an A2A agent  | Tool connection, then the service's tools                                              |

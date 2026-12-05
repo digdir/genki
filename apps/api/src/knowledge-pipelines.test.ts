@@ -57,7 +57,7 @@ describe('pipelines into a dataset on the knowledge database', () => {
     const { save } = boot();
     const result = await save(onKnowledge, 'docs', { phrases: { model: 'gpt-4.1-mini' } });
     expect(messages(result)).toEqual([
-      'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+      'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
     ]);
     expect((await save(onPlatform, 'docs', { phrases: { model: 'gpt-4.1-mini' } })).ok).toBe(true);
   });

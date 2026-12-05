@@ -236,7 +236,7 @@ describe('an agent-loop service saved as a recipe', () => {
     expect(refused.status).toBe(422);
     expect(await refused.json()).toMatchObject({
       errors: [
-        { path: 'strategy.id', message: 'a single-call service cannot be saved as a recipe' },
+        { path: 'strategy.id', message: 'a single-call service cannot be saved as a technique' },
       ],
     });
   });

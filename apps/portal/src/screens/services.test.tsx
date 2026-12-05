@@ -315,21 +315,21 @@ describe('risk level and v3 checks', () => {
     const table = () =>
       screen.getByRole('radio', { name: /Tabell med kilder/ }) as HTMLInputElement;
     const way = () => {
-      const open = screen.queryByRole('combobox', { name: 'Arbeidsmåte' });
+      const open = screen.queryByRole('combobox', { name: 'Teknikk' });
       if (open) return open as HTMLSelectElement;
-      fireEvent.click(screen.getByRole('button', { name: /^Bytt (arbeidsmåte|stegflyt)$/ }));
-      return screen.getByRole('combobox', { name: 'Arbeidsmåte' }) as HTMLSelectElement;
+      fireEvent.click(screen.getByRole('button', { name: /^Bytt (teknikk|stegflyt)$/ }));
+      return screen.getByRole('combobox', { name: 'Teknikk' }) as HTMLSelectElement;
     };
     openArea(/^Resultat/);
     expect(table().disabled).toBe(true);
-    openArea(/^Arbeidsmåte/);
+    openArea(/^Teknikk/);
     fireEvent.change(way(), { target: { value: 'step-flow' } });
     openArea(/^Resultat/);
     expect(table().disabled).toBe(false);
     fireEvent.click(table());
     expect(table().checked).toBe(true);
     expect(screen.queryByText(/Bare en fast arbeidsflyt kan lage en tabell/)).toBeNull();
-    openArea(/^Arbeidsmåte/);
+    openArea(/^Teknikk/);
     fireEvent.change(way(), { target: { value: 'single-call' } });
     openArea(/^Resultat/);
     expect(screen.getByText(/Bare en fast arbeidsflyt kan lage en tabell/)).toBeTruthy();

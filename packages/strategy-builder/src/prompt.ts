@@ -6,7 +6,7 @@ export const untrusted = (kind: string, value: unknown) =>
 
 const targetGuides: Record<BuilderTarget, string> = {
   service:
-    'Utkastet er en tjeneste (kind: Service). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/strategy/config/instructions. Ber brukeren om en ny variant med en egen arbeidsmåte, bruk propose_variant: velg en oppskrift og fyll ut innstillingene, og lag en ny stegflyt bare når ingen oppskrift passer.',
+    'Utkastet er en tjeneste (kind: Service). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/strategy/config/instructions. Ber brukeren om en ny variant med en egen teknikk, bruk propose_variant: velg en teknikk og fyll ut innstillingene, og lag en ny stegflyt bare når ingen teknikk passer.',
   skill:
     'Utkastet er en ferdighet (kind: Skill). Endringer foreslås som JSON Patch mot hele utkastet, for eksempel /spec/description eller /spec/instructions.',
   stepflow:

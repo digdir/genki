@@ -93,7 +93,7 @@ const sectionLabels: Record<PromptSectionId, { title: UiText; reason: UiText }> 
     ),
   },
   workflow: {
-    title: text('Arbeidsmåte', 'Workflow'),
+    title: text('Fremgangsmåte', 'Workflow'),
     reason: text(
       'Lar agenten søke, lese og så svare, så svaret bygger på dokumenter. Vi anbefaler å beholde den.',
       'Has the agent search, read and then answer, so the answer rests on documents. We recommend keeping it.',

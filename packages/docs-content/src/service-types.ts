@@ -45,7 +45,7 @@ export const serviceTypes: ServiceType[] = [
     ],
     build: [
       {
-        label: 'Arbeidsmåte',
+        label: 'Teknikk',
         text: 'Søk og svar (rag-single-shot), eller agentløkke når spørsmålet krever flere søk',
         block: 'agent-runtime',
       },
@@ -108,7 +108,7 @@ export const serviceTypes: ServiceType[] = [
     ],
     build: [
       {
-        label: 'Arbeidsmåte',
+        label: 'Teknikk',
         text: 'Søk og svar med streng instruks om å holde seg til kildene og avvise det den ikke kan svare på',
         block: 'agent-runtime',
       },
@@ -169,7 +169,7 @@ export const serviceTypes: ServiceType[] = [
     ],
     build: [
       {
-        label: 'Arbeidsmåte',
+        label: 'Teknikk',
         text: 'Enkeltkall (single-call) med strukturert utdata, eller søk og svar når funksjonen trenger kilder',
         block: 'agent-runtime',
       },
@@ -233,7 +233,7 @@ export const serviceTypes: ServiceType[] = [
     ],
     build: [
       {
-        label: 'Arbeidsmåte',
+        label: 'Teknikk',
         text: 'Agentløkke for åpne oppgaver, stegflyt for faste prosesser med godkjenning, fjernagent for egen motor',
         block: 'agent-runtime',
       },

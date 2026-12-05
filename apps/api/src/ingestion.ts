@@ -729,7 +729,7 @@ export class IngestionService {
       return {
         path: 'spec.phrases',
         message:
-          'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+          'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
       };
     const others = (await this.options.store.latest({ kind, scope: input.scope })).filter(
       (e) =>

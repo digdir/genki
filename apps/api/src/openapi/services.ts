@@ -234,7 +234,7 @@ const StrategyPhase = z
   })
   .openapi('StrategyPhase', {
     description:
-      'One phase of a way of working, with the settings, instructions, model and tools that belong to it',
+      'One phase of a strategy, with the settings, instructions, model and tools that belong to it',
   });
 
 const PlatformToolEntry = z
@@ -260,10 +260,10 @@ const StrategyCatalogueEntry = z
     id: z.string(),
     version: z.number().int(),
     how: z.enum(['single', 'agent', 'flow']).openapi({
-      description: 'The way of working the strategy belongs to: one step, an agent, or a step flow',
+      description: 'The kind of strategy: one step, an agent, or a step flow',
     }),
     default: z.boolean().openapi({
-      description: 'The strategy to pick when a person chooses only the way of working',
+      description: 'The strategy to pick when a person chooses only the kind',
     }),
     title: UiText,
     description: UiText,
@@ -2471,7 +2471,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/definitions/strategies',
     summary:
-      'The ways of working a service can use: way, default, texts in bokmål and English, steps, starting config and schema. Any member',
+      'The strategies a service can use: way, default, texts in bokmål and English, steps, starting config and schema. Any member',
     request: { params: z.object({ tenant }) },
     responses: {
       200: json(z.object({ data: z.array(StrategyCatalogueEntry) }), 'Strategies'),
@@ -2643,14 +2643,14 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/step-flows/recipes',
     summary:
-      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in ways of working as Digdir recipes. Any member",
+      "The tenant's own recipes, then the recipes Digdir shares, with plain settings as JSON Schema with x- metadata; with builtin=true also the built-in strategies as Digdir recipes. Any member",
     request: {
       params: z.object({ tenant }),
       query: z.object({
         builtin: z
           .enum(['true', 'false'])
           .optional()
-          .openapi({ description: 'true adds the built-in ways of working, read-only' }),
+          .openapi({ description: 'true adds the built-in strategies, read-only' }),
       }),
     },
     responses: {
@@ -2673,14 +2673,13 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
                 .optional()
                 .openapi({
                   description:
-                    'A built-in way of working: a service uses it as its strategy with this config',
+                    'A built-in strategy: a service uses it as its strategy with this config',
                 }),
               purpose: z.string(),
               settings: record,
               steps: z.array(record),
               phases: z.array(StrategyPhase).openapi({
-                description:
-                  'One phase per step; for a built-in way of working, the strategy phases',
+                description: 'One phase per step; for a built-in strategy, the strategy phases',
               }),
             }),
           ),
@@ -2695,7 +2694,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
     method: 'get',
     path: '/tenants/{tenant}/services/{id}/recipe-source',
     summary:
-      "A published service's way of working as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
+      "A published service's strategy as recipe steps, to save as the organisation's own recipe with POST /definitions: an agent-loop service becomes one agent step with its agent settings, a step-flow service its flow's steps and settings. Needs manage-services",
     request: {
       params: z.object({ tenant, id: z.string() }),
       query: z.object({
@@ -2716,7 +2715,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ...signedIn,
       403: problem('Needs manage-services'),
       404: problem('No such service, version or variant in the tenant'),
-      422: problem('The way of working cannot be saved as a recipe'),
+      422: problem('The strategy cannot be saved as a recipe'),
     },
   }),
   createRoute({
@@ -3323,7 +3322,7 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
             settings: record,
             steps: z.array(record),
             phases: z.array(StrategyPhase).openapi({
-              description: 'One phase per step; for a built-in way of working, the strategy phases',
+              description: 'One phase per step; for a built-in strategy, the strategy phases',
             }),
           }),
         }),

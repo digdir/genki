@@ -845,7 +845,7 @@ describe('live Forbedringsforslag', () => {
 
     expect(
       await screen.findByText(
-        'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+        'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
       ),
     ).toBeTruthy();
     expect(

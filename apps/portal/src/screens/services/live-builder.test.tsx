@@ -786,9 +786,9 @@ describe('the live builder and the server draft', () => {
     });
   });
 
-  it('lets the service allow instruction proposals from Arbeidsmåte', async () => {
+  it('lets the service allow instruction proposals from Teknikk', async () => {
     const { calls } = await openService('#/services/rapportassistenten/setup/how');
-    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (arbeidsmåte|stegflyt)$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Bytt (teknikk|stegflyt)$/ }));
     const toggle = await screen.findByRole('switch', {
       name: /La plattformen foreslå endringer i instruksjonene/,
     });

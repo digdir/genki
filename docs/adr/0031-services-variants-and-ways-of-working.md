@@ -1,6 +1,6 @@
 # 0031 Services, variants and ways of working
 
-Status: accepted, 2026-10-12 (partly built; fixed filters per variant, 2026-11-10; ways of working without a dataset, 2026-11-13; recipes and building blocks and their labels, not built, 2026-12-01)
+Status: accepted, 2026-10-12 (partly built; fixed filters per variant, 2026-11-10; ways of working without a dataset, 2026-11-13; recipes and building blocks and their labels, not built, 2026-12-01; «Arbeidsmåte» and «Oppskrift» retired for «Teknikk» in ADR 0084, 2026-12-05)
 
 Not built yet: the builder assistant panel in the portal's step-flow editor (the API route for step-flow drafts exists), the read-only diagram on the assistant's proposal cards, and everything under "Recipes and building blocks" below (ADR 0079).
 

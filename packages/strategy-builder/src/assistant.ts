@@ -278,7 +278,7 @@ const toolSpecs: Record<ToolName, ToolSpec> = {
   propose_variant: {
     name: 'propose_variant',
     description:
-      'Nivå 1: foreslå en ny variant av tjenesten med egen arbeidsmåte. Velg en oppskrift (recipe, med versjon slik den står i referansen) og fyll ut innstillingene (settings). Passer ingen oppskrift, gi en ny stegflyt (flow) med formål og steg i stedet. Plattformen sjekker forslaget; det blir ikke brukt før brukeren godtar det.',
+      'Nivå 1: foreslå en ny variant av tjenesten med egen teknikk. Velg en teknikk (recipe, med versjon slik den står i referansen) og fyll ut innstillingene (settings). Passer ingen teknikk, gi en ny stegflyt (flow) med formål og steg i stedet. Plattformen sjekker forslaget; det blir ikke brukt før brukeren godtar det.',
     parameters: objectSchema(
       {
         title: str('Kort tittel, for eksempel Ny variant «Årsrapporter først»'),
@@ -293,8 +293,8 @@ const toolSpecs: Record<ToolName, ToolSpec> = {
           },
           ['id', 'title'],
         ),
-        recipe: str('Oppskriften, for eksempel ordered-sources-answer@1'),
-        settings: { type: 'object', description: 'Innstillingene oppskriften har' },
+        recipe: str('Teknikken, for eksempel ordered-sources-answer@1'),
+        settings: { type: 'object', description: 'Innstillingene teknikken har' },
         flow: objectSchema(
           {
             purpose: str('Hva stegflyten gjør'),
@@ -781,7 +781,7 @@ export async function* runTurn(
         return refused(
           attempted,
           'VALIDATION_UNKNOWN_REFERENCE',
-          `Oppskriften ${recipe} finnes ikke for virksomheten. Oppskrifter: ${(input.context.recipes ?? []).map((r) => r.ref).join(', ') || 'ingen'}.`,
+          `Teknikken ${recipe} finnes ikke for virksomheten. Teknikker: ${(input.context.recipes ?? []).map((r) => r.ref).join(', ') || 'ingen'}.`,
         );
       const schema = flowSettingsSchema.safeParse(found.settings);
       const problems = checkFlowSettings(schema.success ? schema.data : undefined, settings ?? {});
@@ -789,7 +789,7 @@ export async function* runTurn(
         return refused(
           attempted,
           'VALIDATION_RULE',
-          `Innstillingene passer ikke oppskriften ${found.ref}: ${problems.map((p) => p.message).join('; ')}.`,
+          `Innstillingene passer ikke teknikken ${found.ref}: ${problems.map((p) => p.message).join('; ')}.`,
         );
       config = { flow: found.ref, settings: settings ?? {} };
     } else {

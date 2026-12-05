@@ -204,7 +204,7 @@ export const recipeSourceOf = async (
         ok: false,
         status: 422,
         path,
-        message: 'a recipe step would read {{ }} in the agent settings as a reference',
+        message: 'a technique step would read {{ }} in the agent settings as a reference',
       };
     return { ok: true, source: { ...from, steps: agentRecipeSteps(config) } };
   }
@@ -230,7 +230,7 @@ export const recipeSourceOf = async (
     ok: false,
     status: 422,
     path: 'strategy.id',
-    message: `a ${strategy.id} service cannot be saved as a recipe`,
+    message: `a ${strategy.id} service cannot be saved as a technique`,
   };
 };
 
@@ -254,14 +254,14 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
       if (principal.kind !== 'operator')
         return {
           ok: false,
-          errors: [{ path: 'principal', message: 'only operators share recipes' }],
+          errors: [{ path: 'principal', message: 'only operators share techniques' }],
           target,
         };
       const found = await deps.definitions.get('StepFlow', deps.platformTenant, flow);
       if (!found || !recipeOf(found.definition as StepFlowDefinition, found.version, 'own'))
         return {
           ok: false,
-          errors: [{ path: 'flow', message: `no published recipe ${flow} to share` }],
+          errors: [{ path: 'flow', message: `no published technique ${flow} to share` }],
           target,
         };
       const saved = await appendVersion<RecipeShareSpec>(deps.configEntries, {
@@ -318,7 +318,7 @@ export const recipesModule: PlatformModuleFactory = (deps) => {
           { ...(version ? { version } : {}), ...(variant ? { variant } : {}) },
         );
         if (result.ok) return c.json(result.source);
-        return problem(c, result.status, result.status === 404 ? 'Not found' : 'Not a recipe', {
+        return problem(c, result.status, result.status === 404 ? 'Not found' : 'Not a technique', {
           errors: [{ path: result.path ?? 'service', message: result.message }],
         });
       });

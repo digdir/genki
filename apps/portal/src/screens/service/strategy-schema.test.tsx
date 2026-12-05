@@ -71,7 +71,7 @@ describe('the strategy settings are generated from the served schema', () => {
       throw new Error('down');
     });
     render(<Harness api={api} />);
-    expect(await screen.findByText('Henter innstillingene for arbeidsmåten.')).toBeTruthy();
+    expect(await screen.findByText('Henter innstillingene for teknikken.')).toBeTruthy();
     expect(screen.queryByLabelText(/Temperatur/)).toBeNull();
   });
 });

@@ -699,7 +699,7 @@ export const qualityMock = (options: QualityMockOptions = {}): MockHandler => {
             {
               type: 'about:blank',
               title:
-                'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+                'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
               status: 409,
               errors: [{ path: 'spec.improve.allow', message: 'not allowed' }],
             },

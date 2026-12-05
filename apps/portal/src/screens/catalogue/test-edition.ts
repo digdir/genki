@@ -213,7 +213,7 @@ const plain = (text: string) =>
     .replace(/-+$/, '');
 
 export const recipeIdFor = (name: string, taken: readonly string[]) => {
-  const base = plain(name) || 'oppskrift';
+  const base = plain(name) || 'technique';
   let id = base;
   for (let n = 2; taken.includes(id); n += 1) id = `${base}-${n}`;
   return id;

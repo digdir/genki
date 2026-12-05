@@ -58,7 +58,7 @@ export const app = defineNamespace({
     'Plattformen eies og utvikles av Digitaliseringsdirektoratet (Digdir). Kildekoden ligger i kodelageret genki.',
   contactText:
     'Plattformen er under utprøving, og den har ikke et eget kontaktpunkt for brukerstøtte ennå. Ta kontakt med kontaktpersonen deres i Digdir.',
-  loadingStrategies: 'Henter arbeidsmåtene fra plattformen',
+  loadingStrategies: 'Henter teknikkene fra plattformen',
   signedOutTitle: 'Du er logget ut',
   sessionExpired: 'Økten din er utløpt. Logg inn igjen for å fortsette.',
   sessionEnding:
@@ -147,7 +147,7 @@ export const profile = defineNamespace({
     'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
   flagServiceV3: 'Ny tjenesteside og Katalog',
   flagServiceV3Text:
-    'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med oppskrifter.',
+    'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med teknikker.',
   flagServiceV4: 'Ny katalog, prøveområde og tjenesteside',
   flagServiceV4Text:
     'Katalog samler alt tjenestene bygges av, med én side per del. Prøveområdet lar deg prøve modeller, kunnskap og tjenester side om side.',
