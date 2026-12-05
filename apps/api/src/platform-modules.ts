@@ -101,6 +101,8 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
     options?: { fresh?: boolean },
   ): Promise<{ usedTokens: number; monthlyTokens: number; exhausted: boolean }>;
   tenantOperations?(tenant: string): Promise<OperationsOverview>;
+  serviceSpend?(tenant: string, service: string, since: string): Promise<number>;
+  costCapClock?(): Date;
   drafts: DraftRunner;
   /** The capability that runs an eval as a kernel task (`platform.eval.run`). */
   evalCapability?: string;

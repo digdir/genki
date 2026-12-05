@@ -332,4 +332,7 @@ export const problems = defineNamespace({
   appGuestEndDateOrNull: 'en dato etter i dag, som ÅÅÅÅ-MM-DD, eller null',
   appLoginOperatorNeeded: 'Trenger en plattformoperatør',
   appLoginNotOffered: 'Tilbys ikke',
+  costCapOwnTenant: 'bare virksomheten som eier tjenesten, setter et tak',
+  costCapAmount:
+    'krPerMonth er et kronebeløp over 0 og høyst {maxCostCapKr}, eller null for ikke noe tak',
 });

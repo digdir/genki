@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { Principal } from '@genai/contracts';
@@ -18,7 +19,12 @@ import {
   guestRunKey,
   guestRunNotStarted,
   guestUnfitness,
+  guestOwnHostCall,
+  guestOwnHostProblems,
+  guestOwnHostRefused,
   guestPublishProblems,
+  ownHostsFrom,
+  reachesOwnHost,
   cleanInviteName,
   GuestRunSlots,
   InMemoryAppGuests,
@@ -32,6 +38,7 @@ import { createPlatform } from './composition.js';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { defaultReservedDomains } from './hosts.js';
 import type { RateLimiter } from './rate-limit.js';
+import type { ApiLog } from './failure-log.js';
 import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
 import { digdir, fakeModels, files, other, principals, testService } from './testkit.js';
 import { InMemoryClients, maxGuestRunsAtOnce, type ClientDefinition } from '@genai/identity';
@@ -86,14 +93,22 @@ class PatchedDefinitions extends InMemoryDefinitionStore {
   }
 }
 
-const boot = async (options: { limiter?: RateLimiter } = {}) => {
+const boot = async (
+  options: { limiter?: RateLimiter; ownHosts?: string[]; logger?: ApiLog } = {},
+) => {
   const guests = new InMemoryAppGuests();
   let store: PatchedDefinitions | undefined;
   const conversations = new InMemoryConversationStore();
   const configEntries = new InMemoryConfigEntryStore();
   const platform = await createPlatform({
     catalogs: {
-      models: fakeModels,
+      models: {
+        ...fakeModels,
+        models: fakeModels.models.map((m) => ({
+          ...m,
+          capabilities: [...m.capabilities, ...(options.ownHosts ? ['tools'] : [])],
+        })),
+      },
       knowledge: { endpoints: {}, datasets: [] },
       rerank: { endpoints: {}, rerankers: [] },
     },
@@ -105,6 +120,8 @@ const boot = async (options: { limiter?: RateLimiter } = {}) => {
     appGuests: guests,
     conversations,
     ...(options.limiter ? { rateLimits: { limiter: options.limiter } } : {}),
+    ...(options.ownHosts ? { ownHosts: options.ownHosts } : {}),
+    ...(options.logger ? { logger: options.logger } : {}),
     hosting: {
       hostnames: new Map([['ka.example.no', digdir]]),
       reservedDomains: defaultReservedDomains,
@@ -582,6 +599,192 @@ describe('auditing who logs in through the whole client', () => {
     expect(res.status).toBe(200);
     const listed = await call(`/tenants/${digdir}/clients/klarsprak-host/guests`, { as: 'kari' });
     expect(((await listed.json()) as { mode: string }).mode).toBe('invited');
+  });
+
+  it('logs a login entry that cannot be written, with the client it was for, instead of dropping it', async () => {
+    const logged: { message: string; fields: Record<string, unknown> }[] = [];
+    const { admin, call } = await boot({
+      logger: (message, fields) => logged.push({ message, fields }),
+    });
+    const within = admin.within;
+    admin.within = () => Promise.reject(new Error('audit store down'));
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ login: { mode: 'invited', guestLimit: limit } }),
+    });
+    admin.within = within;
+
+    expect(res.status).toBe(200);
+    expect(logged.filter((l) => l.message === 'login audit not written')).toEqual([
+      {
+        message: 'login audit not written',
+        fields: {
+          target: `client:${digdir}/klarsprak-host`,
+          error: expect.stringContaining('audit store down') as unknown,
+        },
+      },
+    ]);
+  });
+});
+
+describe("genki's own API behind a guest app", () => {
+  const own = ['genki.digdir.cloud'];
+  const genkiApi = {
+    endpoint: 'https://api.genki.digdir.cloud/mcp',
+    allow: [{ host: 'api.genki.digdir.cloud' }],
+  };
+  const elsewhere = {
+    endpoint: 'https://saker.example.no/mcp',
+    allow: [{ host: 'saker.example.no' }],
+  };
+  const guestApp = (service: string, mode: string): ClientDefinition =>
+    ({
+      apiVersion: 'genai/v1',
+      kind: 'Client',
+      metadata: { tenant: digdir, id: `${service}-host`, name: service },
+      spec: { service, kind: 'browser', hosted: true, login: { mode, guestLimit: limit } },
+    }) as unknown as ClientDefinition;
+  const check = (mode: string, connection: typeof genkiApi) =>
+    guestOwnHostCall({
+      clients: { list: async () => [{ definition: guestApp('klarsprak', mode) }] as never },
+      connection: async () => connection,
+      ownHosts: own,
+    });
+
+  it("refuses a call to a connection that reaches genki's own API on a service an app lets guests in to", async () => {
+    expect(
+      await check('invited', genkiApi)(
+        { capability: `${digdir}/klarsprak/default` },
+        {
+          tenant: digdir,
+          id: 'genki',
+        },
+      ),
+    ).toBe(guestOwnHostRefused);
+  });
+
+  it("lets a service no app lets guests in to call genki's own API", async () => {
+    expect(
+      await check('organisation', genkiApi)(
+        { capability: `${digdir}/klarsprak/default` },
+        {
+          tenant: digdir,
+          id: 'genki',
+        },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('lets a service with a guest app call a connection elsewhere', async () => {
+    expect(
+      await check('invited', elsewhere)(
+        { capability: `${digdir}/klarsprak/default` },
+        {
+          tenant: digdir,
+          id: 'saker',
+        },
+      ),
+    ).toBeUndefined();
+  });
+
+  it("counts every host under genki's zone, and a connection's allowlist, document and token addresses, as genki's own", () => {
+    expect(
+      reachesOwnHost({ ...elsewhere, allow: [{ host: 'API.genki.digdir.cloud.' }] }, own),
+    ).toBe(true);
+    expect(
+      reachesOwnHost({ ...elsewhere, documentUrl: 'https://genki.digdir.cloud/openapi.json' }, own),
+    ).toBe(true);
+    expect(
+      reachesOwnHost(
+        { ...elsewhere, auth: { tokenUrl: 'https://ka.apps.genki.digdir.cloud/token' } },
+        own,
+      ),
+    ).toBe(true);
+    expect(reachesOwnHost({ ...elsewhere, allow: [{ host: 'notgenki.digdir.cloud' }] }, own)).toBe(
+      false,
+    );
+  });
+
+  it("knows genki's own hosts from the public API address, the DNS zones, the container apps environment and genki's reserved domains", () => {
+    expect(
+      ownHostsFrom(
+        {
+          GENAI_PUBLIC_API_URL: 'https://api.genki.digdir.cloud',
+          GENAI_DNS_ZONE: 'Apps.Genki.Digdir.Cloud',
+          CONTAINER_APP_ENV_DNS_SUFFIX: 'calm-sea-1.norwayeast.azurecontainerapps.io',
+        },
+        defaultReservedDomains,
+      ),
+    ).toEqual([
+      'api.genki.digdir.cloud',
+      'apps.genki.digdir.cloud',
+      'calm-sea-1.norwayeast.azurecontainerapps.io',
+      'genki.digdir.cloud',
+      'genki-test.digdir.cloud',
+    ]);
+    expect(ownHostsFrom({}, defaultReservedDomains)).toEqual([
+      'genki.digdir.cloud',
+      'genki-test.digdir.cloud',
+    ]);
+  });
+
+  it("refuses to publish a service an app lets guests in to when it uses a connection to genki's own API", async () => {
+    const { platform, login } = await boot({ ownHosts: own });
+    await platform.connections.register({
+      tenant: digdir,
+      id: 'genki',
+      name: 'genki',
+      version: '1',
+      ...genkiApi,
+    });
+    const state = await platform.connections.get(digdir, 'genki');
+    if (!state) throw new Error('no connection');
+    await platform.connections.save({
+      ...state,
+      tools: [{ remoteName: 'search', name: 'search', description: 'search', input: {} }],
+    });
+    platform.plugins.tools.set('genki.search@1', z.record(z.string(), z.unknown()));
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    const service = testService('klarsprak', digdir);
+
+    const result = await platform.definitions.publish(
+      { ...service, spec: { ...service.spec, tools: ['genki.search@1'] } },
+      'test',
+      'test',
+      files,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.ok ? [] : result.errors).toContainEqual({
+      path: 'spec.tools',
+      message: guestOwnHostRefused,
+    });
+  });
+
+  it("refuses to publish a service an app lets guests in to when one of its tools reaches genki's own API, also through a shared connection", async () => {
+    const deps = (shared: boolean) => ({
+      clients: { list: async () => [{ definition: guestApp('klarsprak', 'invited') }] as never },
+      connection: async (tenant: string) =>
+        tenant === (shared ? other : digdir) ? genkiApi : undefined,
+      ownHosts: own,
+      sharedFrom: () => (shared ? other : undefined),
+    });
+    const service = {
+      metadata: { tenant: digdir, id: 'klarsprak' },
+      spec: { tools: ['genki.search@1', { use: 'saker.find@1' }] },
+    };
+
+    for (const shared of [false, true])
+      expect(await guestOwnHostProblems(deps(shared), service)).toEqual([
+        { path: 'spec.tools', message: guestOwnHostRefused },
+      ]);
+    expect(
+      await guestOwnHostProblems(
+        { ...deps(false), clients: { list: async () => [] as never } },
+        service,
+      ),
+    ).toEqual([]);
   });
 });
 

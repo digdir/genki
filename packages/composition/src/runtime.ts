@@ -106,7 +106,14 @@ import {
   type ModelClassification,
 } from '@genai/port-model';
 import { parseRerankCatalog, type RerankAdapter, RerankRouter } from '@genai/port-rerank';
-import { parseToolRef, sharedToolSource, textOf, ToolRegistry } from '@genai/port-tools';
+import {
+  parseToolRef,
+  refusingToolSource,
+  sharedToolSource,
+  textOf,
+  ToolRegistry,
+  type ToolSource,
+} from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { anthropicMessages } from '@genai/providers-anthropic';
 import {
@@ -390,6 +397,10 @@ export interface RuntimeInput {
   logFailureMessages?: boolean;
   derivedCatalog?: (entries: ConfigEntry<unknown>[]) => ConfigEntry<unknown>[];
   sharedTools?: (connection: string) => string | undefined;
+  toolCallRefusal?: (
+    ctx: PortContext,
+    connection: { tenant: string; id: string },
+  ) => Promise<string | undefined>;
   lastImport?: (dataset: string) => Promise<string | undefined>;
   /** The owner organisation's name for the service-facts@1 tool (ADR 0068). */
   organisationName?: ServiceFactsDeps['organisationName'];
@@ -471,6 +482,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     kernel?: Kernel;
     store?: DefinitionStore;
     mcp?: ConnectionToolSources;
+    connectionTools?: ToolSource;
     registry?: CapabilityRegistry;
   } = {};
   const ruleHooks: CustomRuleHooks = {
@@ -486,10 +498,11 @@ export const createRuntime = async (input: RuntimeInput) => {
         tenant: owner,
         principal: ctx.principal,
         task: ctx.task,
+        capability: ctx.capability.id,
         signal: ctx.signal,
         meter: async () => undefined,
       };
-      const tool = late.mcp?.resolve(name, version, portContext, owner);
+      const tool = late.connectionTools?.resolve(name, version, portContext, owner);
       if (!tool) throw new Error(`no tool ${rule.tool} for ${owner}`);
       const result = await tool.call({ text });
       if (result.isError) throw new Error('the check failed');
@@ -762,11 +775,17 @@ export const createRuntime = async (input: RuntimeInput) => {
     new OpenApiToolSource(toolSourceOptions),
   ]);
   late.mcp = mcp;
-  tools.addSource(mcp);
+  const connectionTools: ToolSource = input.toolCallRefusal
+    ? refusingToolSource(mcp, input.toolCallRefusal)
+    : mcp;
+  late.connectionTools = connectionTools;
+  tools.addSource(connectionTools);
   const sharedTools = input.sharedTools;
   if (sharedTools)
     tools.addSource(
-      sharedToolSource(mcp, (name) => sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0)))),
+      sharedToolSource(connectionTools, (name) =>
+        sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0))),
+      ),
     );
   const blob = new BlobPortProvider(blobStore);
 

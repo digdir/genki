@@ -1,3 +1,4 @@
+import { genkiDomains } from '@genai/composition';
 import type {
   DefinitionStore,
   ServiceDefinition,
@@ -48,11 +49,7 @@ export const hostedStagesFrom = (env: NodeJS.ProcessEnv): Map<string, HostnameSt
       ),
   );
 
-export const defaultReservedDomains = [
-  'genki.digdir.cloud',
-  'genki-test.digdir.cloud',
-  'azurecontainerapps.io',
-];
+export const defaultReservedDomains = [...genkiDomains, 'azurecontainerapps.io'];
 
 export const reservedDomainsFrom = (env: NodeJS.ProcessEnv): string[] => [
   ...defaultReservedDomains,

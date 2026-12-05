@@ -4,6 +4,7 @@ import type { PortContext } from '@genai/kernel';
 import type { Usage } from '@genai/contracts';
 import {
   parseToolRef,
+  refusingToolSource,
   sharedToolSource,
   textOf,
   ToolError,
@@ -188,5 +189,45 @@ describe('tools shared from another organisation', () => {
   it('the owning organisation does not get its own tool through the shared source', () => {
     const { ctx } = context();
     expect(source.resolve('kartverket.lookup', '1', ctx, owner)).toBeUndefined();
+  });
+});
+
+describe('refusing a connection tool call', () => {
+  const port = (called: string[]): ToolPort => ({
+    definition: () => ({
+      name: 'genki.search',
+      version: '1',
+      description: 'Searches',
+      input: { type: 'object' },
+      origin: 'mcp',
+    }),
+    call: async () => {
+      called.push('called');
+      return { parts: [{ mime: 'text/plain', body: { kind: 'text', text: 'svar' } }] };
+    },
+  });
+
+  it('a connection tool call the check refuses never reaches the connection and returns the reason', async () => {
+    const called: string[] = [];
+    const asked: unknown[] = [];
+    const source = refusingToolSource({ resolve: () => port(called) }, async (_ctx, connection) => {
+      asked.push(connection);
+      return 'not for guests';
+    });
+    const result = await source.resolve('genki.search', '1', context().ctx, 'owner')?.call({});
+
+    expect(called).toEqual([]);
+    expect(asked).toEqual([{ tenant: 'owner', id: 'genki' }]);
+    expect(result).toMatchObject({ isError: true });
+    expect(result && textOf(result)).toBe('not for guests');
+  });
+
+  it('a connection tool call the check lets through is made as before', async () => {
+    const called: string[] = [];
+    const source = refusingToolSource({ resolve: () => port(called) }, async () => undefined);
+    const result = await source.resolve('genki.search', '1', context().ctx, 'owner')?.call({});
+
+    expect(called).toEqual(['called']);
+    expect(result && textOf(result)).toBe('svar');
   });
 });

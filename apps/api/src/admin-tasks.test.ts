@@ -204,6 +204,7 @@ const throughAdminTasks = [
   'PUT /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId',
   'POST /tenants/:tenant/services/:id/environments/:environment/blocks/:publisher/:blockId/rollback',
   'PATCH /tenants/:tenant/services/:id/environments/:environment',
+  'PUT /tenants/:tenant/services/:id/cost-cap',
   'POST /tenants/:tenant/services/:id/improvements/:pid/decision',
   'POST /tenants/:tenant/services/:id/risk-confirmations',
   'POST /tenants/:tenant/services/:service/api-keys',

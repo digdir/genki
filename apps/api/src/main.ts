@@ -9,7 +9,7 @@ import {
   recorderSessionPrincipal,
   signedInName,
 } from './bff/index.js';
-import { guestDirectory, InMemoryAppGuests } from './app-guests.js';
+import { guestDirectory, InMemoryAppGuests, ownHostsFrom } from './app-guests.js';
 import {
   recorderSessionLive,
   recorderSignsInToApps,
@@ -823,6 +823,7 @@ const platform = await createPlatform({
   egress: {
     platformHosts: ['localhost', '127.0.0.1', `localhost:${port}`, ...databaseHosts(process.env)],
   },
+  ownHosts: ownHostsFrom(process.env, reservedDomainsFrom(process.env)),
   catalogSkips: skipped,
   ...(db
     ? {

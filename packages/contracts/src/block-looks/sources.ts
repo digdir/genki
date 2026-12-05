@@ -213,7 +213,7 @@ export const sourcesLook = {
     'sources.disclaimerNoCorpusData': [],
     'sources.sameTitle': ['title', 'id'],
     'sources.ownDocument': [],
-    'sources.toolResult': ['tool'],
+    'sources.toolResult': [],
     'sources.published': ['date'],
     'sources.version': ['version'],
     'sources.excerptNumber': ['n'],

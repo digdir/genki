@@ -74,6 +74,13 @@ const operatorErrors = { ...signedIn, 403: problem('Not an operator') };
 const record = z.record(z.string(), z.unknown());
 const files = z.record(z.string(), z.string());
 const fieldError = z.object({ path: z.string(), message: z.string() });
+const ServiceCostCap = z
+  .object({
+    krPerMonth: z.number().nullable(),
+    spentKr: z.number().optional().describe('Only for a member who may see usage (view-usage)'),
+    since: z.string(),
+  })
+  .openapi('ServiceCostCap');
 const residency = z.enum(['norway', 'eu', 'global']);
 const scalar = z.union([z.string(), z.number()]);
 const filterValue = z.union([
@@ -2181,6 +2188,44 @@ export const serviceRoutes: RouteConfig[] = withContentReasons([
       ...tenantErrors,
       404: problem('No such service or environment'),
       409: problem('prod is the only environment, or the source no longer runs version'),
+    },
+  }),
+  createRoute({
+    method: 'get',
+    path: '/tenants/{tenant}/services/{id}/cost-cap',
+    summary:
+      "The service's cost cap in kroner per calendar month (UTC), or null, and what it has spent since the month began, priced like the usage page, for a member who may see usage. Needs use-services",
+    request: { params: z.object({ tenant, id: service }) },
+    responses: {
+      200: json(ServiceCostCap, 'The cap and the spend'),
+      ...tenantErrors,
+      404: problem('No such service'),
+    },
+  }),
+  createRoute({
+    method: 'put',
+    path: '/tenants/{tenant}/services/{id}/cost-cap',
+    summary:
+      'Set or remove the cost cap of a service. Once its spend this month reaches the cap, a new run of the published service answers 429 urn:genai:problem:service-cost-cap-reached and is audited as platform.service.cost-cap.refused, and a batch run stops; a run already going is not stopped, and quality runs, drafts and the playground are not capped. Needs manage-services and a change reason; audited as platform.service.cost-cap',
+    request: {
+      params: z.object({ tenant, id: service }),
+      headers: changeReason,
+      body: body(
+        z.object({
+          krPerMonth: z
+            .number()
+            .positive()
+            .max(1_000_000)
+            .nullable()
+            .describe('Kroner per month, rounded to øre; null removes the cap'),
+        }),
+      ),
+    },
+    responses: {
+      200: audited(ServiceCostCap, 'Set'),
+      400: problem('Missing reason, or a cap that is not a positive number up to 1000000'),
+      ...tenantErrors,
+      404: problem('No such service'),
     },
   }),
   createRoute({

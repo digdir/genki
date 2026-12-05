@@ -7,6 +7,7 @@ import { actorOf, type AdminHandler, type AdminOutcome } from './admin.js';
 import { actorNames } from './actor-names.js';
 import { guestUnfitVersions, letsGuestsIn } from './app-guests.js';
 import { appendVersion, serialized, type ConfigEntryStore } from './config-store.js';
+import { serviceLock } from './service-lock.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
 import type { PlatformModuleFactory } from './platform-modules.js';
@@ -331,6 +332,7 @@ export const environmentWrites = (entries: ConfigEntryStore) => {
 export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
   const entries = deps.configEntries;
   const writes = environmentWrites(entries);
+  const lock = serviceLock(entries);
 
   const change = (
     kind: EnvironmentAction,
@@ -345,57 +347,59 @@ export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
   ): AdminHandler => {
     return async (input, principal) => {
       let movedProd = false;
-      const outcome = await writes(async () => {
-        const { tenant, reason } = input;
-        const id = String(input.id ?? '');
-        const target = `service:${tenant}/${id}`;
-        if (!forTenant(principal, tenant))
-          return failed(target, 'principal', t('catalogErrors.onlyTenantChangesEnvironments'));
-        const latest = await latestVersionOf(deps.definitions, tenant, id);
-        if (latest === undefined)
-          return failed(target, 'id', t('services.environmentNotPublished'));
-        const before = await environmentsOf(entries, tenant, id);
-        const after = await action({ tenant, id, target, latest, before, input });
-        if ('ok' in after) return after as AdminOutcome;
-        if (
-          (kind === 'promoted' || kind === 'rolled-back') &&
-          deps.clients &&
-          (await letsGuestsIn(deps.clients, tenant, id))
-        ) {
-          const unfit = await guestUnfitVersions(deps.definitions, tenant, id, after);
-          if (unfit.length > 0) return { ok: false, errors: unfit, target } as AdminOutcome;
-        }
-        const onlyProd =
-          Object.keys(after).length === 1 &&
-          pointerOf(after, productionEnvironment)?.version === undefined;
-        await appendVersion(entries, {
-          kind: serviceEnvironmentsKind,
-          scope: tenant,
-          id,
-          spec: {
-            environments: after,
-            change: {
-              action: kind,
-              environment: String(input.environment ?? ''),
-              ...(kind === 'promoted'
-                ? { from: input.from === undefined ? 'test' : String(input.from) }
-                : {}),
+      const outcome = await writes(() =>
+        lock(input.tenant, String(input.id ?? ''), async () => {
+          const { tenant, reason } = input;
+          const id = String(input.id ?? '');
+          const target = `service:${tenant}/${id}`;
+          if (!forTenant(principal, tenant))
+            return failed(target, 'principal', t('catalogErrors.onlyTenantChangesEnvironments'));
+          const latest = await latestVersionOf(deps.definitions, tenant, id);
+          if (latest === undefined)
+            return failed(target, 'id', t('services.environmentNotPublished'));
+          const before = await environmentsOf(entries, tenant, id);
+          const after = await action({ tenant, id, target, latest, before, input });
+          if ('ok' in after) return after as AdminOutcome;
+          if (
+            (kind === 'promoted' || kind === 'rolled-back') &&
+            deps.clients &&
+            (await letsGuestsIn(deps.clients, tenant, id))
+          ) {
+            const unfit = await guestUnfitVersions(deps.definitions, tenant, id, after);
+            if (unfit.length > 0) return { ok: false, errors: unfit, target } as AdminOutcome;
+          }
+          const onlyProd =
+            Object.keys(after).length === 1 &&
+            pointerOf(after, productionEnvironment)?.version === undefined;
+          await appendVersion(entries, {
+            kind: serviceEnvironmentsKind,
+            scope: tenant,
+            id,
+            spec: {
+              environments: after,
+              change: {
+                action: kind,
+                environment: String(input.environment ?? ''),
+                ...(kind === 'promoted'
+                  ? { from: input.from === undefined ? 'test' : String(input.from) }
+                  : {}),
+              },
             },
-          },
-          deleted: onlyProd,
-          by: actorOf(principal.actor ?? principal),
-          reason,
-        });
-        movedProd =
-          (pointerOf(after, productionEnvironment)?.version ?? latest) !==
-          (pointerOf(before, productionEnvironment)?.version ?? latest);
-        return {
-          ok: true,
-          value: { environments: environmentViews(after, latest), latestVersion: latest },
-          target,
-          audit: { before: { environments: before }, after: { environments: after } },
-        } as AdminOutcome;
-      });
+            deleted: onlyProd,
+            by: actorOf(principal.actor ?? principal),
+            reason,
+          });
+          movedProd =
+            (pointerOf(after, productionEnvironment)?.version ?? latest) !==
+            (pointerOf(before, productionEnvironment)?.version ?? latest);
+          return {
+            ok: true,
+            value: { environments: environmentViews(after, latest), latestVersion: latest },
+            target,
+            audit: { before: { environments: before }, after: { environments: after } },
+          } as AdminOutcome;
+        }),
+      );
       if (!outcome.ok || !movedProd || !deps.serviceAddress) return outcome;
       const address = await deps.serviceAddress(
         input.tenant,

@@ -38,6 +38,7 @@ import {
   withModelAdmission,
   organisationNameFrom,
 } from '@genai/composition';
+import { workerToolCallRefusal } from './own-host-refusal.js';
 import {
   defaultHeavyThreshold,
   defaultNightWindow,
@@ -971,6 +972,15 @@ const runtime = await createRuntime({
   log: eventLog,
   tasks,
   prices,
+  ...(db
+    ? {
+        toolCallRefusal: workerToolCallRefusal({
+          clients: db.clients,
+          connections: db.connections,
+          env: process.env,
+        }),
+      }
+    : {}),
   ...(db
     ? {
         wrapStrategy: (strategy) => withBlockSettings(db.configEntries, strategy, blockTexts),
