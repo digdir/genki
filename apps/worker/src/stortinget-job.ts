@@ -15,8 +15,11 @@ export interface StortingetJobDeps {
   log: (msg: string, extra?: Record<string, unknown>) => void;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
-  /** Whether this replica still holds the lease: a sync stops before its next call once it doesn't. */
-  held?: () => boolean;
+  /**
+   * The lease the sync runs under, asked before each call: a sync stops once it is lost. Its
+   * `tryAcquire`, not its cached `held`, which lapses 15 s after the last check.
+   */
+  lease?: { tryAcquire(): Promise<boolean> };
 }
 
 export const onStortingetStale =
@@ -44,7 +47,7 @@ export const stortingetJob = (deps: StortingetJobDeps) => {
         now: deps.now ?? (() => new Date()),
         ...(deps.sleep ? { sleep: deps.sleep } : {}),
         ...(missingOnly ? { missingOnly } : {}),
-        ...(deps.held ? { held: deps.held } : {}),
+        ...(deps.lease ? { held: deps.lease.tryAcquire.bind(deps.lease) } : {}),
         onStale: onStortingetStale(deps.log),
         onSession: (session, r) => deps.log('stortinget session', { session, ...r }),
       });
