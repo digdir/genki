@@ -294,6 +294,7 @@ export interface RegistrationInput {
   documentUrl?: string;
   operations?: string[];
   writes?: boolean;
+  citable?: boolean;
   residency?: Residency;
 }
 
@@ -1875,6 +1876,7 @@ export const createBuildingBlocksModule =
                   },
                 }
               : {}),
+        ...(input.citable ? { citable: true } : {}),
       });
     };
 
@@ -2497,6 +2499,7 @@ const mountRoutes = <E extends Env, S extends Schema, B extends string>(
         ? { operations: raw.operations.filter((o): o is string => typeof o === 'string') }
         : {}),
       ...(typeof raw.writes === 'boolean' ? { writes: raw.writes } : {}),
+      ...(typeof raw.citable === 'boolean' ? { citable: raw.citable } : {}),
       ...(raw.residency === undefined ? {} : { residency: raw.residency as Residency }),
     };
   };

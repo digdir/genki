@@ -393,7 +393,11 @@ export const rawToolMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).flatMap((m) => (m.role === 'tool' ? [m.content] : []));
 
 export const toolMessages = (request: ChatRequest | undefined) =>
-  rawToolMessages(request).map((m) => m.replace(/\n\nRemaining budget: [^\n]*$/, ''));
+  rawToolMessages(request).map((m) =>
+    m
+      .replace(/\n\nRemaining budget: [^\n]*$/, '')
+      .replace(/\n\nTo use this result in the answer, cite it as \[T\d+\][^\n]*$/, ''),
+  );
 
 export const systemMessages = (request: ChatRequest | undefined) =>
   (request?.messages ?? []).slice(1).flatMap((m) => (m.role === 'system' ? [m.content] : []));

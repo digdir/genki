@@ -132,6 +132,7 @@ export const playgroundUi = {
     sourceExcerpt: 'Utdrag fra {title}',
     sourceText: 'Tekst fra {title}',
     sourcePublished: 'Publisert {date}',
+    sourceTool: 'Svar fra verktøyet',
     untitledSource: 'Kilde uten tittel',
     searchNote: 'Søkemerknad:',
     searchNoteText: {

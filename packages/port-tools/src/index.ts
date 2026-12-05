@@ -8,6 +8,7 @@ export interface ToolDefinition {
   description: string;
   input: JSONSchema;
   origin: 'builtin' | 'mcp' | 'a2a' | 'openapi';
+  citable?: boolean;
 }
 
 export interface Source {
@@ -42,6 +43,22 @@ export interface BuiltinTool<I = unknown> {
 export interface ToolSource {
   resolve(name: string, version: string, ctx: PortContext, owner: string): ToolPort | undefined;
 }
+
+export const sharedToolSource = (
+  source: ToolSource,
+  owningOf: (name: string) => string | undefined,
+): ToolSource => ({
+  resolve: (name, version, ctx, owner) => {
+    const owning = owningOf(name);
+    const port =
+      owning && owning !== owner ? source.resolve(name, version, ctx, owning) : undefined;
+    if (!port) return undefined;
+    return {
+      definition: () => ({ ...port.definition(), citable: false }),
+      call: (input) => port.call(input),
+    };
+  },
+});
 
 export type ToolErrorCode = 'not_found' | 'bad_input' | 'failed' | 'cancelled';
 

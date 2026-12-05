@@ -106,7 +106,7 @@ import {
   type ModelClassification,
 } from '@genai/port-model';
 import { parseRerankCatalog, type RerankAdapter, RerankRouter } from '@genai/port-rerank';
-import { parseToolRef, textOf, ToolRegistry } from '@genai/port-tools';
+import { parseToolRef, sharedToolSource, textOf, ToolRegistry } from '@genai/port-tools';
 import { A2aToolSource } from '@genai/providers-a2a-client';
 import { anthropicMessages } from '@genai/providers-anthropic';
 import {
@@ -760,12 +760,9 @@ export const createRuntime = async (input: RuntimeInput) => {
   tools.addSource(mcp);
   const sharedTools = input.sharedTools;
   if (sharedTools)
-    tools.addSource({
-      resolve: (name, version, ctx, owner) => {
-        const owning = sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0)));
-        return owning && owning !== owner ? mcp.resolve(name, version, ctx, owning) : undefined;
-      },
-    });
+    tools.addSource(
+      sharedToolSource(mcp, (name) => sharedTools(name.slice(0, Math.max(name.indexOf('.'), 0)))),
+    );
   const blob = new BlobPortProvider(blobStore);
 
   const factSources = (ports: Record<string, KnowledgePort>) =>

@@ -78,7 +78,7 @@ export const runSourceFacts = async (
   retrieval: AgentRetrieval,
   raw: unknown,
   signal: AbortSignal,
-): Promise<{ content: string; ok: boolean }> => {
+): Promise<{ content: string; ok: boolean; text?: string }> => {
   const args = sourceFactsArgs.safeParse(raw ?? {});
   if (!args.success) return { content: 'Invalid source_facts arguments.', ok: false };
   if (!retrieval.sourceFacts)
@@ -92,10 +92,8 @@ export const runSourceFacts = async (
       },
       signal,
     );
-    return {
-      content: untrustedData('source-facts', JSON.stringify(facts.map(reportOf), null, 1)),
-      ok: true,
-    };
+    const text = JSON.stringify(facts.map(reportOf), null, 1);
+    return { content: untrustedData('source-facts', text), ok: true, text };
   } catch (error) {
     if (signal.aborted) throw error;
     return {

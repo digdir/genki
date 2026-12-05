@@ -134,6 +134,7 @@ export const playgroundUi = {
     sourceExcerpt: 'Excerpt from {title}',
     sourceText: 'Text from {title}',
     sourcePublished: 'Published {date}',
+    sourceTool: 'Result from the tool',
     untitledSource: 'Untitled source',
     searchNote: 'Search note:',
     searchNoteText: {
