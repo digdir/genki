@@ -329,6 +329,18 @@ export const serviceDefinition = z.strictObject({
 
 const onError = z.enum(['stop', 'skip', 'use-default']);
 
+export interface CoveredUntil {
+  covered: string;
+  sources: string;
+}
+
+export type RepeatUntil = string | CoveredUntil;
+
+export const isCoveredUntil = (until: RepeatUntil): until is CoveredUntil =>
+  typeof until === 'object';
+
+export const maxPresetRounds = 10;
+
 export interface FlowStep {
   id: string;
   name?: string | undefined;
@@ -337,7 +349,7 @@ export interface FlowStep {
   params?: Record<string, unknown> | undefined;
   onError?: 'stop' | 'skip' | 'use-default' | undefined;
   default?: unknown;
-  repeat?: { until: string; max: number; steps: FlowStep[] } | undefined;
+  repeat?: { until: RepeatUntil; max: number; steps: FlowStep[] } | undefined;
   forEach?: { in: string; as: string; steps: FlowStep[] } | undefined;
   switchOn?: string | undefined;
   cases?: { when: unknown; steps: FlowStep[] }[] | undefined;
@@ -376,7 +388,10 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
       default: z.unknown().optional(),
       repeat: z
         .strictObject({
-          until: z.string().min(1),
+          until: z.union([
+            z.string().min(1),
+            z.strictObject({ covered: z.string().min(1), sources: z.string().min(1) }),
+          ]),
           max: z.number().int().min(1).max(100),
           steps: z.array(flowStep).min(1),
         })
@@ -443,6 +458,7 @@ export const techniquePreset = z.strictObject({
   settings: z.record(z.string().min(1), z.unknown()).optional(),
   models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
   fills: slotFills.optional(),
+  rounds: z.number().int().min(1).max(maxPresetRounds).optional(),
   budget: z
     .strictObject({
       seconds: z.number().int().min(10).max(600).optional(),
@@ -517,6 +533,11 @@ export const techniqueBindingShape = {
 export const techniqueBinding = z.strictObject(techniqueBindingShape);
 export type TechniqueBinding = z.output<typeof techniqueBinding>;
 
+const stepFlowListing = z.strictObject({
+  title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+  summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+});
+
 export const stepFlowDefinition = z.strictObject({
   apiVersion: z.literal('genai/v1'),
   kind: z.literal('StepFlow'),
@@ -524,12 +545,8 @@ export const stepFlowDefinition = z.strictObject({
   spec: z.strictObject({
     purpose: z.string().min(1),
     input: z.record(z.string(), z.unknown()).default({}),
-    recipe: z
-      .strictObject({
-        title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-        summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-      })
-      .optional(),
+    listing: stepFlowListing.optional(),
+    recipe: stepFlowListing.optional(),
     settings: flowSettingsSchema.optional(),
     technique: techniqueSpec.optional(),
     steps: z.array(flowStep).min(1),
@@ -682,6 +699,9 @@ export const definitionKinds = ['Service', 'StepFlow', 'Skill', 'Block'] as cons
 
 export type ServiceDefinition = z.output<typeof serviceDefinition>;
 export type StepFlowDefinition = z.output<typeof stepFlowDefinition>;
+
+export const listingOf = (flow: Pick<StepFlowDefinition, 'spec'>) =>
+  flow.spec.listing ?? flow.spec.recipe;
 export type SkillDefinition = z.output<typeof skillDefinition>;
 export type BlockDefinition = z.output<typeof blockDefinition>;
 export type Definition = ServiceDefinition | StepFlowDefinition | SkillDefinition | BlockDefinition;

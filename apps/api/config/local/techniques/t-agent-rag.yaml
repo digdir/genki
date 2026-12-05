@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-agent-rag
-  name: Agentic RAG
+  name: Søkeagent
 spec:
-  purpose: General-purpose agentic retrieval assistant
+  purpose: En allsidig agent som søker i kildene og svarer med kilder.
   technique:
     origin: agent-rag@1
     purpose: answer

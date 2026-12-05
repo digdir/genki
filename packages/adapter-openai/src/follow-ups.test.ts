@@ -22,6 +22,7 @@ const questions = ['Hva var ventetiden i 2023?', 'Hvordan ble den målt?'];
 
 const setup = (parts: Part[]) => {
   const steered: (TurnSteering | undefined)[] = [];
+  const kept: Record<string, unknown>[] = [];
   const strategy: Strategy = {
     id: 'echo',
     version: '1',
@@ -60,6 +61,16 @@ const setup = (parts: Part[]) => {
     resolver,
     auth: { authenticate: async () => kari },
     newId: () => 'fixed',
+    conversations: {
+      open: async (_request, input) => ({
+        ok: true,
+        id: input.conversationId ?? 'ny',
+        history: [],
+      }),
+      append: async (_request, _conversation, turn) => {
+        kept.push(turn as unknown as Record<string, unknown>);
+      },
+    },
   });
   const ask = (body: Record<string, unknown>) =>
     app.request('/v1/chat/completions', {
@@ -71,7 +82,7 @@ const setup = (parts: Part[]) => {
         ...body,
       }),
     });
-  return { ask, steered };
+  return { ask, steered, kept };
 };
 
 const frames = (text: string) =>
@@ -136,5 +147,12 @@ describe('/v1 follow-up questions', () => {
     const body = (await (await ask({ genai_follow_ups: true })).json()) as Record<string, unknown>;
 
     expect('follow_ups' in body).toBe(false);
+  });
+
+  it('stores the follow-up questions with the answer, so a reopened thread shows them', async () => {
+    const { ask, kept } = setup(answered);
+    await (await ask({ genai_follow_ups: true, conversation_id: 'tråd' })).json();
+
+    expect(kept.find((turn) => turn.role === 'assistant')?.followUps).toEqual(questions);
   });
 });

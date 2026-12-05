@@ -92,3 +92,21 @@ export const planFrom = (parts: readonly Part[]): ResearchPlan | undefined => {
     }
   return undefined;
 };
+
+export const planLead = {
+  nb: 'Forslag til plan. Endre den om du vil, og trykk Start.',
+  en: 'A suggested plan. Change it if you like, then press Start.',
+};
+
+const planLeads = new Set(Object.values(planLead));
+
+export const isPlanTurn = (parts: readonly Part[]) => {
+  const texts = parts.filter((p) => p.mime.startsWith('text/'));
+  const [only] = texts;
+  return (
+    texts.length === 1 &&
+    only?.body.kind === 'text' &&
+    planLeads.has(only.body.text.trim()) &&
+    planFrom(parts) !== undefined
+  );
+};

@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-multi-retrieval
-  name: Multi-Query Retrieval
+  name: Bredt søk
 spec:
-  purpose: Search with several queries and merge the results
+  purpose: Søker på flere måter og slår sammen treffene.
   input:
     queries: array
   technique:

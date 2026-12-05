@@ -2,7 +2,7 @@ import {
   FIGURES_MIME,
   figuresOf,
   figuresPart,
-  planFrom,
+  isPlanTurn,
   pricedUsage,
   textPart,
   type Figure,
@@ -25,10 +25,10 @@ import {
   withUse,
   type Emitted,
   type InvocationContext,
+  type GateCall,
   type PayloadGuard,
   type Strategy,
 } from '@genai/kernel';
-import { planLead } from '@genai/strategy-step-flow';
 
 export interface GuaranteeOptions {
   flows: (
@@ -81,13 +81,6 @@ const guaranteeNotice = (
   type: 'kernel.notice',
   data: { kind: 'guarantee', guarantee, ...data },
 });
-
-const planLeads = new Set(Object.values(planLead));
-
-const planTurn = (parts: Part[], text: string) =>
-  planLeads.has(text.trim()) &&
-  planFrom(parts) !== undefined &&
-  parts.filter((p) => p.mime.startsWith('text/')).length === 1;
 
 const answerAt = (parts: Part[]) => parts.findIndex((p) => p.mime.startsWith('text/'));
 
@@ -210,7 +203,7 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
     return { parts, notices: [] };
   if (record(sources.body.json).clarification !== undefined) return { parts, notices: [] };
   const known = new Set(sourceIds(parts));
-  if (known.size === 0 && planTurn(parts, text)) return { parts, notices: [] };
+  if (known.size === 0 && isPlanTurn(parts)) return { parts, notices: [] };
   const cited = Array.isArray(answer.meta?.citations) ? (answer.meta.citations as unknown[]) : [];
   const valid = cited.filter((c) => known.has(String(record(c).chunkId)));
   const marked = [...text.matchAll(/\[(\d+)\]/g)].some((m) => {
@@ -249,6 +242,69 @@ const ensureSettled = <T>(promise: Promise<T>) => {
   return promise;
 };
 
+export const reservedOutputTokens = 4096;
+
+const estimatedCost = (
+  prices: Record<string, unknown> | undefined,
+  call: GateCall,
+  body: unknown,
+) => {
+  const request = record(body);
+  const outputTokens =
+    typeof request.maxTokens === 'number' && request.maxTokens > 0
+      ? request.maxTokens
+      : reservedOutputTokens;
+  const inputTokens = Math.ceil(JSON.stringify(request.messages ?? body ?? '').length / 4);
+  return (
+    pricedUsage({ inputTokens, outputTokens }, unitPricesFor(prices?.[call.model], 'chat'))
+      .costMicroNok ?? 0
+  );
+};
+
+export const costMeter = (kr: number | undefined, prices?: Record<string, unknown>) => {
+  const cap = kr === undefined ? undefined : Math.round(kr * 1_000_000);
+  const reserved = new Map<GateCall, number>();
+  let held = 0;
+  let spent = 0;
+  let overspent = false;
+  const release = (call: GateCall) => {
+    held -= reserved.get(call) ?? 0;
+    reserved.delete(call);
+  };
+  const overBudget = () =>
+    new KernelError('budget_exceeded', `the technique's preset allows ${kr} kr a run`);
+  const guard: PayloadGuard = {
+    request: (call, body) => {
+      if (cap === undefined) return body;
+      const cost = estimatedCost(prices, call, body);
+      if (spent >= cap || spent + held + cost > cap) {
+        overspent = true;
+        throw overBudget();
+      }
+      held += cost;
+      reserved.set(call, (reserved.get(call) ?? 0) + cost);
+      return body;
+    },
+    result: (call, body) => {
+      release(call);
+      const usage = record(body).usage as Usage | undefined;
+      if (!usage) return body;
+      spent += pricedUsage(usage, unitPricesFor(prices?.[call.model], 'chat')).costMicroNok ?? 0;
+      if (cap !== undefined && spent > cap) overspent = true;
+      return body;
+    },
+    failed: (call) => release(call),
+  };
+  return {
+    ...guard,
+    overspent: () => overspent,
+    overBudget,
+    spentMicroNok: () => spent,
+    heldMicroNok: () => held,
+    leftMicroNok: () => (cap === undefined ? undefined : cap - spent - held),
+  };
+};
+
 async function* enforced(
   ctx: InvocationContext,
   bound: Bound,
@@ -256,32 +312,21 @@ async function* enforced(
   start: (ctx: InvocationContext) => AsyncIterable<Emitted>,
 ): AsyncGenerator<Emitted> {
   const budget = bound.technique.budget;
-  const cap = budget?.kr === undefined ? undefined : Math.round(budget.kr * 1_000_000);
   const stop = new AbortController();
-  let spent = 0;
-  let overspent = false;
-  const overBudget = () =>
-    new KernelError('budget_exceeded', `the technique's preset allows ${budget?.kr} kr a run`);
-  const meter: PayloadGuard = {
-    request: (_call, body) => {
-      if (cap !== undefined && spent >= cap) {
-        overspent = true;
-        throw overBudget();
-      }
-      return body;
-    },
-    result: (call, body) => {
-      const usage = record(body).usage as Usage | undefined;
-      if (!usage) return body;
-      spent +=
-        pricedUsage(usage, unitPricesFor(options.prices?.[call.model], 'chat')).costMicroNok ?? 0;
-      if (cap !== undefined && spent > cap) overspent = true;
-      return body;
-    },
-  };
+  const meter = costMeter(budget?.kr, options.prices);
   const residency = bound.technique.residency;
   const scoped: InvocationContext = {
     ...ctx,
+    budget: {
+      charge: (usage, model) => ctx.budget.charge(usage, model),
+      remaining: () => {
+        const left = ctx.budget.remaining();
+        const own = meter.leftMicroNok();
+        if (own === undefined) return left;
+        const kernel = left?.costMicroNok;
+        return { ...left, costMicroNok: kernel === undefined ? own : Math.min(kernel, own) };
+      },
+    },
     signal: AbortSignal.any([ctx.signal, stop.signal]),
     use: <P>(...[port, ref, use]: Parameters<InvocationContext['use']>) =>
       ctx.use<P>(
@@ -331,7 +376,7 @@ async function* enforced(
         yield event;
         continue;
       }
-      if (overspent) throw overBudget();
+      if (meter.overspent()) throw meter.overBudget();
       const unsettled = [...open.values()];
       if (unsettled.length > 0)
         throw new KernelError(
@@ -342,7 +387,7 @@ async function* enforced(
       yield* guarded.notices;
       yield { ...event, data: guarded.parts };
     }
-    if (overspent) throw overBudget();
+    if (meter.overspent()) throw meter.overBudget();
   } catch (error) {
     stop.abort(error);
     void iterator.return?.()?.catch(() => undefined);

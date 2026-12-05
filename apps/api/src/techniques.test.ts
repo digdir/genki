@@ -427,7 +427,8 @@ describe('techniques API', () => {
       get: async (_kind: string, tenant: string, id: string) =>
         tenant === other && id === 'felles' ? { version: 1, definition: withModel } : undefined,
     };
-    const module = techniquesModule({ platformTenant: digdir, definitions } as never);
+    const models = { describe: () => [{ id: 'egen/billig', residency: 'norway' }] };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
     const service = usingFlow('svarer', other, { flow: 'felles@1', preset: 'rask' });
 
     expect(await module.checkPublish?.(service, 'test')).toEqual([
@@ -450,6 +451,40 @@ describe('techniques API', () => {
         'test',
       ),
     ).toEqual([]);
+  });
+
+  it('refuses a preset whose own model runs outside the service residency', async () => {
+    const withModel = technique('felles', other, [
+      { id: 'standard', default: true },
+      { id: 'rask', models: { judge: 'global/billig' } },
+    ] as never);
+    const definitions = {
+      get: async (_kind: string, tenant: string, id: string) =>
+        tenant === other && id === 'felles' ? { version: 1, definition: withModel } : undefined,
+    };
+    const models = {
+      describe: () => [
+        { id: 'global/billig', residency: 'global' },
+        { id: 'eu/billig', residency: 'eu' },
+      ],
+    };
+    const module = techniquesModule({ platformTenant: digdir, definitions, models } as never);
+    const base = usingFlow('svarer', other, { flow: 'felles@1', preset: 'rask' });
+    const service = (residency: string) => ({
+      ...base,
+      spec: {
+        ...base.spec,
+        model: { ...base.spec.model, residency, roles: { judge: 'global/billig' } },
+      },
+    });
+
+    expect(await module.checkPublish?.(service('eu'), 'test')).toEqual([
+      expect.objectContaining({
+        path: 'spec.strategy.config.preset',
+        message: expect.stringContaining('global'),
+      }),
+    ]);
+    expect(await module.checkPublish?.(service('global'), 'test')).toEqual([]);
   });
 
   it('refuses a variant binding whose model role the service does not name', async () => {

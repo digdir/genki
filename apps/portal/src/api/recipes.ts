@@ -17,11 +17,12 @@ export interface Recipe {
 
 export const recipesApi = ({ get, tenantPath }: ApiContext) => ({
   list: async (tenant: string, signal?: AbortSignal) =>
-    (await get<{ recipes: Recipe[] }>(`${tenantPath(tenant)}/step-flows/recipes`, signal)).recipes,
+    (await get<{ recipes: Recipe[] }>(`${tenantPath(tenant)}/step-flows/techniques`, signal))
+      .recipes,
   version: async (tenant: string, id: string, version: number, signal?: AbortSignal) =>
     (
       await get<{ recipe: Recipe }>(
-        `${tenantPath(tenant)}/step-flows/recipes/${encodeURIComponent(id)}/versions/${version}`,
+        `${tenantPath(tenant)}/step-flows/techniques/${encodeURIComponent(id)}/versions/${version}`,
         signal,
       )
     ).recipe,

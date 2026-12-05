@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: search-only, name: Bare søk }
 spec:
-  purpose: Finds and ranks the sources for a question without writing an answer
+  purpose: Finner og rangerer kildene uten å skrive et svar.
   technique:
     origin: rag-single-shot@1
     purpose: answer
