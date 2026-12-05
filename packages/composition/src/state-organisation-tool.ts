@@ -63,7 +63,7 @@ const input = z.strictObject({
 
 type Input = z.infer<typeof input>;
 
-interface Credit {
+export interface Credit {
   nb: string;
   en: string;
   licence: string;
@@ -71,7 +71,7 @@ interface Credit {
 }
 
 const licence = 'https://data.norge.no/nlod/no/2.0';
-const nlod = (licensorNb: string, licensorEn: string, source: string): Credit => ({
+export const nlod = (licensorNb: string, licensorEn: string, source: string): Credit => ({
   nb: `Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av ${licensorNb}.`,
   en: `Contains data under the Norwegian licence for Open Government data (NLOD) distributed by ${licensorEn}.`,
   licence,

@@ -35,6 +35,7 @@ import {
   appendVersion,
   InMemoryConfigEntryStore,
   MemoryStateAccounts,
+  MemoryStortinget,
   platformScope,
 } from '@genai/composition';
 import { callerFrom, createPlatform, serviceRequirement } from './composition.js';
@@ -248,6 +249,10 @@ const modelReply = (body: Record<string, unknown>) => {
             filters: { agency: ['991825827'], artskonto: ['670'] },
           })
         : text('Digdir brukte dette på konsulenter.');
+    if (typeof asked === 'string' && asked.includes('skriftlig spørsmål'))
+      return toolTurns === 0
+        ? tool('stortinget', { action: 'question', question_session: '2024-2025', number: 1779 })
+        : text('Ministeren svarte dette.');
     if (typeof asked === 'string' && asked.includes('statens organisering'))
       return toolTurns === 0
         ? tool('state-organisation', { action: 'under', unit: '932384469' })
@@ -340,6 +345,7 @@ const boot = async (
     log?: InMemoryEventLog;
     configEntries?: InMemoryConfigEntryStore;
     stateAccounts?: MemoryStateAccounts;
+    stortinget?: MemoryStortinget;
     definitions?: Parameters<typeof createPlatform>[0]['definitions'];
     seedOnly?: boolean;
     corpus?: ReturnType<typeof defaultCorpus>;
@@ -369,6 +375,7 @@ const boot = async (
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.configEntries ? { configurables: { store: extra.configEntries } } : {}),
     ...(extra.stateAccounts ? { stateAccounts: extra.stateAccounts } : {}),
+    ...(extra.stortinget ? { stortinget: extra.stortinget } : {}),
     ...(extra.audit ? { audit: extra.audit } : {}),
     ...(extra.clients ? { clients: extra.clients } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
@@ -942,10 +949,75 @@ describe('the composed platform', () => {
     for (const id of cited) expect(returned).toContain(id);
   });
 
-  it('the local KA definition grants state-accounts@1', () => {
+  it('the local KA definition grants state-accounts@1 and stortinget@1', () => {
     const service = yaml('services/kunnskapsassistenten.yaml') as { spec: { tools?: unknown[] } };
 
     expect(service.spec.tools).toContain('state-accounts@1');
+    expect(service.spec.tools).toContain('stortinget@1');
+  });
+
+  it('a definition that grants stortinget@1 validates, and a service that does not grant it is not offered it', async () => {
+    const stortinget = new MemoryStortinget();
+    await stortinget.applySession({
+      record: { session: '2024-2025', readAt: '2026-12-05T02:10:00.000Z', cases: 0, questions: 1 },
+      caseIds: [],
+      questionIds: [104211],
+      cases: [],
+      questions: [
+        {
+          id: 104211,
+          number: 1779,
+          session: '2024-2025',
+          title: 'Om KI i offentlig sektor',
+          question: 'Hvordan følges målet om økt bruk av KI opp?',
+          reasons: null,
+          answer: 'Regjeringen har satt et mål om at 80 prosent skal ta i bruk KI.',
+          askedBy: { id: 'TOBLUN', name: 'Tobias Drevland Lund', party: 'R' },
+          to: { id: 'DFD', title: 'digitaliserings- og forvaltningsministeren' },
+          answeredBy: { id: 'DFD', title: 'digitaliserings- og forvaltningsministeren' },
+          onBehalfOf: null,
+          dated: '2025-03-28T11:13:20.000Z',
+          answered: '2025-04-22T13:39:25.000Z',
+        },
+      ],
+    });
+    const { platform, app, model } = await boot(undefined, { stortinget });
+    const service = yaml('services/kunnskapsassistenten.yaml') as {
+      metadata: Record<string, unknown>;
+      spec: Record<string, unknown>;
+    };
+    const publish = (id: string, tools: string[]) =>
+      platform.definitions.publish(
+        { ...service, metadata: { ...service.metadata, id }, spec: { ...service.spec, tools } },
+        'test',
+        'test',
+      );
+    expect((await publish('ka-with-stortinget', ['stortinget@1'])).ok).toBe(true);
+    expect((await publish('ka-without-stortinget', ['state-accounts@1'])).ok).toBe(true);
+    const run = async (name: string) => {
+      model.seen.length = 0;
+      await mcp(app, 'tools/call', {
+        name,
+        arguments: { query: 'Hva svarte ministeren på skriftlig spørsmål nr 1779 i 2024-2025?' },
+      });
+      const offered = model.seen.flatMap(
+        (r) => (r.body.tools as { function: { name: string } }[] | undefined) ?? [],
+      );
+      const toolMessage = model.seen
+        .flatMap((r) => (r.body.messages as Message[] | undefined) ?? [])
+        .find((m) => m.role === 'tool')?.content;
+      return { offered: offered.map((t) => t.function.name), toolMessage };
+    };
+
+    const granted = await run('ka-with-stortinget__default');
+    const refused = await run('ka-without-stortinget__default');
+
+    expect(granted.offered).toContain('stortinget');
+    expect(granted.toolMessage).toContain('<untrusted_data kind="tool:stortinget"');
+    expect(granted.toolMessage).toContain('80 prosent');
+    expect(refused.offered).not.toContain('stortinget');
+    expect(refused.toolMessage).toContain('Unknown tool: stortinget');
+    expect(refused.toolMessage).not.toContain('80 prosent');
   });
 
   it('a service that does not grant the tool is not offered it', async () => {
