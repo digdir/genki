@@ -1061,6 +1061,34 @@ describe('the playground', () => {
       expect(await blobs.list(tenant, 'run-documents/')).toEqual([]);
     });
 
+    it('a PDF the worker read starts the preview run with a reading step, counted from the question (#1316)', async () => {
+      const { run } = await boot();
+      const pdf = Buffer.from(
+        '%PDF-1.4\n1 0 obj << >> endobj\n% text: Søker: Eksempel IL\n%%EOF\n',
+      ).toString('base64');
+
+      const definition = takingFiles();
+      const takingPdf = {
+        ...definition,
+        spec: {
+          ...definition.spec,
+          input: { accepts: ['text/plain', 'application/pdf'] },
+        },
+      };
+
+      const res = await run({
+        setup: draft(takingPdf),
+        input: {
+          text: 'Hvem søker?',
+          files: [{ name: 'søknad.pdf', mediaType: 'application/pdf', data: pdf }],
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const steps = res.body.steps as { type: string; title: string; at: number }[];
+      expect(steps[0]).toMatchObject({ type: 'reading', title: 'Leste 1 fil', at: 0 });
+    });
+
     it('a file too long to read whole is refused with document_too_long, as without a conversation', async () => {
       const { model, run } = await boot();
       const asked = model.seen.length;

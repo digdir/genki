@@ -17,6 +17,7 @@ import {
   type JSONSchema,
   type Part,
   type Principal,
+  type QuestionReading,
   type ResearchPlan,
   type Task,
   type TaskStatus,
@@ -861,6 +862,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 
   app.post('/v1/chat/completions', async (c) => {
     const principal = c.get('principal');
+    // The question's own time: a reading step counts from it, not from the run (#1316).
+    const askedAt = (options.now ?? (() => new Date()))().getTime();
     let body: Record<string, unknown>;
     try {
       const raw = await c.req.text();
@@ -1070,6 +1073,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     // Starts the run on the question and its files, and stores the user turn; a refusal is the response.
     const begin = async (
       documentParts: Part[],
+      /** The files the question waited on the worker for: the run's reading step (#1316). */
+      read?: QuestionReading['files'],
     ): Promise<
       | { run: Run }
       | { refused: { status: number; body: unknown; headers?: Record<string, string> } }
@@ -1100,6 +1105,14 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
             : {}),
           ...(project ? { project } : {}),
           ...(resolved.entry.environment ? { environment: resolved.entry.environment } : {}),
+          ...(read?.length
+            ? {
+                reading: {
+                  waitedMs: Math.max(0, (options.now ?? (() => new Date()))().getTime() - askedAt),
+                  files: read,
+                },
+              }
+            : {}),
         });
       } catch (error) {
         await discard();
@@ -1180,7 +1193,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         readingFirst(stored.reading, id, created, model, conversationId, async () => {
           const documents = await documentsRead;
           if (!('parts' in documents)) return { refused: await refusedDocuments(documents) };
-          const begun = await begin(documents.parts);
+          const begun = await begin(documents.parts, documents.read);
           if ('refused' in begun) return begun;
           return {
             task: begun.run.task,
@@ -1208,7 +1221,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       const refused = await refusedDocuments(documents);
       return c.json(refused.body, refused.status as 400);
     }
-    const begun = await begin(documents.parts);
+    const begun = await begin(documents.parts, documents.read);
     if ('refused' in begun)
       return c.json(begun.refused.body, begun.refused.status as 400, begun.refused.headers);
     const { run } = begun;
