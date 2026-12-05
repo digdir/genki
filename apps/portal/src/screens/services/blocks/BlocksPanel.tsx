@@ -7,7 +7,12 @@ import {
   Switch,
   Tag,
 } from '@digdir/designsystemet-react';
-import { strategySearchesFiles, takesConversationFiles } from '@genai/definitions/uploads';
+import {
+  keepsOwnDocuments,
+  projectDocumentsOn,
+  strategySearchesFiles,
+  takesConversationFiles,
+} from '@genai/definitions/uploads';
 import { SchemaForm, type UiSchema, type Value } from '@genai/schema-forms';
 import {
   blockSpec,
@@ -108,12 +113,28 @@ const groups: { zone: Zone; legend: PlainKey }[] = [
 
 const reasons = (t: T, needs: readonly Need[]) => needs.map((need) => t(needKey(need))).join(' ');
 
-/** Chat's «Filer i samtalen»: the definition's `spec.uploads.conversation`, not a layout setting. */
+/** The two switches for documents a person keeps, as the draft has them (#1374). */
+export interface KeptDocumentsChange {
+  own: boolean;
+  projects: boolean;
+}
+
+export interface KeptDocuments extends KeptDocumentsChange {
+  /** Only a strategy that searches can search them (#1374 Q2). */
+  offered: boolean;
+  onChange: (next: KeptDocumentsChange) => void;
+}
+
+/**
+ * Chat's «Filer i samtalen»: the definition's `spec.uploads.conversation`, not a layout setting; and
+ * beside it the documents a person keeps, `spec.uploads.kept` and `spec.uploads.projectDocuments`.
+ */
 export interface ConversationFiles {
   on: boolean;
   offered: boolean;
   searches?: boolean;
   onChange: (on: boolean) => void;
+  kept?: KeptDocuments | undefined;
 }
 
 export const readsConversationFiles = (strategy: unknown) => strategy !== 'remote-agent';
@@ -122,13 +143,25 @@ export const readsConversationFiles = (strategy: unknown) => strategy !== 'remot
 export const conversationFilesOf = (
   definition: Record<string, unknown>,
   onChange: (on: boolean) => void,
+  onKept?: (next: KeptDocumentsChange) => void,
 ): ConversationFiles => {
   const spec = (definition.spec ?? {}) as { strategy?: { id?: unknown } };
+  const searches = strategySearchesFiles(spec.strategy?.id);
   return {
     on: takesConversationFiles(spec),
     offered: readsConversationFiles(spec.strategy?.id),
-    searches: strategySearchesFiles(spec.strategy?.id),
+    searches,
     onChange,
+    ...(onKept
+      ? {
+          kept: {
+            own: keepsOwnDocuments(spec),
+            projects: projectDocumentsOn(spec),
+            offered: searches,
+            onChange: onKept,
+          },
+        }
+      : {}),
   };
 };
 
@@ -142,6 +175,33 @@ const inDefinition = (id: BlockId, option: string) => {
 const release = (state: BuilderState, id: BlockId, zone: Zone): BuilderState => {
   const held = (state.held ?? []).filter((e) => !(e.zone === zone && e.placed.block === id));
   return { ...state, held: held.length > 0 ? held : undefined };
+};
+
+/** «Brukernes egne dokumenter» and «Dokumenter i prosjekter», or why the service cannot have them. */
+export const KeptSwitches = ({ kept }: { kept: KeptDocuments }) => {
+  const t = useT();
+  if (!kept.offered)
+    return (
+      <Paragraph data-size="sm" className="meta">
+        {t('builderBlocks.keptNotSearched')}
+      </Paragraph>
+    );
+  return (
+    <>
+      <Switch
+        label={t('builderBlocks.keptOwn')}
+        description={t('builderBlocks.keptOwnHelp')}
+        checked={kept.own}
+        onChange={() => kept.onChange({ own: !kept.own, projects: kept.projects })}
+      />
+      <Switch
+        label={t('builderBlocks.keptProjects')}
+        description={t('builderBlocks.keptProjectsHelp')}
+        checked={kept.projects}
+        onChange={() => kept.onChange({ own: kept.own, projects: !kept.projects })}
+      />
+    </>
+  );
 };
 
 /** «Valg for …»: the options the draft backs, drawn from their schema; the rest with why not. */
@@ -217,6 +277,7 @@ const BlockOptions = ({
             {`${filesLabel}: ${t('builderBlocks.filesRemote')}`}
           </Paragraph>
         ) : null}
+        {files?.kept ? <KeptSwitches kept={files.kept} /> : null}
         {notes.map((note) => (
           <Paragraph key={note} data-size="sm" className="meta">
             {note}
@@ -273,6 +334,14 @@ export const BlocksPanel = ({
                   : !offer.offered && !offer.planned
                     ? reasons(t, offer.unmet)
                     : t(spec.both ? placesHelpKey(id) : helpKey(id));
+              // Prosjekter's «Egne dokumenter» need their switch under «Valg for Samtale» (#1374).
+              const keptNote =
+                id === 'projects' &&
+                here &&
+                conversationFiles?.kept?.offered &&
+                !conversationFiles.kept.projects
+                  ? ` ${t('builderBlocks.projectsNeedDocuments')}`
+                  : '';
               const toggled = () =>
                 held
                   ? release(state, id, zone)
@@ -287,7 +356,7 @@ export const BlocksPanel = ({
                     variant="outline"
                     position="end"
                     label={offer.planned ? <ComingName name={name} /> : name}
-                    description={description}
+                    description={`${description}${keptNote}`}
                     checked={here || held}
                     disabled={!offer.offered && !here && !held}
                     onChange={() => onChange(toggled())}

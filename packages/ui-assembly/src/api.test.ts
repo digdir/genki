@@ -677,6 +677,13 @@ describe('the excerpt markers a service names', () => {
     expect(await lastQuestion('running')).toBeUndefined();
   });
 
+  it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
+    expect(
+      (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
+    ).toEqual(['Hva med 2024?', 'Hvem har ansvaret?']);
+    expect((await reloadTurn({}))?.followUps).toBeUndefined();
+  });
+
   it('keeps a stored answer’s figures when the thread is opened again, and drops one that is not', async () => {
     const figure = {
       title: { nb: 'Virksomheter', en: 'Units' },
@@ -844,6 +851,18 @@ describe('a source from the wire', () => {
     const ids = sourceFromWire(raw).excerpts.map((excerpt) => excerpt.chunkId);
     expect(ids).toEqual(['minted:7:0', 'minted:7:1', 'c9']);
     expect(sourceFromWire(raw).excerpts.map((excerpt) => excerpt.chunkId)).toEqual(ids);
+  });
+
+  it("reads whether a source is the person's own file, and nothing else in that field (#1377)", () => {
+    const own = (value: unknown) =>
+      sourceFromWire({ title: 'x', own: value, excerpts: [] } as never).own;
+
+    expect([own('conversation'), own('kept'), own('dataset'), own(undefined)]).toEqual([
+      'conversation',
+      'kept',
+      undefined,
+      undefined,
+    ]);
   });
 
   it('keeps the minted ids of two sources without a document id apart, by their place', () => {
@@ -1656,5 +1675,25 @@ describe('memory from the assistant (ADR 0088)', () => {
       expect(new Headers(init?.headers).get('genai-memory')).toBe(
         String(url).endsWith('/chat/completions') ? 'learn' : null,
       );
+  });
+});
+
+describe('a source from a tool with its own data on the wire (#758)', () => {
+  it('keeps a tool source as a lookup, and a document source as a document', () => {
+    const lookup = sourceFromWire({
+      title: 'Statsregnskapet (DFØ), 2022: sum',
+      document_id: 'state-accounts:abc',
+      kind: 'lookup',
+      excerpts: [{ chunk_id: 'state-accounts:abc', text: 'Utgifter: 428 682,00 kr' }],
+    });
+    const document = sourceFromWire({
+      title: 'Årsrapport 2023',
+      document_id: '7',
+      kind: 'something-else',
+      excerpts: [{ chunk_id: 'c9', text: 'Et utdrag.' }],
+    });
+
+    expect(lookup.kind).toBe('lookup');
+    expect(document).not.toHaveProperty('kind');
   });
 });

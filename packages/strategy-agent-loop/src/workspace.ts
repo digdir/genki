@@ -45,6 +45,8 @@ export interface ChunkSummary {
   searchTypes?: string[];
   matchedQuestions?: string[];
   snippet?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface Chunk extends ChunkSummary {

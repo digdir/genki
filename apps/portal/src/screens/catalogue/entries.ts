@@ -187,8 +187,13 @@ export const countsByGroup = (entries: Entry[], f: Omit<Filters, 'group'>) => {
 
 export const rowsAbove = 12;
 
+const routeKinds: Partial<Record<string, string>> = { recipe: 'technique' };
+
+export const kindOfRoute = (segment: string | undefined) =>
+  segment === 'technique' ? 'recipe' : segment;
+
 export const filtersFromQuery = (query: URLSearchParams): Filters => {
-  const group = groups.find((g) => g === query.get('type'));
+  const group = groups.find((g) => g === kindOfRoute(query.get('type') ?? undefined));
   const from = (query.get('from') ?? '')
     .split(',')
     .filter((o): o is Origin => origins.some((x) => x === o));
@@ -203,7 +208,7 @@ export const filtersFromQuery = (query: URLSearchParams): Filters => {
 
 export const queryOf = (f: Filters) => {
   const query = new URLSearchParams();
-  if (f.group) query.set('type', f.group);
+  if (f.group) query.set('type', routeKinds[f.group] ?? f.group);
   if (f.q) query.set('q', f.q);
   if (f.from.length !== origins.length) query.set('from', f.from.join(','));
   if (f.mine) query.set('mine', '1');
@@ -213,7 +218,7 @@ export const queryOf = (f: Filters) => {
 };
 
 export const entryHref = (e: Pick<Entry, 'kind' | 'id'>, service?: string) =>
-  `#/building-blocks/${e.kind}/${encodeURIComponent(e.id)}${
+  `#/building-blocks/${routeKinds[e.kind] ?? e.kind}/${encodeURIComponent(e.id)}${
     service ? `?service=${encodeURIComponent(service)}` : ''
   }`;
 

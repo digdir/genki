@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: sparring, name: Sparring }
 spec:
-  purpose: Svarer raskt eller grundig, viser en plan før brede spørsmål og skriver om svaret uten nytt søk
+  purpose: 'Svarer raskt eller grundig, viser en plan ved brede spørsmål og kan skrive om svaret.'
   settings:
     type: object
     properties:

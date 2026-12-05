@@ -19,6 +19,7 @@ export const datasets = defineNamespace({
   sourceFolder: 'Mappe på serveren',
   sourceDatabase: 'Database',
   sourceParquet: 'Parquet',
+  sourceCellar: 'EU-rettsakter fra CELLAR',
   sourceNone: 'Ingen kilde ennå',
   sourceSharedWithYou: '{source}, delt med dere',
   statusReady: 'Klar',
@@ -49,6 +50,8 @@ export const datasets = defineNamespace({
   skipOutsideAccess: 'Dokumentet ligger utenfor det plattformen har tilgang til.',
   skipTooLarge: 'Filen er større enn 50 MB.',
   skipUnreachable: 'Filen kunne ikke hentes fra kilden.',
+  skipNotConsolidated:
+    'Rettsakten er endret, men CELLAR har ingen konsolidert tekst av den ennå. Den leses inn når teksten kommer.',
   skipDefault: 'Ble hoppet over.',
   scheduleNone: 'Ikke planlagt',
   scheduleDaily: 'Daglig',

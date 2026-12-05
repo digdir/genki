@@ -50,12 +50,14 @@ import {
   excerptLength,
   excerptOf,
   fieldsOf,
+  lookupOf,
   noAnswerMarker,
   noAnswerOf,
   provenanceOf,
   sourcesOf,
   type AnswerMarker,
   type OwuiSource,
+  type SourceCredit,
   type SourceExcerpt,
   type SourceRecord,
 } from './sources.js';
@@ -174,6 +176,7 @@ export interface AskTurn {
   markers?: AnswerMarker[];
   figures?: Figure[];
   plan?: ResearchPlan;
+  followUps?: string[];
   task?: string;
   stopped?: true;
   failure?: { code: string };
@@ -192,6 +195,10 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  kind?: 'lookup';
+  credit?: SourceCredit;
+  /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface AskConversations {
@@ -1961,6 +1968,8 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...lookupOf(s),
+  ...(s.own === undefined ? {} : { own: s.own }),
 });
 
 export const datasetOf = (d: ServiceDataset) => ({
@@ -1973,6 +1982,11 @@ export const datasetOf = (d: ServiceDataset) => ({
 const followUpsAnswerField = (parts: Part[]) => {
   const questions = followUpsOf(parts);
   return questions.length ? { follow_ups: questions } : {};
+};
+
+const storedFollowUps = (parts: Part[]) => {
+  const followUps = followUpsOf(parts);
+  return followUps.length ? { followUps } : {};
 };
 
 const figuresField = (parts: Part[]) => {
@@ -1991,6 +2005,7 @@ const assistantTurn = (parts: Part[], task: string): AskTurn => {
     ...(markers.length ? { markers } : {}),
     ...figuresField(parts),
     ...planOfParts(parts),
+    ...storedFollowUps(parts),
     chunks: sourcesOf(parts)
       .slice(0, 20)
       .map((r) => ({

@@ -1472,6 +1472,22 @@ describe('sources people can open', () => {
     expect(bundle.sources[1]).not.toHaveProperty('url');
   });
 
+  it("a source of a conversation file or a kept document says it is the person's own (#1377)", () => {
+    const bundle = citationBundle([
+      {
+        chunkId: 'attached:abc:0',
+        title: 'Innspill',
+        document: 'attached:abc',
+        own: 'conversation',
+      },
+      { chunkId: 'k1#0', title: 'Eget dokument', document: 'k1', own: 'kept' },
+      { chunkId: 'd1', title: 'Årsrapport', document: 'd1' },
+    ]);
+
+    expect(bundle.sources.map((s) => s.own)).toEqual(['conversation', 'kept', undefined]);
+    expect(bundle.sources[1]?.title).toBe('Eget dokument');
+  });
+
   it('gives a source a url and a citations entry only when the link is http or https', () => {
     const bundle = citationBundle([
       { chunkId: 'attached:abc:0', title: 'vedtak.txt', document: 'attached:abc' },

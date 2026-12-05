@@ -231,6 +231,30 @@ const Source = z
       .describe(
         "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives.",
       ),
+    kind: z
+      .literal('lookup')
+      .optional()
+      .describe(
+        "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. The answer cites it `[N]` like a document when it uses its figures; uncited, it has no `index` and is listed after the answer's other sources.",
+      ),
+    credit: z
+      .object({
+        text: z
+          .string()
+          .describe("The credit the data's licence asks for, in the answer's language."),
+        licence: z.string().optional().describe("The licence's address."),
+        url: z.string().optional().describe("The data's own address."),
+      })
+      .optional()
+      .describe(
+        "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again.",
+      ),
+    own: z
+      .enum(['conversation', 'kept'])
+      .optional()
+      .describe(
+        "Present only on the person's own file: `conversation` for a file sent in this conversation, `kept` for a kept document or a project's document. Absent on answers stored before it was added.",
+      ),
   })
   .passthrough()
   .openapi('Source');
@@ -527,6 +551,10 @@ const StoredMessage = z
       .optional()
       .describe('Assistant messages: the figures under the answer, as it gave them.'),
     plan: ResearchPlan.optional().describe('Assistant messages that answered with a plan.'),
+    followUps: z
+      .array(z.string())
+      .optional()
+      .describe('Assistant messages: the follow-up questions written for the answer (ADR 0090).'),
     task: z
       .string()
       .optional()

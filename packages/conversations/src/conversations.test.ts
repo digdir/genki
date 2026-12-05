@@ -493,6 +493,22 @@ describe('conversation routes for frontends', () => {
     expect(answer).toMatchObject({ figures });
   });
 
+  it('returns the follow-up questions an answer was stored with', async () => {
+    const { send, store } = setup();
+    const { json } = await create(send, 'ka', 'u');
+    const owner = { tenant: '991825827', user: 'legacy-api-key|key-ka#u' };
+    const followUps = ['Hva med 2024?', 'Hvem har ansvaret?'];
+    await store.append(owner, json.conversation.id, {
+      role: 'assistant',
+      text: 'Ventetiden gikk ned.',
+      followUps,
+    });
+
+    const answer = (await messagesOf(send, json.conversation.id)).at(-1);
+
+    expect(answer).toMatchObject({ followUps });
+  });
+
   it('returns the cited words a stored marker carries', async () => {
     const { send, store } = setup();
     const { json } = await create(send, 'ka', 'u');

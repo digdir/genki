@@ -629,7 +629,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
 
     expect(response.status).toBe(200);
     expect(((await response.json()) as { skipped_documents?: unknown }).skipped_documents).toEqual([
-      { name: 'rapport.pdf', skipped_pages: [2, 3], skipped_images: 1 },
+      { name: 'rapport', skipped_pages: [2, 3], skipped_images: 1 },
     ]);
   });
 
@@ -741,7 +741,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
     );
     const read = await stored.parts;
 
-    expect(stored.reading).toEqual(['treg.pdf']);
+    expect(stored.reading).toEqual(['treg']);
     expect(read).toMatchObject({ code: 'document_conversion_timeout', status: 504 });
     expect(clock).toBe(2 * 60 * 1000);
     expect(new Set(slept)).toEqual(new Set([1000]));
@@ -760,7 +760,7 @@ describe('the one intake reads PDF and Word sent with a question', () => {
       .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
 
     expect(response.status).toBe(200);
-    expect(events[0]?.genai_reading).toEqual({ documents: ['rapport.pdf'] });
+    expect(events[0]?.genai_reading).toEqual({ documents: ['rapport'] });
     expect(typeof events[1]?.genai_task).toBe('string');
     expect(events.at(-1)?.choices).toMatchObject([{ finish_reason: 'stop' }]);
   });
@@ -1040,7 +1040,7 @@ describe('the reading step a question that waited on its files starts its run wi
 
     const reading = (await inputOf(booted))?.reading;
     expect(reading?.files).toEqual([
-      { name: 'rapport.pdf', by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 },
+      { name: 'rapport', by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 },
     ]);
     expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
   });
@@ -1051,7 +1051,7 @@ describe('the reading step a question that waited on its files starts its run wi
     expect((await sendPdf(booted.send)).status).toBe(200);
 
     const reading = (await inputOf(booted))?.reading;
-    expect(reading?.files).toEqual([{ name: 'rapport.pdf' }]);
+    expect(reading?.files).toEqual([{ name: 'rapport' }]);
     expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
   });
 

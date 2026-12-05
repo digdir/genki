@@ -28,6 +28,13 @@ export interface SourceDocument {
   publisher?: string | undefined;
   /** A host's own line under the title, instead of the block's. */
   meta?: readonly string[] | undefined;
+  /**
+   * A source from a tool's own data, not a document: its excerpt is «Oppslag N», its text Markdown
+   * that ends with the data's cite line and credit (#758).
+   */
+  kind?: 'lookup' | undefined;
+  /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
+  own?: 'conversation' | 'kept' | undefined;
 }
 
 export interface SourceSelection {

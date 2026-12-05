@@ -20,3 +20,4 @@ export * from './cell-support.js';
 export * from './claim-support.js';
 export * from './trajectory.js';
 export * from './golden-import.js';
+export * from './research.js';

@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-altinn-docs-tuned
-  name: Altinn Docs Tuned
+  name: Søk tilpasset Altinn-dokumentasjon
 spec:
-  purpose:
-    Round-5-tuned retrieval for the altinn-docs corpus. Phrase-only weights with strategy caps;
-    opt-in alternative to the general-purpose agent.
+  purpose: Søk justert for Altinns dokumentasjon.
   technique:
     origin: altinn-docs-tuned@1
     purpose: answer

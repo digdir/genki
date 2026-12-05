@@ -218,6 +218,18 @@ describe('sparring', () => {
     expect(String(out.models.seen[0]?.request.messages[0]?.content)).toContain('bulleted list');
   });
 
+  it('the service instructions and answer cap of the binding reach the refine step', async () => {
+    const out = await ask(
+      { refine: { ask: 'shorter', ...previous } },
+      ['Nav brukte KI [1].', supportsFirstOnly],
+      { serviceInstructions: 'Skriv for saksbehandlere.', answer: { maxTokens: 9000 } },
+    );
+
+    const request = out.models.seen[0]?.request;
+    expect(String(request?.messages[0]?.content)).toContain('Skriv for saksbehandlere.');
+    expect(request?.maxTokens).toBe(9000);
+  });
+
   it('a scope refine reads only the excerpts of that document type', async () => {
     const out = await ask({ refine: { ask: 'scope', scope: 'årsrapport', ...previous } }, [
       'Nav brukte KI [1].',

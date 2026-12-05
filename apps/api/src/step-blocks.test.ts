@@ -481,6 +481,30 @@ describe('recipes', () => {
     expect((await app.request(`/tenants/${tenant}/step-flows/recipes`)).status).toBe(401);
   });
 
+  it('a step flow offered under spec.listing is a technique, like one under the old spec.recipe', async () => {
+    const { app, platform } = await boot();
+    const shipped = parseYaml(readFileSync(join(flowsDir, 'compare-documents.yaml'), 'utf8')) as {
+      metadata: { id: string };
+      spec: Record<string, unknown>;
+    };
+    const { recipe, ...spec } = shipped.spec;
+    const listed = {
+      ...shipped,
+      metadata: { ...shipped.metadata, id: 'listed' },
+      spec: { ...spec, listing: recipe },
+    };
+    const published = await platform.definitions.publish(listed, 'kari', 'Teknikk', {});
+    expect(published.ok ? [] : published.errors).toEqual([]);
+
+    const res = await app.request(`/tenants/${tenant}/step-flows/techniques`, {
+      headers: { authorization: 'Bearer kari' },
+    });
+    const body = (await res.json()) as { recipes: { ref: string; title: unknown }[] };
+    expect(body.recipes).toEqual([
+      expect.objectContaining({ ref: 'listed@1', title: (recipe as { title: unknown }).title }),
+    ]);
+  });
+
   it('a step flow has one phase per step, in the order of the steps', async () => {
     const { platform } = await boot();
     await publishShipped(platform);

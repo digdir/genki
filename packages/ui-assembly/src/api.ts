@@ -385,6 +385,10 @@ interface WireSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** `lookup` for a source from a tool's own data, «Oppslag N» in «Kilder» (#758). */
+  kind?: string;
+  /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
+  own?: unknown;
 }
 
 interface ApiChunk {
@@ -413,6 +417,7 @@ interface ApiMessage {
   plan?: unknown;
   failure?: { code?: unknown };
   runState?: unknown;
+  followUps?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -445,6 +450,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publishedAt ? { publishedAt } : {}),
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
+    ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+    ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
       const heading: unknown = e.heading;
@@ -571,6 +578,13 @@ export const steeringOf = (input: unknown): TurnSteering | undefined => {
   return plan || refine ? { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } : undefined;
 };
 
+export const followUpsField = (raw: unknown) => {
+  const followUps = Array.isArray(raw)
+    ? raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '').slice(0, 3)
+    : [];
+  return followUps.length ? { followUps } : {};
+};
+
 export const planField = (raw: unknown) => {
   const plan = planOf(raw);
   return plan ? { plan } : {};
@@ -593,6 +607,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
     ...planField(message.plan),
+    ...followUpsField(message.followUps),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));

@@ -333,6 +333,7 @@ export class PostgresConversationStore implements ConversationStore {
       ...(input.markers?.length ? { markers: input.markers } : {}),
       ...(input.figures?.length ? { figures: input.figures } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.followUps?.length ? { followUps: input.followUps } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),

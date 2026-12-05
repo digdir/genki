@@ -2,7 +2,7 @@
 
 Status: proposed, 2026-11-02 (partly built: the package and Approach, used in the workspace; the package's rules and their lint, 2026-11-10; the components from #403 to #413, 2026-11-11; a playground, the Frontend tab of the portal's Prøveområdet, 2026-11-23; the workspace retired, the hosted assistant (ADR 0061) draws a published service with them through `@genai/ui-assembly`, 2026-11-26)
 
-Not built yet: projects, notes, and the builder's preview drawing the real components.
+Not built yet: notes, and the builder's preview drawing the real components. Projects are built ([#1188](https://github.com/digdir/genki/issues/1188)): the Prosjekter block in `packages/ui-blocks/src/projects`, whose «Egne dokumenter» the hosted assistant shows only where the service's interface says `projectDocuments`, that is where `uploads.projectDocuments` is on (left out, it follows `uploads.kept`) and the technique searches. A service owner turns them on with «Dokumenter i prosjekter», and a person's «Dine dokumenter» with «Brukernes egne dokumenter», both under «Valg for Samtale» in Utforming and in Oppsett's «Flere innstillinger» ([#1374](https://github.com/digdir/genki/issues/1374)).
 
 Decided in their own records: how an answer's footnotes cite excerpts (ADR 0052); and the layout format and the package that fetches, `@genai/ui-assembly` (ADR 0054).
 
