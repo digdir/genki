@@ -3,6 +3,7 @@ import { defineNamespace } from '@genai/i18n';
 export const audit = defineNamespace({
   targetVersion: 'versjon {version}',
   actionServicePublish: 'Publiserte tjeneste',
+  actionServicePublishEarlierRun: 'Publiserte uten ny kvalitetsmåling',
   actionServiceShare: 'Delte tjeneste',
   actionSettingSet: 'Endret innstilling',
   actionSettingPin: 'Låste standardversjon',

@@ -139,7 +139,11 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   enrichmentTask?: TrackedWork;
   /** Runs a direct dataset search as a kernel task, so its embedding counts like a run's (#678). */
   datasetSearchTask?: TrackedWork;
-  publishCheck?(definition: unknown, publisher: string): Promise<ValidationError[]>;
+  publishCheck?(
+    definition: unknown,
+    publisher: string,
+    files?: Record<string, string>,
+  ): Promise<ValidationError[]>;
   tasks: TaskIndex;
   inbox?(viewer: Principal): Promise<InboxItem[]>;
   task(id: string): Promise<Task | undefined>;

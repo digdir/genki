@@ -14,6 +14,7 @@ import './operate/operate.css';
 
 export const actionKey: Record<string, PlainKey> = {
   'platform.service.publish': 'audit.actionServicePublish',
+  'platform.service.publish.earlier-run': 'audit.actionServicePublishEarlierRun',
   'platform.service.share': 'audit.actionServiceShare',
   'platform.setting.set': 'audit.actionSettingSet',
   'platform.setting.pin': 'audit.actionSettingPin',

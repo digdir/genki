@@ -8,6 +8,12 @@ import {
   type PlacedBlock,
   type Zone,
 } from '@genai/ui-blocks/builder';
+import type { ServiceSpec } from '../../data/service-definition';
+import {
+  instructionsByLanguageOf,
+  languageInstructionsOf,
+  sharedInstructionsOf,
+} from '../../data/service-languages';
 import type { PlainKey, T } from '../../i18n';
 import { sameValue, type DraftChange } from '../services/setup-diff';
 import { startTemplate } from '../services/blocks/layoutStore';
@@ -145,29 +151,79 @@ const gateChanges = (
 
 const isSourceRule = (c: DraftChange) => c.topic === 'guard' && c.subject === 'require-sources';
 
+const specOf = (definition: { spec: unknown } | undefined) =>
+  definition?.spec as ServiceSpec | undefined;
+
+export const ownInstructionsOf = (spec: ServiceSpec | undefined) =>
+  spec
+    ? [
+        sharedInstructionsOf(spec),
+        ...Object.values(instructionsByLanguageOf(spec)),
+        ...Object.values(languageInstructionsOf(spec)),
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    : '';
+
+const instructionKeys = new Set(['instructions', 'examples', 'languageInstructions']);
+
+const techniqueOf = (spec: ServiceSpec | undefined) => {
+  if (!spec?.strategy) return undefined;
+  const config = Object.fromEntries(
+    Object.entries(spec.strategy.config).filter(([k]) => !instructionKeys.has(k)),
+  );
+  return { ...spec.strategy, config };
+};
+
+const withInstructionChanges = (
+  changes: DraftChange[],
+  before: { spec: unknown } | undefined,
+  after: { spec: unknown } | undefined,
+): DraftChange[] => {
+  const was = specOf(before);
+  const now = specOf(after);
+  if (!was?.strategy || !now?.strategy) return changes;
+  const techniqueChanged = !sameValue(techniqueOf(was), techniqueOf(now));
+  const ownChanged = !sameValue(languageInstructionsOf(was), languageInstructionsOf(now));
+  const kept = changes.filter((c) => c.topic !== 'strategy' || techniqueChanged);
+  const listed =
+    ownChanged && !kept.some((c) => c.topic === 'instructions')
+      ? [
+          ...kept,
+          { area: 'purpose' as const, topic: 'instructions' as const, kind: 'changed' as const },
+        ]
+      : kept;
+  return listed.map((c) =>
+    c.topic === 'instructions'
+      ? { ...c, before: ownInstructionsOf(was), after: ownInstructionsOf(now) }
+      : c,
+  );
+};
+
 /** The v3 change list: design elements, quality requirements and the source rule by name. */
 export const v3Changes = (
   changes: DraftChange[],
   before: { spec: unknown } | undefined,
   after: { spec: unknown } | undefined,
 ): DraftChange[] =>
-  withDesignChanges(changes, before, after).flatMap((c): DraftChange[] =>
-    c.topic === 'quality'
-      ? (() => {
-          const named = gateChanges(before, after);
-          return named.length ? named : [c];
-        })()
-      : isSourceRule(c)
-        ? [
-            {
-              area: 'guards',
-              topic: 'sourceRule',
-              kind: c.kind,
-              before: c.kind === 'added' ? 'off' : 'on',
-              after: c.kind === 'removed' ? 'off' : 'on',
-            },
-          ]
-        : [c],
+  withDesignChanges(withInstructionChanges(changes, before, after), before, after).flatMap(
+    (c): DraftChange[] =>
+      c.topic === 'quality'
+        ? (() => {
+            const named = gateChanges(before, after);
+            return named.length ? named : [c];
+          })()
+        : isSourceRule(c)
+          ? [
+              {
+                area: 'guards',
+                topic: 'sourceRule',
+                kind: c.kind,
+                before: c.kind === 'added' ? 'off' : 'on',
+                after: c.kind === 'removed' ? 'off' : 'on',
+              },
+            ]
+          : [c],
   );
 
 export const sourceRuleValue = (t: T, value: string | undefined) =>

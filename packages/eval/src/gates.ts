@@ -219,6 +219,7 @@ export interface PublishGateInput {
   judgeAgreement?: Map<string, number>;
   bootstrap?: BootstrapOptions;
   advisoryJudge?: (judge: string) => boolean;
+  countsCandidateRun?: (run: EvalRun) => boolean;
 }
 
 export interface PublishDecision {
@@ -226,6 +227,7 @@ export interface PublishDecision {
   refused: string[];
   advisory: string[];
   results: GateResult[];
+  runs: { testSet: string; run: string }[];
 }
 
 const latestBySet = async (
@@ -234,12 +236,18 @@ const latestBySet = async (
   service: string,
   subject: string,
   testSets: string[],
+  counts: (run: EvalRun) => boolean = () => true,
 ) => {
   const found = new Map<string, EvalRun>();
   for (const testSet of testSets) {
     const latest = (await runs.list({ tenant, service, subject, testSet })).find(
       // A run of a few marked cases does not show how the whole test set does.
-      (s) => runState(s.run) === 'completed' && !s.run.tested?.selected,
+      (s) =>
+        runState(s.run) === 'completed' &&
+        !s.run.tested?.selected &&
+        !s.run.tested?.split &&
+        !s.run.tested?.variant &&
+        counts(s.run),
     );
     if (latest) found.set(testSet, latest.run);
   }
@@ -248,13 +256,14 @@ const latestBySet = async (
 
 export const publishGate = async (input: PublishGateInput): Promise<PublishDecision> => {
   if (input.evaluation.gates.length === 0)
-    return { allow: true, refused: [], advisory: [], results: [] };
+    return { allow: true, refused: [], advisory: [], results: [], runs: [] };
   const candidate = await latestBySet(
     input.runs,
     input.tenant,
     input.service,
     input.candidate,
     input.evaluation.testSets,
+    input.countsCandidateRun,
   );
   const baseline = input.baseline
     ? await latestBySet(
@@ -280,5 +289,6 @@ export const publishGate = async (input: PublishGateInput): Promise<PublishDecis
     refused: outcome.results.filter((r) => !r.pass && r.blocking).map(label),
     advisory: outcome.results.filter((r) => !r.pass && !r.blocking).map(label),
     results: outcome.results,
+    runs: [...candidate].map(([testSet, run]) => ({ testSet, run: run.id })),
   };
 };
