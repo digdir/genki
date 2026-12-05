@@ -51,6 +51,19 @@
       },
       "strategies": ["agent-loop", "step-flow"],
       "needs": []
+    },
+    {
+      "ref": "stortinget@1",
+      "name": {
+        "nb": "Stortinget",
+        "en": "Stortinget"
+      },
+      "description": {
+        "nb": "Stortingets saker med komité og voteringer, og skriftlige spørsmål med statsrådens svar, fra data.stortinget.no.",
+        "en": "Stortinget's cases with their committee and votes, and written questions with the minister's answer, from data.stortinget.no."
+      },
+      "strategies": ["agent-loop", "step-flow"],
+      "needs": []
     }
   ]
 }

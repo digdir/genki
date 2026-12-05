@@ -200,6 +200,8 @@ import { serviceFactsLookup, type ServiceFactsDeps } from './service-facts.js';
 import { stateOrganisationTool } from './state-organisation-tool.js';
 import { MemoryStateAccounts, type StateAccountsStore } from './state-accounts-store.js';
 import { stateAccountsTool } from './state-accounts-tool.js';
+import { MemoryStortinget, type StortingetStore } from './stortinget-store.js';
+import { stortingetTool } from './stortinget-tool.js';
 import { platformTools } from './platform-tools.js';
 import { createGuardrailRuleRegistry, resolveRules } from './scoped-registry.js';
 import {
@@ -361,6 +363,8 @@ export interface RuntimeInput {
   sendKeptRead?: (job: KeptJob) => Promise<unknown>;
   /** The stored copy of DFØ's state accounts that state-accounts@1 sums (ADR 0082); in memory when left out. */
   stateAccounts?: StateAccountsStore;
+  /** The stored copy of Stortinget's cases and written questions that stortinget@1 reads (ADR 0082); in memory when left out. */
+  stortinget?: StortingetStore;
   knowledgeGuard?: () => void;
   /** Search engines beside the built-in ones, such as a test's in-memory engine. */
   knowledgeEngines?: { adapter: KnowledgeAdapter; writer: IndexWriterAdapter }[];
@@ -744,6 +748,7 @@ export const createRuntime = async (input: RuntimeInput) => {
     }),
   );
   tools.register(stateAccountsTool({ store: input.stateAccounts ?? new MemoryStateAccounts() }));
+  tools.register(stortingetTool({ store: input.stortinget ?? new MemoryStortinget() }));
   const connections = input.connections ?? new InMemoryConnections();
   const toolSourceOptions = {
     registry: connections,

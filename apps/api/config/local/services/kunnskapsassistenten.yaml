@@ -40,7 +40,7 @@ spec:
     retrieval: { maxPerDocument: 10, rerank: { maxChunkLength: 4500, windowing: false } }
   model: { primary: foundry-openai/gpt-5.6-terra, residency: global }
   # The state's organisation from Enhetsregisteret (ADR 0058), and what the state spent from DFØ's accounts (ADR 0082).
-  tools: [state-organisation@1, state-accounts@1]
+  tools: [state-organisation@1, state-accounts@1, stortinget@1]
   exposure: { chat: true, mcp: true, openai: true, rest: true, a2a: true }
   interface:
     layout:
