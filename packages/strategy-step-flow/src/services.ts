@@ -17,6 +17,8 @@ export interface FlowChunk {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
   score?: number;
   rerankScore?: number;
 }

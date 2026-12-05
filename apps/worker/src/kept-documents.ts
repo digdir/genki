@@ -35,7 +35,14 @@ export interface KeptChunkWriter {
     scope: string;
     document: string;
     model?: string;
-    chunks: { id: string; position: number; page?: number; text: string; vector?: number[] }[];
+    chunks: {
+      id: string;
+      position: number;
+      page?: number;
+      text: string;
+      headingPath?: string[];
+      vector?: number[];
+    }[];
   }): Promise<void>;
   remove(tenant: string, document: string): Promise<void>;
 }
@@ -153,6 +160,7 @@ export const readKeptDocument = async (deps: KeptReadDeps, job: KeptJob, signal:
       position,
       text: piece.text,
       ...(piece.page === undefined ? {} : { page: piece.page }),
+      ...(piece.headingPath ? { headingPath: piece.headingPath } : {}),
       ...(embedded?.vectors[position] ? { vector: embedded.vectors[position] } : {}),
     })),
   });
@@ -202,6 +210,7 @@ const writeConversationFile = async (
       position,
       text: chunk.text,
       ...(chunk.page === undefined ? {} : { page: chunk.page }),
+      ...(chunk.headingPath ? { headingPath: chunk.headingPath } : {}),
       ...(chunk.vector ? { vector: chunk.vector } : {}),
     })),
   });

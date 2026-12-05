@@ -27,6 +27,7 @@
     "@genai/hooks": "0.0.0",
     "@genai/i18n": "0.0.0",
     "@genai/identity": "0.0.0",
+    "@genai/ingest": "0.0.0",
     "@genai/jobs": "0.0.0",
     "@genai/kernel": "0.0.0",
     "@genai/operations": "0.0.0",

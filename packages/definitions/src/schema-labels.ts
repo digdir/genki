@@ -431,8 +431,12 @@ const serviceNb = {
     help: 'Personen kan legge ved filer i en samtale. En fil som er for lang til å leses hel, blir søkt i.',
   },
   'spec.uploads.kept': {
-    label: 'Søk i brukerens egne dokumenter',
-    help: 'Hver person får svar fra dokumentene de selv har lagret under «Dine dokumenter».',
+    label: 'Brukernes egne dokumenter',
+    help: 'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
+  },
+  'spec.uploads.projectDocuments': {
+    label: 'Dokumenter i prosjekter',
+    help: 'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter. Står det ikke, følger det Brukernes egne dokumenter.',
   },
   'spec.uploads.keptTurns': {
     label: 'Vis svar fra egne dokumenter til administratorer',
@@ -600,8 +604,12 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
     help: 'The person can attach files in a conversation. A file too long to read whole is searched.',
   },
   'spec.uploads.kept': {
-    label: "Search the user's own documents",
-    help: 'Each person gets answers from the documents they kept under «Your documents».',
+    label: "Users' own documents",
+    help: 'Each signed-in person can keep their own documents under «Your documents». The service searches them only when the person asks in the published service, not in Try. Only the person sees the documents, and they are the same in every service in the organisation that has this on.',
+  },
+  'spec.uploads.projectDocuments': {
+    label: 'Documents in projects',
+    help: "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's conversations, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects. Left out, it follows Users' own documents.",
   },
   'spec.uploads.keptTurns': {
     label: 'Show answers from own documents to admins',
@@ -745,7 +753,12 @@ const flowNb = {
   },
   default: { label: 'Standardverdi' },
   repeat: { label: 'Gjenta' },
-  'repeat.until': { label: 'Gjenta til', help: 'Et uttrykk som avslutter gjentakelsen.' },
+  'repeat.until': {
+    label: 'Gjenta til',
+    help: 'Et uttrykk, eller delspørsmål som alle må ha en kilde.',
+  },
+  'repeat.until.covered': { label: 'Delspørsmålene' },
+  'repeat.until.sources': { label: 'Kildene' },
   'repeat.max': { label: 'Flest runder' },
   forEach: { label: 'For hvert element' },
   'forEach.in': { label: 'Listen' },
@@ -782,6 +795,7 @@ const flowNb = {
   'spec.technique.presets.off': { label: 'Steg som er av' },
   'spec.technique.presets.settings': { label: 'Innstillinger' },
   'spec.technique.presets.models': { label: 'Modeller' },
+  'spec.technique.presets.rounds': { label: 'Flest søkerunder' },
   'spec.technique.presets.budget': { label: 'Budsjett' },
   'spec.technique.presets.budget.seconds': { label: 'Flest sekunder' },
   'spec.technique.presets.budget.kr': { label: 'Flest kroner' },
@@ -846,7 +860,12 @@ const flowEn: Record<keyof typeof flowNb, LabelText> = {
   },
   default: { label: 'Default value' },
   repeat: { label: 'Repeat' },
-  'repeat.until': { label: 'Repeat until', help: 'An expression that ends the repetition.' },
+  'repeat.until': {
+    label: 'Repeat until',
+    help: 'An expression, or sub-questions that must all have a source.',
+  },
+  'repeat.until.covered': { label: 'The sub-questions' },
+  'repeat.until.sources': { label: 'The sources' },
   'repeat.max': { label: 'Most rounds' },
   forEach: { label: 'For each item' },
   'forEach.in': { label: 'The list' },
@@ -883,6 +902,7 @@ const flowEn: Record<keyof typeof flowNb, LabelText> = {
   'spec.technique.presets.off': { label: 'Steps switched off' },
   'spec.technique.presets.settings': { label: 'Settings' },
   'spec.technique.presets.models': { label: 'Models' },
+  'spec.technique.presets.rounds': { label: 'Most search rounds' },
   'spec.technique.presets.budget': { label: 'Budget' },
   'spec.technique.presets.budget.seconds': { label: 'Most seconds' },
   'spec.technique.presets.budget.kr': { label: 'Most kroner' },

@@ -23,7 +23,7 @@ interface KnowledgeConfig {
 export interface RuntimeConfig {
   model?: { primary?: string; tenant?: string; roles?: { planner?: string } };
   knowledge?: KnowledgeConfig;
-  uploads?: { kept?: boolean; conversation?: boolean };
+  uploads?: { kept?: boolean; projectDocuments?: boolean; conversation?: boolean };
 }
 
 export const hasDataset = (config: RuntimeConfig) => (config.knowledge?.datasets ?? []).length > 0;

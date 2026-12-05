@@ -1,6 +1,7 @@
 export * from './chunk-document.js';
 export * from './parts-section.js';
 export * from './document-pieces.js';
+export * from './document-name.js';
 export * from './parts-unit.js';
 export * from './chunking.js';
 export * from './converter.js';
@@ -40,3 +41,6 @@ export * from './docling-parts.js';
 export * from './heading-levels.js';
 export * from './docling-output.js';
 export * from './text-layer-parts.js';
+export * from './cellar.js';
+export * from './cellar-pacer.js';
+export * from './cellar-xhtml.js';

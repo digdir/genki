@@ -12,7 +12,13 @@ const people: Record<string, Principal> = {
 };
 
 const path = `/tenants/${digdir}/definitions/tools`;
-const refs = ['service-facts@1', 'source-facts@1', 'state-accounts@1', 'state-organisation@1'];
+const refs = [
+  'service-facts@1',
+  'source-facts@1',
+  'state-accounts@1',
+  'state-organisation@1',
+  'stortinget@1',
+];
 
 const portalMock = (file: string) =>
   JSON.parse(
@@ -60,6 +66,7 @@ describe('the platform tool listing', () => {
       'service-facts@1': [['agent-loop', 'step-flow'], []],
       'state-organisation@1': [['agent-loop', 'step-flow'], []],
       'state-accounts@1': [['agent-loop', 'step-flow'], []],
+      'stortinget@1': [['agent-loop', 'step-flow'], []],
     });
   });
 

@@ -85,6 +85,7 @@ const setUp = async (
         document: job.document,
         position: 0,
         page: 118,
+        headingPath: ['3 Økonomi'],
         text: 'Driftsresultatet var 42 millioner.',
         score: 1,
       });
@@ -109,11 +110,56 @@ describe('a conversation file too big for the prompt', () => {
     const port = await conversationKnowledge(context(), config, deps);
     const { hits } = (await port?.search({ query: 'driftsresultat' })) ?? { hits: [] };
 
-    expect(hits.map((h) => [h.title, h.fields?.page])).toEqual([['arsrapport-2024.pdf', 118]]);
+    // Stored by its file name before #1377, it is shown by its cleaned name.
+    expect(hits.map((h) => [h.title, h.fields?.page])).toEqual([['arsrapport 2024', 118]]);
     expect(embedded).toEqual([{ task: 'task-1', texts: ['Driftsresultatet var 42 millioner.'] }]);
     expect(
       await blobs.head({ tenant: digdir, path: `${folder('u1')}/${conversationChunksName}` }),
     ).toBeTruthy();
+  });
+
+  it('a searched piece keeps its heading path to the card (#1377)', async () => {
+    const { deps } = await setUp();
+    const port = await conversationKnowledge(context(), config, deps);
+    const { hits } = (await port?.search({ query: 'driftsresultat' })) ?? { hits: [] };
+
+    expect(hits.map((h) => h.fields?.headingPath)).toEqual([['3 Økonomi']]);
+  });
+
+  it("a source of a searched conversation file says it is the person's own (#1377)", async () => {
+    const { deps } = await setUp();
+    const port = await conversationKnowledge(context(), config, deps);
+    const { hits } = (await port?.search({ query: 'driftsresultat' })) ?? { hits: [] };
+
+    expect(hits.map((h) => h.fields?.own)).toEqual(['conversation']);
+  });
+
+  it('a searched file stored by its readable name keeps that name on its hits (#1377)', async () => {
+    const { deps, store } = await setUp();
+    await store.addConversationFile(digdir, {
+      id: '0b6c7a52-4a7e-4c9b-9a51-2f7d3c1e8a10',
+      conversation: 'samtale-1',
+      folder: folder('u2'),
+      name: 'Innspill til KI-strategien',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    deps.reads = {
+      ...deps.reads,
+      range: async () => [
+        {
+          id: 'x#0',
+          scope: 'conversation:samtale-1',
+          document: '0b6c7a52-4a7e-4c9b-9a51-2f7d3c1e8a10',
+          position: 0,
+          text: 'Vi støtter strategien.',
+          score: 0,
+        },
+      ],
+    };
+    const again = await conversationKnowledge(context(), config, deps);
+    const [hit] = (await again?.range?.('0b6c7a52-4a7e-4c9b-9a51-2f7d3c1e8a10', 0, 1)) ?? [];
+    expect(hit?.title).toBe('Innspill til KI-strategien');
   });
 
   it('a thread id from A2A or MCP reaches the files of no conversation', async () => {
@@ -180,15 +226,15 @@ describe('a conversation file too big for the prompt', () => {
     });
 
     expect(await titles(annen)).toEqual({
-      search: ['budsjett.pdf'],
-      fetch: ['budsjett.pdf'],
+      search: ['budsjett'],
+      fetch: ['budsjett'],
       range: [],
     });
     expect(embedded).toEqual([]);
     expect(await titles(await conversationKnowledge(context(), config, deps))).toEqual({
-      search: ['arsrapport-2024.pdf'],
-      fetch: ['arsrapport-2024.pdf'],
-      range: ['arsrapport-2024.pdf'],
+      search: ['arsrapport 2024'],
+      fetch: ['arsrapport 2024'],
+      range: ['arsrapport 2024'],
     });
   });
 

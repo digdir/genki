@@ -231,13 +231,15 @@ export const serviceSpec = z.strictObject({
   // question, kept for that conversation; one too big for the prompt is searched there (#1170). It
   // means what `knowledge.runtimeDocuments` means, which is read the same way until a later release
   // drops it; it takes every type genki reads, whatever `input.accepts` says (#1312). `kept`: the service searches each
-  // person's own kept documents («Dine dokumenter») beside its datasets. `keptTurns`: whether
-  // colleagues with Administrere tjenester see the question and answer of a turn that read one;
-  // operators and trace sinks never do.
+  // person's own kept documents («Dine dokumenter») beside its datasets. `projectDocuments`: the
+  // documents a person keeps in their projects are searched in that project's threads (#1374); left
+  // out, it follows `kept`, as before it existed. `keptTurns`: whether colleagues with Administrere
+  // tjenester see the question and answer of a turn that read one; operators and trace sinks never do.
   uploads: z
     .strictObject({
       conversation: z.boolean().default(false),
       kept: z.boolean().default(false),
+      projectDocuments: z.boolean().optional(),
       keptTurns: z.enum(['hidden', 'visible']).default('hidden'),
     })
     .optional(),
@@ -327,6 +329,18 @@ export const serviceDefinition = z.strictObject({
 
 const onError = z.enum(['stop', 'skip', 'use-default']);
 
+export interface CoveredUntil {
+  covered: string;
+  sources: string;
+}
+
+export type RepeatUntil = string | CoveredUntil;
+
+export const isCoveredUntil = (until: RepeatUntil): until is CoveredUntil =>
+  typeof until === 'object';
+
+export const maxPresetRounds = 10;
+
 export interface FlowStep {
   id: string;
   name?: string | undefined;
@@ -335,7 +349,7 @@ export interface FlowStep {
   params?: Record<string, unknown> | undefined;
   onError?: 'stop' | 'skip' | 'use-default' | undefined;
   default?: unknown;
-  repeat?: { until: string; max: number; steps: FlowStep[] } | undefined;
+  repeat?: { until: RepeatUntil; max: number; steps: FlowStep[] } | undefined;
   forEach?: { in: string; as: string; steps: FlowStep[] } | undefined;
   switchOn?: string | undefined;
   cases?: { when: unknown; steps: FlowStep[] }[] | undefined;
@@ -374,7 +388,10 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
       default: z.unknown().optional(),
       repeat: z
         .strictObject({
-          until: z.string().min(1),
+          until: z.union([
+            z.string().min(1),
+            z.strictObject({ covered: z.string().min(1), sources: z.string().min(1) }),
+          ]),
           max: z.number().int().min(1).max(100),
           steps: z.array(flowStep).min(1),
         })
@@ -441,6 +458,7 @@ export const techniquePreset = z.strictObject({
   settings: z.record(z.string().min(1), z.unknown()).optional(),
   models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
   fills: slotFills.optional(),
+  rounds: z.number().int().min(1).max(maxPresetRounds).optional(),
   budget: z
     .strictObject({
       seconds: z.number().int().min(10).max(600).optional(),

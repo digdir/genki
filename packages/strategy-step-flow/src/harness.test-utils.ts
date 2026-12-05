@@ -1,4 +1,11 @@
-import { textPart, type Event, type Input, type Part, type Principal } from '@genai/contracts';
+import {
+  textPart,
+  type Event,
+  type Input,
+  type Part,
+  type Principal,
+  type Usage,
+} from '@genai/contracts';
 import { readFileSync } from 'node:fs';
 import {
   stepFlowDefinition,
@@ -141,6 +148,8 @@ export interface RunOptions {
   blocks?: BlockRegistry;
   fallback?: boolean;
   steering?: TurnSteering;
+  now?: () => Date;
+  budget?: Usage;
 }
 
 export const setup = (options: RunOptions) => {
@@ -148,7 +157,7 @@ export const setup = (options: RunOptions) => {
   const strategy = createStepFlow({
     blocks: options.blocks ?? builtinBlocks(),
     flows: (ref, owner) => (owner === tenant ? byRef.get(ref) : undefined),
-    now: () => new Date('2026-10-06T10:00:00Z'),
+    now: options.now ?? (() => new Date('2026-10-06T10:00:00Z')),
     ...(options.retrieval ? { retrieval: options.retrieval.factory } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
     ...(options.agentSettings ? { agentSettings: options.agentSettings } : {}),
@@ -173,6 +182,7 @@ export const setup = (options: RunOptions) => {
           oversight: { interrupts: true, riskClass: 'limited', aiDisclosure: 'KI' },
         },
         strategy: { id: 'step-flow', version: '1' },
+        ...(options.budget ? { budget: options.budget } : {}),
         config: {
           strategy: { flow: options.entry, ...options.strategy },
           model: {
