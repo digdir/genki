@@ -1148,8 +1148,8 @@ export const demosMock = (
           {
             service: 'kunnskapsassistenten',
             name: 'Kunnskapsassistenten',
-            hostname: 'kunnskap.apps.genki-test.digdir.cloud',
-            origin: 'https://kunnskap.apps.genki-test.digdir.cloud',
+            hostname: 'kunnskap.apps.genki.digdir.cloud',
+            origin: 'https://kunnskap.apps.genki.digdir.cloud',
             environment: 'prod',
           },
         ],

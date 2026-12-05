@@ -97,14 +97,38 @@ describe('feature flags in the portal', () => {
     );
   });
 
-  it('offers the new service page and Katalog under Nye funksjoner with its own name', async () => {
+  it('offers the new service page under Nye funksjoner with its own name', async () => {
     await renderAt('#/profile', withFlags({ tenant: { serviceV3: true } }));
     const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    const item = (
-      await within(region).findByRole('heading', { name: 'Ny tjenesteside og Katalog' })
-    ).closest('li') as HTMLElement;
+    const item = (await within(region).findByRole('heading', { name: 'Ny tjenesteside' })).closest(
+      'li',
+    ) as HTMLElement;
     expect(await within(item).findByText('På for hele virksomheten')).toBeTruthy();
     expect(region.textContent).not.toMatch(/serviceV3/);
+  });
+
+  it('says the new Katalog also turns on the new service page', async () => {
+    await renderAt('#/profile', withFlags({}));
+    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+    const item = (
+      await within(region).findByRole('heading', { name: 'Ny Katalog og prøveområde' })
+    ).closest('li') as HTMLElement;
+    expect(item.textContent).toMatch(/Slår også på ny tjenesteside/);
+  });
+
+  it('shows the new service page as on when the new Katalog turns it on', async () => {
+    await renderAt('#/profile', withFlags({ tenant: { serviceV4: true } }));
+    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+    const item = (await within(region).findByRole('heading', { name: 'Ny tjenesteside' })).closest(
+      'li',
+    ) as HTMLElement;
+    expect(await within(item).findByText('På med Ny Katalog og prøveområde')).toBeTruthy();
+  });
+
+  it('does not promise every member a switch for the whole organisation in the lead', async () => {
+    await renderAt('#/profile', withFlags({}));
+    const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
+    expect(region.textContent).not.toMatch(/for hele virksomheten/);
   });
 
   it('turns a flag on for the person alone and says it is on for you', async () => {

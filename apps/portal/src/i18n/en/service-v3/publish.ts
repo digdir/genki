@@ -7,6 +7,8 @@ export const v3Publish = defineNamespace({
   changesTitle: 'Changes',
   allTogether: 'Everything below goes out together.',
   noChanges: 'The test edition is the same as the one in use.',
+  firstPublish: 'First publish. Everything in the test edition goes live.',
+  technique: 'Technique',
   added: { one: '+1 line', other: '+{count} lines' },
   removed: { one: '−1 line', other: '−{count} lines' },
   becomes: 'becomes',
@@ -22,6 +24,8 @@ export const v3Publish = defineNamespace({
     other: '{count} test questions · measured {when}, before the last change',
   },
   publishAnyway: 'Measured before the last change. You can publish anyway.',
+  noRunNeeded: 'These changes do not affect answers, so no new run is needed.',
+  sameAsEarlier: 'The answers match an earlier published version, so no new run is needed.',
   gateRefused:
     'The test edition does not meet a quality requirement, or is not measured after the last change.',
   gateRefusedNamed: 'The requirement «{gate}» is not met, or not measured after the last change.',

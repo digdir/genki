@@ -664,3 +664,38 @@ textarea.v3-setup-instr-big {
 .v3-setting-details.v3-setup-instr-builtin {
   margin-inline-start: 0;
 }
+
+.v3-setup-examples {
+  display: grid;
+  gap: var(--ds-size-3);
+  justify-items: start;
+}
+
+.v3-setup-example {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--ds-size-2);
+  align-items: end;
+  width: 100%;
+}
+
+@container v3-main (max-width: 560px) {
+  .v3-setup-example {
+    grid-template-columns: 1fr;
+  }
+}
+
+.v3-setup-run-models {
+  display: grid;
+  gap: var(--ds-size-4);
+  margin-block-start: var(--ds-size-3);
+}
+
+.v3-setup-run-group {
+  display: grid;
+  gap: var(--ds-size-2);
+}
+
+.v3-setup-draft-row {
+  margin: 0;
+}

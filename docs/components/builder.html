@@ -210,9 +210,9 @@
                       <code>feedback</code> (off; needs <code>channel:feedback</code>),
                       <code>variantPicker</code> (needs <code>service:variants</code>),
                       <code>attachments</code> («Filer i samtalen»: not a layout setting but the
-                      definition's <code>spec.uploads.conversation</code>, offered where the
-                      strategy searches: <code>agent-loop</code>, <code>rag-single-shot</code> and
-                      <code>step-flow</code>)
+                      definition's <code>spec.uploads.conversation</code>, offered for every
+                      strategy but <code>remote-agent</code>; where the strategy does not search, a
+                      file too long to read whole is refused)
                     </td>
                   </tr>
                   <tr>
@@ -506,8 +506,10 @@
                 under «Valg for Samtale», on with <code>uploads.conversation</code> or the old
                 <code>knowledge.runtimeDocuments</code> (<code>takesConversationFiles</code> in
                 <code>@genai/definitions</code>), and writes <code>uploads.conversation</code>;
-                turned off, it turns the old field off too. Where the strategy cannot search, it
-                says so instead of a switch.
+                turned off, it turns the old field off too. Every strategy but
+                <code>remote-agent</code> gets the switch; where the strategy cannot search, its
+                description says a file too long to read whole is refused, and for a remote agent it
+                says why there is no switch.
               </li>
             </ul>
           </div>

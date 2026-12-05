@@ -7,6 +7,8 @@ export const v3Publish = defineNamespace({
   changesTitle: 'Endringer',
   allTogether: 'Alt under går ut samtidig.',
   noChanges: 'Testutgaven er lik den i bruk.',
+  firstPublish: 'Første publisering. Alt i testutgaven tas i bruk.',
+  technique: 'Teknikk',
   added: { one: '+1 linje', other: '+{count} linjer' },
   removed: { one: '−1 linje', other: '−{count} linjer' },
   becomes: 'blir',
@@ -19,6 +21,9 @@ export const v3Publish = defineNamespace({
     other: '{count} testspørsmål · målt {when}, før siste endring',
   },
   publishAnyway: 'Målt før siste endring. Du kan publisere likevel.',
+  noRunNeeded: 'Endringene påvirker ikke svarene, så det trengs ingen ny måling.',
+  sameAsEarlier:
+    'Svarene er de samme som i en tidligere publisert utgave, så det trengs ingen ny måling.',
   gateRefused: 'Testutgaven når ikke et kvalitetskrav, eller er ikke målt etter siste endring.',
   gateRefusedNamed: 'Kravet «{gate}» er ikke nådd, eller ikke målt etter siste endring.',
   blockersTitle: 'Må fikses før publisering',

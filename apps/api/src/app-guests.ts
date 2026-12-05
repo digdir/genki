@@ -1,12 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Principal } from '@genai/contracts';
 import type { ConversationStore, UserProjectStore } from '@genai/conversations';
+import { isInternalService, type DefinitionStore } from '@genai/definitions';
 import {
   guestModes,
   loginModeOf,
   maxGuestRunsAtOnce,
   type LoginMode,
   type ClientDefinition,
+  type ClientStore,
   type GuestAccess,
   type GuestLimit,
 } from '@genai/identity';
@@ -14,8 +16,74 @@ import type { QuotaCheck } from '@genai/kernel';
 import type { AuditEntry } from './admin.js';
 
 export const loginModeNotOfferedType = 'urn:genai:problem:login-mode-not-offered';
-export const operatorApprovalType = 'urn:genai:problem:operator-approval-needed';
-export const operatorModeRefusal = 'only a platform operator switches this mode on';
+export const serviceNotForGuestsType = 'urn:genai:problem:service-not-for-guests';
+
+export const guestUnfitHighRisk = 'guests may not use a service with high risk';
+export const guestUnfitDecides = 'guests may not use a service that decides about people';
+export const guestUnfitInternal = 'guests may not use an internal service';
+export const guestUnfitMessages: readonly string[] = [
+  guestUnfitHighRisk,
+  guestUnfitDecides,
+  guestUnfitInternal,
+];
+
+interface GuestFitSpec {
+  riskClass?: unknown;
+  decidesAboutPeople?: unknown;
+  riskConfirmation?: { riskClass?: unknown };
+}
+
+export const guestUnfitness = (service: unknown, hidden = false) => {
+  const spec = (service as { spec?: GuestFitSpec } | undefined)?.spec;
+  return [
+    ...(spec?.riskClass === 'high' || spec?.riskConfirmation?.riskClass === 'high'
+      ? [{ path: 'spec.riskClass', message: guestUnfitHighRisk }]
+      : []),
+    ...(spec?.decidesAboutPeople === true
+      ? [{ path: 'spec.decidesAboutPeople', message: guestUnfitDecides }]
+      : []),
+    ...(hidden || isInternalService(service)
+      ? [{ path: 'spec.visibility', message: guestUnfitInternal }]
+      : []),
+  ];
+};
+
+export const letsGuestsIn = async (
+  clients: Pick<ClientStore, 'list'>,
+  tenant: string,
+  service: string,
+) =>
+  (await clients.list(tenant)).some(
+    (c) => c.definition.spec.service === service && guestModes.includes(loginModeOf(c.definition)),
+  );
+
+export const guestPublishProblems = async (
+  clients: Pick<ClientStore, 'list'>,
+  service: { metadata: { tenant: string; id: string } },
+) =>
+  (await letsGuestsIn(clients, service.metadata.tenant, service.metadata.id))
+    ? guestUnfitness(service)
+    : [];
+
+export const guestUnfitVersions = async (
+  definitions: Pick<DefinitionStore, 'get'>,
+  tenant: string,
+  service: string,
+  pointers: Record<string, { version?: number }>,
+) => {
+  const versions = new Set([undefined, ...Object.values(pointers).map((p) => p.version)]);
+  for (const version of versions) {
+    const found = await definitions.get('Service', tenant, service, version);
+    const unfit = guestUnfitness(found?.definition);
+    if (unfit.length > 0) return unfit;
+  }
+  return [];
+};
+
+const controlOrFormat = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+export const cleanInviteName = (name: string) =>
+  name.replace(controlOrFormat, '').replace(/\s+/g, ' ').trim();
 
 export interface GuestRecord {
   id: string;
@@ -39,6 +107,7 @@ export interface InviteRecord {
   tenant: string;
   client: string;
   codeHash: string;
+  name?: string;
   reason: string;
   createdBy: string;
   createdAt: string;
@@ -187,6 +256,7 @@ export class InMemoryAppGuests implements AppGuestStore {
     if (earlier && !earlier.erasedAt) return { refused: 'not-erased' };
     invite.usedAt = at.toISOString();
     invite.guest = guest.id;
+    delete invite.name;
     if (earlier) this.#guests.delete(key(earlier.tenant, earlier.client, earlier.id));
     const bound = {
       ...guest,

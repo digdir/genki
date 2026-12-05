@@ -11,7 +11,6 @@ import {
 import { Fragment, useState } from 'react';
 import { Icon, type IconComponent } from '../../components/Icon';
 import type { ServiceDefinition } from '../../data/service-definition';
-import { sharedInstructionsOf } from '../../data/service-languages';
 import { useT, type T } from '../../i18n';
 import { DiffLines } from '../quality/DiffLines';
 import { lineDiff } from '../quality/diff';
@@ -19,12 +18,26 @@ import { withPromptFiles } from '../services/SetupTab';
 import { changeLabel, changeText, type ChangeNames } from '../services/setup-change-text';
 import type { DraftChange } from '../services/setup-diff';
 import { useServiceV3 } from './context';
-import { sourceRuleValue } from './design-changes';
+import { ownInstructionsOf, sourceRuleValue } from './design-changes';
 import { v3Href, type V3Tab } from './tabs';
 
 const instructionTopics = new Set(['instructions', 'examples', 'languages']);
 
 const isInstructions = (c: DraftChange) => instructionTopics.has(c.topic);
+
+const labelOf = (t: T, c: DraftChange) =>
+  c.topic === 'strategy' ? t('v3Publish.technique') : changeLabel(t, c);
+
+export const publishRows = (t: T, changes: DraftChange[], names: ChangeNames) => {
+  const seen = new Set<string>();
+  return changes.flatMap((c) => {
+    const text = changeText(t, c, names);
+    if (seen.has(text)) return [];
+    seen.add(text);
+    const [before, after] = sides(t, c, names);
+    return [{ key: text, c, label: labelOf(t, c), before, after }];
+  });
+};
 
 const iconOf = (c: DraftChange): IconComponent =>
   isInstructions(c)
@@ -69,7 +82,7 @@ const tabLabel: Record<
 };
 
 const instructionsOf = (d: ServiceDefinition | undefined, files: Record<string, string>) =>
-  d ? sharedInstructionsOf(withPromptFiles(d, files).spec) : '';
+  d ? ownInstructionsOf(withPromptFiles(d, files).spec) : '';
 
 const sides = (t: T, c: DraftChange, names: ChangeNames): [string, string] => {
   if (c.topic === 'model' || c.topic === 'fallback')
@@ -81,40 +94,37 @@ const sides = (t: T, c: DraftChange, names: ChangeNames): [string, string] => {
 
 export const PublishChanges = () => {
   const t = useT();
-  const { changes, changeNames, routeId, definition, files, inUse, inUseFiles } = useServiceV3();
+  const { changes, changeNames, routeId, definition, files, inUse, inUseFiles, inUseVersion } =
+    useServiceV3();
   const [diffOpen, setDiffOpen] = useState(false);
   const before = instructionsOf(inUse, inUseFiles);
   const after = instructionsOf(definition, files);
   const lines = lineDiff(before, after);
   const added = lines.filter(([op]) => op === 'add').length;
   const removed = lines.filter(([op]) => op === 'remove').length;
-  const seen = new Set<string>();
-  const rows = changes.flatMap((c) => {
-    const label = changeLabel(t, c);
-    if (isInstructions(c)) {
-      if (seen.has('instructions')) return [];
-      seen.add('instructions');
-      const text =
-        added || removed
-          ? [
-              ...(added ? [t('v3Publish.added', { count: added })] : []),
-              ...(removed ? [t('v3Publish.removed', { count: removed })] : []),
-            ].join(', ')
-          : changeText(t, c, changeNames);
-      return [{ key: 'instructions', c, label, before: '', after: text, diff: before !== after }];
-    }
-    const [b, a] = sides(t, c, changeNames);
-    const key = `${label}|${b}|${a}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ key, c, label, before: b, after: a, diff: false }];
-  });
+  const rows = publishRows(t, changes, changeNames).map((row) =>
+    row.c.topic === 'instructions'
+      ? {
+          ...row,
+          after:
+            added || removed
+              ? [
+                  ...(added ? [t('v3Publish.added', { count: added })] : []),
+                  ...(removed ? [t('v3Publish.removed', { count: removed })] : []),
+                ].join(', ')
+              : row.after,
+          diff: before !== after,
+        }
+      : { ...row, diff: false },
+  );
   return (
     <section aria-labelledby="v3-publish-changes" className="v3-publish-section">
       <Heading level={2} data-size="xs" id="v3-publish-changes">
         {t('v3Publish.changesTitle')}
       </Heading>
-      {rows.length === 0 ? (
+      {inUseVersion === undefined ? (
+        <Paragraph data-size="sm">{t('v3Publish.firstPublish')}</Paragraph>
+      ) : rows.length === 0 ? (
         <Paragraph data-size="sm">{t('v3Publish.noChanges')}</Paragraph>
       ) : (
         <>

@@ -84,7 +84,7 @@ import { spendOf } from './demo-voice.ts';
 
 const demosDir = join(import.meta.dirname, '../demos');
 const minimal = (steps: string) =>
-  `title: T\nlanguage: nb-NO\nvoice: nb-NO-PernilleNeural\nstart: https://portal.genki-test.digdir.cloud\nsteps:\n${steps}`;
+  `title: T\nlanguage: nb-NO\nvoice: nb-NO-PernilleNeural\nstart: https://portal.genki.digdir.cloud\nsteps:\n${steps}`;
 const clock = () => {
   let t = 0;
   return { now: () => t, pause: (ms: number) => void (t += ms) };
@@ -424,7 +424,7 @@ describe('demo recordings', () => {
     );
     expect(failure.step).toBe(0);
     expect(failure.message).toBe(
-      'The start page https://portal.genki-test.digdir.cloud never showed «Prøveområde»\n  Timeout 30000ms',
+      'The start page https://portal.genki.digdir.cloud never showed «Prøveområde»\n  Timeout 30000ms',
     );
   });
 
@@ -896,11 +896,11 @@ describe('voicing and example data', () => {
   it('records a demo of example data against the local mock apps, start page and opened pages alike', () => {
     const demo = parseDemo(
       minimal(
-        '  - say: Hei\n    do:\n      - [open, "https://console.genki-test.digdir.cloud/#/demos"]\n',
+        '  - say: Hei\n    do:\n      - [open, "https://console.genki.digdir.cloud/#/demos"]\n',
       ).replace('steps:', 'exampleData: true\nsteps:'),
     );
     const local = withExampleData(
-      { ...demo, start: 'https://portal.genki-test.digdir.cloud/#/overview' },
+      { ...demo, start: 'https://portal.genki.digdir.cloud/#/overview' },
       {},
     );
     expect(local.start).toBe('http://portal.localhost:5173/#/overview');

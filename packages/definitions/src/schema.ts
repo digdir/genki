@@ -452,6 +452,23 @@ export const techniquePreset = z.strictObject({
 });
 export type TechniquePreset = z.output<typeof techniquePreset>;
 
+export const citeByModes = ['document', 'excerpt'] as const;
+
+const answerBudget = z.strictObject({
+  searches: z.number().int().positive().optional(),
+  reads: z.number().int().positive().optional(),
+  readChars: z.number().int().positive().optional(),
+  seconds: z.number().int().min(10).max(600).optional(),
+});
+
+export const techniqueLimits = z.strictObject({
+  maxTokens: z.number().int().positive().max(64_000).optional(),
+  citeBy: z.array(z.enum(citeByModes)).min(1).optional(),
+  sayWhenCut: z.boolean().optional(),
+  budget: answerBudget.optional(),
+});
+export type TechniqueLimits = z.output<typeof techniqueLimits>;
+
 export const techniqueSpec = z
   .strictObject({
     origin: versionedRef.optional(),
@@ -460,6 +477,7 @@ export const techniqueSpec = z
     output: z.string().min(1).optional(),
     slots: z.array(slotId).default([]),
     presets: z.array(techniquePreset).min(1),
+    limits: techniqueLimits.optional(),
     testSets: z.array(z.string().min(1)).default([]),
     ownOrganisationOnly: z.literal(true).optional(),
     guarantees: fixedGuarantees,
@@ -475,9 +493,24 @@ export const techniqueSpec = z
   });
 export type TechniqueSpec = z.output<typeof techniqueSpec>;
 
+export const bindingModelRoles = ['synthesis', 'planner', 'judge', 'verifier'] as const;
+
+export const maxBindingInstructionChars = 64 * 1024;
+
+export const bindingAnswer = z.strictObject({
+  maxTokens: z.number().int().positive().optional(),
+  citeBy: z.enum(citeByModes).optional(),
+  sayWhenCut: z.boolean().optional(),
+  budget: answerBudget.optional(),
+});
+export type BindingAnswer = z.output<typeof bindingAnswer>;
+
 export const techniqueBindingShape = {
   preset: slug.optional(),
   fills: slotFills.optional(),
+  serviceInstructions: z.string().trim().min(1).max(maxBindingInstructionChars).optional(),
+  answer: bindingAnswer.optional(),
+  models: z.partialRecord(z.enum(bindingModelRoles), z.string().min(1)).optional(),
 };
 export const techniqueBinding = z.strictObject(techniqueBindingShape);
 export type TechniqueBinding = z.output<typeof techniqueBinding>;
@@ -662,6 +695,38 @@ export const variantModelOf = (v: Variant) => (typeof v === 'string' ? undefined
 export const variantChatOf = (v: Variant) => (typeof v === 'string' ? true : v.chat !== false);
 export const variantStrategyOf = (spec: ServiceDefinition['spec'], v: Variant) =>
   (typeof v === 'string' ? undefined : v.strategy) ?? spec.strategy;
+
+export const externalAgentStrategy = 'remote-agent';
+
+export const serviceModelsOf = (spec: ServiceDefinition['spec']) =>
+  new Set(
+    [
+      spec.model.primary,
+      spec.model.fallback,
+      ...Object.values(spec.model.roles ?? {}),
+      ...(spec.variants ?? [])
+        .filter((v) => variantStrategyOf(spec, v).id !== externalAgentStrategy)
+        .map(variantModelOf),
+    ].filter((m): m is string => typeof m === 'string' && m.length > 0),
+  );
+
+export const bindingModelsOf = (
+  spec: ServiceDefinition['spec'],
+  v: Variant,
+): Record<string, string> => {
+  if (variantStrategyOf(spec, v).id !== 'step-flow') return {};
+  const config = {
+    ...(variantStrategyOf(spec, v).config as Record<string, unknown> | undefined),
+    ...(typeof v === 'string' ? {} : v.overrides),
+  };
+  const models = config.models;
+  if (!models || typeof models !== 'object' || Array.isArray(models)) return {};
+  return Object.fromEntries(
+    Object.entries(models as Record<string, unknown>).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0,
+    ),
+  );
+};
 
 export interface FlowUse {
   flow: string;

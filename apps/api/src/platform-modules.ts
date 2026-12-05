@@ -1,3 +1,4 @@
+import type { ClientStore } from '@genai/identity';
 import type { KeptDocumentsService } from './kept-documents.js';
 import type { BlockDraftStore } from '@genai/block-ops';
 import type {
@@ -68,6 +69,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  clients?: Pick<ClientStore, 'list'>;
   /** Finished drops of deleted datasets on the knowledge database (issue 250). */
   datasetDrops?: Pick<DatasetDrops, 'list'>;
   blockDrafts: BlockDraftStore;
@@ -137,7 +139,11 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   enrichmentTask?: TrackedWork;
   /** Runs a direct dataset search as a kernel task, so its embedding counts like a run's (#678). */
   datasetSearchTask?: TrackedWork;
-  publishCheck?(definition: unknown, publisher: string): Promise<ValidationError[]>;
+  publishCheck?(
+    definition: unknown,
+    publisher: string,
+    files?: Record<string, string>,
+  ): Promise<ValidationError[]>;
   tasks: TaskIndex;
   inbox?(viewer: Principal): Promise<InboxItem[]>;
   task(id: string): Promise<Task | undefined>;

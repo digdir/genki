@@ -92,6 +92,8 @@ export const tech = {
   factModel: 'Model',
   factCode: 'Own code',
   factId: 'ID',
+  factOrigin: 'Copied from',
+  advanced: 'Advanced',
   fastStop: 'The Fast preset sets this to «Stop when the model answers».',
   filledBy: 'Swap to',
   recommended: '{name} (recommended)',

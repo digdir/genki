@@ -322,6 +322,55 @@ export const DeleteServiceDialog = ({
   );
 };
 
+export const CopyServiceDialog = ({
+  name,
+  onCopy,
+  onClose,
+}: {
+  name: string;
+  onCopy: (name: string) => void;
+  onClose: () => void;
+}) => {
+  const t = useT();
+  const [copyName, setCopyName] = useState(() => t('serviceLifecycle.copyName', { name }));
+  const [tried, setTried] = useState(false);
+  const missing = tried && !copyName.trim() ? t('serviceLifecycle.copyNameMissing') : undefined;
+  return (
+    <Dialog open modal closedby="any" onClose={onClose} aria-labelledby="copy-service-h">
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setTried(true);
+          if (!copyName.trim()) return;
+          onCopy(copyName.trim());
+          onClose();
+        }}
+      >
+        <Heading level={2} data-size="sm" id="copy-service-h">
+          {t('serviceLifecycle.copy')}
+        </Heading>
+        <Textfield
+          label={t('serviceLifecycle.copyNameLabel')}
+          value={copyName}
+          autoComplete="off"
+          error={missing}
+          aria-invalid={missing ? true : undefined}
+          onChange={(e) => setCopyName(e.target.value)}
+        />
+        <div className="actions">
+          <Button type="submit" variant="primary" data-size="sm">
+            {t('serviceLifecycle.copyConfirm')}
+          </Button>
+          <Button type="button" variant="secondary" data-size="sm" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+};
+
 export const ServiceLifecycle = ({
   api,
   tenant,
@@ -337,7 +386,7 @@ export const ServiceLifecycle = ({
   id: string;
   name: string;
   onChanged?: () => void;
-  onCopy?: () => void;
+  onCopy?: (name: string) => void;
   trigger?: ReactNode;
   first?: { key: string; label: string; onSelect: () => void }[];
 }) => {
@@ -346,6 +395,7 @@ export const ServiceLifecycle = ({
   const [change, setChange] = useState<Change>();
   const [batchOpen, setBatchOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [copying, setCopying] = useState(false);
   if (!view) return null;
   const current = view.state;
   const dialog = change ? (
@@ -416,7 +466,9 @@ export const ServiceLifecycle = ({
             </Dropdown.Item>
             {onCopy ? (
               <Dropdown.Item>
-                <Dropdown.Button onClick={onCopy}>{t('serviceLifecycle.copy')}</Dropdown.Button>
+                <Dropdown.Button onClick={() => setCopying(true)}>
+                  {t('serviceLifecycle.copy')}
+                </Dropdown.Button>
               </Dropdown.Item>
             ) : null}
             {(current === 'paused'
@@ -433,6 +485,9 @@ export const ServiceLifecycle = ({
       {dialog}
       {batchOpen ? (
         <BatchDialog api={api} tenant={tenant} id={id} onClose={() => setBatchOpen(false)} />
+      ) : null}
+      {copying && onCopy ? (
+        <CopyServiceDialog name={name} onCopy={onCopy} onClose={() => setCopying(false)} />
       ) : null}
     </>
   );

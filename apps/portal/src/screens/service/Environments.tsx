@@ -14,7 +14,6 @@ import { MenuElipsisHorizontalIcon } from '@navikt/aksel-icons';
 import { useState } from 'react';
 import type { ApiClient } from '../../api';
 import {
-  environmentNamePattern,
   productionEnvironment,
   type EnvironmentView,
   type ServiceEnvironments,
@@ -41,7 +40,6 @@ export interface HistoryEntry {
 }
 
 type Action =
-  | { kind: 'add' }
   | { kind: 'promote'; environment: EnvironmentView }
   | { kind: 'rollback'; environment: EnvironmentView }
   | { kind: 'remove'; environment: EnvironmentView };
@@ -69,8 +67,6 @@ export const Environments = ({
 }) => {
   const { t, f } = usePortalFormat();
   const [action, setAction] = useState<Action>();
-  const [name, setName] = useState('');
-  const [usedBy, setUsedBy] = useState('');
   const [version, setVersion] = useState<number>();
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -80,17 +76,12 @@ export const Environments = ({
   const { environments, latestVersion } = data;
   const prod = environments.find((e) => e.name === productionEnvironment);
   const onlyProd = environments.length === 1;
-  const atLimit = environments.length >= 5;
 
   const open = (next: Action) => {
     setAction(next);
     setReason('');
     setError('');
     setMessage(undefined);
-    if (next.kind === 'add') {
-      setName(environments.some((e) => e.name === 'test') ? '' : 'test');
-      setUsedBy('');
-    }
     if (next.kind === 'rollback')
       setVersion(
         next.environment.previousVersion ??
@@ -99,36 +90,15 @@ export const Environments = ({
       );
   };
 
-  const nameProblem = (value: string) => {
-    if (!environmentNamePattern.test(value) || value === productionEnvironment)
-      return t('serviceEnvironments.nameInvalid');
-    if (environments.some((e) => e.name === value))
-      return t('serviceEnvironments.nameTaken', { name: value });
-    return undefined;
-  };
-
   const submit = async () => {
     if (!action) return;
-    const trimmed = name.trim();
-    if (action.kind === 'add') {
-      const problem = nameProblem(trimmed);
-      if (problem) return setError(problem);
-    }
     const reasonError = reasonProblem(reason, t);
     if (reasonError) return setError(reasonError);
     setBusy(true);
     setError('');
     try {
       const why = reason.trim();
-      if (action.kind === 'add') {
-        await api.environments.add(tenant, serviceId, trimmed, why, usedBy.trim() || undefined);
-        setMessage(
-          t('serviceEnvironments.added', {
-            name: trimmed,
-            version: prod?.followsPublishes ? latestVersion : (prod?.version ?? latestVersion),
-          }),
-        );
-      } else if (action.kind === 'promote') {
+      if (action.kind === 'promote') {
         const after = await api.environments.promote(
           tenant,
           serviceId,
@@ -245,7 +215,7 @@ export const Environments = ({
       .join(' ');
 
   const panelFor = (e: EnvironmentView) => {
-    if (!action || action.kind === 'add' || action.environment.name !== e.name) return null;
+    if (!action || action.environment.name !== e.name) return null;
     if (action.kind === 'promote')
       return (
         <Alert data-color="warning" data-size="sm">
@@ -320,11 +290,6 @@ export const Environments = ({
               : t('serviceEnvironments.intro')}
           </Paragraph>
         </div>
-        {canManage && !atLimit && action?.kind !== 'add' ? (
-          <Button variant="secondary" onClick={() => open({ kind: 'add' })}>
-            {t('serviceEnvironments.add')}
-          </Button>
-        ) : null}
       </div>
       <div aria-live="polite">
         {message ? (
@@ -333,38 +298,6 @@ export const Environments = ({
           </Alert>
         ) : null}
       </div>
-      {action?.kind === 'add' ? (
-        <div className="fe-form stack-sm" role="group" aria-labelledby="env-add-h">
-          <Heading level={3} data-size="2xs" id="env-add-h">
-            {t('serviceEnvironments.addHeading')}
-          </Heading>
-          {errorAlert}
-          <Textfield
-            id="env-name"
-            className="fe-field-md"
-            data-size="sm"
-            label={t('serviceEnvironments.name')}
-            description={t('serviceEnvironments.nameDescription')}
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError('');
-            }}
-          />
-          <Textfield
-            id="env-used-by"
-            className="fe-field-md"
-            data-size="sm"
-            label={t('serviceEnvironments.usedBy')}
-            description={t('serviceEnvironments.usedByDescription')}
-            value={usedBy}
-            maxLength={200}
-            onChange={(e) => setUsedBy(e.target.value)}
-          />
-          {reasonField}
-          {buttons(t('serviceEnvironments.addSubmit'))}
-        </div>
-      ) : null}
       <ul className="plain-list env-cards" aria-label={t('serviceEnvironments.listLabel')}>
         {environments.map((e) => {
           const idle = canManage && !onlyProd && action === undefined;

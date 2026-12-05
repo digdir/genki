@@ -508,7 +508,9 @@ describe('Oppsett wired to the draft, dataset and input API', () => {
 
   it('shows Grenser og logging as rows, with the full settings behind Endre grenser', async () => {
     await openService('#/services/rapportassistenten/setup/limits');
-    expect(await screen.findByText('Logging av spørsmål')).toBeTruthy();
+    expect(
+      await screen.findByRole('switch', { name: 'Masker personopplysninger i loggen' }),
+    ).toBeTruthy();
     const edit = screen.getByRole('button', { name: 'Endre begrensninger' });
     expect(edit.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(edit);

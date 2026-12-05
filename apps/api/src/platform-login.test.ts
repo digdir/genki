@@ -16,7 +16,7 @@ describe('the platform login settings', () => {
       platformLoginFrom(
         {
           PLATFORM_LOGIN_CLIENT_ID: 'c',
-          PLATFORM_LOGIN_HOSTNAME: 'Login.Apps.genki-test.digdir.cloud',
+          PLATFORM_LOGIN_HOSTNAME: 'Login.Apps.genki.digdir.cloud',
           PLATFORM_LOGIN_CLIENT_SECRET: 's',
         },
         'digdir:genai',
@@ -24,7 +24,7 @@ describe('the platform login settings', () => {
     ).toMatchObject({
       clientId: 'c',
       secret: 's',
-      hostname: 'login.apps.genki-test.digdir.cloud',
+      hostname: 'login.apps.genki.digdir.cloud',
       audience: 'digdir:genai',
     });
   });
@@ -90,7 +90,7 @@ describe('the platform login settings', () => {
 
   const login = {
     PLATFORM_LOGIN_CLIENT_ID: 'c',
-    PLATFORM_LOGIN_HOSTNAME: 'login.apps.genki-test.digdir.cloud',
+    PLATFORM_LOGIN_HOSTNAME: 'login.apps.genki.digdir.cloud',
   };
 
   it('gives the portal and console the origins in PLATFORM_APP_ORIGINS', () => {
@@ -98,21 +98,21 @@ describe('the platform login settings', () => {
       {
         ...login,
         PLATFORM_APP_ORIGINS:
-          'portal=https://portal.genki-test.digdir.cloud, console=https://Console.genki-test.digdir.cloud/',
+          'portal=https://portal.genki.digdir.cloud, console=https://Console.genki.digdir.cloud/',
       },
       'digdir:genai',
     );
-    expect(settings?.origin).toBe('https://login.apps.genki-test.digdir.cloud');
+    expect(settings?.origin).toBe('https://login.apps.genki.digdir.cloud');
     expect(settings?.apps).toEqual([
       {
         app: 'portal',
-        hostname: 'portal.genki-test.digdir.cloud',
-        origin: 'https://portal.genki-test.digdir.cloud',
+        hostname: 'portal.genki.digdir.cloud',
+        origin: 'https://portal.genki.digdir.cloud',
       },
       {
         app: 'console',
-        hostname: 'console.genki-test.digdir.cloud',
-        origin: 'https://console.genki-test.digdir.cloud',
+        hostname: 'console.genki.digdir.cloud',
+        origin: 'https://console.genki.digdir.cloud',
       },
     ]);
   });
@@ -124,7 +124,7 @@ describe('the platform login settings', () => {
     ['the retired workspace', 'workspace=https://workspace.example.no'],
     ['an app twice', 'portal=https://a.example.no,portal=https://b.example.no'],
     ['two apps on one hostname', 'portal=https://a.example.no,console=https://a.example.no'],
-    ['an app on the login host', 'portal=https://login.apps.genki-test.digdir.cloud'],
+    ['an app on the login host', 'portal=https://login.apps.genki.digdir.cloud'],
     ['http on localhost outside dev mode', 'portal=http://portal.localhost:5173'],
   ])('refuses PLATFORM_APP_ORIGINS with %s', (_, value) => {
     expect(() =>

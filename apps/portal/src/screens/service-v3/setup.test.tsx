@@ -965,10 +965,10 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     expect(within(how).queryByRole('button', { name: /^Tilbakestill/ })).toBeNull();
     expect(how.querySelector('.v3-setup-row-icon')).toBeNull();
   });
-  it("«Bytt arbeidsmåte» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
+  it("«Bytt teknikk» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
     await openSetup();
     const how = await section('Arbeidsmåte');
-    const change = within(how).getByRole('link', { name: 'Bytt arbeidsmåte' });
+    const change = within(how).getByRole('link', { name: 'Bytt teknikk' });
     expect(change.getAttribute('href')).toBe(
       '#/building-blocks?type=recipe&service=rapportassistenten',
     );
@@ -1024,7 +1024,7 @@ describe('the I bruk view says what the testutgave changed', { timeout: 30_000 }
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
     const heading = await screen.findByRole(
       'heading',
-      { level: 2, name: /^Arbeidsmåte/ },
+      { level: 2, name: /^Teknikk/ },
       { timeout: 15_000 },
     );
     const section = heading.closest('section') as HTMLElement;

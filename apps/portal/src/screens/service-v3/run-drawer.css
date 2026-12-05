@@ -247,6 +247,22 @@ button.v3-run-cite:focus-visible,
   display: none;
 }
 
+.v3-run-drawer-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+
+.v3-run-drawer-actions:empty {
+  display: none;
+}
+
+.v3-run-drawer-actions > .ds-alert {
+  align-self: stretch;
+}
+
 .v3-run-drawer-links {
   display: flex;
   flex-direction: column;

@@ -17,6 +17,9 @@ import {
   guestRunEnded,
   guestRunKey,
   guestRunNotStarted,
+  guestUnfitness,
+  guestPublishProblems,
+  cleanInviteName,
   GuestRunSlots,
   InMemoryAppGuests,
   inviteCodeHash,
@@ -64,8 +67,28 @@ const guest: Principal = {
 
 const people: Record<string, Principal> = { ...principals, lise: usesOnly, guest };
 
+class PatchedDefinitions extends InMemoryDefinitionStore {
+  patch: Record<string, unknown> = {};
+  onlyVersion: number | undefined;
+
+  override async get(...args: Parameters<InMemoryDefinitionStore['get']>) {
+    const found = await super.get(...args);
+    if (!found || args[0] !== 'Service') return found;
+    if (this.onlyVersion !== undefined && found.version !== this.onlyVersion) return found;
+    const definition = found.definition as unknown as { spec: Record<string, unknown> };
+    return {
+      ...found,
+      definition: {
+        ...definition,
+        spec: { ...definition.spec, ...this.patch },
+      } as unknown as typeof found.definition,
+    };
+  }
+}
+
 const boot = async (options: { limiter?: RateLimiter } = {}) => {
   const guests = new InMemoryAppGuests();
+  let store: PatchedDefinitions | undefined;
   const conversations = new InMemoryConversationStore();
   const configEntries = new InMemoryConfigEntryStore();
   const platform = await createPlatform({
@@ -75,7 +98,7 @@ const boot = async (options: { limiter?: RateLimiter } = {}) => {
       rerank: { endpoints: {}, rerankers: [] },
     },
     secrets: envSecrets({ FAKE_KEY: 'k' }),
-    definitions: (p) => new InMemoryDefinitionStore(p),
+    definitions: (p) => (store = new PatchedDefinitions(p)),
     policy: { decide: async () => ({ allow: true }) },
     configurables: { store: configEntries },
     apiKeys: new InMemoryTenantApiKeys(),
@@ -128,7 +151,21 @@ const boot = async (options: { limiter?: RateLimiter } = {}) => {
   ).toBe(200);
   const login = (body: unknown, as = 'kari') =>
     call(`/tenants/${digdir}/clients/klarsprak-host/login`, { method: 'PUT', as, body });
-  return { admin, call, login, guests, conversations, platform };
+  const patchService = (spec: Record<string, unknown>, version?: number) => {
+    if (!store) return;
+    store.patch = spec;
+    store.onlyVersion = version;
+  };
+  return {
+    admin,
+    call,
+    login,
+    guests,
+    conversations,
+    platform,
+    patchService,
+    configEntries,
+  };
 };
 
 const limit = { questionsPerDay: 2 };
@@ -149,15 +186,12 @@ describe('choosing how people log in to a hosted app', () => {
 
   it('lets an owner with manage-services let invited guests in, with a limit per guest, audited', async () => {
     const { admin, login } = await boot();
+    const start = (await loginEntries(admin)).length;
     const res = await login({ mode: 'invited', guestLimit: limit });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ mode: 'invited', guestLimit: limit });
-    expect(
-      (await admin.audit(digdir))
-        .filter((a) => a.action === 'platform.client.login')
-        .map((a) => a.outcome),
-    ).toEqual(['applied']);
+    expect((await loginEntries(admin)).slice(start).map((a) => a.outcome)).toEqual(['applied']);
   });
 
   it('refuses a guest mode without a limit per guest', async () => {
@@ -168,45 +202,17 @@ describe('choosing how people log in to a hosted app', () => {
     expect(JSON.stringify(await res.json())).toContain('limit per guest');
   });
 
-  it('refuses an owner who switches on anyone-with-id, which needs a platform operator', async () => {
-    const { login } = await boot();
+  it('lets an owner with manage-services open the app to anyone with ID, with a reason in the audit log', async () => {
+    const { admin, login } = await boot();
     const res = await login({ mode: 'anyone-with-id', guestLimit: limit });
 
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { type: string }).type).toBe(
-      'urn:genai:problem:operator-approval-needed',
-    );
-  });
-
-  it('lets a platform operator switch on anyone-with-id, with a reason in the audit log', async () => {
-    const { admin, login } = await boot();
-    const res = await login({ mode: 'anyone-with-id', guestLimit: limit }, 'operator');
-
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ mode: 'anyone-with-id', guestLimit: limit });
     const entry = (await admin.audit(digdir)).find((a) => a.action === 'platform.client.login');
     expect(entry).toMatchObject({ outcome: 'applied', reason: 'Slipper inn gjester til piloten' });
   });
 
-  it('lets an owner change the limit of an app an operator already opened to anyone with ID', async () => {
-    const { login } = await boot();
-    expect((await login({ mode: 'anyone-with-id', guestLimit: limit }, 'operator')).status).toBe(
-      200,
-    );
-
-    expect((await login({ mode: 'anyone-with-id', guestLimit: { krPerDay: 5 } })).status).toBe(200);
-  });
-
-  it('refuses mode open with the reason it is not offered', async () => {
-    const { login } = await boot();
-    const res = await login({ mode: 'open', guestLimit: limit }, 'operator');
-
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { type: string }).type).toBe(
-      'urn:genai:problem:login-mode-not-offered',
-    );
-  });
-
-  it('refuses an owner who switches on anyone-with-id by saving the whole client', async () => {
+  it('lets an owner open the app to anyone with ID by saving the whole client', async () => {
     const { call } = await boot();
     const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
       method: 'PUT',
@@ -214,32 +220,17 @@ describe('choosing how people log in to a hosted app', () => {
       body: app({ login: { mode: 'anyone-with-id', guestLimit: limit } }),
     });
 
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { type: string }).type).toBe(
-      'urn:genai:problem:operator-approval-needed',
-    );
+    expect(res.status).toBe(200);
+    const listed = await call(`/tenants/${digdir}/clients/klarsprak-host/guests`, { as: 'kari' });
+    expect(((await listed.json()) as { mode: string }).mode).toBe('anyone-with-id');
   });
 
-  it('refuses mode open on the whole client with the reason it is not offered', async () => {
-    const { call } = await boot();
-    const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
-      method: 'PUT',
-      as: 'operator',
-      body: app({ login: { mode: 'open', guestLimit: limit } }),
-    });
-
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { type: string }).type).toBe(
-      'urn:genai:problem:login-mode-not-offered',
-    );
-  });
-
-  it('refuses an owner who points an app open to anyone with ID at another service', async () => {
+  it('lets an owner point an app open to anyone with ID at another service', async () => {
     const { call, login, platform } = await boot();
     expect(
       (await platform.definitions.publish(testService('annen', digdir), 'test', 'test', files)).ok,
     ).toBe(true);
-    await login({ mode: 'anyone-with-id', guestLimit: limit }, 'operator');
+    expect((await login({ mode: 'anyone-with-id', guestLimit: limit })).status).toBe(200);
 
     const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
       method: 'PUT',
@@ -247,10 +238,55 @@ describe('choosing how people log in to a hosted app', () => {
       body: app({ service: 'annen' }),
     });
 
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { type: string }).type).toBe(
-      'urn:genai:problem:operator-approval-needed',
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses every login mode to a member who holds only use-services, unaudited as applied', async () => {
+    const { admin, login } = await boot();
+    const start = (await loginEntries(admin)).length;
+
+    for (const mode of ['organisation', 'invited', 'anyone-with-id'])
+      expect((await login({ mode, guestLimit: limit }, 'lise')).status).toBe(403);
+    expect((await loginEntries(admin)).slice(start).filter((a) => a.outcome === 'applied')).toEqual(
+      [],
     );
+  });
+
+  it('refuses another organisation and a guest every login mode', async () => {
+    const { login } = await boot();
+
+    for (const mode of ['organisation', 'invited', 'anyone-with-id']) {
+      expect((await login({ mode, guestLimit: limit }, 'ola')).status).toBe(404);
+      expect([401, 404]).toContain((await login({ mode, guestLimit: limit }, 'guest')).status);
+    }
+  });
+
+  it('refuses mode open with the reason it is not offered, also to an operator', async () => {
+    const { login } = await boot();
+
+    for (const as of ['kari', 'operator']) {
+      const res = await login({ mode: 'open', guestLimit: limit }, as);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { type: string }).type).toBe(
+        'urn:genai:problem:login-mode-not-offered',
+      );
+    }
+  });
+
+  it('refuses mode open on the whole client with the reason it is not offered', async () => {
+    const { call } = await boot();
+
+    for (const as of ['kari', 'operator']) {
+      const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+        method: 'PUT',
+        as,
+        body: app({ login: { mode: 'open', guestLimit: limit } }),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { type: string }).type).toBe(
+        'urn:genai:problem:login-mode-not-offered',
+      );
+    }
   });
 
   it('sets 50 questions per guest a day when the limit names only kroner', async () => {
@@ -296,6 +332,259 @@ describe('choosing how people log in to a hosted app', () => {
   });
 });
 
+const loginEntries = async (admin: Awaited<ReturnType<typeof boot>>['admin']) =>
+  (await admin.audit(digdir)).filter((a) => a.action === 'platform.client.login');
+
+const problemType = async (res: Response) => ((await res.json()) as { type: string }).type;
+
+describe('which services guests may use', () => {
+  it('refuses guest modes for a service with high risk, on the login route and the whole client', async () => {
+    const { call, login, patchService } = await boot();
+    patchService({ riskClass: 'high' });
+
+    for (const mode of ['invited', 'anyone-with-id']) {
+      const res = await login({ mode, guestLimit: limit });
+      expect(res.status).toBe(400);
+      expect(await problemType(res)).toBe('urn:genai:problem:service-not-for-guests');
+    }
+    const whole = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ login: { mode: 'invited', guestLimit: limit } }),
+    });
+    expect(whole.status).toBe(400);
+    expect(await problemType(whole)).toBe('urn:genai:problem:service-not-for-guests');
+  });
+
+  it('refuses guest modes for a service that decides about people', async () => {
+    const { login, patchService } = await boot();
+    patchService({ riskClass: 'high', decidesAboutPeople: true });
+
+    const res = await login({ mode: 'anyone-with-id', guestLimit: limit });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain('decides about people');
+  });
+
+  it('still lets an unfit service stay in mode organisation', async () => {
+    const { login, patchService } = await boot();
+    patchService({ riskClass: 'high' });
+
+    expect((await login({ mode: 'organisation' })).status).toBe(200);
+  });
+
+  it('refuses to publish a service an app lets guests in to once it has high risk or decides about people', async () => {
+    const clients = new InMemoryClients();
+    const service = { metadata: { tenant: digdir, id: 'klarsprak' } };
+    const client = (mode: string): ClientDefinition => ({
+      apiVersion: 'genai/v1',
+      kind: 'Client',
+      metadata: { tenant: digdir, id: 'klarsprak-host' },
+      spec: {
+        ...(app().spec as unknown as ClientDefinition['spec']),
+        login: { mode, guestLimit: limit } as ClientDefinition['spec']['login'],
+      },
+    });
+    await clients.save({ definition: client('invited'), version: 1, updatedAt: '', updatedBy: '' });
+
+    const risky = await guestPublishProblems(clients, {
+      ...service,
+      spec: { riskClass: 'high', decidesAboutPeople: true },
+    } as never);
+    const fit = await guestPublishProblems(clients, {
+      ...service,
+      spec: { riskClass: 'limited' },
+    } as never);
+
+    expect(risky.map((e) => e.path)).toEqual(['spec.riskClass', 'spec.decidesAboutPeople']);
+    expect(fit).toEqual([]);
+  });
+
+  it('refuses to publish an internal version of a service an app lets guests in to', async () => {
+    const { login, platform } = await boot();
+    const service = testService('klarsprak', digdir);
+    const internal = { ...service, spec: { ...service.spec, visibility: 'internal' } };
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+
+    const refused = await platform.definitions.publish(internal, 'test', 'test', files);
+    expect((await login({ mode: 'organisation' })).status).toBe(200);
+    const allowed = await platform.definitions.publish(internal, 'test', 'test', files);
+
+    expect(refused.ok ? [] : refused.errors.map((e) => e.path)).toEqual(['spec.visibility']);
+    expect(allowed.ok).toBe(true);
+  });
+
+  it('lets a service with high risk be published when no app lets guests in to it', async () => {
+    const service = { metadata: { tenant: digdir, id: 'klarsprak' }, spec: { riskClass: 'high' } };
+    expect(await guestPublishProblems(new InMemoryClients(), service as never)).toEqual([]);
+  });
+
+  it('names an internal, high-risk or deciding service unfit for guests, and a limited one fit', () => {
+    expect(guestUnfitness({ kind: 'Service', spec: { riskClass: 'limited' } })).toEqual([]);
+    expect(
+      guestUnfitness({ kind: 'Service', spec: { visibility: 'internal' } }).map((e) => e.path),
+    ).toEqual(['spec.visibility']);
+    expect(guestUnfitness({ kind: 'Service', spec: {} }, true).map((e) => e.path)).toEqual([
+      'spec.visibility',
+    ]);
+    expect(
+      guestUnfitness({
+        kind: 'Service',
+        spec: { riskClass: 'limited', riskConfirmation: { riskClass: 'high' } },
+      }).map((e) => e.path),
+    ).toEqual(['spec.riskClass']);
+  });
+});
+
+const publishAgain = async (platform: Awaited<ReturnType<typeof boot>>['platform']) =>
+  expect(
+    (await platform.definitions.publish(testService('klarsprak', digdir), 'test', 'test', files))
+      .ok,
+  ).toBe(true);
+
+const publicNameOf = async (platform: Awaited<ReturnType<typeof boot>>['platform']) =>
+  (await platform.definitions.capabilities()).find((c) => c.service.id === 'klarsprak')
+    ?.publicName ?? '';
+
+const environments = (
+  admin: Awaited<ReturnType<typeof boot>>['admin'],
+  action: 'add' | 'promote' | 'rollback',
+  data: Record<string, unknown>,
+) =>
+  admin.perform(principals.kari as Principal, `platform.service.environments.${action}`, {
+    tenant: digdir,
+    id: 'klarsprak',
+    reason: 'Prøver en annen utgave',
+    ...data,
+  });
+
+describe('the versions guests may reach', () => {
+  it('refuses a guest mode while an environment points at an unfit version', async () => {
+    const { admin, login, platform, patchService } = await boot();
+    await publishAgain(platform);
+    expect((await environments(admin, 'add', { environment: 'test' })).ok).toBe(true);
+    expect((await environments(admin, 'rollback', { environment: 'test', version: 1 })).ok).toBe(
+      true,
+    );
+    patchService({ riskClass: 'high' }, 1);
+
+    const res = await login({ mode: 'invited', guestLimit: limit });
+
+    expect(res.status).toBe(400);
+    expect(await problemType(res)).toBe('urn:genai:problem:service-not-for-guests');
+  });
+
+  it('refuses to roll back or promote to an unfit version while an app lets guests in', async () => {
+    const { admin, login, platform, patchService } = await boot();
+    await publishAgain(platform);
+    expect((await environments(admin, 'add', { environment: 'test' })).ok).toBe(true);
+    expect((await environments(admin, 'rollback', { environment: 'test', version: 1 })).ok).toBe(
+      true,
+    );
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    patchService({ riskClass: 'high' }, 1);
+
+    const promoted = await environments(admin, 'promote', { environment: 'prod', from: 'test' });
+    const rolledBack = await environments(admin, 'rollback', { environment: 'prod', version: 1 });
+
+    expect(promoted.ok).toBe(false);
+    expect(JSON.stringify(promoted)).toContain('high risk');
+    expect(rolledBack.ok).toBe(false);
+  });
+
+  it('lets an owner roll back to a fit version while an app lets guests in', async () => {
+    const { admin, login, platform } = await boot();
+    await publishAgain(platform);
+    expect((await environments(admin, 'add', { environment: 'test' })).ok).toBe(true);
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+
+    expect((await environments(admin, 'rollback', { environment: 'prod', version: 1 })).ok).toBe(
+      true,
+    );
+  });
+
+  it('refuses a guest a pinned version and any environment but the one its app serves', async () => {
+    const { login, platform } = await boot();
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    const name = await publicNameOf(platform);
+
+    const pinned = await platform.resolver.resolve(guest, name, { version: 1 });
+    const elsewhere = await platform.resolver.resolve(guest, name, { environment: 'test' });
+
+    expect(pinned).toMatchObject({ ok: false, code: 'environment_not_authorized' });
+    expect(elsewhere).toMatchObject({ ok: false, code: 'environment_not_authorized' });
+  });
+
+  it('refuses a guest an unfit version at run time', async () => {
+    const { login, platform, patchService } = await boot();
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+    const name = await publicNameOf(platform);
+    const fit = await platform.resolver.resolve(guest, name);
+    patchService({ riskClass: 'high' });
+
+    const unfit = await platform.resolver.resolve(guest, name);
+
+    expect(fit.ok).toBe(true);
+    expect(unfit).toMatchObject({ ok: false, code: 'agent_not_authorized' });
+  });
+});
+
+describe('auditing who logs in through the whole client', () => {
+  it('writes a login entry with mode and service before and after when the whole client changes them', async () => {
+    const { admin, call, platform } = await boot();
+    expect(
+      (await platform.definitions.publish(testService('annen', digdir), 'test', 'test', files)).ok,
+    ).toBe(true);
+    const start = (await loginEntries(admin)).length;
+
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ service: 'annen', login: { mode: 'invited', guestLimit: limit } }),
+    });
+
+    expect(res.status).toBe(200);
+    expect((await loginEntries(admin)).slice(start)).toMatchObject([
+      { outcome: 'applied', target: `client:${digdir}/klarsprak-host` },
+    ]);
+  });
+
+  it('writes no login entry when the whole client keeps mode and service', async () => {
+    const { admin, call } = await boot();
+    const start = (await loginEntries(admin)).length;
+    await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ channels: ['openai'] }),
+    });
+
+    expect((await loginEntries(admin)).slice(start)).toEqual([]);
+  });
+
+  it('writes a login entry when a client is created, counting the mode before as organisation', async () => {
+    const { admin } = await boot();
+
+    expect(await loginEntries(admin)).toMatchObject([
+      { outcome: 'applied', target: `client:${digdir}/klarsprak-host` },
+    ]);
+  });
+
+  it('keeps a saved client when its login audit entry cannot be written', async () => {
+    const { admin, call } = await boot();
+    const within = admin.within;
+    admin.within = () => Promise.reject(new Error('audit store down'));
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host`, {
+      method: 'PUT',
+      as: 'kari',
+      body: app({ login: { mode: 'invited', guestLimit: limit } }),
+    });
+    admin.within = within;
+
+    expect(res.status).toBe(200);
+    const listed = await call(`/tenants/${digdir}/clients/klarsprak-host/guests`, { as: 'kari' });
+    expect(((await listed.json()) as { mode: string }).mode).toBe('invited');
+  });
+});
+
 describe('invites', () => {
   const invited = async () => {
     const booted = await boot();
@@ -331,6 +620,55 @@ describe('invites', () => {
     expect(JSON.stringify(stored)).not.toContain(code);
     const listed = await call(`/tenants/${digdir}/clients/klarsprak-host/guests`, { as: 'kari' });
     expect(JSON.stringify(await listed.json())).not.toContain(code);
+  });
+
+  it('keeps who an invite is for apart from its reason, and lists it', async () => {
+    const { call } = await invited();
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host/invites`, {
+      method: 'POST',
+      as: 'kari',
+      body: { name: '  Ola Konsulent ' },
+    });
+
+    expect(res.status).toBe(201);
+    const listed = await call(`/tenants/${digdir}/clients/klarsprak-host/guests`, { as: 'kari' });
+    const { invites } = (await listed.json()) as { invites: { name: string; reason: string }[] };
+    expect(invites).toMatchObject([
+      { name: 'Ola Konsulent', reason: 'Slipper inn gjester til piloten' },
+    ]);
+  });
+
+  it('keeps the invite name and the code hash out of the task that made the invite', async () => {
+    const { admin, call } = await invited();
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host/invites`, {
+      method: 'POST',
+      as: 'kari',
+      body: { name: 'Ola Konsulent' },
+    });
+
+    expect(res.status).toBe(201);
+    const task = await admin.kernel.task(
+      principals.kari as Principal,
+      res.headers.get('genai-task') ?? '',
+    );
+    expect(JSON.stringify(task)).not.toContain('Ola Konsulent');
+    expect(JSON.stringify(task)).not.toContain('codeHash');
+    expect(JSON.stringify(await admin.audit(digdir))).not.toContain('Ola Konsulent');
+  });
+
+  it('strips control and bidi characters from an invite name', () => {
+    expect(cleanInviteName(' Ola\u202E\u0000 Kon\u200Bsulent\n')).toBe('Ola Konsulent');
+  });
+
+  it('refuses an invite name longer than 100 characters', async () => {
+    const { call } = await invited();
+    const res = await call(`/tenants/${digdir}/clients/klarsprak-host/invites`, {
+      method: 'POST',
+      as: 'kari',
+      body: { name: 'x'.repeat(101) },
+    });
+
+    expect(res.status).toBe(400);
   });
 
   it('refuses an invite that lives longer than 30 days', async () => {
@@ -424,6 +762,15 @@ describe('redeeming an invite at login', () => {
       ['platform.client.guest.join', 'applied'],
     ]);
     expect(JSON.stringify(audit)).not.toContain('Gina');
+  });
+
+  it('drops who an invite is for once it is used', async () => {
+    const store = new InMemoryAppGuests();
+    const code = newInviteCode();
+    await store.addInvite(invite(code, { name: 'Ola Konsulent' }));
+    await directoryWith(store, code).access(definition('invited'))?.find(login);
+
+    expect(JSON.stringify(await store.invites(digdir, 'klarsprak-host'))).not.toContain('Ola');
   });
 
   it('refuses an invite that was used already, also for the same code from another person', async () => {
@@ -792,7 +1139,7 @@ describe('deleting guests', () => {
 
   const withGuests = async () => {
     const booted = await boot();
-    await booted.login({ mode: 'anyone-with-id', guestLimit: limit }, 'operator');
+    await booted.login({ mode: 'anyone-with-id', guestLimit: limit });
     const code = newInviteCode();
     await booted.guests.addInvite(invite(code));
     await directoryWith(booted.guests, code).access(definition('invited'))?.find(login);
