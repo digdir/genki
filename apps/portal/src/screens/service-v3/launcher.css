@@ -101,6 +101,12 @@
   padding-block-end: var(--ds-size-18);
 }
 
+@container page (min-width: 761px) {
+  .v3-page:has(~ .v3-launcher-dock) .v3-main {
+    padding-inline-end: max(var(--v3-gutter), calc(var(--ds-size-14) + 2 * var(--ds-size-6)));
+  }
+}
+
 @media print {
   .v3-launcher-dock {
     display: none;
