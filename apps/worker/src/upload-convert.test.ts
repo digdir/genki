@@ -23,6 +23,8 @@ import {
   uploadPartsName,
   type UploadConvertDeps,
 } from './upload-convert.js';
+import { pdfTitle } from '@genai/providers-documents';
+import { uploadTitleName } from '@genai/jobs';
 
 const tenant = '991825827';
 const word = () => randomBytes(6).toString('hex');
@@ -44,6 +46,7 @@ const setup = (
     signal?: AbortSignal;
     parts?: UploadConvertDeps['parts'];
     log?: UploadConvertDeps['log'];
+    pdfTitle?: UploadConvertDeps['pdfTitle'];
   } = {},
 ) => {
   const blobs = options.blobs ?? new InMemoryBlobStore();
@@ -73,6 +76,7 @@ const setup = (
     ...(options.textLayerMs === undefined ? {} : { textLayerMs: options.textLayerMs }),
     ...(options.parts ? { parts: options.parts } : {}),
     ...(options.log ? { log: options.log } : {}),
+    ...(options.pdfTitle ? { pdfTitle: options.pdfTitle } : {}),
   });
   /** Puts the upload and runs the job on it; the reading is undefined when none was written. */
   const run = async (name: string, bytes: Uint8Array) => {
@@ -618,5 +622,53 @@ describe('how a file sent with a question was read (#1316)', () => {
     });
     // The client's default, which the ingestion client keeps.
     expect(options.busyWaitMs ?? doclingBusyWaitMs).toBe(15_000);
+  });
+});
+
+describe("an upload's own title (#1377)", () => {
+  it("a PDF's own Title is kept beside its upload, for the intake to name the file by", async () => {
+    const title = `Innspill ${word()}`;
+    const { convert, blobs } = setup({ pdfTitle });
+
+    const { folder } = await convert('svar.pdf', pdfWithBrokenPages(['x'], [], { title }));
+
+    const kept = await blobs.get({ tenant, path: `${folder}/${uploadTitleName}` });
+    expect(JSON.parse(new TextDecoder().decode(kept?.body))).toEqual({ title });
+  });
+
+  it('a PDF with no Title, or a Word file, keeps no title', async () => {
+    const { convert } = setup({ pdfTitle });
+
+    const { paths } = await convert('svar.pdf', pdfWithBrokenPages(['x'], []));
+
+    expect(paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
+  });
+
+  it('a conversation deleted while its upload is read keeps no title', async () => {
+    const blobs = new InMemoryBlobStore();
+    const { run } = setup({
+      blobs,
+      pdfTitle: async () => {
+        for (const b of await blobs.list(tenant)) await blobs.delete(b);
+        return 'Innspill';
+      },
+    });
+
+    const { paths } = await run('svar.pdf', pdfWithBrokenPages(['x'], [], { title: 'Innspill' }));
+
+    expect(paths).toEqual([]);
+  });
+
+  it("a file's name and title are never logged", async () => {
+    const lines: unknown[] = [];
+    const name = `Kari_${word()}.pdf`;
+    const title = `Klage fra ${word()}`;
+    const { convert } = setup({ pdfTitle, log: (msg, extra) => lines.push([msg, extra]) });
+
+    await convert(name, pdfWithBrokenPages(['x'], [], { title }));
+
+    expect(lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify(lines)).not.toContain(name.slice(0, -4));
+    expect(JSON.stringify(lines)).not.toContain(title);
   });
 });

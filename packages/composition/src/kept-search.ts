@@ -72,7 +72,10 @@ const hitOf = (hit: PrivateHit): Hit => ({
   fields: {
     kept: true,
     keptDocument: hit.document,
+    // The person's own document, still cited as «Eget dokument» and never by its name (#1377 Q8).
+    own: 'kept',
     ...(hit.page === undefined ? {} : { page: hit.page }),
+    ...(hit.headingPath ? { headingPath: hit.headingPath } : {}),
   },
 });
 

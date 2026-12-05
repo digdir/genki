@@ -386,7 +386,7 @@ describe('«Dine dokumenter» in the hosted assistant', () => {
     expect(screen.queryByRole('button', { name: /Lagre i Dine dokumenter/ })).toBeNull();
   });
 
-  it('a cited own document is named by its file name, and «Eget dokument» when the page does not know it', async () => {
+  it('a cited own document is named by its cleaned file name, and «Eget dokument» when the page does not know it', async () => {
     const source = (id: string) => ({
       title: 'Eget dokument',
       documentId: `@kept::${id}`,
@@ -414,7 +414,8 @@ describe('«Dine dokumenter» in the hosted assistant', () => {
         .filter((e) => e.children.length === 0 && !e.closest('.uib-documents-own'))
         .map((e) => e.textContent ?? '')
         .join(' | ');
-    await waitFor(() => expect(cited()).toContain('Notat.pdf'));
+    await waitFor(() => expect(cited()).toContain('Notat'));
+    expect(cited()).not.toContain('Notat.pdf');
     expect(cited()).toContain('Eget dokument');
   });
 });

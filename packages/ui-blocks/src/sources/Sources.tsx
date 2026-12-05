@@ -34,6 +34,7 @@ import {
 } from '../markdown/textSearch.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { ExcerptTool } from './ExcerptTool.js';
+import { isOwn } from './own.js';
 import { useT } from './i18n.js';
 import {
   documentKeys,
@@ -151,8 +152,7 @@ export const prefersStill = () =>
 
 const qualifier = (id: string | undefined) => (id?.includes('::') ? id.split('::')[0] : undefined);
 
-export const isOwn = (source: SourceDocument) =>
-  source.documentId?.startsWith('attached:') ?? false;
+export { isOwn };
 
 /** What a tool returned, shown as such; a data tool's lookup is shown as «Oppslag» instead (#758). */
 export const isToolResult = (source: SourceDocument) =>
