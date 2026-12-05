@@ -15,10 +15,7 @@ export interface StortingetJobDeps {
   log: (msg: string, extra?: Record<string, unknown>) => void;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
-  /**
-   * The lease the sync runs under, asked before each call: a sync stops once it is lost. Its
-   * `tryAcquire`, not its cached `held`, which lapses 15 s after the last check.
-   */
+  /** Asked with `tryAcquire` before each call (its cached `held` lapses after 15 s). */
   lease?: { tryAcquire(): Promise<boolean> };
 }
 
@@ -27,10 +24,7 @@ export const onStortingetStale =
   (sync: StortingetSync): void =>
     log('stortinget stale', { ...sync });
 
-/**
- * One sync at a time in this process: the first fill from 2011-2012 takes hours (about 51 minutes
- * a session at Stortinget's 100 calls a minute), so a night that comes while it runs is skipped.
- */
+/** One sync at a time: a night that comes during the hours-long first fill is skipped. */
 export const stortingetJob = (deps: StortingetJobDeps) => {
   let running = false;
   const run = async (missingOnly: boolean) => {
@@ -64,10 +58,7 @@ export const stortingetJob = (deps: StortingetJobDeps) => {
   return {
     /** The current and previous session again, and any older one not stored yet. */
     nightly: () => run(false),
-    /**
-     * Every session not stored yet, newest first. During a deploy the replica being replaced holds
-     * the lease for a few minutes, so with `leaseRetry` it tries again.
-     */
+    /** Every session not stored yet, newest first; `leaseRetry` waits out a deploy's old replica. */
     atStart: async (
       lease?: { tryAcquire(): Promise<boolean> },
       leaseRetry?: { times: number; wait: () => Promise<void> },

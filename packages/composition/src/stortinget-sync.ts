@@ -8,11 +8,7 @@ import type {
   StoredSession,
 } from './stortinget-store.js';
 
-/**
- * Stortinget's cases and written questions, read from data.stortinget.no into the store (ADR 0082).
- * One session at a time: its lists, then only the cases and questions that changed, applied at once.
- * Hearing submissions are never read: private persons write them.
- */
+/** Stortinget's cases and written questions, from data.stortinget.no into the store (ADR 0082). */
 
 export const stortingetHost = 'data.stortinget.no';
 export const stortingetBase = `https://${stortingetHost}/eksport/`;
@@ -226,6 +222,12 @@ const questionOf = (session: string, listed: Json, detail: unknown): StortingetQ
     throw new Error(
       `question ${String(listed.id)} came back without its id or number: its layout changed`,
     );
+  // Null is an empty field; a missing one is another layout, which must not erase the stored text.
+  const missing = ['tittel', 'sporsmal', 'svar'].filter((field) => !(field in detail));
+  if (missing.length > 0)
+    throw new Error(
+      `question ${String(listed.id)} came back without ${missing.join(', ')}: its layout changed`,
+    );
   const from = isObject(detail.sporsmal_fra) ? detail.sporsmal_fra : null;
   const party = from && isObject(from.parti) ? text(from.parti.id) : null;
   return {
@@ -269,6 +271,11 @@ const sessionsToKeep = async (client: ReturnType<typeof stortingetClient>) => {
     .map((s: unknown) => (isObject(s) ? text(s.id) : null))
     .filter((s): s is string => !!s && /^\d{4}-\d{4}$/.test(s))
     .filter((s) => startYear(s) >= startYear(firstSession) && startYear(s) <= startYear(current));
+  const previous = `${startYear(current) - 1}-${startYear(current)}`;
+  const needed = startYear(previous) >= startYear(firstSession) ? [current, previous] : [current];
+  const left = needed.filter((s) => !keep.includes(s));
+  if (left.length > 0)
+    throw new Error(`the session list leaves out ${left.join(' and ')}: it is incomplete`);
   return [...new Set(keep)].sort((a, b) => b.localeCompare(a));
 };
 
@@ -355,14 +362,7 @@ const saveSync = (configEntries: ConfigEntryStore, sync: StortingetSync, at: Dat
     at: at.toISOString(),
   });
 
-/**
- * Each night: the current and the previous session again, then every older session not stored
- * yet, newest first. With `missingOnly`, as at worker start, only the sessions not stored. A
- * session whose read fails, is short or has another layout stays as stored, and the next is read.
- * Only the session list and the current and previous session count toward a failed night: an old
- * session that fails is reported through `onSession` and tried again the next night. After two
- * failed nights in a row `onStale` tells operators (ADR 0082). A lost lease stops the sync.
- */
+/** Nightly, or with `missingOnly` the sessions not stored; ADR 0082 says what fails a night. */
 export const syncStortinget = async (
   deps: StortingetSyncDeps,
 ): Promise<{ ok: true; read: string[]; failed?: string[] } | { ok: false; error: string }> => {

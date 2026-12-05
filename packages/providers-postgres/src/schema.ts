@@ -1543,9 +1543,7 @@ const migrations: string[] = [
      hash text not null,
      rows integer not null
    )`,
-  // Stortinget's cases and written questions from data.stortinget.no, for stortinget@1 (ADR 0082).
-  // Open data, the same for every organisation: platform tables without a tenant. A case can be in
-  // two sessions' lists, so its key is the session and the id. find searches the norwegian text.
+  // stortinget@1's platform tables, no tenant; a case is keyed by session and id (ADR 0082).
   `create table if not exists stortinget_sessions (
      session text primary key,
      read_at timestamptz not null,

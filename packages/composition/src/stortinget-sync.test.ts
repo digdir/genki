@@ -366,4 +366,52 @@ describe('the data.stortinget.no sync', () => {
     expect(plainText('<b<i>>Om KI</b> i skolen')).toBe('Om KI i skolen');
     expect(plainText('Svar:<br/>Ja &amp; nei')).toBe('Svar:\nJa & nei');
   });
+  it('fails the night when the session list leaves out the current or the previous session', async () => {
+    let listed: string[] | undefined;
+    const { run, configEntries, asked } = setup(twoSessions(), (url) =>
+      listed && url.includes('sesjoner?')
+        ? {
+            status: 200,
+            body: JSON.stringify({
+              innevaerende_sesjon: { id: '2026-2027' },
+              sesjoner_liste: listed.map((id) => ({ id })),
+            }),
+          }
+        : undefined,
+    );
+    await run({ missingOnly: true });
+
+    for (const list of [[], ['2026-2027', '2024-2025']]) {
+      listed = list;
+      asked.length = 0;
+      const result = await run();
+
+      expect(result.ok, list.join()).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/session list/);
+      expect(asked.some((u) => u.includes('saker?'))).toBe(false);
+    }
+    expect(await latestStortingetSync(configEntries)).toMatchObject({ failedNights: 2 });
+  });
+
+  it("keeps a stored question when its answer comes back without the question's or the answer's field", async () => {
+    let broken = false;
+    const data = twoSessions();
+    const { run, store } = setup(data, (url) =>
+      broken && url.includes(`NSporsmalId=${q12.id}`)
+        ? { status: 200, body: JSON.stringify({ id: q12.id, sporsmal_nummer: q12.number }) }
+        : undefined,
+    );
+    await run({ missingOnly: true });
+    const before = await store.question({ id: q12.id });
+    sessionOf(data, '2025-2026').questions = [
+      { ...q12, answered: '2026-11-01T10:00:00Z', answer: 'Et nytt svar.' },
+    ];
+    broken = true;
+
+    const result = await run();
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/layout changed/);
+    expect(await store.question({ id: q12.id })).toEqual(before);
+  });
 });
