@@ -108,8 +108,20 @@ const openV3 = async (fetch: typeof globalThis.fetch) => {
   return auth;
 };
 
-const names = ['Fakta om kildene', 'Fakta om tjenesten', 'Statens organisasjon', 'Statsregnskapet'];
-const refs = ['source-facts@1', 'service-facts@1', 'state-organisation@1', 'state-accounts@1'];
+const names = [
+  'Fakta om kildene',
+  'Fakta om tjenesten',
+  'Statens organisasjon',
+  'Statsregnskapet',
+  'Stortinget',
+];
+const refs = [
+  'source-facts@1',
+  'service-facts@1',
+  'state-organisation@1',
+  'state-accounts@1',
+  'stortinget@1',
+];
 
 describe('platform tools in the builder', { timeout: 90_000 }, () => {
   it('adds and removes each platform tool on an agent-loop service, and keeps the choice after a refetch', async () => {

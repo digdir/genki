@@ -66,6 +66,7 @@ import {
   InMemoryJobQueue,
   keptDeleteQueue,
   keptDeleteWork,
+  schedule,
   workQueues,
   type RunJobs,
 } from '@genai/jobs';
@@ -147,6 +148,7 @@ import {
 } from './boot-guard.js';
 import { followPublished } from './follow.js';
 import { afterRegisterSync, onRegisterStale, syncRegisterAtStart } from './state-register-job.js';
+import { stortingetJob } from './stortinget-job.js';
 import {
   knowledgeRuntimeInput,
   startHealthServer,
@@ -937,6 +939,7 @@ const runtime = await createRuntime({
         configEntries: db.configEntries,
         datasetDrops: db.datasetDrops,
         stateAccounts: db.stateAccounts,
+        stortinget: db.stortinget,
       }
     : {}),
   definitions: (plugins, sharedSkill) =>
@@ -1246,6 +1249,37 @@ if (stateJob)
       : {}),
   }).catch((error: unknown) => log('state register sync failed', { error: String(error) }));
 
+// Stortinget's cases and written questions (ADR 0082): data.stortinget.no nightly, on one replica.
+const stortingetLease = leases?.lease('genai-worker-stortinget');
+const stortinget = db
+  ? stortingetJob({
+      configEntries: db.configEntries,
+      store: db.stortinget,
+      guard: stateRegisterGuard(),
+      log,
+    })
+  : undefined;
+const stortingetNightly = stortinget
+  ? schedule(
+      '10 3 * * *',
+      async () => {
+        if (stortingetLease && !(await stortingetLease.tryAcquire())) return;
+        await stortinget.nightly();
+      },
+      {
+        timeZone: 'Europe/Oslo',
+        onError: (error) => log('stortinget sync failed', { error: String(error) }),
+      },
+    )
+  : undefined;
+if (stortinget)
+  void stortinget
+    .atStart(stortingetLease, {
+      times: 12,
+      wait: () => new Promise<void>((done) => setTimeout(done, 5 * 60_000).unref()),
+    })
+    .catch((error: unknown) => log('stortinget sync failed', { error: String(error) }));
+
 const sweepLease = leases?.lease('genai-worker-provider-objects');
 const providerObjectSweep = db
   ? scheduleProviderObjectSweep({
@@ -1382,6 +1416,7 @@ const stop = () => {
   retention?.stop();
   exchangeRate?.stop();
   stateRegister?.stop();
+  stortingetNightly?.stop();
   providerObjectSweep?.stop();
   hostnameDns?.stop();
   if (stoppedRunSweep) clearInterval(stoppedRunSweep);
