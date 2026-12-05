@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ServiceSpec } from '../../data/service-definition';
 import { renderLive } from '../../test-utils';
+import { nothingReaches } from './OverviewV3';
 
 const v3On = { features: { flags: { tenant: { serviceV3: true as const } } } };
 
@@ -200,29 +202,31 @@ describe('Oversikt on the v3 service page', () => {
     expect(first.replace(/\s/g, ' ')).toBe(shown.replace(/\s/g, ' '));
   });
 
-  it('unmeasured testutgave changes are one line in the box, and the Kvalitet tile only says «målt før endringene»', async () => {
-    await renderLive(
-      '#/services/rapportassistenten',
-      { features: { ...v3On.features, quality: { example: true } } },
-      (url) => bothRuns(url),
-    );
-    const needs = await screen.findByRole(
-      'region',
-      { name: 'Dette bør dere se på' },
-      { timeout: 12000 },
-    );
-    const line = await within(needs).findByText(
-      /^Testutgaven har \d+ endringer? som ikke er målt$/,
-    );
-    expect(line.closest('li')?.querySelector('a')?.textContent).toBe('Kjør testspørsmålene');
-    const quality = await tile('Kvalitet');
-    await waitFor(() =>
-      expect(quality.textContent?.replace(/\s/g, ' ')).toContain(
-        'Testutgave: 90 %, målt før endringene',
-      ),
-    );
-    expect(screen.getAllByText(/ikke er målt|endret etter/)).toHaveLength(1);
-  });
+  it(
+    'unmeasured changes to the answers are one line in the box, not the gate changes, and the Kvalitet tile only says «målt før endringene»',
+    { timeout: 30000 },
+    async () => {
+      await renderLive(
+        '#/services/rapportassistenten',
+        { features: { ...v3On.features, quality: { example: true } } },
+        (url) => bothRuns(url),
+      );
+      const line = await screen.findByText(
+        'Testutgaven har 1 endring som ikke er målt',
+        undefined,
+        { timeout: 12000 },
+      );
+      expect(line.closest('section')?.getAttribute('aria-labelledby')).toBe('v3-overview-needs');
+      expect(line.closest('li')?.querySelector('a')?.textContent).toBe('Kjør testspørsmålene');
+      const quality = await tile('Kvalitet');
+      await waitFor(() =>
+        expect(quality.textContent?.replace(/\s/g, ' ')).toContain(
+          'Testutgave: 90 %, målt før endringene',
+        ),
+      );
+      expect(screen.getAllByText(/ikke er målt|endret etter/)).toHaveLength(1);
+    },
+  );
 
   it('the services list and Oversikt say where the service starts from with the same list', async () => {
     await renderLive('#/services', v3On);
@@ -400,6 +404,27 @@ describe('Oversikt on the v3 service page', () => {
     const other = await tile('Kvalitet');
     await waitFor(() => expect(other.textContent).toMatch(/Målt på I bruk/));
     expect(other.textContent).not.toMatch(/fra \d+ % i versjon/);
+  });
+
+  it('says when the service has no test questions yet, with a link to Kvalitet', async () => {
+    const noSets = (url: string) => (url.endsWith('/test-sets') ? json({ data: [] }) : undefined);
+    await renderLive('#/services/rapportassistenten', v3On, (url) => noRuns(url) ?? noSets(url));
+    const needs = await screen.findByRole('region', { name: 'Dette bør dere se på' });
+    const line = await within(needs).findByText(
+      'Ingen testspørsmål ennå, så kvaliteten kan ikke måles',
+    );
+    expect(line.closest('li')?.querySelector('a')?.getAttribute('href')).toBe(
+      '#/services/rapportassistenten/quality',
+    );
+  });
+
+  it('counts a service as unreached only with no channel, app or key', () => {
+    const none = { exposure: {}, triggers: [] } as unknown as ServiceSpec;
+    const api = { exposure: { rest: true }, triggers: [] } as unknown as ServiceSpec;
+    expect(nothingReaches(none, 0, 0)).toBe(true);
+    expect(nothingReaches(none, 1, 0)).toBe(false);
+    expect(nothingReaches(none, 0, 1)).toBe(false);
+    expect(nothingReaches(api, 0, 0)).toBe(false);
   });
 
   it('an API key unused for 60 days or more is one line in the box, with the keys behind it', async () => {

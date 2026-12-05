@@ -409,6 +409,15 @@ describe('live settings', () => {
 });
 
 describe('Målform i svar', () => {
+  it('shows målform once on a service page, as the service choice only', async () => {
+    const { fetch } = platform();
+    await renderLive('#/services/ka/setup/limits', fetch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Endre begrensninger' }));
+    await screen.findByRole('group', { name: 'Målform i svar, Tjeneste: Kunnskapsassistenten' });
+    expect(screen.queryByRole('group', { name: 'Målform i svar, Virksomhet' })).toBeNull();
+    expect(screen.getAllByText(/^Målform i svar$/)).toHaveLength(1);
+  });
+
   it('lets a service inherit or choose its own, and publishes the choice', async () => {
     const { calls, fetch } = platform();
     await renderLive('#/services/ka/setup/limits', fetch);

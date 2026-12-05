@@ -20,7 +20,7 @@ export const v3Publish = defineNamespace({
     one: '1 testspørsmål · målt {when}, før siste endring',
     other: '{count} testspørsmål · målt {when}, før siste endring',
   },
-  publishAnyway: 'Målt før siste endring. Du kan publisere likevel.',
+  publishAnyway: 'Du kan publisere likevel.',
   noRunNeeded: 'Endringene påvirker ikke svarene, så det trengs ingen ny måling.',
   sameAsEarlier:
     'Svarene er de samme som i en tidligere publisert utgave, så det trengs ingen ny måling.',

@@ -456,6 +456,7 @@ export const setupList = defineNamespace({
   noTools: 'Ingen verktøy.',
   addTool: 'Legg til verktøy',
   noVariants: 'Ingen varianter.',
+  standardVariant: 'Standard',
   addVariant: 'Lag en variant',
   requiredByRisk: 'Påkrevd for høy risiko',
   addedByService: 'Lagt til for tjenesten',

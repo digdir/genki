@@ -107,7 +107,7 @@ export const usageArea = {
     lead: 'Tokens og beregnet kostnad for tjenestene til {tenant}. Kostnaden er et anslag. Endelig beløp står på fakturaen fra Digdir.',
     export: 'Eksporter',
     allProjects: 'Alle tjenester og prosjekter',
-    environment: 'Testutgave eller i bruk',
+    environment: 'Utgave',
     allEnvironments: 'Alle',
     environmentScope:
       'Viser bare bruken fra kjøringene i {environment}. Kvoten gjelder hele {tenant}.',

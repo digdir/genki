@@ -25,7 +25,7 @@ export const v3Log = defineNamespace({
   fromInUse: 'In use',
   fromTrial: 'Try',
   fromQuality: 'Quality',
-  noQuestion: 'No question',
+  runFrom: 'Run from {from}',
   openRun: 'Open the run ›',
   loading: 'Loading answers',
   uncoveredUnknown: 'The log does not yet know which answers the sources did not cover.',

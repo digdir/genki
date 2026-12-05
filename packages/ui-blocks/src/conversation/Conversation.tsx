@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
 import type { MarkdownHighlight } from '../markdown/Markdown.js';
-import { AnswerFigure } from '../figure/Figure.js';
 import { findHits, stepHit } from '../markdown/textSearch.js';
 import type { SourceDocument, SourceTarget } from '../sources/types.js';
 import { AnswerSearch } from './AnswerSearch.js';
@@ -699,9 +698,6 @@ export const Conversation = ({
           color={answerColor}
           variant={answerVariant}
         />
-        {turn.status === 'streaming' && !turn.text.trim() && turn.figures?.[0] ? (
-          <AnswerFigure figure={turn.figures[0]} number={1} headingLevel={headingLevel} />
-        ) : null}
       </li>
     );
   };

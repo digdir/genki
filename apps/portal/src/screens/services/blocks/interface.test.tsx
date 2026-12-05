@@ -87,7 +87,7 @@ describe('the Utforming tab', () => {
     await openInterface();
     expect(navLink('Utforming').getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('radio', { name: 'Maler' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
     expect(
       screen.getByRole('button', { name: 'Bruk Kunnskapsassistenten, nytt utseende' }).ariaPressed,
     ).toBe('true');
@@ -108,19 +108,21 @@ describe('the Utforming tab', () => {
     expectAccessible();
   });
 
-  it('opens on «Maler», the quickest way to a whole look, with «Designelementer» beside it', async () => {
+  it('opens on «Struktur», the quickest way to a whole look, with «Designelementer» beside it', async () => {
     await openInterface();
-    expect((screen.getByRole('radio', { name: 'Maler' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Struktur' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
     expect(
       (screen.getByRole('radio', { name: 'Designelementer' }) as HTMLInputElement).checked,
     ).toBe(false);
   });
 
-  it('shows only Maler and Designelementer in Utforming for a published service', async () => {
+  it('shows only Struktur and Designelementer in Utforming for a published service', async () => {
     await openInterface();
     const switcher = within(screen.getByRole('group', { name: 'Designelementer og maler' }));
     expect(switcher.getAllByRole('radio').map((r) => r.closest('label')?.textContent)).toEqual([
-      'Maler',
+      'Struktur',
       'Designelementer',
     ]);
     expect(screen.queryByRole('button', { name: 'Kopier oppsettet' })).toBeNull();
@@ -477,8 +479,10 @@ describe('the layout when the draft changes under the open tab', () => {
     await screen.findByRole('group', { name: 'Designelementer og maler' });
     fireEvent.click(switchIn('Høyre panel', 'Kilder'));
     await waitFor(() => expect(saved).toBeDefined());
-    fireEvent.click(screen.getByRole('radio', { name: 'Maler' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Struktur' }));
     view.rerender(tab(definitionWith(saved as AssistantLayout), onLayout));
-    expect((screen.getByRole('radio', { name: 'Maler' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Struktur' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
   });
 });

@@ -39,7 +39,7 @@ export const logArea = {
     previousMonth: 'Forrige måned',
     nextMonth: 'Neste måned',
     dayUnavailable: '{day}, ikke tilgjengelig',
-    environment: 'Testutgave eller i bruk',
+    environment: 'Utgave',
     allEnvironments: 'Alle',
     status: 'Status',
     allStatuses: 'Alle',

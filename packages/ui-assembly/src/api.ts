@@ -719,6 +719,7 @@ export const createGenkiApi = ({
     fetch: (input, init) => {
       const merged = new Headers(init?.headers);
       merged.set('genai-memory', 'learn');
+      if (!merged.has('accept-language')) merged.set('accept-language', language);
       return send(input, { ...init, headers: merged });
     },
   });

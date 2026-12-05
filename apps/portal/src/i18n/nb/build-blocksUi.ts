@@ -11,9 +11,9 @@ export const blocksUi = {
     sectionLabel: 'Utforming',
     tabChat: 'Samtale',
     tabBlocks: 'Designelementer',
-    tabTemplates: 'Maler',
+    tabTemplates: 'Struktur',
     tabTexts: 'Tekster',
-    leftLabel: 'Designelementer og maler',
+    leftLabel: 'Designelementer og struktur',
     paneBlocks: 'Designelementer',
     panePreview: 'Forhåndsvisning',
     intro:
@@ -35,7 +35,7 @@ export const blocksUi = {
     filesRemote: 'Ikke mulig: tjenesten svarer fra et annet system, som ikke får filene.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
-      'Malene er vanlige sammensetninger av designelementene. Malen fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte mal erstatter oppsettet du har nå.',
+      'En struktur er en vanlig sammensetning av designelementene. Den fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte struktur erstatter oppsettet du har nå.',
     templateUse: 'Bruk {name}',
     templateNone: 'Ingen',
     previewTitle: 'Forhåndsvisning av tjenesten',
@@ -63,7 +63,7 @@ export const blocksUi = {
     frameRight: 'Høyre',
     keptTitle: 'Et oppsett i denne nettleseren er ikke lagret',
     keptText:
-      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra malen.',
+      'Før oppsettet ble lagret i utkastet, husket portalen det bare i nettleseren. Lagre det for å beholde det, eller forkast det og start fra strukturen.',
     keptSave: 'Lagre',
     keptDiscard: 'Forkast',
     foreignTitle: 'Byggeren kan ikke endre dette oppsettet',

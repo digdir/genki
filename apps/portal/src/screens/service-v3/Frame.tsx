@@ -20,7 +20,7 @@ import { stateColor, stateLabel } from '../service/ServiceAddress';
 import { useServiceAddress } from '../service/service-address';
 import { useServiceV3 } from './context';
 import type { Edition } from '../service/sections';
-import { v3Href, v3TabLabels, v3Tabs, type V3Tab } from './tabs';
+import { v3AdvancedItemOf, v3Href, v3TabLabels, v3Tabs, type V3Tab } from './tabs';
 import './edition.css';
 
 export interface FrameStatus {
@@ -54,13 +54,15 @@ const useInUseFacts = () => {
 
 const ServiceAddress = () => {
   const t = useT();
-  const { api, tenant, id, live, isNew, inUse } = useServiceV3();
+  const { api, tenant, id, live, isNew, inUse, tab, detail } = useServiceV3();
+  const onAppItem = tab === 'advanced' && v3AdvancedItemOf(detail) === 'app';
   const { address, progress } = useServiceAddress(
     api,
     tenant,
     id,
-    live && !isNew && inUse !== undefined,
+    live && !isNew && inUse !== undefined && !onAppItem,
   );
+  if (onAppItem) return null;
   if (progress)
     return (
       <span className="v3-address v3-address-progress">

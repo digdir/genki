@@ -25,7 +25,7 @@ export const v3Log = defineNamespace({
   fromInUse: 'I bruk',
   fromTrial: 'Prøv',
   fromQuality: 'Kvalitet',
-  noQuestion: 'Uten spørsmål',
+  runFrom: 'Kjøring fra {from}',
   openRun: 'Åpne kjøringen ›',
   loading: 'Henter svar',
   uncoveredUnknown: 'Loggen vet ikke ennå hvilke svar kildene ikke dekket.',
