@@ -385,6 +385,10 @@ interface WireSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** `lookup` for a source from a tool's own data, «Oppslag N» in «Kilder» (#758). */
+  kind?: string;
+  /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
+  own?: unknown;
 }
 
 interface ApiChunk {
@@ -443,6 +447,8 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publishedAt ? { publishedAt } : {}),
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
+    ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
+    ...(raw.own === 'conversation' || raw.own === 'kept' ? { own: raw.own } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
       const heading: unknown = e.heading;

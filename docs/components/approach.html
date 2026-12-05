@@ -639,6 +639,14 @@
                 step, and there is no card without steps.
               </li>
               <li>
+                A tool with its own data, such as <code>state-accounts@1</code> or
+                <code>state-organisation@1</code>, is one step titled by the label the platform
+                sends in the answer's language, «Slo opp i Statsregnskapet (DFØ)», from the source
+                in the tool's result. No title is kept per tool in the component; the run view in
+                the portal and console takes the same label, and Utforming's preview replaces a step
+                genki sends again under its id with the new title rather than adding one (#758).
+              </li>
+              <li>
                 The service owner's view is in the portal's v3 service page, behind the
                 <code>serviceV3</code> flag. A run opened from the page shows the same steps grouped
                 under the phase they belong to, or under the round for an agent loop. Avansert ›
@@ -660,8 +668,9 @@
             <h2>What the platform does not send yet</h2>
             <ul>
               <li>
-                Today only services that search with tools send steps a person can read, and only
-                the tool name. Services with a fixed retrieval flow send none, so they show no card.
+                Today only services that search with tools send steps a person can read: the tool
+                name, or for a tool with its own data what it looked up («Slo opp i …»). Services
+                with a fixed retrieval flow send none, so they show no card.
               </li>
               <li>
                 Until the platform sends more, the UI blocks preview shows the whole card, with the

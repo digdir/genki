@@ -34,6 +34,7 @@ responsibilities:
     on them by GENAI_PROCESSOR_RECORDS
   - Compile published services into capabilities and quarantine invalid ones
   - Serve the built-in tools state-organisation@1 (ADR 0058) and state-accounts@1, which sums DFØ's state accounts and appropriations kept row by row; sync both nightly in the worker, where a bad read changes nothing (ADR 0082)
+  - Serve the built-in tool stortinget@1 over Stortinget's cases and written questions, synced a session at a time from data.stortinget.no under Stortinget's limit of 100 calls a minute (ADR 0082)
   - Apply per-agency building-block settings (on/off, timeouts) to every service run, in the API and the worker
   - Keep the config entry store, tenant secret vault and change feed contracts
   - List the model connections again on one replica per interval, claimed in the store, and load
@@ -59,6 +60,9 @@ files:
   - packages/composition/src/state-accounts-store.ts
   - packages/composition/src/state-accounts-rows.ts
   - packages/composition/src/state-accounts-tool.ts
+  - packages/composition/src/stortinget-store.ts
+  - packages/composition/src/stortinget-sync.ts
+  - packages/composition/src/stortinget-tool.ts
 input: Catalogs, secrets, definition and config stores, policy
 output: A kernel with every strategy registered, and the registries behind it
 replaces: []
@@ -105,6 +109,13 @@ edges:
     witness:
       file: packages/composition/src/state-accounts.ts
       contains: '[accountsHost]'
+  - to: data-stortinget
+    label: Reads each session's cases, votes and written questions, nightly
+    kind: http
+    target: http
+    witness:
+      file: packages/composition/src/stortinget-sync.ts
+      contains: '[{ host: stortingetHost, port: 443 }]'
   - to: providers-mcp-client
     label: Composes tool sources and the egress guard
     kind: call
@@ -126,6 +137,13 @@ edges:
     witness:
       file: packages/composition/src/retrieval-ports.ts
       imports: '@genai/port-rerank'
+  - to: ingest
+    label: Names a searched conversation file as the intake does
+    kind: call
+    target: call
+    witness:
+      file: packages/composition/src/conversation-files.ts
+      imports: '@genai/ingest'
   - to: retrieval
     label: Retrieval pipeline for agent and RAG strategies
     kind: call

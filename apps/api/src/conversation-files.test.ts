@@ -281,11 +281,9 @@ describe('files for a conversation, searched when too big', () => {
     // The small file goes whole; the report is neither in the prompt nor cut short, but named to search.
     expect(promptOf()).toContain('Fristen er 1. mai.');
     expect(promptOf()).not.toContain('Innledning om året.');
-    expect(promptOf()).toMatch(
-      /arsrapport\.txt[^"]*too long to read whole|too long to read whole[^"]*arsrapport\.txt/,
-    );
+    expect(promptOf()).toMatch(/too long to read whole[\s\S]*arsrapport \(arsrapport\.txt\)/);
     const [row] = await store.conversationFiles(digdir, body.conversation_id);
-    expect(row).toMatchObject({ name: 'arsrapport.txt', conversation: body.conversation_id });
+    expect(row).toMatchObject({ name: 'arsrapport', conversation: body.conversation_id });
     const pieces = await blobs.get({
       tenant: digdir,
       path: `${row?.folder}/${conversationPiecesName}`,
@@ -298,7 +296,7 @@ describe('files for a conversation, searched when too big', () => {
       'Driftsresultatet var 42 millioner.',
     );
     // No knowledge server in this test, so the worker never writes it: still being read.
-    expect(body.searched_documents).toEqual([{ name: 'arsrapport.txt', state: 'reading' }]);
+    expect(body.searched_documents).toEqual([{ name: 'arsrapport', state: 'reading' }]);
     expect(reads).toEqual([]);
   });
 
@@ -320,7 +318,7 @@ describe('files for a conversation, searched when too big', () => {
     );
 
     expect(((await later.json()) as Record<string, unknown>).searched_documents).toEqual([
-      { name: 'arsrapport.txt', state: 'searched' },
+      { name: 'arsrapport', state: 'searched' },
     ]);
   });
 
@@ -344,7 +342,7 @@ describe('files for a conversation, searched when too big', () => {
       .filter((line) => line.startsWith('data: {'))
       .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
     const at = chunks.findIndex((c) => c.searched_documents !== undefined);
-    expect(chunks[at]?.searched_documents).toEqual([{ name: 'arsrapport.txt', state: 'searched' }]);
+    expect(chunks[at]?.searched_documents).toEqual([{ name: 'arsrapport', state: 'searched' }]);
     const stop = chunks.findIndex((c) =>
       (c.choices as { finish_reason?: string }[] | undefined)?.some(
         (x) => x.finish_reason === 'stop',
@@ -480,7 +478,7 @@ describe('files for a conversation, searched when too big', () => {
       `${digdir}/assistent/default`,
       'samtale-1',
     );
-    expect(await stored.parts).toMatchObject({ searched: ['arsrapport.txt'] });
+    expect(await stored.parts).toMatchObject({ searched: ['arsrapport'] });
     expect(await store.conversationFiles(digdir, 'samtale-1')).toHaveLength(1);
 
     await stored.discard();
@@ -520,7 +518,7 @@ describe('files for a conversation, searched when too big', () => {
       'samtale-1',
     );
 
-    expect(await later.parts).toMatchObject({ searched: ['b.txt'] });
+    expect(await later.parts).toMatchObject({ searched: ['b'] });
   });
 
   it("a file searched only from a later turn on keeps its upload's time, so its retention counts from upload", async () => {
@@ -556,7 +554,7 @@ describe('files for a conversation, searched when too big', () => {
     await later.parts;
 
     const rows = await store.conversationFiles(digdir, 'samtale-1');
-    const note = rows.find((r) => r.name === 'notat.txt');
+    const note = rows.find((r) => r.name === 'notat');
     expect(note?.createdAt).toBe(upload?.createdAt);
   });
 
@@ -581,7 +579,7 @@ describe('files for a conversation, searched when too big', () => {
       `${digdir}/assistent/default`,
       'samtale-1',
     );
-    expect(await first.parts).toMatchObject({ searched: ['arsrapport.txt'] });
+    expect(await first.parts).toMatchObject({ searched: ['arsrapport'] });
     await first.asked?.();
 
     const other = await intake.store(principal, [], `${digdir}/annen/default`, 'samtale-1');
@@ -760,8 +758,8 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
     expect(res.status).toBe(200);
     const pieces = await piecesOf(blobs, store, conversation_id);
     expect(pieces.map((p) => [p.text.split('\n')[0], p.page])).toEqual([
-      ['arsrapport.pdf > Årsrapport 2024', 1],
-      ['arsrapport.pdf > Årsrapport 2024 > Økonomi', 2],
+      ['arsrapport > Årsrapport 2024', 1],
+      ['arsrapport > Årsrapport 2024 > Økonomi', 2],
     ]);
   });
 
@@ -794,8 +792,8 @@ describe('how a file too big for the prompt is cut (#1170 Q17 to Q19)', () => {
 
     const pieces = await piecesOf(blobs, store, conversation_id);
     expect(pieces.map((p) => [p.text.split('\n')[0], p.page])).toEqual([
-      ['arsrapport.pdf', 1],
-      ['arsrapport.pdf', 2],
+      ['arsrapport', 1],
+      ['arsrapport', 2],
     ]);
   });
 

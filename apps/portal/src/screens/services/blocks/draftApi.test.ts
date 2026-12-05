@@ -117,6 +117,40 @@ describe('the draft API for the try view', () => {
     expect(requests.at(-1)?.history?.[0]).toEqual({ role: 'user', text: 'Spørsmål 1' });
   });
 
+  it('passes a step on again with its id when genki gives it a new title (#758)', async () => {
+    const step = {
+      id: 'e16',
+      type: 'tool',
+      title: 'Verktøy «state-accounts»',
+      summary: 'Pågår',
+      at: 0,
+      blocks: [],
+    };
+    const { draftApi } = draft({ definition }, () => [
+      { event: 'step', setup: 'setup', step },
+      {
+        event: 'step',
+        setup: 'setup',
+        step: { ...step, title: 'Slo opp i Statsregnskapet (DFØ)' },
+      },
+      {
+        event: 'step',
+        setup: 'setup',
+        step: { ...step, title: 'Slo opp i Statsregnskapet (DFØ)', summary: 'Ferdig' },
+      },
+      result('Ja'),
+    ]);
+    const events = await ask(draftApi, 'Julebord?');
+
+    expect(events.filter((e) => e.type === 'step')).toEqual([
+      { type: 'step', step: { event: 'step', id: 'e16', label: 'Verktøy «state-accounts»' } },
+      {
+        type: 'step',
+        step: { event: 'step', id: 'e16', label: 'Slo opp i Statsregnskapet (DFØ)' },
+      },
+    ]);
+  });
+
   it('streams the run’s text, each step once, a retraction, and the answer with its sources by document', async () => {
     const step = {
       id: 's1',
@@ -148,7 +182,7 @@ describe('the draft API for the try view', () => {
     ]);
     expect(events[1]).toEqual({
       type: 'step',
-      step: { event: 'step', label: 'Søkte i byggereglene' },
+      step: { event: 'step', id: 's1', label: 'Søkte i byggereglene' },
     });
     const done = events.at(-1);
     expect(done?.type === 'done' && done.answer.sources).toEqual([
@@ -249,6 +283,54 @@ describe('the draft API for the try view', () => {
     const done = (await ask(draftApi, 'Trenger jeg søknad?')).at(-1);
     expect(done?.type === 'done' && done.answer).not.toHaveProperty('markers');
     expect((await draftApi.loadThread('draft-1')).turns[0]?.answer).not.toHaveProperty('markers');
+  });
+
+  it('numbers each document the run cites by its footnote when the run cites documents, also in the kept thread', async () => {
+    const cited = result('Digdir brukte 428 682 kroner [1].');
+    if (cited.event !== 'result') throw new Error('expected a result');
+    cited.result.sources = [
+      { chunkId: 'c1', title: 'Rapport', document: 'pbl', text: 'Les.' },
+      {
+        chunkId: 'tool:ab12cd34:1',
+        title: 'Statsregnskapet (DFØ), 2022: sum',
+        document: 'tool:ab12cd34:1',
+        text: 'Utgifter: 428 682 kr',
+        kind: 'lookup',
+      },
+    ];
+    cited.result.citations = [{ index: 1, chunkId: 'tool:ab12cd34:1' }];
+    const { draftApi } = draft({ definition }, () => [cited]);
+    const done = (await ask(draftApi, 'Hvor mye brukte Digdir på julebord?')).at(-1);
+    const indexes = (sources: readonly { index?: number | undefined }[] | undefined) =>
+      sources?.map((s) => s.index);
+
+    expect(done?.type === 'done' && indexes(done.answer.sources)).toEqual([undefined, 1]);
+    expect(indexes((await draftApi.loadThread('draft-1')).turns[0]?.answer?.sources)).toEqual([
+      undefined,
+      1,
+    ]);
+  });
+
+  it('marks a source from a tool’s own data as a lookup, so «Kilder» names it «Oppslag» (#758)', async () => {
+    const looked = result('Digdir brukte 428 682 kroner.');
+    if (looked.event !== 'result') throw new Error('expected a result');
+    looked.result.sources = [
+      {
+        chunkId: 'state-accounts:1',
+        title: 'Statsregnskapet (DFØ), 2022: sum',
+        url: 'https://statsregnskapet.dfo.no/',
+        document: 'state-accounts:1',
+        text: 'Utgifter: **428 682 kr**',
+        kind: 'lookup',
+      },
+    ];
+    const { draftApi } = draft({ definition }, () => [looked]);
+    const done = (await ask(draftApi, 'Hvor mye brukte Digdir på julebord?')).at(-1);
+
+    expect(done?.type === 'done' && done.answer.sources[0]).toMatchObject({ kind: 'lookup' });
+    expect((await draftApi.loadThread('draft-1')).turns[0]?.answer?.sources?.[0]).toMatchObject({
+      kind: 'lookup',
+    });
   });
 
   it('answers with the clarifying question when the run asks one, and says when it found no answer', async () => {

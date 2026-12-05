@@ -75,3 +75,27 @@ export const strategySearchesFiles = (strategy: unknown): boolean =>
 export const searchesConversationFiles = (spec: unknown): boolean =>
   takesConversationFiles(spec) &&
   strategySearchesFiles((spec as SpecShape | undefined)?.strategy?.id);
+
+interface KeptShape {
+  uploads?: { kept?: unknown; projectDocuments?: unknown };
+}
+
+/** True when each person keeps their own documents in this service, «Dine dokumenter» (`uploads.kept`). */
+export const keepsOwnDocuments = (spec: unknown): boolean =>
+  (spec as KeptShape | undefined)?.uploads?.kept === true;
+
+/**
+ * True when a person keeps documents in their projects, «Egne dokumenter» (#1374):
+ * `uploads.projectDocuments`, and a definition from before it follows `uploads.kept` (expand, then
+ * contract), as #1188 had them.
+ */
+export const projectDocumentsOn = (spec: unknown): boolean => {
+  const uploads = (spec as KeptShape | undefined)?.uploads;
+  return typeof uploads?.projectDocuments === 'boolean'
+    ? uploads.projectDocuments
+    : uploads?.kept === true;
+};
+
+/** True when the service searches documents a person kept: their own, or their project's. */
+export const searchesKeptDocuments = (spec: unknown): boolean =>
+  keepsOwnDocuments(spec) || projectDocumentsOn(spec);

@@ -112,3 +112,29 @@ describe('the steps from genki’s frames', () => {
     ]);
   });
 });
+
+describe('a step of a tool with its own data (#758)', () => {
+  it("shows a data tool's step by the label genki sends, and no step for its call alone", () => {
+    const steps = stepsOf(
+      {
+        frames: [
+          { event: 'agent/iteration-started', iteration: 0 },
+          { stage: 'tool', tool: 'state-accounts', event: 'tool/call' },
+          {
+            event: 'tool/looked-up',
+            tool: 'state-accounts',
+            label: 'Slo opp i Statsregnskapet (DFØ)',
+          },
+          { stage: 'tool', tool: 'generate_response', event: 'tool/call' },
+        ],
+        startedAt: 0,
+      },
+      true,
+    );
+
+    expect(steps.map((step) => step.title)).toEqual([
+      'Slo opp i Statsregnskapet (DFØ)',
+      'Skrev svaret',
+    ]);
+  });
+});

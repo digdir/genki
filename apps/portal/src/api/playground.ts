@@ -191,6 +191,10 @@ export interface PlaygroundSource {
   publishedAt?: string;
   tool?: string;
   score?: number;
+  /** `lookup` for a source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  /** Whose data a lookup is and under which licence, as `/v1` gives it. */
+  credit?: { text: string; licence?: string; url?: string };
 }
 
 export interface PlaygroundSearchNote {

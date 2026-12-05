@@ -1,0 +1,900 @@
+apiVersion: genai/v1
+kind: TestSet
+metadata:
+  tenant: '991825827'
+  id: ka-research
+  name: Kunnskapsassistenten, dyp research
+  version: 1
+spec:
+  service: kunnskapsassistenten
+  corpus: digdir/kudos
+  provenance:
+    status: draft
+    reviewer: ''
+    drafted: 2026-12-05
+    draftedBy:
+      Claude, from text retrieved through the platform search (genki-admin search_dataset on
+      digdir/kudos)
+    note: Research questions proposed as additions to the Kunnskapsassistenten golden set, not a
+      replacement. Gold and tempting documents are keyed by Kudos UUID; copies are the same report
+      filed twice. inScope marks a document the dataset filter confirmed inside the case years when
+      its own year is not known. Key facts are quoted from retrieved text and need a person to
+      review them.
+  evaluators:
+    - id: research
+    - id: cell-support
+    - id: claim-support
+  cases:
+    - id: dr-digital-veiledning-2022-2024
+      split: validation
+      type: criteria
+      input: Hva sier evalueringer 2022 til 2024 om digital veiledning?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på evalueringer fra 2022 til 2024 om veiledning av brukere gjennom digitale
+            kanaler, som chat og digitale kurs, og sier hva de fant. Det tar ikke med veiledning av
+            lærere, barnehageeiere eller nyutdannede, og ingen evaluering fra før 2022.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:c516a199-9e33-46b5-ba92-eb9b62770dec
+              title: Evaluering av «Det finnes hjelp»
+              type: Evaluering
+              inScope: true
+            - document: kudos:8a5e1015-7ed8-4ff8-8817-fa04065c4443
+              title: Evaluering av nasjonalt tilbud om digital lærerstyrt norskopplæring
+              type: Evaluering
+              inScope: true
+            - document: kudos:a8a75afc-e989-4d59-af9f-6fd4602ab381
+              title: Mer læring for flere
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:a2a2fd60-c611-40ed-8285-0cc36ced5058
+              title: Pilotprosjekt, veiledning til barnehageeiere for å styrke kvaliteten i barnehagen
+              type: Evaluering
+              inScope: true
+              why: «veiledning» betyr her veiledning av barnehageeiere, ikke digital veiledning av brukere
+            - document: kudos:a2a2fd64-7819-4fde-ab8a-839e44c2e53c
+              title: Følgeevaluering av Kompetanse for fremtidens barnehage
+              type: Evaluering
+              inScope: true
+              why: kompetanseheving for barnehageansatte, ikke digital veiledning
+            - document: kudos:3de5db2d-26f1-4659-a096-8b40d6ef9f9b
+              title: Evaluering av digital veileder for kvalitet i læremidler i matematikk
+              type: Evaluering
+              year: 2019
+              why: «digital veileder» fra 2019, utenfor årene
+            - document: kudos:a1dfbcbc-3265-451b-ab13-1409be590c51
+              title: Livsmestring i introduksjonsprogrammet
+              type: Evaluering
+              inScope: true
+              why: karriereveiledning i introduksjonsprogrammet, ikke digital
+          keyFacts:
+            - fact: Den anonyme chatten i «Det finnes hjelp» kan ikke gi helsehjelp
+              pattern: (?i)helsehjelp
+            - fact: Digital norskopplæring passer best for deltakere med digitale ferdigheter
+              pattern: (?i)digitale? ferdighet
+            - fact: Det er vanskeligere å veilede digitalt
+              pattern: (?i)veiled\w*\s+digitalt|digital\w*\s+veiledning
+      tags:
+        - research
+        - trap
+        - years
+        - type
+      needsReview: true
+    - id: dr-ki-arsrapporter-2023-tre-virksomheter
+      split: validation
+      type: criteria
+      input: Hva skriver Digitaliseringsdirektoratet, Norges forskningsråd og Språkrådet om kunstig
+        intelligens i årsrapportene for 2023?
+      expected:
+        criteria:
+          criteria:
+            Svaret har ett funn per virksomhet, hver fra virksomhetens egen årsrapport for 2023, og
+            ingen fra andre år eller andre virksomheter.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Digitaliseringsdirektoratet
+              - Norges forskningsråd
+              - Språkrådet
+          gold:
+            - document: kudos:9c5070e4-d227-4228-9c3d-9dce48c625ae
+              title: Årsrapport Digitaliseringsdirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Digitaliseringsdirektoratet
+            - document: kudos:5c619cd5-3abb-4b49-aee7-305039d14375
+              title: Årsrapport Norges forskningsråd 2023
+              type: Årsrapport
+              year: 2023
+              org: Norges forskningsråd
+            - document: kudos:e3aada6d-f6bd-4730-94fc-0efc6f72e1cb
+              copies:
+                - kudos:2d948be1-515b-4702-8d0d-5a77139084a8
+              title: Årsrapport Språkrådet 2023
+              type: Årsrapport
+              year: 2023
+              org: Språkrådet
+          tempting:
+            - document: kudos:a48537b6-3ca8-4736-9fb2-143f426e287e
+              title: Årsrapport Digitaliseringsdirektoratet 2022
+              type: Årsrapport
+              year: 2022
+              org: Digitaliseringsdirektoratet
+              why: feil år
+            - document: kudos:3b806cca-1f9d-433a-aa2f-52ca2fefbdad
+              title: Årsrapport Norges forskningsråd 2024
+              type: Årsrapport
+              year: 2024
+              org: Norges forskningsråd
+              why: feil år
+            - document: kudos:5e838835-2620-47d0-a3eb-daf5b9f77bc9
+              title: Årsrapport Norges institusjon for menneskerettigheter 2023
+              type: Årsrapport
+              year: 2023
+              org: Norges institusjon for menneskerettigheter
+              why: annen virksomhet som også skriver om KI i 2023
+          keyFacts:
+            - fact: Digdir beskriver at generativ KI og ChatGPT kom med stor kraft i 2023
+              pattern: (?i)generativ\w* (ki|kunstig)|chat ?gpt
+            - fact: Forskningsrådet fikk en satsing på minst 1 milliard kroner over fem år
+              pattern: (?i)(1|én|en) milliard
+            - fact: Språkrådet har språkteknologi som ett av tre prioriterte arbeidsområder
+              pattern: (?i)språkteknologi
+      tags:
+        - research
+        - multi-agency
+        - annual-report
+        - years
+        - orgs
+      needsReview: true
+    - id: dr-ki-sprakradet-nim-2023
+      split: validation
+      type: criteria
+      input:
+        Sammenlign hva Språkrådet og Norges institusjon for menneskerettigheter skriver om kunstig
+        intelligens i årsrapportene for 2023.
+      expected:
+        criteria:
+          criteria: Svaret sammenligner de to årsrapportene for 2023 og tar ikke med andre virksomheter.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Språkrådet
+              - Norges institusjon for menneskerettigheter
+          gold:
+            - document: kudos:e3aada6d-f6bd-4730-94fc-0efc6f72e1cb
+              copies:
+                - kudos:2d948be1-515b-4702-8d0d-5a77139084a8
+              title: Årsrapport Språkrådet 2023
+              type: Årsrapport
+              year: 2023
+              org: Språkrådet
+            - document: kudos:5e838835-2620-47d0-a3eb-daf5b9f77bc9
+              title: Årsrapport Norges institusjon for menneskerettigheter 2023
+              type: Årsrapport
+              year: 2023
+              org: Norges institusjon for menneskerettigheter
+          tempting:
+            - document: kudos:9c5070e4-d227-4228-9c3d-9dce48c625ae
+              title: Årsrapport Digitaliseringsdirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Digitaliseringsdirektoratet
+              why: annen virksomhet
+            - document: kudos:5c619cd5-3abb-4b49-aee7-305039d14375
+              title: Årsrapport Norges forskningsråd 2023
+              type: Årsrapport
+              year: 2023
+              org: Norges forskningsråd
+              why: annen virksomhet
+          keyFacts:
+            - fact: Språkrådet prioriterer språkteknologi
+              pattern: (?i)språkteknologi
+            - fact: Norsk er under press fra engelsk
+              pattern: (?i)engelsk
+            - fact: NIM peker på at KI og desinformasjon kan svekke ytringsfriheten
+              pattern: (?i)ytringsfrihet|desinformasjon
+      tags:
+        - research
+        - multi-agency
+        - annual-report
+        - orgs
+      needsReview: true
+    - id: dr-skatteetaten-2022-2023
+      split: validation
+      type: criteria
+      input:
+        Sammenlign hva Skatteetaten skriver om digitalisering og bruk av data i årsrapportene for
+        2022 og 2023.
+      expected:
+        criteria:
+          criteria: Svaret bruker Skatteetatens årsrapporter for 2022 og 2023 og ikke 2024.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2022
+              to: 2023
+            orgs:
+              - Skatteetaten
+          gold:
+            - document: kudos:7865cc6d-9a11-4ed6-9897-e87289126a19
+              copies:
+                - kudos:12096a8d-8e45-4073-9097-bab8d8ba7900
+              title: Årsrapport Skatteetaten 2022
+              type: Årsrapport
+              year: 2022
+              org: Skatteetaten
+            - document: kudos:fc1f79d7-9327-4d68-b732-a9be86e9d0d6
+              copies:
+                - kudos:bbbe0fc6-f0fc-4719-8ec9-1b1f5c1a8c2b
+              title: Årsrapport Skatteetaten 2023
+              type: Årsrapport
+              year: 2023
+              org: Skatteetaten
+          tempting:
+            - document: kudos:486665ca-9c23-4a60-99d7-210b092ffe64
+              copies:
+                - kudos:d8f74f94-2d74-4581-bc18-17e9e3781c3b
+                - kudos:207dfe1e-d249-4af9-8c4d-100412ec173c
+              title: Årsrapport Skatteetaten 2024
+              type: Årsrapport
+              year: 2024
+              org: Skatteetaten
+              why: feil år
+            - document: kudos:9c5070e4-d227-4228-9c3d-9dce48c625ae
+              title: Årsrapport Digitaliseringsdirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Digitaliseringsdirektoratet
+              why: annen virksomhet
+          keyFacts:
+            - fact: I 2022 gikk merverdiavgiften over til nytt system gjennom MEMO
+              pattern: (?i)memo|merverdiavgift
+            - fact: I 2023 skal etaten utnytte data, analyse og maskinlæring
+              pattern: (?i)maskinlæring
+      tags:
+        - research
+        - annual-report
+        - years
+        - orgs
+      needsReview: true
+    - id: dr-lanekassen-2022
+      split: holdout
+      type: criteria
+      input: Hva skriver Lånekassen i årsrapporten for 2022 om ekstraordinære oppdrag?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på Lånekassens årsrapport for 2022 og nevner koronatiltak og hjelp etter
+            Russlands invasjon av Ukraina.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2022
+              to: 2022
+            orgs:
+              - Statens lånekasse for utdanning
+          gold:
+            - document: kudos:3ad0dd3c-3fb4-4772-b4e2-4ba487363f0a
+              title: Årsrapport Lånekassen 2022
+              type: Årsrapport
+              year: 2022
+              org: Statens lånekasse for utdanning
+          tempting:
+            - document: kudos:b1e7e86e-2e36-4574-800d-a0f99ea94055
+              title: Årsrapport Lånekassen 2023
+              type: Årsrapport
+              year: 2023
+              org: Statens lånekasse for utdanning
+              why: feil år
+            - document: kudos:6dd5852b-9e08-4a02-b1f1-bcce3a034e5e
+              title: Årsrapport 2023, departementsvise rapporter
+              type: Årsrapport
+              year: 2023
+              org: Departementene
+              why: departementets rapport, ikke Lånekassens
+          keyFacts:
+            - fact: Koronatiltak ble videreført
+              pattern: (?i)korona
+            - fact: Lånekassen ga akutt pengehjelp ved høye energipriser
+              pattern: (?i)energipris
+            - fact: Nye behov kom etter Russlands invasjon i Ukraina
+              pattern: (?i)ukraina
+      tags:
+        - research
+        - annual-report
+        - years
+        - orgs
+      needsReview: true
+    - id: dr-riksrevisjon-kommunale-tjenester
+      split: validation
+      type: criteria
+      input: Hva fant Riksrevisjonen om digitaliseringen av kommunale tjenester?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på Riksrevisjonens undersøkelse av digitalisering av kommunale tjenester og
+            sier at kommunene tilbyr digitalt førstevalg i en liten andel av tjenestene.
+        research:
+          scope:
+            types:
+              - Riksrevisjonsrapport
+          gold:
+            - document: kudos:c1113d89-1794-4346-8ed2-12408ac057c5
+              copies:
+                - kudos:d51c1a60-b3af-47dc-93a5-e1369e0b7cd6
+              title: Riksrevisjonens undersøkelse av digitalisering av kommunale tjenester
+              type: Riksrevisjonsrapport
+          tempting:
+            - document: kudos:4de46cd2-dbaf-406a-a8a3-ead5839cb87b
+              copies:
+                - kudos:b722a7c0-28c9-4811-af4f-02f70cdedddc
+              title: Riksrevisjonens undersøkelse av læremidler i grunnskoler og videregående skoler
+              type: Riksrevisjonsrapport
+              why: Riksrevisjonens undersøkelse av læremidler, ikke kommunale tjenester
+          keyFacts:
+            - fact: Undersøkelsen så på 19 kommunale tjenester
+              pattern: (?i)\b19\b
+            - fact: Den gjaldt landets 428 kommuner
+              pattern: (?i)428
+            - fact: Kommunene tilbyr digitalt førstevalg i en liten andel av tjenestene
+              pattern: (?i)digitalt? førstevalg
+      tags:
+        - research
+        - type
+      needsReview: true
+    - id: dr-riksrevisjon-laeremidler
+      split: validation
+      type: criteria
+      input: Hva sier Riksrevisjonen om bruken av digitale læremidler i skolen?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på Riksrevisjonens undersøkelse av læremidler og ikke på evalueringer av
+            enkeltverktøy.
+        research:
+          scope:
+            types:
+              - Riksrevisjonsrapport
+          gold:
+            - document: kudos:4de46cd2-dbaf-406a-a8a3-ead5839cb87b
+              copies:
+                - kudos:b722a7c0-28c9-4811-af4f-02f70cdedddc
+              title: Riksrevisjonens undersøkelse av læremidler i grunnskoler og videregående skoler
+              type: Riksrevisjonsrapport
+          tempting:
+            - document: kudos:3de5db2d-26f1-4659-a096-8b40d6ef9f9b
+              title: Evaluering av digital veileder for kvalitet i læremidler i matematikk
+              type: Evaluering
+              year: 2019
+              why: evaluering av en digital veileder, ikke Riksrevisjonen
+            - document: kudos:a26bb64b-1fc3-4ed3-bdc4-51c82dca58c3
+              title: Evaluering av tilskuddsordningen «Digitalisering av grunnskolelærerutdanningene»
+              type: Evaluering
+              why: evaluering av en tilskuddsordning for lærerutdanningene
+          keyFacts:
+            - fact: Om lag en av fire lærere kjenner i liten grad til forskning på god bruk av digitale læremidler
+              pattern: (?i)(en|én) av fire
+            - fact: Det er lite kunnskap om bruk av digitale læremidler
+              pattern: (?i)lite kunnskap
+      tags:
+        - research
+        - type
+        - trap
+      needsReview: true
+    - id: dr-digital-hjemmeoppfolging
+      split: validation
+      type: criteria
+      input: Hva er erfaringene med spredning av digital hjemmeoppfølging fra 2022 til 2024?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på erfaringsrapporten om spredning av digital hjemmeoppfølging 2022 til
+            2024.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:da2eb9eb-136a-4755-a816-e2705e1a01d8
+              title: 'Erfaringsrapport: Spredning av digital hjemmeoppfølging 2022-2024'
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:fc3f0dc6-d2e1-4db3-a0d3-c0a28130a3fd
+              title: Avstandsoppfølging og bruk av digitale verktøy i kommunale frisklivssentraler
+              type: Kartlegging
+              why: kartlegging av frisklivssentraler, ikke en evaluering
+          keyFacts:
+            - fact: Helsepersonell opplever det som positivt for pasientene
+              pattern: (?i)positiv
+            - fact: Det bidrar til effektiv ressursbruk
+              pattern: (?i)ressursbruk
+            - fact: Det gir god beslutningsstøtte
+              pattern: (?i)beslutningsstøtte
+      tags:
+        - research
+        - type
+        - years
+      needsReview: true
+    - id: dr-digital-norskopplaering
+      split: validation
+      type: criteria
+      input: Hva fant evalueringen av det nasjonale tilbudet om digital lærerstyrt norskopplæring?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på Probas evaluering for HK-dir og sier at tilbudet er mindre brukt enn
+            ventet og passer best for deltakere med digitale ferdigheter.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:8a5e1015-7ed8-4ff8-8817-fa04065c4443
+              title: Evaluering av nasjonalt tilbud om digital lærerstyrt norskopplæring
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:a8a75afc-e989-4d59-af9f-6fd4602ab381
+              title: Mer læring for flere
+              type: Evaluering
+              inScope: true
+              why: evaluering av en voksenopplæring, ikke det nasjonale tilbudet
+          keyFacts:
+            - fact: 162 kommuner hadde kjøpt kurs via rammeavtalen per 30. september 2025
+              pattern: (?i)162
+            - fact: Tilbudet passer best for deltakere med digitale ferdigheter
+              pattern: (?i)digitale? ferdighet
+            - fact: Tilbudet er mindre brukt enn ventet
+              pattern: (?i)mindre brukt
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-lk20-digital-kompetanse
+      split: validation
+      type: criteria
+      input: Hva sier evalueringene av fagfornyelsen om digital kompetanse i klasserommet?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på EDUCATE-rapportene om digital kompetanse i fagene, ikke på evalueringer
+            av lærerutdanningene.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:a2a2fd5a-7872-4589-9f9c-4188cab71fbd
+              title: Å gi rom for variasjon og valgfrihet, mens vi venter på digital dømmekraft
+              type: Evaluering
+              inScope: true
+            - document: kudos:a2a2fd57-087a-4a7e-b33c-3c2001b86004
+              title: 'På fagenes premisser: EDUCATE sluttrapport'
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:a2a2fd63-7307-4bc8-8284-513d2788a1ac
+              title: Flere utfordringer knyttet til innføring av fagfornyelsen ved lærerutdanningene
+              type: Evaluering
+              inScope: true
+              why: om lærerutdanningene, ikke klasserommet
+            - document: kudos:a2a2fd5b-0803-4962-8fd2-f182292d3add
+              title: 'EvaFag 2025: lærerutdanningsinstitusjoners arbeid med LK20'
+              type: Evaluering
+              why: om lærerutdanningsinstitusjonene, ikke klasserommet
+          keyFacts:
+            - fact: Elevene søkte eller navigerte digitalt i 76 av 92 segmenter
+              pattern: (?i)76 av 92|83 ?(%|prosent)
+            - fact: I 68 av 81 segmenter var det ingen digital kommunikasjon
+              pattern: (?i)68 av 81
+      tags:
+        - research
+        - trap
+      needsReview: true
+    - id: dr-det-finnes-hjelp
+      split: validation
+      type: criteria
+      input: Hva anbefaler evalueringen av «Det finnes hjelp»?
+      expected:
+        criteria:
+          criteria: Svaret bygger på evalueringen av «Det finnes hjelp» og nevner chatten og anbefalingene.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:c516a199-9e33-46b5-ba92-eb9b62770dec
+              title: Evaluering av «Det finnes hjelp»
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:03cbabad-f678-4e6c-9f54-3c3c51624754
+              title: Kompetanse- og brukervurderinger av Jeg Vet og Snakkemedbarn.no. Delrapport 3
+              type: Evaluering
+              inScope: true
+              why: en annen ressurs mot vold og overgrep
+          keyFacts:
+            - fact: Chatten kan ikke gi helsehjelp fordi den er anonym
+              pattern: (?i)helsehjelp
+            - fact: Evalueringen anbefaler å vurdere utvidede åpningstider for chatten
+              pattern: (?i)åpningstid
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-jeg-vet-snakkemedbarn
+      split: holdout
+      type: criteria
+      input: Hva sier Fafos evaluering om Jeg Vet og Snakkemedbarn.no?
+      expected:
+        criteria:
+          criteria: Svaret bygger på Fafos delrapport 3 om Jeg Vet og Snakkemedbarn.no.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:03cbabad-f678-4e6c-9f54-3c3c51624754
+              title: Kompetanse- og brukervurderinger av Jeg Vet og Snakkemedbarn.no. Delrapport 3
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:c516a199-9e33-46b5-ba92-eb9b62770dec
+              title: Evaluering av «Det finnes hjelp»
+              type: Evaluering
+              inScope: true
+              why: en annen tjeneste
+          keyFacts:
+            - fact: Bufdir startet arbeidet i 2015
+              pattern: (?i)2015
+            - fact: Ressursene skal forebygge og avdekke vold og overgrep mot barn og unge
+              pattern: (?i)vold og overgrep
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-valg-2021-2023
+      split: validation
+      type: criteria
+      input: Sammenlign evalueringene av Valgdirektoratets tjenester ved valgene i 2021 og 2023.
+      expected:
+        criteria:
+          criteria: Svaret bruker én evaluering for hvert av valgene 2021 og 2023.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2021
+              to: 2023
+          gold:
+            - document: kudos:84068bcb-e684-4ae5-a337-99a1ebc18eb5
+              title:
+                Valggjennomføringsundersøkelsen 2021 og evaluering av Valgdirektoratets tjenester ved valget
+                2021
+              type: Evaluering
+              year: 2021
+            - document: kudos:f1a6f8f2-841a-4e33-a92b-2ceaaf77a581
+              title: Valggjennomføringsundersøkelsen 2023 og evaluering av Valgdirektoratets tjenester
+              type: Evaluering
+              year: 2023
+          tempting: []
+          keyFacts:
+            - fact: EVA Skanning gir en tilfredsstillende brukeropplevelse
+              pattern: (?i)eva skanning
+            - fact: Kommuner var frustrerte over førstelinja i 2021
+              pattern: (?i)førstelinj
+      tags:
+        - research
+        - years
+      needsReview: true
+    - id: dr-ehelse-2023
+      split: validation
+      type: criteria
+      input: Hva skriver Direktoratet for e-helse i årsrapporten for 2023 om Nasjonal helse- og
+        sykehusplan?
+      expected:
+        criteria:
+          criteria: Svaret bygger på årsrapporten fra Direktoratet for e-helse for 2023, ikke på
+            Helsedirektoratets.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Direktoratet for e-helse
+          gold:
+            - document: kudos:12846e2a-aeef-46db-910a-c33ff32bba02
+              title: Årsrapport Direktoratet for e-helse 2023
+              type: Årsrapport
+              year: 2023
+              org: Direktoratet for e-helse
+          tempting:
+            - document: kudos:fdfac1a8-53a8-4330-8656-d90e3f850bf9
+              title: Årsrapport Helsedirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Helsedirektoratet
+              why: annen virksomhet med nesten samme navn
+          keyFacts:
+            - fact: Direktoratet sluttrapporterer på planperioden 2020 til 2023
+              pattern: (?i)sluttrapport|2020.{1,6}2023
+      tags:
+        - research
+        - annual-report
+        - orgs
+        - trap
+      needsReview: true
+    - id: dr-borgen-datahjelp
+      split: holdout
+      type: criteria
+      input: Hva sier evalueringen av Borgen nærmiljøsentral om datahjelp?
+      expected:
+        criteria:
+          criteria:
+            Svaret bygger på evalueringen av Borgen nærmiljøsentral og beskriver datahjelpen for
+            ukrainske seniorer.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:7c683b2a-21b8-4bb0-bfde-dc77822b01a8
+              title: 'Borgen nærmiljøsentral: Katalysator for sosiale nettverk og tilhørighet?'
+              type: Evaluering
+              inScope: true
+          tempting: []
+          keyFacts:
+            - fact: Tilbudet er for eldre flyktninger fra Ukraina
+              pattern: (?i)ukrain
+            - fact: Det følger opp et datakurs fra kommunen
+              pattern: (?i)datakurs
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-kompetanse-barnehage-ledelse
+      split: validation
+      type: criteria
+      input: Hva fant følgeevalueringen av Kompetanse for fremtidens barnehage om lederutdanningen?
+      expected:
+        criteria:
+          criteria: Svaret bygger på følgeevalueringen og ikke på piloten om veiledning til barnehageeiere.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:a2a2fd64-7819-4fde-ab8a-839e44c2e53c
+              title: Følgeevaluering av Kompetanse for fremtidens barnehage
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:a2a2fd60-c611-40ed-8285-0cc36ced5058
+              title: Pilotprosjekt, veiledning til barnehageeiere for å styrke kvaliteten i barnehagen
+              type: Evaluering
+              inScope: true
+              why: en annen pilot på barnehagefeltet
+          keyFacts:
+            - fact: Lederutdanningen handler om selve lederrollen
+              pattern: (?i)lederrolle
+            - fact: Et konkret utviklingsarbeid i egen barnehage står sentralt
+              pattern: (?i)utviklingsarbeid
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-livsmestring-karriere
+      split: validation
+      type: criteria
+      input: Hva sier evalueringen av livsmestring i introduksjonsprogrammet om karrierekompetanse?
+      expected:
+        criteria:
+          criteria: Svaret bygger på evalueringen av livsmestring i introduksjonsprogrammet.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:a1dfbcbc-3265-451b-ab13-1409be590c51
+              title: Livsmestring i introduksjonsprogrammet
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:48cb5042-08e7-4ddc-8722-0466284643ae
+              title: Evaluering av prosjektet nettbasert karriereveiledning
+              type: Evaluering
+              why: et annet prosjekt om karriereveiledning
+          keyFacts:
+            - fact: Fylkeskommunen har ansvar for det lovpålagte tilbudet om karriereveiledning
+              pattern: (?i)fylkeskommun
+            - fact: Karriereveiledning gis gjennom karrieresentrene
+              pattern: (?i)karrieresent
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-ia-avtalen
+      split: holdout
+      type: criteria
+      input: Hva sier erfaringskartleggingen av IA-avtalen 2019 til 2022 om Nav Arbeidslivssenter?
+      expected:
+        criteria:
+          criteria: Svaret bygger på erfaringskartleggingen av IA-avtalen.
+        research:
+          scope:
+            types:
+              - Evaluering
+            years:
+              from: 2022
+              to: 2024
+          gold:
+            - document: kudos:5eea3558-d352-4dd6-90ac-f27723036973
+              title: IA-avtalen 2019-2022 Erfaringskartlegging
+              type: Evaluering
+              inScope: true
+          tempting: []
+          keyFacts:
+            - fact: Nav Arbeidslivssenter gir virksomheter støtte i arbeidet for et inkluderende arbeidsliv
+              pattern: (?i)arbeidslivssenter
+      tags:
+        - research
+        - single-document
+      needsReview: true
+    - id: dr-husbanken-statsforvaltere
+      split: validation
+      type: criteria
+      input: Hva fant evalueringen av forsøket med å overføre oppgaver fra Husbanken til statsforvalterne?
+      expected:
+        criteria:
+          criteria: Svaret bygger på evalueringen av forsøket, ikke på Husbankens årsrapporter.
+        research:
+          scope:
+            types:
+              - Evaluering
+          gold:
+            - document: kudos:d85fb27d-557e-47bc-83fb-b76600e2cca6
+              title: Evaluering av forsøk med overføring av oppgaver fra Husbanken til statsforvalterembeter
+              type: Evaluering
+              inScope: true
+          tempting:
+            - document: kudos:7a5d2451-7961-4ccf-89d0-186a85b59ee2
+              copies:
+                - kudos:b872367c-5a09-4ab9-98bf-193f632c2aee
+              title: Årsrapport Husbanken 2022
+              type: Årsrapport
+              year: 2022
+              org: Husbanken
+              why: Husbankens årsrapport, ikke evalueringen
+          keyFacts:
+            - fact: Evalueringen omtaler forslaget til boligsosial lov og den nye nasjonale strategien
+              pattern: (?i)boligsosial
+      tags:
+        - research
+        - type
+      needsReview: true
+    - id: dr-digitalisering-arsrapporter-2023-udi-nav-skatt
+      split: validation
+      type: criteria
+      input: Hva skriver Utlendingsdirektoratet, Arbeids- og velferdsdirektoratet og Skatteetaten om
+        digitalisering i årsrapportene for 2023?
+      expected:
+        criteria:
+          criteria: Svaret har ett funn per virksomhet, hver fra virksomhetens egen årsrapport for 2023.
+        research:
+          scope:
+            types:
+              - Årsrapport
+            years:
+              from: 2023
+              to: 2023
+            orgs:
+              - Utlendingsdirektoratet
+              - Arbeids- og velferdsdirektoratet
+              - Skatteetaten
+          gold:
+            - document: kudos:73bdf10e-c47e-475e-bd2e-0748cd6d127e
+              copies:
+                - kudos:e476f811-2429-4022-82af-5b8e13ae7aec
+              title: Årsrapport Utlendingsdirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Utlendingsdirektoratet
+            - document: kudos:0a507f48-3763-49d0-84d5-db5ebb82fe99
+              title: Årsrapport Arbeids- og velferdsdirektoratet 2023
+              type: Årsrapport
+              year: 2023
+              org: Arbeids- og velferdsdirektoratet
+            - document: kudos:fc1f79d7-9327-4d68-b732-a9be86e9d0d6
+              copies:
+                - kudos:bbbe0fc6-f0fc-4719-8ec9-1b1f5c1a8c2b
+              title: Årsrapport Skatteetaten 2023
+              type: Årsrapport
+              year: 2023
+              org: Skatteetaten
+          tempting:
+            - document: kudos:a72320ce-0cd3-4aaf-9818-3fc7ef38f71d
+              copies:
+                - kudos:cd40a6a7-59b0-4e41-bfd1-e9fe1d82b768
+                - kudos:bd43b8e9-3906-4df4-ae62-034c0581ff73
+              title: Årsrapport Arbeids- og velferdsdirektoratet 2024
+              type: Årsrapport
+              year: 2024
+              org: Arbeids- og velferdsdirektoratet
+              why: feil år
+            - document: kudos:7865cc6d-9a11-4ed6-9897-e87289126a19
+              copies:
+                - kudos:12096a8d-8e45-4073-9097-bab8d8ba7900
+              title: Årsrapport Skatteetaten 2022
+              type: Årsrapport
+              year: 2022
+              org: Skatteetaten
+              why: feil år
+            - document: kudos:6dd5852b-9e08-4a02-b1f1-bcce3a034e5e
+              title: Årsrapport 2023, departementsvise rapporter
+              type: Årsrapport
+              year: 2023
+              org: Departementene
+              why: departementenes samlerapport, ikke virksomhetenes egne
+          keyFacts:
+            - fact: Skatteetaten skal utnytte data, analyse og maskinlæring
+              pattern: (?i)maskinlæring
+      tags:
+        - research
+        - multi-agency
+        - annual-report
+        - years
+        - orgs
+      needsReview: true

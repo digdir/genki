@@ -1,0 +1,194 @@
+import { textPart, type Part } from '@genai/contracts';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { Block } from './blocks.js';
+import { builtinBlocks } from './builtins.js';
+import { flowFrom, run, steps, tenant, textOf } from './harness.test-utils.js';
+import { withGaps } from './runtime.js';
+import { checkFlow } from './validate.js';
+
+const questions = [
+  'Hvilke tiltak er evaluert?',
+  'Hva var effekten for brukerne?',
+  'Hvilke anbefalinger gis?',
+];
+
+const answers: Record<string, string> = {
+  'Hvilke tiltak er evaluert?': 'Tiltak som ble evaluert: chat og veiviser.',
+  'Hva var effekten for brukerne?': 'Effekten for brukerne var færre henvendelser.',
+  'Hvilke anbefalinger gis?': 'Anbefalinger som gis: mer selvbetjening.',
+};
+
+const finder = (
+  rounds: string[][],
+  options: { microNok?: number; clock?: { ms: number; step: number } } = {},
+) => {
+  const asked: string[][] = [];
+  const block: Block<{ questions: string[] }, Record<string, never>> = {
+    name: 'find',
+    version: '1',
+    description: 'Finds an excerpt for the questions it knows in this round.',
+    input: z.looseObject({ questions: z.array(z.string()) }),
+    params: z.strictObject({}),
+    output: z.looseObject({ chunks: z.array(z.unknown()) }),
+    async *run(ctx, input) {
+      yield* [];
+      const known = rounds[asked.length] ?? [];
+      asked.push(input.questions);
+      if (options.microNok) await ctx.invocation.budget.charge({ costMicroNok: options.microNok });
+      if (options.clock) options.clock.ms += options.clock.step;
+      return {
+        chunks: input.questions
+          .filter((q) => known.includes(q))
+          .map((q) => ({ chunkId: `c-${q}`, content: answers[q] })),
+      };
+    },
+  };
+  return { asked, blocks: builtinBlocks().register(block) };
+};
+
+const reflect = (max: number) => ({
+  id: 'reflect',
+  repeat: {
+    max,
+    until: { covered: 'input.subQuestions', sources: 'find.chunks' },
+    steps: [{ id: 'find', block: 'find@1', input: { questions: '{{missing}}' } }],
+  },
+});
+
+const technique = (preset: Record<string, unknown>, max: number) =>
+  flowFrom({
+    metadata: { tenant, id: 'research' },
+    spec: {
+      purpose: 'Test',
+      technique: { purpose: 'answer', presets: [{ id: 'standard', ...preset }] },
+      steps: [reflect(max)],
+    },
+  });
+
+const ask = (subQuestions: string[] = questions) => ({
+  data: { query: 'Hva sier evalueringene?', subQuestions },
+  parts: [textPart('Hva sier evalueringene?')],
+});
+
+const outputOf = (result: unknown) => {
+  const json = (result as Part[]).find((p) => p.body.kind === 'json');
+  return (json?.body as { json: Record<string, unknown> }).json;
+};
+
+describe('a repeat until the sub-questions are covered', () => {
+  it('searches again only for the sub-questions that still have no source', async () => {
+    const { asked, blocks } = finder([[questions[0] as string], questions]);
+
+    const out = await run({ flows: [steps('r', [reflect(3)])], entry: 'r@1', blocks }, ask());
+
+    expect(asked).toEqual([questions, questions.slice(1)]);
+    expect(outputOf(out.result)).toMatchObject({ rounds: 2, missing: [], stopped: 'covered' });
+  });
+
+  it('stops early when nothing is missing', async () => {
+    const { asked, blocks } = finder([questions]);
+
+    const out = await run({ flows: [steps('r', [reflect(3)])], entry: 'r@1', blocks }, ask());
+
+    expect(asked).toHaveLength(1);
+    expect(outputOf(out.result)).toMatchObject({ rounds: 1, stopped: 'covered', exhausted: false });
+  });
+
+  it('runs no round when there are no sub-questions', async () => {
+    const { asked, blocks } = finder([]);
+
+    await run({ flows: [steps('r', [reflect(3)])], entry: 'r@1', blocks }, ask([]));
+
+    expect(asked).toEqual([]);
+  });
+
+  it('never runs more rounds than its max', async () => {
+    const { asked, blocks } = finder([]);
+
+    const out = await run({ flows: [steps('r', [reflect(3)])], entry: 'r@1', blocks }, ask());
+
+    expect(asked).toHaveLength(3);
+    expect(outputOf(out.result)).toMatchObject({ rounds: 3, stopped: 'max', exhausted: true });
+  });
+
+  it('never runs more rounds than the preset allows, even when its own max is higher', async () => {
+    const { asked, blocks } = finder([]);
+
+    await run({ flows: [technique({ rounds: 2 }, 5)], entry: 'research@1', blocks }, ask());
+
+    expect(asked).toHaveLength(2);
+  });
+
+  it('starts no round that the kroner left would not cover', async () => {
+    const { asked, blocks } = finder([], { microNok: 400 });
+
+    const out = await run(
+      {
+        flows: [steps('r', [reflect(5)])],
+        entry: 'r@1',
+        blocks,
+        budget: { costMicroNok: 1000 },
+      },
+      ask(),
+    );
+
+    expect(out.task.status).toBe('completed');
+    expect(asked).toHaveLength(2);
+    expect(outputOf(out.result)).toMatchObject({ stopped: 'budget' });
+  });
+
+  it('starts no round that would pass the preset time budget', async () => {
+    const clock = { ms: Date.parse('2026-12-05T10:00:00Z'), step: 4000 };
+    const { asked, blocks } = finder([], { clock });
+
+    await run(
+      {
+        flows: [technique({ budget: { seconds: 10 } }, 5)],
+        entry: 'research@1',
+        blocks,
+        now: () => new Date(clock.ms),
+      },
+      ask(),
+    );
+
+    expect(asked).toHaveLength(2);
+  });
+
+  it('names the sub-questions still missing after the last round in the answer', async () => {
+    const { blocks } = finder([[questions[0] as string]]);
+
+    const out = await run({ flows: [steps('r', [reflect(1)])], entry: 'r@1', blocks }, ask());
+
+    expect(outputOf(out.result)).toMatchObject({ missing: questions.slice(1) });
+    const text = textOf(out.result);
+    expect(text).toContain('Kildene dekket ikke disse delspørsmålene i planen:');
+    expect(text).toContain(`- ${questions[1]}`);
+    expect(text).toContain(`- ${questions[2]}`);
+    expect(text).not.toContain(`- ${questions[0]}`);
+  });
+
+  it('keeps the sources of every round, not only the last', async () => {
+    const { blocks } = finder([[questions[0] as string], questions]);
+
+    const out = await run({ flows: [steps('r', [reflect(3)])], entry: 'r@1', blocks }, ask());
+
+    expect((outputOf(out.result).sources as unknown[]).length).toBe(3);
+  });
+
+  it('does not name a gap again that the answer already names', () => {
+    const named = withGaps(
+      [textPart(`Ikke funnet: ${questions[1]}`)],
+      [questions[1] as string],
+      'en',
+    );
+
+    expect(named).toHaveLength(1);
+  });
+
+  it('lets the steps inside it read the missing sub-questions', () => {
+    const { blocks } = finder([]);
+
+    expect(checkFlow(steps('r', [reflect(2)]), blocks)).toEqual([]);
+  });
+});

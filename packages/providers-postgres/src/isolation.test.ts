@@ -349,6 +349,9 @@ describe('row-level security under a non-superuser owner', () => {
       'state_accounts_years',
       'state_appropriations',
       'state_appropriations_read',
+      'stortinget_cases',
+      'stortinget_questions',
+      'stortinget_sessions',
       'tasks',
       'usage_marks',
     ]);

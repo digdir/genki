@@ -182,6 +182,10 @@ export interface WebsiteSourceOptions {
   extract?: ContentExtractor;
   /** The meta tags kept as fields of each HTML page (issue 1283). */
   meta?: readonly string[];
+  /** Field names for the labels each HTML page prints next to its values (issue 1307). */
+  labels?: Readonly<Record<string, string>>;
+  /** Field names for CSS selectors whose first match's text is the value (issue 1307). */
+  select?: Readonly<Record<string, string>>;
 }
 
 const readWebsiteEntry = async (
@@ -201,6 +205,8 @@ const readWebsiteEntry = async (
         ...(options.converter ? { converter: options.converter } : {}),
         ...(options.extract ? { extract: options.extract } : {}),
         ...(options.meta ? { meta: options.meta } : {}),
+        ...(options.labels ? { labels: options.labels } : {}),
+        ...(options.select ? { select: options.select } : {}),
       },
     );
   }
@@ -327,6 +333,10 @@ export interface UploadSourceOptions {
   converter?: DocumentConverter;
   /** The meta tags kept as fields of each HTML file, and its canonical link as url (issue 1283). */
   meta?: readonly string[];
+  /** Field names for the labels each HTML file prints next to its values (issue 1307). */
+  labels?: Readonly<Record<string, string>>;
+  /** Field names for CSS selectors whose first match's text is the value (issue 1307). */
+  select?: Readonly<Record<string, string>>;
 }
 
 export const uploadDocumentId = (tenant: string, path: string) =>
@@ -352,6 +362,8 @@ export const uploadSource = (options: UploadSourceOptions): IngestSource => ({
               {
                 ...(options.converter ? { converter: options.converter } : {}),
                 ...(options.meta ? { meta: options.meta } : {}),
+                ...(options.labels ? { labels: options.labels } : {}),
+                ...(options.select ? { select: options.select } : {}),
               },
             );
       const meta = 'meta' in read ? read.meta : undefined;

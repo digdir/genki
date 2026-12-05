@@ -305,6 +305,39 @@ describe('writing a conversation file too big for the prompt', () => {
     // The worker embedded nothing itself: the run did, on its own account (#1170 Q10).
     expect(s.embedded).toEqual([]);
   });
+  it('a searched piece keeps its heading path to the private space, and one without it reads as none', async () => {
+    const s = await setup();
+    const folder = 'run-documents/991825827.assistent.default/conversations/c-samtale-3/u1';
+    const file = await s.store.addConversationFile(tenant, {
+      id: randomUUID(),
+      conversation: 'samtale-3',
+      folder,
+      name: 'Årsrapport 2024',
+      mediaType: 'application/pdf',
+      size: 10,
+    });
+    const headed = 'Årsrapport 2024 > 3 Økonomi\n\nDriftsresultatet var 42 millioner kroner';
+    const bare = 'Årsrapport 2024\n\nForordet om året som gikk';
+    await s.blobs.put(
+      { tenant, path: `${folder}/${conversationChunksName}` },
+      new TextEncoder().encode(
+        JSON.stringify({
+          model,
+          chunks: [
+            { text: headed, page: 12, headingPath: ['3 Økonomi'], vector: embedText(headed) },
+            { text: bare, page: 1, vector: embedText(bare) },
+          ],
+        }),
+      ),
+      'application/json',
+    );
+
+    await readKeptDocument(s.deps, { tenant, document: file.id }, signal);
+
+    const reads = privateSpaceReads(api.pools.reader as Pool);
+    const range = await reads.range({ tenant, scopes: ['conversation:samtale-3'] }, file.id, 0, 1);
+    expect(range.map((hit) => hit.headingPath)).toEqual([['3 Økonomi'], undefined]);
+  });
   it("a conversation file's chunks are written however long after its upload the run sends them, never refused at the reading deadline", async () => {
     // A later turn, 16 minutes on, sends the kept.read of a file the first turn's run did not finish.
     const s = await setup({ now: () => start + keptReadingMs + 60_000 });

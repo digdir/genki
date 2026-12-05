@@ -1,11 +1,12 @@
 import type { FlowStep, ServiceDefinition, StepFlowDefinition } from './schema.js';
+import { searchesKeptDocuments } from './uploads.js';
 import type { ValidationError } from './validate.js';
 
 type StrategyRef = ServiceDefinition['spec']['strategy'];
 
-/** A service searches something: a dataset, or each person's own kept documents (ADR 0077). */
+/** A service searches something: a dataset, or the documents a person kept (ADR 0077, #1374). */
 const searchesSomething = (service: ServiceDefinition) =>
-  service.spec.knowledge.datasets.length > 0 || service.spec.uploads?.kept === true;
+  service.spec.knowledge.datasets.length > 0 || searchesKeptDocuments(service.spec);
 
 export const missingDatasetProblems = (
   service: ServiceDefinition,

@@ -94,6 +94,9 @@ const platformTables = [
   'state_accounts_codes',
   'state_appropriations',
   'state_appropriations_read',
+  'stortinget_sessions',
+  'stortinget_cases',
+  'stortinget_questions',
 ];
 
 const definerFunctions = [
@@ -1550,6 +1553,54 @@ const migrations: string[] = [
      hash text not null,
      rows integer not null
    )`,
+  // stortinget@1's platform tables, no tenant; a case is keyed by session and id (ADR 0082).
+  `create table if not exists stortinget_sessions (
+     session text primary key,
+     read_at timestamptz not null,
+     cases integer not null,
+     questions integer not null
+   )`,
+  `create table if not exists stortinget_cases (
+     session text not null,
+     id integer not null,
+     title text not null,
+     short_title text not null,
+     reference text,
+     committee_id text,
+     committee text,
+     done boolean not null,
+     updated timestamptz,
+     detail jsonb not null,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || short_title || ' ' || coalesce(reference, '') || ' ' ||
+       coalesce(detail ->> 'decisionSummary', ''))) stored,
+     primary key (session, id)
+   )`,
+  `create index if not exists stortinget_cases_id on stortinget_cases (id)`,
+  `create index if not exists stortinget_cases_search on stortinget_cases using gin (search)`,
+  `create table if not exists stortinget_questions (
+     id integer primary key,
+     session text not null,
+     number integer not null,
+     title text not null,
+     question text,
+     reasons text,
+     answer text,
+     asker_id text,
+     asker text,
+     party text,
+     minister_id text,
+     minister text,
+     answered_by_id text,
+     answered_by text,
+     on_behalf_of text,
+     dated timestamptz,
+     answered timestamptz,
+     search tsvector generated always as (to_tsvector('norwegian'::regconfig,
+       title || ' ' || coalesce(question, '') || ' ' || coalesce(answer, ''))) stored
+   )`,
+  `create index if not exists stortinget_questions_number on stortinget_questions (session, number)`,
+  `create index if not exists stortinget_questions_search on stortinget_questions using gin (search)`,
   `create table if not exists user_memory (
      id text primary key,
      tenant text not null,
