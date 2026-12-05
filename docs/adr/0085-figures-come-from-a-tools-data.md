@@ -1,6 +1,6 @@
 # 0085 Figures under an answer come from a tool's data
 
-Status: proposed, 2026-12-04 (built for `state-organisation@1` and `state-accounts@1`; their register lookup is listed in «Kilder» as «Oppslag» since 2026-12-05, issue 758, without the `[N]` of option B below; the portal's playground and testutgave preview carry figures since 2026-12-04)
+Status: proposed, 2026-12-04 (built for `state-organisation@1` and `state-accounts@1`; since 2026-12-05, issue 758, their register lookup is also a source, «Oppslag» in «Kilder», which the answer cites `[N]` as a tool source (ADR 0084): option B below is no longer turned down; the portal's playground and testutgave preview carry figures since 2026-12-04)
 
 Left: the step in «Fremgangsmåte» that links to a figure, figures from remote strategies, figures in A2A, MCP and REST (there the answer's «(figur N)» has nothing to point at), and colours per category in the chart.
 
@@ -22,7 +22,7 @@ A tool such as `state-organisation@1` or `state-accounts@1` returns exact data: 
 - A figure made from the tool's data says exactly what the source says, with its credit, which NLOD 2.0 asks for wherever the data is shown.
 - A structured part rather than HTML or Markdown from the model: the model cannot change the data, the client decides how to draw it, and a screen reader gets a real table.
 - One generic shape rather than a card per register: the same frame shows a register's units, a sum by post or a later source's figures.
-- Turned down: a source in «Kilder» for the register (option B in #758), which shows the data as a text excerpt and gives no tree, table or chart; and a Markdown table written by the model, which is the model's copy again.
+- Turned down: a Markdown table written by the model, which is the model's copy again. A source in «Kilder» for the register in place of a figure (option B in #758) was turned down too, since it shows the data as a text excerpt and gives no tree, table or chart. Amended 2026-12-05: a tool's result is a source like a document (ADR 0084), so the lookup is now that source beside the figure, cited `[N]` where a sentence uses its numbers; the figure shows the data, the footnote says where a sentence's number comes from (issue 758).
 
 ## Consequences
 

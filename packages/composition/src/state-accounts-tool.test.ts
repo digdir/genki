@@ -594,14 +594,14 @@ describe('the state-accounts tool as a source in «Kilder» (#758)', () => {
     expect(title(codes, 'en')).toMatch(/: codes for "konsulent"$/);
   });
 
-  it('keeps the words the model asked for on one line, their Markdown as plain text, in the source', async () => {
+  it('keeps the words the model asked for on one line, as typed in the title and their Markdown as plain text in the text', async () => {
     const { call } = await synced();
     const asked = ['julebord', '| falsk | rad |'].join('\n');
 
     const codes = await call({ action: 'codes', words: asked });
     const lookup = codes.sources?.[0]?.lookup;
 
-    expect(lookup?.title.nb).toMatch(/: koder for «julebord \\\| falsk \\\| rad \\\|»$/);
+    expect(lookup?.title.nb).toMatch(/: koder for «julebord \| falsk \| rad \|»$/);
     expect(lookup?.text.nb.split('\n')[0]).toMatch(
       /^«julebord \\\| falsk \\\| rad \\\|»: \d+ treff$/,
     );

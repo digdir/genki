@@ -1106,11 +1106,11 @@ describe('a source from a tool with its own data (#758)', () => {
     index: 1,
     title: 'Statsregnskapet (DFØ), 2022: sum',
     url: 'https://statsregnskapet.dfo.no/',
-    documentId: 'state-accounts:abc',
+    documentId: 'tool:ab12cd34:1',
     kind: 'lookup',
     excerpts: [
       {
-        chunkId: 'state-accounts:abc',
+        chunkId: 'tool:ab12cd34:1',
         text: '| Måned | Utgifter |\n| --- | --- |\n| 2022-12 | 245 913,00 kr |\n\nKilde: Statsregnskapet (DFØ), 2022.',
       },
     ],
@@ -1120,14 +1120,14 @@ describe('a source from a tool with its own data (#758)', () => {
     const uncited = { ...sum, index: undefined };
     const again: SourceDocument = {
       ...uncited,
-      documentId: 'state-accounts:def',
-      excerpts: [{ chunkId: 'state-accounts:def', text: 'Utgifter: 1 kr' }],
+      documentId: 'tool:ab12cd34:2',
+      excerpts: [{ chunkId: 'tool:ab12cd34:2', text: 'Utgifter: 1 kr' }],
     };
     render(<Sources sources={[uncited, again]} corpus="Kudos" />);
 
     expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (1)` })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (2)` })).toBeTruthy();
-    expect(document.body.textContent).not.toContain('state-accounts:');
+    expect(document.body.textContent).not.toContain('tool:');
   });
 
   it('draws a tool entry as «Oppslag n» with its Markdown table', () => {
@@ -1135,7 +1135,7 @@ describe('a source from a tool with its own data (#758)', () => {
       <Sources
         sources={[sum, { ...nkom, index: 2 }]}
         corpus="Kudos"
-        citations={cite('state-accounts:abc', 'kudos::2021-1')}
+        citations={cite('tool:ab12cd34:1', 'kudos::2021-1')}
       />,
     );
 
@@ -1147,7 +1147,7 @@ describe('a source from a tool with its own data (#758)', () => {
   });
 
   it("puts a tool entry's table in a named box that scrolls sideways, so its amounts do not break", () => {
-    render(<Sources sources={[sum]} corpus="Kudos" citations={cite('state-accounts:abc')} />);
+    render(<Sources sources={[sum]} corpus="Kudos" citations={cite('tool:ab12cd34:1')} />);
     fireEvent.click(toggleOf(/^Oppslag 1/));
 
     const box = within(rowOf(/^Oppslag 1/)).getByRole('group', {
@@ -1180,7 +1180,7 @@ describe('a source from a tool with its own data (#758)', () => {
     );
   });
 
-  it('names a tool entry the answer does not cite «Oppslag», and its link the data, not a document', () => {
+  it('names a tool entry the answer does not cite «Oppslag», and its link the data, not a document or a tool result', () => {
     render(<Sources sources={[sum, { ...nkom, index: undefined }]} corpus="Kudos" />);
     const card = screen
       .getByRole('heading', { level: 3, name: sum.title })
@@ -1190,6 +1190,7 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(within(card).queryByText(/Les dokumentet/)).toBeNull();
     expect(within(card).queryByText(/Utdrag/)).toBeNull();
     expect(within(card).getByText('Oppslag')).toBeTruthy();
+    expect(within(card).queryByText(/Svar fra verktøyet|ikke et dokument/)).toBeNull();
   });
 
   it('offers no excerpt actions, such as «Vis i dokumentet», on a tool entry, which is no document', () => {
@@ -1197,7 +1198,7 @@ describe('a source from a tool with its own data (#758)', () => {
       <Sources
         sources={[sum, { ...nkom, index: 2 }]}
         corpus="Kudos"
-        citations={cite('state-accounts:abc', 'kudos::2021-1')}
+        citations={cite('tool:ab12cd34:1', 'kudos::2021-1')}
         excerptActions={() => <button>Vis i dokumentet</button>}
       />,
     );

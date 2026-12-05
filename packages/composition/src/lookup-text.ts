@@ -6,13 +6,19 @@ import type { Localized } from '@genai/port-tools';
  * tool's own result, never from the model's text.
  */
 
-/** The same call gives the same id, so asking twice in a run lists one source. */
+/** The same call gives the same id, for a lookup the answer gets no [T] marker for. */
 export const lookupId = (tool: string, input: unknown) =>
   `${tool}:${createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16)}`;
 
-const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+// What Markdown would read as markup, written as itself.
+const markup = /[\\`*_[\]<>|#~]/g;
 
-/** A Markdown table, its cells with pipes escaped. */
+/** Text from the data or the model as plain text in Markdown: a name with «_» or «*» stays a name. */
+export const plainMarkdown = (text: string) => text.replace(markup, (c) => `\\${c}`);
+
+const cell = (text: string) => plainMarkdown(text.replace(/\s+/g, ' ').trim());
+
+/** A Markdown table, its cells as plain text. */
 export const table = (head: string[], rows: string[][]) =>
   [
     `| ${head.map(cell).join(' | ')} |`,
@@ -37,18 +43,14 @@ export const amount = (kroner: string): Localized => {
   };
 };
 
-// What Markdown would read as markup, written as itself.
-const markup = /[\\`*_[\]<>|#~]/g;
-
 /**
- * Words the model chose, «julebord», as plain text on one line: whitespace collapsed and Markdown
- * escaped, so they cannot draw a row or a heading in text that says no AI wrote it (#758).
+ * Words the model chose, «julebord», on one line with whitespace collapsed (#758). In a source's
+ * Markdown text pass `markdown`, so they cannot draw a row or a heading in text that says no AI
+ * wrote it; a title is plain text and keeps them as they are.
  */
-export const quoted = (words: string): Localized => {
-  const plain = words
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(markup, (c) => `\\${c}`);
+export const quoted = (words: string, markdown = false): Localized => {
+  const line = words.replace(/\s+/g, ' ').trim();
+  const plain = markdown ? plainMarkdown(line) : line;
   return { nb: `«${plain}»`, en: `"${plain}"` };
 };
 

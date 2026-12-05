@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { baseConfig, call, chunk, result, retrieval, run } from './harness.test-utils.js';
 import { noToolCallNudge, type AgentLoopRuntimeConfig } from './index.js';
 
-// A data tool as state-accounts@1 answers: JSON for the model, and one lookup source per call.
+// A data tool as state-accounts@1 answers: JSON for the model, and one lookup per call.
 const julebord: LookupSource = {
   source: 'Statsregnskapet (DFØ)',
   title: {
@@ -55,13 +55,15 @@ const withTool = (config: AgentLoopRuntimeConfig = baseConfig): AgentLoopRuntime
   tools: ['rag@1', 'accounts@1'],
 });
 
+const toolId = (n: number) => expect.stringMatching(new RegExp(`^tool:[0-9a-f]{8}:${n}$`));
+
 const strict: AgentLoopRuntimeConfig = {
   ...baseConfig,
   strategy: { ...baseConfig.strategy, strictAnswers: true },
 };
 
 describe('sources from a tool with its own data (#758)', () => {
-  it('lists a tool source in the sources without a number for the answer to cite', async () => {
+  it('cites a data tool by its lookup: what was looked up, its figures and its credit', async () => {
     const out = await run({
       registry: accounts().registry,
       tools: ['accounts@1'],
@@ -71,27 +73,28 @@ describe('sources from a tool with its own data (#758)', () => {
         primary: {
           loop: [
             () => result('', [call('accounts', { year: 2022 })]),
-            () => result('', [call('generate_response', { query: 'julebord 2022' })]),
-            () => result('Ferdig.'),
+            () => result('Digdir brukte 428 682 kroner [T1].'),
           ],
-          synth: [() => 'Digdir brukte 428 682 kroner.'],
         },
       },
     });
-    const synth = out.seen.find((s) => s.kind === 'synth')?.request;
 
-    expect(String(synth?.messages.at(-1)?.content)).not.toContain('Utgifter: **428 682 kr**');
-    expect(out.meta?.citations).toEqual([]);
+    expect(out.text).toBe('Digdir brukte 428 682 kroner [1].');
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: toolId(1) }]);
     expect(out.sources).toEqual([
-      expect.objectContaining({
-        chunkId: 'accounts:2022',
+      {
+        chunkId: toolId(1),
+        document: toolId(1),
+        tool: 'accounts',
         kind: 'lookup',
         title: 'Statsregnskapet (DFØ), 2022: Digdir, artskonto 596',
-      }),
+        text: `Utgifter: **428 682 kr**\n\nKilde: Statsregnskapet (DFØ), 2022.\n${julebord.credit.text.nb}`,
+        credit: { text: julebord.credit.text.nb, licence: 'https://data.norge.no/nlod/no/2.0' },
+      },
     ]);
   });
 
-  it('keeps one source for the same tool call made twice in a run', async () => {
+  it('lists the same lookup made twice in a run once when the answer cites neither', async () => {
     const tool = accounts();
     const out = await run({
       registry: tool.registry,
@@ -102,19 +105,17 @@ describe('sources from a tool with its own data (#758)', () => {
           loop: [
             () => result('', [call('accounts', { year: 2022 })]),
             () => result('', [call('accounts', { year: 2022 })]),
-            () => result('', [call('generate_response', { query: 'julebord' })]),
-            () => result('Ferdig.'),
+            () => result('Summen var 428 682 kroner.'),
           ],
-          synth: [() => 'Summen var 428 682 kroner [1].'],
         },
       },
     });
 
     expect(tool.calls()).toBe(2);
-    expect(out.sources.filter((s) => s.chunkId === 'accounts:2022')).toHaveLength(1);
+    expect(out.sources).toEqual([expect.objectContaining({ kind: 'lookup', chunkId: toolId(1) })]);
   });
 
-  it('lists a tool source the answer does not cite, in strict answers too', async () => {
+  it('lists a lookup the answer does not cite after its cited sources, in strict answers too', async () => {
     const out = await run({
       registry: accounts().registry,
       tools: ['accounts@1'],
@@ -134,10 +135,11 @@ describe('sources from a tool with its own data (#758)', () => {
       },
     });
 
-    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', 'accounts:2022']);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', toolId(1)]);
+    expect(out.meta?.citations).toEqual([expect.objectContaining({ index: 1, chunkId: 'c1' })]);
   });
 
-  it('gives an answer from a data tool alone a source and no «ingen kilder» warning', async () => {
+  it('gives an answer from a data tool alone a source and no «ingen kilder» warning, cited or not', async () => {
     const out = await run({
       withoutDataset: true,
       registry: accounts().registry,
@@ -153,7 +155,7 @@ describe('sources from a tool with its own data (#758)', () => {
       },
     });
 
-    expect(out.sources).toEqual([expect.objectContaining({ chunkId: 'accounts:2022' })]);
+    expect(out.sources).toEqual([expect.objectContaining({ kind: 'lookup', chunkId: toolId(1) })]);
     expect(out.meta).not.toMatchObject({ noAnswer: true });
   });
 
@@ -237,5 +239,34 @@ describe('sources from a tool with its own data (#758)', () => {
       noToolCallNudge,
     );
     expect(out.loops).toHaveLength(2);
+  });
+
+  it('lists no lookup for an answer the verifier finds not covered, as it shows no figures', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: {
+        ...withTool(),
+        strategy: {
+          ...baseConfig.strategy,
+          verification: 'final' as const,
+          noAnswerText: 'Fant ikke noe om dette.',
+        },
+        model: { ...baseConfig.model, roles: { verifier: 'fallback' } },
+      },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('', [call('search', { queries: ['julebord'] })]),
+            () => result('Fant ikke noe om dette.'),
+          ],
+        },
+        fallback: { loop: [] },
+      },
+    });
+
+    expect(out.notices).toContainEqual(expect.objectContaining({ outcome: 'not-covered' }));
+    expect(out.sources).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import type { Figure } from '@genai/contracts';
 import { errorResult, type BuiltinTool, type Source, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
-import { both, lookupId, quoted, table } from './lookup-text.js';
+import { both, lookupId, plainMarkdown, quoted, table } from './lookup-text.js';
 import type { ConfigEntryStore } from './config-store.js';
 import { accountsSource, latestAccounts, ministryOn } from './state-accounts.js';
 import { latestRegisterNames, type RegisterNames } from './state-register-names.js';
@@ -439,7 +439,7 @@ const organisationSource = (
   });
   const text = both((l) => {
     if (args.action === 'over' && unit)
-      return [unit, ...units].map((u) => `${nameOf(u)} ${u.orgnr}`).join(' › ');
+      return [unit, ...units].map((u) => `${plainMarkdown(nameOf(u))} ${u.orgnr}`).join(' › ');
     if (args.action === 'find') {
       const count = result.matches ?? units.length;
       const found = l === 'nb' ? `${count} treff` : `${count} ${count === 1 ? 'match' : 'matches'}`;
@@ -450,9 +450,8 @@ const organisationSource = (
             ? `${found}, de første ${units.length} vises`
             : `${found}, the first ${units.length} shown`
           : found;
-      return units.length
-        ? `${subject[l]}: ${hits}\n\n${unitTable(units, l)}`
-        : `${subject[l]}: ${hits}`;
+      const asked = quoted(args.name ?? '', true)[l];
+      return units.length ? `${asked}: ${hits}\n\n${unitTable(units, l)}` : `${asked}: ${hits}`;
     }
     return units.length ? unitTable(units, l) : l === 'nb' ? 'Ingen enheter.' : 'No units.';
   });

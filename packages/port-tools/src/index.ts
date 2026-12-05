@@ -28,8 +28,8 @@ export interface SourceCredit {
 
 /**
  * A source from a tool's own data rather than a document: a register lookup or a sum in the
- * accounts (ADR 0082, #758). The answer cites it with [n] like an excerpt, and «Kilder» lists it
- * as «Oppslag n».
+ * accounts (ADR 0082, #758). The agent loop makes it the tool source of its call, which the answer
+ * cites [T1] like any tool result; «Kilder» lists it as «Oppslag», numbered when cited.
  */
 export interface LookupSource {
   /** The data's name, «Statsregnskapet (DFØ)», for the step «Slo opp i {source}». */
@@ -43,7 +43,7 @@ export interface LookupSource {
 }
 
 export interface Source {
-  /** Stable for the same data: the same call twice in a run gives one source. */
+  /** A data tool's lookup gives the same id for the same call; a cited one gets a `tool:` id. */
   id: string;
   title?: string;
   url?: string;

@@ -154,8 +154,9 @@ const qualifier = (id: string | undefined) => (id?.includes('::') ? id.split('::
 export const isOwn = (source: SourceDocument) =>
   source.documentId?.startsWith('attached:') ?? false;
 
+/** What a tool returned, shown as such; a data tool's lookup is shown as «Oppslag» instead (#758). */
 export const isToolResult = (source: SourceDocument) =>
-  source.documentId?.startsWith('tool:') ?? false;
+  source.kind !== 'lookup' && (source.documentId?.startsWith('tool:') ?? false);
 
 export const sourceDataset = (source: SourceDocument) =>
   qualifier(source.documentId) ?? qualifier(source.excerpts[0]?.chunkId);

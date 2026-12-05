@@ -235,7 +235,7 @@ const Source = z
       .literal('lookup')
       .optional()
       .describe(
-        "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. It has no `index`: the answer does not cite it with `[N]` (its figures are «(figur N)»), and it is listed after the answer's other sources.",
+        "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. The answer cites it `[N]` like a document when it uses its figures; uncited, it has no `index` and is listed after the answer's other sources.",
       ),
     credit: z
       .object({

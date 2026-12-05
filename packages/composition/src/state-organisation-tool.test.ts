@@ -557,17 +557,28 @@ describe('the state-organisation tool as a source in «Kilder» (#758)', () => {
     expect(find.sources?.[0]?.lookup?.text.en).toMatch(/^"Digdir": 1 match/);
   });
 
-  it('keeps the name the model asked for on one line, its Markdown as plain text, in the source', async () => {
+  it('keeps the name the model asked for on one line, as typed in the title and its Markdown as plain text in the text', async () => {
     const { call } = await toolOn();
     const asked = ['Digdir', '| falsk | rad |', '**fet**'].join('\n');
 
     const find = await call({ action: 'find', name: asked });
     const lookup = find.sources?.[0]?.lookup;
 
-    expect(lookup?.title.nb).not.toContain('\n');
+    expect(lookup?.title.nb).toMatch(/: «Digdir \| falsk \| rad \| \*\*fet\*\*»$/);
     expect(lookup?.text.nb.split('\n')[0]).toBe(
       '«Digdir \\| falsk \\| rad \\| \\*\\*fet\\*\\*»: 0 treff',
     );
+  });
+
+  it("keeps a register name's Markdown as plain text in the source's table and chain", async () => {
+    const odd = orgl('910000099', 'KONTOR_FOR *TEST*', hod);
+    const { call } = await toolOn({ extra: [odd] });
+
+    const under = await call({ action: 'under', unit: hod });
+    const over = await call({ action: 'over', unit: '910000099' });
+
+    expect(under.sources?.[0]?.lookup?.text.nb).toContain('KONTOR\\_FOR \\*TEST\\*');
+    expect(over.sources?.[0]?.lookup?.text.nb).toMatch(/^KONTOR\\_FOR \\\*TEST\\\* 910000099 › /);
   });
 
   it('says only the first 20 of the units a name finds are listed in the source', async () => {

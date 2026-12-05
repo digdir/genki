@@ -1,7 +1,7 @@
 import type { Figure, FigureColumn, FigureText } from '@genai/contracts';
 import { errorResult, type BuiltinTool, type Source, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
-import { amount, both, lookupId, quoted, table } from './lookup-text.js';
+import { amount, both, lookupId, plainMarkdown, quoted, table } from './lookup-text.js';
 import { accountsSource } from './state-accounts.js';
 import {
   accountsFilters,
@@ -564,7 +564,9 @@ const codeLines = (codes: CodeUsed[], l: Language) => {
       ...(byFilter.get(c.filter) ?? []),
       c.name ? `${c.code} ${c.name}` : c.code,
     ]);
-  return [...byFilter].map(([filter, list]) => `- ${fieldName(filter, l)}: ${list.join(', ')}`);
+  return [...byFilter].map(
+    ([filter, list]) => `- ${fieldName(filter, l)}: ${plainMarkdown(list.join(', '))}`,
+  );
 };
 
 const kr = (value: unknown, l: Language) => (typeof value === 'string' ? amount(value)[l] : '');
@@ -632,7 +634,7 @@ const accountsLookup = (args: Input, raw: object): Source => {
       }
     } else if (action === 'codes') {
       const codes = (result.codes ?? []) as { kind: string; code: string; name: string }[];
-      lines.push(`${quoted(args.words ?? '')[l]}: ${codes.length} ${words.hits[l]}`);
+      lines.push(`${quoted(args.words ?? '', true)[l]}: ${codes.length} ${words.hits[l]}`);
       if (codes.length)
         lines.push(
           '',
