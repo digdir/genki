@@ -310,6 +310,14 @@ export class PostgresStortinget {
       await client.query(
         `set local statement_timeout = ${Math.max(1, Math.floor(this.options.findTimeoutMs ?? stortingetFindTimeoutMs))}`,
       );
+      let nothingToSearch = false;
+      if (query.words !== undefined) {
+        const { rows } = await client.query<{ nodes: number }>(
+          "select numnode(websearch_to_tsquery('norwegian', $1)) as nodes",
+          [query.words],
+        );
+        nothingToSearch = rows[0]?.nodes === 0;
+      }
       const found: {
         cases?: {
           total: number;
@@ -332,7 +340,12 @@ export class PostgresStortinget {
             'id' | 'number' | 'session' | 'title' | 'askedBy' | 'to' | 'dated' | 'answered'
           >[];
         };
+        noWords?: true;
       } = {};
+      if (nothingToSearch) {
+        found.noWords = true;
+        return found;
+      }
       if (query.kinds.includes('case')) {
         const rows = await client.query<CaseRow & { total: number }>(
           `with newest as (

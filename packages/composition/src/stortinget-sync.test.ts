@@ -23,7 +23,14 @@ const setup = (
   const configEntries = new InMemoryConfigEntryStore();
   const time = fakeTime();
   const fake = stortingetGuard(data, answer);
-  const run = (extra: { missingOnly?: boolean; onStale?: (s: StortingetSync) => void } = {}) =>
+  const run = (
+    extra: {
+      missingOnly?: boolean;
+      onStale?: (s: StortingetSync) => void;
+      onSession?: (session: string, r: { ok: boolean; error?: string }) => void;
+      held?: () => boolean;
+    } = {},
+  ) =>
     syncStortinget({
       configEntries,
       store,
@@ -261,5 +268,93 @@ describe('the data.stortinget.no sync', () => {
     failing = false;
     expect((await run()).ok).toBe(true);
     expect(await latestStortingetSync(configEntries)).toMatchObject({ failedNights: 0 });
+  });
+  it('keeps at least 650 ms between calls over more than 100 calls', async () => {
+    const data = twoSessions();
+    sessionOf(data, '2025-2026').questions = Array.from({ length: 120 }, (_, i) => ({
+      ...q12,
+      id: 500000 + i,
+      number: i + 1,
+    }));
+    const calls: number[] = [];
+    let clock: () => Date = () => new Date();
+    const { run, time } = setup(data, () => {
+      calls.push(clock().getTime());
+      return undefined;
+    });
+    clock = time.now;
+
+    expect((await run({ missingOnly: true })).ok).toBe(true);
+
+    expect(calls.length).toBeGreaterThan(100);
+    const gaps = calls.slice(1).map((at, i) => at - (calls[i] as number));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(650);
+  });
+
+  it('gives up after five retries on 429', async () => {
+    let refused = 0;
+    const { run, time } = setup(twoSessions(), (url) => {
+      if (url.includes(`NSporsmalId=${q1779.id}`)) {
+        refused += 1;
+        return { status: 429 };
+      }
+      return undefined;
+    });
+
+    const result = await run({ missingOnly: true });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/HTTP 429/);
+    expect(refused).toBe(6);
+    expect(time.waits.filter((w) => w >= 60_000)).toHaveLength(5);
+  });
+
+  it('counts failed nights only from the current and previous session, and logs an old session that fails on its own', async () => {
+    const data = twoSessions();
+    const { run, store, configEntries } = setup(data);
+    await run({ missingOnly: true });
+    // 2023-2024 is listed from now on, never stored, and every read of it fails.
+    data.sessions['2023-2024'] = { cases: [], questions: [] };
+    const failing = setup(data, (url) =>
+      url.includes('sesjonid=2023-2024') ? { status: 503 } : undefined,
+    );
+    const stale: StortingetSync[] = [];
+    const sessions: { session: string; ok: boolean }[] = [];
+    const night = () =>
+      syncStortinget({
+        configEntries,
+        store,
+        guard: failing.guard,
+        now: failing.time.now,
+        sleep: failing.time.sleep,
+        onStale: (s) => stale.push(s),
+        onSession: (session, r) => sessions.push({ session, ok: r.ok }),
+      });
+
+    await night();
+    await night();
+    await night();
+
+    expect(stale).toHaveLength(0);
+    expect(sessions).toContainEqual({ session: '2023-2024', ok: false });
+    expect(await latestStortingetSync(configEntries)).toMatchObject({ failedNights: 0 });
+    expect((await latestStortingetSync(configEntries))?.lastGood).toBeDefined();
+  });
+
+  it('stops before the next call once the lease is lost', async () => {
+    let held = true;
+    let calls = 0;
+    const { run, store } = setup(twoSessions(), () => {
+      calls += 1;
+      if (calls === 2) held = false;
+      return undefined;
+    });
+
+    const result = await run({ missingOnly: true, held: () => held });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/lease/);
+    expect(calls).toBe(2);
+    expect(await store.sessions()).toEqual([]);
   });
 });

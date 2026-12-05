@@ -31,7 +31,7 @@ const syncKind = 'stortinget-sync';
 const syncId = 'sessions';
 
 export interface StortingetSync {
-  /** When the last nightly sync that read every session it should finished. */
+  /** When the last nightly sync that read the current and the previous session finished. */
   lastGood?: string;
   /** Nights in a row the sync has failed since the last good one. */
   failedNights: number;
@@ -49,13 +49,22 @@ export interface StortingetSyncDeps {
   missingOnly?: boolean;
   onStale?: (sync: StortingetSync) => void;
   onSession?: (session: string, result: { ok: boolean; error?: string }) => void;
+  /** False once this replica has lost the lease: the sync stops before its next call. */
+  held?: () => boolean;
+}
+
+/** The lease was lost: another replica may start a sync of its own. */
+class LeaseLost extends Error {
+  constructor() {
+    super('stopped: this replica lost the lease, so another may sync');
+  }
 }
 
 const realSleep = (ms: number) =>
   new Promise<void>((done) => setTimeout(done, ms).unref?.() ?? undefined);
 
 /** Reads JSON from data.stortinget.no at most once per `callGapMs`, waiting after a 429. */
-const stortingetClient = (deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'sleep'>) => {
+const stortingetClient = (deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'sleep' | 'held'>) => {
   const sleep = deps.sleep ?? realSleep;
   let last = Number.NEGATIVE_INFINITY;
   const get = async (path: string, query: Record<string, string>): Promise<unknown> => {
@@ -63,6 +72,7 @@ const stortingetClient = (deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'slee
     for (let attempt = 0; ; attempt += 1) {
       const wait = last + callGapMs - deps.now().getTime();
       if (wait > 0) await sleep(wait);
+      if (deps.held && !deps.held()) throw new LeaseLost();
       last = deps.now().getTime();
       const response = await deps.guard.request([{ host: stortingetHost, port: 443 }], url, {
         method: 'GET',
@@ -344,15 +354,18 @@ const saveSync = (configEntries: ConfigEntryStore, sync: StortingetSync, at: Dat
 /**
  * Each night: the current and the previous session again, then every older session not stored
  * yet, newest first. With `missingOnly`, as at worker start, only the sessions not stored. A
- * session whose read fails, is short or has another layout stays as stored, and the next is read;
- * after two failed nights in a row `onStale` tells operators (ADR 0082).
+ * session whose read fails, is short or has another layout stays as stored, and the next is read.
+ * Only the session list and the current and previous session count toward a failed night: an old
+ * session that fails is reported through `onSession` and tried again the next night. After two
+ * failed nights in a row `onStale` tells operators (ADR 0082). A lost lease stops the sync.
  */
 export const syncStortinget = async (
   deps: StortingetSyncDeps,
-): Promise<{ ok: true; read: string[] } | { ok: false; error: string }> => {
+): Promise<{ ok: true; read: string[]; failed?: string[] } | { ok: false; error: string }> => {
   const client = stortingetClient(deps);
   const read: string[] = [];
   const errors: string[] = [];
+  const oldErrors: string[] = [];
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
   try {
     const sessions = await sessionsToKeep(client);
@@ -365,11 +378,15 @@ export const syncStortinget = async (
         read.push(session);
         deps.onSession?.(session, { ok: true });
       } catch (error) {
-        errors.push(`${session}: ${message(error)}`);
+        if (error instanceof LeaseLost) throw error;
+        (open.includes(session) || deps.missingOnly ? errors : oldErrors).push(
+          `${session}: ${message(error)}`,
+        );
         deps.onSession?.(session, { ok: false, error: message(error) });
       }
     }
   } catch (error) {
+    if (error instanceof LeaseLost) return { ok: false, error: error.message };
     errors.push(message(error));
   }
   if (errors.length > 0) {
@@ -389,5 +406,5 @@ export const syncStortinget = async (
   if (deps.missingOnly) return { ok: true, read };
   const at = deps.now();
   await saveSync(deps.configEntries, { lastGood: at.toISOString(), failedNights: 0 }, at);
-  return { ok: true, read };
+  return { ok: true, read, ...(oldErrors.length > 0 ? { failed: oldErrors } : {}) };
 };

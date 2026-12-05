@@ -184,4 +184,31 @@ describe('Stortinget in Postgres', () => {
       at: null,
     });
   });
+  it('finds a nynorsk title only when its nynorsk forms are sent as OR alternatives', async () => {
+    await store().applySession({
+      record: record('2023-2024', 1, 0),
+      caseIds: [30],
+      questionIds: [],
+      cases: [
+        kase(
+          30,
+          '2023-2024',
+          'Riksrevisjonens undersøking av arbeidet til styresmaktene med samanhengande digitale tenester',
+          '2024-02-01T10:00:00.000Z',
+        ),
+      ],
+      questions: [],
+    });
+    const find = (words: string) =>
+      store().find({ words, sessions: ['2023-2024'], kinds: ['case'], limit: 50 });
+
+    expect((await find('sammenhengende digitale tjenester')).cases?.total).toBe(0);
+    expect((await find('digitale tjenester OR digitale tenester')).cases?.total).toBe(1);
+  });
+
+  it('says the words hold nothing to search for when they are only stopwords', async () => {
+    const found = await store().find({ words: 'og det', kinds: ['case', 'question'], limit: 50 });
+
+    expect(found).toEqual({ noWords: true });
+  });
 });
