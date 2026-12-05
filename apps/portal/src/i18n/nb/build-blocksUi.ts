@@ -4,7 +4,7 @@ import { defineNamespace } from '@genai/i18n';
 export const blocksUi = {
   builderBlocks: defineNamespace({
     residencyWhy:
-      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Tilgang og risiko.',
+      'Tjenesten tillater bare behandling i {where}. Det endres i Avansert, Risiko og sikkerhet.',
     residencyAllow: 'Tillat {where}',
     residencyAllowAnywhere: 'Tillat hvor som helst',
     residencyNorwayModel: 'Bytt til en modell i Norge ({name})',
