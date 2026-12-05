@@ -399,6 +399,20 @@ describe('which services guests may use', () => {
     expect(fit).toEqual([]);
   });
 
+  it('refuses to publish an internal version of a service an app lets guests in to', async () => {
+    const { login, platform } = await boot();
+    const service = testService('klarsprak', digdir);
+    const internal = { ...service, spec: { ...service.spec, visibility: 'internal' } };
+    expect((await login({ mode: 'invited', guestLimit: limit })).status).toBe(200);
+
+    const refused = await platform.definitions.publish(internal, 'test', 'test', files);
+    expect((await login({ mode: 'organisation' })).status).toBe(200);
+    const allowed = await platform.definitions.publish(internal, 'test', 'test', files);
+
+    expect(refused.ok ? [] : refused.errors.map((e) => e.path)).toEqual(['spec.visibility']);
+    expect(allowed.ok).toBe(true);
+  });
+
   it('lets a service with high risk be published when no app lets guests in to it', async () => {
     const service = { metadata: { tenant: digdir, id: 'klarsprak' }, spec: { riskClass: 'high' } };
     expect(await guestPublishProblems(new InMemoryClients(), service as never)).toEqual([]);
