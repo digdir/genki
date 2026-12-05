@@ -140,8 +140,7 @@ export const profile = defineNamespace({
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',
-  newFeaturesLead:
-    'Prøv funksjoner før de er ferdige. Slå dem på for deg selv eller for hele virksomheten.',
+  newFeaturesLead: 'Prøv funksjoner før de er ferdige. Du kan slå dem av igjen når som helst.',
   flagBlockStudio: 'Ny utforming',
   flagBlockStudioText: 'Lag egne designelementer til tjenestens app, med eller uten kode.',
   flagServiceV3: 'Ny tjenesteside',

@@ -125,11 +125,10 @@ describe('feature flags in the portal', () => {
     expect(await within(item).findByText('På med Ny Katalog og prøveområde')).toBeTruthy();
   });
 
-  it('says in the lead that a flag can be turned on for the whole organisation', async () => {
+  it('does not promise every member a switch for the whole organisation in the lead', async () => {
     await renderAt('#/profile', withFlags({}));
     const region = await screen.findByRole('region', { name: 'Nye funksjoner' });
-    expect(region.textContent).toMatch(/for hele virksomheten/);
-    expect(region.textContent).not.toMatch(/gjelder bare deg/);
+    expect(region.textContent).not.toMatch(/for hele virksomheten/);
   });
 
   it('turns a flag on for the person alone and says it is on for you', async () => {

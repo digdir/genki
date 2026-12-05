@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { ApiClient } from '../api';
 import { inChristmasSeason, saveChristmas, useChristmas } from '../christmas';
 import { reasonProblem, ReasonField } from '../components/ReasonField';
-import { flagOn, useFlags } from '../flags';
+import { flagOn, impliedBy, useFlags } from '../flags';
 import { useT, type PlainKey } from '../i18n';
 import { useRights } from '../Shell';
 
@@ -12,10 +12,6 @@ const flagTexts: Record<SelfServiceFlag, { name: PlainKey; text: PlainKey }> = {
   blockStudio: { name: 'profile.flagBlockStudio', text: 'profile.flagBlockStudioText' },
   serviceV3: { name: 'profile.flagServiceV3', text: 'profile.flagServiceV3Text' },
   serviceV4: { name: 'profile.flagServiceV4', text: 'profile.flagServiceV4Text' },
-};
-
-const turnedOnBy: Partial<Record<SelfServiceFlag, PlainKey>> = {
-  serviceV3: 'profile.flagServiceV4',
 };
 
 const statusOf = (state: FlagState): PlainKey => {
@@ -41,8 +37,11 @@ const Feature = ({
 }) => {
   const t = useT();
   const { states } = useFlags();
-  const by = turnedOnBy[state.key];
-  const onThrough = !state.on && by !== undefined && flagOn(states, state.key) ? by : undefined;
+  const by = impliedBy[state.key];
+  const onThrough =
+    !state.on && by !== undefined && flagOn(states, state.key) && Object.hasOwn(flagTexts, by)
+      ? flagTexts[by as SelfServiceFlag].name
+      : undefined;
   const { has } = useRights();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);

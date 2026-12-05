@@ -148,7 +148,7 @@ export const profile = {
   notStored: 'The choice lasts until you close the page. The browser does not let us store it.',
   newFeatures: 'New features',
   newFeaturesLead:
-    'Try features before they are finished. Turn them on for yourself or for the whole organisation.',
+    'Try features before they are finished. You can turn them off again at any time.',
   flagBlockStudio: 'New design tools',
   flagBlockStudioText: "Make your own design elements for a service's app, with or without code.",
   flagServiceV3: 'New service page',
