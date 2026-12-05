@@ -175,6 +175,15 @@ describe('searching kept documents in a run', () => {
     expect(searchesAnything({})).toBe(false);
   });
 
+  it("searches a person's own documents only with uploads.kept on", async () => {
+    const { deps, reads } = await setUp();
+    const projectsOnly = { uploads: { kept: false, projectDocuments: true } };
+
+    expect(await keptKnowledge(context(kari), projectsOnly, deps)).toBeUndefined();
+    expect(reads).toEqual([]);
+    expect(searchesAnything(projectsOnly)).toBe(true);
+  });
+
   it('a service with kept documents and no dataset searches them', async () => {
     const { deps } = await setUp();
     const config = { model: { tenant: digdir }, ...kept };
@@ -496,6 +505,22 @@ describe("searching a project's documents in a run (#1188)", () => {
     expect(await store.keptTurns(digdir, [{ id: 'task-7', thread: 'thread-1' }])).toEqual(
       new Set(['task-7']),
     );
+  });
+
+  it("searches a project's documents only in its threads, only with project documents on", async () => {
+    const { deps, reads } = await withProject();
+    const inProject = context(kari, { thread: 'thread-1', project });
+    const projectsOnly = { uploads: { kept: false, projectDocuments: true } };
+
+    expect(await searchFor(inProject, deps, projectsOnly, 'mandatet')).toHaveLength(1);
+    expect(reads.at(-1)).toBe(`search:${digdir}:project:${project}`);
+    // Outside a project the same service searches nothing of the person's.
+    expect(await keptKnowledge(context(kari, { thread: 'thread-2' }), projectsOnly, deps)).toBe(
+      undefined,
+    );
+    // Project documents off: a project thread searches only the person's own.
+    await searchFor(inProject, deps, { uploads: { kept: true, projectDocuments: false } });
+    expect(reads.at(-1)).not.toContain('project:');
   });
 
   it('a service without uploads.kept neither shows nor searches project documents', async () => {

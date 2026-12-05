@@ -431,8 +431,12 @@ const serviceNb = {
     help: 'Personen kan legge ved filer i en samtale. En fil som er for lang til å leses hel, blir søkt i.',
   },
   'spec.uploads.kept': {
-    label: 'Søk i brukerens egne dokumenter',
-    help: 'Hver person får svar fra dokumentene de selv har lagret under «Dine dokumenter».',
+    label: 'Brukernes egne dokumenter',
+    help: 'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
+  },
+  'spec.uploads.projectDocuments': {
+    label: 'Dokumenter i prosjekter',
+    help: 'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter. Står det ikke, følger det Brukernes egne dokumenter.',
   },
   'spec.uploads.keptTurns': {
     label: 'Vis svar fra egne dokumenter til administratorer',
@@ -600,8 +604,12 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
     help: 'The person can attach files in a conversation. A file too long to read whole is searched.',
   },
   'spec.uploads.kept': {
-    label: "Search the user's own documents",
-    help: 'Each person gets answers from the documents they kept under «Your documents».',
+    label: "Users' own documents",
+    help: 'Each signed-in person can keep their own documents under «Your documents». The service searches them only when the person asks in the published service, not in Try. Only the person sees the documents, and they are the same in every service in the organisation that has this on.',
+  },
+  'spec.uploads.projectDocuments': {
+    label: 'Documents in projects',
+    help: "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's conversations, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects. Left out, it follows Users' own documents.",
   },
   'spec.uploads.keptTurns': {
     label: 'Show answers from own documents to admins',

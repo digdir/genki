@@ -212,9 +212,15 @@
                 card counts them, «2 tråder · 2 dokumenter».
               </li>
               <li>
-                «Egne dokumenter» shows only where the service has <code>uploads.kept</code> on and
-                the environment keeps documents: the service's interface then says
-                <code>ownDocuments</code> with the size limit.
+                «Egne dokumenter» shows only where the service has project documents on, its
+                technique searches (not single-call or remote-agent) and the environment keeps
+                documents: the service's interface then says
+                <code>projectDocuments</code> with the size limit (genki#1374). A service owner
+                turns them on with «Dokumenter i prosjekter» under «Valg for Samtale» in Utforming
+                or in Oppsett's «Flere innstillinger», which writes
+                <code>uploads.projectDocuments</code>. A definition without that field follows
+                <code>uploads.kept</code>, as before. With «Brukernes egne dokumenter» off, a
+                project's documents are still searched in its threads, and the person's own are not.
               </li>
             </ul>
           </div>
@@ -248,10 +254,11 @@
                 <code>ProjectForm</code>: <code>project</code> to change, or none for a new one;
                 <code>threads</code> in no project and how many of the newest to offer,
                 <code>latest</code> (5); <code>documents</code> with <code>maxBytes</code>, which
-                shows «Egne dokumenter» on a new project, left out where the service has no own
-                documents; <code>onSubmit</code>, a promise whose rejection keeps the form with
-                «Klarte ikke å lagre»; <code>onCancel</code>; <code>headingLevel</code>;
-                <code>now</code>, which «I dag» and «I går» are reckoned from.
+                shows «Egne dokumenter» on a new project, left out where the service's interface has
+                no <code>projectDocuments</code>; <code>onSubmit</code>, a promise whose rejection
+                keeps the form with «Klarte ikke å lagre»; <code>onCancel</code>;
+                <code>headingLevel</code>; <code>now</code>, which «I dag» and «I går» are reckoned
+                from.
               </li>
               <li>
                 <code>ProjectPage</code>: <code>project</code>, its <code>threads</code>,

@@ -26,6 +26,7 @@ import {
   choosesLanguage,
   inLanguage,
   isPageLink,
+  keptPlacesOf,
   loadHost,
   redirectAddress,
   loadLayout,
@@ -192,6 +193,7 @@ const AssistantPane = ({
   const refBlocks = layout.kind === 'ok' ? layout.value.blocks : undefined;
   const LookScope = layout.kind === 'ok' ? layout.value.LookScope : undefined;
   const ownDocuments = layout.kind === 'ok' ? layout.value.ownDocuments : undefined;
+  const projectDocuments = layout.kind === 'ok' ? layout.value.projectDocuments : undefined;
   const api = useMemo(
     () =>
       shown &&
@@ -205,19 +207,13 @@ const AssistantPane = ({
       }),
     [shown, host.tenant, locale, session, watching],
   );
-  // «Egne dokumenter» rides on the projects only where the interface gives its limit.
-  const projects = useMemo(
+  // «Egne dokumenter» in projects and «Dine dokumenter», each where the interface gives its limit.
+  const { projects, keptDocuments } = useMemo(
     () =>
-      api &&
-      (ownDocuments
-        ? { ...api.projects, documents: api.projectDocuments(ownDocuments) }
-        : api.projects),
-    [api, ownDocuments],
-  );
-  // «Dine dokumenter» only where the interface gives its limit: the service keeps documents (#1171).
-  const keptDocuments = useMemo(
-    () => (api && ownDocuments ? api.keptDocuments(ownDocuments) : undefined),
-    [api, ownDocuments],
+      api
+        ? keptPlacesOf(api, { ownDocuments, projectDocuments })
+        : { projects: undefined, keptDocuments: undefined },
+    [api, ownDocuments, projectDocuments],
   );
   const profile = useMemo<AssistantProfile>(
     () => ({
