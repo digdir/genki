@@ -16,7 +16,7 @@ export const catalogErrors = {
   generationOfAnother: '{generation} is the generation of another dataset',
   knowledgeWrittenByWorker: 'knowledge data is written by the worker',
   knowledgePhrases:
-    'search phrases cannot fill a dataset on the knowledge database until recipes hold them',
+    'search phrases cannot fill a dataset on the knowledge database until the ingestion setup holds them',
   knowledgeOnePipeline:
     'a dataset on the knowledge database is filled by one pipeline until co-owners are built; it has {pipelines}',
   knowledgeChunking:
@@ -479,7 +479,7 @@ export const qualityErrors = {
   writeQuestion: 'Write a question.',
   serviceNotPublished: 'The service is not published',
   noInstructionSuggestions:
-    'The service does not allow suggestions to its instructions. Turn it on under Setup › Way of working.',
+    'The service does not allow suggestions to its instructions. Turn it on under Setup › Technique.',
   noInstructions: 'The service has no instructions',
   testSetNotFound: 'Could not find the test set',
   variantNotFound: 'Could not find the variant',
@@ -582,12 +582,13 @@ export const qualityErrors = {
   attachmentOutsideSkills: 'an attachment is a file in skills/<id>/',
   fileLarge: 'the file is too large',
   onlyOperatorsShares: 'only operators decide skill shares',
-  onlyOperatorsShareRecipes: 'only operators share recipes',
-  noRecipeToShare: 'no published recipe {flow} to share',
+  onlyOperatorsShareRecipes: 'only operators share techniques',
+  noRecipeToShare: 'no published technique {flow} to share',
   noPendingShare: 'no pending share of {skill}',
   noSuchVariant: 'No such variant',
-  recipeStepReadsReference: 'a recipe step would read {{ }} in the agent settings as a reference',
-  cannotSaveAsRecipe: 'a {id} service cannot be saved as a recipe',
+  recipeStepReadsReference:
+    'a technique step would read {{ }} in the agent settings as a reference',
+  cannotSaveAsRecipe: 'a {id} service cannot be saved as a technique',
 } satisfies Translation<typeof source.qualityErrors>;
 
 export const operationErrors = {

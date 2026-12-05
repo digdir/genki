@@ -1084,8 +1084,8 @@
           },
           "additionalProperties": {},
           "x-label": {
-            "nb": "Innstillinger for oppskriften",
-            "en": "Recipe settings"
+            "nb": "Innstillinger for teknikken",
+            "en": "Technique settings"
           },
           "x-help": {
             "nb": "Verdiene stegene leser som settings.<navn>.",

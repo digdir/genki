@@ -235,7 +235,7 @@ describe('the v3 service page', () => {
     );
   });
 
-  it('opens Lagre som oppskrift from the «…» menu as a dialog on the same tab', async () => {
+  it('opens Lagre som teknikk from the «…» menu as a dialog on the same tab', async () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.open = true;
     };
@@ -244,9 +244,7 @@ describe('the v3 service page', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Flere valg for Rapportassistenten' }),
     );
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Lagre som oppskrift', hidden: true }),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Lagre som teknikk', hidden: true }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
   });

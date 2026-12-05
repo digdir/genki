@@ -12,7 +12,7 @@ export const problems = defineNamespace({
   toolNotFound: 'Tilkoblingen har ikke et slikt verktøy å ta stilling til',
   invalidRequest: 'Ugyldig forespørsel',
   notFound: 'Fant ikke',
-  notRecipe: 'Ikke en oppskrift',
+  notRecipe: 'Ikke en teknikk',
   unauthorized: 'Ikke logget inn',
   notAuthenticated: 'Ikke autentisert',
   notAllowedForTenant: 'Ikke tillatt for denne virksomheten',
@@ -261,7 +261,7 @@ export const problems = defineNamespace({
   definitionOutdatedNewest:
     'Versjon {version} av {service} passer ikke lenger med plattformen: {problem}. Det er den nyeste versjonen, så rett definisjonen og publiser en ny versjon.',
   playgroundInstructionsNotSingle:
-    'Arbeidsmåten {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
+    'Teknikken {strategy} har ikke ett felt for instruksjoner, så prøveområdet kan ikke bytte dem ut. Endre stegene i et utkast i stedet.',
   playgroundDatasetNotAvailable:
     'Dokumentsamlingen {dataset} finnes ikke, eller virksomheten har ikke tilgang til den.',
   stepFlowNotFound: 'Fant ikke arbeidsflyten {id}',

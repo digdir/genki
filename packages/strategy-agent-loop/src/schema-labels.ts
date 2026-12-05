@@ -7,7 +7,7 @@ const nb = {
   },
   'promptSections.role': { label: 'Rolle' },
   'promptSections.reasoning': { label: 'Før verktøykall' },
-  'promptSections.workflow': { label: 'Arbeidsmåte' },
+  'promptSections.workflow': { label: 'Fremgangsmåte' },
   'promptSections.gate': { label: 'Kontroll' },
   generationPrompt: { label: 'Ledetekst for svaret', help: 'Tomt bruker den innebygde.' },
   budget: { label: 'Budsjett per oppgave' },

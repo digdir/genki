@@ -559,7 +559,7 @@ export const frontendRoutes: RouteConfig[] = [
   createRoute({
     method: 'get',
     path: '/v1/sessions',
-    summary: 'Open a live session on a service whose way of working is live-session@1',
+    summary: 'Open a live session on a service whose strategy is live-session@1',
     request: {
       query: z.object({
         model: z.string().openapi({ param: { name: 'model', in: 'query' } }),

@@ -169,7 +169,7 @@ export const servicesUi = {
     heading: 'Audio, images and files sent unmasked',
     intro:
       'genki cannot mask personal data in these types. Write why the service needs to send them as they are. The reason is stored with your name when you publish.',
-    usedIn: '{kind} ({mediaType}) is sent unmasked in the step "{step}" of the recipe {flow}.',
+    usedIn: '{kind} ({mediaType}) is sent unmasked in the step "{step}" of the technique {flow}.',
     reasonLabel: 'Reason for {mediaType}',
     reasonTooShort: 'Write a reason of at least {min} characters.',
     refused: '{kind} ({mediaType}) cannot be masked, and the platform found no reason for it.',

@@ -1,10 +1,10 @@
 # 0084 Techniques are step flows with slots, presets and fixed guarantees
 
-Status: proposed, 2026-12-04 (partly built; the portal behind `techniques`)
+Status: proposed, 2026-12-04 (partly built; the portal behind `techniques`; «teknikk» the only word for how a service answers, built, 2026-12-05)
 
 Left: holding streamed text until the guarantees have judged the answer, own code inside genki, a technique bound to a service by recipe share without a copy, slot options the runtime cannot honour yet (`plan-covered@1`, `ledger@1`, `injection-screen@1`), and the switch of any live service to a technique.
 
-Amends ADR 0079. Builds on ADR 0003 (evaluation gates), ADR 0031 (ways of working), ADR 0043 (no code in the platform) and ADR 0083 (Katalog).
+Amends ADR 0031 and ADR 0079. Builds on ADR 0003 (evaluation gates), ADR 0031 (ways of working), ADR 0043 (no code in the platform) and ADR 0083 (Katalog).
 
 ## Context
 
@@ -12,6 +12,7 @@ ADR 0079 decided that how a service works is chosen inside the service, from rec
 
 ## Decision
 
+- **One word: «teknikk» / "technique".** For an owner: a technique is the steps a service follows to make its answer, which you can copy and change one step at a time. Every text a person reads (portal, console, API messages, docs) uses this word for how a service answers. «Arbeidsmåte» / "way of working" (ADR 0031) and «oppskrift» / "recipe" (ADR 0031, ADR 0079) are retired there. The built-in strategies (`single-call`, `rag-single-shot`, `agent-loop`, `step-flow`, `remote-agent`) are shown as built-in techniques, and a `StepFlow` with `spec.recipe` is shown as a technique. The console's model API descriptors (ADR 0049) are «API-beskrivelse» / "API description". Code identifiers, API fields and routes (`strategy`, `spec.recipe`, `/step-flows/recipes`) keep their names. The portal and console retired-word tests fail on either old word in any form.
 - **A technique is a `StepFlow` with `spec.technique`**, not a new kind. It has a `purpose`, open `slots`, at least one `preset` and `testSets`. It reuses the definition store, versions, seeding and the step-flow runtime. A flow without `spec.technique` runs as before.
 - **Slots.** A step may be `slot: { id, iface, default }`, filled from a small registry of interfaces (`Verifier@1`, `RoundCheck@1`, `StopRule@1`, `ContextPolicy@1`, `ToolResultFilter@1`, `Reranker@1`) in `packages/definitions/src/technique.ts`. `agent@2` steps and `subflow` steps take `fills`. Each option says whether the runtime honours it; publish and compile refuse an option that is not honoured.
 - **Presets.** A preset may switch steps `off`, set step params and flow settings, pick models per role, set a budget (`seconds`, `kr`) and a residency. A service binds with the existing step-flow strategy: `config: { flow: <id>@<n>, preset, fills }`.

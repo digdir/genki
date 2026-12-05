@@ -92,7 +92,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'rag.topK': {
       label: 'Treff når den bare søker',
-      help: 'Tomt bruker standarden til arbeidsmåten.',
+      help: 'Tomt bruker standarden til teknikken.',
     },
     'synthesis.contextTopK': {
       label: 'Kontekstvindu etter omrangering',
@@ -116,7 +116,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'synthesis.temperature': {
       label: 'Temperatur for svaret',
-      help: 'Tomt bruker standarden til arbeidsmåten.',
+      help: 'Tomt bruker standarden til teknikken.',
     },
     'knowledge.nightWindow': {
       label: 'Nattvindu for tungt arbeid',
@@ -306,7 +306,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'rag.topK': {
       label: 'Results when it only searches',
-      help: 'Empty uses the default of the way of working.',
+      help: 'Empty uses the default of the technique.',
     },
     'synthesis.contextTopK': {
       label: 'Context window after reranking',
@@ -330,7 +330,7 @@ export const settingSchemaLabels: SchemaLabels = {
     },
     'synthesis.temperature': {
       label: 'Temperature for the answer',
-      help: 'Empty uses the default of the way of working.',
+      help: 'Empty uses the default of the technique.',
     },
     'knowledge.nightWindow': {
       label: 'Night window for heavy work',

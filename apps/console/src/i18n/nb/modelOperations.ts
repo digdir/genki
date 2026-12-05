@@ -1,10 +1,10 @@
 import { defineNamespace } from '@genai/i18n';
 
 export const modelOperations = defineNamespace({
-  environmentTest: 'Dette er testplattformen, så du kan prøve oppskrifter her.',
+  environmentTest: 'Dette er testplattformen, så du kan prøve beskrivelser her.',
   environmentProduction:
-    'Dette er produksjonsplattformen. Oppskrifter prøves bare på testplattformen; resten gjør du her som vanlig.',
-  loadingOne: 'Henter oppskriften',
+    'Dette er produksjonsplattformen. Beskrivelser prøves bare på testplattformen; resten gjør du her som vanlig.',
+  loadingOne: 'Henter beskrivelsen',
   statusReview: 'Til vurdering',
   statusDescribed: 'Godkjent',
   statusTyped: 'Innebygd',
@@ -17,7 +17,7 @@ export const modelOperations = defineNamespace({
   maturityTest: 'I test',
   maturityProduction: 'I produksjon',
   maturityTestMeaning: 'Bare forsøk med oppdiktede data. Ingen tjeneste kan bruke typen.',
-  maturityProductionMeaning: 'Godkjente oppskrifter kan brukes av tjenester med ekte data.',
+  maturityProductionMeaning: 'Godkjente beskrivelser kan brukes av tjenester med ekte data.',
   kindsTitle: 'Typer modell-API',
   kindsIntro:
     'En type flyttes til produksjon av én operatør, med en begrunnelse. Flytter du den tilbake til test, stopper tjenestene som bruker den ved neste kall.',
@@ -35,29 +35,29 @@ export const modelOperations = defineNamespace({
   promoteTitle: 'Flytt {kind} til produksjon',
   demoteTitle: 'Flytt {kind} tilbake til test',
   promoteText:
-    'Tjenester kan da bruke godkjente oppskrifter av denne typen med ekte data, på endepunkter som har registrert databehandler.',
+    'Tjenester kan da bruke godkjente beskrivelser av denne typen med ekte data, på endepunkter som har registrert databehandler.',
   demoteText: 'Tjenester som bruker typen, stopper ved neste kall til den er i produksjon igjen.',
   promoted: '{kind} er i produksjon. Endringen logges.',
   demoted: '{kind} er tilbake i test. Endringen logges.',
-  uploadTitle: 'Last opp oppskrift',
+  uploadTitle: 'Last opp API-beskrivelse',
   replaceTitle: 'Last opp ny utgave av {id}',
   uploadIntro:
-    'En oppskrift er en YAML- eller JSON-fil som beskriver et modell-API. Den inneholder ingen kode. Kontrollene kjører når du laster opp, og ingenting lagres hvis de feiler.',
+    'En API-beskrivelse er en YAML- eller JSON-fil som beskriver et modell-API. Den inneholder ingen kode. Kontrollene kjører når du laster opp, og ingenting lagres hvis de feiler.',
   uploadFile: 'Velg fil',
-  uploadText: 'Oppskrift (YAML eller JSON)',
-  uploadTextMissing: 'Lim inn oppskriften, eller velg en fil.',
+  uploadText: 'API-beskrivelse (YAML eller JSON)',
+  uploadTextMissing: 'Lim inn beskrivelsen, eller velg en fil.',
   uploadId: 'Navn',
   uploadIdHint:
-    'Leverandør, type og versjon, for eksempel openai/classify@1. Hentes fra oppskriften.',
-  uploadIdMissing: 'Oppskriften trenger et navn.',
+    'Leverandør, type og versjon, for eksempel openai/classify@1. Hentes fra beskrivelsen.',
+  uploadIdMissing: 'Beskrivelsen trenger et navn.',
   replaceKeepsFixtures: {
     one: 'Det lagrede testtilfellet sendes med og kontrolleres på nytt.',
     other: 'De {count} lagrede testtilfellene sendes med og kontrolleres på nytt.',
   },
   uploadAndCheck: 'Last opp og kontroller',
-  uploadFailed: 'Fikk ikke lastet opp oppskriften. Prøv igjen om litt.',
+  uploadFailed: 'Fikk ikke lastet opp beskrivelsen. Prøv igjen om litt.',
   uploaded: '{id} er lastet opp og til vurdering. Endringen logges.',
-  tryOnlyInTest: 'Oppskrifter prøves bare på testplattformen.',
+  tryOnlyInTest: 'Beskrivelser prøves bare på testplattformen.',
   trySynthetic:
     'Bruk bare oppdiktede data. Alle personopplysninger maskeres før kallet går, og forsøket logges.',
   tryModel: 'Modell',
@@ -83,7 +83,7 @@ export const modelOperations = defineNamespace({
   recordIntro:
     'Forsøket lagres med de maskerte dataene, og kontrakttesten kjører på nytt. Da slipper du å skrive testtilfeller selv.',
   recordBundled:
-    'Oppskriften følger med Genki, så testtilfellene endres gjennom Genki. Last ned forsøket som testtilfelle og legg det ved endringen.',
+    'Beskrivelsen følger med Genki, så testtilfellene endres gjennom Genki. Last ned forsøket som testtilfelle og legg det ved endringen.',
   recordDownload: 'Last ned som testtilfelle',
   fixtureName: 'Navn på testtilfellet',
   fixtureNameHint: 'Små bokstaver, tall og bindestrek, for eksempel forsok-1.',
@@ -91,20 +91,20 @@ export const modelOperations = defineNamespace({
   recordFailed: 'Fikk ikke lagret testtilfellet.',
   recorded: 'Testtilfellet {name} er lagret på {id}. Endringen logges.',
   whenApprovingText:
-    'Oppskriften kan brukes i tjenester når typen er i produksjon og endepunktet har registrert databehandler. En godkjent oppskrift endres ikke; neste utgave lastes opp med nytt versjonsnummer.',
-  bundledNote: 'Oppskriften følger med Genki og endres gjennom Genki, ikke her.',
+    'Beskrivelsen kan brukes i tjenester når typen er i produksjon og endepunktet har registrert databehandler. En godkjent beskrivelse endres ikke; neste utgave lastes opp med nytt versjonsnummer.',
+  bundledNote: 'Beskrivelsen følger med Genki og endres gjennom Genki, ikke her.',
   approve: 'Godkjenn',
   replace: 'Last opp ny utgave',
   backToReview: 'Tilbake til vurdering',
   withdraw: 'Trekk tilbake',
   approveTitle: 'Godkjenn {id}',
   approveText:
-    'Tjenester kan bruke oppskriften når typen er i produksjon og endepunktet har registrert databehandler.',
+    'Tjenester kan bruke beskrivelsen når typen er i produksjon og endepunktet har registrert databehandler.',
   backToReviewTitle: 'Send {id} tilbake til vurdering',
-  backToReviewText: 'Tjenestene under stopper ved neste kall til oppskriften er godkjent igjen.',
+  backToReviewText: 'Tjenestene under stopper ved neste kall til beskrivelsen er godkjent igjen.',
   withdrawTitle: 'Trekk tilbake {id}',
   withdrawText:
-    'Oppskriften fjernes. Tjenestene under stopper ved neste kall. Historikken blir liggende i loggen.',
+    'Beskrivelsen fjernes. Tjenestene under stopper ved neste kall. Historikken blir liggende i loggen.',
   usedByCount: {
     one: 'Tjenester som bruker den ({count})',
     other: 'Tjenester som bruker den ({count})',

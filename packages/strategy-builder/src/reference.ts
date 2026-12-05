@@ -134,7 +134,7 @@ export const referenceFor = (
       : []),
     ...(target === 'service' && (context.recipes?.length ?? 0) > 0
       ? [
-          'Oppskrifter en ny variant kan bruke med propose_variant. settings er et JSON Schema for innstillingene; bruk bare verdier det tillater:',
+          'Teknikker en ny variant kan bruke med propose_variant. settings er et JSON Schema for innstillingene; bruk bare verdier det tillater:',
           untrusted('recipes', context.recipes),
         ]
       : []),

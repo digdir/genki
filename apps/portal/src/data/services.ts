@@ -646,7 +646,7 @@ export const cards: Record<string, ChangeCard> = {
     }),
   },
   'c-how': {
-    title: 'Valgte arbeidsmåte: ett steg',
+    title: 'Valgt teknikk: ett steg',
     detail:
       'Hver søknad behandles for seg, og jobben er lik hver gang. Ett steg er raskere og billigere enn en agent, og lettere å etterprøve.',
     section: 'how',
@@ -698,7 +698,7 @@ export const cards: Record<string, ChangeCard> = {
     undo: (d) => ({ knowledge: { ...d.spec.knowledge, datasets: [] } }),
   },
   'r-how': {
-    title: 'Valgte arbeidsmåte: agent',
+    title: 'Valgt teknikk: agent',
     detail:
       'Spørsmål om evalueringer går ofte på tvers av flere rapporter. En agent kan søke flere ganger og sammenligne funn. Det koster omtrent tre ganger så mye per spørsmål som ett søk, men gir bedre svar her.',
     section: 'how',

@@ -65,7 +65,7 @@ export const app = {
     'The platform is owned and developed by the Norwegian Digitalisation Agency (Digdir). The source code is in the genki repository.',
   contactText:
     'The platform is being piloted and has no support contact point of its own yet. Get in touch with your contact person at Digdir.',
-  loadingStrategies: 'Loading the ways of working from the platform',
+  loadingStrategies: 'Loading the techniques from the platform',
   signedOutTitle: 'You are signed out',
   sessionExpired: 'Your session has expired. Sign in again to continue.',
   sessionEnding:

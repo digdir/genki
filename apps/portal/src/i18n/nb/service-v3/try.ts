@@ -98,7 +98,7 @@ export const v3Try = defineNamespace({
   diffInstructions: 'Instruksjoner',
   diffSources: 'Kilder',
   diffSourceRule: 'Krav om kilde',
-  diffHow: 'Arbeidsmåte',
+  diffHow: 'Teknikk',
   diffDesign: 'Utforming',
   diffOther: 'Annet',
   diffGates: { one: '1 krav før publisering', other: '{count} krav før publisering' },
@@ -126,7 +126,7 @@ export const v3Try = defineNamespace({
   diffWhatInstructions: 'instruksjonene',
   diffWhatSources: 'kildene',
   diffWhatSourceRule: 'kravet om kilde',
-  diffWhatHow: 'arbeidsmåten',
+  diffWhatHow: 'teknikken',
   diffWhatOther: 'andre innstillinger',
   writeAnswer: 'Skriv svaret',
 });

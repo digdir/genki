@@ -140,16 +140,16 @@ _Avoid_: task, message
 
 ## Services and how they work
 
-**Service recipe**:
-A named starting point for how a service works, such as «Forskningsassistent», which expands into steps the owner can change, shown as «Oppskrift» ([ADR 0079](docs/adr/0079-agentic-blocks-and-recipes-inside-a-service.md)). Not the ingestion recipe above.
-_Avoid_: template, preset
+**Technique**:
+The steps a service follows to make its answer, which an organisation can copy, change one step at a time and bind a service to, shown as «Teknikk» ([ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)). The built-in strategies, such as `agent-loop`, are shown as techniques too, and `spec.recipe` flows are techniques under their old field name. Not the ingestion recipe above.
+_Avoid_: way of working, arbeidsmåte, recipe, oppskrift, in text people read
 
 **Step**:
-One building block of a service's way of working, such as search, the agent or the source check, stored in the service definition, shown as «Steg».
+One building block of a service's technique, such as search, the agent or the source check, stored in the service definition, shown as «Steg».
 _Avoid_: byggekloss and building block in text people read, node; `kind: Block` is a design element
 
 **Agent**:
-The `agent@2` step, a model that picks its own tools in a loop, while `agentBlocks` is on; otherwise the `agent-loop` way of working (ADR 0031). A service or a variant is never called an agent.
+The `agent@2` step, a model that picks its own tools in a loop, while `agentBlocks` is on; otherwise the `agent-loop` technique (ADR 0031). A service or a variant is never called an agent.
 _Avoid_: calling a service or a variant an agent
 
 **Source check**:
@@ -161,7 +161,7 @@ The agent's preset for how much work it does per answer, `fast`, `deep` or `cust
 _Avoid_: mode
 
 **Own engine**:
-A team's own code that answers a whole turn behind its endpoint, the `engine@1` block or the `remote-agent` way of working, shown as «Egen motor».
+A team's own code that answers a whole turn behind its endpoint, the `engine@1` block or the `remote-agent` technique, shown as «Egen motor».
 _Avoid_: remote agent, in text for owners
 
 **Grant**:

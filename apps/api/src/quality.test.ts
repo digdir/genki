@@ -4493,7 +4493,7 @@ describe('improvements', () => {
 
     expect(refused.status).toBe(409);
     expect(refused.body.title).toBe(
-      'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+      'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
     );
     expect(refused.body.errors).toEqual([expect.objectContaining({ path: 'spec.improve.allow' })]);
   });

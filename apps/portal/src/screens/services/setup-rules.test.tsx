@@ -351,7 +351,7 @@ describe('Formål og målgruppe', () => {
   });
 });
 
-describe('Arbeidsmåte', () => {
+describe('Teknikk', () => {
   it('shows the chosen step flow as one row, keeps the picker behind Bytt and links to the editor with the service', async () => {
     await openService('#/services/rapportassistenten/setup/how', {
       draft: withSpec({
@@ -359,13 +359,13 @@ describe('Arbeidsmåte', () => {
       }),
     });
     const change = await screen.findByRole('button', { name: 'Bytt arbeidsflyt' });
-    expect(screen.queryByRole('combobox', { name: 'Arbeidsmåte' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Teknikk' })).toBeNull();
     expect(screen.queryByText(/@1$/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Rediger arbeidsflyten' }).getAttribute('href')).toBe(
       '#/developer/step-flows/postsortering-flyt?service=rapportassistenten',
     );
     fireEvent.click(change);
-    expect(screen.getByRole('combobox', { name: 'Arbeidsmåte' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Teknikk' })).toBeTruthy();
   });
 });
 

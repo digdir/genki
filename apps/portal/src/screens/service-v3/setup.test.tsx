@@ -81,7 +81,7 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
     await renderLive('#/services/rapportassistenten/setup?oppsett=a', v3On, withCatalog());
     await screen.findByRole(
       'heading',
-      { level: 2, name: 'Endret fra arbeidsmåten Agenten søker selv i flere runder' },
+      { level: 2, name: 'Endret fra teknikken Agenten søker selv i flere runder' },
       { timeout: 15_000 },
     );
     const instructions = () =>
@@ -92,18 +92,18 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
       ).value;
     const before = instructions();
     expect(before).not.toBe('');
-    expect(screen.queryByText(/^Arbeidsmåte:/)).toBeNull();
+    expect(screen.queryByText(/^Teknikk:/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Tilbakestill innstillingene' }));
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: 'Som arbeidsmåten Agenten søker selv i flere runder',
+        name: 'Som teknikken Agenten søker selv i flere runder',
       }),
     ).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 2, name: 'Anbefalt oppsett' })).toBeNull();
     expect(instructions()).toBe(before);
     fireEvent.click(screen.getByRole('button', { name: 'Vis alle innstillinger' }));
-    const how = (await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' })).closest(
+    const how = (await screen.findByRole('heading', { level: 2, name: 'Teknikk' })).closest(
       'section',
     ) as HTMLElement;
     expect(within(how).getByText('Agent (søker selv)')).toBeTruthy();
@@ -111,7 +111,7 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
 
   it('orders the landing view as what the service does, its sources, how it works and its model', async () => {
     await openSetup();
-    const order = ['Om tjenesten', 'Instruksjoner', 'Slår opp i', 'Arbeidsmåte', 'Modell'];
+    const order = ['Om tjenesten', 'Instruksjoner', 'Slår opp i', 'Teknikk', 'Modell'];
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '');
     expect(titles.filter((title) => order.includes(title))).toEqual(order);
   });
@@ -198,7 +198,7 @@ describe('Oppsett in the v3 service page', { timeout: 20_000 }, () => {
 
   it('every section offers the assistant with the same verb, «Spør»', async () => {
     await openSetup();
-    await section('Arbeidsmåte');
+    await section('Teknikk');
     const button = screen.getByRole('button', { name: 'Spør om Instruksjoner' });
     expect(button.textContent).toBe('Spør');
     expect(screen.queryByRole('button', { name: /^Forbedre/ })).toBeNull();
@@ -336,17 +336,15 @@ const wayCardTag = (el: HTMLElement) => el.querySelector('.v3-setup-way-tag')?.t
 describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   it("?oppsett=a keeps today's Oppsett and the default is the section layout", async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On, withCatalog());
-    await section('Arbeidsmåte');
+    await section('Teknikk');
     expect(screen.queryByRole('button', { name: 'Vis alle innstillinger' })).toBeNull();
-    expect(
-      screen.queryByRole('heading', { level: 2, name: /^Endret fra arbeidsmåten/ }),
-    ).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: /^Endret fra teknikken/ })).toBeNull();
     cleanup();
     await renderLive('#/services/rapportassistenten/setup?oppsett=a', v3On, withCatalog());
     expect(
       await screen.findByRole(
         'heading',
-        { level: 2, name: 'Endret fra arbeidsmåten Agenten søker selv i flere runder' },
+        { level: 2, name: 'Endret fra teknikken Agenten søker selv i flere runder' },
         { timeout: 15_000 },
       ),
     ).toBeTruthy();
@@ -355,11 +353,11 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
     expect(document.querySelector('.v3-setup-marker')).toBeNull();
   });
 
-  it('every section of a new service from the recommended recipe says «Anbefalt», Arbeidsmåte on its card', async () => {
+  it('every section of a new service from the recommended recipe says «Anbefalt», Teknikk on its card', async () => {
     await fromRecommendedRecipe();
     const model = await section('Modell');
     await waitFor(() => expect(markerOf(model)).toBe('Anbefalt'));
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     await waitFor(() => expect(wayCardTag(how)).toBe('Anbefalt'));
     expect(markerOf(how)).toBe('');
     for (const name of ['Instruksjoner', 'Slår opp i', 'Om tjenesten'])
@@ -370,7 +368,7 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   it('a changed section says «Endret fra anbefalt» and Tilbakestill resets only that section', async () => {
     await openRecipeService('annen-modell', {}, 'foundry-openai/gpt-4.1');
     const model = await section('Modell');
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     await waitFor(() => expect(markerOf(model)).toMatch(/^Endret fra anbefalt/));
     const instructions = (await section('Instruksjoner')).textContent;
     fireEvent.click(within(model).getByRole('button', { name: /^Tilbakestill Modell til / }));
@@ -436,7 +434,7 @@ describe('the section layout of Oppsett', { timeout: 30_000 }, () => {
   });
   it('shows no expert settings on Oppsett', async () => {
     await openSetup();
-    await section('Arbeidsmåte');
+    await section('Teknikk');
     const main = document.querySelector('.v3-setup') as HTMLElement;
     expect(within(main).queryByText(/tokens/i)).toBeNull();
     expect(within(main).queryByText('Lengde på svar')).toBeNull();
@@ -636,7 +634,7 @@ const openRecipeService = async (id: string, config: Record<string, unknown>, mo
     body: JSON.stringify({
       definition: {
         ...template,
-        metadata: { tenant: '999888777', id, name: 'Med oppskrift' },
+        metadata: { tenant: '999888777', id, name: 'Med teknikk' },
         spec: {
           ...template.spec,
           ...(model
@@ -808,7 +806,7 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
   });
   it('hides «Endre i Avansert» in the I bruk view', async () => {
     await openSetup('#/services/rapportassistenten/setup?edition=in-use');
-    await section('Arbeidsmåte');
+    await section('Teknikk');
     const main = document.querySelector('.v3-setup') as HTMLElement;
     expect(within(main).queryByRole('link', { name: 'Endre i Avansert' })).toBeNull();
   });
@@ -840,30 +838,30 @@ describe('Oppsett after the blind walkthroughs', { timeout: 30_000 }, () => {
     expect(await screen.findByText(/^Instruksjonene er endret: 1 linje lagt til/)).toBeTruthy();
   });
 
-  it('an agent service shows no recipe change count on Arbeidsmåte', async () => {
+  it('an agent service shows no recipe change count on Teknikk', async () => {
     await openSetup();
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     expect(within(how).queryByText(/innstillinger? endret/)).toBeNull();
   });
 
-  it('a recipe service lists the changed settings by name and offers «Tilbakestill til oppskriften»', async () => {
+  it('a recipe service lists the changed settings by name and offers «Tilbakestill til teknikkens standard»', async () => {
     await openRecipeService('endret-oppskrift', { settings: { answerLength: 'long' } });
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     expect(
-      await within(how).findByText('Endret fra oppskriften: Lengde på svaret', undefined, {
+      await within(how).findByText('Endret fra teknikken: Lengde på svaret', undefined, {
         timeout: 10_000,
       }),
     ).toBeTruthy();
     const reset = await within(how).findByRole('button', {
-      name: 'Tilbakestill Arbeidsmåte til oppskriften',
+      name: 'Tilbakestill Teknikk til teknikkens standard',
     });
     fireEvent.click(reset);
-    await waitFor(() => expect(within(how).queryByText(/^Endret fra oppskriften:/)).toBeNull());
+    await waitFor(() => expect(within(how).queryByText(/^Endret fra teknikken:/)).toBeNull());
   });
 
   it('names recipe steps in Norwegian from the step blocks', async () => {
     await openRecipeService('norske-steg', {});
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     const steps = await waitFor(() => {
       const row = [...how.querySelectorAll('.v3-setting-dl-tech dt')].find(
         (dt) => dt.textContent === 'Steg',
@@ -952,9 +950,9 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     expect(found.querySelector('.diff-lines li.add')?.textContent).toContain('En ny linje.');
   });
 
-  it('an agent service shows its way and phases in the agreed words, and Arbeidsmåte is never counted as changed for it', async () => {
+  it('an agent service shows its way and phases in the agreed words, and Teknikk is never counted as changed for it', async () => {
     await openSetup();
-    const how = await section('Arbeidsmåte');
+    const how = await section('Teknikk');
     expect(within(how).getByText('Agenten søker selv i flere runder')).toBeTruthy();
     const steps = [...how.querySelectorAll('.v3-setting-dl-tech dt')].find(
       (dt) => dt.textContent === 'Steg',
@@ -965,10 +963,10 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     expect(within(how).queryByRole('button', { name: /^Tilbakestill/ })).toBeNull();
     expect(how.querySelector('.v3-setup-row-icon')).toBeNull();
   });
-  it("«Bytt arbeidsmåte» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
+  it("«Bytt teknikk» opens Katalog's recipes for this service, and Grundighet stays on Oppsett", async () => {
     await openSetup();
-    const how = await section('Arbeidsmåte');
-    const change = within(how).getByRole('link', { name: 'Bytt arbeidsmåte' });
+    const how = await section('Teknikk');
+    const change = within(how).getByRole('link', { name: 'Bytt teknikk' });
     expect(change.getAttribute('href')).toBe(
       '#/building-blocks?type=recipe&service=rapportassistenten',
     );
@@ -980,7 +978,7 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     window.location.hash = change.getAttribute('href') ?? '';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     expect(
-      await screen.findByText(/Du velger arbeidsmåte for Rapportassistenten/, undefined, {
+      await screen.findByText(/Du velger teknikk for Rapportassistenten/, undefined, {
         timeout: 10_000,
       }),
     ).toBeTruthy();
@@ -988,7 +986,7 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
 
   it('Oppsett never shows the fallback model and answer variation', async () => {
     await openSetup();
-    await section('Arbeidsmåte');
+    await section('Teknikk');
     const main = document.querySelector('.v3-setup') as HTMLElement;
     expect(within(main).queryByText('Reservemodell og variasjon i svarene')).toBeNull();
   });
@@ -1024,13 +1022,13 @@ describe('the I bruk view says what the testutgave changed', { timeout: 30_000 }
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
     const heading = await screen.findByRole(
       'heading',
-      { level: 2, name: /^Arbeidsmåte/ },
+      { level: 2, name: /^Teknikk/ },
       { timeout: 15_000 },
     );
     const section = heading.closest('section') as HTMLElement;
     const named = (section.textContent ?? '').split('Agenten søker selv i flere runder').length - 1;
     expect(named).toBe(1);
-    expect(within(section).getByRole('button', { name: 'Lagre som oppskrift' })).toBeTruthy();
+    expect(within(section).getByRole('button', { name: 'Lagre som teknikk' })).toBeTruthy();
     expect(section.querySelector('.v3-rec')).toBeNull();
     expect(document.body.textContent).not.toMatch(/Agent \(søker selv\)/);
   });
@@ -1139,7 +1137,7 @@ describe('prices and source rules are named per edition', { timeout: 30_000 }, (
     expect(other?.querySelectorAll('td')[3]?.textContent).toMatch(/beregnet$/);
   });
 
-  it('Avansert › Arbeidsmåte sets «Når kildene ikke dekker», since Oppsett has no Kildekrav', async () => {
+  it('Avansert › Teknikk sets «Når kildene ikke dekker», since Oppsett has no Kildekrav', async () => {
     await renderLive('#/services/rapportassistenten/advanced/how', v3On, withCatalog());
     expect(
       await screen.findByLabelText(/Svar når kildene ikke dekker/, undefined, { timeout: 15_000 }),

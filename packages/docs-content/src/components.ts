@@ -981,10 +981,10 @@ export const componentsByBlock: Record<string, Component[]> = {
     },
     {
       id: 'arbeidsmater',
-      name: 'Arbeidsmåter',
+      name: 'Teknikker',
       tagline: 'Enkeltkall, søk og svar, agentløkke, stegflyt eller egen motor',
       description:
-        'Kjernen er paradigmenøytral: en arbeidsmåte er en plugin som bestemmer hvordan oppgaven løses. Enkle tjenester bruker ett modellkall, kunnskapstjenester søker først, agenter planlegger og bruker verktøy i løkke, og prosesser kjøres som stegflyt. Egen logikk kan kobles på som fjernagent.',
+        'Kjernen er paradigmenøytral: en teknikk er en plugin som bestemmer hvordan oppgaven løses. Enkle tjenester bruker ett modellkall, kunnskapstjenester søker først, agenter planlegger og bruker verktøy i løkke, og prosesser kjøres som stegflyt. Egen logikk kan kobles på som fjernagent.',
       capabilities: [
         'single-call, rag-single-shot, agent-loop, step-flow og remote',
         'Grenser for antall steg, tid og tokens per oppgave',
@@ -1197,7 +1197,7 @@ export const componentsByBlock: Record<string, Component[]> = {
       capabilities: [
         'YAML med skjema, eller skjema i portalen',
         'Formål, målgruppe, risikoklasse og språkinstruksjoner',
-        'Datasett, verktøy, skills, modell og arbeidsmåte, med dataresidens',
+        'Datasett, verktøy, skills, modell og teknikk, med dataresidens',
         'Tilgang: rettigheter, nøkler og systembrukere',
         'Kanaler: egen assistent, API, MCP og A2A',
         'Budsjett og kvoter per tjeneste, kanal og organisasjon',
@@ -1212,9 +1212,9 @@ export const componentsByBlock: Record<string, Component[]> = {
       name: 'Varianter',
       tagline: 'Samme tjeneste med annen modell, språk eller flyt',
       description:
-        'En tjeneste kan ha varianter: nynorsk i stedet for bokmål, en raskere modell, bare søk uten generering, eller en spesialisert stegflyt. Hver variant har egen arbeidsmåte og kan velges av klienten eller styres av regler.',
+        'En tjeneste kan ha varianter: nynorsk i stedet for bokmål, en raskere modell, bare søk uten generering, eller en spesialisert stegflyt. Hver variant har egen teknikk og kan velges av klienten eller styres av regler.',
       capabilities: [
-        'Varianter med egen modell, instruks og arbeidsmåte',
+        'Varianter med egen modell, instruks og teknikk',
         'Språkvarianter',
         'Valg fra klient eller etter regel',
         'Ett MCP-verktøy per variant',

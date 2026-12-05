@@ -2,10 +2,10 @@ import type { Translation } from '@genai/i18n';
 import type { modelOperations as source } from '../nb/modelOperations';
 
 export const modelOperations = {
-  environmentTest: 'This is the test platform, so you can try recipes here.',
+  environmentTest: 'This is the test platform, so you can try descriptions here.',
   environmentProduction:
-    'This is the production platform. Recipes are tried only on the test platform; do the rest here as usual.',
-  loadingOne: 'Loading the recipe',
+    'This is the production platform. Descriptions are tried only on the test platform; do the rest here as usual.',
+  loadingOne: 'Loading the description',
   statusReview: 'In review',
   statusDescribed: 'Approved',
   statusTyped: 'Built in',
@@ -18,7 +18,7 @@ export const modelOperations = {
   maturityTest: 'In test',
   maturityProduction: 'In production',
   maturityTestMeaning: 'Only tries with made-up data. No service can use the kind.',
-  maturityProductionMeaning: 'Approved recipes can be used by services with real data.',
+  maturityProductionMeaning: 'Approved descriptions can be used by services with real data.',
   kindsTitle: 'Kinds of model API',
   kindsIntro:
     'One operator moves a kind to production, with a reason. If you move it back to test, the services that use it stop at their next call.',
@@ -36,28 +36,29 @@ export const modelOperations = {
   promoteTitle: 'Move {kind} to production',
   demoteTitle: 'Move {kind} back to test',
   promoteText:
-    'Services can then use approved recipes of this kind with real data, on endpoints with a recorded processor.',
+    'Services can then use approved descriptions of this kind with real data, on endpoints with a recorded processor.',
   demoteText: 'Services that use the kind stop at their next call until it is in production again.',
   promoted: '{kind} is in production. The change is logged.',
   demoted: '{kind} is back in test. The change is logged.',
-  uploadTitle: 'Upload recipe',
+  uploadTitle: 'Upload API description',
   replaceTitle: 'Upload a new edition of {id}',
   uploadIntro:
-    'A recipe is a YAML or JSON file that describes a model API. It holds no code. The checks run when you upload, and nothing is saved if they fail.',
+    'An API description is a YAML or JSON file that describes a model API. It holds no code. The checks run when you upload, and nothing is saved if they fail.',
   uploadFile: 'Choose file',
-  uploadText: 'Recipe (YAML or JSON)',
-  uploadTextMissing: 'Paste the recipe, or choose a file.',
+  uploadText: 'API description (YAML or JSON)',
+  uploadTextMissing: 'Paste the description, or choose a file.',
   uploadId: 'Name',
-  uploadIdHint: 'Provider, kind and version, for example openai/classify@1. Taken from the recipe.',
-  uploadIdMissing: 'The recipe needs a name.',
+  uploadIdHint:
+    'Provider, kind and version, for example openai/classify@1. Taken from the description.',
+  uploadIdMissing: 'The description needs a name.',
   replaceKeepsFixtures: {
     one: 'The saved test case is sent along and checked again.',
     other: 'The {count} saved test cases are sent along and checked again.',
   },
   uploadAndCheck: 'Upload and check',
-  uploadFailed: 'Could not upload the recipe. Try again shortly.',
+  uploadFailed: 'Could not upload the description. Try again shortly.',
   uploaded: '{id} is uploaded and in review. The change is logged.',
-  tryOnlyInTest: 'Recipes are tried only on the test platform.',
+  tryOnlyInTest: 'Descriptions are tried only on the test platform.',
   trySynthetic:
     'Use made-up data only. All personal data is masked before the call leaves, and the try is logged.',
   tryModel: 'Model',
@@ -83,7 +84,7 @@ export const modelOperations = {
   recordIntro:
     'The try is saved with the masked data, and the contract test runs again. You do not have to write test cases yourself.',
   recordBundled:
-    'The recipe comes with Genki, so its test cases change through Genki. Download the try as a test case and attach it to the change.',
+    'The description comes with Genki, so its test cases change through Genki. Download the try as a test case and attach it to the change.',
   recordDownload: 'Download as test case',
   fixtureName: 'Name of the test case',
   fixtureNameHint: 'Lower case letters, digits and hyphens, for example first-try.',
@@ -91,21 +92,21 @@ export const modelOperations = {
   recordFailed: 'Could not save the test case.',
   recorded: 'The test case {name} is saved on {id}. The change is logged.',
   whenApprovingText:
-    'Services can use the recipe once the kind is in production and the endpoint has a recorded processor. An approved recipe is not changed; the next edition is uploaded with a new version number.',
-  bundledNote: 'The recipe comes with Genki and changes through Genki, not here.',
+    'Services can use the description once the kind is in production and the endpoint has a recorded processor. An approved description is not changed; the next edition is uploaded with a new version number.',
+  bundledNote: 'The description comes with Genki and changes through Genki, not here.',
   approve: 'Approve',
   replace: 'Upload a new edition',
   backToReview: 'Back to review',
   withdraw: 'Withdraw',
   approveTitle: 'Approve {id}',
   approveText:
-    'Services can use the recipe once the kind is in production and the endpoint has a recorded processor.',
+    'Services can use the description once the kind is in production and the endpoint has a recorded processor.',
   backToReviewTitle: 'Send {id} back to review',
   backToReviewText:
-    'The services below stop at their next call until the recipe is approved again.',
+    'The services below stop at their next call until the description is approved again.',
   withdrawTitle: 'Withdraw {id}',
   withdrawText:
-    'The recipe is removed. The services below stop at their next call. The history stays in the log.',
+    'The description is removed. The services below stop at their next call. The history stays in the log.',
   usedByCount: { one: 'Services that use it ({count})', other: 'Services that use it ({count})' },
   usedByNone: 'No published service uses it.',
   versionN: 'version {n}',

@@ -239,13 +239,13 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
 
   it('with techniques off, «Slik svarer tjenesten» is v3s', async () => {
     await openLive('#/services/rapportassistenten/setup', v3);
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 
   it('keeps v3s section for a service that runs no technique', async () => {
     await openLive('#/services/rapportassistenten/setup', { ...v3, techniques: true });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     expect(screen.queryByRole('heading', { name: 'Slik svarer tjenesten' })).toBeNull();
   });
 
@@ -254,7 +254,7 @@ describe('«Slik svarer tjenesten» on the service page', { timeout: 20_000 }, (
       ...v3,
       techniques: true,
     });
-    await screen.findByRole('heading', { level: 2, name: 'Arbeidsmåte' }, { timeout: 15_000 });
+    await screen.findByRole('heading', { level: 2, name: 'Teknikk' }, { timeout: 15_000 });
     fireEvent.click(await screen.findByRole('button', { name: 'Bytt teknikk' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bytt teknikk' });
     const cards = await within(dialog).findAllByRole('radio', { name: /^Agent\s*Digdir/ });
