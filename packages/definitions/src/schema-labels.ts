@@ -818,6 +818,11 @@ const flowNb = {
     help: 'Fyll ut for å tilby flyten som en ferdig teknikk med enkle innstillinger.',
   },
   'spec.recipe.summary': { label: 'Velg denne når' },
+  'spec.listing': {
+    label: 'Teknikk',
+    help: 'Fyll ut for å tilby flyten som en ferdig teknikk med enkle innstillinger.',
+  },
+  'spec.listing.summary': { label: 'Velg denne når' },
   'spec.settings': {
     label: 'Innstillinger',
     help: 'Enkle innstillinger en variant fyller ut. Stegene leser dem som settings.<navn>.',
@@ -925,6 +930,11 @@ const flowEn: Record<keyof typeof flowNb, LabelText> = {
     help: 'Fill in to offer the flow as a ready-made technique with plain settings.',
   },
   'spec.recipe.summary': { label: 'Pick this when' },
+  'spec.listing': {
+    label: 'Technique',
+    help: 'Fill in to offer the flow as a ready-made technique with plain settings.',
+  },
+  'spec.listing.summary': { label: 'Pick this when' },
   'spec.settings': {
     label: 'Settings',
     help: 'Plain settings a variant fills in. The steps read them as settings.<name>.',

@@ -187,8 +187,16 @@ export const withFollowUps = <C>(
       ((config as FollowUpConfig).output?.kind ?? 'answer') === 'answer';
     for await (const event of events) {
       if (wanted && event.type === 'kernel.result' && Array.isArray(event.data)) {
+        const at = Date.now();
         const out = await suggest(ctx, input, config as FollowUpConfig, event.data as Part[]);
-        if (out.notice) yield out.notice;
+        if (out.notice)
+          yield {
+            ...out.notice,
+            data: {
+              ...(out.notice.data as Record<string, unknown>),
+              'sources-held-ms': Date.now() - at,
+            },
+          };
         yield { ...event, data: out.parts };
         continue;
       }

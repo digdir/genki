@@ -1,4 +1,9 @@
-import type { DefinitionStore, FlowFinder, StepFlowDefinition } from '@genai/definitions';
+import {
+  listingOf,
+  type DefinitionStore,
+  type FlowFinder,
+  type StepFlowDefinition,
+} from '@genai/definitions';
 import type { ConfigEntryStore } from './config-store.js';
 
 export const recipeShareKind = 'recipe-share';
@@ -38,5 +43,5 @@ export const sharedRecipeFinder =
     if (!allowed) return undefined;
     const found = await store()?.get('StepFlow', platformTenant, id, version);
     const flow = found?.definition as StepFlowDefinition | undefined;
-    return flow?.kind === 'StepFlow' && flow.spec.recipe ? flow : undefined;
+    return flow?.kind === 'StepFlow' && listingOf(flow) ? flow : undefined;
   };

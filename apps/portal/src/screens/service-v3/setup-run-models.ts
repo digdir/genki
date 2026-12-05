@@ -29,8 +29,14 @@ export interface RunModels {
   roles: RoleModel[];
 }
 
-const flowId = (config: Record<string, unknown> | undefined) =>
-  typeof config?.flow === 'string' ? config.flow.split('@')[0] : undefined;
+export const pinnedFlow = (config: Record<string, unknown> | undefined) => {
+  if (typeof config?.flow !== 'string') return undefined;
+  const [id, at] = config.flow.split('@');
+  const version = Number(at);
+  return id ? { id, ...(Number.isInteger(version) && version > 0 ? { version } : {}) } : undefined;
+};
+
+export type TechniqueOf = (id: string, version?: number) => BoundTechnique | undefined;
 
 export const rawPresetsOf = (definition: unknown): RawPreset[] => {
   const spec = (definition as { spec?: { technique?: { presets?: unknown } } } | undefined)?.spec;
@@ -41,11 +47,11 @@ export const rawPresetsOf = (definition: unknown): RawPreset[] => {
 export const runOf = (
   spec: ServiceSpec,
   variant: VariantSpec,
-  techniqueOf: (id: string) => BoundTechnique | undefined,
+  techniqueOf: TechniqueOf,
 ): Omit<RunModels, 'variants'> => {
   const strategy = variant.strategy ?? spec.strategy;
-  const id = strategy.id === 'step-flow' ? flowId(strategy.config) : undefined;
-  const technique = id ? techniqueOf(id) : undefined;
+  const pinned = strategy.id === 'step-flow' ? pinnedFlow(strategy.config) : undefined;
+  const technique = pinned ? techniqueOf(pinned.id, pinned.version) : undefined;
   const wanted = strategy.config?.preset;
   const preset = technique
     ? (technique.presets.find((p) => p.id === wanted) ??
@@ -70,10 +76,18 @@ export const runOf = (
   };
 };
 
-export const runModelsOf = (
-  spec: ServiceSpec,
-  techniqueOf: (id: string) => BoundTechnique | undefined,
-): RunModels[] => {
+export const pinnedTechniques = (spec: ServiceSpec) =>
+  [
+    ...new Set(
+      variantsOf(spec).flatMap((variant) => {
+        const strategy = variant.strategy ?? spec.strategy;
+        const pinned = strategy.id === 'step-flow' ? pinnedFlow(strategy.config) : undefined;
+        return pinned?.version ? [`${pinned.id}@${pinned.version}`] : [];
+      }),
+    ),
+  ].sort();
+
+export const runModelsOf = (spec: ServiceSpec, techniqueOf: TechniqueOf): RunModels[] => {
   const groups: RunModels[] = [];
   for (const variant of variantsOf(spec)) {
     const run = runOf(spec, variant, techniqueOf);

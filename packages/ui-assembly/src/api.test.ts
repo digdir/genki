@@ -640,6 +640,13 @@ describe('the excerpt markers a service names', () => {
 
   const reload = (sources: unknown[]) => reloadTurn({ text: 'Ned [1].', sources });
 
+  it('shows a stored answer’s follow-up questions when the thread is opened again', async () => {
+    expect(
+      (await reloadTurn({ followUps: ['Hva med 2024?', 'Hvem har ansvaret?', 7] }))?.followUps,
+    ).toEqual(['Hva med 2024?', 'Hvem har ansvaret?']);
+    expect((await reloadTurn({}))?.followUps).toBeUndefined();
+  });
+
   it('keeps a stored answer’s figures when the thread is opened again, and drops one that is not', async () => {
     const figure = {
       title: { nb: 'Virksomheter', en: 'Units' },
