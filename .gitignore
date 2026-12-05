@@ -12,6 +12,8 @@ coverage/
 
 apps/parity/reports/**/*-runs.jsonl
 .data/
+# The chunking research keeps one data folder per sample (benchmarks/chunking/README.md).
+benchmarks/chunking/.data*/
 .venv/
 __pycache__/
 .claude/*

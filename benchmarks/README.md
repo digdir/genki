@@ -8,6 +8,7 @@ A benchmark compares the component genki uses now with a candidate for replacing
 | [`ingestion`](ingestion)                               | Where KUDOS text and the indexed Marker text disagree; no reference. Also the data the page tests use                                     | This one, without a reference                    |
 | `kudos-pilot` (branch `feat/kudos-local-pilot`)        | Search engine, embedding models, indexes                                                                                                  | Older; moves when next used                      |
 | `knowledge-spikes` (branch `spike/knowledge-database`) | Whether the knowledge database's design holds: partitions under search load, in-place churn, pg-boss, read isolation (ADR 0039, ADR 0040) | Design checks, no reference; stays on its branch |
+| [`chunking`](chunking)                                 | Which chunking and reranking lift Kudos retrieval, now that PDFs have conversion parts (ADR 0055)                                         | Research, not in benchmark shape                 |
 | [`benchlib`](benchlib)                                 | Shared code for all of them                                                                                                               |                                                  |
 
 ## Rules
