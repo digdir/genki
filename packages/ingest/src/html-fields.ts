@@ -13,6 +13,7 @@
  * tag's is. Which names a pipeline may give is checked where the pipeline is saved.
  */
 import { parse, type DefaultTreeAdapterMap } from 'parse5';
+import { isReservedFieldName } from './html-meta.js';
 
 type Element = DefaultTreeAdapterMap['element'];
 type Node = DefaultTreeAdapterMap['childNode'];
@@ -72,10 +73,19 @@ const elementsOf = function* (
   }
 };
 
+/** Elements whose text stands apart from the text around them; inline ones run on, as `32024<span>R1689</span>`. */
+const blockTags = new Set(
+  (
+    'address article aside blockquote br dd details div dl dt figcaption figure footer h1 h2 h3 h4 ' +
+    'h5 h6 header hr li main nav ol p pre section summary table tbody td tfoot th thead tr ul'
+  ).split(' '),
+);
+
 const textOf = (node: Node): string => {
   if (node.nodeName === '#text') return (node as DefaultTreeAdapterMap['textNode']).value;
   if (!isElement(node) || node.tagName === 'script' || node.tagName === 'style') return '';
-  return node.childNodes.map(textOf).join(' ');
+  const text = node.childNodes.map(textOf).join('');
+  return blockTags.has(node.tagName) ? ` ${text} ` : text;
 };
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -128,7 +138,8 @@ const pairOf = (element: Element): [string, string] | undefined => {
     if (!first || !isElement(first) || (first.tagName !== 'strong' && first.tagName !== 'b'))
       return undefined;
     const rest = element.childNodes.slice(element.childNodes.indexOf(first) + 1);
-    return [textOf(first), rest.map(textOf).join(' ')];
+    // `<strong>Celexnr.</strong>: 32024R1689` puts the label's colon after the strong.
+    return [textOf(first), rest.map(textOf).join('').replace(/^\s*:/, '')];
   }
   return undefined;
 };
@@ -139,11 +150,15 @@ export const labelFields = (
   labels: Readonly<Record<string, string>>,
 ): Record<string, string> => {
   const wanted = new Map<string, string[]>();
+  // A name the source or search sets itself is never kept, as in `htmlMeta`, even from a caller
+  // that skips the pipeline's own check.
   for (const [field, label] of Object.entries(labels)) {
+    if (isReservedFieldName(field)) continue;
     const key = labelKey(label);
     wanted.set(key, [...(wanted.get(key) ?? []), field]);
   }
   const fields: Record<string, string> = {};
+  if (wanted.size === 0) return fields;
   const seen = new Set<string>();
   for (const [element] of elementsOf(parse(html))) {
     const pair = pairOf(element);
@@ -165,6 +180,7 @@ export const selectFields = (
   select: Readonly<Record<string, string>>,
 ): Record<string, string> => {
   const wanted = Object.entries(select).flatMap(([field, selector]) => {
+    if (isReservedFieldName(field)) return [];
     const compounds = selectorOf(selector);
     return compounds ? [{ field, compounds }] : [];
   });

@@ -139,11 +139,24 @@ const pageFieldName = z
     message: 'is a field the source or search sets itself',
   });
 
-const pageFieldMap = (value: z.ZodString, description: string) =>
+// The names are checked here rather than as the record's key schema, whose refusal says only
+// "Invalid key in record", so a refused name says which rule it breaks.
+const pageFieldMap = (value: z.ZodType<string>, description: string) =>
   z
-    .record(pageFieldName, value)
-    .refine((map) => Object.keys(map).length >= 1 && Object.keys(map).length <= 32, {
-      message: 'names 1 to 32 fields',
+    .record(z.string(), value)
+    .superRefine((map, ctx) => {
+      const names = Object.keys(map);
+      if (names.length < 1 || names.length > 32)
+        ctx.addIssue({ code: 'custom', message: 'names 1 to 32 fields' });
+      for (const name of names) {
+        const checked = pageFieldName.safeParse(name);
+        if (!checked.success)
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: `${name}: ${checked.error.issues.map((i) => i.message).join('; ')}`,
+          });
+      }
     })
     .optional()
     .describe(description);
@@ -168,17 +181,21 @@ interface PageFieldSource {
   select?: Record<string, string> | undefined;
 }
 
-/** The same field named twice across meta, labels and select, whatever its case. */
+/**
+ * A field named in two of meta, labels and select, whatever its case. A repeat within one list is
+ * not refused: `meta` took repeats before labels and select, and a stored pipeline must keep
+ * parsing (expand, then contract).
+ */
 const twiceNamedField = (source: PageFieldSource) => {
   const seen = new Set<string>();
-  for (const name of [
-    ...(source.meta ?? []),
-    ...Object.keys(source.labels ?? {}),
-    ...Object.keys(source.select ?? {}),
+  for (const names of [
+    source.meta ?? [],
+    Object.keys(source.labels ?? {}),
+    Object.keys(source.select ?? {}),
   ]) {
-    const key = name.toLowerCase();
-    if (seen.has(key)) return name;
-    seen.add(key);
+    const keys = new Set(names.map((name) => name.toLowerCase()));
+    for (const key of keys) if (seen.has(key)) return names.find((n) => n.toLowerCase() === key);
+    for (const key of keys) seen.add(key);
   }
   return undefined;
 };

@@ -134,6 +134,7 @@ describe('labels and selectors as document fields', () => {
       }),
     ).toBe(true);
   });
+
   it('an upload whose source lists labels but no meta keeps no canonical link as its url', async () => {
     const tenant = '991825827';
     const prefix = 'datasets/eos/uploads/';
@@ -154,5 +155,134 @@ describe('labels and selectors as document fields', () => {
       return;
     }
     throw new Error('no document');
+  });
+
+  it('inline markup inside a label or value adds no space, and block elements and br keep one', () => {
+    const html =
+      '<table><tr><td>Celex<span>nr.</span></td><td>32024<span>R1689</span></td></tr>' +
+      '<tr><td>Rettsakter</td><td><p>Første</p><p>Andre</p>tredje<br>fjerde</td></tr></table>' +
+      '<p><strong>Departementer:</strong> <a href="/kld">KLD</a>, <a href="/nfd">NFD</a></p>';
+    expect(
+      labelFields(html, { celex: 'Celexnr.', acts: 'Rettsakter', ministries: 'Departementer' }),
+    ).toEqual({ celex: '32024R1689', acts: 'Første Andre tredje fjerde', ministries: 'KLD, NFD' });
+    expect(
+      selectFields('<li class="selected">Foreløpig <em>posisjons</em>notat</li>', {
+        stage: 'li.selected',
+      }),
+    ).toEqual({ stage: 'Foreløpig posisjonsnotat' });
+  });
+
+  it('a colon after a strong label is not part of its value', () => {
+    expect(
+      labelFields(
+        '<p><strong>Celexnr.</strong>: 32024R1689</p><p><b>KOM-nr.</b> :COM(2021)206</p>',
+        {
+          celex: 'Celexnr.',
+          com: 'KOM-nr.',
+        },
+      ),
+    ).toEqual({ celex: '32024R1689', com: 'COM(2021)206' });
+  });
+
+  it('a label or selector field the source or search sets itself is never read, even when a caller names it', () => {
+    const html =
+      '<table><tr><td>Lenke</td><td>https://x.example/</td></tr></table><a class="u">https://y.example/</a>';
+    expect(labelFields(html, { fileUrl: 'Lenke', celex: 'Lenke' })).toEqual({
+      celex: 'https://x.example/',
+    });
+    expect(selectFields(html, { url: 'a.u', link: 'a.u' })).toEqual({ link: 'https://y.example/' });
+  });
+
+  it('a meta list may repeat a name, as before labels and select', () => {
+    expect(accepts({ kind: 'upload', meta: ['celex', 'CELEX'] })).toBe(true);
+    expect(accepts({ ...site, meta: ['celex', 'celex'] })).toBe(true);
+    expect(accepts({ ...site, meta: ['celex', 'CELEX'], labels: { Celex: 'Celexnr.' } })).toBe(
+      false,
+    );
+  });
+
+  it('a label or selector field name outside the name rules is refused with the rule', () => {
+    const result = pipelineSpec.safeParse({
+      name: 'EØS-notater',
+      source: { ...site, labels: { '1celex': 'Celexnr.' } },
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.message)).toEqual([
+      expect.stringContaining('a field name such as celex'),
+    ]);
+    const reserved = pipelineSpec.safeParse({
+      name: 'EØS-notater',
+      source: { kind: 'upload', select: { url: 'a' } },
+    });
+    expect(reserved.error?.issues.map((i) => i.message)).toEqual([
+      expect.stringContaining('a field the source or search sets'),
+    ]);
+  });
+
+  it('a b label counts as a strong label', () => {
+    expect(
+      labelFields('<p><b>Spesialutvalg</b> Kommunikasjoner</p>', { c: 'Spesialutvalg' }),
+    ).toEqual({ c: 'Kommunikasjoner' });
+  });
+
+  it('the first row with a value wins', () => {
+    const html =
+      '<table><tr><td>Celexnr.</td><td> </td></tr><tr><td>Celexnr.</td><td>32024R1689</td></tr>' +
+      '<tr><td>Celexnr.</td><td>32019R0001</td></tr></table>';
+    expect(labelFields(html, { celex: 'Celexnr.' })).toEqual({ celex: '32024R1689' });
+  });
+
+  it('a value over 2,000 characters gives no field', () => {
+    const long = 'x'.repeat(2001);
+    const html = `<table><tr><td>Lang</td><td>${long}</td></tr><tr><td>Grense</td><td>${'y'.repeat(2000)}</td></tr></table><p class="l">${long}</p>`;
+    expect(labelFields(html, { long: 'Lang', edge: 'Grense' })).toEqual({ edge: 'y'.repeat(2000) });
+    expect(selectFields(html, { long: 'p.l' })).toEqual({});
+  });
+
+  it('whitespace inside a value is collapsed', () => {
+    const html = '<dl><dt>Status</dt><dd>\n  Under   behandling\t i EU \n</dd></dl>';
+    expect(labelFields(html, { status: 'Status' })).toEqual({ status: 'Under behandling i EU' });
+    expect(selectFields(html, { status: 'dd' })).toEqual({ status: 'Under behandling i EU' });
+  });
+
+  it('text in a template, script or style is not read', () => {
+    const html =
+      '<template><table><tr><td>Celexnr.</td><td>32019R0001</td></tr></table></template>' +
+      '<table><tr><td>Celexnr.</td><td>32024R1689<script>var x = 1;</script><style>td{}</style></td></tr></table>' +
+      '<template><li class="s">Mal</li></template><li class="s">Ekte</li>';
+    expect(labelFields(html, { celex: 'Celexnr.' })).toEqual({ celex: '32024R1689' });
+    expect(selectFields(html, { stage: 'li.s' })).toEqual({ stage: 'Ekte' });
+  });
+
+  it('a selector takes the first matching element that has text', () => {
+    expect(
+      selectFields(
+        '<li class="s"> </li><li class="s">Posisjonsnotat</li><li class="s">Annet</li>',
+        {
+          stage: 'li.s',
+        },
+      ),
+    ).toEqual({ stage: 'Posisjonsnotat' });
+  });
+
+  it('labels and select each take 1 to 32 names', () => {
+    const names = (n: number, value: string) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`f${i}`, value]));
+    for (const key of ['labels', 'select'] as const) {
+      expect(accepts({ ...site, [key]: {} }), `${key} 0`).toBe(false);
+      expect(accepts({ ...site, [key]: names(1, 'li') }), `${key} 1`).toBe(true);
+      expect(accepts({ kind: 'upload', [key]: names(32, 'li') }), `${key} 32`).toBe(true);
+      expect(accepts({ kind: 'upload', [key]: names(33, 'li') }), `${key} 33`).toBe(false);
+    }
+  });
+
+  it('a label or selector over 200 characters is refused', () => {
+    expect(accepts({ ...site, labels: { a: 'x'.repeat(200) } })).toBe(true);
+    expect(accepts({ ...site, labels: { a: 'x'.repeat(201) } })).toBe(false);
+    expect(accepts({ ...site, labels: { a: '   ' } })).toBe(false);
+    const selector = (n: number) => `li${'.c'.repeat((n - 2) / 2)}`;
+    expect(selector(200)).toHaveLength(200);
+    expect(accepts({ ...site, select: { a: selector(200) } })).toBe(true);
+    expect(accepts({ ...site, select: { a: `${selector(200)}x` } })).toBe(false);
   });
 });

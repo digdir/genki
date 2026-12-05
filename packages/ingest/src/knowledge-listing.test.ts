@@ -398,6 +398,31 @@ describe('knowledge listings', () => {
     expect(await hashes({ labels: { celex: 'Celexnr.' } })).toEqual(labels);
   });
 
+  it('a new labels or select list reads every upload again', async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant: scope.tenant, path: 'datasets/docs/uploads/notat.html' },
+      new TextEncoder().encode('<table><tr><td>Celexnr.</td><td>32024R1689</td></tr></table>'),
+      'text/html',
+    );
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec({ kind: 'upload', ...source }),
+        { uploads: blobs },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    const none = await hashes({});
+    const labels = await hashes({ labels: { celex: 'Celexnr.' } });
+    const moreLabels = await hashes({ labels: { celex: 'Celexnr.', ministry: 'Departement' } });
+    const select = await hashes({ select: { eea_stage: 'li.selected' } });
+    const otherSelect = await hashes({ select: { eea_stage: '.eos-sakstrinn li.selected' } });
+    expect(new Set([none, labels, moreLabels, select, otherSelect].map(String)).size).toBe(5);
+    expect(await hashes({ labels: { celex: 'Celexnr.' } })).toEqual(labels);
+  });
+
   it("the API's index writer and the worker's listing both keep the labelled and selected fields", async () => {
     const html =
       '<html><body><ol class="eos-sakstrinn"><li>Faktanotat</li><li class="selected">Posisjonsnotat</li></ol>' +
