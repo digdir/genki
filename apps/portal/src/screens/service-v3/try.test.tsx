@@ -810,6 +810,21 @@ describe('Forklar', () => {
     expect(lines.some((l) => l.text.startsWith('Skriv svaret'))).toBe(false);
   });
 
+  it('a checker call is named as checking the claims, never as writing the answer', () => {
+    const lines = explainSteps(
+      [
+        step({ id: 'm1', type: 'model', model: 'Opus' }),
+        step({ id: 'm2', type: 'model', model: 'GPT-5.4 Mini', role: 'checker' }),
+      ],
+      t,
+      { routeId: 'kudos', edition: 'test', modelName: (id) => id },
+    );
+    expect(lines.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['Skriv svaret: Opus.', 'Kontrollerte påstandene med GPT-5.4 Mini.']),
+    );
+    expect(lines.filter((l) => l.text.startsWith('Skriv svaret'))).toHaveLength(1);
+  });
+
   it('says in plain words how many documents were skipped and why, never naming one', () => {
     const lines = explainSteps(
       [

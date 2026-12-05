@@ -575,6 +575,40 @@ describe('model call roles', () => {
       ['foundry-openai/gpt-5.4', undefined],
     ]);
   });
+  it('a model call inside a source check is the checker', () => {
+    const at = (seq: number, data: unknown) =>
+      ({
+        seq,
+        ts: `2026-10-07T12:32:0${seq}.000Z`,
+        type: 'kernel.notice',
+        data,
+      }) as unknown as Event;
+    const timeline = toTimeline(
+      task,
+      [
+        at(1, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'started',
+        }),
+        usageEvent(2, 'foundry-openai/gpt-5.4-mini', { inputTokens: 400, outputTokens: 80 }),
+        at(3, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'done',
+        }),
+      ],
+      new Date('2026-10-07T12:32:04.000Z'),
+    );
+
+    expect(timeline.steps.filter((s) => s.type === 'model').map((s) => s.role)).toEqual([
+      'checker',
+    ]);
+  });
 });
 
 describe('the reading step in Logg (#1316)', () => {

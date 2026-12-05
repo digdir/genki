@@ -30,6 +30,7 @@ export const maxPlanColumns = 12;
 export const maxPlanScopeItems = 20;
 export const maxPlanText = 500;
 export const maxPlanQuestionText = 200;
+export const maxPlanScopeText = 100;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -57,10 +58,10 @@ export const planOf = (raw: unknown): ResearchPlan | undefined => {
   const questions = textsOf(raw.questions, maxPlanQuestions, maxPlanQuestionText);
   if (questions.length === 0) return undefined;
   const scope = isObject(raw.scope) ? raw.scope : {};
-  const types = textsOf(scope.types, maxPlanScopeItems);
-  const bodies = textsOf(scope.bodies, maxPlanScopeItems);
+  const types = textsOf(scope.types, maxPlanScopeItems, maxPlanScopeText);
+  const bodies = textsOf(scope.bodies, maxPlanScopeItems, maxPlanScopeText);
   const years = yearsOf(scope.years);
-  const columns = textsOf(raw.columns, maxPlanColumns);
+  const columns = textsOf(raw.columns, maxPlanColumns, maxPlanScopeText);
   const estimate = raw.estimateSeconds;
   return {
     questions,
