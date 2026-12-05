@@ -214,6 +214,7 @@ describe('the steps verify runs', () => {
     expect(names(plan())).toEqual([
       'format',
       'api changes',
+      'comments',
       'lint',
       'typecheck',
       'boundaries',
@@ -228,6 +229,11 @@ describe('the steps verify runs', () => {
   it('runs the type check that covers test files, never tsc -b alone', () => {
     const step = verifySteps(plan()).find((s) => s.name === 'typecheck');
     expect(step?.display).toBe('npm run typecheck');
+  });
+
+  it('checks the comments the change adds against the merge base', () => {
+    const step = verifySteps(plan()).find((s) => s.name === 'comments');
+    expect(step?.display).toBe('npm run comments:check -- abc123');
   });
 
   it('compares the API with the merge base and checks the atlas without writing it', () => {
@@ -254,10 +260,11 @@ describe('the steps verify runs', () => {
     expect(rerunsEverything.test('apps/api/src/package-json.ts')).toBe(false);
   });
 
-  it('runs only format and the API change check for a docs-only change, as CI does', () => {
+  it('runs only format, the API change check and the comment check for a docs-only change, as CI does', () => {
     expect(names(plan({ scope: scopeOf([{ status: 'M', path: 'README.md' }]) }))).toEqual([
       'format',
       'api changes',
+      'comments',
     ]);
   });
 
