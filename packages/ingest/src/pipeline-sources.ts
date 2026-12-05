@@ -506,12 +506,17 @@ export interface IngestSourceOptions {
 const websiteWeb = (
   options: IngestSourceOptions,
   pace: number | undefined,
+  pipeline: string,
   signal: AbortSignal,
 ): GuardedFetchOptions => ({
   ...options.web,
   signal,
-  pace: webPace(options.hosts ?? processHostPacer, pace),
+  pace: webPace(options.hosts ?? processHostPacer, pace, pipeline),
 });
+
+/** Which pipeline a pace belongs to: one dataset's pipeline, by its name. */
+const paceKey = (scope: { tenant: string; dataset: string }, spec: PipelineSpec) =>
+  `${scope.tenant}/${scope.dataset}/${spec.name}`;
 
 export const tenantSecretPrefix = (tenant: string) => `secret://tenant/${tenant}/`;
 
@@ -921,7 +926,7 @@ export const sourceOf = async (
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
-    const web = websiteWeb(options, source.pace, signal);
+    const web = websiteWeb(options, source.pace, paceKey(scope, spec), signal);
     const listed = await crawlSitemap(source.sitemap, source.baseUrl, policy, {
       ...web,
       includeHtml: true,
@@ -1139,7 +1144,7 @@ export const knowledgeListingOf = async (
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
-    const web = websiteWeb(options, source.pace, signal);
+    const web = websiteWeb(options, source.pace, paceKey(scope, spec), signal);
     const crawl = async () =>
       (
         await crawlSitemap(source.sitemap, source.baseUrl, policy, {

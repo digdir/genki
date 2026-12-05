@@ -653,6 +653,8 @@ describe('a website fill keeps its host pace', () => {
     const hosts = hostPacer({
       now: () => clock,
       sleep: async (ms) => {
+        // A real sleep lets the request that took the last turn go out first.
+        await new Promise((resolve) => setImmediate(resolve));
         clock += ms;
       },
       random: () => 1,

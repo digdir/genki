@@ -208,6 +208,8 @@ const fakeCellar = (fake: FakeCellar) => {
     readRobots: async () => undefined,
     now: () => clock,
     sleep: async (ms) => {
+      // A real sleep lets the request that took the last turn go out first.
+      await new Promise((resolve) => setImmediate(resolve));
       clock += ms;
     },
   });

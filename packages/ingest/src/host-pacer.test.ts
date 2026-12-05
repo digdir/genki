@@ -3,6 +3,7 @@ import {
   crawlDelayOf,
   hostPacer,
   robotsKeptMs,
+  robotsRetryMs,
   type HostPacerOptions,
   type HostWait,
 } from './host-pacer.js';
@@ -26,8 +27,8 @@ const clocked = (options: Partial<HostPacerOptions> = {}) => {
     ...options,
   });
   const times: Record<string, number[]> = {};
-  const request = async (url: string, paceMs?: number) => {
-    await pacer.take(url, paceMs ? { paceMs } : {});
+  const request = async (url: string, paceMs?: number, pipeline?: string) => {
+    await pacer.take(url, { ...(paceMs ? { paceMs } : {}), ...(pipeline ? { pipeline } : {}) });
     const host = new URL(url).hostname;
     (times[host] ??= []).push(clock);
   };
@@ -87,10 +88,14 @@ describe('host pacer', () => {
   });
 
   it('a 429 or 503 without Retry-After holds the host with the Kudos downloads’ backoff', async () => {
-    const { pacer } = clocked();
+    const { pacer, request, times, now } = clocked();
     const url = 'https://www.regjeringen.no/a';
+    await request(url);
     // With the jitter at its top: 5 s, then doubling up to two minutes.
     expect(pacer.refused(url, refusal(503), 0)).toBe(5_000);
+    const heldAt = now();
+    await request('https://www.regjeringen.no/other-job');
+    expect(times['www.regjeringen.no']?.at(-1)).toBeGreaterThanOrEqual(heldAt + 5_000);
     expect(pacer.refused(url, refusal(429), 0)).toBe(10_000);
     expect(pacer.refused(url, refusal(503), 0)).toBe(20_000);
     pacer.served(url);
@@ -144,19 +149,125 @@ describe('host pacer', () => {
     expect(() => pacer.refused(url, third, held)).toThrow(third);
   });
 
+  it('a Retry-After past the limit still holds the host for other jobs', async () => {
+    const { pacer, request, times, now } = clocked();
+    await request('https://www.regjeringen.no/a');
+    const tooLong = refusal(429, '900');
+    expect(() => pacer.refused('https://www.regjeringen.no/a', tooLong, 0)).toThrow(tooLong);
+    const refusedAt = now();
+    await request('https://www.regjeringen.no/b');
+    expect(times['www.regjeringen.no']?.at(-1)).toBeGreaterThanOrEqual(refusedAt + 900_000);
+  });
+
+  it('a timer that wakes late does not let the next request come early', async () => {
+    let clock = 0;
+    let late = 50;
+    const pacer = hostPacer({
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms + late;
+        late = 0;
+      },
+      readRobots: async () => undefined,
+    });
+    const sent: number[] = [];
+    await Promise.all(
+      ['a', 'b', 'c'].map(async (page) => {
+        await pacer.take(`https://www.example.no/${page}`);
+        sent.push(clock);
+      }),
+    );
+    for (const gap of gaps(sent)) expect(gap).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('a robots.txt read that fails is read again after five minutes, not a day', async () => {
+    let reads = 0;
+    const { request, times, advance } = clocked({
+      readRobots: async () => {
+        reads += 1;
+        if (reads === 1) throw new Error('robots.txt timed out');
+        return 'User-agent: *\nCrawl-delay: 5\n';
+      },
+    });
+    await request('https://www.example.no/1');
+    advance(robotsRetryMs);
+    await request('https://www.example.no/2');
+    await request('https://www.example.no/3');
+    expect(reads).toBe(2);
+    expect(gaps(times['www.example.no']).at(-1)).toBe(5000);
+  });
+
+  it('a job cancelled while it waits in the host queue stops at once', async () => {
+    const wakes: (() => void)[] = [];
+    const pacer = hostPacer({
+      now: () => 0,
+      sleep: () => new Promise<void>((resolve) => wakes.push(resolve)),
+      readRobots: async () => undefined,
+    });
+    // The first take waits for its second slot; the second queues behind it.
+    void pacer.take('https://www.example.no/a').catch(() => undefined);
+    const cancel = new AbortController();
+    const queued = pacer.take('https://www.example.no/b', { signal: cancel.signal });
+    cancel.abort(new Error('cancelled'));
+    const settled = await Promise.race([
+      queued.then(
+        () => 'resolved',
+        () => 'rejected',
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 20)),
+    ]);
+    expect(settled).toBe('rejected');
+    for (const wake of wakes) wake();
+  });
+
   it("a pipeline's pace slows only its own requests", async () => {
     const { request, times } = clocked();
     await request('https://www.example.no/robots-slot');
-    await request('https://www.example.no/slow-1', 5000);
+    await request('https://www.example.no/slow-1', 5000, 'slow');
     const slowAt = times['www.example.no']?.at(-1) as number;
     await request('https://www.example.no/fast');
-    await request('https://www.example.no/slow-2', 5000);
+    await request('https://www.example.no/slow-2', 5000, 'slow');
     const [, , fast, slow2] = times['www.example.no'] ?? [];
     expect(fast).toBe(slowAt + 1000);
-    expect(slow2).toBe((fast as number) + 5000);
+    expect(slow2).toBe(slowAt + 5000);
   });
 
-  it('the worker logs a wait over 10 seconds and every hold with the host only', async () => {
+  it('a slow pipeline does not hold up another pipeline on the same host', async () => {
+    // Timers that fire in time order, so two pipelines really wait side by side.
+    let clock = 0;
+    const timers: { at: number; wake: () => void }[] = [];
+    const pacer = hostPacer({
+      now: () => clock,
+      sleep: (ms) => new Promise<void>((wake) => timers.push({ at: clock + ms, wake })),
+      readRobots: async () => undefined,
+    });
+    const sent: Record<string, number[]> = { x: [], y: [] };
+    const run = async (pipeline: 'x' | 'y', paceMs?: number) => {
+      for (const page of [1, 2, 3]) {
+        await pacer.take(`https://www.example.no/${pipeline}/${page}`, {
+          ...(paceMs ? { paceMs } : {}),
+          pipeline,
+        });
+        sent[pipeline]?.push(clock);
+      }
+    };
+    const both = Promise.all([run('x', 60_000), run('y')]);
+    let done = false;
+    void both.then(() => (done = true));
+    while (!done) {
+      await new Promise((resolve) => setImmediate(resolve));
+      timers.sort((a, b) => a.at - b.at);
+      const next = timers.shift();
+      if (!next) continue;
+      clock = Math.max(clock, next.at);
+      next.wake();
+    }
+    // y sends its three pages a second apart, while x keeps a minute between its own.
+    expect(Math.max(...(sent.y ?? []))).toBeLessThan(10_000);
+    for (const gap of gaps(sent.x)) expect(gap).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it('the pacer reports a wait over 10 seconds and every hold with the host only, for the worker to log', async () => {
     const { pacer, request, waits } = clocked({
       readRobots: async () => 'User-agent: *\nCrawl-delay: 20',
     });
