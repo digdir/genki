@@ -325,6 +325,7 @@ export const weeklyPrompt = (prs: Pr[], services: ServicePrs[] = []) => {
       'Skriv bare det som faktisk er endret. genki-endringene er deployet til genki. Endringene i tjenestene er slått sammen i koden, men er ikke nødvendigvis ute hos brukerne. Si aldri at noe er tatt i bruk, lastet inn, kan fylles inn eller er ute hos brukerne når endringen bare gjør det mulig: skriv da at det er klargjort. Dokumenter som er konvertert, men ikke lagt inn i kunnskapsbasen, er klargjort.',
       'Slå sammen små endringer som hører sammen. Hopp over intern teknikk som tester, CI, verktøy, avhengigheter, omskriving av kode og forsøk med egne frontender for enkelttjenester, med mindre det endrer noe folk kan bruke. Endringer i genki som bare gjelder én tjenestes egen frontend hører til den tjenesten, eller utelates.',
       'Skriv enkelt og konkret. Unngå fagord, forkortelser og interne navn, som «utdrag», «MCP», «endepunkt» eller navn på biblioteker, filer, eksportformater og miljøvariabler. Ikke nevn id-er, piksler, klienter, verter eller byggeklosser, og ikke skriv om hvordan noe er bygget. Si heller hva det betyr for leseren.',
+      'Ordliste: skriv «teknikk» og «teknikker» om hvordan en tjeneste fungerer, aldri «oppskrift» eller «arbeidsmåte». Eldre pull requests bruker de gamle ordene.',
       'Ingen lenker, ingen markdown, ingen nummer på pull requests, ingen omtale av personer.',
     ].join('\n'),
     user: [
@@ -390,12 +391,44 @@ export interface Section {
   points: string[];
 }
 
-const pointsOf = (value: unknown, max: number, dropped = { count: 0 }) => {
+const retiredWord = /(?<!\p{L})(?:oppskrift(ene|en|er)?|arbeidsmåte(ne|n|r)?)/giu;
+
+const teknikkEnding: Record<string, string> = {
+  ene: 'ene',
+  en: 'en',
+  er: 'er',
+  ne: 'ene',
+  n: 'en',
+  r: 'er',
+};
+
+export const retireWords = (text: string) =>
+  text.replace(retiredWord, (match, oppskrift?: string, arbeidsmåte?: string) => {
+    const ending = teknikkEnding[(oppskrift ?? arbeidsmåte ?? '').toLowerCase()] ?? '';
+    const upper = match === match.toUpperCase();
+    const word = `teknikk${ending}`;
+    if (upper) return word.toUpperCase();
+    return /^\p{Lu}/u.test(match) ? `T${word.slice(1)}` : word;
+  });
+
+const pointsOf = (
+  value: unknown,
+  max: number,
+  dropped = { count: 0 },
+  rewritten = { count: 0 },
+) => {
   const kept = (Array.isArray(value) ? (value as unknown[]) : [])
     .filter((p): p is string => typeof p === 'string')
     .map((p) => wholeSentences(p, limits.pointChars));
   dropped.count += kept.filter((p) => p === '').length;
-  return kept.filter((p) => p !== '').slice(0, max);
+  return kept
+    .filter((p) => p !== '')
+    .map((p) => {
+      const clean = retireWords(p);
+      if (clean !== p) rewritten.count += 1;
+      return clean;
+    })
+    .slice(0, max);
 };
 
 const itemsOf = (value: unknown) =>
@@ -407,6 +440,7 @@ export interface WeeklyAnswer {
   sections: Section[];
   services: Record<string, string[]>;
   tooLong: number;
+  rewritten: number;
 }
 
 export const parseWeekly = (
@@ -418,23 +452,27 @@ export const parseWeekly = (
   const week = genkiLimits(prCount);
   let room = week.points;
   const tooLong = { count: 0 };
+  const rewritten = { count: 0 };
   const sections: Section[] = [];
   for (const item of itemsOf(value?.sections)) {
     if (sections.length >= week.sections || room <= 0) break;
-    const points = pointsOf(item.points, room, tooLong);
+    const points = pointsOf(item.points, room, tooLong, rewritten);
     if (!points.length) continue;
     room -= points.length;
-    sections.push({ heading: heading(item.heading, 60), points });
+    const title = heading(item.heading, 60);
+    const cleanTitle = retireWords(title);
+    if (cleanTitle !== title) rewritten.count += 1;
+    sections.push({ heading: cleanTitle, points });
   }
   const services: Record<string, string[]> = {};
   for (const item of itemsOf(value?.services)) {
     const name = names.find((n) => n === item.name);
-    const points = pointsOf(item.points, maxServicePoints, tooLong);
+    const points = pointsOf(item.points, maxServicePoints, tooLong, rewritten);
     if (name && points.length)
       services[name] = [...(services[name] ?? []), ...points].slice(0, maxServicePoints);
   }
   return sections.length || Object.keys(services).length
-    ? { sections, services, tooLong: tooLong.count }
+    ? { sections, services, tooLong: tooLong.count, rewritten: rewritten.count }
     : null;
 };
 
@@ -791,6 +829,10 @@ export const collectWeek = async (deps: {
   if (answer?.tooLong)
     notice(
       `${answer.tooLong} points from the model had no full sentence within ${limits.pointChars} characters and were left out.`,
+    );
+  if (answer?.rewritten)
+    notice(
+      `${answer.rewritten} points or headings from the model used a retired word and were rewritten to «teknikk».`,
     );
   for (const service of services) service.points = answer?.services[service.name] ?? null;
   return {

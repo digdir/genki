@@ -928,6 +928,42 @@ describe('the weekly window', () => {
     expect(sections?.sections).toEqual([{ heading: '', points: [first] }]);
     expect(sections?.tooLong).toBe(1);
   });
+
+  it('tells the weekly prompt to say teknikk and never oppskrift or arbeidsmåte', () => {
+    const { system } = weeklyPrompt([]);
+    expect(system).toMatch(/teknikk.*aldri «oppskrift» eller «arbeidsmåte»/);
+  });
+
+  it('rewrites the retired words oppskrift and arbeidsmåte to teknikk, keeps case, and counts the points', () => {
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: [
+          {
+            heading: 'Oppskrifter',
+            points: [
+              'En ny katalog med oppskrifter er klar.',
+              'Oppskriften og oppskriftene vises, og ARBEIDSMÅTEN også.',
+              'Hver arbeidsmåte kan byttes, og arbeidsmåtene er listet.',
+              'Ingenting gammelt her.',
+            ],
+          },
+        ],
+        services: [{ name: 'KA', points: ['KA bruker en arbeidsmåte.'] }],
+      }),
+      ['KA'],
+    );
+    expect(answer?.sections[0]).toEqual({
+      heading: 'Teknikker',
+      points: [
+        'En ny katalog med teknikker er klar.',
+        'Teknikken og teknikkene vises, og TEKNIKKEN også.',
+        'Hver teknikk kan byttes, og teknikkene er listet.',
+        'Ingenting gammelt her.',
+      ],
+    });
+    expect(answer?.services.KA).toEqual(['KA bruker en teknikk.']);
+    expect(answer?.rewritten).toBe(5);
+  });
 });
 
 describe('untrusted text', () => {
