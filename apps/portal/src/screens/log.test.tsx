@@ -583,7 +583,9 @@ describe('opening a run', () => {
   it('t2: names a step type the platform does not know as a custom step, with its type inside', async () => {
     await renderAt('#/log/t2');
     const list = await steps();
-    const custom = within(list).getByRole('button', { name: /Eget steg/ });
+    const custom = within(list).getByRole('button', {
+      name: /Eget steg \(testetaten\.risikoscore\)/,
+    });
     expect(within(list).queryByText(/Ukjent steg/)).toBeNull();
     fireEvent.click(custom);
     expect(within(list).getAllByText(/testetaten\.risikoscore/).length).toBeGreaterThan(0);

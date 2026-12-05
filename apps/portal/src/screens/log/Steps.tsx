@@ -287,7 +287,9 @@ export const Steps = ({
                   <span className="log-step-heading">
                     <span className="row-wrap log-step-titles">
                       <span className="log-step-type">
-                        {known ? t(stepTypes[step.type] as PlainKey) : t('logSteps.unknown')}
+                        {known
+                          ? t(stepTypes[step.type] as PlainKey)
+                          : `${t('logSteps.unknown')} (${step.type})`}
                       </span>
                       <span className="log-step-title">{step.title}</span>
                       {tag ? (
