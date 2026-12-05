@@ -463,7 +463,12 @@ describe('names genki assigns in its own zone', () => {
       saveClient('klarsprak-host', client({ hostnames: [{ hostname }] }));
 
     expect((await save('kunnskap.apps.genki.digdir.cloud')).status).toBe(200);
-    for (const refused of ['portal.genki.digdir.cloud', 'a.kunnskap.apps.genki.digdir.cloud']) {
+    for (const refused of [
+      'portal.genki.digdir.cloud',
+      'a.kunnskap.apps.genki.digdir.cloud',
+      'portal.genki-test.digdir.cloud',
+      'a.kunnskap.apps.genki-test.digdir.cloud',
+    ]) {
       const res = await save(refused);
       expect(res.status, refused).toBe(400);
       expect((await errorsOf(res))[0]?.message).toMatch(/^hostname_not_allowed/);

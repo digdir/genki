@@ -85,7 +85,7 @@ describe('demo records', () => {
   });
 
   it('refuses a start page on a host that is not one of the apps', () => {
-    expect(readDemo(yaml().replace('portal.genki-test', 'example')).ok).toBe(false);
+    expect(readDemo(yaml().replace('portal.genki.digdir.cloud', 'example.com')).ok).toBe(false);
   });
 
   it('seeds a demo once, and again only when the file changes', async () => {

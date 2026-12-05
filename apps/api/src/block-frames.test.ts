@@ -141,7 +141,7 @@ describe('the block origin', () => {
     ]);
     expect(frameAncestorsFrom({}, rules())).toEqual([
       'https://*.apps.genki.digdir.cloud',
-      'https://*.apps.genki.digdir.cloud',
+      'https://*.apps.genki-test.digdir.cloud',
     ]);
   });
 
