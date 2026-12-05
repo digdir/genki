@@ -136,8 +136,12 @@ const answer = (works: FakeWork[], what: string, slice: string): Rows => {
 interface FakeCellar {
   works: FakeWork[];
   texts?: Record<string, { status?: number; body?: string; chunks?: string[]; location?: string }>;
-  /** A status for a query, by its `what:slice` and offset; the next attempt asks again. */
-  fail?: (query: string, offset: number) => number | undefined;
+  /** A status for a query, by its `what:slice` and offset, with CELLAR's text; the next attempt asks again. */
+  fail?: (query: string, offset: number) => number | { status: number; text: string } | undefined;
+  /** As Virtuoso: a query sorted in the same SELECT as its LIMIT may sort at most this many rows. */
+  sortCap?: number;
+  /** Rows a page starts early by, as a page whose order differs from the one before it. */
+  shift?: (query: string, offset: number) => number;
   /** Rows a page leaves out, as a page that comes back short. */
   short?: (query: string, offset: number) => number;
   /** Added to a slice's COUNT answer. */
@@ -148,6 +152,10 @@ interface FakeCellar {
   retryAfter?: string;
 }
 
+/** Virtuoso's answer to a sorted query over its cap, as CELLAR gave it on 5 Dec 2026. */
+const sr353 = (rows: number) =>
+  `Virtuoso 22023 Error SR353: Sorted TOP clause specifies more then ${rows} rows to sort. Only 10000 are allowed. Either decrease the offset and/or row count or use a scrollable cursor\n\nSPARQL query:\n# cellar:subjects:REG ...`;
+
 const fakeCellar = (fake: FakeCellar) => {
   const sent: { url: string; at: number; query?: string }[] = [];
   let clock = 0;
@@ -157,30 +165,40 @@ const fakeCellar = (fake: FakeCellar) => {
     sent.push({ url, at: clock, ...(query ? { query } : {}) });
     const thrown = fake.throws?.(url, sentBefore);
     if (thrown) throw thrown;
-    const json = (status: number, value: unknown) =>
+    const plain = (status: number, text: string) =>
       ({
         status,
         headers: {
           get: (name: string) =>
             status !== 200 && name === 'retry-after' ? (fake.retryAfter ?? null) : null,
         },
-        text: async () => JSON.stringify(value),
+        text: async () => text,
         body: null,
       }) as const;
+    const json = (status: number, value: unknown) => plain(status, JSON.stringify(value));
     if (query !== undefined) {
       const [, what = '', slice = '', rowCount] = /^# cellar:(\w+):(\w+)(:rows)?/.exec(query) ?? [];
       const name = `${what}:${slice}`;
       const limit = Number(/LIMIT (\d+)/.exec(query)?.[1] ?? Infinity);
       const offset = Number(/OFFSET (\d+)/.exec(query)?.[1] ?? 0);
       const failed = fake.fail?.(name, offset);
-      if (failed) return json(failed, {});
+      if (typeof failed === 'number') return json(failed, {});
+      if (failed) return plain(failed.status, failed.text);
+      // Virtuoso sorts a query's top rows when its ORDER BY sits beside its LIMIT, and refuses a top over its cap.
+      if (
+        fake.sortCap !== undefined &&
+        /ORDER BY[^{}]*LIMIT/.test(query) &&
+        offset + limit > fake.sortCap
+      )
+        return plain(500, sr353(offset + limit));
       let rows = answer(fake.works, what, slice);
       // A query's row count, which no short page changes.
       if (rowCount)
         return json(200, { results: { bindings: [{ n: { value: String(rows.length) } }] } });
       if (what === 'count')
         rows = [{ n: String(Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)) }];
-      const page = rows.slice(offset, offset + limit);
+      const from = Math.max(0, offset - (fake.shift?.(name, offset) ?? 0));
+      const page = rows.slice(from, from + limit);
       const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
       return json(200, {
         results: {
@@ -237,15 +255,15 @@ const listAll = async (fake: FakeCellar, source: Partial<CellarSourceSpec> = {})
 };
 
 const listOrFail = async (fake: FakeCellar) => {
-  const { access } = fakeCellar(fake);
+  const { access, sent } = fakeCellar(fake);
   const listing = cellarListing(spec(), { access, signal });
   const listed: ListedDocument[] = [];
   try {
     for await (const doc of listing.documents()) listed.push(doc);
   } catch (error) {
-    return { listed, complete: listing.complete(), error: error as Error };
+    return { listed, complete: listing.complete(), error: error as Error, sent };
   }
-  return { listed, complete: listing.complete(), error: undefined };
+  return { listed, complete: listing.complete(), error: undefined, sent };
 };
 
 const owned = (doc: ListedDocument, missing = 0): OwnedRecord => ({
@@ -348,6 +366,110 @@ describe('the cellar listing', () => {
       expect(run.error?.name, query).toBe('CellarListingIncomplete');
       expect(run.complete, query).toBe(false);
       expect(run.listed, query).toEqual([]);
+    }
+  });
+
+  it('pages a listing query past 10,000 rows against a CELLAR that refuses a sorted window over 10,000 with SR353', async () => {
+    const subjects = Array.from({ length: 12_001 }, (_, i) => String(i + 1));
+    const { access, sent } = fakeCellar({ works: [{ ...aiAct, subjects }], sortCap: 10_000 });
+    const listing = cellarListing(spec(), { access: { ...access, pageSize: 5000 }, signal });
+    const listed: ListedDocument[] = [];
+    for await (const doc of listing.documents()) listed.push(doc);
+    expect(listing.complete()).toBe(true);
+    expect(
+      sent.some(
+        (s) => s.query?.startsWith('# cellar:subjects:REG\n') && s.query.includes('OFFSET 10000'),
+      ),
+    ).toBe(true);
+    expect(recordOf(listed, aiAct.celex).record.fields).toMatchObject({
+      eurovoc: expect.arrayContaining(['1', '12001']),
+    });
+  });
+
+  it('sorts each page inside a subquery and takes LIMIT and OFFSET outside it', async () => {
+    const { sent } = await listAll({ works: [aiAct] });
+    const pages = sent.filter((s) => s.query?.startsWith('# cellar:subjects:REG\n'));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages)
+      expect(page.query).toMatch(
+        /SELECT \?celex \?s WHERE \{\s*\{\s*SELECT DISTINCT \?celex \?s WHERE \{[\s\S]*\}\s*ORDER BY \?celex \?s\s*\}\s*\}\s*LIMIT 2 OFFSET \d+$/,
+      );
+  });
+
+  it('fails the listing as incomplete when a page repeats a row', async () => {
+    // Four subject rows, and the second page starts one row early, and the third is empty: one row comes twice, one never, and four are read, as CELLAR counts.
+    const run = await listOrFail({
+      works: [{ ...aiAct, subjects: ['3030', '4486', '5181', '5595'] }],
+      shift: (q, offset) => (q === 'subjects:REG' && offset === 2 ? 1 : 0),
+    });
+    expect(run.error?.name).toBe('CellarListingIncomplete');
+    expect(run.error?.message).toContain('cellar:subjects:REG');
+    expect(run.complete).toBe(false);
+    expect(run.listed).toEqual([]);
+  });
+
+  it("fails an SR353 answer at once without retrying, naming the query part and quoting CELLAR's message", async () => {
+    const run = await listOrFail({
+      works: [aiAct],
+      fail: (q, offset) =>
+        q === 'subjects:REG' && offset === 0 ? { status: 500, text: sr353(15000) } : undefined,
+    });
+    expect(run.error?.name).toBe('CellarQueryRefused');
+    expect(run.error?.message).toContain('cellar:subjects:REG');
+    expect(run.error?.message).toContain('offset 0');
+    expect(run.error?.message).toContain('Virtuoso 22023 Error SR353: Sorted TOP clause');
+    // CELLAR's echo of the query is left out of the message.
+    expect(run.error?.message).not.toContain('SPARQL query');
+    expect(run.sent.filter((s) => s.query?.startsWith('# cellar:subjects:REG\n'))).toHaveLength(1);
+    expect(run.complete).toBe(false);
+    expect(run.listed).toEqual([]);
+  });
+
+  it("fails a 400 answer at once with CELLAR's message", async () => {
+    const run = await listOrFail({
+      works: [aiAct],
+      fail: (q) =>
+        q === 'works:REG'
+          ? {
+              status: 400,
+              text: 'Virtuoso 37000 Error SP030: SPARQL compiler, line 4: syntax error',
+            }
+          : undefined,
+    });
+    expect(run.error?.name).toBe('CellarQueryRefused');
+    expect(run.error?.message).toContain('cellar:works:REG');
+    expect(run.error?.message).toContain('SP030: SPARQL compiler');
+    expect(run.sent.filter((s) => s.query?.startsWith('# cellar:works:REG\n'))).toHaveLength(1);
+  });
+
+  it('still retries a 500 without a query error class, a 502, 503 and 504, a timeout and a lost connection', async () => {
+    const outages: (number | { status: number; text: string })[] = [
+      { status: 500, text: 'Virtuoso S1T00 Error SR171: Transaction timed out' },
+      { status: 500, text: 'Internal Server Error' },
+      502,
+      503,
+      504,
+    ];
+    for (const outage of outages) {
+      let failures = 1;
+      const run = await listAll({
+        works: [aiAct],
+        fail: (q) => (q === 'subjects:REG' && failures-- > 0 ? outage : undefined),
+      });
+      expect(run.complete, JSON.stringify(outage)).toBe(true);
+      expect(
+        run.sent.filter((s) => s.query?.startsWith('# cellar:subjects:REG\n')).length,
+      ).toBeGreaterThan(1);
+    }
+    for (const thrown of [
+      new DOMException('The operation timed out.', 'TimeoutError'),
+      new TypeError('fetch failed'),
+    ]) {
+      const run = await listAll({
+        works: [aiAct],
+        throws: (_, before) => (before === 0 ? thrown : undefined),
+      });
+      expect(run.complete, thrown.message).toBe(true);
     }
   });
 

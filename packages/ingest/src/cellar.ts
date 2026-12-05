@@ -166,6 +166,44 @@ export class CellarUnavailable extends Error {
   override readonly name = 'CellarUnavailable';
 }
 
+/**
+ * A query CELLAR's Virtuoso refuses as a query, not as an outage: asking again gets the same answer, so
+ * it fails at once, naming the query and quoting CELLAR's message.
+ */
+export class CellarQueryRefused extends Error {
+  override readonly name = 'CellarQueryRefused';
+  /** Virtuoso's error code, such as SR353, or the HTTP status when CELLAR's text names none. */
+  readonly code: string;
+  /**
+   * The query part, its offset and CELLAR's message: text from a public endpoint about a query genki
+   * wrote, so the failed-job log may print it, as it prints no other error's message.
+   */
+  readonly detail: string;
+  constructor(query: string, offset: number, status: number, message: string) {
+    const detail = `${query} at offset ${offset}, HTTP ${status}: ${message}`;
+    super(`CELLAR refused the query ${detail}`);
+    this.detail = detail;
+    this.code = /\bError ([A-Z]{2}\d{3})\b/.exec(message)?.[1] ?? `HTTP ${status}`;
+  }
+}
+
+/** The most of CELLAR's message a refusal quotes. */
+const refusalChars = 400;
+
+/**
+ * Whether an answer to a SPARQL query is a refusal of the query itself: HTTP 400, or a 500 whose text
+ * names Virtuoso's error class 22023 (a bad argument, such as SR353's sort cap) or 37000 (syntax).
+ * Any other 500, a Virtuoso timeout (S1T00) too, is an outage and retried.
+ */
+const queryRefusal = async (response: CellarResponse) => {
+  if (response.status !== 400 && response.status !== 500) return undefined;
+  const text = await response.text();
+  if (response.status === 500 && !/\bVirtuoso (?:22023|37000)\b/.test(text)) return undefined;
+  // CELLAR echoes the whole query after its message; the query is named in the error already.
+  const message = (text.split(/\n\s*SPARQL query:/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  return message.length > refusalChars ? `${message.slice(0, refusalChars)} …` : message;
+};
+
 /** A text CELLAR does not have: an act or version listed with English XHTML that answers 404. */
 class CellarNotFound extends Error {
   override readonly name = 'CellarNotFound';
@@ -183,7 +221,8 @@ const isAbort = (error: unknown) =>
 
 /**
  * One request, paced, retried with backoff on a server error, a timeout or a lost connection, and
- * failed after the last attempt. The run's own abort is never retried.
+ * failed after the last attempt. The run's own abort is never retried, nor an answer `refused` turns
+ * into an error.
  */
 const paced = async (
   access: Required<Pick<CellarAccess, 'fetch' | 'pacer' | 'sleep'>>,
@@ -191,6 +230,7 @@ const paced = async (
   init: Omit<Parameters<CellarFetch>[1], 'signal' | 'redirect'>,
   timeoutMs: number,
   signal: AbortSignal,
+  refused?: (response: CellarResponse) => Promise<Error | undefined>,
 ): Promise<CellarResponse> => {
   let last = '';
   let heldMs = 0;
@@ -206,10 +246,10 @@ const paced = async (
         redirect: 'manual',
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
-      if (!retryable(response.status)) {
-        access.pacer.served(url);
-        return response;
-      }
+      const queryRefusal = await refused?.(response);
+      if (queryRefusal || !retryable(response.status)) access.pacer.served(url);
+      if (queryRefusal) throw queryRefusal;
+      if (!retryable(response.status)) return response;
       last = `HTTP ${response.status}`;
       if (response.status === 429 || response.status === 503) {
         const refusal = new HttpStatusError(
@@ -225,7 +265,7 @@ const paced = async (
         }
       }
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (signal.aborted || error instanceof CellarQueryRefused) throw error;
       last = isAbort(error) ? 'a timeout' : (error as Error).message;
     }
   }
@@ -284,7 +324,7 @@ const slicesOf = (spec: CellarSourceSpec): Slice[] => [
 /** The listing's queries for one slice. Each starts with a `# cellar:` line naming it in logs and tests. */
 const sliceQueries = (slice: Slice) => {
   const named = (what: string, select: string, where: string) =>
-    `# cellar:${what}:${slice.name}\n${prefixes}\nSELECT ${select} WHERE {\n ${slice.pattern}\n ${where}\n}`;
+    `# cellar:${what}:${slice.name}\n${prefixes}\nSELECT ${what === 'count' ? '' : 'DISTINCT '}${select} WHERE {\n ${slice.pattern}\n ${where}\n}`;
   return {
     count: named('count', '(COUNT(DISTINCT ?celex) AS ?n)', ''),
     works: named(
@@ -328,7 +368,7 @@ const sliceQueries = (slice: Slice) => {
 };
 
 const vocabularyQuery = (name: string, scheme: string, broader: boolean) =>
-  `# cellar:vocabulary:${name}\n${prefixes}\nSELECT ?s ?l${broader ? ' ?b' : ''} WHERE {\n ?s skos:inScheme <${scheme}> ; skos:prefLabel ?l FILTER(LANG(?l) = "en")${broader ? '\n OPTIONAL { ?s skos:broader ?b }' : ''}\n}`;
+  `# cellar:vocabulary:${name}\n${prefixes}\nSELECT DISTINCT ?s ?l${broader ? ' ?b' : ''} WHERE {\n ?s skos:inScheme <${scheme}> ; skos:prefLabel ?l FILTER(LANG(?l) = "en")${broader ? '\n OPTIONAL { ?s skos:broader ?b }' : ''}\n}`;
 
 const vocabularies = {
   eurovoc: vocabularyQuery('eurovoc', 'http://eurovoc.europa.eu/100141', true),
@@ -542,21 +582,31 @@ const accessOf = (access: CellarAccess) => ({
   sleep: access.sleep ?? wait,
 });
 
-/** One SPARQL query's rows, read page by page in a fixed order until a page comes back short. */
+/**
+ * One SPARQL query's rows, read page by page until a page comes back short. Each page sorts the
+ * query's distinct rows inside a subquery and cuts its window outside it: Virtuoso refuses to sort
+ * more than 10,000 rows for a LIMIT beside an ORDER BY (SR353), so a sort beside the window fails
+ * once the offset passes 10,000. SPARQL does not promise the order holds across pages, so a page that
+ * repeats a row fails the listing rather than leave another row out unseen.
+ */
 const sparqlRows = async (
   access: ReturnType<typeof accessOf>,
   query: string,
   signal: AbortSignal,
   pageSize?: number,
 ): Promise<Row[]> => {
+  const size = pageSize ?? defaultPageSize;
+  const name = query.slice(0, query.indexOf('\n')).replace(/^# /, '');
+  const at = query.indexOf('SELECT ');
   const select = /SELECT (.*?) WHERE/.exec(query)?.[1] ?? '';
   const variables = [...select.matchAll(/\?(\w+)/g)].map((m) => `?${m[1]}`);
   const aggregate = select.includes('COUNT(');
   const rows: Row[] = [];
-  for (let offset = 0; ; offset += pageSize ?? defaultPageSize) {
+  const seen = new Set<string>();
+  for (let offset = 0; ; offset += size) {
     const paged = aggregate
       ? query
-      : `${query} ORDER BY ${variables.join(' ')} LIMIT ${pageSize ?? defaultPageSize} OFFSET ${offset}`;
+      : `${query.slice(0, at)}SELECT ${variables.join(' ')} WHERE {\n {\n ${query.slice(at)}\n ORDER BY ${variables.join(' ')}\n }\n}\nLIMIT ${size} OFFSET ${offset}`;
     const response = await paced(
       access,
       sparqlEndpoint,
@@ -571,6 +621,12 @@ const sparqlRows = async (
       },
       sparqlTimeoutMs,
       signal,
+      async (answer) => {
+        const message = await queryRefusal(answer);
+        return message === undefined
+          ? undefined
+          : new CellarQueryRefused(name, offset, answer.status, message);
+      },
     );
     if (response.status !== 200)
       throw new CellarUnavailable(`CELLAR's SPARQL endpoint answered HTTP ${response.status}`);
@@ -579,8 +635,17 @@ const sparqlRows = async (
       .results.bindings.map((b) =>
         Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])),
       );
+    if (!aggregate)
+      for (const row of page) {
+        const key = JSON.stringify(variables.map((v) => row[v.slice(1)] ?? null));
+        if (seen.has(key))
+          throw new CellarListingIncomplete(
+            `the cellar query ${name} gave a row twice at offset ${offset}: its pages were not in one order`,
+          );
+        seen.add(key);
+      }
     rows.push(...page);
-    if (aggregate || page.length < (pageSize ?? defaultPageSize)) return rows;
+    if (aggregate || page.length < size) return rows;
   }
 };
 
