@@ -300,6 +300,19 @@ npm run check   # prettier, eslint, typecheck, dependency boundaries, size budge
 
 Tests use Vitest; the database suites start containers with Testcontainers, so Docker must be running. CI (`.github/workflows/ci.yml`) runs the steps of `npm run check` plus the System Atlas check (`npm run atlas:build -- --check`) and actionlint, with the typecheck in its own job and, unless a pull request changes only docs, every test split over six runners, plus a gitleaks scan (of the pull request's own commits on a pull request, of all of HEAD's history in the merge queue) and a Docker image build, without pushing. On a pull request it also checks that the model review ran ([review.md](review.md)). In the merge queue the test shards stop at the first failing test, while a pull request shows every failure. The run on a push to `main` skips the tests, the size budgets and the Docling tests when the merge queue's `check` passed on that same commit, and keeps the static checks, typecheck, gitleaks and image build, which also fill the caches pull requests start from.
 
+### Comments
+
+A comment is one short line at most (REVIEW.md). `npm run comments:check` checks the comments a change adds; `npm run verify` runs it against the merge base, the working tree and new untracked files included, and pull request and merge queue CI run it against the base commit (`npm run comments:check -- <base> HEAD`). It reads only the lines `git diff` adds, so the comments already on main stay as they are, and it fails with the file, the line and the rule:
+
+```text
+apps/api/src/x.ts:12 adds a 4-line comment; keep it to one short line (REVIEW.md)
+```
+
+- It reads `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.bicep` and `.bicepparam` files. TypeScript and JavaScript comments come from the TypeScript parser, so a `//` in a string, a template, a regular expression or JSX text is not a comment. Bicep comments come from a small scanner in the same script that skips strings, `'''` strings and `${}` interpolations.
+- It fails when an added comment spans more than one line: `//` lines in a row on their own lines, or a `/* */` or JSDoc block over several lines. A comment on main that the change adds a line to or rewrites a line of counts too ("changes a 6-line comment"): shorten it while you are there. Comments at the end of code on lines in a row are separate one-line comments.
+- It fails when an added one-line comment sits on a line longer than 120 characters. Prettier keeps code to 100, which leaves 20 for a comment after code; about 1% of the one-line comments on main are longer.
+- It leaves out lint and tool pragmas (`eslint-disable…`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `prettier-ignore`, `c8`, `v8` and `istanbul ignore`, `@vitest-environment`, `/// <reference`, `__PURE__` and bundler hints), which also split a run of `//` lines; a licence header (a comment naming a licence, SPDX or copyright at the very top of a file); a long line that holds a URL; and a generated file, one whose first comment, in its first two lines, says it is generated and not to be edited.
+
 Quality of answers is measured, not assumed: `packages/eval` runs test sets with judges and publishing gates, and `apps/parity` compares the platform with headless-rag on the same questions ([apps/parity/README.md](../apps/parity/README.md)). Components behind a port, such as a document converter, an embedding model or a search engine, are compared with a candidate in `benchmarks/`, against a reference and a margin set beforehand ([benchmarks/README.md](../benchmarks/README.md), ADR 0003).
 
 ## Building blocks today
