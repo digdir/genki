@@ -603,8 +603,8 @@
             "en": "Sources returned with the answer"
           },
           "x-help": {
-            "nb": "Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger alltid svaret.",
-            "en": "An answer without footnotes returns everything read. A lookup in a tool's own data always comes with the answer."
+            "nb": "Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger med.",
+            "en": "An answer without footnotes returns everything read. A lookup in a tool's own data comes with it."
           },
           "x-enumLabels": {
             "cited": {

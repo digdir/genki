@@ -736,14 +736,13 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
     const isExcerpt = (n: number) => workspace.citationIndex.has(n);
     // A plain [n] stands for a tool only in an answer the model wrote itself with no excerpt read,
     // where it cannot name a document (#758); a written answer numbers excerpts alone.
-    const toolMarked = (text: string) =>
-      workspace.readChunkIds().size > 0 ||
-      workspace.attached.length > 0 ||
-      text === workspace.lastGeneratedResponse
+    // `written`: the raw answer is generate_response's, before its markers were normalised.
+    const toolMarked = (text: string, written: boolean) =>
+      written || workspace.readChunkIds().size > 0 || workspace.attached.length > 0
         ? text
         : plainToolMarkers(text, toolSources.length, isExcerpt);
     const citesToolSource = (text: string) =>
-      citesTools(toolMarked(normaliseCitationMarkers(text, isExcerpt)), toolSources.length);
+      citesTools(toolMarked(normaliseCitationMarkers(text, isExcerpt), false), toolSources.length);
     const lookups: SourceRecord[] = [];
     const toolRun = crypto.randomUUID().slice(0, 8);
     let toolCalled = false;
@@ -1443,7 +1442,10 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     if (!clarification && answer !== undefined)
       answer = dropUnknownToolMarkers(
-        toolMarked(normaliseCitationMarkers(answer, isExcerpt)),
+        toolMarked(
+          normaliseCitationMarkers(answer, isExcerpt),
+          answer === workspace.lastGeneratedResponse,
+        ),
         toolSources.length,
       );
 

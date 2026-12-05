@@ -49,7 +49,7 @@ const nb = {
   },
   sources: {
     label: 'Kilder som følger svaret',
-    help: 'Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger alltid svaret.',
+    help: 'Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger med.',
     values: { cited: 'De svaret viser til, og oppslag', read: 'Alt som ble lest' },
   },
   strictAnswers: {
@@ -141,7 +141,7 @@ const en: Record<keyof typeof nb, LabelText> = {
   },
   sources: {
     label: 'Sources returned with the answer',
-    help: "An answer without footnotes returns everything read. A lookup in a tool's own data always comes with the answer.",
+    help: "An answer without footnotes returns everything read. A lookup in a tool's own data comes with it.",
     values: { cited: 'Those the answer cites, and lookups', read: 'Everything read' },
   },
   strictAnswers: {

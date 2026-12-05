@@ -1,4 +1,5 @@
 import { catalogueProblems } from '@genai/i18n';
+import { attachedMeta } from './attached.js';
 import type { LookupSource } from '@genai/port-tools';
 import { ToolRegistry } from '@genai/port-tools';
 import { describe, expect, it } from 'vitest';
@@ -64,6 +65,30 @@ const accounts = () => {
   });
   return { registry, calls: () => calls };
 };
+
+// Two calls give two lookups, titled by their year.
+const yearly = () =>
+  new ToolRegistry().register({
+    name: 'accounts',
+    version: '1',
+    description: 'Sum the state accounts',
+    input: z.object({ year: z.number() }),
+    run: async ({ year }) => ({
+      parts: [
+        {
+          mime: 'application/json',
+          body: { kind: 'json', json: { year, expenses: '428682.00' } },
+          meta: { untrusted: true },
+        },
+      ],
+      sources: [
+        {
+          id: `accounts:${year}`,
+          lookup: { ...julebord, title: { nb: `År ${year}`, en: `Year ${year}` } },
+        },
+      ],
+    }),
+  });
 
 const withTool = (config: AgentLoopRuntimeConfig = baseConfig): AgentLoopRuntimeConfig => ({
   ...config,
@@ -397,29 +422,8 @@ describe('sources from a tool with its own data (#758)', () => {
   });
 
   it('keeps a [2] the written answer has no excerpt for off the second lookup', async () => {
-    const tool = new ToolRegistry().register({
-      name: 'accounts',
-      version: '1',
-      description: 'Sum the state accounts',
-      input: z.object({ year: z.number() }),
-      run: async ({ year }) => ({
-        parts: [
-          {
-            mime: 'application/json',
-            body: { kind: 'json', json: { year, expenses: '428682.00' } },
-            meta: { untrusted: true },
-          },
-        ],
-        sources: [
-          {
-            id: `accounts:${year}`,
-            lookup: { ...julebord, title: { nb: `År ${year}`, en: `Year ${year}` } },
-          },
-        ],
-      }),
-    });
     const out = await run({
-      registry: tool,
+      registry: yearly(),
       tools: ['accounts@1'],
       config: withTool(),
       retrieval: retrieval({}, new Map([['c1', chunk(1)]])).impl,
@@ -436,6 +440,52 @@ describe('sources from a tool with its own data (#758)', () => {
     });
 
     expect(out.meta?.citations).not.toContainEqual(expect.objectContaining({ chunkId: toolId(2) }));
+  });
+
+  it('keeps a plain [1] for an attached file beside a data tool', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: withTool(),
+      parts: [
+        {
+          mime: 'text/markdown',
+          body: { kind: 'text', text: 'Budsjettet for julebord er 500 000 kroner.' },
+          meta: { [attachedMeta]: true, name: 'budsjett.md', sha256: 'budsjett.md' },
+        },
+      ],
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Budsjettet var 500 000 kroner [1].'),
+          ],
+        },
+      },
+    });
+
+    expect(out.meta?.citations).not.toContainEqual(expect.objectContaining({ chunkId: toolId(1) }));
+  });
+
+  it('keeps a plain [1] in a written answer with nothing read off the data tool', async () => {
+    const out = await run({
+      withoutDataset: true,
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: { ...baseConfig, tools: ['accounts@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('', [call('generate_response', { query: 'julebord' })]),
+            () => result('Ferdig.'),
+          ],
+          synth: [() => 'Rapporten nevner julebord [1].'],
+        },
+      },
+    });
+
+    expect(out.meta?.citations).not.toContainEqual(expect.objectContaining({ chunkId: toolId(1) }));
   });
 
   it('does not list a lookup from a tool the service may not cite', async () => {
