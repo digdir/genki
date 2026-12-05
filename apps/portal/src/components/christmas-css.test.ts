@@ -21,3 +21,17 @@ it('dresses the v3 service page, the Prøv og spør rail and Katalog cards', () 
   ])
     expect(css).toContain(rule);
 });
+
+it('spreads the dark night sky over the whole page, not one screen height', () => {
+  expect(css).not.toMatch(/\)\s+fixed\s*[;,]/);
+  expect(css.match(/min-block-size: 100%;/g)).toHaveLength(2);
+});
+
+it('keeps the sticky top bar opaque in the dark night sky', () => {
+  for (const scheme of ['dark', 'auto'])
+    expect(css).toMatch(
+      new RegExp(
+        `scheme='${scheme}'\\] \\.header,\\s*:root\\[data-christmas\\]\\[data-color-scheme='${scheme}'\\] \\.sidebar-account \\{`,
+      ),
+    );
+});

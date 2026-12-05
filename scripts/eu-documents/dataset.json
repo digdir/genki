@@ -1,0 +1,21 @@
+{
+  "id": "eu-documents",
+  "name": "EU-dokumenter",
+  "description": "EU-rettsakter og Kommisjonens kommunikasjoner og arbeidsdokumenter fra CELLAR, etter den gjennomgåtte listen i scripts/eu-documents/list.yaml (issue 1283), på engelsk og delt opp ved hver artikkel, blokk med fortalepunkter og vedlegg. En endret rettsakt er i siste konsoliderte versjon, med fortalen fra rettsakten slik den ble vedtatt. © European Union, https://eur-lex.europa.eu/, gjenbrukt etter kommisjonsbeslutning 2011/833/EU (CC BY 4.0); teksten er konvertert for søk, og bare teksten i Den europeiske unions tidende er autentisk.",
+  "residency": "global",
+  "index": {
+    "endpoint": "kunnskapsserveren",
+    "options": {
+      "textSearchConfig": "english"
+    }
+  },
+  "embedding": {
+    "model": "foundry/text-embedding-3-small",
+    "dimensions": 1536
+  },
+  "filters": {
+    "celex": "multiselect",
+    "document_type": "multiselect"
+  },
+  "searchScope": "all"
+}

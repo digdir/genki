@@ -327,6 +327,51 @@ describe('knowledge listings', () => {
     expect(docs[0]?.files).toEqual([{ name: 'notat.md', sha256: expect.any(String) }]);
     expect((await listing.load(first(docs).record)).texts.join('')).toContain('Opplastet.');
   });
+
+  it("a change to a source's meta list reads its unchanged files again, and a source without meta lists as before", async () => {
+    const blobs = new InMemoryBlobStore();
+    await blobs.put(
+      { tenant: scope.tenant, path: 'datasets/docs/uploads/AI-Act-32024R1689.xhtml' },
+      new TextEncoder().encode('<html><head><meta name="eli" content="x"/></head></html>'),
+      'application/xhtml+xml',
+    );
+    const pages = {
+      'https://www.example.no/sitemap.xml': sitemap([
+        { loc: 'https://www.example.no/a.html', lastmod: '2026-10-30' },
+      ]),
+    };
+    const hashes = async (source: Record<string, unknown>) => {
+      const listing = await knowledgeListingOf(
+        spec(source),
+        { uploads: blobs, web: site(pages, []) },
+        scope,
+        signal,
+      );
+      return (await all(listing)).map((d) => metadataHash(d.metadata));
+    };
+    for (const kind of [
+      { kind: 'upload' },
+      { kind: 'website', sitemap: 'https://www.example.no/sitemap.xml' },
+    ]) {
+      const none = await hashes(kind);
+      const celex = await hashes({ ...kind, meta: ['celex'] });
+      const both = await hashes({ ...kind, meta: ['celex', 'eli'] });
+      expect(celex, kind.kind).not.toEqual(none);
+      expect(both, kind.kind).not.toEqual(celex);
+      expect(await hashes({ ...kind, meta: ['celex'] }), kind.kind).toEqual(celex);
+    }
+    // A source without meta keeps the metadata it listed before meta existed, so nothing is read again.
+    const upload = await knowledgeListingOf(
+      spec({ kind: 'upload' }),
+      { uploads: blobs },
+      scope,
+      signal,
+    );
+    expect(first(await all(upload)).metadata).toEqual({
+      path: 'AI-Act-32024R1689.xhtml',
+      contentType: 'application/xhtml+xml',
+    });
+  });
 });
 
 describe('a Parquet listing on the knowledge database', () => {
