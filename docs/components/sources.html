@@ -139,19 +139,18 @@
               <li>
                 <strong>A tool's data</strong> (<code>kind: lookup</code>): a source from a tool
                 with its own data, such as a sum in the state accounts or a lookup in
-                Enhetsregisteret, is «Oppslag» where an excerpt is «Utdrag». It is the tool source of
-                its call: the answer cites it with a footnote like an excerpt, and when it does not,
-                it is listed after the answer's other sources. Its subtitle and link are the
-                data's, not «Svar fra verktøyet». Its text is the tool's own
-                Markdown, tables drawn as tables in a box named «Tabell fra {title}» that scrolls
-                sideways rather than break its amounts, ending with the data's cite line and credit.
-                Its link reads «Åpne dataene hos kilden», not «Les dokumentet på …», and it offers
-                no excerpt actions such as «Vis i dokumentet», since it is no document. Its title
-                says what was looked up, «sum for 596 Velferdstiltak» or «koder for «julebord»». Two
-                lookups with the same title are told apart as «(1)» and «(2)», not by their ids.
-                When one is listed, the footer says «All tekst er sitater fra dokumentene fra
-                {corpus} eller hentet uendret fra dataene. Ikke generert av kunstig intelligens.»
-                (#758).
+                Enhetsregisteret, is «Oppslag» where an excerpt is «Utdrag». It is the tool source
+                of its call: the answer cites it with a footnote like an excerpt, and when it does
+                not, it is listed after the answer's other sources. Its subtitle and link are the
+                data's, not «Svar fra verktøyet». Its text is the tool's own Markdown, tables drawn
+                as tables in a box named «Tabell fra {title}» that scrolls sideways rather than
+                break its amounts, ending with the data's cite line and credit. Its link reads «Åpne
+                dataene hos kilden», not «Les dokumentet på …», and it offers no excerpt actions
+                such as «Vis i dokumentet», since it is no document. Its title says what was looked
+                up, «sum for 596 Velferdstiltak» or «koder for «julebord»». Two lookups with the
+                same title are told apart as «(1)» and «(2)», not by their ids. When one is listed,
+                the footer says «All tekst er sitater fra dokumentene fra {corpus} eller hentet
+                uendret fra dataene. Ikke generert av kunstig intelligens.» (#758).
               </li>
               <li>
                 <strong>Panel</strong>, with a search over the excerpts, and
@@ -244,8 +243,8 @@
               <li>
                 A source whose <code>documentId</code> starts with <code>tool:</code> is what a tool
                 returned: its title is the tool, its excerpt the result and the heading what the
-                tool was asked. Its subtitle names the tool, and it has no link. A data tool's lookup
-                (<code>kind: lookup</code>, above) is drawn as «Oppslag» instead.
+                tool was asked. Its subtitle names the tool, and it has no link. A data tool's
+                lookup (<code>kind: lookup</code>, above) is drawn as «Oppslag» instead.
               </li>
               <li>
                 <code>details</code> shows each document's and chunk's ids behind an info control.
@@ -1002,8 +1001,9 @@
               <li>
                 An answer from a data tool alone said «Svaret har ingen kilder», with its source
                 only as «Kilde» lines the model wrote (#700). The tool's result now gives its own
-                source, built from its data: «Oppslag» in «Kilder», cited like a document (#758). The block's
-                flattening of PDF tables to «a · b» is skipped for it, since its tables are its own.
+                source, built from its data: «Oppslag» in «Kilder», cited like a document (#758).
+                The block's flattening of PDF tables to «a · b» is skipped for it, since its tables
+                are its own.
               </li>
               <li>
                 An empty list of footnotes once counted as footnotes that all name excerpts, so an

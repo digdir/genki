@@ -498,8 +498,7 @@ const onlySaysNothingFound = (text: string) =>
 
 export const answersFromSnippets = (workspace: Workspace, text: string) => {
   if (blank(text) || soundsLikeRefusal(text)) return false;
-  if (workspace.attached.length || workspace.lookedUp || workspace.sourceFactsRead)
-    return false;
+  if (workspace.attached.length || workspace.lookedUp || workspace.sourceFactsRead) return false;
   if (workspace.searches.length === 0 || workspace.readChunkIds().size > 0) return false;
   const budget = workspace.budget();
   return (
