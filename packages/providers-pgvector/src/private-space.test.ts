@@ -333,6 +333,73 @@ describe('the private space on the knowledge server', () => {
   });
 });
 
+describe("a private chunk's heading path (#1377)", () => {
+  it('a chunk keeps its heading path through search, fetch and range; one without has none', async () => {
+    await writer.replace({
+      tenant: digdir,
+      scope: kari,
+      document: 'kari-rapport',
+      model,
+      chunks: [
+        { id: 'kari-rapport#0', position: 0, text: 'Forord om rapporten', page: 1 },
+        {
+          id: 'kari-rapport#1',
+          position: 1,
+          text: 'Driftsresultatet var 42 millioner',
+          page: 12,
+          headingPath: ['3 Økonomi', '3.2 Drift'],
+        },
+      ],
+    });
+    const reach = { tenant: digdir, scopes: [kari] };
+
+    const range = await reads.range(reach, 'kari-rapport', 0, 9);
+    const fetched = await reads.fetch(reach, ['kari-rapport#1']);
+    const found = await reads.search(reach, { query: 'driftsresultatet' });
+
+    expect(range.map((h) => h.headingPath)).toEqual([undefined, ['3 Økonomi', '3.2 Drift']]);
+    expect(fetched[0]?.headingPath).toEqual(['3 Økonomi', '3.2 Drift']);
+    expect(found.find((h) => h.id === 'kari-rapport#1')?.headingPath).toEqual([
+      '3 Økonomi',
+      '3.2 Drift',
+    ]);
+    await writer.remove(digdir, 'kari-rapport');
+  });
+
+  it('the private search functions are recreated when their columns change', async () => {
+    const owner = worker.pools.owner as pg.Pool;
+    // The functions as the release before #1377 made them, without the heading path.
+    const old = `id text, scope text, doc_id text, "position" integer, page integer, text text, score double precision`;
+    await owner.query(
+      `drop function kn_private_search(text, text[], text, halfvec, text, integer)`,
+    );
+    await owner.query(`drop function kn_private_fetch(text, text[], text[])`);
+    await owner.query(`drop function kn_private_range(text, text[], text, integer, integer)`);
+    await owner.query(`create function kn_private_search(p_tenant text, p_scopes text[], p_query text, p_vector halfvec, p_model text, p_limit integer)
+      returns table (${old}) language sql as $$ select null::text, null::text, null::text, 0, 0, '', 0::float8 where false $$`);
+    await owner.query(`create function kn_private_fetch(p_tenant text, p_scopes text[], p_ids text[])
+      returns table (${old}) language sql as $$ select null::text, null::text, null::text, 0, 0, '', 0::float8 where false $$`);
+    await owner.query(`create function kn_private_range(p_tenant text, p_scopes text[], p_doc text, p_from integer, p_to integer)
+      returns table (${old}) language sql as $$ select null::text, null::text, null::text, 0, 0, '', 0::float8 where false $$`);
+
+    await migrateKnowledgeServer(owner);
+
+    const { rows } = await admin.query<{ name: string; result: string }>(
+      `select p.proname as name, pg_get_function_result(p.oid) as result from pg_proc p
+         where p.proname in ('kn_private_search', 'kn_private_fetch', 'kn_private_range') order by 1`,
+    );
+    expect(rows.map((r) => [r.name, r.result.includes('heading_path text[]')])).toEqual([
+      ['kn_private_fetch', true],
+      ['kn_private_range', true],
+      ['kn_private_search', true],
+    ]);
+    // Still the reader's, and only through the check of its reach.
+    expect(
+      (await reads.range({ tenant: digdir, scopes: [kari] }, 'kari-notat', 0, 9)).map((h) => h.id),
+    ).toEqual(['kari-notat#0', 'kari-notat#1']);
+  });
+});
+
 describe('the reader role and the private space roles', () => {
   it('grants the reader only the private read functions', async () => {
     const { rows } = await admin.query<{ name: string }>(

@@ -34,6 +34,7 @@ import {
 } from '../markdown/textSearch.js';
 import { excerptMarkdown, headingText } from './excerptMarkdown.js';
 import { ExcerptTool } from './ExcerptTool.js';
+import { isOwn } from './own.js';
 import { useT } from './i18n.js';
 import {
   documentKeys,
@@ -151,8 +152,7 @@ export const prefersStill = () =>
 
 const qualifier = (id: string | undefined) => (id?.includes('::') ? id.split('::')[0] : undefined);
 
-export const isOwn = (source: SourceDocument) =>
-  source.documentId?.startsWith('attached:') ?? false;
+export { isOwn };
 
 /** What a tool returned, shown as such; a data tool's lookup is shown as «Oppslag» instead (#758). */
 export const isToolResult = (source: SourceDocument) =>
@@ -181,13 +181,20 @@ export const targetPosition = (
 
 const titleKey = (title: string) => title.trim().replace(/\s+/g, ' ').toLocaleLowerCase('nb');
 
-/** Each document's name, with its id after it when another document has the same title. */
+/** A file sent in the prompt, named by itself and never by its `attached:` id. */
+const attachedFile = (source: SourceDocument) =>
+  source.documentId?.startsWith('attached:') ?? false;
+
+/**
+ * Each document's name, with its id after it when another document has the same title. A kept
+ * document counts like any other, so two «Eget dokument» stay apart where no host names them (#1377).
+ */
 export const distinctNames = (
   sources: readonly SourceDocument[],
   name: (title: string, id: string) => string,
 ) => {
   const counts = new Map<string, number>();
-  for (const source of sources.filter((s) => !isOwn(s)))
+  for (const source of sources.filter((s) => !attachedFile(s)))
     counts.set(titleKey(source.title), (counts.get(titleKey(source.title)) ?? 0) + 1);
   // A tool's lookups with one title are told apart by their order: their ids mean nothing to a reader (#758).
   const lookupCounts = new Map<string, number>();
@@ -196,7 +203,7 @@ export const distinctNames = (
   const lookupsSoFar = new Map<string, number>();
   return sources.map((source) => {
     const key = titleKey(source.title);
-    if (isOwn(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
+    if (attachedFile(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
     if (source.kind === 'lookup') {
       if ((lookupCounts.get(key) ?? 0) < 2) return source.title.trim();
       const n = (lookupsSoFar.get(key) ?? 0) + 1;

@@ -33,6 +33,8 @@ export interface SourceDocument {
    * that ends with the data's cite line and credit (#758).
    */
   kind?: 'lookup' | undefined;
+  /** The person's own file: «conversation» for one sent in this chat, «kept» for a kept one (#1377). */
+  own?: 'conversation' | 'kept' | undefined;
 }
 
 export interface SourceSelection {

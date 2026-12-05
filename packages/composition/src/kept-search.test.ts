@@ -24,6 +24,7 @@ interface Chunk {
   document: string;
   position: number;
   page?: number;
+  headingPath?: string[];
   text: string;
 }
 
@@ -38,6 +39,7 @@ const privateSpace = (chunks: Chunk[]) => {
     document: c.document,
     position: c.position,
     ...(c.page === undefined ? {} : { page: c.page }),
+    ...(c.headingPath ? { headingPath: c.headingPath } : {}),
     text: c.text,
     score: 1,
   });
@@ -86,6 +88,7 @@ const setUp = async () => {
       document: kariDoc.id,
       position: 0,
       page: 3,
+      headingPath: ['2 Sommer', '2.1 Juli'],
       text: 'Ferieplanen for juli',
     },
     {
@@ -318,6 +321,35 @@ describe('searching kept documents in a run', () => {
     expect(JSON.stringify(hit)).not.toContain('sykemelding');
   });
 
+  it('a kept piece keeps its heading path to the card (#1377)', async () => {
+    const { deps } = await setUp();
+    const [hit] = await searchFor(context(kari), deps);
+
+    expect(hit?.fields.headingPath).toEqual(['2 Sommer', '2.1 Juli']);
+  });
+
+  it("a source of a conversation file or a kept document says it is the person's own: a kept one (#1377)", async () => {
+    const { deps } = await setUp();
+    const [hit] = await searchFor(context(kari), deps);
+
+    expect(hit?.fields.own).toBe('kept');
+  });
+
+  it('a kept document is still cited as «Eget dokument» by the API (#1377)', async () => {
+    const { deps, kariDoc } = await setUp();
+    const port = await keptKnowledge(context(kari), kept, deps);
+
+    const hits = [
+      ...((await port?.search({ query: 'ferieplan' }))?.hits ?? []),
+      ...((await port?.fetch([`${kariDoc.id}#0`])) ?? []),
+      ...((await port?.range?.(kariDoc.id, 0, 9)) ?? []),
+    ];
+
+    expect(hits.length).toBe(3);
+    for (const hit of hits) expect(hit.title).toBe(keptTitle);
+    expect(JSON.stringify(hits)).not.toContain('sykemelding');
+  });
+
   it('reading a kept document into a turn restarts its idle clock, and marks the turn once', async () => {
     const { deps, store, marked, kariDoc } = await setUp();
     const before = (await store.find(digdir, kariDoc.id))?.lastUsed;
@@ -420,7 +452,12 @@ describe("searching a project's documents in a run (#1188)", () => {
         title: keptTitle,
         document: '44444444-4444-4444-8444-444444444444',
         position: 2,
-        fields: { kept: true, keptDocument: '44444444-4444-4444-8444-444444444444', page: 4 },
+        fields: {
+          kept: true,
+          keptDocument: '44444444-4444-4444-8444-444444444444',
+          own: 'kept',
+          page: 4,
+        },
       },
     ]);
     expect(reads.at(-1)).toMatch(new RegExp(`,project:${project}$`));

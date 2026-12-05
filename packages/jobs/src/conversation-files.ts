@@ -21,10 +21,20 @@ export const uploadPartsName = 'reading/parts.json';
  * files of questions that were asked, never one a refused question left behind (#1170).
  */
 export const uploadAskedName = 'reading/asked.json';
+/**
+ * The PDF's own Title, as `upload.convert` read it from the file's metadata, kept beside the upload
+ * so the intake names the file by it when it is a real one (#1377 Q4). Never in `reading/text.json`,
+ * whose shape an older API reads strictly.
+ */
+export const uploadTitleName = 'reading/title.json';
+export const uploadTitle = z.strictObject({ title: z.string() });
+export type UploadTitle = z.infer<typeof uploadTitle>;
 
 const piece = z.strictObject({
   text: z.string(),
   page: z.number().int().positive().optional(),
+  /** The headings the piece sits under, which its card is titled by (#1377). */
+  headingPath: z.array(z.string()).optional(),
 });
 
 export const conversationPieces = z.strictObject({ pieces: z.array(piece) });

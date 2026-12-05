@@ -3194,6 +3194,16 @@
                 },
               },
               {
+                to: 'ingest',
+                label: 'Names a searched conversation file as the intake does',
+                kind: 'call',
+                target: 'call',
+                witness: {
+                  file: 'packages/composition/src/conversation-files.ts',
+                  imports: '@genai/ingest',
+                },
+              },
+              {
                 to: 'retrieval',
                 label: 'Retrieval pipeline for agent and RAG strategies',
                 kind: 'call',

@@ -26,6 +26,8 @@ export interface SourceRecord {
   /** A source from a tool's own data, «Oppslag n» in «Kilder» (#758). */
   kind?: 'lookup';
   credit?: SourceCredit;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 /** Whom a tool's data is credited to, in the answer's language, and under which licence. */
@@ -70,6 +72,8 @@ export interface OwuiSource {
   document_type?: string;
   kind?: 'lookup';
   credit?: SourceCredit;
+  /** Present only on the person's own file: «conversation» for one sent in this chat, «kept» for a kept one. */
+  own?: 'conversation' | 'kept';
 }
 
 export interface SourceExcerpt {
@@ -376,6 +380,7 @@ export const citationBundle = (
       documentId: r.document,
       excerpts: excerptsOf(r, pool, excerptMarkers),
       markers,
+      own: r.own === 'conversation' || r.own === 'kept' ? r.own : undefined,
     };
   });
   return {
@@ -405,6 +410,7 @@ export const citationBundle = (
       ...(r.markers === undefined ? {} : { markers: r.markers }),
       ...r.provenance,
       ...r.lookup,
+      ...(r.own === undefined ? {} : { own: r.own }),
     })),
   };
 };

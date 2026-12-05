@@ -485,6 +485,7 @@ export const sourceRecord = (c: Chunk): SourceRecord => ({
   ...(c.publishedAt === undefined ? {} : { publishedAt: c.publishedAt }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.own === undefined ? {} : { own: c.own }),
 });
 
 const blank = (text: string | undefined) => !text || text.trim().length === 0;

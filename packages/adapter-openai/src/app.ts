@@ -195,6 +195,8 @@ export interface StoredSource {
   document_type?: string;
   kind?: 'lookup';
   credit?: SourceCredit;
+  /** The person's own file, kept so a reopened conversation still marks it (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface AskConversations {
@@ -1857,6 +1859,7 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
   ...lookupOf(s),
+  ...(s.own === undefined ? {} : { own: s.own }),
 });
 
 export const datasetOf = (d: ServiceDataset) => ({
