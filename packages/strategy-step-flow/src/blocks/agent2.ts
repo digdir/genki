@@ -1,9 +1,9 @@
 import { textPart, type Part } from '@genai/contracts';
-import { agent2Params, agentLoopConfigOf, slotFills } from '@genai/definitions';
+import { agent2Params, agentLoopConfigOf, rerankerOff, slotFills } from '@genai/definitions';
 import type { Emitted } from '@genai/kernel';
-import { agentLoopConfig } from '@genai/strategy-agent-loop';
+import { agentLoopConfig, attachedMeta, searchedMeta } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
-import type { Block } from '../blocks.js';
+import type { Block, FlowRuntimeConfig } from '../blocks.js';
 import { SOURCES_MIME } from './retrieval.js';
 
 const agentInput = z.looseObject({
@@ -64,6 +64,17 @@ export const evidenceNotice = (
   },
 });
 
+const conversationFiles = (input: Record<string, unknown>): Part[] =>
+  (Array.isArray(input.parts) ? (input.parts as Part[]) : []).filter(
+    (p) => p.meta?.[attachedMeta] === true || p.meta?.[searchedMeta] === true,
+  );
+
+const withoutReranker = (config: FlowRuntimeConfig): FlowRuntimeConfig => {
+  const knowledge = { ...config.knowledge };
+  delete knowledge.reranker;
+  return { ...config, knowledge };
+};
+
 const tally = (event: Emitted, seen: EvidenceTally) => {
   if (event.type !== 'kernel.notice') return;
   const data = record(event.data);
@@ -94,7 +105,8 @@ export const agent2Block: Block<z.infer<typeof agentInput>, Params> = {
     if (!agent)
       throw new Error(`step ${ctx.step} needs the agent strategy, and none is configured`);
     const strategy = agentLoopConfig.parse(agentLoopConfigOf(typed, fills));
-    const own = { ...ctx.config, strategy };
+    const base = rerankerOff(fills) ? withoutReranker(ctx.config) : ctx.config;
+    const own = { ...base, strategy };
     const config =
       typed.serviceSettings && ctx.services.agentSettings
         ? ctx.services.agentSettings(ctx.invocation, own)
@@ -105,11 +117,16 @@ export const agent2Block: Block<z.infer<typeof agentInput>, Params> = {
     };
     let parts: Part[] = [];
     const seen: EvidenceTally = { read: new Set() };
+    const overrides = record(ctx.input.overrides);
     const run = agent.run(
       ctx.invocation,
       {
-        data: { query: input.query, history: input.history ?? [] },
-        parts: [textPart(input.query)],
+        data: {
+          query: input.query,
+          history: input.history ?? [],
+          ...(Object.keys(overrides).length > 0 ? { overrides } : {}),
+        },
+        parts: [textPart(input.query), ...conversationFiles(ctx.input)],
       },
       config,
     );

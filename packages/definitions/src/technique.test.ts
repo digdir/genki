@@ -130,6 +130,82 @@ describe('techniques', () => {
     expect(compiled(technique('agent')).agents.agent).toEqual({ maxIterations: 8 });
   });
 
+  it('ka-agent «Som i dag» compiles to the agent-loop config Kunnskapsassistenten runs today', () => {
+    expect(compiled(technique('ka-agent'), 'today').agents.research).toEqual({
+      instructions: expect.stringMatching(/^## Rolle og oppgave\n[\s\S]*Kudos/),
+      promptSections: { reasoning: '' },
+      budget: { reads: 50, seconds: 200, searches: 100, readChars: 150000 },
+      maxIterations: 30,
+      temperature: 0.3,
+      instructionsInAnswer: true,
+      citeBy: 'excerpt',
+      sources: 'cited',
+    });
+  });
+
+  it('ka-agent «Anbefalt» checks once at the end, runs no judges per round and caps the run', () => {
+    const today = compiled(technique('ka-agent'), 'today').agents.research;
+    const recommended = compiled(technique('ka-agent'), 'recommended').agents.research;
+
+    expect(recommended).toEqual({
+      instructions: expect.stringMatching(/^## Rolle og oppgave\n/),
+      promptSections: { reasoning: '' },
+      budget: { reads: 20, seconds: 150, searches: 30, readChars: 90000 },
+      maxIterations: 12,
+      temperature: 0.3,
+      synthesisMaxTokens: 12000,
+      noAnswerText: 'Kildene i Kudos dekker ikke dette.',
+      instructionsInAnswer: true,
+      citeBy: 'excerpt',
+      sources: 'cited',
+      strictAnswers: true,
+      search: { snippets: true },
+      ablate: ['read-signal-eval', 'sufficiency-gate'],
+      verification: 'final',
+      abstain: { partial: 'gaps' },
+    });
+    expect(recommended?.instructions).not.toBe(today?.instructions);
+  });
+
+  it('a service on ka-agent sets its own instructions and answer length, up to the budget Kunnskapsassistenten runs today', () => {
+    const ka = technique('ka-agent');
+    const { research } = compiled(ka, 'today', undefined, {
+      serviceInstructions: 'Svar kort.',
+      answer: { maxTokens: 4000, sayWhenCut: true, budget: { searches: 100, seconds: 200 } },
+    }).agents;
+
+    expect(research).toMatchObject({
+      instructions: expect.stringMatching(/Kudos[\s\S]*\n\nSvar kort\.$/),
+      instructionsInAnswer: true,
+      synthesisMaxTokens: 4000,
+      strictAnswers: true,
+      budget: { searches: 100, seconds: 200, reads: 50, readChars: 150000 },
+    });
+    expect(
+      compileTechnique(ka, 'today', undefined, {
+        answer: { maxTokens: 12001, budget: { searches: 101 } },
+      }),
+    ).toMatchObject({
+      ok: false,
+      errors: [{ path: 'answer.maxTokens' }, { path: 'answer.budget.searches' }],
+    });
+  });
+
+  it("an agent's reranker slot takes the agent's options, never a step's", () => {
+    const ka = technique('ka-agent');
+
+    expect(compiled(ka, 'today', { reranker: 'no-reranker@1' }).fills.reranker).toBe(
+      'no-reranker@1',
+    );
+    expect(compileTechnique(ka, 'today', { reranker: 'rerank@1' })).toMatchObject({
+      ok: false,
+      errors: [{ path: 'fills.reranker', message: 'rerank@1 fills a step, not the slot reranker' }],
+    });
+    expect(errorsOf(withAgentFill({ reranker: 'rerank@1' }))).toEqual([
+      'rerank@1 fills a step, not the slot reranker',
+    ]);
+  });
+
   it('t- flow copies have the same steps as their originals', () => {
     const flows = yamlIn('flows');
     for (const { value } of flows) {

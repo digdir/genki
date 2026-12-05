@@ -182,6 +182,8 @@ export const catalogErrors = defineNamespace({
   tracingNoConnection: 'ingen kobling {id}',
   tracingNotCovered: 'ingen sporingskobling dekker tjenesten {service}',
   tracingCoveredTwice: 'to sporingskoblinger dekker tjenesten {service}: {ids}',
+  tracingOtherServiceSet:
+    'testsettet hører til {owner}, så tilfellene holdes utenfor sporingskoblingen til {service}',
   tracingResidencyForbids:
     'tjenestens lagringssted {residency} tillater ikke koblingens {connection}',
   gateOnSinkJudge:

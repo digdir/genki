@@ -981,6 +981,69 @@ describe('eval runs for a service', () => {
     expect(run).toMatchObject({ status: 'completed', variant: 'default' });
   });
 
+  it("runs another service's test set from the same organisation, so a test copy is scored on the same cases", async () => {
+    const env = await boot();
+    const copy = await env.platform.definitions.publish(
+      { ...service, metadata: { ...service.metadata, id: 'svar-kopi' } },
+      'kari',
+      'kopi',
+    );
+    if (!copy.ok) throw new Error(JSON.stringify(copy.errors));
+    await env.platform.evalStores.testSets.put({
+      ...testSet,
+      metadata: { ...testSet.metadata, id: 'borte-frister' },
+      spec: { ...testSet.spec, service: 'borte' },
+    });
+
+    const started = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'svar-frister',
+        variant: 'default',
+      },
+    );
+    const orphan = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'borte-frister',
+      },
+    );
+    await env.settled();
+    const run = (await env.send('GET', `/tenants/${tenant}/eval-runs/${String(started.body.id)}`))
+      .body as unknown as ReturnType<typeof runDetail>;
+
+    expect(started.status).toBe(202);
+    expect(run).toMatchObject({ status: 'completed', variant: 'default' });
+    expect(orphan.status).toBe(404);
+  });
+
+  it("refuses to send a run on another service's test set to a trace connection", async () => {
+    const env = await boot();
+    const copy = await env.platform.definitions.publish(
+      { ...service, metadata: { ...service.metadata, id: 'svar-kopi' } },
+      'kari',
+      'kopi',
+    );
+    if (!copy.ok) throw new Error(JSON.stringify(copy.errors));
+
+    const traced = await env.send(
+      'POST',
+      `/tenants/${tenant}/services/svar-kopi/eval-runs`,
+      'kari',
+      {
+        testSet: 'svar-frister',
+        trace: true,
+      },
+    );
+
+    expect(traced.status).toBe(409);
+    expect(traced.body).toMatchObject({ errors: [{ path: 'trace' }] });
+  });
+
   it('records the model that wrote the answers, in the run and in the list', async () => {
     const env = await boot();
 

@@ -58,7 +58,12 @@ export interface SlotOption {
   ref: string;
   title: Text;
   honoured: boolean;
-  agent?: { verification?: 'final'; ablate?: AgentLoopStage[]; stopRule?: 'plan-covered' };
+  agent?: {
+    verification?: 'final';
+    ablate?: AgentLoopStage[];
+    stopRule?: 'plan-covered';
+    reranker?: 'none';
+  };
   step?: { block: string; params?: Record<string, unknown> };
 }
 
@@ -187,6 +192,18 @@ export const slotInterfaces: Record<SlotInterfaceId, SlotInterface> = {
         honoured: true,
         step: { block: 'rerank@1' },
       },
+      {
+        ref: 'service-reranker@1',
+        title: { nb: 'Tjenestens rangering', en: "The service's ranking" },
+        honoured: true,
+        agent: {},
+      },
+      {
+        ref: 'no-reranker@1',
+        title: { nb: 'Ingen rangering', en: 'No ranking' },
+        honoured: true,
+        agent: { reranker: 'none' },
+      },
     ],
   },
 };
@@ -197,6 +214,7 @@ export const agentSlots = {
   stopRule: 'StopRule@1',
   context: 'ContextPolicy@1',
   afterTools: 'ToolResultFilter@1',
+  reranker: 'Reranker@1',
 } as const satisfies Record<string, SlotInterfaceId>;
 export type AgentSlot = keyof typeof agentSlots;
 
@@ -206,6 +224,7 @@ export const classicFills: Record<AgentSlot, string> = {
   stopRule: 'model-answers@1',
   context: 'keep-all@1',
   afterTools: 'untrusted-note@1',
+  reranker: 'service-reranker@1',
 };
 
 export const agentBlockRef = 'agent@2';
@@ -330,6 +349,9 @@ export const agentLoopConfigOf = (
   );
 };
 
+export const rerankerOff = (fills?: SlotFills): boolean =>
+  slotOption(agentSlots.reranker, fillsFor(fills).reranker)?.agent?.reranker === 'none';
+
 export interface TechniqueProblem {
   path: string;
   message: string;
@@ -363,37 +385,62 @@ const walk = (steps: FlowStep[], visit: (step: FlowStep, path: string) => void, 
 
 /** Every slot a technique offers, by id, with its interface and where it sits. */
 export const slotsOf = (steps: FlowStep[]) => {
-  const slots = new Map<string, { iface: string; path: string; default?: string }>();
+  const slots = new Map<
+    string,
+    { iface: string; path: string; kind: 'agent' | 'step'; default?: string }
+  >();
   walk(
     steps,
     (step, path) => {
       if (step.slot)
-        slots.set(step.slot.id, { iface: step.slot.iface, path, default: step.slot.default });
+        slots.set(step.slot.id, {
+          iface: step.slot.iface,
+          path,
+          kind: 'step',
+          default: step.slot.default,
+        });
       if (step.block === agentBlockRef)
         for (const [slot, iface] of Object.entries(agentSlots))
           if (!slots.has(slot))
             slots.set(slot, {
               iface,
               path,
+              kind: 'agent',
               default: step.fills?.[slot] ?? classicFills[slot as AgentSlot],
             });
       if (step.subflow)
         for (const [slot, ref] of Object.entries(step.fills ?? {}))
           if (!slots.has(slot) && slot in agentSlots)
-            slots.set(slot, { iface: agentSlots[slot as AgentSlot], path, default: ref });
+            slots.set(slot, {
+              iface: agentSlots[slot as AgentSlot],
+              path,
+              kind: 'agent',
+              default: ref,
+            });
     },
     'spec.steps',
   );
   return slots;
 };
 
-const fillProblem = (iface: string, slot: string, ref: string, path: string) => {
+const fillProblem = (
+  iface: string,
+  slot: string,
+  ref: string,
+  path: string,
+  kind?: 'agent' | 'step',
+) => {
   const option = slotOption(iface, ref);
   if (!option) return { path, message: `${ref} is not an option for the slot ${slot} (${iface})` };
   if (!option.honoured)
     return {
       path,
       message: `${ref} for the slot ${slot} is not something the runtime can run yet`,
+    };
+  if (kind && !option[kind])
+    return {
+      path,
+      message: `${ref} fills ${kind === 'agent' ? 'a step' : 'an agent'}, not the slot ${slot}`,
     };
   return undefined;
 };
@@ -433,7 +480,7 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
       for (const [slot, ref] of Object.entries(step.fills ?? {})) {
         const iface = agentSlots[slot as AgentSlot];
         const problem = iface
-          ? fillProblem(iface, slot, ref, `${path}.fills.${slot}`)
+          ? fillProblem(iface, slot, ref, `${path}.fills.${slot}`, 'agent')
           : { path: `${path}.fills.${slot}`, message: `there is no slot ${slot}` };
         if (problem) problems.push(problem);
       }
@@ -477,9 +524,9 @@ export const checkTechnique = (definition: StepFlowDefinition): TechniqueProblem
         problems.push({ path: `${base}.off[${j}]`, message: `there is no step ${id}` });
     });
     for (const [slot, ref] of Object.entries(preset.fills ?? {})) {
-      const iface = technique.slots.includes(slot) ? slots.get(slot)?.iface : undefined;
-      const problem = iface
-        ? fillProblem(iface, slot, ref, `${base}.fills.${slot}`)
+      const open = technique.slots.includes(slot) ? slots.get(slot) : undefined;
+      const problem = open
+        ? fillProblem(open.iface, slot, ref, `${base}.fills.${slot}`, open.kind)
         : {
             path: `${base}.fills.${slot}`,
             message: `the slot ${slot} is not open in this technique`,
@@ -528,8 +575,8 @@ export const checkTechniqueBinding = (
       });
       continue;
     }
-    const iface = slots.get(slot)?.iface ?? '';
-    const problem = fillProblem(iface, slot, ref, `fills.${slot}`);
+    const open = slots.get(slot);
+    const problem = fillProblem(open?.iface ?? '', slot, ref, `fills.${slot}`, open?.kind);
     if (problem) problems.push(problem);
   }
   if (parsed.data.answer)
