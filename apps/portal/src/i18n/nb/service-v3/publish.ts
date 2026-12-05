@@ -22,6 +22,8 @@ export const v3Publish = defineNamespace({
   },
   publishAnyway: 'Målt før siste endring. Du kan publisere likevel.',
   noRunNeeded: 'Endringene påvirker ikke svarene, så det trengs ingen ny måling.',
+  sameAsEarlier:
+    'Svarene er de samme som i en tidligere publisert utgave, så det trengs ingen ny måling.',
   gateRefused: 'Testutgaven når ikke et kvalitetskrav, eller er ikke målt etter siste endring.',
   gateRefusedNamed: 'Kravet «{gate}» er ikke nådd, eller ikke målt etter siste endring.',
   blockersTitle: 'Må fikses før publisering',

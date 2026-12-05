@@ -24,7 +24,7 @@ import { useServiceV3 } from './context';
 import { useKr } from './money';
 import { useRunPrice } from './quality-run';
 import { PublishChanges } from './publish-changes';
-import { changesAnswers, skipsQualityRun, useQualityRunNeeded } from './publish-gate';
+import { changesAnswers, noRunText, skipsQualityRun, useQualityRunNeeded } from './publish-gate';
 import { suggestedReason } from './publish-reason';
 import type { PublishSetup } from './publish-setup';
 import { appliesTo, gateName, gateStopText, judgeGate } from './quality-gates';
@@ -271,7 +271,7 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
           </div>
           {at ? <CompareCells comparison={store.comparison} /> : null}
           {noRunLine ? (
-            <BasisLine text={t('v3Publish.noRunNeeded')} />
+            <BasisLine text={t(noRunText(changes))} />
           ) : anyway ? (
             <BasisLine text={t('v3Publish.publishAnyway')} />
           ) : null}

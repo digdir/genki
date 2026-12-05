@@ -76,6 +76,9 @@ export const changesAnswers = (c: DraftChange) =>
   !notAnsweringTopics.has(c.topic) &&
   !(c.topic === 'other' && (c.subject === 'interface' || c.subject === 'visibility'));
 
+export const noRunText = (changes: readonly DraftChange[]) =>
+  changes.some(changesAnswers) ? 'v3Publish.sameAsEarlier' : 'v3Publish.noRunNeeded';
+
 export const skipsQualityRun = (
   sameAnswers: boolean,
   server: { refusedGates?: string[] | undefined; blockers: { gate?: boolean | undefined }[] },

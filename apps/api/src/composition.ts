@@ -1288,7 +1288,6 @@ export const askFilterIssues = (
   );
 };
 
-/** A Langfuse judge is advisory (ADR 0040): no gate may read its metric. */
 export interface EarlierPass {
   sameAnswersAs: number;
   subject: string;
@@ -1303,6 +1302,7 @@ const earlierPassReason = (pass: EarlierPass) =>
     .map((g) => `${g.gate} on ${g.testSet}: ${g.pass ? 'pass' : 'fail'}`)
     .join(', ')}`;
 
+/** A Langfuse judge is advisory (ADR 0040): no gate may read its metric. */
 const advisoryGate = (gate: string, metric: string | undefined) => {
   const judge = /^langfuse:([^/]+)\/(.+)$/.exec(metric ?? '');
   return judge

@@ -25,6 +25,7 @@ export const v3Publish = defineNamespace({
   },
   publishAnyway: 'Measured before the last change. You can publish anyway.',
   noRunNeeded: 'These changes do not affect answers, so no new run is needed.',
+  sameAsEarlier: 'The answers match an earlier published version, so no new run is needed.',
   gateRefused:
     'The test edition does not meet a quality requirement, or is not measured after the last change.',
   gateRefusedNamed: 'The requirement «{gate}» is not met, or not measured after the last change.',

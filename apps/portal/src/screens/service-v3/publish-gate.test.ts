@@ -5,7 +5,7 @@ import { changeText } from '../services/setup-change-text';
 import { draftChanges } from '../services/setup-diff';
 import { v3Changes } from './design-changes';
 import { publishRows } from './publish-changes';
-import { changesAnswers, needsQualityRun, skipsQualityRun } from './publish-gate';
+import { changesAnswers, needsQualityRun, noRunText, skipsQualityRun } from './publish-gate';
 
 const spec = {
   purpose: 'Svar på spørsmål',
@@ -75,6 +75,14 @@ describe('when publishing needs a new quality run', () => {
       service({ exposure: { chat: false }, model: { primary: 'a/two' } }),
     );
     expect(changes.filter(changesAnswers).map((c) => c.topic)).toEqual(['model']);
+  });
+
+  it('never says the changes leave answers alone when restoring an earlier version changes them', () => {
+    const restored = draftChanges(service(), service({ model: { primary: 'a/two' } }));
+    expect(noRunText(restored)).toBe('v3Publish.sameAsEarlier');
+    expect(noRunText(draftChanges(service(), service({ exposure: { chat: false } })))).toBe(
+      'v3Publish.noRunNeeded',
+    );
   });
 });
 
