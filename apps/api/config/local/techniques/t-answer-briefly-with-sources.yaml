@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-answer-briefly-with-sources
-  name: Answer briefly with sources
+  name: Kort svar med kilder
 spec:
-  purpose: Search, rank the results and answer briefly with numbered sources
+  purpose: 'Søker, rangerer treffene og svarer kort med kilder.'
   settings:
     type: object
     properties:

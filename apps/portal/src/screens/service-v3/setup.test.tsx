@@ -968,7 +968,7 @@ describe('Oppsett names models and saves a pick in the testutgave', { timeout: 3
     const how = await section('Teknikk');
     const change = within(how).getByRole('link', { name: 'Bytt teknikk' });
     expect(change.getAttribute('href')).toBe(
-      '#/building-blocks?type=recipe&service=rapportassistenten',
+      '#/building-blocks?type=technique&service=rapportassistenten',
     );
     expect(within(how).getByRole('link', { name: 'Åpne i Katalog' })).toBeTruthy();
     expect(await section('Grundighet')).toBeTruthy();

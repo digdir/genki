@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-fact-checker
-  name: Fact Checker
+  name: Sjekk påstander
 spec:
-  purpose: Verify claims against document evidence
+  purpose: Sjekker påstander mot dokumentene.
   input:
     claim: string
   technique:

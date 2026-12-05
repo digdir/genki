@@ -3,10 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-ai-overview
-  name: AI Overview
+  name: Kort oversikt
 spec:
-  purpose: Short synthesised answer with inline chunk-level citations, ahead of the underlying
-    results. Declines rather than answering on thin retrieval.
+  purpose: 'Et kort svar med kilder over treffene, eller ingen svar når grunnlaget er tynt.'
   technique:
     origin: ai-overview@1
     purpose: answer

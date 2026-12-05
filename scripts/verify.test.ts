@@ -11,6 +11,7 @@ import {
   fileReadingTests,
   gitleaksStep,
   hasOwnChanges,
+  mergeBase,
   nodeMismatch,
   parseOptions,
   placeTest,
@@ -183,6 +184,42 @@ describe('the change verify checks', () => {
       { status: 'M', path: 'a.ts' },
       { status: 'A', path: 'b.ts' },
     ]);
+  });
+
+  it("verifies only the lane's own change while a merge of main is in progress", () => {
+    const dir = repo();
+    const fork = sh(dir, 'rev-parse', 'HEAD');
+    sh(dir, 'checkout', '-q', '-b', 'lane');
+    writeFileSync(join(dir, 'lane.ts'), 'export const lane = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'lane');
+    sh(dir, 'checkout', '-q', 'main');
+    writeFileSync(join(dir, 'main.ts'), 'export const main = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'main');
+    sh(dir, 'update-ref', 'refs/remotes/origin/main', 'main');
+    sh(dir, 'checkout', '-q', 'lane');
+    expect(mergeBase(dir)).toBe(fork);
+    sh(dir, 'merge', '--no-commit', '--no-ff', 'origin/main');
+    expect(mergeBase(dir)).toBe(sh(dir, 'rev-parse', 'origin/main'));
+    expect(changesSince(dir, mergeBase(dir) as string)).toEqual([{ status: 'A', path: 'lane.ts' }]);
+  });
+
+  it('keeps the merge base of HEAD while merging a branch that main does not hold', () => {
+    const dir = repo();
+    const fork = sh(dir, 'rev-parse', 'HEAD');
+    sh(dir, 'update-ref', 'refs/remotes/origin/main', 'main');
+    sh(dir, 'checkout', '-q', '-b', 'lane');
+    writeFileSync(join(dir, 'lane.ts'), 'export const lane = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'lane');
+    sh(dir, 'checkout', '-q', '-b', 'other', fork);
+    writeFileSync(join(dir, 'other.ts'), 'export const other = 1;\n');
+    sh(dir, 'add', '-A');
+    sh(dir, 'commit', '-q', '-m', 'other');
+    sh(dir, 'checkout', '-q', 'lane');
+    sh(dir, 'merge', '--no-commit', '--no-ff', 'other');
+    expect(mergeBase(dir)).toBe(fork);
   });
 
   it('picks the same scope as PR CI, through scopeOf', () => {

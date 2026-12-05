@@ -85,6 +85,7 @@ export interface PayloadGuard {
   holdsStream?: boolean;
   request?(call: GateCall, body: unknown): unknown;
   result?(call: GateCall, body: unknown): unknown;
+  failed?(call: GateCall): unknown;
 }
 
 export interface UseOptions {
@@ -453,18 +454,32 @@ export const createGate = (options: GateOptions = {}): Gate => {
       operation: target.operation,
       model: target.model.id,
     };
+    let settled = false;
+    const fail = async () => {
+      if (settled) return;
+      settled = true;
+      for (const guard of guards) if (guard.failed) await guard.failed(call);
+    };
     let body: Req = maskers.length
       ? inShape(payload, request, (text) => maskers.reduce((t, m) => m.mask(t), text))
       : request;
-    for (const guard of guards) if (guard.request) body = (await guard.request(call, body)) as Req;
-    body = inShape(payload, body);
-    consented(ctx, target, walk(payload.shape.request, body, { side: 'request' }).inputs);
-    const read = await readMedia(ctx, payload, body);
+    let read: { body: Req; records: MediaInputRecord[] };
+    try {
+      for (const guard of guards)
+        if (guard.request) body = (await guard.request(call, body)) as Req;
+      body = inShape(payload, body);
+      consented(ctx, target, walk(payload.shape.request, body, { side: 'request' }).inputs);
+      read = await readMedia(ctx, payload, body);
+    } catch (error) {
+      await fail();
+      throw error;
+    }
     body = read.body;
     const restoring = maskers.filter((m) => m.unmask);
     const restore = (text: string) =>
       restoring.reduceRight((t, m) => (m.unmask ? m.unmask(t) : t), text);
     const finish = async (result: Res) => {
+      settled = true;
       for (const guard of [...guards].reverse()) if (guard.result) await guard.result(call, result);
       return restoring.length ? answered(payload, result, restore).value : result;
     };
@@ -473,6 +488,7 @@ export const createGate = (options: GateOptions = {}): Gate => {
       body,
       mediaInput: read.records,
       finish,
+      fail,
       restore,
       pending,
       holds: guards.some((g) => g.holdsStream),
@@ -620,15 +636,20 @@ export const createGate = (options: GateOptions = {}): Gate => {
     const record = recorder(ctx, target, noted);
     const guard = await open(ctx, target, payload, request, record);
     noted.mediaInput = guard.mediaInput;
-    const raw = await scope
-      .run(ctx.tenant, () => send(guard.body))
-      .catch(async (error: unknown) => {
-        await record('failed');
-        throw error;
-      });
-    const answer = await received(payload, raw, record);
-    await settle(ctx, target, payload, answer, record);
-    return guard.finish(answer.result);
+    try {
+      const raw = await scope
+        .run(ctx.tenant, () => send(guard.body))
+        .catch(async (error: unknown) => {
+          await record('failed');
+          throw error;
+        });
+      const answer = await received(payload, raw, record);
+      await settle(ctx, target, payload, answer, record);
+      return await guard.finish(answer.result);
+    } catch (error) {
+      await guard.fail();
+      throw error;
+    }
   };
 
   const event = (chunk: unknown): GateChunk<unknown> & { extra: number } => {
@@ -665,22 +686,27 @@ export const createGate = (options: GateOptions = {}): Gate => {
     const held: string[] = [];
     let ended: { result: unknown } | undefined;
     let extra = 0;
+    let finished: Res;
     try {
-      for await (const chunk of tenantBound(ctx.tenant, () => send(guard.body))) {
-        const seen = event(chunk);
-        extra += seen.extra;
-        if (seen.kind === 'done') ended = { result: seen.result };
-        else if (guard.holds) held.push(seen.text);
-        else yield* release(seen.text);
+      try {
+        for await (const chunk of tenantBound(ctx.tenant, () => send(guard.body))) {
+          const seen = event(chunk);
+          extra += seen.extra;
+          if (seen.kind === 'done') ended = { result: seen.result };
+          else if (guard.holds) held.push(seen.text);
+          else yield* release(seen.text);
+        }
+        if (!ended) throw new Error('the stream ended without a result');
+      } catch (error) {
+        await record('failed');
+        throw error;
       }
-      if (!ended) throw new Error('the stream ended without a result');
-    } catch (error) {
-      await record('failed');
-      throw error;
+      const answer = await received(payload, ended.result, record);
+      await settle(ctx, target, payload, { ...answer, dropped: answer.dropped + extra }, record);
+      finished = await guard.finish(answer.result);
+    } finally {
+      await guard.fail();
     }
-    const answer = await received(payload, ended.result, record);
-    await settle(ctx, target, payload, { ...answer, dropped: answer.dropped + extra }, record);
-    const finished = await guard.finish(answer.result);
     for (const text of held) yield* release(text);
     if (carry) yield { kind: 'delta', text: guard.restore(carry) };
     yield { kind: 'done', result: finished };
