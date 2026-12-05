@@ -124,18 +124,21 @@ const binding = (values: Record<string, string>) =>
 const sparqlFor = (
   consolidations: string[],
   amendedBy: string[] = [],
-  inForce: Record<string, string> = {},
+  inForce: Record<string, string | string[]> = {},
 ) => ({
   head: { vars: [] },
   results: {
+    // One row per combination, as SPARQL answers: an act with several dates is on several rows.
     bindings: (consolidations.length ? consolidations : ['']).flatMap((cons) =>
-      (amendedBy.length ? amendedBy : ['']).map((amending) =>
-        binding({
-          ...aiActMeta,
-          ...(cons ? { cons } : {}),
-          ...(amending ? { amended_by: amending } : {}),
-          ...(inForce[amending] ? { amended_in_force: inForce[amending] } : {}),
-        }),
+      (amendedBy.length ? amendedBy : ['']).flatMap((amending) =>
+        [inForce[amending] ?? ''].flat().map((date) =>
+          binding({
+            ...aiActMeta,
+            ...(cons ? { cons } : {}),
+            ...(amending ? { amended_by: amending } : {}),
+            ...(date ? { amended_in_force: date } : {}),
+          }),
+        ),
       ),
     ),
   },
@@ -384,7 +387,7 @@ describe('acts CELLAR serves in parts or late', () => {
   });
 
   it('an amended act whose latest consolidated text is older than an amending act in force is refused', async () => {
-    const cellar = (inForce: Record<string, string>) =>
+    const cellar = (inForce: Record<string, string | string[]>) =>
       fakeCellar(
         {
           [celexUrl('32024R1689')]: { body: ojAct },
@@ -403,6 +406,13 @@ describe('acts CELLAR serves in parts or late', () => {
         ...options,
       }),
     ).resolves.toHaveLength(2);
+    // An amending act whose later part applies from a date that has passed: refused too.
+    await expect(
+      documentFiles(aiAct, {
+        fetch: cellar({ '32026R1744': ['2026-07-27', '2026-10-01', '2027-08-02'] }),
+        ...options,
+      }),
+    ).rejects.toThrow(/32026R1744 has amended 32024R1689 since 2026-10-01/);
     // An amending act in force after the latest consolidated text: refused, not read as current.
     await expect(
       documentFiles(aiAct, {

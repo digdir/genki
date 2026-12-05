@@ -598,12 +598,15 @@ export const documentFiles = async (
   ];
   const consolidations = all('cons');
   const amendedBy = all('amended_by');
-  /** Each amending act's earliest date of entry into force, when CELLAR gives one. */
+  /**
+   * Each amending act's latest date of entry into force up to the day of the run. CELLAR gives an
+   * act several when parts of it apply later, and each one passed is an amendment in force.
+   */
   const inForce = new Map<string, string>();
   for (const b of bindings) {
     const act = b.amended_by?.value;
     const date = b.amended_in_force?.value.slice(0, 10);
-    if (act && date && !(inForce.get(act) && (inForce.get(act) as string) <= date))
+    if (act && date && date <= options.today && date > (inForce.get(act) ?? ''))
       inForce.set(act, date);
   }
 
@@ -656,7 +659,7 @@ export const documentFiles = async (
     );
   // An amending act in force after the version's date means CELLAR has not consolidated it yet.
   for (const [act, date] of [...inForce].sort(([a], [b]) => a.localeCompare(b)))
-    if (date > version.date && date <= options.today)
+    if (date > version.date)
       throw new Error(
         `${act} has amended ${line.celex} since ${date}, but its latest consolidated version ${version.celex} is dated ${version.date}; ${line.celex} is refused until CELLAR consolidates it`,
       );
