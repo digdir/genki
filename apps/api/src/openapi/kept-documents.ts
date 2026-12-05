@@ -73,7 +73,7 @@ const projectDocumentRoutes: RouteConfig[] = [
     path: '/api/projects/{project}/documents',
     summary: "List the documents of one of your projects («Egne dokumenter» on the project's page)",
     description:
-      'The project must be your own, found from your verified login. Its documents are searched in every thread of the project where the service has `uploads.kept`, and never listed in «Dine dokumenter».',
+      'The project must be your own, found from your verified login. Its documents are searched in every thread of the project where the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), and never listed in «Dine dokumenter».',
     request: { params: projectParam },
     responses: {
       200: json(z.object({ data: z.array(KeptDocument) }), 'Newest first'),

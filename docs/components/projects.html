@@ -212,9 +212,14 @@
                 card counts them, «2 tråder · 2 dokumenter».
               </li>
               <li>
-                «Egne dokumenter» shows only where the service has <code>uploads.kept</code> on and
-                the environment keeps documents: the service's interface then says
-                <code>ownDocuments</code> with the size limit.
+                «Egne dokumenter» shows only where the service has project documents on and the
+                environment keeps documents: the service's interface then says
+                <code>projectDocuments</code> with the size limit (genki#1374). A service owner
+                turns them on with «Dokumenter i prosjekter» under «Valg for Samtale» in Utforming
+                or in Oppsett's «Flere innstillinger», which writes
+                <code>uploads.projectDocuments</code>. A definition without that field follows
+                <code>uploads.kept</code>, as before. With «Brukernes egne dokumenter» off, a
+                project's documents are still searched in its threads, and the person's own are not.
               </li>
             </ul>
           </div>

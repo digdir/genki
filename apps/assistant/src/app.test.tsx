@@ -870,6 +870,12 @@ describe('the assistant host', () => {
     expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
     cleanup();
 
+    // Documents in projects alone draw no «Dine dokumenter» (#1374).
+    await drawWith({ projectDocuments: { maxBytes: 10_485_760 } });
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
+    cleanup();
+
     await drawWith({ ownDocuments: { maxBytes: 10_485_760 } });
     expect(await screen.findByRole('heading', { name: 'Dine dokumenter' })).toBeTruthy();
     await waitFor(() => expect(asked.some((url) => url.endsWith('/kept-documents'))).toBe(true));

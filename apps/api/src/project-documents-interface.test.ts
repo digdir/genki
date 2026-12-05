@@ -11,7 +11,7 @@ const shown = {
   },
 };
 
-const interfaceOf = async (kept: boolean | undefined, wired = true) => {
+const interfaceOf = async (kept: boolean | undefined, wired = true, projectDocuments?: boolean) => {
   const { app, platform } = await bootPlatform({
     people: { kari: principals.kari as Principal },
     policy: () => ({ decide: async () => ({ allow: true }) }),
@@ -30,7 +30,15 @@ const interfaceOf = async (kept: boolean | undefined, wired = true) => {
   const published = await platform.definitions.publish(
     {
       ...d,
-      spec: { ...d.spec, interface: shown, ...(kept === undefined ? {} : { uploads: { kept } }) },
+      spec: {
+        ...d.spec,
+        interface: shown,
+        ...(kept === undefined
+          ? {}
+          : {
+              uploads: { kept, ...(projectDocuments === undefined ? {} : { projectDocuments }) },
+            }),
+      },
     },
     'test',
     'test',
@@ -41,7 +49,10 @@ const interfaceOf = async (kept: boolean | undefined, wired = true) => {
     headers: { authorization: 'Bearer kari' },
   });
   expect(res.status).toBe(200);
-  return (await res.json()) as { ownDocuments?: { maxBytes: number } };
+  return (await res.json()) as {
+    ownDocuments?: { maxBytes: number };
+    projectDocuments?: { maxBytes: number };
+  };
 };
 
 describe("the interface tells the hosted assistant where a project's documents are on (#1188)", () => {
@@ -53,5 +64,23 @@ describe("the interface tells the hosted assistant where a project's documents a
     expect((await interfaceOf(false)).ownDocuments).toBeUndefined();
     expect((await interfaceOf(undefined)).ownDocuments).toBeUndefined();
     expect((await interfaceOf(true, false)).ownDocuments).toBeUndefined();
+  });
+
+  it('the host view offers own documents only with uploads.kept on', async () => {
+    const shown = await interfaceOf(false, true, true);
+    expect(shown.ownDocuments).toBeUndefined();
+    expect((await interfaceOf(true, true, false)).ownDocuments).toEqual({
+      maxBytes: 10 * 1024 * 1024,
+    });
+  });
+
+  it('the host view offers project documents with kept off', async () => {
+    expect((await interfaceOf(false, true, true)).projectDocuments).toEqual({
+      maxBytes: 10 * 1024 * 1024,
+    });
+    expect((await interfaceOf(true, true, false)).projectDocuments).toBeUndefined();
+    // A definition from before the field follows uploads.kept.
+    expect((await interfaceOf(true)).projectDocuments).toEqual({ maxBytes: 10 * 1024 * 1024 });
+    expect((await interfaceOf(true, false, true)).projectDocuments).toBeUndefined();
   });
 });

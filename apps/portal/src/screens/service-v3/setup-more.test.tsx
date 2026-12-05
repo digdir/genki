@@ -130,8 +130,40 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
   it('says why a remote agent cannot take files in the conversation, with nothing to change', async () => {
     await openService('fjern-agent', 'remote-agent');
     const more = await moreSection();
-    expect(within(more).getByText(/Ikke mulig/)).toBeTruthy();
+    expect(within(more).getByText(/Ikke mulig: tjenesten svarer fra et annet system/)).toBeTruthy();
     expect(within(more).queryByRole('switch', { name: /Filer i samtalen/ })).toBeNull();
+  });
+
+  it('Oppsett’s «Flere innstillinger» shows both switches beside «Filer i samtalen»', async () => {
+    await openService('egne-dok', 'agent-loop');
+    const more = await moreSection();
+    expect(within(more).getByText('Filer i samtalen: Av')).toBeTruthy();
+    expect(within(more).getByText('Brukernes egne dokumenter: Av')).toBeTruthy();
+    expect(within(more).getByText('Dokumenter i prosjekter: Av')).toBeTruthy();
+  });
+
+  it('either switch writes both fields and never keptTurns, in Oppsett', async () => {
+    const puts = await openService('prosjekt-dok', 'agent-loop');
+    const more = await moreSection();
+    fireEvent.click(within(more).getByText('Dokumenter i prosjekter: Av'));
+    fireEvent.click(within(more).getByRole('switch', { name: /Dokumenter i prosjekter/ }));
+    await waitFor(() =>
+      expect(lastSpec(puts).uploads).toMatchObject({ kept: false, projectDocuments: true }),
+    );
+    expect(lastSpec(puts).uploads).not.toHaveProperty('keptTurns');
+    fireEvent.click(within(more).getByText('Brukernes egne dokumenter: Av'));
+    fireEvent.click(within(more).getByRole('switch', { name: /Brukernes egne dokumenter/ }));
+    await waitFor(() =>
+      expect(lastSpec(puts).uploads).toMatchObject({ kept: true, projectDocuments: true }),
+    );
+  });
+
+  it('says why a service that does not search cannot keep documents, with nothing to change', async () => {
+    await openService('enkelt-kall', 'single-call');
+    const more = await moreSection();
+    expect(within(more).getByText(/Brukernes egne dokumenter: Av/)).toBeTruthy();
+    expect(within(more).queryByRole('switch', { name: /Brukernes egne dokumenter/ })).toBeNull();
+    expect(within(more).queryByRole('switch', { name: /Dokumenter i prosjekter/ })).toBeNull();
   });
 
   it('a chosen fallback model is saved as spec.model.fallback', async () => {

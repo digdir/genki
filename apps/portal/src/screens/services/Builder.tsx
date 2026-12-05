@@ -69,6 +69,7 @@ import {
   withPublicName,
   serviceFromTemplate,
   withConversationFiles,
+  withKeptDocuments,
   withModel,
   withResidency,
 } from '../../data/service-form';
@@ -175,6 +176,7 @@ import { isAssistantLayout, type AssistantLayout } from '@genai/ui-blocks/builde
 import { AdvancedTab } from './AdvancedTab';
 import { ConfirmedTag, FirstPublish, type Left } from './FirstPublish';
 import { InterfaceTab } from './blocks/InterfaceTab';
+import type { KeptDocumentsChange } from './blocks/BlocksPanel';
 import type { PinActions } from './blocks/FromDesign';
 import { LayoutTransfer } from './blocks/LayoutTransfer';
 import { draftLayoutOf, shownLayoutOf, withPinsOf } from './blocks/layoutStore';
@@ -585,6 +587,11 @@ export const Builder = ({
   // Chat's «Filer i samtalen» in the builder (#1170 Q6).
   const writeConversationFiles = useCallback(
     (on: boolean) => patch((d) => withConversationFiles(d.spec, on)),
+    [patch],
+  );
+  // «Brukernes egne dokumenter» and «Dokumenter i prosjekter» beside it (#1374).
+  const writeKeptDocuments = useCallback(
+    (next: KeptDocumentsChange) => patch((d) => withKeptDocuments(d.spec, next)),
     [patch],
   );
   const editFile = useCallback((path: string, text: string) => {
@@ -2088,6 +2095,7 @@ export const Builder = ({
           narrow={narrow}
           onLayout={readOnly ? undefined : writeLayout}
           onConversationFiles={readOnly ? undefined : writeConversationFiles}
+          onKeptDocuments={readOnly ? undefined : writeKeptDocuments}
           pins={!readOnly && serverDraft ? pinActions : undefined}
           fullscreen={detail === 'preview'}
           backHref={`#${servicePath(routeId, 'interface')}`}

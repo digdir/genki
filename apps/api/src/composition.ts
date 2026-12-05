@@ -89,6 +89,8 @@ import {
   type SkillFinder,
   flowSearchesFiles,
   flowSubflows,
+  keepsOwnDocuments,
+  projectDocumentsOn,
   strategySearchesFiles,
   takesConversationFiles,
 } from '@genai/definitions';
@@ -3516,9 +3518,13 @@ export const createPlatform = async (input: PlatformInput) => {
             blocks,
             looks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
-            // «Egne dokumenter» in a project only where the service searches them (#1188, ADR 0053).
-            ...(input.kept && spec?.uploads?.kept
+            // «Dine dokumenter» only where the service keeps them (`uploads.kept`), and «Egne
+            // dokumenter» in a project only where it searches them (#1188, #1374, ADR 0053).
+            ...(input.kept && keepsOwnDocuments(spec)
               ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
+              : {}),
+            ...(input.kept && projectDocumentsOn(spec)
+              ? { projectDocuments: { maxBytes: uploadLimits.maxBytes } }
               : {}),
           };
         },
