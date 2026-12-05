@@ -48,7 +48,7 @@ export const docxPartsMaxBytes = 20 * 1024 * 1024;
 /**
  * The most bytes of XML read from one Word file, every part it reads together, unzipped: a guard
  * against a zip bomb, since the parsed XML takes about 45 times its size in memory and the worker's
- * heap is 3 GB. The largest file checked, a NOU, has 20.8 MB of it (issue 1277).
+ * heap is 3 GB. The largest file checked, a NOU, has 21.8 MB of it, 21.4 MB in `document.xml` (issue 1277).
  */
 export const docxPartsMaxXmlBytes = 32 * 1024 * 1024;
 
