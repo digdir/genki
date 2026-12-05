@@ -4225,6 +4225,75 @@ describe('a thread whose last question genki has stored no answer for yet', () =
     expect(await screen.findByText(failed)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Hent på nytt' })).toBeNull();
   });
+
+  const cutStream = (fake: ReturnType<typeof fakeApi>) => {
+    fake.api.ask = async function* (): AsyncGenerator<StreamEvent, void> {
+      yield { type: 'conversation', conversationId: 't-new' };
+      yield { type: 'task', taskId: 'run-1' };
+      yield {
+        type: 'step',
+        step: { stage: 'row', row: { at: 0, document: 'Rapport', values: ['Ja'] }, items: 3 },
+      };
+      throw new TypeError('network error');
+    };
+  };
+
+  it('shows the stored answer when the stream is cut after genki took the question, not that it failed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let reads = 0;
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : ++reads > 1 ? answered : questionAlone),
+        () => minutes(1),
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      expect(screen.queryByText('Svaret kom ikke fram.')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(screen.getByText(stillComing)).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText('Det nye svaret.')).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(fake.asked).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says the question got no answer when a cut stream’s answer is still not stored at genki’s deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      let at = minutes(1);
+      const fake = open(
+        async (id) => (id === 't-old' ? oldThread : questionAlone),
+        () => at,
+        '/',
+      );
+      cutStream(fake);
+      await send('Hva er nytt?');
+      expect(await screen.findByText(stillComing)).toBeTruthy();
+      at = minutes(6);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(await screen.findByText(failed)).toBeTruthy();
+      expect(screen.queryByText(stillComing)).toBeNull();
+      const reads = vi.mocked(fake.api.loadThread).mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(vi.mocked(fake.api.loadThread).mock.calls.length).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the way back to the answer', () => {

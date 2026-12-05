@@ -951,6 +951,7 @@ export class RunMapper {
     if (stage === 'evidence') return this.evidenceStep(e, ts, prev, data);
     if (kind === 'guarantee') return this.guarantee(e, ts, data);
     if (kind === 'step') return this.flowStep(e, ts, data);
+    if (kind === 'row') return this.rowChecked(e, ts, data);
     if (stage === 'read-signal') return this.readSignal(e, ts, prev, data);
     if (stage === 'gate') return this.gate(e, ts, prev, data);
     if (stage === 'citations') return this.citations(e, ts, prev, data);
@@ -1002,6 +1003,26 @@ export class RunMapper {
       type: event ?? stage ?? kind ?? 'notice',
       title: t('steps.unknownEvent'),
       summary: event ?? stage ?? kind ?? t('steps.unnamedEvent'),
+      at: this.offset(ts),
+      blocks: [],
+      ...this.rawOf(data),
+    });
+  }
+
+  private rowChecked(e: Event, ts: number, data: Data) {
+    const item = num(data.item);
+    const items = num(data.items);
+    const place =
+      item === undefined
+        ? undefined
+        : items === undefined
+          ? t('steps.rowItem', { item: item + 1 })
+          : t('steps.rowItemOf', { item: item + 1, items });
+    this.add({
+      id: `e${e.seq}`,
+      type: 'note',
+      title: t('steps.rowChecked'),
+      summary: [str(data.document), place].filter(Boolean).join(' · '),
       at: this.offset(ts),
       blocks: [],
       ...this.rawOf(data),
