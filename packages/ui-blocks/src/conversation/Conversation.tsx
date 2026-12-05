@@ -1,5 +1,6 @@
 import { Button, Card, Heading, Paragraph } from '@digdir/designsystemet-react';
 import { ArrowsCirclepathIcon, MagnifyingGlassIcon } from '@navikt/aksel-icons';
+import { useFormat } from '@genai/i18n/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Answer, type AnswerTarget } from '../answer/Answer.js';
 import { finishedText } from '../answer/copy.js';
@@ -248,6 +249,7 @@ export const Conversation = ({
   className,
 }: ConversationProps) => {
   const t = useT();
+  const f = useFormat();
   const plain = answerVariant === 'plain';
   // For the eye: the answer's own line, «… svarte:», still tells a screen reader who answered.
   const answerLabel =
@@ -308,7 +310,9 @@ export const Conversation = ({
   // that it is coming, each block once it is finished, and how it ended. Only answers seen on
   // their way: a thread read back says nothing. A failed answer is said by its own alert.
   const [announcement, setAnnouncement] = useState('');
-  const live = useRef(new Map<string, { status: string; finished: string }>());
+  const live = useRef(
+    new Map<string, { status: string; finished: string; readingSaid?: boolean }>(),
+  );
   const lastSeen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const turn = turns.at(-1);
@@ -344,6 +348,12 @@ export const Conversation = ({
       return;
     }
     if (turn.status === 'streaming') {
+      // Its files are read before the run: said once in words, while the line counts for the eye.
+      if (turn.reading?.documents.length && !known.readingSaid) {
+        known.readingSaid = true;
+        setAnnouncement(t('answer.readingFiles', { names: f.list([...turn.reading.documents]) }));
+        return;
+      }
       const finished = finishedText(turn.text);
       if (finished && finished !== known.finished) {
         known.finished = finished;
@@ -681,6 +691,7 @@ export const Conversation = ({
           closingQuestion={closingQuestion && !turn.plan}
           onRegenerate={onRegenerate && (() => regenerate(turn, question))}
           failure={turn.failure}
+          reading={turn.reading}
           actions={rowFor(turn)}
           assistantName={assistantName}
           headingLevel={headingLevel}

@@ -1,6 +1,7 @@
 import type {
   CapabilityDescriptor,
   EvaluationContext,
+  QuestionReading,
   Event,
   EventAudience,
   Input,
@@ -158,6 +159,8 @@ export interface InvokeOptions {
   maxOutputTokens?: number;
   /** Recorded for audit beside the input, never in it; the strategy does not receive it. */
   evaluation?: EvaluationContext;
+  /** The files the question waited on, recorded beside the input like `evaluation` (#1316). */
+  reading?: QuestionReading;
   environment?: string;
 }
 

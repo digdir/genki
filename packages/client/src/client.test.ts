@@ -771,6 +771,31 @@ describe('@genai/client streaming', () => {
     expect(answer.followUps).toEqual(['Hva med 2023?', 'Hvem målte?']);
   });
 
+  it('says the run has started when a stream that read its files first sends genai_task', async () => {
+    const { fetchFn } = recording(() =>
+      sse([
+        frame({}, { genai_reading: { documents: ['rapport.pdf'] } }),
+        frame({}, { genai_task: 'task-1' }),
+        frame({ content: 'Svar.' }),
+        { ...frame({}), choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      ]),
+    );
+
+    const events = [];
+    for await (const e of createClient({ baseUrl: 'http://api', fetch: fetchFn }).stream({
+      service: 's',
+      question: 'q',
+    }))
+      events.push(e);
+
+    expect(events.slice(0, 3)).toEqual([
+      { type: 'reading', documents: ['rapport.pdf'] },
+      { type: 'task', taskId: 'task-1' },
+      { type: 'text', text: 'Svar.' },
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: 'done', answer: { taskId: 'task-1' } });
+  });
+
   it('reads the searched files of an answer that is not streamed', async () => {
     const { fetchFn } = recording(() =>
       Response.json({

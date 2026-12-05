@@ -269,7 +269,7 @@ class Accumulator {
   searchedDocuments: SearchedDocument[] | undefined;
   followUps: string[] | undefined;
   constructor(
-    readonly taskId: string | undefined,
+    public taskId: string | undefined,
     readonly serviceVersion: number | undefined,
   ) {}
 
@@ -425,6 +425,12 @@ export const createClient = (options: ClientOptions) => {
       const reasoning = str(delta.reasoning_content);
       if (reasoning) yield { type: 'reasoning', text: reasoning };
       if (isRecord(chunk.genai_step)) yield { type: 'step', step: stepOf(chunk.genai_step) };
+      // A stream that read its files first sends the run's task once it starts (#1316).
+      const startedTask = str(chunk.genai_task);
+      if (startedTask && acc.taskId === undefined) {
+        acc.taskId = startedTask;
+        yield { type: 'task', taskId: startedTask };
+      }
       if (isRecord(chunk.genai_reading) && Array.isArray(chunk.genai_reading.documents)) {
         const documents = chunk.genai_reading.documents.filter(
           (name): name is string => typeof name === 'string',
