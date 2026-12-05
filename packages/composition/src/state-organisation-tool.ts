@@ -1,6 +1,7 @@
 import type { Figure } from '@genai/contracts';
-import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
+import { errorResult, type BuiltinTool, type Source, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
+import { both, lookupId, plainMarkdown, quoted, table } from './lookup-text.js';
 import type { ConfigEntryStore } from './config-store.js';
 import { accountsSource, latestAccounts, ministryOn } from './state-accounts.js';
 import { latestRegisterNames, type RegisterNames } from './state-register-names.js';
@@ -340,7 +341,7 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
         : found.length > maxFound
           ? `${found.length} units match; the first ${maxFound} are listed. Use a longer name.`
           : undefined;
-    return { view, units, ...(note ? { note } : {}) };
+    return { view, units, matches: found.length, ...(note ? { note } : {}) };
   };
 
   return {
@@ -396,11 +397,78 @@ export const stateOrganisationTool = (deps: StateOrganisationDeps): BuiltinTool<
               meta: { untrusted: true },
             },
           ],
+          sources: [organisationSource(args, result)],
         };
       } catch (error) {
         if (error instanceof Refusal) return errorResult(`state-organisation: ${error.message}`);
         throw error;
       }
+    },
+  };
+};
+
+type Named = Pick<Listed, 'orgnr' | 'name' | 'display' | 'abbreviation' | 'level'>;
+
+const nameOf = (u: Named) =>
+  `${u.display ?? u.name}${u.abbreviation ? ` (${u.abbreviation})` : ''}`;
+
+const unitTable = (units: Named[], language: 'nb' | 'en') => {
+  const deep = units.some((u) => (u.level ?? 1) > 1);
+  const head =
+    language === 'nb'
+      ? ['Navn', 'Org.nr', ...(deep ? ['Nivå'] : [])]
+      : ['Name', 'Org. no.', ...(deep ? ['Level'] : [])];
+  return table(
+    head,
+    units.map((u) => [nameOf(u), u.orgnr, ...(deep ? [String(u.level ?? 1)] : [])]),
+  );
+};
+
+/** The answer's source in «Kilder»: what was looked up, the units, and the register's cite and credit. */
+const organisationSource = (
+  args: Input,
+  result: { view: View; unit?: Named | undefined; units: Named[]; matches?: number },
+): Source => {
+  const { view, unit, units } = result;
+  const dated = (cite: string) => cite.replace(/^(Kilde|Source): /, '').replace(/\.$/, '');
+  const subject = both((l) => {
+    if (args.action === 'find') return quoted(args.name ?? '')[l];
+    if (args.action === 'over' && unit) return `${l === 'nb' ? 'over' : 'above'} ${nameOf(unit)}`;
+    if (unit) return `under ${nameOf(unit)}`;
+    return l === 'nb' ? 'statens øverste enheter' : "the state's top units";
+  });
+  const text = both((l) => {
+    if (args.action === 'over' && unit)
+      return [unit, ...units].map((u) => `${plainMarkdown(nameOf(u))} ${u.orgnr}`).join(' › ');
+    if (args.action === 'find') {
+      const count = result.matches ?? units.length;
+      const found = l === 'nb' ? `${count} treff` : `${count} ${count === 1 ? 'match' : 'matches'}`;
+      // A find lists at most maxFound units: the line says so when more matched.
+      const hits =
+        count > units.length
+          ? l === 'nb'
+            ? `${found}, de første ${units.length} vises`
+            : `${found}, the first ${units.length} shown`
+          : found;
+      const asked = quoted(args.name ?? '', true)[l];
+      return units.length ? `${asked}: ${hits}\n\n${unitTable(units, l)}` : `${asked}: ${hits}`;
+    }
+    return units.length ? unitTable(units, l) : l === 'nb' ? 'Ingen enheter.' : 'No units.';
+  });
+  const source = view.source === accountsSource ? `${accountsSource} (DFØ)` : view.source;
+  return {
+    id: lookupId('state-organisation', { ...args, as_of: view.asOf }),
+    url: view.credit.source,
+    lookup: {
+      source,
+      title: both((l) => `${dated(view.cite[l])}: ${subject[l]}`),
+      text,
+      cite: view.cite,
+      credit: {
+        text: { nb: view.credit.nb, en: view.credit.en },
+        licence: view.credit.licence,
+        url: view.credit.source,
+      },
     },
   };
 };

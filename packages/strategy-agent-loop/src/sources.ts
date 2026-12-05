@@ -19,6 +19,9 @@ export interface SourceRecord {
   publisher?: string;
   documentType?: string;
   tool?: string;
+  /** A tool source from a tool's own data, «Oppslag» in «Kilder» (#758). */
+  kind?: 'lookup';
+  credit?: { text: string; licence?: string; url?: string };
 }
 
 export interface Clarification {

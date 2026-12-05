@@ -1,6 +1,6 @@
 # 0082 Numbers tools over synced open data
 
-Status: proposed, 2026-12-03 (built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1`)
+Status: proposed, 2026-12-03 (built for the state accounts, `state-accounts@1`, and for Stortinget's cases and written questions, `stortinget@1`). Amended 2026-12-05: rule 4's source, period and credit are also the call's source in «Kilder», a lookup the answer cites as a tool source (issue 758, ADR 0084).
 
 Left: the net-budgeted agencies' files (`statsregnskapet_SRS_aar_*`) and Doffin, which can follow the pattern later. DFØ's and Stortinget's written answers on the licence (below). The innstillinger as searchable files (issue 1322).
 
@@ -25,7 +25,7 @@ A source of open figures reaches services through a built-in tool, built this wa
 1. **A stored copy synced by the worker.** The worker reads the source on one replica under a leader lease and keeps every row. A failed, short or changed-layout read leaves what is stored as it was.
 2. **Fixed filters and a lookup of codes.** The tool takes named filters with fixed shapes, groups by at most one of them, and offers an action that turns words into codes. No free SQL, and nothing the model sends becomes SQL.
 3. **Sums done by the tool.** The tool adds the numbers, exactly, and the model never does.
-4. **Source, period and credit in every answer,** with a line to cite it by and whether the figures are preliminary; an answer with figures also gives the filters and codes it used.
+4. **Source, period and credit in every answer,** with a line to cite it by and whether the figures are preliminary; an answer with figures also gives the filters and codes it used. A call that answers can also give a `lookup`, as the state accounts and state organisation tools do (`ToolResult.sources`): a title and Markdown text in bokmål and English with what was summed or looked up and the figures, then the cite line, and the credit in a field of its own. The agent loop makes it the call's tool source (ADR 0084): an answer cites it `[T1]`, which becomes `[N]` like an excerpt's, and «Kilder» lists it as «Oppslag», after the answer's other sources when the answer does not cite it. A refusal gives none. The answer still points at the figures under it with «(figur N)» (ADR 0085).
 5. **Open data any service may grant.** The tool knows no service; a service grants it in `spec.tools`.
 
 A later source (data.stortinget.no, Doffin) follows this and decides its own store by its own shape.
@@ -69,7 +69,7 @@ Two ministries, both from that year's own columns: `agency_ministry` is the mini
 
 Every answer carries the source (`Statsregnskapet (DFØ)`), the period, a cite line in bokmål and English, the NLOD credit to DFØ with links to the licence and statsregnskapet.dfo.no, and `preliminary` with a note for a year that is not final. A sum and a budget also carry the filters they applied and the codes they used, with their names (`codes_used`). A span that starts after the last stored month, or ends at a month after it, is refused too; a whole year that is not final gives what is stored so far. A year that is not stored is refused as "no data", never answered with 0 kr. An unknown filter or field is refused by the tool's strict input. Names are untrusted data for the model.
 
-The tool's text for the model is in English, like `state-organisation@1`; the cite and credit lines are in bokmål and English inside the answer. No i18n catalogue text was added.
+The tool's text for the model is in English, like `state-organisation@1`; the cite and credit lines are in bokmål and English inside the answer. The lookup's title and text are the tool's own words in bokmål and English, kept in the tool like its cite lines and its figures (ADR 0085), not in an i18n catalogue; the words «Kilder» draws around them («Oppslag», «Åpne dataene hos kilden», the footer) are in the sources block's catalogue.
 
 ### The licence
 

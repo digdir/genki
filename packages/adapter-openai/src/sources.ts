@@ -23,7 +23,35 @@ export interface SourceRecord {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  /** A source from a tool's own data, «Oppslag n» in «Kilder» (#758). */
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
+
+/** Whom a tool's data is credited to, in the answer's language, and under which licence. */
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
+}
+
+const creditOf = (raw: unknown): SourceCredit | undefined => {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { text, licence, url } = raw as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) return undefined;
+  return {
+    text,
+    ...(typeof licence === 'string' ? { licence } : {}),
+    ...(typeof url === 'string' ? { url } : {}),
+  };
+};
+
+/** A tool's source keeps its kind and credit through /v1 and the stored turn. */
+export const lookupOf = (record: { kind?: unknown; credit?: unknown }) => {
+  if (record.kind !== 'lookup') return {};
+  const credit = creditOf(record.credit);
+  return { kind: 'lookup' as const, ...(credit ? { credit } : {}) };
+};
 
 export interface OwuiSource {
   source: { name: string; id: string; url: string };
@@ -40,6 +68,8 @@ export interface OwuiSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
 
 export interface SourceExcerpt {
@@ -227,13 +257,18 @@ const byDocument = (records: SourceRecord[]) => {
 
 export const answerSourcesOf = (parts: Part[]): { cited: CitedRecord[]; retrieved: boolean } => {
   const cited = citedWithIndex(parts);
-  if (cited.length) return { cited, retrieved: false };
-  return {
-    cited: byDocument(sourcesOf(parts))
-      .slice(0, retrievedLimit)
-      .map((record) => ({ record })),
-    retrieved: true,
+  // A tool's data is listed after the other sources, whatever the answer cites (#758).
+  const lookupsAfter = (shown: CitedRecord[]) => {
+    const seen = new Set(shown.map((c) => c.record.document ?? c.record.chunkId));
+    return byDocument(sourcesOf(parts).filter((r) => r.kind === 'lookup'))
+      .filter((r) => !seen.has(r.document ?? r.chunkId))
+      .map((record) => ({ record }));
   };
+  if (cited.length) return { cited: [...cited, ...lookupsAfter(cited)], retrieved: false };
+  const retrieved = byDocument(sourcesOf(parts).filter((r) => r.kind !== 'lookup'))
+    .slice(0, retrievedLimit)
+    .map((record) => ({ record }));
+  return { cited: [...retrieved, ...lookupsAfter(retrieved)], retrieved: true };
 };
 
 export const FIELDS_MIME = 'application/json';
@@ -336,6 +371,7 @@ export const citationBundle = (
       text: r.text,
       excerpt: excerptOf(r.text),
       provenance: provenanceOf(r),
+      lookup: lookupOf(r),
       publicUrl: openable(publicSourceUrl(r)),
       documentId: r.document,
       excerpts: excerptsOf(r, pool, excerptMarkers),
@@ -368,6 +404,7 @@ export const citationBundle = (
       excerpts: r.excerpts,
       ...(r.markers === undefined ? {} : { markers: r.markers }),
       ...r.provenance,
+      ...r.lookup,
     })),
   };
 };
