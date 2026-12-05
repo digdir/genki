@@ -255,7 +255,7 @@ A project groups the caller's own conversations under a name and a goal. On each
 
 #### A project's own documents («Egne dokumenter»)
 
-A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
+A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`) and its technique searches, and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
 
 | Call                                              | Body                                    | Answer                                    |
 | ------------------------------------------------- | --------------------------------------- | ----------------------------------------- |
