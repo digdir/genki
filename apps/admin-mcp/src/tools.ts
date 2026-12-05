@@ -68,6 +68,13 @@ interface Overview {
   versions: Version[];
 }
 
+interface Testutgave {
+  revision: number;
+  definition: Definition;
+  files: Record<string, string>;
+  baseVersion: number | null;
+}
+
 interface Problem {
   path?: string;
   message: string;
@@ -238,6 +245,12 @@ const published = async (client: GenkiClient, id: string) => {
   }
 };
 
+const testutgaveOf = (client: GenkiClient, id: string) =>
+  client.request<Testutgave | null>(
+    'GET',
+    `${tenantPath(client.tenant)}/services/${segment(id)}/draft`,
+  );
+
 const read = (client: GenkiClient, yaml: string) => {
   let definition: Definition;
   try {
@@ -366,19 +379,32 @@ const getService = tool({
   name: 'get_service',
   title: 'Read a service definition',
   description:
-    'Read a service definition as YAML, its prompt files, version history and who called it lately. Without a version it reads the latest published one. The YAML is the stored definition, with defaults filled in.',
+    'Read a service definition as YAML, its prompt files, version history and who called it lately. Without a version it reads the latest published one; with testutgave: true, the testutgave, the unpublished draft publish_definition saves into. The YAML is the stored definition, with defaults filled in.',
   kind: 'read',
   args: z.strictObject({
     id: z.string().min(1).describe('The service id, from list_services'),
     version: z.number().int().positive().optional().describe('A published version'),
+    testutgave: z
+      .boolean()
+      .optional()
+      .describe('true reads the testutgave instead of a published version'),
   }),
-  run: async ({ client }, { id, version }) => {
+  run: async ({ client }, { id, version, testutgave }) => {
     const overview = await published(client, id);
     if (!overview) return fail(`There is no service ${id}. Use list_services to find the id.`);
-    const chosen =
-      version === undefined
+    if (testutgave && version !== undefined)
+      return fail('Give either version or testutgave: true, not both.');
+    const draft = testutgave ? await testutgaveOf(client, id) : null;
+    const chosen = draft
+      ? { ...draft, version: draft.baseVersion ?? overview.latest.version }
+      : version === undefined
         ? overview.latest
         : await client.request<Published>('GET', `${servicePath(client, id)}/versions/${version}`);
+    const heading = !testutgave
+      ? `Version ${chosen.version} of ${id}.`
+      : draft
+        ? `The testutgave of ${id}, unpublished changes on version ${chosen.version}.`
+        : `The testutgave of ${id} has nothing unpublished: it is version ${chosen.version}.`;
     const history = overview.versions
       .map(
         (v) =>
@@ -401,10 +427,11 @@ const getService = tool({
         ? callers.map((c) => `- ${c.who}: ${c.runs}`).join('\n')
         : '- nobody yet';
     return {
-      text: `Version ${chosen.version} of ${id}.\n${untrusted(`${stringify(chosen.definition)}${files ? `\nFiles:\n${files}\n` : ''}\nVersions:\n${history}\n\nCalled by, in the last ${runs?.length ?? 0} runs:\n${calledBy}`)}`,
+      text: `${heading}\n${untrusted(`${stringify(chosen.definition)}${files ? `\nFiles:\n${files}\n` : ''}\nVersions:\n${history}\n\nCalled by, in the last ${runs?.length ?? 0} runs:\n${calledBy}`)}`,
       data: {
         id,
         version: chosen.version,
+        testutgave: Boolean(testutgave),
         definition: chosen.definition,
         files: chosen.files,
         versions: overview.versions,
@@ -593,39 +620,30 @@ const riskOf = (definition: Definition | undefined) =>
     riskConfirmation: definition?.spec?.riskConfirmation,
   });
 
-interface Placement {
-  name: string;
-  version: number | null;
-  followsPublishes: boolean;
-}
+const pathOf = (change: string) => change.slice(0, change.indexOf(': '));
 
-const production = 'prod';
-
-const placementsOf = async (client: GenkiClient, id: string) =>
-  (
-    await client.request<{ environments: Placement[] }>(
-      'GET',
-      `${tenantPath(client.tenant)}/services/${segment(id)}/environments`,
-    )
-  ).environments;
-
-const whereItWent = (version: number, environments: Placement[]) => {
-  const inUse = environments.find((e) => e.name === production);
-  if (!inUse || inUse.followsPublishes)
-    return 'It is the first version, so it is also the one in use («I bruk»).';
-  const testing = environments
-    .filter((e) => e.name !== production && e.version === version)
-    .map((e) => e.name);
-  if (testing.length === 0)
-    return `No environment follows publishes, so none runs version ${version} yet. Users still have version ${inUse.version} («I bruk»).`;
-  return `It went to the testutgave (${testing.join(', ')}). Users still have version ${inUse.version} («I bruk») until someone publishes it from the portal.`;
+const undoneBy = (
+  inUse: Published,
+  testutgave: Testutgave,
+  next: Pick<Testutgave, 'definition' | 'files'>,
+) => {
+  const pending = new Set(
+    changedPaths(
+      { definition: inUse.definition, files: inUse.files },
+      { definition: testutgave.definition, files: testutgave.files },
+    ).map(pathOf),
+  );
+  return changedPaths(
+    { definition: testutgave.definition, files: testutgave.files },
+    { definition: next.definition, files: next.files },
+  ).filter((c) => pending.has(pathOf(c)));
 };
 
 const publishDefinition = tool({
   name: 'publish_definition',
-  title: 'Publish a definition',
+  title: 'Save a definition to the testutgave',
   description:
-    'Publish a definition as the next version to the testutgave (test), after validating it. Users keep the version in use («I bruk») until a person publishes it from the portal; this tool never changes what users have, and refuses a service without a testutgave. Only when the person has asked for this change. Needs a reason that says what changed and why; it is shown in the version history and Logg, marked as made through a coding agent. The usual rights and quality gates apply. A new service with a risk class above minimal, or a change to riskClass or riskConfirmation, must be confirmed by a person in the portal: this tool refuses it and gives the link.',
+    "Save a definition into the service's testutgave, after validating it. The testutgave is the service's unpublished draft, the same one a person edits and publishes in the portal; users keep the version in use («I bruk») until a person publishes it there, so this tool never changes what users have. Refused when it would undo unpublished changes already in the testutgave: read it with get_service and testutgave: true, and change that. Only when the person has asked for this change. Needs a reason that says what changed and why; it is shown in Logg, marked as made through a coding agent. A new service (newService: true) is published as version 1, since nobody uses it yet. A new service with a risk class above minimal, or a change to riskClass or riskConfirmation, must be confirmed by a person in the portal: this tool refuses it and gives the link.",
   kind: 'write',
   args: z.strictObject({
     yaml: z.string().min(1).describe('The whole definition as YAML'),
@@ -635,7 +653,7 @@ const publishDefinition = tool({
       .boolean()
       .optional()
       .describe(
-        'true for a new service, as from new_service_template: publishes only a version 1, and is refused when another service, archived ones too, has metadata.id. Leave out to publish the next version of a service',
+        'true for a new service, as from new_service_template: publishes only a version 1, and is refused when another service, archived ones too, has metadata.id. Leave out to save into the testutgave of a service',
       ),
   }),
   run: async ({ client }, { yaml, files, reason, newService }) => {
@@ -653,47 +671,71 @@ const publishDefinition = tool({
       return fail(
         `Not published: the service ${parsed.id} already exists. Give the new service another metadata.id.`,
       );
-    const risky = before
-      ? riskOf(before.latest.definition) !== riskOf(parsed.definition)
+    const toTestutgave = before !== undefined && parsed.definition.kind === 'Service';
+    const testutgave = toTestutgave ? await testutgaveOf(client, parsed.id) : null;
+    const current = testutgave ?? before?.latest;
+    const risky = current
+      ? riskOf(current.definition) !== riskOf(parsed.definition)
       : parsed.definition.spec?.riskClass !== 'minimal' ||
         parsed.definition.spec?.riskConfirmation !== undefined;
     if (risky)
       return fail(
-        `Not published: the risk class or its confirmation is new or changed, and a person must confirm it in the portal${link ? `: ${link}` : ''}. Publish the other changes without touching riskClass and riskConfirmation, or ask the person to publish there.`,
+        `Not ${toTestutgave ? 'saved' : 'published'}: the risk class or its confirmation is new or changed, and a person must confirm it in the portal${link ? `: ${link}` : ''}. Leave riskClass and riskConfirmation as they are, or ask the person to make the change there.`,
       );
     const checked = await validate(client, yaml, files);
     if (!checked.valid)
       return fail(
-        `Not published, the definition is not valid:\n${await describeInvalid(client, checked.errors)}`,
+        `Not ${toTestutgave ? 'saved' : 'published'}, the definition is not valid:\n${await describeInvalid(client, checked.errors)}`,
         { errors: checked.errors },
       );
-    const service = parsed.definition.kind === 'Service';
-    const environments = service && before ? await placementsOf(client, parsed.id) : [];
-    if (environments.find((e) => e.name === production)?.followsPublishes)
-      return fail(
-        `Not published: ${parsed.id} has no testutgave, so a publish would reach its users at once. A coding agent changes only the testutgave: ask the person to add a test edition in the portal${link ? `: ${link}` : ''}, then publish again.`,
-      );
     try {
-      const result = await client.request<{
-        id: string;
-        version: number;
-        environments?: Placement[];
-      }>('POST', '/definitions', {
+      if (before && toTestutgave) {
+        const next = { definition: parsed.definition, files: files ?? {} };
+        const undone = testutgave ? undoneBy(before.latest, testutgave, next) : [];
+        if (undone.length)
+          return fail(
+            `Not saved: the testutgave of ${parsed.id} has unpublished changes this definition would undo:\n${untrusted(undone.map((c) => `- ${c}`).join('\n'))}\nRead it with get_service and testutgave: true, make your change on that, and save again.`,
+            { undone },
+          );
+        const saved = await client.request<Testutgave>(
+          'PUT',
+          `${tenantPath(client.tenant)}/services/${segment(parsed.id)}/draft`,
+          {
+            body: {
+              definition: parsed.definition,
+              files: next.files,
+              baseVersion: before.latest.version,
+              ...(testutgave ? { revision: testutgave.revision } : {}),
+            },
+            reason: markedReason(reason),
+          },
+        );
+        const changes = changedPaths(current?.definition, parsed.definition);
+        const publishLink = portalLink(client, parsed.id, 'setup/publish');
+        return {
+          text: `Saved to the testutgave of ${parsed.id}, its unpublished draft. Users keep version ${before.latest.version} («I bruk») until a person publishes the testutgave in the portal${publishLink ? `: ${publishLink}` : ''}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : '\nNothing changed in the testutgave.'}`,
+          data: {
+            id: parsed.id,
+            savedTo: 'testutgave',
+            revision: saved.revision,
+            inUse: before.latest.version,
+            changes,
+          },
+        };
+      }
+      const result = await client.request<{ id: string; version: number }>('POST', '/definitions', {
         body: { ...definitionBody(yaml, files), ...(newService ? { newService } : {}) },
         reason: markedReason(reason),
       });
-      const placed =
-        result.environments ??
-        (service ? await placementsOf(client, result.id).catch(() => []) : []);
       const changes = before ? changedPaths(before.latest.definition, parsed.definition) : [];
       return {
-        text: `Published ${result.id} version ${result.version}.${placed.length ? ` ${whereItWent(result.version, placed)}` : ''}${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : ''}${link ? `\n${link}` : ''}`,
-        data: { id: result.id, version: result.version, changes, environments: placed },
+        text: `Published ${result.id} version ${result.version}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : ''}${link ? `\n${link}` : ''}`,
+        data: { id: result.id, version: result.version, changes },
       };
     } catch (error) {
       if (error instanceof GenkiError)
         return fail(
-          `Not published:\n${messageOf(error)}${link ? `\nA person can look at it in the portal: ${link}` : ''}`,
+          `Not ${toTestutgave ? 'saved' : 'published'}:\n${messageOf(error)}${link ? `\nA person can look at it in the portal: ${link}` : ''}`,
           { status: error.status },
         );
       throw error;

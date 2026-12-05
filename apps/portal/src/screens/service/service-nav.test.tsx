@@ -121,7 +121,7 @@ describe('the Teknisk side menu', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Logg 412 i dag',
       'API-nøkler og kanaler 2 aktive',
-      'Testutgave og i bruk 2',
+      'Utgaver i bruk 2',
       'Massekjøring 1 pågår',
       'Teknisk tekst (YAML)',
     ]);

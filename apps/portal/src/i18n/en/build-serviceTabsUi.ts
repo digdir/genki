@@ -313,7 +313,7 @@ export const serviceTabsUi = {
     diffCounts: '{added} lines added, {removed} removed',
     diffLabel: 'Changes',
     savedAt: 'Saved {when}',
-    noEnvironments: 'The service has no test edition and no edition in use.',
+    noEnvironments: 'The service has no edition in use.',
     versionsEmptyTitle: 'No editions yet',
     versionsEmptyBody: 'The editions show here once the service is published for the first time.',
     yamlEmptyTitle: 'No technical text yet',
