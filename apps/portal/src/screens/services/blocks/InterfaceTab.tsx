@@ -11,7 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { ApiClient } from '../../../api';
 import { useT } from '../../../i18n';
 import { useServiceAddress } from '../../service/service-address';
-import { conversationFilesOf, type ConversationFiles } from './BlocksPanel';
+import {
+  conversationFilesOf,
+  type ConversationFiles,
+  type KeptDocumentsChange,
+} from './BlocksPanel';
 import { BlocksFullscreen, BlocksStep, useBlocksState } from './BlocksStep';
 import { draftChannels } from './channels';
 import { usePreviewTheme } from './previewTheme';
@@ -43,6 +47,7 @@ export const InterfaceTab = ({
   narrow,
   onLayout,
   onConversationFiles,
+  onKeptDocuments,
   fullscreen,
   backHref,
   adding,
@@ -66,6 +71,8 @@ export const InterfaceTab = ({
   onLayout?: ((layout: AssistantLayout) => void) | undefined;
   /** Writes Chat's files switch into the draft (`spec.uploads.conversation`, #1170). */
   onConversationFiles?: ((on: boolean) => void) | undefined;
+  /** Writes the switches for documents a person keeps (`spec.uploads.kept`, `projectDocuments`, #1374). */
+  onKeptDocuments?: ((next: KeptDocumentsChange) => void) | undefined;
   /** The preview on its own, larger. */
   fullscreen: boolean;
   backHref: string;
@@ -176,7 +183,9 @@ export const InterfaceTab = ({
       pinned={pinned}
       readOnly={readOnly}
       conversationFiles={
-        onConversationFiles ? conversationFilesOf(definition, onConversationFiles) : undefined
+        onConversationFiles
+          ? conversationFilesOf(definition, onConversationFiles, onKeptDocuments)
+          : undefined
       }
       refs={
         actions ? (

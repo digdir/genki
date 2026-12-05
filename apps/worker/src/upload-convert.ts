@@ -12,6 +12,7 @@ import {
   uploadFolder,
   uploadPartsName,
   uploadReadingName,
+  uploadTitleName,
   uploadTookName,
   uploadWaitMs,
   type QueueWork,
@@ -59,6 +60,11 @@ export interface UploadConvertDeps {
    * the text layer or mammoth read has none.
    */
   parts?: (output: Uint8Array, bytes: Uint8Array) => Promise<ConversionUnit[] | undefined>;
+  /**
+   * A PDF's own Title from its metadata, kept beside the upload so the intake names the file by it
+   * when it is a real one (#1377 Q4). Never logged: a title can name a person (ADR 0077).
+   */
+  pdfTitle?: (bytes: Uint8Array) => Promise<string | undefined>;
 }
 
 /** The parts' path in the upload's folder, beside its reading, so they go with the upload. */
@@ -255,16 +261,29 @@ export const uploadConvertWork = (deps: UploadConvertDeps): QueueWork =>
           new TextEncoder().encode(JSON.stringify({ derivation: 'docling-parts', units })),
           'application/json',
         );
+      // Written before the reading too, and only for a PDF that gave text: its name is read with it.
+      const titleKey = { tenant, path: `${folder}/${uploadTitleName}` };
+      const title =
+        !('refused' in reading) && deps.pdfTitle && isPdf(stored.body)
+          ? await deps.pdfTitle(stored.body).catch(() => undefined)
+          : undefined;
+      if (title)
+        await deps.blobs.put(
+          titleKey,
+          new TextEncoder().encode(JSON.stringify({ title })),
+          'application/json',
+        );
       await deps.blobs.put(
         readingKey,
         new TextEncoder().encode(JSON.stringify(reading)),
         'application/json',
       );
-      // A conversation deleted while the file was read keeps none of its text, nor its parts.
+      // A conversation deleted while the file was read keeps none of its text, parts or title.
       if (!(await deps.blobs.head({ tenant, path: upload.path }))) {
         await deps.blobs.delete(readingKey);
         await deps.blobs.delete(tookKey);
         await deps.blobs.delete({ tenant, path: `${folder}/${uploadPartsName}` });
+        await deps.blobs.delete(titleKey);
         return;
       }
       deps.log?.('upload read', {

@@ -89,6 +89,8 @@ import {
   type SkillFinder,
   flowSearchesFiles,
   flowSubflows,
+  keepsOwnDocuments,
+  projectDocumentsOn,
   strategySearchesFiles,
   takesConversationFiles,
 } from '@genai/definitions';
@@ -106,6 +108,9 @@ import {
   retrievalRecall,
   trajectoryChecks,
   trajectoryId,
+  researchChecks,
+  researchChecksId,
+  researchGates,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -868,6 +873,7 @@ export const defaultGates = new Map<string, Gate>([
       mode: 'report',
     } as Gate,
   ]),
+  ...researchGates,
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1536,6 +1542,7 @@ export const createPlatform = async (input: PlatformInput) => {
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
+      [researchChecksId, researchChecks()],
       ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
@@ -3510,15 +3517,21 @@ export const createPlatform = async (input: PlatformInput) => {
             entry.environment ?? productionEnvironment,
           );
           const spec = (found?.definition as Pick<ServiceDefinition, 'spec'> | undefined)?.spec;
+          const keptSearched = strategySearchesFiles(spec?.strategy.id);
           return {
             ...shown,
             theme,
             blocks,
             looks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
-            // «Egne dokumenter» in a project only where the service searches them (#1188, ADR 0053).
-            ...(input.kept && spec?.uploads?.kept
+            // «Dine dokumenter» only where the service keeps them (`uploads.kept`), and «Egne
+            // dokumenter» in a project only where it searches them (#1188, #1374, ADR 0053); neither
+            // where the technique searches nothing, as the portal shows them off there (#1374 Q2).
+            ...(input.kept && keptSearched && keepsOwnDocuments(spec)
               ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
+              : {}),
+            ...(input.kept && keptSearched && projectDocumentsOn(spec)
+              ? { projectDocuments: { maxBytes: uploadLimits.maxBytes } }
               : {}),
           };
         },

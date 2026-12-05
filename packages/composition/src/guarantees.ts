@@ -282,6 +282,16 @@ async function* enforced(
   const residency = bound.technique.residency;
   const scoped: InvocationContext = {
     ...ctx,
+    budget: {
+      charge: (usage, model) => ctx.budget.charge(usage, model),
+      remaining: () => {
+        const left = ctx.budget.remaining();
+        if (cap === undefined) return left;
+        const own = cap - spent;
+        const kernel = left?.costMicroNok;
+        return { ...left, costMicroNok: kernel === undefined ? own : Math.min(kernel, own) };
+      },
+    },
     signal: AbortSignal.any([ctx.signal, stop.signal]),
     use: <P>(...[port, ref, use]: Parameters<InvocationContext['use']>) =>
       ctx.use<P>(

@@ -883,6 +883,27 @@ describe("/v1 frontend contract: a source's document type", () => {
   });
 });
 
+describe("/v1 frontend contract: a source of the person's own file", () => {
+  afterEach(() => {
+    pool = chunks;
+  });
+
+  it("a reopened conversation's source still says it is the person's own file (#1377)", async () => {
+    pool = chunks.map((c) => (c.document === 'd1' ? { ...c, own: 'kept' as const } : c));
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: { own?: string }[];
+    };
+
+    expect(body.sources.map((s) => s.own)).toEqual(['kept', undefined]);
+    expect(stored.get('conv-1')?.[1]?.sources?.map((s) => (s as { own?: string }).own)).toEqual([
+      'kept',
+      undefined,
+    ]);
+  });
+});
+
 describe("/v1 frontend contract: a source's publisher", () => {
   afterEach(() => {
     pool = chunks;

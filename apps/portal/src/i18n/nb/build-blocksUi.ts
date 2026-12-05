@@ -33,6 +33,17 @@ export const blocksUi = {
     filesWhole:
       'Personen kan laste opp dokumenter med spørsmålet. Teknikken søker ikke i filer, så et dokument som er for langt til å leses helt, blir avvist.',
     filesRemote: 'Ikke mulig: tjenesten svarer fra et annet system, som ikke får filene.',
+    keptOwn: 'Brukernes egne dokumenter',
+    keptOwnHelp:
+      'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
+    keptProjects: 'Dokumenter i prosjekter',
+    keptProjectsHelp:
+      'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter.',
+    keptNotSearched:
+      'Brukernes egne dokumenter og Dokumenter i prosjekter: Av. Teknikken søker ikke, så den kan ikke søke i dokumenter personen har lagret.',
+    projectsNeedDocuments:
+      'Prosjektene får «Egne dokumenter» når «Dokumenter i prosjekter» er på under Valg for Samtale.',
+    keptNoSearch: 'Ikke mulig: teknikken søker ikke.',
     optionsFor: 'Valg for {block}',
     templatesIntro:
       'En struktur er en vanlig sammensetning av designelementene. Den fyller feltene i forhåndsvisningen, og du kan bygge videre med designelementene. Å bytte struktur erstatter oppsettet du har nå.',

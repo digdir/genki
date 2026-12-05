@@ -34,6 +34,17 @@ export const blocksUi = {
       'The person can upload documents with the question. This technique does not search files, so a document too long to read whole is refused.',
     filesRemote:
       'Not possible: the service answers from another system, which does not get the files.',
+    keptOwn: "Users' own documents",
+    keptOwnHelp:
+      'Each signed-in person can keep their own documents under «Your documents». The service searches them only when the person asks in the published service, not in Try. Only the person sees the documents, and they are the same in every service in the organisation that has this on.',
+    keptProjects: 'Documents in projects',
+    keptProjectsHelp:
+      "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's conversations, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects.",
+    keptNotSearched:
+      "Users' own documents and Documents in projects: Off. This technique does not search, so it cannot search documents the person has kept.",
+    projectsNeedDocuments:
+      'The projects get «Own documents» when «Documents in projects» is on under Options for Chat.',
+    keptNoSearch: 'Not possible: this technique does not search.',
     optionsFor: 'Options for {block}',
     templatesIntro:
       'A structure is a common combination of the design elements. It fills the areas in the preview, and you can keep building with the design elements. Changing structure replaces the layout you have now.',

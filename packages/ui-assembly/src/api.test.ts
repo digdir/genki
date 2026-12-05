@@ -809,6 +809,18 @@ describe('a source from the wire', () => {
     expect(sourceFromWire(raw).excerpts.map((excerpt) => excerpt.chunkId)).toEqual(ids);
   });
 
+  it("reads whether a source is the person's own file, and nothing else in that field (#1377)", () => {
+    const own = (value: unknown) =>
+      sourceFromWire({ title: 'x', own: value, excerpts: [] } as never).own;
+
+    expect([own('conversation'), own('kept'), own('dataset'), own(undefined)]).toEqual([
+      'conversation',
+      'kept',
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('keeps the minted ids of two sources without a document id apart, by their place', () => {
     const raw = { title: 'Uten nummer', excerpts: [{ text: 'Et utdrag.' }] };
     const first = sourceFromWire(raw, undefined, 0).excerpts[0]?.chunkId;

@@ -10,7 +10,12 @@ import {
   ValidationMessage,
 } from '@digdir/designsystemet-react';
 import type { ComponentProps, ReactNode } from 'react';
-import { strategySearchesFiles, takesConversationFiles } from '@genai/definitions/uploads';
+import {
+  keepsOwnDocuments,
+  projectDocumentsOn,
+  strategySearchesFiles,
+  takesConversationFiles,
+} from '@genai/definitions/uploads';
 import type { CatalogModel } from '../../api/models';
 import { useModelText } from '../../components/model-text';
 import type { OutputKind, ServiceSpec } from '../../data/service-definition';
@@ -21,6 +26,7 @@ import {
   inputChoices,
   languageModeOf,
   withConversationFiles,
+  withKeptDocuments,
   withExamples,
   withFallback,
   withInputChoice,
@@ -98,6 +104,33 @@ const DraftRow = ({
 
 const MoreRow = ({ draft, ...props }: ComponentProps<typeof SetupRow> & { draft: boolean }) =>
   draft ? <DraftRow {...props} /> : <SetupRow {...props} />;
+
+/** «Brukernes egne dokumenter» and «Dokumenter i prosjekter», as in Utforming (#1374). */
+const keptRows = [
+  {
+    key: 'keptOwn',
+    label: 'builderBlocks.keptOwn',
+    help: 'builderBlocks.keptOwnHelp',
+    on: keepsOwnDocuments,
+  },
+  {
+    key: 'keptProjects',
+    label: 'builderBlocks.keptProjects',
+    help: 'builderBlocks.keptProjectsHelp',
+    on: projectDocumentsOn,
+  },
+] as const satisfies readonly {
+  key: string;
+  label: PlainKey;
+  help: PlainKey;
+  on: (spec: ServiceSpec) => boolean;
+}[];
+
+/** Both switches as the draft has them, with one turned over: either writes both fields. */
+const flipped = (spec: ServiceSpec, key: (typeof keptRows)[number]['key']) => ({
+  own: keepsOwnDocuments(spec) !== (key === 'keptOwn'),
+  projects: projectDocumentsOn(spec) !== (key === 'keptProjects'),
+});
 
 const inputIds = Object.keys(inputChoices) as InputChoice[];
 const outputIds = Object.keys(outputKeys) as OutputKind[];
@@ -193,6 +226,37 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
               }
             : {})}
         />
+        {keptRows.map(({ key, label, help, on }) => (
+          <MoreRow
+            key={key}
+            draft={isNew}
+            rowKey={key}
+            label={t(label)}
+            value={searches ? onOff(on(s)) : t('v3Setup.off')}
+            meta={searches ? undefined : t('builderBlocks.keptNoSearch')}
+            inUseValue={
+              inUse
+                ? strategySearchesFiles(inUse.spec.strategy.id)
+                  ? onOff(on(inUse.spec))
+                  : t('v3Setup.off')
+                : undefined
+            }
+            {...(searches
+              ? {
+                  editor: (
+                    <Switch
+                      label={t(label)}
+                      description={t(help)}
+                      checked={on(s)}
+                      onChange={() =>
+                        patch((cur) => withKeptDocuments(cur.spec, flipped(cur.spec, key)))
+                      }
+                    />
+                  ),
+                }
+              : {})}
+          />
+        ))}
         <MoreRow
           draft={isNew}
           rowKey="input"

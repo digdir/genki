@@ -1,6 +1,7 @@
 export * from './chunk-document.js';
 export * from './parts-section.js';
 export * from './document-pieces.js';
+export * from './document-name.js';
 export * from './parts-unit.js';
 export * from './chunking.js';
 export * from './converter.js';

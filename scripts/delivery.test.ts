@@ -928,6 +928,61 @@ describe('the weekly window', () => {
     expect(sections?.sections).toEqual([{ heading: '', points: [first] }]);
     expect(sections?.tooLong).toBe(1);
   });
+
+  it('tells the weekly prompt to say teknikk and never oppskrift or arbeidsmåte', () => {
+    const { system } = weeklyPrompt([]);
+    expect(system).toMatch(/teknikk.*aldri «oppskrift» eller «arbeidsmåte»/);
+  });
+
+  it('counts a rewrite only for a point that is kept and a service that is known', () => {
+    const points = Array.from({ length: 9 }, (_, i) => `Punkt ${i} nevner en oppskrift.`);
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: [{ heading: 'Nytt', points }],
+        services: [
+          { name: 'KA', points: ['KA har en oppskrift.'] },
+          { name: 'Ukjent', points: ['Ukjent har en oppskrift.'] },
+        ],
+      }),
+      ['KA'],
+    );
+    expect(answer?.sections[0]?.points).toHaveLength(6);
+    expect(answer?.rewritten).toBe(6 + 1);
+    expect(Object.keys(answer?.services ?? {})).toEqual(['KA']);
+  });
+
+  it('rewrites the retired words oppskrift and arbeidsmåte to teknikk, keeps case, and counts the points', () => {
+    const answer = parseWeekly(
+      JSON.stringify({
+        sections: [
+          {
+            heading: 'Oppskrifter',
+            points: [
+              'En ny katalog med oppskrifter er klar.',
+              'Oppskriften og oppskriftene vises, og ARBEIDSMÅTEN også.',
+              'Hver arbeidsmåte kan byttes, og arbeidsmåtene er listet.',
+              'Ingenting gammelt her.',
+              'Tjenesteoppskriften, en standardarbeidsmåte og oppskriftskatalogen byttes, men samarbeidsmåte står.',
+            ],
+          },
+        ],
+        services: [{ name: 'KA', points: ['KA bruker en arbeidsmåte.'] }],
+      }),
+      ['KA'],
+    );
+    expect(answer?.sections[0]).toEqual({
+      heading: 'Teknikker',
+      points: [
+        'En ny katalog med teknikker er klar.',
+        'Teknikken og teknikkene vises, og TEKNIKKEN også.',
+        'Hver teknikk kan byttes, og teknikkene er listet.',
+        'Ingenting gammelt her.',
+        'Tjenesteteknikken, en standardteknikk og teknikkatalogen byttes, men samarbeidsmåte står.',
+      ],
+    });
+    expect(answer?.services.KA).toEqual(['KA bruker en teknikk.']);
+    expect(answer?.rewritten).toBe(6);
+  });
 });
 
 describe('untrusted text', () => {

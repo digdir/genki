@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadLayout } from './host.js';
+import { keptPlacesOf, loadLayout } from './host.js';
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
@@ -24,5 +24,26 @@ describe('the interface the host reads', () => {
     expect(
       (await loadLayout(genki({ ownDocuments: { maxBytes: 'mye' } }), 'ka', {}))?.ownDocuments,
     ).toBeUndefined();
+  });
+
+  it("the hosted app shows «Dine dokumenter» and a project's «Egne dokumenter» each from its own key", async () => {
+    const limit = { maxBytes: 10_485_760 };
+    const projectsOnly = await loadLayout(genki({ projectDocuments: limit }), 'ka', {});
+    expect(projectsOnly?.projectDocuments).toEqual(limit);
+    expect(projectsOnly?.ownDocuments).toBeUndefined();
+
+    const api = {
+      projects: { list: 'projects' },
+      projectDocuments: (l: { maxBytes: number }) => ({ project: l.maxBytes }),
+      keptDocuments: (l: { maxBytes: number }) => ({ own: l.maxBytes }),
+    };
+    expect(keptPlacesOf(api, { projectDocuments: limit })).toEqual({
+      projects: { list: 'projects', documents: { project: limit.maxBytes } },
+      keptDocuments: undefined,
+    });
+    expect(keptPlacesOf(api, { ownDocuments: limit })).toEqual({
+      projects: { list: 'projects' },
+      keptDocuments: { own: limit.maxBytes },
+    });
   });
 });

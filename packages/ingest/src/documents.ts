@@ -12,6 +12,7 @@ import {
   type DocumentFile,
 } from './converter.js';
 import { htmlMeta, type HtmlMeta } from './html-meta.js';
+import { labelFields, selectFields } from './html-fields.js';
 import { htmlToPage, type ContentExtractor } from './html.js';
 import type { SkipReason } from './pipeline.js';
 
@@ -106,7 +107,24 @@ export interface ReadDocumentOptions {
   textExtensions?: readonly string[];
   /** The meta tags an HTML file gives as fields, with its canonical link (issue 1283). */
   meta?: readonly string[];
+  /** Field names for the labels an HTML file prints next to its values (issue 1307). */
+  labels?: Readonly<Record<string, string>>;
+  /** Field names for CSS selectors whose first match's text is the value (issue 1307). */
+  select?: Readonly<Record<string, string>>;
 }
+
+/** The fields an HTML file gives: its named meta tags, labels and selectors. */
+const pageMeta = (html: string, options: ReadDocumentOptions): HtmlMeta | undefined => {
+  const { meta = [], labels = {}, select = {} } = options;
+  if (meta.length === 0 && Object.keys(labels).length === 0 && Object.keys(select).length === 0)
+    return undefined;
+  // The canonical link becomes an upload's url only when the source lists meta (issue 1283).
+  const { canonical, fields } = htmlMeta(html, meta);
+  return {
+    ...(meta.length > 0 && canonical ? { canonical } : {}),
+    fields: { ...fields, ...labelFields(html, labels), ...selectFields(html, select) },
+  };
+};
 
 /** A name's extension as `readDocument` reads it: `.xhtml` is HTML (issue 1306). */
 const extensionKinds: Record<string, string> = { '.xhtml': '.html' };
@@ -126,9 +144,10 @@ export const readDocument = async (
     if (kind === '.html' || kind === '.htm') {
       const html = new TextDecoder().decode(file.bytes);
       const page = htmlToPage(html, options.extract ? { extract: options.extract } : {});
+      const meta = pageMeta(html, options);
       const title = {
         ...(page.title ? { title: page.title } : {}),
-        ...(options.meta && options.meta.length > 0 ? { meta: htmlMeta(html, options.meta) } : {}),
+        ...(meta ? { meta } : {}),
       };
       // A generation whose recipe names `html-parts` reads the page's parts (issue 1306); a page
       // whose parts were refused is read as text, for the heading split.

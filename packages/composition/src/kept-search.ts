@@ -1,3 +1,4 @@
+import { keepsOwnDocuments, projectDocumentsOn, searchesKeptDocuments } from '@genai/definitions';
 import { keptLoginOf, type KeptDocumentStore, type KeptLogin } from '@genai/jobs';
 import type { InvocationContext } from '@genai/kernel';
 import type { Hit, KnowledgePort, SearchRequest } from '@genai/port-knowledge';
@@ -31,13 +32,8 @@ export interface KeptSearchDeps {
   now?: () => Date;
 }
 
-interface ServiceUploads {
-  uploads?: { kept?: boolean };
-}
-
-/** True when the service has kept documents switched on (`uploads.kept`). */
-export const searchesKept = (config: unknown) =>
-  (config as ServiceUploads | undefined)?.uploads?.kept === true;
+/** True when the service searches kept documents: a person's own, or their project's (#1374). */
+export const searchesKept = (config: unknown) => searchesKeptDocuments(config);
 
 /**
  * The login whose kept documents this run may search: only a person's own chat turn, through `/v1`
@@ -72,18 +68,22 @@ const hitOf = (hit: PrivateHit): Hit => ({
   fields: {
     kept: true,
     keptDocument: hit.document,
+    // The person's own document, still cited as «Eget dokument» and never by its name (#1377 Q8).
+    own: 'kept',
     ...(hit.page === undefined ? {} : { page: hit.page }),
+    ...(hit.headingPath ? { headingPath: hit.headingPath } : {}),
   },
 });
 
 /**
- * The scopes this run may read: the person's own documents, and in a thread of one of their projects
- * that project's documents too. `ctx.project` is set by the server only after it found the thread's
- * project owned by the caller (#1188); a request never names it.
+ * The scopes this run may read: the person's own documents where the service keeps them
+ * (`uploads.kept`), and in a thread of one of their projects that project's documents where the
+ * service has project documents on (#1374). `ctx.project` is set by the server only after it found
+ * the thread's project owned by the caller (#1188); a request never names it.
  */
-export const keptScopesOf = (ctx: InvocationContext, user: string) => [
-  `user:${user}`,
-  ...(ctx.project === undefined ? [] : [`project:${ctx.project}`]),
+export const keptScopesOf = (ctx: InvocationContext, user: string, config: unknown) => [
+  ...(keepsOwnDocuments(config) ? [`user:${user}`] : []),
+  ...(ctx.project !== undefined && projectDocumentsOn(config) ? [`project:${ctx.project}`] : []),
 ];
 
 /**
@@ -101,7 +101,9 @@ export const keptKnowledge = async (
   if (!login) return undefined;
   const user = await deps.store.userOf(login, false);
   if (!user) return undefined;
-  const reach: PrivateReach = { tenant: login.tenant, scopes: keptScopesOf(ctx, user) };
+  const scopes = keptScopesOf(ctx, user, config);
+  if (scopes.length === 0) return undefined;
+  const reach: PrivateReach = { tenant: login.tenant, scopes };
   const now = deps.now ?? (() => new Date());
   let marked = false;
   /** A document marked for deletion is gone at once from every answer, before its chunks are (#1171). */
