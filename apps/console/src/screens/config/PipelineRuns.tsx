@@ -36,7 +36,9 @@ const rowId = (run: string) => `pipeline-run-${run}`;
 const isOpen = (run: PipelineRun) =>
   run.status === 'queued' || run.status === 'running' || run.status === 'waiting';
 
-const failedDocuments = (run: PipelineRun) => run.report?.failedDocuments ?? 0;
+/** Dead letters of a run of jobs; a run in the API's process names its failed files instead. */
+const deadLetters = (run: PipelineRun) => run.report?.failedDocuments ?? 0;
+const failedDocuments = (run: PipelineRun) => deadLetters(run) + (run.report?.failed.length ?? 0);
 
 /** The actions the API takes on the run; an engine switch's fill run is the switch's to control. */
 const actionsOf = (run: PipelineRun): Action[] => {
@@ -44,11 +46,10 @@ const actionsOf = (run: PipelineRun): Action[] => {
   const actions: Action[] = [];
   if (isOpen(run) && !run.cancelRequestedAt) actions.push('cancel');
   if (run.admissionRunsOutAt) actions.push('readmit');
-  // Redrive sends the run's dead letters back: its documents', or the listing job's when the
-  // listing failed after its retries, which ends the run as failed.
+  // Redrive sends back the dead letters: the documents', or the failed listing job's.
   if (
     run.runsAsJobs &&
-    (run.status === 'failed' || (run.status === 'succeeded' && failedDocuments(run) > 0))
+    (run.status === 'failed' || (run.status === 'succeeded' && deadLetters(run) > 0))
   )
     actions.push('redrive');
   return actions;
@@ -102,14 +103,7 @@ const refusalOf = (error: unknown) => {
   return unique.join(' ') || undefined;
 };
 
-/**
- * What an open run is doing, from its report alone. A run in the API's process writes its report
- * when it ends. A replacement run lists nothing, and an upload run counts each document as it
- * comes, so neither knows its total. Any other run that runs as jobs lists first, then
- * stores or skips each document it sends. Those are its new and changed documents, and also any
- * unchanged one it sends again (a website page re-checked after 7 days, or a document an earlier
- * run left unapplied), so the total is known only while the listing found no unchanged documents.
- */
+/** An open run's progress from its report; docs/api/datasets.md says what each kind shows. */
 const Progress = ({ run, now }: { run: PipelineRun; now: () => number }) => {
   const t = useT();
   if (run.status === 'queued') return <span className="meta">{t('config.runQueuedText')}</span>;
@@ -165,7 +159,7 @@ const Report = ({ run }: { run: PipelineRun }) => {
         [t('config.runReportUnchanged'), report.unchanged],
         [t('config.runReportStored'), report.stored],
         [t('config.runReportChunks'), report.chunks],
-        [t('config.runReportFailedDocuments'), report.failedDocuments ?? 0],
+        [t('config.runReportFailedDocuments'), failedDocuments(run)],
       ]
     : [];
   return (
@@ -238,8 +232,7 @@ const ActionDialog = ({
     redrive: t('config.runRedriveConfirm'),
     readmit: t('config.runReadmitConfirm'),
   };
-  // The worker hands a run's end on to a replacement run, except for a push run and a
-  // replacement run itself (`replacementRuns` in the worker).
+  // As `replacementRuns` in the worker: no replacement after a push or replacement run.
   const mayReplace = action === 'redrive' && !run.push && !run.replaces;
   const earlier = runs.find((r) => r.replaces === run.id);
   const submit = async () => {
@@ -334,8 +327,7 @@ export const PipelineRuns = ({
   const [acting, setActing] = useState<{ run: PipelineRun; action: Action }>();
   // Kept here, outside the list, so a refetch while the dialog is open keeps what was typed.
   const [reason, setReason] = useState('');
-  // The last list read stays on screen while a poll fails or is read again, so an open dialog
-  // stays and polling goes on.
+  // The last list stays while a read fails or runs, so a dialog and the polling stay too.
   const last = useRef<PipelineRun[]>(undefined);
   if (state.status === 'ready') last.current = state.data;
   const runs = state.status === 'ready' ? state.data : last.current;

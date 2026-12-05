@@ -238,6 +238,21 @@ describe('a pipeline run list in the console', () => {
     expect(within(report).getByText('Feilede dokumenter').nextSibling?.textContent).toBe('3');
   });
 
+  it("counts an in-process run's failed documents from its report's failed list, since only a run of jobs counts failedDocuments", async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', {
+          runsAsJobs: false,
+          report: { stored: 5, skipped: 0, failed: ['a.pdf', 'b.pdf'] },
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    const row = await rowOf('2 dokumenter feilet');
+    expect(row.getByText('Fullført med feilede dokumenter')).toBeTruthy();
+    expect(row.queryByRole('button', { name: 'Send feilede på nytt' })).toBeNull();
+  });
+
   it('tags push runs as uploads and links a replacement run to the run that started it', async () => {
     const { api } = platform({
       [`GET ${list}`]: listing([
