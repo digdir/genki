@@ -16,7 +16,7 @@ import { defaultReservedDomains } from './hosts.js';
 import { InMemoryTenantApiKeys } from './routes/portal-routes.js';
 import { bootPlatform, digdir, fakeModels, files, other, testService } from './testkit.js';
 
-const zone = 'genki-test.digdir.cloud';
+const zone = 'genki.digdir.cloud';
 const binderId = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const entraTenant = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const audience = 'api://genki-hostname-binder';

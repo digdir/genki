@@ -271,6 +271,7 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
+  service?: string;
   question?: string;
   rating: 'up' | 'down';
   comment?: string;

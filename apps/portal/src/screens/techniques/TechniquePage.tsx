@@ -22,6 +22,7 @@ import {
   type TechniqueState,
 } from './store';
 import { TechniqueActions } from './TechniqueActions';
+import { AdvancedIds } from './AdvancedIds';
 import type { ScreenProps } from '../../screen';
 import { servicePath } from '../service/sections';
 import { TriggerOutput } from './TechniqueChooser';
@@ -202,6 +203,12 @@ export const TechniquePage = ({ route, tenantName, api, tenant }: ScreenProps) =
             <span>{t('tech.startsWith', { trigger: t(`tech.trigger_${technique.trigger}`) })}</span>
             <span>{t('tech.gives', { output: t(`tech.output_${technique.output}`) })}</span>
           </span>
+          <AdvancedIds
+            rows={[
+              [t('tech.factId'), technique.id],
+              [t('tech.factOrigin'), technique.origin],
+            ]}
+          />
         </div>
         <div className="tq-actions">
           <Button variant="secondary" data-size="sm" onClick={() => setCopying(true)}>

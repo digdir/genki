@@ -140,20 +140,17 @@ export const profile = defineNamespace({
   savedHere: 'Lagret i denne nettleseren',
   notStored: 'Valget gjelder til du lukker siden. Nettleseren lar oss ikke lagre det.',
   newFeatures: 'Nye funksjoner',
-  newFeaturesLead:
-    'Prøv funksjoner før de er ferdige. Valget ditt gjelder bare deg og kan endres når som helst.',
+  newFeaturesLead: 'Prøv funksjoner før de er ferdige. Du kan slå dem av igjen når som helst.',
   flagBlockStudio: 'Ny utforming',
-  flagBlockStudioText:
-    'Bygg og endre designelementer til tjenestens utforming, med eller uten kode.',
-  flagServiceV3: 'Ny tjenesteside og Katalog',
-  flagServiceV3Text:
-    'Tjenestesiden med fem faner og Prøv og Spør i et felt til høyre, og Katalog med teknikker.',
-  flagServiceV4: 'Ny katalog, prøveområde og tjenesteside',
+  flagBlockStudioText: 'Lag egne designelementer til tjenestens app, med eller uten kode.',
+  flagServiceV3: 'Ny tjenesteside',
+  flagServiceV3Text: 'Endre tjenesten og prøv den på samme side.',
+  flagServiceV4: 'Ny Katalog og prøveområde',
   flagServiceV4Text:
-    'Katalog samler alt tjenestene bygges av, med én side per del. Prøveområdet lar deg prøve modeller, kunnskap og tjenester side om side.',
+    'Alt tjenester bygges av samles i Katalog, også dokumentsamlinger. Prøv modeller og tjenester side om side. Slår også på ny tjenesteside.',
   flagTechniques: 'Teknikker',
   flagTechniquesText:
-    'Prototype: tjenesten svarer med en teknikk fra Katalog, som du kan åpne, kopiere og endre steg for steg.',
+    'Velg hvordan tjenesten jobber, for eksempel agent, dyp research eller sparring.',
   flagForYou: 'Slå på for meg',
   flagForOrganisation: 'På for hele {name}',
   flagFollowOrganisation: 'Følg virksomhetens valg',
@@ -161,6 +158,7 @@ export const profile = defineNamespace({
   flagOffForYou: 'Av for deg',
   flagOnForOrganisation: 'På for hele virksomheten',
   flagOn: 'På',
+  flagOnThrough: 'På med {name}',
   flagOff: 'Av',
   flagFailed: 'Endringen ble ikke lagret. Prøv igjen.',
 });

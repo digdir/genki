@@ -202,6 +202,14 @@ describe('techniques against a real API', { timeout: 20_000 }, () => {
     expect((coming as HTMLInputElement).disabled).toBe(true);
   });
 
+  it('keeps the technique id behind Avansert on the technique page', async () => {
+    await open(techniquePath('ka-svar'), { serviceV4: true, techniques: true }, kaSvar);
+    await screen.findByRole('heading', { level: 1, name: 'KA-svar' }, { timeout: 10_000 });
+    const advanced = screen.getAllByText('Avansert')[0]?.closest('details');
+    expect(advanced?.open).toBe(false);
+    expect(within(advanced as HTMLElement).getByText('ka-svar')).toBeTruthy();
+  });
+
   it('saves a swapped step as a new version with if-match and a reason', async () => {
     const { calls } = await open(
       techniquePath('ka-svar'),
@@ -307,6 +315,18 @@ describe('converting a technique definition', () => {
     definition: { apiVersion: 'genai/v1', kind: 'StepFlow', spec: { purpose: 'x', steps } },
     slotDetails: [],
     guarantees: [],
+  });
+
+  it('gives a Digdir technique a plain name and one line in the chosen language', () => {
+    const digdir = { ...detail([]), id: 'deep-research', publisher: 'digdir' as const };
+    expect(fromApi(digdir, 'nb')).toMatchObject({ name: 'Dyp research' });
+    expect(fromApi(digdir, 'en')).toMatchObject({ name: 'Deep research' });
+    expect(fromApi(digdir, 'en').line).toMatch(/^Reads many documents/);
+  });
+
+  it("keeps the name an organisation gave its own technique, even with a Digdir technique's id", () => {
+    const own = { ...detail([]), id: 'agent', name: 'Vår agent' };
+    expect(fromApi(own, 'en')).toMatchObject({ name: 'Vår agent', line: 'Egen teknikk' });
   });
 
   it('puts the default preset first and marks steps a preset turns off', () => {

@@ -17,7 +17,7 @@ const KEY = 'k'.repeat(48);
 const ORG_A = '991825827';
 const ORG_B = '889640782';
 const RESOURCE = 'urn:altinn:resource:digdir-genai-platform';
-const LOGIN_HOST = 'login.apps.genki-test.digdir.cloud';
+const LOGIN_HOST = 'login.apps.genki.digdir.cloud';
 const RECORDING = '00000000-0000-4000-8000-000000000001';
 const start = Date.parse('2026-12-04T10:00:00Z');
 

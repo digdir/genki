@@ -19,7 +19,7 @@ const green = 'a'.repeat(40);
 
 const report = (over: Partial<SmokeReport> = {}): SmokeReport => ({
   sha: tested,
-  api: 'https://api.genki-test.digdir.cloud',
+  api: 'https://api.genki.digdir.cloud',
   tiers: ['free', 'cheap', 'core'],
   notes: [],
   spentKr: 0.71,

@@ -19,7 +19,7 @@ import {
 const yaml = (extra = '') => `title: Prøv en tjeneste
 language: nb-NO
 voice: nb-NO-PernilleNeural
-start: https://portal.genki-test.digdir.cloud/#/playground
+start: https://portal.genki.digdir.cloud/#/playground
 steps:
   - say: Først velger vi hva vi vil prøve.
     do:
@@ -85,7 +85,7 @@ describe('demo records', () => {
   });
 
   it('refuses a start page on a host that is not one of the apps', () => {
-    expect(readDemo(yaml().replace('portal.genki-test', 'example')).ok).toBe(false);
+    expect(readDemo(yaml().replace('portal.genki.digdir.cloud', 'example.com')).ok).toBe(false);
   });
 
   it('seeds a demo once, and again only when the file changes', async () => {

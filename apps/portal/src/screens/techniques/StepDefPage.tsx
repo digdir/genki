@@ -13,6 +13,7 @@ import {
 } from './store';
 import type { ScreenProps } from '../../screen';
 import { StepDialog } from './StepForm';
+import { AdvancedIds } from './AdvancedIds';
 import { techniqueHref } from './logic';
 import { useTx, type Tx } from './text';
 import './techniques.css';
@@ -186,7 +187,6 @@ export const StepDefPage = ({ route, tenantName }: ScreenProps) => {
             </Tag>
             <span>{ownerName(def.owner, tenantName)}</span>
             <span>{t('tech.version', { version: def.version })}</span>
-            <code>{def.uses}</code>
             {def.tierNote ? <span>{d(def.tierNote)}</span> : null}
             {digdir ? (
               <Tag data-size="sm" data-color="neutral">
@@ -194,6 +194,12 @@ export const StepDefPage = ({ route, tenantName }: ScreenProps) => {
               </Tag>
             ) : null}
           </span>
+          <AdvancedIds
+            rows={[
+              [t('tech.factId'), def.id],
+              [t('tech.factUses'), def.uses],
+            ]}
+          />
         </div>
         <div className="tq-actions">
           {digdir ? null : (

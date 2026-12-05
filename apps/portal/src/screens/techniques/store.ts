@@ -11,6 +11,7 @@ import {
 } from '../../mock/techniques';
 import { setting } from '../../runtime-config';
 import { agentOutline, agentOutlineId, fromApi, slotSpecsFrom, toDefinition } from './convert';
+import { plainDigdirTechnique } from './plain';
 import type {
   Assignment,
   Baseline,
@@ -61,7 +62,9 @@ const viewOf = (dto: TechniqueDetail, locale: 'nb' | 'en'): Technique => {
   const fromDefinition = fromApi(dto, locale);
   if (!state.prototype || !dto.prototype) return fromDefinition;
   const view = dto.prototype as Technique;
-  return fromDefinition.api ? { ...view, api: fromDefinition.api } : view;
+  const plain = view.owner === 'digdir' ? plainDigdirTechnique(view.id, locale) : undefined;
+  const named = plain ? { ...view, ...plain } : view;
+  return fromDefinition.api ? { ...named, api: fromDefinition.api } : named;
 };
 
 const fetchAll = async (api: ApiClient, tenant: string, locale: 'nb' | 'en') => {
