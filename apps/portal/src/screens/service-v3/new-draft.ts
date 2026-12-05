@@ -1,8 +1,9 @@
 import type { ApiClient } from '../../api';
-import type { Recipe } from '../../api/recipes';
-import { applySpec, forTenant, type ServiceDefinition } from '../../data/service-definition';
-import { newDraftId, newServiceInit } from '../services/Builder';
-import { firstReadyRecipe, recipeStart } from './recommended';
+import { newDraftId } from '../services/Builder';
+import { firstReadyRecipe } from './recommended';
+import { recommendedDraft } from './recommended-draft';
+
+export { recommendedDraft };
 
 const nameParts = {
   nb: {
@@ -54,26 +55,6 @@ export const friendlyName = (
   let n = 2;
   while (!free(`${parts.first[0]} ${parts.last[0]} ${n}`)) n++;
   return `${parts.first[0]} ${parts.last[0]} ${n}`;
-};
-
-export const recommendedDraft = ({
-  tenant,
-  template,
-  recipe,
-  name,
-}: {
-  tenant: string;
-  template: Record<string, unknown>;
-  recipe: Recipe | undefined;
-  name: string;
-}): ServiceDefinition => {
-  const { definition: plain } = newServiceInit('answers', '', name, true, template);
-  const started = applySpec(recipe ? applySpec(plain, recipeStart(recipe)) : plain, (d) => ({
-    purpose: '',
-    knowledge: { ...d.spec.knowledge, datasets: [] },
-  }));
-  const stamped = forTenant(started, { tenant, id: 'ny-tjeneste', version: 1 });
-  return { ...stamped, metadata: { ...stamped.metadata, name } };
 };
 
 /** Saves a draft with the recommended setup and a free friendly name, and returns its id. */
