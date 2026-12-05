@@ -190,6 +190,89 @@ describe('the admin MCP tools against the API', () => {
     });
   });
 
+  it('names the version prod runs as the one in use, also when prod is pinned below the latest', async () => {
+    const { call, client, copy, addTest } = await boot();
+    await addTest();
+    const { definition, files } = await copy();
+    const second = structuredClone(definition);
+    second.spec.purpose = 'Svar ansatte om reiseregler';
+    await client.request('POST', '/definitions', {
+      body: { definition: stringify(second), files },
+      reason: 'Nytt formål fra Kari',
+    });
+    await client.request('POST', `/tenants/${digdir}/services/hjelper/environments/prod/rollback`, {
+      body: { version: 1 },
+      reason: 'Tilbake til versjon 1',
+    });
+    second.spec.languages = ['nb'];
+
+    const saved = await call('publish_definition', {
+      yaml: stringify(second),
+      files,
+      reason: 'Svarer bare på bokmål',
+    });
+
+    expect(saved.text).toContain('Users keep version 1 («I bruk»)');
+    expect(saved.data).toMatchObject({ inUse: 1 });
+  });
+
+  it('keeps the base version of a testutgave that is behind, so the next publish still sees what was published since', async () => {
+    const { call, client, copy, testutgave } = await boot();
+    const { definition, files } = await copy();
+    const person = structuredClone(definition);
+    person.spec.purpose = 'Svar ansatte om reiseregler';
+    await client.request('PUT', `/tenants/${digdir}/services/hjelper/draft`, {
+      body: { definition: person, files, baseVersion: 1 },
+      reason: 'Nytt formål fra Kari',
+    });
+    const second = structuredClone(definition);
+    second.spec.purpose = 'Svar ansatte om lønn';
+    await client.request('POST', '/definitions', {
+      body: { definition: stringify(second), files },
+      reason: 'Nytt formål fra Ola',
+    });
+    const read = await call('get_service', { id: 'hjelper', testutgave: true });
+    const onTop = parse(
+      stringify((read.data as { definition: Definition }).definition),
+    ) as Definition;
+    onTop.spec.languages = ['nb'];
+
+    const saved = await call('publish_definition', {
+      yaml: stringify(onTop),
+      files,
+      reason: 'Svarer bare på bokmål',
+    });
+
+    expect(saved.isError).toBeUndefined();
+    expect(await testutgave()).toMatchObject({
+      baseVersion: 1,
+      definition: { spec: { purpose: 'Svar ansatte om reiseregler', languages: ['nb'] } },
+    });
+  });
+
+  it('refuses to undo an unpublished change in the testutgave past the first 40', async () => {
+    const { call, client, copy } = await boot();
+    const { definition, files } = await copy();
+    const sets = Array.from({ length: 41 }, (_, i) => `sett-${String(i).padStart(2, '0')}`);
+    const person = structuredClone(definition);
+    person.spec.evaluation = { testSets: sets, gates: [] };
+    await client.request('PUT', `/tenants/${digdir}/services/hjelper/draft`, {
+      body: { definition: person, files, baseVersion: 1 },
+      reason: 'Testsett fra Kari',
+    });
+    const agent = structuredClone(definition);
+    agent.spec.evaluation = { testSets: sets.slice(0, 40), gates: [] };
+
+    const refused = await call('publish_definition', {
+      yaml: stringify(agent),
+      files,
+      reason: 'Fjerner det siste testsettet',
+    });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('spec.evaluation.testSets[40]');
+  });
+
   it('publishes nothing without a reason, or when the definition is not valid', async () => {
     const { call, copy, latest } = await boot();
     const { definition, files } = await copy();

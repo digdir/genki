@@ -270,24 +270,33 @@ const read = (client: GenkiClient, yaml: string) => {
   return { definition, id: definition.metadata.id };
 };
 
-export const changedPaths = (before: unknown, after: unknown, path = '', out: string[] = []) => {
-  if (out.length >= 40) return out;
+const collectChanges = (
+  before: unknown,
+  after: unknown,
+  limit: number,
+  path: string,
+  out: string[],
+): string[] => {
+  if (out.length >= limit) return out;
   const isObject = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
   if (Array.isArray(before) && Array.isArray(after)) {
     for (let i = 0; i < Math.max(before.length, after.length); i += 1)
-      changedPaths(before[i], after[i], `${path}[${i}]`, out);
+      collectChanges(before[i], after[i], limit, `${path}[${i}]`, out);
     return out;
   }
   if (isObject(before) && isObject(after)) {
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)]))
-      changedPaths(before[key], after[key], path ? `${path}.${key}` : key, out);
+      collectChanges(before[key], after[key], limit, path ? `${path}.${key}` : key, out);
     return out;
   }
   if (JSON.stringify(before) !== JSON.stringify(after))
     out.push(`${path}: ${short(before, 80)} -> ${short(after, 80)}`);
   return out;
 };
+
+export const changedPaths = (before: unknown, after: unknown, limit = 40) =>
+  collectChanges(before, after, limit, '', []);
 
 const fileArgs = z
   .record(z.string(), z.string())
@@ -622,21 +631,46 @@ const riskOf = (definition: Definition | undefined) =>
 
 const pathOf = (change: string) => change.slice(0, change.indexOf(': '));
 
+const baseOf = async (
+  client: GenkiClient,
+  id: string,
+  latest: Published,
+  testutgave: Testutgave,
+) =>
+  !testutgave.baseVersion || testutgave.baseVersion === latest.version
+    ? latest
+    : client.request<Published>(
+        'GET',
+        `${servicePath(client, id)}/versions/${testutgave.baseVersion}`,
+      );
+
 const undoneBy = (
-  inUse: Published,
+  base: Pick<Published, 'definition' | 'files'>,
   testutgave: Testutgave,
   next: Pick<Testutgave, 'definition' | 'files'>,
 ) => {
   const pending = new Set(
     changedPaths(
-      { definition: inUse.definition, files: inUse.files },
+      { definition: base.definition, files: base.files },
       { definition: testutgave.definition, files: testutgave.files },
+      Infinity,
     ).map(pathOf),
   );
   return changedPaths(
     { definition: testutgave.definition, files: testutgave.files },
     { definition: next.definition, files: next.files },
+    Infinity,
   ).filter((c) => pending.has(pathOf(c)));
+};
+
+const inUseVersion = async (client: GenkiClient, id: string, latest: number) => {
+  const listed = await client
+    .request<{ environments: { name: string; version: number | null }[] }>(
+      'GET',
+      `${tenantPath(client.tenant)}/services/${segment(id)}/environments`,
+    )
+    .catch(() => undefined);
+  return listed?.environments.find((e) => e.name === 'prod')?.version ?? latest;
 };
 
 const publishDefinition = tool({
@@ -691,10 +725,17 @@ const publishDefinition = tool({
     try {
       if (before && toTestutgave) {
         const next = { definition: parsed.definition, files: files ?? {} };
-        const undone = testutgave ? undoneBy(before.latest, testutgave, next) : [];
+        const undone = testutgave
+          ? undoneBy(await baseOf(client, parsed.id, before.latest, testutgave), testutgave, next)
+          : [];
         if (undone.length)
           return fail(
-            `Not saved: the testutgave of ${parsed.id} has unpublished changes this definition would undo:\n${untrusted(undone.map((c) => `- ${c}`).join('\n'))}\nRead it with get_service and testutgave: true, make your change on that, and save again.`,
+            `Not saved: the testutgave of ${parsed.id} has unpublished changes this definition would undo:\n${untrusted(
+              undone
+                .slice(0, 40)
+                .map((c) => `- ${c}`)
+                .join('\n'),
+            )}\nRead it with get_service and testutgave: true, make your change on that, and save again.`,
             { undone },
           );
         const saved = await client.request<Testutgave>(
@@ -704,21 +745,23 @@ const publishDefinition = tool({
             body: {
               definition: parsed.definition,
               files: next.files,
-              baseVersion: before.latest.version,
-              ...(testutgave ? { revision: testutgave.revision } : {}),
+              ...(testutgave
+                ? { revision: testutgave.revision }
+                : { baseVersion: before.latest.version }),
             },
             reason: markedReason(reason),
           },
         );
         const changes = changedPaths(current?.definition, parsed.definition);
+        const inUse = await inUseVersion(client, parsed.id, before.latest.version);
         const publishLink = portalLink(client, parsed.id, 'setup/publish');
         return {
-          text: `Saved to the testutgave of ${parsed.id}, its unpublished draft. Users keep version ${before.latest.version} («I bruk») until a person publishes the testutgave in the portal${publishLink ? `: ${publishLink}` : ''}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : '\nNothing changed in the testutgave.'}`,
+          text: `Saved to the testutgave of ${parsed.id}, its unpublished draft. Users keep version ${inUse} («I bruk») until a person publishes the testutgave in the portal${publishLink ? `: ${publishLink}` : ''}.${changes.length ? `\nChanged:\n${untrusted(changes.map((c) => `- ${c}`).join('\n'))}` : '\nNothing changed in the testutgave.'}`,
           data: {
             id: parsed.id,
             savedTo: 'testutgave',
             revision: saved.revision,
-            inUse: before.latest.version,
+            inUse,
             changes,
           },
         };
