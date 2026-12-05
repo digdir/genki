@@ -1131,6 +1131,28 @@ describe('compiling a service into capabilities', () => {
     });
   });
 
+  it('grants the follow-up role its own model and passes the role to the strategy', () => {
+    const result = validateService(
+      withSpec({
+        model: {
+          primary: 'foundry/gpt-4o',
+          roles: { followUps: 'aivar/borealis' },
+          residency: 'norway',
+        },
+      }),
+      plugins,
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+
+    const [compiled] = toCapabilities(result.definition, 1);
+    expect(
+      compiled?.capability.grants.filter((g) => g.port === 'model').map((g) => g.ref.id),
+    ).toContain('aivar/borealis');
+    expect(compiled?.capability.config).toMatchObject({
+      model: { roles: { followUps: 'aivar/borealis' } },
+    });
+  });
+
   it('shares a capability with every tenant when the service says so', () => {
     const result = validateService(example('klarsprak.yaml'), plugins);
     if (!result.ok) throw new Error('example does not validate');
@@ -1737,6 +1759,21 @@ describe('a service interface (spec.interface)', () => {
   it('is optional, and a service with none is valid as before', () => {
     expect(errorsOf(withSpec({}))).toEqual([]);
     expect(errorsOf(withSpec({ interface: {} }))).toEqual([]);
+  });
+
+  it('tells the run to write follow-up questions only when the chat block turns follow-ups on', () => {
+    const configOf = (settings: Record<string, boolean>) =>
+      toCapabilities(
+        validateServiceOrThrow(
+          withLayout({ zones: { ...layout.zones, main: [{ block: 'chat', settings }] } }),
+          plugins,
+        ),
+        1,
+      )[0]?.capability.config;
+
+    expect(configOf({ followUps: true })).toMatchObject({ followUps: true });
+    expect(configOf({ followUps: false })).not.toHaveProperty('followUps');
+    expect(configOf({})).not.toHaveProperty('followUps');
   });
 
   it('holds a layout whose texts are one wording or one per language, bokmål and English', () => {

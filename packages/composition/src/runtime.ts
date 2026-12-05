@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { discoverWithRetry } from './discovery-retry.js';
+import { withFollowUps } from './follow-ups.js';
 import { withGuarantees } from './guarantees.js';
 import {
   unitPricesFor,
@@ -926,7 +927,7 @@ export const createRuntime = async (input: RuntimeInput) => {
           withSourcesSetting(
             settings,
             withGuarantees(
-              guardStrategy(withSettings(settings, strategy), {
+              guardStrategy(withFollowUps(withSettings(settings, strategy)), {
                 decisions: true,
                 rules: ruleHooks,
                 answerLanguage: async (ctx, request, config, question) =>

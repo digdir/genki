@@ -449,6 +449,7 @@ const serviceNb = {
   'spec.model.roles.planner': { label: 'Modell som planlegger søket' },
   'spec.model.roles.judge': { label: 'Modell som vurderer' },
   'spec.model.roles.verifier': { label: 'Modell som kontrollerer svaret til slutt' },
+  'spec.model.roles.followUps': { label: 'Modell som foreslår oppfølgingsspørsmål' },
   'spec.model.operations': {
     label: 'Modell per operasjon',
     help: 'Modellen et steg som kaller en operasjon bruker for hver type operasjon, når steget ikke velger modell selv.',
@@ -617,6 +618,7 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.model.roles.planner': { label: 'Model that plans the search' },
   'spec.model.roles.judge': { label: 'Model that evaluates' },
   'spec.model.roles.verifier': { label: 'Model that checks the answer at the end' },
+  'spec.model.roles.followUps': { label: 'Model that suggests follow-up questions' },
   'spec.model.operations': {
     label: 'Model per operation',
     help: 'The model a step that calls an operation uses for each kind of operation, when the step names none.',
@@ -714,6 +716,7 @@ const serviceMeta: Record<string, PropertyMeta> = {
   'spec.model.roles.planner': { 'x-widget': 'model', 'x-options': models },
   'spec.model.roles.judge': { 'x-widget': 'model', 'x-options': models },
   'spec.model.roles.verifier': { 'x-widget': 'model', 'x-options': models },
+  'spec.model.roles.followUps': { 'x-widget': 'model', 'x-options': models },
   'spec.model.operations': { 'x-advanced': true },
   'spec.variants.model': { 'x-widget': 'model', 'x-options': models },
   'spec.guardrails': { ...guards, 'x-order': 60 },

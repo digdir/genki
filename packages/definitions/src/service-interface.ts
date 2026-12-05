@@ -188,6 +188,11 @@ export const assistantLayout = z.strictObject({
   profile: profile.optional(),
 });
 
+export const chatFollowUpsOn = (layout: z.output<typeof assistantLayout> | undefined) =>
+  Object.values(layout?.zones ?? {}).some((zone) =>
+    zone.some((placed) => placed.block === 'chat' && placed.settings?.followUps === true),
+  );
+
 /** A page's id, which is also its address on the host: `/{id}`. */
 export const interfacePageId = z
   .string()

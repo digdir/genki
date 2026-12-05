@@ -720,8 +720,7 @@ const AssistantBody = ({
       );
     }
     const suggestions = a.option('chat', 'suggestions') ? (a.profile?.suggestions ?? []) : [];
-    // The catalogue keeps follow-ups to the current look.
-    const followUps = a.option('chat', 'followUps') ? a.profile?.followUps : undefined;
+    const followUps = a.option('chat', 'followUps') && !next ? a.profile?.followUps : undefined;
     const disclaimer = a.option('chat', 'disclaimer');
     return (
       <div
@@ -769,7 +768,10 @@ const AssistantBody = ({
             assistantName={name}
             showDisclaimer={disclaimer && !start}
             followUps={
-              !a.working && lastAnswer?.status === 'complete' && !lastAnswer.noAnswer
+              !a.working &&
+              lastAnswer?.status === 'complete' &&
+              !lastAnswer.noAnswer &&
+              !lastAnswer.followUps?.length
                 ? followUps
                 : undefined
             }

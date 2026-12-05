@@ -30,7 +30,8 @@
 
   /* The plan card and the refine chips: a line of their own in the answer's row. */
   .uia-plan,
-  .uia-refine {
+  .uia-refine,
+  .uia-follow-ups {
     flex: 1 0 100%;
   }
 

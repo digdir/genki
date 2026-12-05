@@ -1,0 +1,202 @@
+import {
+  PLAN_MIME,
+  followUpQuestions,
+  followUpsPart,
+  type Input,
+  type Part,
+} from '@genai/contracts';
+import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
+import type { ChatRequest, ModelPort } from '@genai/port-model';
+
+const sourcesMime = 'application/vnd.genai.sources+json';
+
+export const followUpBudget = {
+  maxTokens: 400,
+  timeoutMs: 8_000,
+  answerChars: 4_000,
+  questionChars: 1_000,
+  sourceTitles: 8,
+} as const;
+
+interface FollowUpConfig {
+  followUps?: unknown;
+  output?: { kind?: unknown };
+  model?: { primary?: unknown; roles?: { followUps?: unknown }; tenant?: unknown };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const sourcesJson = (parts: readonly Part[]) => {
+  const part = parts.find((p) => p.mime === sourcesMime && p.body.kind === 'json');
+  return part?.body.kind === 'json' && isObject(part.body.json) ? part.body.json : undefined;
+};
+
+export const answerToFollow = (
+  parts: readonly Part[],
+): { answer: string; titles: string[] } | undefined => {
+  if (parts.some((p) => p.meta?.noAnswer === true || p.mime === PLAN_MIME)) return undefined;
+  const sources = sourcesJson(parts);
+  if (sources?.clarification) return undefined;
+  const answer = parts
+    .flatMap((p) => (p.body.kind === 'text' && p.mime.startsWith('text/') ? [p.body.text] : []))
+    .join('')
+    .trim();
+  if (!answer) return undefined;
+  const titles = Array.isArray(sources?.sources)
+    ? sources.sources.flatMap((s) =>
+        isObject(s) && typeof s.title === 'string' && s.title.trim() ? [s.title.trim()] : [],
+      )
+    : [];
+  return { answer, titles: [...new Set(titles)].slice(0, followUpBudget.sourceTitles) };
+};
+
+const questionOf = (input: Input) => {
+  const query = isObject(input.data) ? input.data.query : undefined;
+  if (typeof query === 'string' && query.trim()) return query.trim();
+  return (input.parts ?? [])
+    .flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : []))
+    .join('\n')
+    .trim();
+};
+
+export const followUpInstructions = [
+  'You suggest the questions a reader is most likely to ask next, after reading an answer.',
+  'Write two or three short questions, at most 15 words each, that build on the answer: go deeper into a point it makes, compare, or narrow it down.',
+  'Prefer questions the listed sources can answer. Never repeat the question that was asked, and never ask the reader anything: write each question as the reader would ask it.',
+  'Write the questions in the language the answer is written in.',
+  'Reply with JSON only: {"questions": ["...", "..."]}.',
+].join('\n');
+
+export const followUpRequest = (
+  question: string,
+  answer: string,
+  titles: readonly string[],
+): ChatRequest => ({
+  messages: [
+    { role: 'system', content: followUpInstructions },
+    {
+      role: 'user',
+      content: [
+        `Question:\n${question.slice(0, followUpBudget.questionChars)}`,
+        `Answer:\n${answer.slice(0, followUpBudget.answerChars)}`,
+        ...(titles.length ? [`Sources:\n${titles.map((t) => `- ${t}`).join('\n')}`] : []),
+      ].join('\n\n'),
+    },
+  ],
+  temperature: 0.3,
+  maxTokens: followUpBudget.maxTokens,
+  reasoning: 'low',
+  jsonSchema: {
+    name: 'follow_ups',
+    schema: {
+      type: 'object',
+      properties: { questions: { type: 'array', items: { type: 'string' } } },
+      required: ['questions'],
+      additionalProperties: false,
+    },
+  },
+});
+
+export const parseFollowUps = (content: string, question: string): string[] => {
+  const start = content.indexOf('{');
+  const end = content.lastIndexOf('}');
+  if (start < 0 || end <= start) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  const asked = question.trim().toLocaleLowerCase();
+  const questions = followUpQuestions(isObject(parsed) ? parsed.questions : undefined).filter(
+    (q) => q.toLocaleLowerCase() !== asked,
+  );
+  return questions.length >= 2 ? questions : [];
+};
+
+const modelOf = (config: FollowUpConfig) => {
+  const role = config.model?.roles?.followUps;
+  const primary = config.model?.primary;
+  return typeof role === 'string' && role ? role : typeof primary === 'string' ? primary : '';
+};
+
+const within = <T>(work: Promise<T>, ms: number) => {
+  work.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+
+export const withFollowUps = <C>(
+  inner: Strategy<C>,
+  timeoutMs: number = followUpBudget.timeoutMs,
+): Strategy<C> => {
+  if (!inner.requires.ports.includes('model')) return inner;
+  const suggest = async (
+    ctx: InvocationContext,
+    input: Input,
+    config: FollowUpConfig,
+    parts: Part[],
+  ): Promise<{ parts: Part[]; notice?: Emitted }> => {
+    const followed = answerToFollow(parts);
+    const model = modelOf(config);
+    if (!followed || !model) return { parts };
+    const question = questionOf(input);
+    const started = Date.now();
+    try {
+      const tenant = typeof config.model?.tenant === 'string' ? config.model.tenant : ctx.tenant;
+      const port = await ctx.use<ModelPort>('model', { kind: 'model', id: model, tenant });
+      const result = await within(
+        port.chat(followUpRequest(question, followed.answer, followed.titles)),
+        timeoutMs,
+      );
+      const questions = result ? parseFollowUps(result.content, question) : [];
+      const notice: Emitted = {
+        type: 'kernel.notice',
+        audience: 'audit',
+        data: {
+          stage: 'follow-ups',
+          model,
+          questions: questions.length,
+          'duration-ms': Date.now() - started,
+          ...(result ? {} : { timedOut: true }),
+        },
+      };
+      return questions.length
+        ? { parts: [...parts, followUpsPart(questions)], notice }
+        : { parts, notice };
+    } catch {
+      return { parts };
+    }
+  };
+  const followed = async function* (
+    ctx: InvocationContext,
+    input: Input,
+    config: C,
+    events: AsyncIterable<Emitted>,
+  ): AsyncIterable<Emitted> {
+    const wanted =
+      ctx.steering?.followUps === true &&
+      isObject(config) &&
+      (config as FollowUpConfig).followUps === true &&
+      ((config as FollowUpConfig).output?.kind ?? 'answer') === 'answer';
+    for await (const event of events) {
+      if (wanted && event.type === 'kernel.result' && Array.isArray(event.data)) {
+        const out = await suggest(ctx, input, config as FollowUpConfig, event.data as Part[]);
+        if (out.notice) yield out.notice;
+        yield { ...event, data: out.parts };
+        continue;
+      }
+      yield event;
+    }
+  };
+  return {
+    ...inner,
+    run: (ctx, input, config) => followed(ctx, input, config, inner.run(ctx, input, config)),
+  };
+};

@@ -205,14 +205,14 @@
                     <td><code>service:chat</code></td>
                     <td>
                       <code>footnotes</code> (needs <code>component:sources|document-view</code>),
-                      <code>suggestions</code>, <code>followUps</code> (the current look only),
-                      <code>disclaimer</code>, <code>copy</code>, <code>feedback</code> (off; needs
-                      <code>channel:feedback</code>), <code>variantPicker</code> (needs
-                      <code>service:variants</code>), <code>attachments</code> («Filer i samtalen»:
-                      not a layout setting but the definition's
-                      <code>spec.uploads.conversation</code>, offered for every strategy but
-                      <code>remote-agent</code>; where the strategy does not search, a file too long
-                      to read whole is refused)
+                      <code>suggestions</code>, <code>followUps</code> (off; questions written for
+                      each answer), <code>disclaimer</code>, <code>copy</code>,
+                      <code>feedback</code> (off; needs <code>channel:feedback</code>),
+                      <code>variantPicker</code> (needs <code>service:variants</code>),
+                      <code>attachments</code> («Filer i samtalen»: not a layout setting but the
+                      definition's <code>spec.uploads.conversation</code>, offered for every
+                      strategy but <code>remote-agent</code>; where the strategy does not search, a
+                      file too long to read whole is refused)
                     </td>
                   </tr>
                   <tr>
@@ -298,11 +298,11 @@
               A template may also set a look and options that differ from the defaults,
               <code>templateSetups</code>, which <code>fromTemplate</code> writes into the layout.
               <code>knowledge-assistant-next</code> sets the look <code>next</code>, Chat's
-              <code>feedback</code> on and <code>followUps</code> off, as Kunnskapsassistenten's
-              next client runs. Fremgangsmåte keeps the <code>standard</code> level there: in the
-              secondary panel it is the detailed tool by its place. The other templates set nothing,
-              so they draw what they draw today. <code>changeTemplate</code> replaces the blocks and
-              keeps the look the layout had, unless the new template sets its own.
+              <code>feedback</code> on, as Kunnskapsassistenten's next client runs. Fremgangsmåte
+              keeps the <code>standard</code> level there: in the secondary panel it is the detailed
+              tool by its place. The other templates set nothing, so they draw what they draw today.
+              <code>changeTemplate</code> replaces the blocks and keeps the look the layout had,
+              unless the new template sets its own.
             </p>
             <div class="table-wrap">
               <table>
@@ -447,8 +447,7 @@
               <li>
                 <code>optionInForce</code>: an option is in force when it is on, drawn in the
                 layout's look, its blocks are placed and its needs are met. Fotnoter is off while
-                both Kilder and Dokumentvisning are, whatever the switch says, and follow-ups are
-                off in the next look.
+                both Kilder and Dokumentvisning are, whatever the switch says.
               </li>
               <li>
                 <code>layoutProblems</code> lists every rule a layout breaks, by name:

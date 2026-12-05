@@ -1855,14 +1855,20 @@ describe('kunnskapsassistenten’s next look, `knowledge-assistant-next`', () =>
     );
   });
 
-  it('offers no follow-up questions under an answer, which «Kunnskapsassistenten» still offers', async () => {
+  it('draws the profile’s fixed follow-ups over the field only in the current look, once the owner turns follow-ups on', async () => {
     const followUps = { ...reader, followUps: ['Kan du utdype?'] };
-    const { unmount } = drawNext(followUps, fromTemplate('knowledge-assistant').layout);
+    const { unmount } = drawNext(
+      followUps,
+      withSetting(fromTemplate('knowledge-assistant'), 'chat', 'followUps', true).layout,
+    );
     await ask();
     expect(await screen.findByRole('button', { name: 'Kan du utdype?' })).toBeTruthy();
     unmount();
     history.replaceState(null, '', '/');
-    drawNext(followUps);
+    drawNext(
+      followUps,
+      withSetting(fromTemplate('knowledge-assistant-next'), 'chat', 'followUps', true).layout,
+    );
     await ask();
     await screen.findByRole('button', { name: 'Kopier' });
     expect(screen.queryByRole('button', { name: 'Kan du utdype?' })).toBeNull();
