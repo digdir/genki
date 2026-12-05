@@ -1,3 +1,4 @@
+import type { ClientStore } from '@genai/identity';
 import type { KeptDocumentsService } from './kept-documents.js';
 import type { BlockDraftStore } from '@genai/block-ops';
 import type {
@@ -68,6 +69,7 @@ export interface ModuleDeps extends Omit<SearchModuleExtras, 'now'> {
   plugins: PluginSchemas;
   settings: SettingsRegistry;
   configEntries: ConfigEntryStore;
+  clients?: Pick<ClientStore, 'list'>;
   /** Finished drops of deleted datasets on the knowledge database (issue 250). */
   datasetDrops?: Pick<DatasetDrops, 'list'>;
   blockDrafts: BlockDraftStore;

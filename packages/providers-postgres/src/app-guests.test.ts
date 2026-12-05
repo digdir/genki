@@ -74,6 +74,16 @@ describe('guests of hosted apps in Postgres', () => {
     expect(second).toEqual({ refused: 'used' });
   });
 
+  it('keeps who an invite is for until it is used, then drops it', async () => {
+    const store = stores.appGuests;
+    const made = invite({ client: 'named-app', name: 'Ola Konsulent' });
+    await store.addInvite(made);
+
+    expect((await store.invites(TENANT, 'named-app'))[0]?.name).toBe('Ola Konsulent');
+    await store.redeem(made.codeHash, guest({ client: 'named-app' }), at);
+    expect((await store.invites(TENANT, 'named-app'))[0]?.name).toBeUndefined();
+  });
+
   it('lets only one of two logins at the same time use an invite', async () => {
     const store = stores.appGuests;
     const made = invite();

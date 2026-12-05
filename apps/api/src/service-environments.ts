@@ -5,6 +5,7 @@ import type { Context } from 'hono';
 import { enterTenant } from './access.js';
 import { actorOf, type AdminHandler, type AdminOutcome } from './admin.js';
 import { actorNames } from './actor-names.js';
+import { guestUnfitVersions, letsGuestsIn } from './app-guests.js';
 import { appendVersion, serialized, type ConfigEntryStore } from './config-store.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
 import { t } from './i18n/index.js';
@@ -112,6 +113,7 @@ export const allowedEnvironments = async (
 ): Promise<string[] | undefined> => {
   const confined = principal.confinedTo;
   if (!confined) return undefined;
+  if (principal.kind === 'guest') return [productionEnvironment];
   const own = confined.environments?.length ? confined.environments : undefined;
   const client = confined.client ? await clients.get(confined.tenant, confined.client) : undefined;
   const named = client?.definition.spec.environments?.length
@@ -355,6 +357,14 @@ export const serviceEnvironmentsModule: PlatformModuleFactory = (deps) => {
         const before = await environmentsOf(entries, tenant, id);
         const after = await action({ tenant, id, target, latest, before, input });
         if ('ok' in after) return after as AdminOutcome;
+        if (
+          (kind === 'promoted' || kind === 'rolled-back') &&
+          deps.clients &&
+          (await letsGuestsIn(deps.clients, tenant, id))
+        ) {
+          const unfit = await guestUnfitVersions(deps.definitions, tenant, id, after);
+          if (unfit.length > 0) return { ok: false, errors: unfit, target } as AdminOutcome;
+        }
         const onlyProd =
           Object.keys(after).length === 1 &&
           pointerOf(after, productionEnvironment)?.version === undefined;

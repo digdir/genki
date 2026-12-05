@@ -73,9 +73,6 @@ export type LoginMode = (typeof loginModes)[number];
 /** The modes that let people outside the owning organisation in, each as a guest of one app. */
 export const guestModes: readonly LoginMode[] = ['invited', 'anyone-with-id'];
 
-/** Modes only a platform operator switches on. */
-export const operatorLoginModes: readonly LoginMode[] = ['anyone-with-id', 'open'];
-
 export const openModeRefused =
   'an app open without login is not offered: genki cannot yet run a service without storing the conversation, and has no client address it can trust for a per-address limit';
 
