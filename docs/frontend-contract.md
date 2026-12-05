@@ -255,7 +255,7 @@ A project groups the caller's own conversations under a name and a goal. On each
 
 #### A project's own documents («Egne dokumenter»)
 
-A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.kept` on, and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
+A person signed in with their own login can add documents to one of their projects. Every turn in a conversation of that project, through `/v1` or the hosted assistant, searches them beside the service's datasets where the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`), and cites them as kept documents are, «Eget dokument» at the page (ADR 0077).
 
 | Call                                              | Body                                    | Answer                                    |
 | ------------------------------------------------- | --------------------------------------- | ----------------------------------------- |
@@ -268,7 +268,7 @@ A person signed in with their own login can add documents to one of their projec
 - Only the caller's own project reaches them: another person's project answers `404 project_not_found`, as one that does not exist does, and so does one deleted while the upload ran. An API key, also one with `X-User-Id`, gets `403` as for kept documents.
 - The limits, refusals, `KeptDocument` and idle clock are those of kept documents (below). `GET /api/kept-documents` never lists a project's documents.
 - `GET /api/projects` gives each `UserProject` a `documents` count where this genki keeps documents; a card can show «2 dokumenter».
-- `GET /v1/models/{id}/interface` answers `ownDocuments: { maxBytes }` when the service has `uploads.kept` on and this genki keeps documents: show «Dine dokumenter» only then. It answers `projectDocuments: { maxBytes }` when the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`) and this genki keeps documents: show «Egne dokumenter» in a project only then (#1374).
+- `GET /v1/models/{id}/interface` answers `ownDocuments: { maxBytes }` when the service has `uploads.kept` on and this genki keeps documents: show «Dine dokumenter» only then. It answers `projectDocuments: { maxBytes }` when the service has `uploads.projectDocuments` on (left out, it follows `uploads.kept`) and this genki keeps documents: show «Egne dokumenter» in a project only then (#1374). Neither key comes for a service whose technique searches nothing (single-call, remote-agent).
 
 ### Who owns a conversation
 

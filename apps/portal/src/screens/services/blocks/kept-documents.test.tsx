@@ -97,6 +97,16 @@ describe('the switches for documents a person keeps, in Utforming (#1374)', () =
     render(<Harness definition={draft('agent-loop', { kept: false, projectDocuments: true })} />);
     expect(projectsHelp()?.textContent).not.toMatch(/«Dokumenter i prosjekter»/);
   });
+
+  it("Prosjekter's help does not name the switch where the technique does not search", () => {
+    for (const strategy of ['single-call', 'remote-agent']) {
+      render(<Harness definition={draft(strategy)} />);
+      const projects = screen.getByRole('switch', { name: /^Prosjekter/ });
+      const help = projects.closest('.ds-field') ?? projects.parentElement?.parentElement;
+      expect(help?.textContent, strategy).not.toMatch(/«Dokumenter i prosjekter»/);
+      cleanup();
+    }
+  });
 });
 
 describe('the definition the switches write', () => {

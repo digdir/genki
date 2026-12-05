@@ -336,7 +336,10 @@ export const BlocksPanel = ({
                     : t(spec.both ? placesHelpKey(id) : helpKey(id));
               // Prosjekter's «Egne dokumenter» need their switch under «Valg for Samtale» (#1374).
               const keptNote =
-                id === 'projects' && here && conversationFiles?.kept?.projects === false
+                id === 'projects' &&
+                here &&
+                conversationFiles?.kept?.offered &&
+                !conversationFiles.kept.projects
                   ? ` ${t('builderBlocks.projectsNeedDocuments')}`
                   : '';
               const toggled = () =>

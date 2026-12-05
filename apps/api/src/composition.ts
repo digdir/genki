@@ -3512,6 +3512,7 @@ export const createPlatform = async (input: PlatformInput) => {
             entry.environment ?? productionEnvironment,
           );
           const spec = (found?.definition as Pick<ServiceDefinition, 'spec'> | undefined)?.spec;
+          const keptSearched = strategySearchesFiles(spec?.strategy.id);
           return {
             ...shown,
             theme,
@@ -3519,11 +3520,12 @@ export const createPlatform = async (input: PlatformInput) => {
             looks,
             ...(input.assembly ? { assembly: assemblyAnswer(input.assembly) } : {}),
             // «Dine dokumenter» only where the service keeps them (`uploads.kept`), and «Egne
-            // dokumenter» in a project only where it searches them (#1188, #1374, ADR 0053).
-            ...(input.kept && keepsOwnDocuments(spec)
+            // dokumenter» in a project only where it searches them (#1188, #1374, ADR 0053); neither
+            // where the technique searches nothing, as the portal shows them off there (#1374 Q2).
+            ...(input.kept && keptSearched && keepsOwnDocuments(spec)
               ? { ownDocuments: { maxBytes: uploadLimits.maxBytes } }
               : {}),
-            ...(input.kept && projectDocumentsOn(spec)
+            ...(input.kept && keptSearched && projectDocumentsOn(spec)
               ? { projectDocuments: { maxBytes: uploadLimits.maxBytes } }
               : {}),
           };

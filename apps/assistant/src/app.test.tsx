@@ -846,7 +846,8 @@ describe('the assistant host', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
 
-  it('draws «Dine dokumenter» only when the interface says the service keeps documents', async () => {
+  /** Draws the hosted app with an interface answer, and records every URL it asks for. */
+  const interfaceDrawer = () => {
     const asked: string[] = [];
     const drawWith = async (shown: Record<string, unknown>) => {
       const fetcher = signedIn(nextLayout, {
@@ -864,14 +865,13 @@ describe('the assistant host', () => {
       );
       await screen.findByRole('button', { name: 'Kari Nordmann' });
     };
+    return { asked, drawWith };
+  };
+
+  it('draws «Dine dokumenter» only when the interface says the service keeps documents', async () => {
+    const { asked, drawWith } = interfaceDrawer();
 
     await drawWith({});
-    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
-    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
-    cleanup();
-
-    // Documents in projects alone draw no «Dine dokumenter» (#1374).
-    await drawWith({ projectDocuments: { maxBytes: 10_485_760 } });
     expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
     expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
     cleanup();
@@ -879,6 +879,14 @@ describe('the assistant host', () => {
     await drawWith({ ownDocuments: { maxBytes: 10_485_760 } });
     expect(await screen.findByRole('heading', { name: 'Dine dokumenter' })).toBeTruthy();
     await waitFor(() => expect(asked.some((url) => url.endsWith('/kept-documents'))).toBe(true));
+  });
+
+  it('documents in projects alone draw no «Dine dokumenter» (#1374)', async () => {
+    const { asked, drawWith } = interfaceDrawer();
+
+    await drawWith({ projectDocuments: { maxBytes: 10_485_760 } });
+    expect(screen.queryByRole('heading', { name: 'Dine dokumenter' })).toBeNull();
+    expect(asked.some((url) => url.includes('/kept-documents'))).toBe(false);
   });
 
   it('loads the look stylesheet the interface names from genki, and nothing from anywhere else', async () => {

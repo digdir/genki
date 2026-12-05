@@ -45,7 +45,11 @@ const rowOf = (section: HTMLElement, label: string) =>
     .getByText(label, { selector: '.v3-setup-row-label' })
     .closest('.v3-setup-row') as HTMLElement;
 
-const openService = async (id: string, strategy: string) => {
+const openService = async (
+  id: string,
+  strategy: string,
+  { uploads, published = false }: { uploads?: Record<string, unknown>; published?: boolean } = {},
+) => {
   const base = mockFetch(undefined, undefined, undefined, undefined, v3On);
   const puts: string[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -59,21 +63,31 @@ const openService = async (id: string, strategy: string) => {
       definition: { spec: Record<string, unknown> };
     }
   ).definition;
+  const definition = {
+    ...template,
+    metadata: { tenant: '999888777', id, name: 'Flere innstillinger' },
+    spec: {
+      ...template.spec,
+      strategy: { id: strategy, version: 1, config: {} },
+      ...(uploads ? { uploads } : {}),
+    },
+  };
+  const headers = {
+    'content-type': 'application/json',
+    'change-reason': encodeURIComponent('Ny tjeneste'),
+  };
+  if (published) {
+    const answer = await base('/api/definitions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ definition, files: {} }),
+    });
+    expect(answer.status).toBe(201);
+  }
   await base(`/api/tenants/999888777/services/${id}/draft`, {
     method: 'PUT',
-    headers: {
-      'content-type': 'application/json',
-      'change-reason': encodeURIComponent('Ny tjeneste'),
-    },
-    body: JSON.stringify({
-      definition: {
-        ...template,
-        metadata: { tenant: '999888777', id, name: 'Flere innstillinger' },
-        spec: { ...template.spec, strategy: { id: strategy, version: 1, config: {} } },
-      },
-      files: {},
-      revision: 0,
-    }),
+    headers,
+    body: JSON.stringify({ definition, files: {}, revision: 0 }),
   });
   const auth = mockAnsattporten(kari);
   await auth.login();
@@ -143,19 +157,38 @@ describe('«Flere innstillinger» on Oppsett', { timeout: 30_000 }, () => {
   });
 
   it('either switch writes both fields and never keptTurns, in Oppsett', async () => {
-    const puts = await openService('prosjekt-dok', 'agent-loop');
+    const puts = await openService('prosjekt-dok', 'agent-loop', {
+      uploads: { keptTurns: 'visible' },
+    });
     const more = await moreSection();
     fireEvent.click(within(more).getByText('Dokumenter i prosjekter: Av'));
     fireEvent.click(within(more).getByRole('switch', { name: /Dokumenter i prosjekter/ }));
     await waitFor(() =>
       expect(lastSpec(puts).uploads).toMatchObject({ kept: false, projectDocuments: true }),
     );
-    expect(lastSpec(puts).uploads).not.toHaveProperty('keptTurns');
+    expect(lastSpec(puts).uploads).toMatchObject({ keptTurns: 'visible' });
     fireEvent.click(within(more).getByText('Brukernes egne dokumenter: Av'));
     fireEvent.click(within(more).getByRole('switch', { name: /Brukernes egne dokumenter/ }));
     await waitFor(() =>
-      expect(lastSpec(puts).uploads).toMatchObject({ kept: true, projectDocuments: true }),
+      expect(lastSpec(puts).uploads).toMatchObject({
+        kept: true,
+        projectDocuments: true,
+        keptTurns: 'visible',
+      }),
     );
+  });
+
+  it('Oppsett’s «I bruk» says the documents are off where the technique does not search', async () => {
+    await openService('enkelt-i-bruk', 'single-call', {
+      uploads: { kept: true, projectDocuments: true },
+      published: true,
+    });
+    const more = await moreSection();
+    for (const label of ['Brukernes egne dokumenter', 'Dokumenter i prosjekter']) {
+      const row = rowOf(more, label);
+      expect(row.textContent, label).toMatch(/^.+Av.*teknikken søker ikke/);
+      expect(within(row).queryByText(/^I bruk: /), label).toBeNull();
+    }
   });
 
   it('says why a service that does not search cannot keep documents, with nothing to change', async () => {

@@ -221,7 +221,13 @@ export const MoreSection = ({ catalog }: { catalog: AsyncState<CatalogModel[]> }
             label={t(label)}
             value={searches ? onOff(on(s)) : t('v3Setup.off')}
             meta={searches ? undefined : t('builderBlocks.keptNoSearch')}
-            inUseValue={inUse ? onOff(on(inUse.spec)) : undefined}
+            inUseValue={
+              inUse
+                ? strategySearchesFiles(inUse.spec.strategy.id)
+                  ? onOff(on(inUse.spec))
+                  : t('v3Setup.off')
+                : undefined
+            }
             {...(searches
               ? {
                   editor: (
