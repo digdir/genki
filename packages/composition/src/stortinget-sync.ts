@@ -116,9 +116,13 @@ const dayOf = (v: unknown) => {
 export const plainText = (v: unknown): string | null => {
   const t = text(v);
   if (!t) return null;
-  return t
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+  let stripped = t.replace(/<br\s*\/?>/gi, '\n');
+  // Until nothing changes, so nested markup such as <b<i>> leaves no tag behind.
+  for (let before = ''; before !== stripped;) {
+    before = stripped;
+    stripped = stripped.replace(/<[^<>]*>/g, '');
+  }
+  return stripped
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
