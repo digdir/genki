@@ -29,14 +29,15 @@ export const maxPlanQuestions = 10;
 export const maxPlanColumns = 12;
 export const maxPlanScopeItems = 20;
 export const maxPlanText = 500;
+export const maxPlanQuestionText = 200;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const textsOf = (v: unknown, max: number): string[] =>
+const textsOf = (v: unknown, max: number, length = maxPlanText): string[] =>
   Array.isArray(v)
     ? v
-        .flatMap((s) => (typeof s === 'string' && s.trim() ? [s.trim().slice(0, maxPlanText)] : []))
+        .flatMap((s) => (typeof s === 'string' && s.trim() ? [s.trim().slice(0, length)] : []))
         .slice(0, max)
     : [];
 
@@ -53,7 +54,7 @@ const oneOf = <T extends string>(v: unknown, values: readonly T[], fallback: T):
 /** A plan from the wire, or undefined when it has no question; unknown fields are dropped. */
 export const planOf = (raw: unknown): ResearchPlan | undefined => {
   if (!isObject(raw)) return undefined;
-  const questions = textsOf(raw.questions, maxPlanQuestions);
+  const questions = textsOf(raw.questions, maxPlanQuestions, maxPlanQuestionText);
   if (questions.length === 0) return undefined;
   const scope = isObject(raw.scope) ? raw.scope : {};
   const types = textsOf(scope.types, maxPlanScopeItems);

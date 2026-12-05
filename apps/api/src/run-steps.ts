@@ -1,6 +1,7 @@
 import { usageUnits, type Event, type Part, type Usage } from '@genai/contracts';
 import { mediaAttachments } from '@genai/kernel';
 import { intlLocale } from '@genai/i18n';
+import { builtinBlocks } from '@genai/strategy-step-flow';
 import { failureOf, failureReason, type RunFailure } from './failures.js';
 import { requestLocale, t, type ApiKey } from './i18n/index.js';
 
@@ -40,6 +41,7 @@ export interface TimelineStep {
   /** The agent-loop stage, or the top-level step id of a step flow, the step belongs to. */
   phase?: string;
   phaseTitle?: string;
+  role?: ModelCallRole;
   /** Kroner its model calls cost; null when any of them had no price. */
   costNok?: number | null;
   raw?: unknown;
@@ -53,6 +55,25 @@ export interface EvidenceEntry {
 }
 
 export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
+
+export type ModelCallRole = 'planner' | 'checker';
+
+let blockRoles: Map<string, ModelCallRole> | undefined;
+
+export const modelRoleOfBlock = (ref: string): ModelCallRole | undefined => {
+  blockRoles ??= (() => {
+    const registry = builtinBlocks();
+    const roles = new Map<string, ModelCallRole>();
+    for (const r of registry.refs()) {
+      const uses = (registry.get(r)?.models ?? []).map((m) => m.use);
+      if (uses.length === 0) continue;
+      if (uses.every((u) => u === 'planner')) roles.set(r, 'planner');
+      else if (uses.every((u) => u === 'verifier' || u === 'judge')) roles.set(r, 'checker');
+    }
+    return roles;
+  })();
+  return blockRoles.get(ref);
+};
 
 const phaseTitles: Record<AgentPhase, ApiKey> = {
   plan: 'steps.phasePlan',
@@ -561,6 +582,7 @@ export class RunMapper {
   private openTools: TimelineStep[] = [];
   private pendingUsage: TimelineStep[] = [];
   private readonly flow = new Map<string, TimelineStep>();
+  private readonly flowBlocks = new Map<string, string>();
   private readonly skippedItems = new Map<string, number>();
   private readonly skippedDocs = new Set<string>();
   private readonly documents = new Set<string>();
@@ -1393,6 +1415,9 @@ export class RunMapper {
     const key = typeof data.path === 'string' ? data.path : String(data.step ?? '');
     const top = topStep(key);
     this.flowPhase = top;
+    if (data.status === 'started' && typeof data.block === 'string')
+      this.flowBlocks.set(key, data.block);
+    else if (data.status !== 'started') this.flowBlocks.delete(key);
     this.flowProgress(e, ts, data, key);
     if (key === top && data.status !== 'started') this.flowPhase = undefined;
   }
@@ -1934,6 +1959,7 @@ export class RunMapper {
       model,
       ...(finishReason ? { finishReason } : {}),
       ...(refusalCategory ? { refusalCategory } : {}),
+      ...this.callRole(),
       blocks: [],
       ...(this.usageShown ? this.rawOf(data) : {}),
     });
@@ -1947,6 +1973,12 @@ export class RunMapper {
     this.steps.push(step);
     this.emit(step);
     this.pendingUsage.push(step);
+  }
+
+  private callRole(): { role?: ModelCallRole } {
+    const block = [...this.flowBlocks.values()].at(-1);
+    const role = block === undefined ? undefined : modelRoleOfBlock(block);
+    return role ? { role } : {};
   }
 
   /** Embedding and rerank calls cost the step that is open, or the last one. */

@@ -27,7 +27,7 @@ A broad question («Hva sier årsrapportene 2023 for Skatteetaten, Nav og Lånek
 
 ## Claim support
 
-Every path ends in a check: `direct` and `run` through the preset's verifier, `refine` through `source-check@1` against the same excerpts. The `fast` preset ships only if `claim-support-no-decrease` and `citation-precision-no-decrease` pass against `thorough` on the scorecard, in block mode for the service that offers it; `apps/api/src/sparring-gate.test.ts` holds that rule on recorded scores.
+Every path ends in a check: `direct` and `run` through the preset's verifier, `refine` through `source-check@1` against the same excerpts. A plan turn is not an answer: `citations@1` lets it through only when its one text is the plan's lead line, it carries a plan part and no sources, and `planOf` keeps each plan question to 200 characters so a plan cannot carry an answer; any other text without a source it read is held back as before. The run explanation names a model call inside `plan@1` as planning, not as writing the answer. The `fast` preset ships only if `claim-support-no-decrease` and `citation-precision-no-decrease` pass against `thorough` on the scorecard, in block mode for the service that offers it; `apps/api/src/sparring-gate.test.ts` holds that rule on recorded scores.
 
 ## Consequences
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PLAN_MIME,
   maxPlanQuestions,
+  maxPlanQuestionText,
   maxPlanText,
   planFrom,
   planOf,
@@ -58,7 +59,20 @@ describe('plan', () => {
     const long = planOf({ ...plan, questions: ['x'.repeat(maxPlanText + 10)] });
 
     expect(read?.questions).toHaveLength(maxPlanQuestions);
-    expect(long?.questions[0]).toHaveLength(maxPlanText);
+    expect(long?.questions[0]).toHaveLength(maxPlanQuestionText);
+  });
+
+  it('a plan question holds at most 200 characters, so a plan cannot carry an answer in its place', () => {
+    const answer = 'Skatteetaten brukte KI i 2023 til å plukke ut saker for kontroll. '.repeat(10);
+    const read = planOf({
+      ...plan,
+      questions: [answer],
+      scope: { types: ['x'.repeat(maxPlanText + 10)] },
+    });
+
+    expect(maxPlanQuestionText).toBe(200);
+    expect(read?.questions[0]).toBe(answer.trim().slice(0, 200));
+    expect(read?.scope.types?.[0]).toHaveLength(maxPlanText);
   });
 
   it('finds no plan in parts without one', () => {

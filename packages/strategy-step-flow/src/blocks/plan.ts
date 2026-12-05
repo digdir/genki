@@ -51,7 +51,7 @@ export const planSystemPrompt = (always: boolean, maxQuestions: number) =>
     'Choose format table when the question asks for a table or a comparison across bodies or years, bullets when it asks for a list, else answer.',
   ].join('\n\n');
 
-const lead = {
+export const planLead = {
   nb: 'Forslag til plan. Endre den om du vil, og trykk Start.',
   en: 'A suggested plan. Change it if you like, then press Start.',
 };
@@ -137,6 +137,6 @@ export const planBlock: Block<z.infer<typeof planInput>, z.infer<typeof planPara
       ...drafted,
       estimateSeconds: Math.max(30, drafted.questions.length * params.secondsPerQuestion),
     };
-    return { next: 'plan' as PlanNext, plan, text: lead[languageOf(ctx)] };
+    return { next: 'plan' as PlanNext, plan, text: planLead[languageOf(ctx)] };
   },
 };
