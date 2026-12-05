@@ -77,7 +77,7 @@ The answer always carries `total`: `found` when the engine counts, else the data
 
 `listing` says what the engine can do with the list: `query` (search document titles) and `sort` (the keys it sorts by: `title`, `year`, `updated`). `query=` searches titles, at most 200 characters, and `sort=` with `order=asc|desc` sorts; a query or sort the engine cannot do answers `422`, so a screen hides what `listing` leaves out. No built-in engine searches or sorts documents yet.
 
-`GET .../documents/{doc}?chunks=from-to`, such as `0-9`, adds `chunks`, the document's chunks at those positions in order (`id`, `position`, `page`, `pageEnd`, `text`), at most 50; a range that is not `from-to` or is wider answers `422`, and so does an engine that cannot read passages in order. `excerpt` stays.
+`GET .../documents/{doc}?chunks=from-to`, such as `0-9`, adds `chunks`, the document's chunks at those positions in order (`id`, `position`, `page`, `pageEnd`, `heading`, `text`), at most 50: a chunk of a file read by section, such as a Word file or a web page, has its section's innermost `heading` and no `page`; a range that is not `from-to` or is wider answers `422`, and so does an engine that cannot read passages in order. `excerpt` stays.
 
 ## Who may search a dataset
 

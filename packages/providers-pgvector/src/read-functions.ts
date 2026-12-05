@@ -410,7 +410,7 @@ const createFunctions = (filtered: FilteredSearch) => [
          select t.seq, t.x->>''kind'', (t.x->>''level'')::int, coalesce(t.x->''headingPath'', ''[]''),
                 coalesce(t.x->>''text'', ''''), (t.x->>''start'')::int, (t.x->>''end'')::int,
                 coalesce(t.x->''regions'', ''[]''),
-                (select coalesce(jsonb_agg(jsonb_build_object(''unit'', l.unit, ''label'', l.label) order by l.unit), ''[]'')
+                (select coalesce(jsonb_agg(jsonb_build_object(''unit'', l.unit, ''label'', l.label, ''kind'', l.kind) order by l.unit), ''[]'')
                    from src_conversion_units l, hit
                   where l.conversion = hit.conversion
                     and l.unit in (select (r->>''unit'')::int from jsonb_array_elements(t.x->''regions'') r))

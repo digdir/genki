@@ -9,18 +9,18 @@
  * heading written as a class, such as an EU act's `p.oj-ti-art`, stays text.
  */
 import { parse, type DefaultTreeAdapterMap } from 'parse5';
+import { nfc, type ConversionUnit, type PartKind, type PartLayer } from '@genai/port-knowledge';
 import {
-  codePointLength,
-  nfc,
-  type ConversionPart,
-  type ConversionUnit,
-  type PartKind,
-  type PartLayer,
-} from '@genai/port-knowledge';
+  flowSectionSize,
+  oneLine,
+  sectionUnits,
+  tableOfCells,
+  type FlowCell,
+} from './flow-parts.js';
 import { leftOut } from './html.js';
 
 /** A unit, a section, is split past this many characters, as `parts-section`'s limit (issue 1275). */
-export const htmlSectionSize = 4000;
+export const htmlSectionSize = flowSectionSize;
 
 type Node = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -125,9 +125,6 @@ const maxDepth = 512;
 /** HTML's own limit on colspan. */
 const maxColspan = 1000;
 
-/** The most slots a table's grid may have; a larger table is read as text, as `htmlToPage` does. */
-const maxSlots = 100_000;
-
 const isElement = (node: Node | Parent): node is Element => 'tagName' in node;
 
 const attributeOf = (element: Element, name: string) =>
@@ -190,11 +187,6 @@ export const cssEscape = (value: string) => {
     .join('');
 };
 
-const escapeHtml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
-
 /** What decides a run of text's kind: the nearest element that gives one. */
 interface KindOf {
   kind: PartKind;
@@ -231,13 +223,6 @@ interface Found {
 /** Where the walk is: inside the region, in furniture, or outside the region on its way to it. */
 type Place = 'body' | 'furniture' | 'outside';
 
-interface Cell {
-  header: boolean;
-  colspan: number;
-  rowspan: number;
-  lines: string[];
-}
-
 const spanOf = (element: Element, name: string, max: number) => {
   const value = Number.parseInt(attributeOf(element, name) ?? '1', 10);
   return Math.min(Math.max(Number.isNaN(value) ? 1 : value, 1), max);
@@ -269,7 +254,7 @@ const hasDescendant = (node: Parent, match: (e: Element) => boolean) =>
  * its first slot, and its `html` built from the cells, with only `table`, `tr`, `th` and `td` and
  * their `colspan` and `rowspan`, every text escaped. Undefined for a table that `htmlToPage` keeps
  * as text: a layout table, with a table or a heading inside it, one of one cell or none, of empty
- * cells only, or of more than `maxSlots` slots. Then its cells are read as text.
+ * cells only, or of more than `maxTableSlots` slots. Then its cells are read as text.
  */
 const tablePart = (
   table: Element,
@@ -278,56 +263,15 @@ const tablePart = (
 ): { text: string; html: string } | undefined => {
   if (hasDescendant(table, (e) => e.tagName === 'table' || headingTag.test(e.tagName)))
     return undefined;
-  const rows: Cell[][] = rowsOf(table, read)
-    .map((cells, r, all) =>
-      cells.map((cell) => ({
-        header: cell.tagName === 'th',
-        colspan: spanOf(cell, 'colspan', maxColspan),
-        rowspan: spanOf(cell, 'rowspan', all.length - r),
-        lines: cellLines(cell),
-      })),
-    )
-    .filter((row) => row.length > 0);
-  if (rows.reduce((n, row) => n + row.length, 0) < 2) return undefined;
-  if (rows.every((row) => row.every((cell) => cell.lines.length === 0))) return undefined;
-  const grid: (string | undefined)[][] = rows.map(() => []);
-  let slots = 0;
-  for (const [r, row] of rows.entries()) {
-    let col = 0;
-    for (const cell of row) {
-      while (grid[r]?.[col] !== undefined) col += 1;
-      slots += cell.colspan * cell.rowspan;
-      if (slots > maxSlots) return undefined;
-      const text = cell.lines
-        .map((l) => l.replace(/\\/g, '\\\\').replace(/\|/g, '\\|'))
-        .join('<br>');
-      for (const [dr, cells] of grid.slice(r, r + cell.rowspan).entries())
-        for (let dc = 0; dc < cell.colspan; dc += 1)
-          cells[col + dc] = dr === 0 && dc === 0 ? text : '';
-      col += cell.colspan;
-    }
-  }
-  const width = grid.reduce((most, row) => Math.max(most, row.length), 0);
-  if (width * grid.length > maxSlots) return undefined;
-  const line = (row: (string | undefined)[]) =>
-    `| ${Array.from({ length: width }, (_, i) => row[i] ?? '').join(' | ')} |`;
-  const [header = [], ...body] = grid;
-  const text = [line(header), line(Array<string>(width).fill('---')), ...body.map(line)].join('\n');
-  const html = `<table>${rows
-    .map(
-      (row) =>
-        `<tr>${row
-          .map((cell) => {
-            const tag = cell.header ? 'th' : 'td';
-            const spans = `${cell.colspan > 1 ? ` colspan="${cell.colspan}"` : ''}${
-              cell.rowspan > 1 ? ` rowspan="${cell.rowspan}"` : ''
-            }`;
-            return `<${tag}${spans}>${escapeHtml(cell.lines.join(' '))}</${tag}>`;
-          })
-          .join('')}</tr>`,
-    )
-    .join('')}</table>`;
-  return { text, html };
+  const rows: FlowCell[][] = rowsOf(table, read).map((cells, r, all) =>
+    cells.map((cell) => ({
+      header: cell.tagName === 'th',
+      colspan: spanOf(cell, 'colspan', maxColspan),
+      rowspan: spanOf(cell, 'rowspan', all.length - r),
+      lines: cellLines(cell),
+    })),
+  );
+  return tableOfCells(rows);
 };
 
 /** The page's parts in reading order, each with its element, before offsets and units. */
@@ -536,105 +480,21 @@ const nthOfType = () => {
   };
 };
 
-const isHeading = (found: Found) => found.kind === 'section_header';
-
 /**
- * The parts of an HTML or XHTML page as ADR 0055 stores them. A unit is a section: it starts at
- * each body heading of the shallowest level the page uses more than once, or of a shallower one,
- * and a new unit of the same section starts at a part boundary once its text would pass
- * `sectionSize` characters. A unit's label is its section's heading. Offsets count code points
- * over NFC text; furniture has none.
+ * The parts of an HTML or XHTML page as ADR 0055 stores them, a section a unit (`sectionUnits`),
+ * each part's place a `CssSelector`. Offsets count code points over NFC text; furniture has none.
  */
 export const htmlParts = (
   html: string,
   options: { sectionSize?: number } = {},
 ): ConversionUnit[] => {
-  const size = options.sectionSize ?? htmlSectionSize;
   const { found, ids } = partsFound(html);
   const nth = nthOfType();
-  const counts = new Map<number, number>();
-  for (const part of found)
-    if (part.layer === 'body' && isHeading(part) && part.level !== null)
-      counts.set(part.level, (counts.get(part.level) ?? 0) + 1);
-  const repeated = [...counts].filter(([, n]) => n > 1).map(([level]) => level);
-  const sectionLevel = repeated.length > 0 ? Math.min(...repeated) : 0;
-
-  const units: ConversionUnit[] = [];
-  const open = (label: string | null) => {
-    units.push({
-      unit: units.length + 1,
-      kind: 'section',
-      label,
-      width: null,
-      height: null,
-      textStart: null,
-      textEnd: null,
-      unitTo: units.length + 1,
-      seqFrom: 0,
-      seqTo: -1,
-      parts: [],
-    });
-    return units[units.length - 1] as ConversionUnit;
-  };
-  let unit = open(null);
-  // Whether the open unit holds a body part yet.
-  let hasBody = false;
-  let unitLength = 0;
-  let length = 0;
-  const path: { level: number; text: string }[] = [];
-  for (const [seq, part] of found.entries()) {
-    const body = part.layer === 'body';
-    const partLength = codePointLength(part.text);
-    const startsSection = body && isHeading(part) && (part.level ?? 1) <= sectionLevel;
-    if (startsSection) {
-      if (hasBody) {
-        unit = open(part.text);
-        hasBody = false;
-      } else unit.label = part.text;
-      unitLength = 0;
-    } else if (body && hasBody && unitLength + 2 + partLength > size) {
-      unit = open(unit.label);
-      hasBody = false;
-      unitLength = 0;
-    }
-    if (body) hasBody = true;
-    if (body && isHeading(part)) {
-      while (
-        path.length > 0 &&
-        (path[path.length - 1] as { level: number }).level >= (part.level ?? 1)
-      )
-        path.pop();
-    }
-    const headingPath = path.map((h) => h.text);
-    if (body && isHeading(part)) path.push({ level: part.level ?? 1, text: part.text });
-    let start: number | null = null;
-    let end: number | null = null;
-    if (body) {
-      start = length > 0 ? length + 2 : 0;
-      end = start + partLength;
-      length = end;
-      unitLength += (unitLength > 0 ? 2 : 0) + partLength;
-      unit.textStart ??= start;
-      unit.textEnd = end;
-    }
-    const value = selectorOf(part.element, ids, nth);
-    const made: ConversionPart = {
-      seq,
-      kind: part.kind,
-      layer: part.layer,
-      level: part.level,
-      headingPath,
-      text: part.text,
-      ...(part.html !== undefined ? { html: part.html } : {}),
-      start,
-      end,
-      regions: [{ unit: unit.unit, start, end, locator: { type: 'CssSelector', value } }],
-      native: value,
-    };
-    if (unit.parts.length === 0) unit.seqFrom = seq;
-    unit.seqTo = seq;
-    unit.parts.push(made);
-  }
-  // A unit that holds no parts, a page with nothing in it, is not kept, unless it is the only one.
-  return units.length === 1 && units[0]?.parts.length === 0 ? [] : units;
+  return sectionUnits(
+    found.map(({ element, ...part }) => {
+      const value = selectorOf(element, ids, nth);
+      return { ...part, native: value, locator: { type: 'CssSelector' as const, value } };
+    }),
+    options.sectionSize ?? htmlSectionSize,
+  );
 };

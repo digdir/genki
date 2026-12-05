@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { placeChunks } from './chunk-places.js';
+import { knowledgeChunkId, placeChunks, placePartsChunks } from './chunk-places.js';
+import { htmlParts } from './html-parts.js';
+import { partsSectionChunks } from './parts-section.js';
+import { textLayerParts } from './text-layer-parts.js';
 import { chunkDocument, type ChunkDocumentConfig } from './chunk-document.js';
 import { joinPages } from './converter.js';
 import { chunkId } from './ids.js';
@@ -151,5 +154,50 @@ describe('chunks in the knowledge database', () => {
     );
 
     expect(doc.chunks.map((c) => c.pageFrom)).toEqual([1, 2, 2]);
+  });
+});
+
+describe('chunks placed from parts', () => {
+  /** A document's chunks from one file's parts, placed as an index job places them. */
+  const placed = (units: ReturnType<typeof textLayerParts>) => {
+    const parts = partsSectionChunks(units, { splitMaxLength: 4000 });
+    const doc = toIndexDocument(
+      'veileder',
+      { id: 'veileder', title: 'Veileder' },
+      parts.map((chunk, position) => ({
+        chunk_id: `c${position}`,
+        chunk_index: position,
+        content_markdown: chunk.text,
+      })),
+      [],
+    );
+    const file = {
+      name: 'veileder',
+      sha256: sha('a'),
+      pages: [],
+      parts: { conversion: '7', derivation: 'test', units },
+    };
+    return placePartsChunks(
+      doc,
+      [file],
+      parts.map((chunk) => ({ file: 0, chunk })),
+    ).chunks;
+  };
+
+  it('a section unit gives a chunk no page, for Word and HTML; only a page unit does', () => {
+    // A web page's units are sections, as a Word file's are (both from sectionUnits).
+    const sections = htmlParts(
+      '<main><h2>Ansvar</h2><p>Om ansvar.</p><h2>Personvern</h2><p>Om personvern.</p></main>',
+    );
+    const fromSections = placed(sections);
+    expect(fromSections.map((c) => [c.text, c.pageFrom, c.pageTo, c.headingPath])).toEqual([
+      ['Ansvar\n\nOm ansvar.', undefined, undefined, ['Ansvar']],
+      ['Personvern\n\nOm personvern.', undefined, undefined, ['Personvern']],
+    ]);
+    // The chunk id still names its unit, as before.
+    expect(fromSections[1]?.id).toBe(knowledgeChunkId('veileder', sha('a'), 2, 1));
+
+    const fromPages = placed(textLayerParts(['Første side.', 'Andre side.']));
+    expect(fromPages.map((c) => [c.pageFrom, c.pageTo])).toEqual([[1, 2]]);
   });
 });
