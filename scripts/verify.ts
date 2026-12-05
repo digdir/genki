@@ -85,9 +85,23 @@ export const writeStamp = (root: string, stamp: string) =>
 
 export const stampFresh = (stamp: string | undefined, tree: string) => stamp === tree;
 
+const isAncestor = (root: string, ancestor: string, descendant: string) =>
+  spawnSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], {
+    cwd: root,
+    env: withoutRepoGitVars(process.env),
+  }).status === 0;
+
 export const mergeBase = (root: string): string | undefined => {
   try {
-    return git(root, ['merge-base', 'origin/main', 'HEAD']);
+    const fromHead = git(root, ['merge-base', 'origin/main', 'HEAD']);
+    const merging = spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: withoutRepoGitVars(process.env),
+    });
+    if (merging.status !== 0) return fromHead;
+    const fromMerge = git(root, ['merge-base', 'origin/main', merging.stdout.trim()]);
+    return isAncestor(root, fromHead, fromMerge) ? fromMerge : fromHead;
   } catch {
     return undefined;
   }
