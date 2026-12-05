@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryConfigEntryStore } from './config-store.js';
 import { MemoryStortinget } from './stortinget-store.js';
-import { latestStortingetSync, syncStortinget, type StortingetSync } from './stortinget-sync.js';
+import {
+  latestStortingetSync,
+  plainText,
+  syncStortinget,
+  type StortingetSync,
+} from './stortinget-sync.js';
 import {
   c100032,
   c103874,
@@ -356,5 +361,9 @@ describe('the data.stortinget.no sync', () => {
     if (!result.ok) expect(result.error).toMatch(/lease/);
     expect(calls).toBe(2);
     expect(await store.sessions()).toEqual([]);
+  });
+  it('strips nested markup completely, keeping the text', () => {
+    expect(plainText('<b<i>>Om KI</b> i skolen')).toBe('Om KI i skolen');
+    expect(plainText('Svar:<br/>Ja &amp; nei')).toBe('Svar:\nJa & nei');
   });
 });

@@ -2,7 +2,7 @@ import type { PortContext } from '@genai/kernel';
 import { textOf, ToolRegistry } from '@genai/port-tools';
 import { describe, expect, it } from 'vitest';
 import { InMemoryConfigEntryStore } from './config-store.js';
-import { MemoryStortinget } from './stortinget-store.js';
+import { matchesWords, MemoryStortinget } from './stortinget-store.js';
 import { syncStortinget } from './stortinget-sync.js';
 import { stortingetCredit, stortingetTool, stortingetToolRef } from './stortinget-tool.js';
 import {
@@ -286,5 +286,14 @@ describe('the stortinget tool', () => {
 
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toMatch(/no word to search for/);
+  });
+  it('reads OR alternatives in linear time, even from a long run of whitespace', () => {
+    const blanks = '\t'.repeat(150_000);
+    const started = performance.now();
+
+    expect(matchesWords(`KI${blanks}x`, 'Om KI')).toBe(false);
+    expect(matchesWords('skolen OR KI', 'Om KI')).toBe(true);
+    expect(matchesWords('skolen or ki', 'Om KI')).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

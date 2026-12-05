@@ -145,11 +145,15 @@ const wordsOf = (text: string) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 /** A rough Norwegian stem for the memory store: Postgres' norwegian dictionary does it properly. */
 const stem = (word: string) => word.replace(/(ene|ane|er|en|et|a|e)$/u, '') || word;
 
-const alternativesOf = (query: string) =>
-  query
-    .split(/\s+or\s+/i)
-    .map((alternative) => wordsOf(alternative.replace(/"/g, ' ')).map(stem))
-    .filter((alternative) => alternative.length > 0);
+/** The query's words, split into alternatives at each OR between them, in one pass. */
+const alternativesOf = (query: string) => {
+  const alternatives: string[][] = [[]];
+  for (const token of query.replace(/"/g, ' ').split(/\s/)) {
+    if (token.toLowerCase() === 'or') alternatives.push([]);
+    else alternatives.at(-1)?.push(...wordsOf(token).map(stem));
+  }
+  return alternatives.filter((alternative) => alternative.length > 0);
+};
 
 /** Alternatives joined by OR; each alternative's words must all be there. */
 export const matchesWords = (query: string, text: string): boolean => {
