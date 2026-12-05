@@ -189,6 +189,8 @@ import {
   sweepGuests,
   type AppGuestStore,
   type GuestRunRef,
+  guestPublishProblems,
+  guestUnfitness,
 } from './app-guests.js';
 import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
 import {
@@ -918,6 +920,7 @@ export interface ResolverHooks {
   pauseReason?(compiled: CompiledCapability): string | undefined | Promise<string | undefined>;
   pausedByTenant?(compiled: CompiledCapability): Promise<string | undefined>;
   archived?(compiled: CompiledCapability): Promise<boolean>;
+  unfitForGuests?(compiled: CompiledCapability): Promise<boolean>;
   datasets?(compiled: CompiledCapability): string[];
   searches?(principal: Principal, compiled: CompiledCapability): ServiceDataset[];
   chat?(compiled: CompiledCapability): Promise<boolean>;
@@ -1114,6 +1117,8 @@ export const capabilityResolver = (
           code: 'version_not_found',
           message: t('services.environmentNoVersion', { version: wanted ?? '' }),
         };
+      if (principal.kind === 'guest' && (await hooks.unfitForGuests?.(chosen)))
+        return { ok: false, code: 'agent_not_authorized', message: t('services.notForGuests') };
       if (await hooks.paused?.(chosen))
         return {
           ok: false,
@@ -2009,6 +2014,8 @@ export const createPlatform = async (input: PlatformInput) => {
       return problems.length > 0 ? problems : undefined;
     }
     if (d.kind === 'Service') {
+      const unfit = await guestPublishProblems(clients, d);
+      if (unfit.length > 0) return unfit;
       const blockProblems = [
         ...interfaceCatalogueProblems(
           d,
@@ -2268,13 +2275,26 @@ export const createPlatform = async (input: PlatformInput) => {
   const resolver = capabilityResolver(definitions, kernel, {
     pin,
     environment: async (principal, compiled, requested, version) =>
-      chooseEnvironment(
-        configEntries,
-        compiled.service,
-        requested,
-        await allowedEnvironments(principal, clients),
-        version === undefined ? undefined : { version, latest: compiled.service.version },
-      ),
+      principal.kind === 'guest' && version !== undefined
+        ? {
+            ok: false,
+            code: 'environment_not_authorized',
+            message: t('services.environmentPinNotAllowed', { version }),
+          }
+        : chooseEnvironment(
+            configEntries,
+            compiled.service,
+            requested,
+            await allowedEnvironments(principal, clients),
+            version === undefined ? undefined : { version, latest: compiled.service.version },
+          ),
+    unfitForGuests: async (compiled) => {
+      const { tenant, id, version } = compiled.service;
+      const found = await seeingInternalServices(() =>
+        definitions.get('Service', tenant, id, version),
+      );
+      return !found || guestUnfitness(found.definition).length > 0;
+    },
     fieldOptions: (principal, tenant, from) =>
       facetOptions(knowledge, optionCache, principal, tenant, from),
     paused: async (compiled) =>
@@ -2734,6 +2754,7 @@ export const createPlatform = async (input: PlatformInput) => {
       : undefined;
   const moduleDeps: ModuleDeps = {
     platformTenant,
+    clients,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
     ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
@@ -3011,6 +3032,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       definitions,
       hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
       guests: appGuests,
       erasure: guestErasure,
       loginChanged: guestsLeft,
@@ -3019,6 +3041,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       definitions,
       hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
       loginChanged: guestsLeft,
       locked: input.lockdown !== undefined,
       ...(input.reservedClientIds ? { reservedClientIds: input.reservedClientIds } : {}),

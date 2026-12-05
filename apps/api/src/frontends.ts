@@ -17,16 +17,18 @@ import {
   type ClientStore,
   type StoredClient,
   environmentNamePattern,
+  guestModes,
   loginModeOf,
   openModeRefused,
-  operatorLoginModes,
   usesPlatformLogin,
   type LoginMode,
 } from '@genai/identity';
 import {
+  guestUnfitMessages,
+  guestUnfitness,
+  guestUnfitVersions,
   loginModeNotOfferedType,
-  operatorApprovalType,
-  operatorModeRefusal,
+  serviceNotForGuestsType,
 } from './app-guests.js';
 import type { Context, Env, Hono, MiddlewareHandler, Schema } from 'hono';
 import { enterTenant, tenantAccess } from './access.js';
@@ -192,6 +194,7 @@ export interface FrontendDeps {
   hosting?: HostingRules;
   locked?: boolean;
   now?: () => Date;
+  environments?: (tenant: string, service: string) => Promise<Record<string, { version?: number }>>;
   /** Cuts off the guests a Client's new mode, or its removal, no longer lets in, before the save; the step it returns runs after it. */
   loginChanged?: (
     tenant: string,
@@ -222,6 +225,29 @@ export const saveClient = async (
       ok: false,
       errors: [{ path: 'spec.service', message: `no service ${checked.definition.spec.service}` }],
     };
+  if (guestModes.includes(loginModeOf(checked.definition))) {
+    const service = checked.definition.spec.service;
+    const found = await deps.definitions.get('Service', tenant, service);
+    const unfit = [
+      ...guestUnfitness(
+        found?.definition,
+        await isHiddenService(deps.definitions, tenant, service),
+      ),
+      ...(deps.environments
+        ? await guestUnfitVersions(
+            deps.definitions,
+            tenant,
+            service,
+            await deps.environments(tenant, service),
+          )
+        : []),
+    ];
+    if (unfit.length > 0)
+      return {
+        ok: false,
+        errors: unfit.map(({ message }) => ({ path: 'spec.login.mode', message })),
+      };
+  }
   if (checked.definition.spec.hosted) {
     const problems = [
       ...hostnameProblems(
@@ -285,26 +311,6 @@ const keepLogin = (
     ? { ...definition, spec: { ...definition.spec, login: before.spec.login } }
     : definition;
 
-const operatorModeSwitchedOn = (
-  definition: { spec?: { login?: unknown } },
-  before: ClientDefinition | undefined,
-) => {
-  const mode = (definition.spec?.login as { mode?: unknown } | undefined)?.mode;
-  const was = before?.spec.login?.mode ?? 'organisation';
-  return typeof mode === 'string' && operatorLoginModes.includes(mode as LoginMode) && mode !== was
-    ? mode
-    : undefined;
-};
-
-/** A Client open to anyone with ID may not be pointed at another service without an operator. */
-const movesOperatorModeService = (
-  definition: { spec?: { service?: unknown; login?: unknown } },
-  before: ClientDefinition | undefined,
-) =>
-  before !== undefined &&
-  operatorLoginModes.includes(loginModeOf(before)) &&
-  definition.spec?.service !== before.spec.service;
-
 export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminHandler> => ({
   [webhookTestAction]: routeOnly,
   'platform.clients.save': async (input, principal) => {
@@ -327,10 +333,6 @@ export const frontendAdminHandlers = (deps: FrontendDeps): Record<string, AdminH
       if (problems.length > 0) return { ok: false, errors: problems, target };
     }
     const kept = keepLogin(definition, before?.definition);
-    const switchedOn = operatorModeSwitchedOn(kept, before?.definition);
-    if (switchedOn && !isOperator(principal)) return refused(target, operatorModeRefusal);
-    if (movesOperatorModeService(kept, before?.definition) && !isOperator(principal))
-      return refused(target, operatorModeRefusal);
     const saved = await saveClient(deps, kept, actorOf(principal), async (next) =>
       before
         ? deps.loginChanged?.(
@@ -479,6 +481,32 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
     return { principal: entered.principal, tenant };
   };
 
+  const auditLoginChange = async (
+    c: Context,
+    principal: Principal,
+    before: StoredClient | undefined,
+    after: StoredClient,
+  ) => {
+    const was = before
+      ? { mode: loginModeOf(before.definition), service: before.definition.spec.service }
+      : { mode: 'organisation' as const, service: null };
+    const now = { mode: loginModeOf(after.definition), service: after.definition.spec.service };
+    if (was.mode === now.mode && was.service === now.service) return;
+    const { tenant, id } = after.definition.metadata;
+    await deps.admin
+      .within(
+        principal,
+        'platform.client.login',
+        { tenant, id, reason: reasonOf(c) },
+        async () => ({
+          value: null,
+          target: `client:${tenant}/${id}`,
+          audit: { before: was, after: now },
+        }),
+      )
+      .catch(() => undefined);
+  };
+
   const perform = async (
     c: Context,
     principal: Principal,
@@ -499,15 +527,15 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
     c.header('genai-task', result.task);
     if (result.ok) return { ok: true as const, value: result.value };
     if (result.problem) return { ok: false as const, response: rightRefused(c, result.problem) };
-    if (result.errors.some((e) => e.message === operatorModeRefusal))
-      return {
-        ok: false as const,
-        response: problem(c, 403, 'Needs a platform operator', result.errors, operatorApprovalType),
-      };
     if (result.errors.some((e) => e.message === openModeRefused))
       return {
         ok: false as const,
         response: problem(c, 400, 'Not offered', result.errors, loginModeNotOfferedType),
+      };
+    if (result.errors.some((e) => guestUnfitMessages.includes(e.message)))
+      return {
+        ok: false as const,
+        response: problem(c, 400, 'Not for guests', result.errors, serviceNotForGuestsType),
       };
     const forbidden = result.errors.some((e) => e.path === 'principal');
     if (!forbidden && result.errors.some((e) => e.path === 'id'))
@@ -565,12 +593,15 @@ export const registerFrontendRoutes = <E extends Env, S extends Schema, B extend
       ...body,
       metadata: { ...metadata, tenant: g.tenant, id: c.req.param('id') },
     };
+    const before = await deps.clients.get(g.tenant, c.req.param('id') ?? '');
     const outcome = await perform(c, g.principal, 'platform.clients.save', {
       tenant: g.tenant,
       definition,
     });
     if (!outcome.ok) return outcome.response;
-    return c.json(await view(outcome.value as StoredClient));
+    const saved = outcome.value as StoredClient;
+    await auditLoginChange(c, g.principal, before, saved);
+    return c.json(await view(saved));
   });
 
   app.put('/tenants/:tenant/clients/:id/hosted', async (c) => {

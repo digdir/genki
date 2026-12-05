@@ -3,7 +3,7 @@ import {
   guestModes,
   loginModeNotOfferedType,
   loginModes,
-  operatorApprovalNeededType,
+  serviceNotForGuestsType,
   type AppGuestsView,
   type GuestLimit,
   type LoginMode,
@@ -12,7 +12,7 @@ import type { MockHandler } from '../mock';
 
 export interface AppLoginMockOptions {
   apps?: Record<string, AppGuestsView>;
-  operator?: boolean;
+  notForGuests?: boolean;
   hostname?: string;
 }
 
@@ -38,7 +38,8 @@ export const exampleGuestApps = (): Record<string, AppGuestsView> => ({
     invites: [
       {
         id: 'invite-konsulent',
-        reason: 'Konsulent i høringsprosjektet',
+        name: 'Ola Konsulent',
+        reason: 'Gjennomgang av høringsutkastet',
         createdBy: 'employee:ansattporten:kari',
         createdAt: '2026-12-02T09:00:00Z',
         expiresAt: '2026-12-09T09:00:00Z',
@@ -94,8 +95,8 @@ export const appLoginMock = (options: AppLoginMockOptions = {}): MockHandler => 
       if (!mode || !loginModes.includes(mode)) return req.json(invalid('mode', 'unknown'), 400);
       if (mode === 'open')
         return req.json(problem(loginModeNotOfferedType, 'Not offered', 400), 400);
-      if (mode === 'anyone-with-id' && app.mode !== mode && !options.operator)
-        return req.json(problem(operatorApprovalNeededType, 'Needs a platform operator', 403), 403);
+      if (guestModes.includes(mode) && options.notForGuests)
+        return req.json(problem(serviceNotForGuestsType, 'Not for guests', 400), 400);
       if (guestModes.includes(mode) && !validLimit(body.guestLimit))
         return req.json(invalid('spec.login.guestLimit', 'set at least one limit'), 400);
       app.mode = mode;
@@ -106,7 +107,12 @@ export const appLoginMock = (options: AppLoginMockOptions = {}): MockHandler => 
     if (area === 'invites' && !item && req.method === 'POST') {
       if (!guestModes.includes(app.mode))
         return req.json(problem(appHasNoGuestsType, 'The app lets no guests in', 409), 409);
-      const body = req.body<{ expiresInDays?: number; guestEndsAt?: string }>();
+      const body = req.body<{ name?: string; expiresInDays?: number; guestEndsAt?: string }>();
+      if (
+        body.name !== undefined &&
+        (typeof body.name !== 'string' || body.name.trim().length > 100)
+      )
+        return req.json(invalid('name', 'at most 100 characters'), 400);
       const days = body.expiresInDays ?? 7;
       if (!Number.isInteger(days) || days < 1 || days > 30)
         return req.json(invalid('expiresInDays', 'a whole number of days from 1 to 30'), 400);
@@ -114,6 +120,7 @@ export const appLoginMock = (options: AppLoginMockOptions = {}): MockHandler => 
       const createdAt = new Date();
       const invite = {
         id: `invite-${made}`,
+        name: body.name?.trim() || null,
         reason: req.reason,
         createdBy: 'employee:ansattporten:kari',
         createdAt: createdAt.toISOString(),
@@ -123,7 +130,7 @@ export const appLoginMock = (options: AppLoginMockOptions = {}): MockHandler => 
       };
       app.invites = [...app.invites, invite];
       const code = `mock-${made}-${Math.random().toString(36).slice(2, 10)}`;
-      const host = options.hostname ?? `${id}.apps.genki-test.digdir.cloud`;
+      const host = options.hostname ?? `${id}.apps.genki.digdir.cloud`;
       return req.json({ invite, url: `https://${host}/auth/login?invite=${code}` }, 201);
     }
 
