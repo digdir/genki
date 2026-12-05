@@ -108,6 +108,9 @@ import {
   retrievalRecall,
   trajectoryChecks,
   trajectoryId,
+  researchChecks,
+  researchChecksId,
+  researchGates,
   type CandidateStore,
   type EvalRunStore,
   type Evaluator,
@@ -870,6 +873,7 @@ export const defaultGates = new Map<string, Gate>([
       mode: 'report',
     } as Gate,
   ]),
+  ...researchGates,
 ]);
 
 export { definitionSubject } from './definition-subject.js';
@@ -1538,6 +1542,7 @@ export const createPlatform = async (input: PlatformInput) => {
       ['contract', contractAssertions()],
       ['retrieval', retrievalRecall()],
       [trajectoryId, trajectoryChecks()],
+      [researchChecksId, researchChecks()],
       ['claim-coverage', claimCoverageMetric()],
       ['klarsprak-checklist', klarsprakChecklist()],
       ['nynorsk-reference', nynorskReference()],
