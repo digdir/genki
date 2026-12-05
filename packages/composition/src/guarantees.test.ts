@@ -190,6 +190,32 @@ const grants = [
   { port: 'model', ref: { kind: 'model', id: 'mini', tenant } },
 ];
 
+const pricedModel = (costMicroNok: number) => {
+  const gate = createGate();
+  let calls = 0;
+  const priced: PortProvider<ModelPort> = {
+    open: (ref, ctx) => ({
+      info: () => ({ id: ref.id, residency: 'norway', capabilities: [] }),
+      chat: (request) =>
+        gate.call(
+          ctx,
+          { port: 'model', operation: 'chat', model: ref, residency: 'norway', admission: 'open' },
+          { shape: chatShape(), usage: (r: ChatResult) => r.usage },
+          request,
+          async () => {
+            calls += 1;
+            return { ...answer('Tekst'), usage: { inputTokens: 1, outputTokens: 1, costMicroNok } };
+          },
+        ),
+      chatStream: async function* () {
+        yield* [];
+        throw new Error('not used');
+      },
+    }),
+  };
+  return { priced, calls: () => calls };
+};
+
 const kernelFor = (
   strategies: Strategy[],
   capability: Omit<Capability, 'descriptor' | 'grants'>,
@@ -404,37 +430,7 @@ describe('technique runtime', () => {
         { id: 'three', block: 'model@1', input: { prompt: 'Tre' }, onError: 'skip' },
       ],
     });
-    const gate = createGate();
-    let calls = 0;
-    const priced: PortProvider<ModelPort> = {
-      open: (ref, ctx) => ({
-        info: () => ({ id: ref.id, residency: 'norway', capabilities: [] }),
-        chat: (request) =>
-          gate.call(
-            ctx,
-            {
-              port: 'model',
-              operation: 'chat',
-              model: ref,
-              residency: 'norway',
-              admission: 'open',
-            },
-            { shape: chatShape(), usage: (r: ChatResult) => r.usage },
-            request,
-            async () => {
-              calls += 1;
-              return {
-                ...answer('Tekst'),
-                usage: { inputTokens: 1, outputTokens: 1, costMicroNok: 600_000 },
-              };
-            },
-          ),
-        chatStream: async function* () {
-          yield* [];
-          throw new Error('not used');
-        },
-      }),
-    };
+    const { priced, calls } = pricedModel(600_000);
     const { result } = await invoke(
       kernelFor(
         [stepFlowWith([technique])],
@@ -450,7 +446,40 @@ describe('technique runtime', () => {
     );
     expect(result).toBeInstanceOf(Error);
     expect((result as Error).message).toMatch(/1 kr/);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
+  });
+
+  it('a covered repeat stops its rounds before they would pass the preset kroner budget', async () => {
+    const technique = flow({
+      id: 'rounds',
+      technique: { purpose: 'answer', presets: [{ id: 'standard', budget: { kr: 2 } }] },
+      steps: [
+        {
+          id: 'reflect',
+          repeat: {
+            max: 5,
+            until: { covered: 'vars.questions', sources: 'find.text' },
+            steps: [{ id: 'find', block: 'model@1', input: { prompt: 'Finn' } }],
+          },
+        },
+      ],
+    });
+    const { priced, calls } = pricedModel(600_000);
+    const { result } = await invoke(
+      kernelFor(
+        [stepFlowWith([technique])],
+        {
+          strategy: { id: 'step-flow', version: '1' },
+          config: {
+            strategy: { flow: 'rounds@1', vars: { questions: ['Hvilke anbefalinger gis?'] } },
+            model: { primary: 'primary', tenant },
+          },
+        },
+        priced,
+      ),
+    );
+    expect(result).not.toBeInstanceOf(Error);
+    expect(calls()).toBe(3);
   });
 
   it('a preset residency narrower than the model refuses the model call', async () => {

@@ -327,6 +327,18 @@ export const serviceDefinition = z.strictObject({
 
 const onError = z.enum(['stop', 'skip', 'use-default']);
 
+export interface CoveredUntil {
+  covered: string;
+  sources: string;
+}
+
+export type RepeatUntil = string | CoveredUntil;
+
+export const isCoveredUntil = (until: RepeatUntil): until is CoveredUntil =>
+  typeof until === 'object';
+
+export const maxPresetRounds = 10;
+
 export interface FlowStep {
   id: string;
   name?: string | undefined;
@@ -335,7 +347,7 @@ export interface FlowStep {
   params?: Record<string, unknown> | undefined;
   onError?: 'stop' | 'skip' | 'use-default' | undefined;
   default?: unknown;
-  repeat?: { until: string; max: number; steps: FlowStep[] } | undefined;
+  repeat?: { until: RepeatUntil; max: number; steps: FlowStep[] } | undefined;
   forEach?: { in: string; as: string; steps: FlowStep[] } | undefined;
   switchOn?: string | undefined;
   cases?: { when: unknown; steps: FlowStep[] }[] | undefined;
@@ -374,7 +386,10 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
       default: z.unknown().optional(),
       repeat: z
         .strictObject({
-          until: z.string().min(1),
+          until: z.union([
+            z.string().min(1),
+            z.strictObject({ covered: z.string().min(1), sources: z.string().min(1) }),
+          ]),
           max: z.number().int().min(1).max(100),
           steps: z.array(flowStep).min(1),
         })
@@ -441,6 +456,7 @@ export const techniquePreset = z.strictObject({
   settings: z.record(z.string().min(1), z.unknown()).optional(),
   models: z.partialRecord(z.enum(presetModelRoles), z.string().min(1)).optional(),
   fills: slotFills.optional(),
+  rounds: z.number().int().min(1).max(maxPresetRounds).optional(),
   budget: z
     .strictObject({
       seconds: z.number().int().min(10).max(600).optional(),
