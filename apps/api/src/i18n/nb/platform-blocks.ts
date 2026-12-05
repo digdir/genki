@@ -90,4 +90,7 @@ export const platformBlocks = defineNamespace({
     'Foreslår en plan brukeren kan endre før et langt søk, eller svarer straks på et smalt spørsmål.',
   blockRefineName: 'Juster svaret',
   blockRefineDescription: 'Skriver forrige svar om fra kildene det allerede leste, uten nytt søk.',
+  blockScreenName: 'Sil dokumentene',
+  blockScreenDescription:
+    'Beholder eller velger bort hvert dokument mot avgrensningen før noe leses, med en kort begrunnelse. Brukeren ser det som ble valgt bort og kan ta det med igjen.',
 });

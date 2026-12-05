@@ -17,6 +17,7 @@ import * as sources from './sources/i18n.js';
 import * as states from './states/i18n.js';
 import * as threads from './threads/i18n.js';
 import * as plan from './plan/i18n.js';
+import * as screened from './screened/i18n.js';
 import * as projects from './projects/i18n.js';
 import * as variantPicker from './variant-picker/i18n.js';
 import * as welcome from './welcome/i18n.js';
@@ -47,6 +48,7 @@ export const nb = defineCatalogue({
   ...answerActions.nb,
   ...memory.nb,
   ...plan.nb,
+  ...screened.nb,
   ...shell.nb,
 });
 export const en = {
@@ -70,5 +72,6 @@ export const en = {
   ...answerActions.en,
   ...memory.en,
   ...plan.en,
+  ...screened.en,
   ...shell.en,
 } satisfies Translation<typeof nb>;

@@ -93,6 +93,7 @@ import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
+import { droppedOf, useAddedBack } from './screened.js';
 
 export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
   if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
@@ -1280,6 +1281,7 @@ export const useAssistant = ({
 
   // ── Asking ──
   const [draft, setDraft] = useState(() => signedOutDraft.read(service, draftOwner));
+  const addedBack = useAddedBack(currentId);
   useEffect(() => signedOutDraft.remove(service), [service]);
   useEffect(() => {
     if (signedOut && draftOwner) signedOutDraft.write(service, draftOwner, draft);
@@ -1410,6 +1412,7 @@ export const useAssistant = ({
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
     let frames = 0;
     const found: FoundRow[] = [];
+    const keep = addedBack.take();
     let opened = false;
     let heard = false;
     let answered = false;
@@ -1479,6 +1482,7 @@ export const useAssistant = ({
         ...(plan ? { plan } : {}),
         ...(refine ? { refine } : {}),
         ...(option('chat', 'followUps') ? { followUps: true } : {}),
+        ...(keep.length ? { keep } : {}),
         signal: controller.signal,
       })) {
         if (!alive.current) break;
@@ -1515,6 +1519,8 @@ export const useAssistant = ({
                 }
               : t,
           );
+          const dropped = droppedOf(frame);
+          if (dropped) update((a) => ({ ...a, dropped }));
           const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
           if (row) {
             found.push(row);
@@ -1871,6 +1877,8 @@ export const useAssistant = ({
     // tried again, so a second failure is announced.
     serviceTrouble: !models && (modelsFailed !== undefined || modelsAttempt > 0),
     retryModels,
+    addedBack: addedBack.ids,
+    addBack: addedBack.toggle,
     has,
     where,
     standsIn,

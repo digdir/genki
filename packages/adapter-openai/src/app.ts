@@ -41,6 +41,7 @@ import {
   refineInput,
   type CitedAnswer,
 } from './plan-refine.js';
+import { readKeep } from './keep.js';
 import { bodyLimit } from 'hono/body-limit';
 import {
   answerOf,
@@ -977,6 +978,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     if (askedRefine.refine && typeof requestedConversation !== 'string')
       return fail(c, 'invalid_refine', '`genai_refine` needs `conversation_id`.', 400);
     if (askedPlan.plan) query = planQuery(query, askedPlan.plan);
+    const askedKeep = readKeep(body);
+    if ('error' in askedKeep) return fail(c, 'invalid_keep', askedKeep.error, 400);
     const followUps =
       body[followUpsField] === true && !askedPlan.plan ? (true as const) : undefined;
     const sentDocuments =
@@ -1087,6 +1090,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
       const input: Input = {
         data: {
           ...withoutSteering(values),
+          ...(askedKeep.keep ? { keep: askedKeep.keep } : {}),
           query,
           history,
           ...(askOverrides === undefined ? {} : { overrides: askOverrides }),
@@ -1721,7 +1725,8 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 const stepOf = (data: Record<string, unknown>) =>
   Object.fromEntries(stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
 
-type FlowStage = 'search' | 'rank' | 'plan' | 'read' | 'extract' | 'table' | 'write' | 'verify';
+type FlowStage =
+  'search' | 'rank' | 'plan' | 'screen' | 'read' | 'extract' | 'table' | 'write' | 'verify';
 
 const flowStages: Record<string, FlowStage> = {
   retrieve: 'search',
@@ -1732,6 +1737,7 @@ const flowStages: Record<string, FlowStage> = {
   table: 'table',
   synthesize: 'write',
   'source-check': 'verify',
+  screen: 'screen',
 };
 
 const flowWords: Record<
@@ -1740,6 +1746,7 @@ const flowWords: Record<
     readOf: string;
     found: (n: number) => string;
     rows: (k: number, n: number) => string;
+    dropped: (k: number, n: number) => string;
   }
 > = {
   nb: {
@@ -1752,8 +1759,10 @@ const flowWords: Record<
     table: 'Setter opp tabellen',
     write: 'Skriver svaret',
     verify: 'Sjekker svaret mot kildene',
+    screen: 'Siler dokumentene',
     found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
     rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
+    dropped: (k, n) => `Valgte bort ${k} av ${n} dokumenter`,
   },
   en: {
     search: 'Searching the sources',
@@ -1765,15 +1774,31 @@ const flowWords: Record<
     table: 'Building the table',
     write: 'Writing the answer',
     verify: 'Checking the answer against the sources',
+    screen: 'Screening the documents',
     found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
     rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
+    dropped: (k, n) => `Set aside ${k} of ${n} documents`,
   },
 };
 
 export const maxFoundSources = 20;
 
+export const maxDroppedListed = 60;
+
 const openable = (url: unknown): { url?: string } =>
   typeof url === 'string' && /^https?:\/\//i.test(url) ? { url } : {};
+
+const droppedOf = (raw: unknown) =>
+  isRecord(raw) && typeof raw.id === 'string' && raw.id
+    ? [
+        {
+          id: raw.id,
+          title: typeof raw.title === 'string' && raw.title ? raw.title : raw.id,
+          ...openable(raw.url),
+          reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : '',
+        },
+      ]
+    : [];
 
 export class FlowProgress {
   private reads = 0;
@@ -1787,6 +1812,12 @@ export class FlowProgress {
     const items = typeof data.items === 'number' ? data.items : undefined;
     if (data.kind === 'documents' && typeof data.count === 'number')
       return { stage: 'documents', label: words.found(data.count), count: data.count };
+    if (data.kind === 'screened' && Array.isArray(data.dropped)) {
+      const dropped = data.dropped.flatMap(droppedOf).slice(0, maxDroppedListed);
+      const count = typeof data.count === 'number' ? data.count : dropped.length;
+      const set = typeof data.kept === 'number' ? count - data.kept : dropped.length;
+      return { stage: 'screen', label: words.dropped(set, count), count, dropped };
+    }
     if (data.kind === 'row' && Array.isArray(data.values)) {
       this.rows += 1;
       const of = Math.max(items ?? 0, this.rows);

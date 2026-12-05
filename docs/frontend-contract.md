@@ -497,9 +497,10 @@ Without `genai_stream: "live"` the `sources` frame comes before the text and the
 
 A step flow service (strategy `step-flow`) sends its progress in the same `genai_step` frames, with `label` in the language of `Accept-Language` (bokmål when it names neither `nb` nor `en`):
 
-- `stage` names the work: `search`, `rank`, `plan`, `documents`, `read`, `extract`, `row`, `table`, `write` or `verify`. Show `label`; the stage is for code.
+- `stage` names the work: `search`, `rank`, `plan`, `documents`, `screen`, `read`, `extract`, `row`, `table`, `write` or `verify`. Show `label`; the stage is for code.
 - `documents` carries `count`, the documents the flow found («Fant 12 dokumenter»).
 - A frame with `items` counts through a list: `item` of `items`, as in «Leser dokument 3 av 12». It replaces the earlier frame of the same `stage` that has `items`, so show it in that frame's place rather than as a new step.
+- A `screen` frame with `dropped` comes after a flow screened its candidate documents (block `screen@1`): `count` (the candidates) and `dropped`, at most 60, each with `id`, `title`, `reason` (one line from the screening model) and `url` when it is http or https. Show them as «Valgt bort (N)». To add one back, send its `id` in `"genai_keep": ["<id>"]` with the next question in the same conversation: at most 60 ids, else 400 `invalid_keep`. The run gets them as `input.keep`, and `screen@1` keeps a candidate with one of those ids without asking the model; an id that is not among its candidates changes nothing.
 - A `row` frame is one checked table row, as it is done: `columns` (the column labels as `{ "nb", "en" }`, `null` for a gap), and `row` with `at` (its place in the list, from 0), `document` (the document's title) and `values` (one per column, `null` where the sources did not support a value). Rows can come out of order when the flow reads several documents at once; sort them by `at`. They are a preview: the `table` and `figures` frames at the end are the result.
 
 With `"genai_stream": "live"`, a step flow also sends a `sources` frame each time it finds new documents: at most 20, one per document, without `index` and with empty `excerpts`. Each replaces the one before, and the `sources` frame after the text replaces them all.

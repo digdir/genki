@@ -29,6 +29,7 @@ import type {
   TextQuote,
   ThreadItem,
   UploadError,
+  DroppedDocument,
 } from '@genai/ui-blocks';
 import { documentLink } from './links.js';
 import type { AssistantProfile, CorpusProfile, FieldSpec } from './profile.js';
@@ -53,6 +54,7 @@ export interface AnswerData {
   /** The conversation's files too long to read whole: searched for it, or still being read (#1170). */
   searched?: readonly SearchedDocument[] | undefined;
   followUps?: readonly string[] | undefined;
+  dropped?: readonly DroppedDocument[] | undefined;
   /** The files sent with the question that genki reads before the run starts, since when (#1316). */
   reading?: AnswerReading | undefined;
 }
@@ -161,6 +163,7 @@ export interface AskParams {
   /** The earlier answer this turn rewrites. */
   refine?: RefineRequest | undefined;
   followUps?: boolean | undefined;
+  keep?: readonly string[] | undefined;
   signal: AbortSignal;
 }
 
@@ -1097,6 +1100,7 @@ export const createGenkiApi = ({
           ...(params.plan ? { plan: params.plan } : {}),
           ...(params.refine ? { refine: params.refine } : {}),
           ...(params.followUps ? { followUps: true } : {}),
+          ...(params.keep?.length ? { keep: [...params.keep] } : {}),
         },
         { signal: params.signal, live: true, steps: params.steps },
       );
