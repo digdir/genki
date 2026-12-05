@@ -414,26 +414,35 @@ describe('the cellar listing', () => {
     expect(run.listed).toEqual([]);
   });
 
-  it("keeps two rows that differ only in a value's datatype or language as two rows, as CELLAR's DISTINCT does", async () => {
-    const row = (title: SparqlTerm) => ({
-      celex: { type: 'literal', value: aiAct.celex },
-      title,
-    });
-    const run = await listOrFail({
-      works: [aiAct],
-      terms: {
-        'works:REG': [
-          row({ type: 'literal', value: 'T', 'xml:lang': 'en' }),
-          row({
-            type: 'literal',
-            value: 'T',
-            datatype: 'http://www.w3.org/2001/XMLSchema#string',
-          }),
-        ],
-      },
-    });
-    expect(run.error).toBeUndefined();
-    expect(run.complete).toBe(true);
+  it("keeps two rows that differ only in a value's type, datatype or language as two rows, as CELLAR's DISTINCT does", async () => {
+    const xsd = 'http://www.w3.org/2001/XMLSchema#';
+    const pairs: [SparqlTerm, SparqlTerm][] = [
+      [
+        { type: 'literal', value: 'T', 'xml:lang': 'en' },
+        { type: 'literal', value: 'T', 'xml:lang': 'fr' },
+      ],
+      [
+        { type: 'literal', value: '1', datatype: `${xsd}integer` },
+        { type: 'literal', value: '1', datatype: `${xsd}string` },
+      ],
+      [
+        { type: 'uri', value: 'http://example.org/t' },
+        { type: 'literal', value: 'http://example.org/t' },
+      ],
+    ];
+    for (const pair of pairs) {
+      const run = await listOrFail({
+        works: [aiAct],
+        terms: {
+          'works:REG': pair.map((title) => ({
+            celex: { type: 'literal', value: aiAct.celex },
+            title,
+          })),
+        },
+      });
+      expect(run.error, JSON.stringify(pair)).toBeUndefined();
+      expect(run.complete).toBe(true);
+    }
   });
 
   it("fails an SR353 answer at once without retrying, naming the query part and quoting CELLAR's message", async () => {
