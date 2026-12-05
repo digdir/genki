@@ -145,7 +145,7 @@ export const toToolResult = (
         ...(contextId ? { context_id: contextId } : {}),
       },
     },
-    meta,
+    meta: { ...meta, taskState: true },
   });
   const sources = sourcesOf(remote);
   const failed =
@@ -210,6 +210,7 @@ export class A2aToolSource extends PinnedToolSource {
         description: tool.description,
         input: tool.input,
         origin: 'a2a',
+        ...(state.connection.citable ? { citable: true } : {}),
       }),
       call: async (input) => {
         if (!isRecord(input) || typeof input.message !== 'string' || input.message.trim() === '')

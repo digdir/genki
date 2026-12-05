@@ -580,6 +580,12 @@ const RegistrationInput = z
     documentUrl: z.string().optional(),
     operations: z.array(z.string()).optional(),
     writes: z.boolean().optional(),
+    citable: z
+      .boolean()
+      .optional()
+      .describe(
+        "Lets an agent answer cite what this connection's tools return as a source; off by default",
+      ),
     residency: DataLocation.optional().describe(
       'Where the tool processes data, as the registrant declares it. Stored on the connection and shown as residency and dataLocation, and the residency rules match this declaration. genki does not verify it',
     ),

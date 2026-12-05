@@ -80,15 +80,24 @@ const guaranteeNotice = (
 
 const answerAt = (parts: Part[]) => parts.findIndex((p) => p.mime.startsWith('text/'));
 
+const verifiable = (source: Record<string, unknown>) =>
+  !('tool' in source) ||
+  (typeof source.tool === 'string' &&
+    source.tool.trim() !== '' &&
+    typeof source.text === 'string' &&
+    source.text.trim() !== '');
+
 const sourceIds = (parts: Part[]) =>
   parts.flatMap((p) =>
     p.mime === SOURCES_MIME && p.body.kind === 'json'
       ? ((record(p.body.json).sources as unknown[] | undefined) ?? []).flatMap((s) => {
           const id = record(s).chunkId ?? record(s).id;
-          return typeof id === 'string' ? [id] : [];
+          return typeof id === 'string' && verifiable(record(s)) ? [id] : [];
         })
       : [],
   );
+
+const noSources: Part = { mime: SOURCES_MIME, body: { kind: 'json', json: { sources: [] } } };
 
 const sourcesPart = (parts: Part[]) =>
   parts.find((p) => p.mime === SOURCES_MIME && p.body.kind === 'json');
@@ -185,7 +194,7 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
         : [],
     };
   }
-  const sources = sourcesPart(parts);
+  const sources = sourcesPart(parts) ?? noSources;
   if (bound.purpose !== 'answer' || !sources || sources.body.kind !== 'json')
     return { parts, notices: [] };
   if (record(sources.body.json).clarification !== undefined) return { parts, notices: [] };
@@ -198,9 +207,15 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
   });
   if (valid.length === 0 && !marked) {
     const language = detectLanguage(text).language === 'en' ? 'en' : 'nb';
+    const smallTalk = answer.meta?.smallTalk === true;
     return {
-      parts: [textPart(platformMessages[language].sources)],
-      notices: [guaranteeNotice('citations@1', { status: 'refused', reason: 'uncited' })],
+      parts: [textPart(platformMessages[language][smallTalk ? 'smallTalk' : 'sources'])],
+      notices: [
+        guaranteeNotice('citations@1', {
+          status: 'refused',
+          reason: smallTalk ? 'small-talk' : 'uncited',
+        }),
+      ],
     };
   }
   if (valid.length === cited.length) return { parts, notices: [] };

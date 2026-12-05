@@ -18,6 +18,7 @@ export interface SourceRecord {
   publishedAt?: string;
   publisher?: string;
   documentType?: string;
+  tool?: string;
 }
 
 export interface Clarification {

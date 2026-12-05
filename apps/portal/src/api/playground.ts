@@ -189,6 +189,7 @@ export interface PlaygroundSource {
   excerpt?: string;
   version?: string | number;
   publishedAt?: string;
+  tool?: string;
   score?: number;
 }
 

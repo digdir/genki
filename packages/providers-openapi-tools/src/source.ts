@@ -206,6 +206,7 @@ export class OpenApiToolSource extends PinnedToolSource {
         description: tool.description,
         input: tool.input,
         origin: 'openapi',
+        ...(connection.citable ? { citable: true } : {}),
       }),
       call: async (input) => {
         if (!isRecord(input))

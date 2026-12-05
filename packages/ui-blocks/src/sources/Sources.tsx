@@ -154,6 +154,9 @@ const qualifier = (id: string | undefined) => (id?.includes('::') ? id.split('::
 export const isOwn = (source: SourceDocument) =>
   source.documentId?.startsWith('attached:') ?? false;
 
+export const isToolResult = (source: SourceDocument) =>
+  source.documentId?.startsWith('tool:') ?? false;
+
 export const sourceDataset = (source: SourceDocument) =>
   qualifier(source.documentId) ?? qualifier(source.excerpts[0]?.chunkId);
 
@@ -501,6 +504,7 @@ export const useSourceSubtitle = (source: SourceDocument): string => {
   const meta = source.meta?.filter(Boolean) ?? [];
   if (meta.length) return meta.join(' · ');
   if (isOwn(source)) return t('sources.ownDocument');
+  if (isToolResult(source)) return t('sources.toolResult', { tool: source.title });
   return [
     sourceDataset(source),
     published && !Number.isNaN(published.getTime())
@@ -529,10 +533,14 @@ export const DocumentLink = ({
   noLinkClassName: string;
 }) => {
   const t = useT();
-  if (isOwn(source) || !source.url)
+  if (isOwn(source) || isToolResult(source) || !source.url)
     return (
       <Paragraph data-size="xs" className={noLinkClassName}>
-        {isOwn(source) ? t('sources.ownDocumentNoLink') : t('sources.noPublicLink')}
+        {isOwn(source)
+          ? t('sources.ownDocumentNoLink')
+          : isToolResult(source)
+            ? t('sources.toolResultNoLink')
+            : t('sources.noPublicLink')}
       </Paragraph>
     );
   const readDocument = corpus ? t('sources.readDocumentOn', { corpus }) : t('sources.readDocument');

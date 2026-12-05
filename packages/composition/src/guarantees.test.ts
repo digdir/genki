@@ -555,6 +555,100 @@ describe('guarantees on the final answer', () => {
     expect(out.parts[0]?.meta).toEqual({ citations: [{ index: 1, chunkId: 'c1' }] });
   });
 
+  const toolSource = (extra: Record<string, unknown> = {}): Part => ({
+    mime: SOURCES_MIME,
+    body: {
+      kind: 'json',
+      json: {
+        sources: [
+          {
+            chunkId: 'tool:1',
+            document: 'tool:1',
+            title: 'state_organisation',
+            tool: 'state_organisation',
+            text: 'Digdir ligger under Digitaliseringsdepartementet.',
+            ...extra,
+          },
+        ],
+      },
+    },
+  });
+  const toolAnswer = {
+    ...textPart('Digdir ligger under Digitaliseringsdepartementet [1].'),
+    meta: { citations: [{ index: 1, chunkId: 'tool:1' }] },
+  };
+
+  it('a tool-only answer is kept with a citable tool source', () => {
+    const parts = [toolAnswer, toolSource()];
+
+    expect(guardedResult(parts, bound)).toEqual({ parts, notices: [] });
+  });
+
+  it('an uncited factual answer is still refused when a tool ran', () => {
+    const out = guardedResult(
+      [textPart('Digdir ligger under Digitaliseringsdepartementet.'), sources([])],
+      bound,
+    );
+
+    expect(out.parts).toEqual([
+      textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
+    ]);
+    expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'uncited' });
+  });
+
+  it('an answer with no sources part is judged as one with no sources, not let through', () => {
+    const out = guardedResult([textPart('Fristen er 1. mars.')], bound);
+
+    expect(out.parts).toEqual([
+      textPart('Jeg fant ikke kilder som støtter et svar, så jeg svarer ikke på dette.'),
+    ]);
+    expect(out.notices[0]?.data).toMatchObject({ guarantee: 'citations@1', status: 'refused' });
+  });
+
+  it('an answer without a sources part is judged the same as one with an empty sources part', () => {
+    const plan: Part = {
+      mime: 'application/vnd.genai.plan+json',
+      body: {
+        kind: 'json',
+        json: {
+          plan: {
+            questions: ['Hva sier Nav om KI?'],
+            scope: {},
+            format: 'answer',
+            depth: 'thorough',
+          },
+        },
+      },
+    };
+    const lead = textPart('Forslag til plan. Endre den om du vil, og trykk Start.');
+    const without = guardedResult([lead, plan], bound);
+    const withEmpty = guardedResult([lead, sources([]), plan], bound);
+
+    expect(without.notices).toEqual(withEmpty.notices);
+    expect(without.parts.filter((p) => p.mime !== SOURCES_MIME)).toEqual(
+      withEmpty.parts.filter((p) => p.mime !== SOURCES_MIME),
+    );
+  });
+
+  it('a tool source that does not show what the tool returned cannot carry an answer', () => {
+    const out = guardedResult([toolAnswer, toolSource({ text: ' ' })], bound);
+
+    expect(out.notices[0]?.data).toMatchObject({ guarantee: 'citations@1', status: 'refused' });
+  });
+
+  it('small talk with no source gets the platform reply, never the model text', () => {
+    const out = guardedResult(
+      [
+        { ...textPart('Hei! Statsbudsjettet er på 2000 milliarder.'), meta: { smallTalk: true } },
+        sources([]),
+      ],
+      bound,
+    );
+
+    expect(out.parts).toEqual([textPart('Hva kan jeg hjelpe deg med?')]);
+    expect(out.notices[0]?.data).toMatchObject({ status: 'refused', reason: 'small-talk' });
+  });
+
   const figure = (
     origin: 'data' | 'extracted' | undefined,
     cites: Record<string, Record<string, string[]>>,
