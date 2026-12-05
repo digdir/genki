@@ -9,7 +9,7 @@ The EU documents dataset, `digdir/eu-documents`, holds every EU act in force wit
 | The listing, its queries and the rules for versions, refusals and fields                                                        | `packages/ingest/src/cellar.ts`                               |
 | The XHTML each document is read as: headings, recitals, Commission files, images                                                | `packages/ingest/src/cellar-xhtml.ts`                         |
 
-The deploy seeds the dataset and its pipeline in every environment, so no one creates them by hand. A `cellar` source fills only a dataset on the knowledge database.
+The deploy seeds the dataset and its pipeline in every environment, so no one creates them by hand. A `cellar` source fills only a dataset on the knowledge database, so a pipeline with one refuses a save elsewhere, and its dataset refuses an engine switch off the knowledge database.
 
 ## The listing
 

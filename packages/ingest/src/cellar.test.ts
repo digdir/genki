@@ -603,7 +603,7 @@ describe('the cellar listing', () => {
     await expect(
       cellarListing(spec(), { access, signal }).load(recordOf(listed, beefDecision.celex).record),
     ).rejects.toThrow(/which is not read/);
-    expect(sent.some((s) => s.url.includes('example.org'))).toBe(false);
+    expect(sent.some((s) => new URL(s.url).hostname === 'example.org')).toBe(false);
   });
 
   it('a text CELLAR answers with 300 is read from each of its files in stream order', async () => {
