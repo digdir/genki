@@ -135,13 +135,13 @@ describe('the block origin', () => {
       ...(assistantHostname ? { assistantHostname } : {}),
     });
 
-    expect(frameAncestorsFrom({}, rules('assistant.genki-test.digdir.cloud'))).toEqual([
-      'https://assistant.genki-test.digdir.cloud',
-      'https://*.apps.genki-test.digdir.cloud',
+    expect(frameAncestorsFrom({}, rules('assistant.genki.digdir.cloud'))).toEqual([
+      'https://assistant.genki.digdir.cloud',
+      'https://*.apps.genki.digdir.cloud',
     ]);
     expect(frameAncestorsFrom({}, rules())).toEqual([
       'https://*.apps.genki.digdir.cloud',
-      'https://*.apps.genki-test.digdir.cloud',
+      'https://*.apps.genki.digdir.cloud',
     ]);
   });
 
@@ -250,7 +250,7 @@ describe('the block origin setting', () => {
       'https://blocks.digdir.cloud',
       'https://digdir.cloud',
       'https://blocks.genki.digdir.cloud',
-      'https://blocks.apps.genki-test.digdir.cloud',
+      'https://blocks.apps.genki.digdir.cloud',
       'https://figur.klarsprak.example.no',
     ])
       expect(() =>

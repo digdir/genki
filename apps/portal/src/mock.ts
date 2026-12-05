@@ -958,6 +958,7 @@ export const mockFetch = (
   extras: MockExtras = {},
 ): typeof fetch => {
   const example = extras.example ?? import.meta.env.MODE !== 'test';
+  const publishedVersions = new Map<string, Record<string, unknown>>();
   let current = structuredClone([
     ...(example ? withPublisherNames([...services, ...exampleExtraServices()]) : services),
     ...(extras.stepFlows ?? [exampleStepFlow]),
@@ -1345,7 +1346,9 @@ export const mockFetch = (
       if (evalPath[2] === 'test-sets')
         return json({ data: testSets.filter((t) => !service || t.spec.service === service) });
       if (evalPath[2] === 'eval-runs') return json({ data: runs });
-      return json({ data: feedback });
+      return json({
+        data: feedback.filter((f) => !service || !f.service || f.service === service),
+      });
     }
     if (path === '/definitions/validate' && init?.method === 'POST') {
       const errors = validationErrors(JSON.parse(String(init.body)));
@@ -1370,10 +1373,11 @@ export const mockFetch = (
           id: metadata.id,
           version: 1,
           publishedBy: 'employee:ansattporten:kari',
-          publishedAt: '2026-10-06T12:00:00Z',
+          publishedAt: new Date().toISOString(),
           reason: reasonOf(init) ?? '',
           definition: { ...body.definition, metadata: { ...metadata, version: 1 } },
         };
+        publishedVersions.set(`${kind}:${metadata.id}@1`, created.definition);
         current = [
           ...current,
           { kind, tenant: metadata.tenant, id: metadata.id, latest: created, versions: [created] },
@@ -1384,7 +1388,7 @@ export const mockFetch = (
       const summary: VersionSummary = {
         version,
         publishedBy: 'employee:ansattporten:kari',
-        publishedAt: '2026-10-06T12:00:00Z',
+        publishedAt: new Date().toISOString(),
         reason: reasonOf(init) ?? '',
       };
       const latest: PublishedDefinition = {
@@ -1392,6 +1396,7 @@ export const mockFetch = (
         ...summary,
         definition: { ...body.definition, metadata: { ...metadata, version } },
       };
+      publishedVersions.set(`${kind}:${metadata.id}@${version}`, latest.definition);
       current = current.map((s) =>
         s === found ? { ...s, latest, versions: [...s.versions, summary] } : s,
       );
@@ -1661,7 +1666,7 @@ export const mockFetch = (
         datasets: body.datasets ?? [],
         agents: body.agents ?? [],
         ...(body.callsPerMinute ? { callsPerMinute: body.callsPerMinute } : {}),
-        createdAt: '2026-10-06T12:00:00Z',
+        createdAt: new Date().toISOString(),
         expiresAt: null,
         revokedAt: null,
       };
@@ -1674,7 +1679,7 @@ export const mockFetch = (
       const id = decodeURIComponent(revoke[1] ?? '');
       const found = access.keys.find((k) => k.id === id);
       if (!found) return notFound();
-      const revoked = { ...found, revokedAt: '2026-10-06T12:00:00Z' };
+      const revoked = { ...found, revokedAt: new Date().toISOString() };
       access = { ...access, keys: access.keys.map((k) => (k.id === id ? revoked : k)) };
       return json(revoked);
     }
@@ -1771,7 +1776,7 @@ export const mockFetch = (
         const summary = found.versions.find((v) => v.version === Number(version));
         if (!summary) return notFound();
         const earlier = exampleEarlierSpecs[found.id]?.[summary.version];
-        const definition = {
+        const definition = publishedVersions.get(`${wanted}:${found.id}@${summary.version}`) ?? {
           ...found.latest.definition,
           metadata: { ...(found.latest.definition.metadata as object), version: summary.version },
           ...(earlier ? { spec: { ...(found.latest.definition.spec as object), ...earlier } } : {}),

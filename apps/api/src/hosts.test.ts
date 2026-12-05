@@ -76,11 +76,11 @@ const boot = async (
         ['ka.example.no', digdir],
         ['nynorsk.example.no', digdir],
         ['ola.example.no', other],
-        ['assistant.genki-test.digdir.cloud', digdir],
-        ['annen.genki-test.digdir.cloud', digdir],
-        ['kunnskap.apps.genki-test.digdir.cloud', digdir],
-        ['portal.genki-test.digdir.cloud', digdir],
-        ['a.kunnskap.apps.genki-test.digdir.cloud', digdir],
+        ['assistant.genki.digdir.cloud', digdir],
+        ['annen.genki.digdir.cloud', digdir],
+        ['kunnskap.apps.genki.digdir.cloud', digdir],
+        ['portal.genki.digdir.cloud', digdir],
+        ['a.kunnskap.apps.genki.digdir.cloud', digdir],
       ]),
       reservedDomains: defaultReservedDomains,
       assistantHostname: options.assistantHostname,
@@ -403,7 +403,7 @@ describe('the assistant host', () => {
 
   it('genki’s own assistant hostname is the one name in its zones a hosted client may claim', async () => {
     const { call, publish, saveClient } = await boot({
-      assistantHostname: 'assistant.genki-test.digdir.cloud',
+      assistantHostname: 'assistant.genki.digdir.cloud',
     });
     expect((await publish(service('klarsprak', shown))).ok).toBe(true);
     const on = (hostname: string) =>
@@ -412,35 +412,35 @@ describe('the assistant host', () => {
         hostnames: [{ hostname }],
       });
 
-    const elsewhere = await saveClient('klarsprak-host', on('annen.genki-test.digdir.cloud'));
+    const elsewhere = await saveClient('klarsprak-host', on('annen.genki.digdir.cloud'));
     expect(elsewhere.status).toBe(400);
     expect((await errorsOf(elsewhere))[0]?.message).toMatch(/^hostname_not_allowed/);
 
-    expect(
-      (await saveClient('klarsprak-host', on('assistant.genki-test.digdir.cloud'))).status,
-    ).toBe(200);
-    expect((await call('/v1/hosts/assistant.genki-test.digdir.cloud')).status).toBe(200);
-    expect((await call('/v1/hosts/annen.genki-test.digdir.cloud')).status).toBe(404);
+    expect((await saveClient('klarsprak-host', on('assistant.genki.digdir.cloud'))).status).toBe(
+      200,
+    );
+    expect((await call('/v1/hosts/assistant.genki.digdir.cloud')).status).toBe(200);
+    expect((await call('/v1/hosts/annen.genki.digdir.cloud')).status).toBe(404);
   });
 
   it('genki’s own assistant hostname stays closed while no operator opens it to the tenant', async () => {
     const { call, publish, saveClient } = await boot({
-      assistantHostname: 'assistant.genki-test.digdir.cloud',
+      assistantHostname: 'assistant.genki.digdir.cloud',
     });
     expect((await publish(service('klarsprak', shown, other))).ok).toBe(true);
     const claim = client({
       oidc: {
         clientId: 'klarsprak-host',
-        redirectUris: ['https://assistant.genki-test.digdir.cloud/auth/callback'],
+        redirectUris: ['https://assistant.genki.digdir.cloud/auth/callback'],
       },
-      hostnames: [{ hostname: 'assistant.genki-test.digdir.cloud' }],
+      hostnames: [{ hostname: 'assistant.genki.digdir.cloud' }],
     });
 
     const res = await saveClient('klarsprak-host', claim, 'ola', other);
 
     expect(res.status).toBe(400);
     expect((await errorsOf(res))[0]?.message).toMatch(/^hostname_not_allowed/);
-    expect((await call('/v1/hosts/assistant.genki-test.digdir.cloud')).status).toBe(404);
+    expect((await call('/v1/hosts/assistant.genki.digdir.cloud')).status).toBe(404);
   });
 
   it('a tenant cannot claim a hostname opened to another tenant', async () => {
@@ -462,11 +462,8 @@ describe('names genki assigns in its own zone', () => {
     const save = (hostname: string) =>
       saveClient('klarsprak-host', client({ hostnames: [{ hostname }] }));
 
-    expect((await save('kunnskap.apps.genki-test.digdir.cloud')).status).toBe(200);
-    for (const refused of [
-      'portal.genki-test.digdir.cloud',
-      'a.kunnskap.apps.genki-test.digdir.cloud',
-    ]) {
+    expect((await save('kunnskap.apps.genki.digdir.cloud')).status).toBe(200);
+    for (const refused of ['portal.genki.digdir.cloud', 'a.kunnskap.apps.genki.digdir.cloud']) {
       const res = await save(refused);
       expect(res.status, refused).toBe(400);
       expect((await errorsOf(res))[0]?.message).toMatch(/^hostname_not_allowed/);
@@ -476,7 +473,7 @@ describe('names genki assigns in its own zone', () => {
   it('answers a hosted page for an assigned apps. name opened to the tenant', async () => {
     const { call, publish, saveClient } = await boot();
     expect((await publish(service('klarsprak', shown))).ok).toBe(true);
-    const hostname = 'kunnskap.apps.genki-test.digdir.cloud';
+    const hostname = 'kunnskap.apps.genki.digdir.cloud';
     expect((await saveClient('klarsprak-host', client({ hostnames: [{ hostname }] }))).status).toBe(
       200,
     );
@@ -491,12 +488,12 @@ describe('names genki assigns in its own zone', () => {
   it('answers the same 404 for an apps. name no operator has opened', async () => {
     const { call, publish, saveClient } = await boot();
     expect((await publish(service('klarsprak', shown))).ok).toBe(true);
-    const opened = 'kunnskap.apps.genki-test.digdir.cloud';
+    const opened = 'kunnskap.apps.genki.digdir.cloud';
     expect(
       (await saveClient('klarsprak-host', client({ hostnames: [{ hostname: opened }] }))).status,
     ).toBe(200);
 
-    const res = await call('/v1/hosts/annet.apps.genki-test.digdir.cloud');
+    const res = await call('/v1/hosts/annet.apps.genki.digdir.cloud');
 
     expect(res.status).toBe(404);
     expect((await res.json()) as { type: string }).toMatchObject({

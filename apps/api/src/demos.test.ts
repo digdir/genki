@@ -19,7 +19,7 @@ import {
 const yaml = (extra = '') => `title: Prøv en tjeneste
 language: nb-NO
 voice: nb-NO-PernilleNeural
-start: https://portal.genki-test.digdir.cloud/#/playground
+start: https://portal.genki.digdir.cloud/#/playground
 steps:
   - say: Først velger vi hva vi vil prøve.
     do:

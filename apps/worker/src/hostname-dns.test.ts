@@ -156,7 +156,7 @@ describe('the worker checks hostnames in DNS', () => {
     const t = setup(dns.answers);
     await t.claims.create(
       claimOf({
-        hostname: 'klarsprak.apps.genki-test.digdir.cloud',
+        hostname: 'klarsprak.apps.genki.digdir.cloud',
         assigned: true,
         state: 'active',
       }),
