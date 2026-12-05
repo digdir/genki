@@ -465,6 +465,7 @@ const boot = async (
     reply?: typeof modelReply;
     clients?: Parameters<typeof createPlatform>[0]['clients'];
     researchSpend?: InMemoryResearchSpend;
+    now?: () => number;
   } = {},
 ) => {
   const model = await fakeHttp(extra.reply ?? modelReply);
@@ -492,6 +493,7 @@ const boot = async (
     ...(extra.audit ? { audit: extra.audit } : {}),
     ...(extra.clients ? { clients: extra.clients } : {}),
     ...(extra.researchSpend ? { researchSpend: extra.researchSpend } : {}),
+    ...(extra.now ? { now: extra.now } : {}),
     secrets: envSecrets({ FOUNDRY_OPENAI_KEY: 'm' }),
     ...(extra.seedOnly ? {} : { knowledgeEngines: [search.engine] }),
     // A knowledge server as the API has outside tests; nothing here searches it, so it never connects.
@@ -965,10 +967,12 @@ describe('the composed platform', () => {
     async (_who, owner) => {
       const { corpus, reply } = deepResearchFixture();
       const researchSpend = new InMemoryResearchSpend();
+      const now = () => Date.UTC(2026, 0, 31, 23, 30);
       const { platform, app } = await boot(undefined, {
         corpus,
         reply,
         researchSpend,
+        now,
         prices: {
           'foundry-openai/gpt-5.6-terra': { inputPerThousand: 0.05, outputPerThousand: 0.15 },
           'foundry-openai/gpt-5.4-mini': { inputPerThousand: 0.01, outputPerThousand: 0.03 },
@@ -1054,7 +1058,7 @@ describe('the composed platform', () => {
       const body = (await researched.json()) as { figures?: Figure[] };
       expect(researched.status).toBe(200);
       expect(body.figures?.[0]?.origin).toBe('extracted');
-      const month = researchMonth(new Date());
+      const month = researchMonth(new Date(now()));
       await vi.waitFor(async () =>
         expect(
           await researchSpend.spent(owner, 'svar', researchPerson(kari), month),

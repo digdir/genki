@@ -1678,7 +1678,7 @@ export const createPlatform = async (input: PlatformInput) => {
       research.tenant,
       research.service,
       person,
-      researchMonth(new Date()),
+      researchMonth(input.now ? new Date(input.now()) : new Date()),
       cost,
     );
   };
@@ -3562,6 +3562,7 @@ export const createPlatform = async (input: PlatformInput) => {
           },
           register: registerResearch,
           spend: researchSpend,
+          ...(input.now ? { now: () => new Date(input.now?.() ?? 0) } : {}),
         }),
         serviceInterface: async (entry) => {
           const [tenant, service] = entry.capability.split('/');
