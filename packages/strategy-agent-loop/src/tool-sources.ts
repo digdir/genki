@@ -174,6 +174,18 @@ export const dropUnknownToolMarkers = (text: string, given: number) =>
     return known.length ? `${space}[${known.map((n) => `T${n}`).join(', ')}]` : '';
   });
 
+/**
+ * A plain [n] the model wrote for a tool result, as a service that cites [n] teaches it (#758):
+ * when it names no excerpt and the answer has no [T] marker, it can only mean [Tn]. A number past
+ * the results stays as it is.
+ */
+export const plainToolMarkers = (text: string, given: number, isExcerpt: (n: number) => boolean) =>
+  given === 0 || citesTools(text, given)
+    ? text
+    : text.replace(/\[(\d{1,3})\]/g, (whole, n: string) =>
+        isExcerpt(Number(n)) || Number(n) < 1 || Number(n) > given ? whole : `[T${n}]`,
+      );
+
 export const citesTools = (text: string, given: number) =>
   [...text.matchAll(toolMarkers)].some((m) =>
     numbersIn(m[2] ?? '').some((n) => n >= 1 && n <= given),

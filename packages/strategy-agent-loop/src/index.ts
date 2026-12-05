@@ -110,6 +110,7 @@ import {
   citeToolSources,
   informative,
   dropUnknownToolMarkers,
+  plainToolMarkers,
   toolCiteNote,
   toolSource,
   toolSourceId,
@@ -1431,7 +1432,11 @@ export const createAgentLoop = (options: AgentLoopOptions): Strategy<AgentLoopRu
 
     if (!clarification && answer !== undefined)
       answer = dropUnknownToolMarkers(
-        normaliseCitationMarkers(answer, (n) => workspace.citationIndex.has(n)),
+        plainToolMarkers(
+          normaliseCitationMarkers(answer, (n) => workspace.citationIndex.has(n)),
+          toolSources.length,
+          (n) => workspace.citationIndex.has(n),
+        ),
         toolSources.length,
       );
 

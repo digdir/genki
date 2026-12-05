@@ -94,6 +94,49 @@ describe('sources from a tool with its own data (#758)', () => {
     ]);
   });
 
+  it('reads a plain [1] that names no excerpt as the data tool it stands for', async () => {
+    const out = await run({
+      withoutDataset: true,
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: { ...baseConfig, tools: ['accounts@1'] },
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Digdir brukte 428 682 kroner [1].'),
+          ],
+        },
+      },
+    });
+
+    expect(out.text).toBe('Digdir brukte 428 682 kroner [1].');
+    expect(out.meta?.citations).toEqual([{ index: 1, chunkId: toolId(1) }]);
+    expect(out.sources).toEqual([expect.objectContaining({ kind: 'lookup', chunkId: toolId(1) })]);
+  });
+
+  it('keeps a plain [1] that names an excerpt as that excerpt, beside a data tool', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: withTool(),
+      retrieval: retrieval({}, new Map([['c1', chunk(1)]])).impl,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['julebord'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Rapporten nevner julebord [1].'),
+          ],
+        },
+      },
+    });
+
+    expect(out.meta?.citations).toEqual([expect.objectContaining({ index: 1, chunkId: 'c1' })]);
+    expect(out.sources.map((s) => s.chunkId)).toEqual(['c1', toolId(1)]);
+  });
+
   it('lists the same lookup made twice in a run once when the answer cites neither', async () => {
     const tool = accounts();
     const out = await run({
