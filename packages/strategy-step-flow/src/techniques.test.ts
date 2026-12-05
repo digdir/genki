@@ -220,6 +220,42 @@ describe('techniques in the step-flow runtime', () => {
     expect(configs[0]?.strategy).toMatchObject({ verification: 'final' });
   });
 
+  it('a service binding reaches the agent turns of a technique run as a subflow, within its limits', async () => {
+    const { agent, configs } = recordingAgent();
+    const inner = agentTechnique();
+    if (inner.spec.technique) inner.spec.technique.limits = { maxTokens: 8000 };
+    const outer = flowFrom({
+      metadata: { tenant, id: 'outer' },
+      spec: {
+        purpose: 'Outer',
+        technique: {
+          purpose: 'answer',
+          presets: [{ id: 'standard' }],
+          limits: { maxTokens: 12000, sayWhenCut: true },
+        },
+        steps: [{ id: 'research', subflow: 'agent@1' }],
+      },
+    });
+    await run(
+      {
+        flows: [outer, inner],
+        entry: 'outer@1',
+        agent,
+        strategy: {
+          serviceInstructions: 'Svar som Kunnskapsassistenten.',
+          answer: { maxTokens: 12000, sayWhenCut: true },
+        },
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(configs[0]?.strategy).toMatchObject({
+      instructions: 'Svar som Kunnskapsassistenten.',
+      instructionsInAnswer: true,
+      synthesisMaxTokens: 8000,
+    });
+    expect(configs[0]?.strategy).not.toHaveProperty('strictAnswers', true);
+  });
+
   it('a plain flow cannot run a technique as a subflow, where its guarantees would not hold', async () => {
     const { agent, configs } = recordingAgent();
     const outer = flowFrom({

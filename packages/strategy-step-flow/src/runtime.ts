@@ -18,6 +18,7 @@ import {
   compileTechnique,
   flowSettingsWithDefaults,
   isTechnique,
+  subflowOverrides,
   takesBindingKeys,
   techniqueBindingShape,
   type BindingOverrides,
@@ -576,7 +577,12 @@ class Runner {
   private asTechnique(flow: StepFlowDefinition, fills: SlotFills | undefined): StepFlowDefinition {
     const open = new Set(flow.spec.technique?.slots ?? []);
     const own = Object.fromEntries(Object.entries(fills ?? {}).filter(([slot]) => open.has(slot)));
-    const compiled = resolveTechnique(flow, undefined, own);
+    const compiled = resolveTechnique(
+      flow,
+      undefined,
+      own,
+      subflowOverrides(flow, bindingOverridesOf(this.strategy)),
+    );
     return { ...flow, spec: { ...flow.spec, steps: compiled.steps } };
   }
 }

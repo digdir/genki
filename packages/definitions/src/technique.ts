@@ -577,6 +577,8 @@ const stripFlow = (binding: unknown) => {
   );
 };
 
+type BindingAnswerBudget = NonNullable<BindingAnswer['budget']>;
+
 export type BindingOverrides = Pick<TechniqueBinding, 'serviceInstructions' | 'answer' | 'models'>;
 
 export const bindingOverridesOf = (config: unknown): BindingOverrides => {
@@ -586,6 +588,39 @@ export const bindingOverridesOf = (config: unknown): BindingOverrides => {
       given[key] === undefined ? [] : [[key, given[key]]],
     ),
   ) as BindingOverrides;
+};
+
+export const subflowOverrides = (
+  definition: StepFlowDefinition,
+  overrides: BindingOverrides,
+): BindingOverrides => {
+  const limits = definition.spec.technique?.limits;
+  const answer = overrides.answer ?? {};
+  const capped = (value: number | undefined, max: number | undefined) =>
+    value === undefined || max === undefined ? undefined : Math.min(value, max);
+  const budget = Object.fromEntries(
+    Object.entries(answer.budget ?? {}).flatMap(([key, value]) => {
+      const kept = capped(value, limits?.budget?.[key as keyof BindingAnswerBudget]);
+      return kept === undefined ? [] : [[key, kept]];
+    }),
+  );
+  const maxTokens = capped(answer.maxTokens, limits?.maxTokens);
+  const within: BindingAnswer = {
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(answer.citeBy !== undefined && limits?.citeBy?.includes(answer.citeBy)
+      ? { citeBy: answer.citeBy }
+      : {}),
+    ...(answer.sayWhenCut !== undefined && limits?.sayWhenCut === true
+      ? { sayWhenCut: answer.sayWhenCut }
+      : {}),
+    ...(Object.keys(budget).length > 0 ? { budget } : {}),
+  };
+  return {
+    ...(overrides.serviceInstructions
+      ? { serviceInstructions: overrides.serviceInstructions }
+      : {}),
+    ...(Object.keys(within).length > 0 ? { answer: within } : {}),
+  };
 };
 
 export const takesBindingKeys = (config: unknown) =>
