@@ -90,8 +90,15 @@ export const publishDraft = async (
   });
   try {
     const completed = await api.completeDefinition(definition);
-    if (testEdition && sameEdition(completed, files, testEdition))
-      return { ok: true, published: editionOnly(testEdition) };
+    const newest =
+      testEdition && sameEdition(completed, files, testEdition)
+        ? await api
+            .getDefinition(testEdition.tenant, testEdition.kind, testEdition.id)
+            .then((found) => found.latest)
+            .catch(() => undefined)
+        : undefined;
+    if (newest && newest.version === testEdition?.version && sameEdition(completed, files, newest))
+      return { ok: true, published: editionOnly(newest) };
     const check = await api.validate(completed, files);
     if (!check.valid) return failed(check.errors);
     return {

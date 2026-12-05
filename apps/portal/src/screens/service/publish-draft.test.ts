@@ -27,11 +27,12 @@ const testEdition: PublishedDefinition = {
   files: { 'prompts/a.md': 'A' },
 };
 
-const fakeApi = () => {
-  const publishDefinition = vi.fn(async () => ({ ...testEdition, version: 9 }));
+const fakeApi = (latest: PublishedDefinition = testEdition) => {
+  const publishDefinition = vi.fn(async () => ({ ...testEdition, version: latest.version + 1 }));
   const api = {
     completeDefinition: async (d: Record<string, unknown>) => d,
     validate: async () => ({ valid: true }),
+    getDefinition: async () => ({ latest }),
     publishDefinition,
   } as unknown as ApiClient;
   return { api, publishDefinition };
@@ -81,5 +82,21 @@ describe('publishing a draft', () => {
       testEdition,
     );
     expect(publishDefinition).toHaveBeenCalledOnce();
+  });
+
+  it('publishes through the server when a newer version was published since the page loaded', async () => {
+    const newer = { ...testEdition, version: 9, definition: definition(9, '2026-12-05T15:00:00Z') };
+    const { api, publishDefinition } = fakeApi(newer);
+    const outcome = await publishDraft(
+      api,
+      definition(8, '2026-12-05'),
+      { 'prompts/a.md': 'A' },
+      'Endrer Varianter.',
+      3,
+      false,
+      testEdition,
+    );
+    expect(publishDefinition).toHaveBeenCalledOnce();
+    expect(outcome.ok && outcome.published.version).toBe(10);
   });
 });
