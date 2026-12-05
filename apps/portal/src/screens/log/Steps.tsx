@@ -287,9 +287,7 @@ export const Steps = ({
                   <span className="log-step-heading">
                     <span className="row-wrap log-step-titles">
                       <span className="log-step-type">
-                        {known
-                          ? t(stepTypes[step.type] as PlainKey)
-                          : t('logSteps.unknown', { type: step.type })}
+                        {known ? t(stepTypes[step.type] as PlainKey) : t('logSteps.unknown')}
                       </span>
                       <span className="log-step-title">{step.title}</span>
                       {tag ? (
@@ -316,7 +314,9 @@ export const Steps = ({
                 {open ? (
                   <div className="log-step-body" id={bodyId}>
                     {known ? null : (
-                      <p className="log-raw">{step.description ?? t('logSteps.unknownText')}</p>
+                      <p className="log-raw">
+                        {step.description ?? t('logSteps.unknownText', { type: step.type })}
+                      </p>
                     )}
                     {step.blocks.map((b, k) => (
                       <Block key={`${b.kind}-${k}`} block={b} media={media} />
@@ -324,7 +324,9 @@ export const Steps = ({
                     {step.raw === undefined ? null : (
                       <RawData id={`${idPrefix}${step.id}-raw`} raw={step.raw} />
                     )}
-                    {isApproval && step.state === 'waiting' ? (
+                    {isApproval &&
+                    step.state === 'waiting' &&
+                    (approvalDetails ?? defaultApprovalDetails).length > 0 ? (
                       <div className="log-approval">
                         <dl className="log-kv">
                           {(approvalDetails ?? defaultApprovalDetails).map(([k, v]) => (

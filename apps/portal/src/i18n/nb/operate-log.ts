@@ -100,8 +100,8 @@ export const logArea = {
   }),
   logSteps: defineNamespace({
     label: 'Steg i kjøringen',
-    unknown: 'Ukjent steg: {type}',
-    unknownText: 'Plattformen kjenner ikke denne stegtypen. Teksten vises slik den kom.',
+    unknown: 'Eget steg',
+    unknownText: 'Stegtype {type}. Plattformen kjenner den ikke, så teksten vises slik den kom.',
     tokens: '{count} tokens',
     sources: 'Kilder',
     openDraft: 'Åpne hele utkastet',
@@ -151,6 +151,7 @@ export const logArea = {
     startedBy: 'Startet av {actor}',
     runningFor: 'har gått {value}',
     costPending: 'kostnad kommer',
+    costSoFar: '{cost} så langt',
     copied:
       'Kjøringen har ingen egen sporings-id, så kjørings-id-en er kopiert. Søk etter den i sporingsverktøyet.',
     copyTraceId: 'Kopier sporings-id',
