@@ -74,6 +74,7 @@ export const themeUi = {
     promoted: 'Temaet er i bruk',
     reasonPromote: 'Tema for virksomheten tatt i bruk',
     saved: 'Lagret i testutgaven',
+    draftFailed: 'Kunne ikke starte et utkast av tjenesten, så temaet ble ikke lagret',
     savedDraft: 'Lagret i utkastet til tjenesten',
     noServiceLayer:
       'Tjenesten får sitt eget tema når den er publisert med et oppsett. Dette er organisasjonens tema.',
