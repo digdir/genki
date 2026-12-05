@@ -5,6 +5,7 @@ import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import type { ValidationProblem } from '../../types';
 import { ErrorState, Loading } from '../../states';
+import { PipelineRuns } from './PipelineRuns';
 import { Registry } from './Registry';
 
 export const pipelineTemplate = {
@@ -107,7 +108,12 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         }}
         template={pipelineTemplate}
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
-        detail={(p) => <Run api={api} base={base} id={p.id} />}
+        detail={(p) => (
+          <>
+            <Run api={api} base={base} id={p.id} />
+            <PipelineRuns api={api} base={base} id={p.id} />
+          </>
+        )}
       />
     </section>
   );

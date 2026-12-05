@@ -1974,3 +1974,11 @@ tr.digdir-row td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* An open run's progress in a pipeline's run list: the bar and its words on one line. */
+.run-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}

@@ -711,6 +711,22 @@ export const mockFetch = (
         },
         409,
       );
+    // The mock starts no runs (its execute refuses), so a pipeline has none to show or act on.
+    if (method === 'GET' && /\/pipelines\/[^/]+\/executions$/.test(path))
+      return json({
+        data: [],
+        backend: { name: 'elasticsearch', available: false, reason: 'no write key configured' },
+        nextRunAt: null,
+      });
+    if (method === 'POST' && /\/executions\/[^/]+\/(cancel|redrive|readmit)$/.test(path))
+      return json(
+        {
+          title: 'No such run',
+          status: 409,
+          errors: [{ path: 'execution', message: 'the mock has no runs' }],
+        },
+        409,
+      );
     if (method === 'GET' && /\/pipelines$/.test(path))
       return json({
         data: configs.get(path) ?? [],
