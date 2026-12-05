@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { textPart, type Part } from '@genai/contracts';
+import { textPart, type Input, type Part } from '@genai/contracts';
 import type { Strategy } from '@genai/kernel';
 import { verdictSchemaName } from '@genai/strategy-agent-loop';
 import { chunk, fakeModels, flowFrom, notices, run, steps, tenant } from './harness.test-utils.js';
 
 const recordingAgent = () => {
   const configs: Record<string, unknown>[] = [];
+  const inputs: Input[] = [];
   const agent: Strategy<unknown> = {
     id: 'agent-loop',
     version: '1',
     requires: { kernel: 1, ports: ['model'], features: [] },
-    run: async function* (_ctx, _input, config) {
+    run: async function* (_ctx, input, config) {
       configs.push(config as Record<string, unknown>);
+      inputs.push(input);
       yield { type: 'kernel.notice', data: { kind: 'read', chunks: [{ id: 'c1' }, { id: 'c2' }] } };
       yield {
         type: 'kernel.notice',
@@ -29,7 +31,7 @@ const recordingAgent = () => {
       };
     },
   };
-  return { agent, configs };
+  return { agent, configs, inputs };
 };
 
 const agentTechnique = (fills?: Record<string, string>) =>
@@ -98,6 +100,59 @@ describe('techniques in the step-flow runtime', () => {
       { data: { query: 'Hva er fristen?' } },
     );
     expect(configs[0]?.model).toMatchObject({ primary: 'mini', roles: { judge: 'judge' } });
+  });
+
+  it('agent@2 searches with the filters the person chose in the app', async () => {
+    const { agent, inputs } = recordingAgent();
+    const overrides = {
+      'retrieve-filter-by': { fields: [{ field: 'type', 'selected-options': ['Årsrapport'] }] },
+    };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      { data: { query: 'Hva er fristen?', overrides } },
+    );
+    expect(inputs[0]?.data).toMatchObject({ query: 'Hva er fristen?', overrides });
+  });
+
+  it('agent@2 reads the files sent with the question, and only those parts', async () => {
+    const { agent, inputs } = recordingAgent();
+    const attached: Part = {
+      ...textPart('Vedlagt rapport'),
+      meta: { attached: true, name: 'rapport.txt', sha256: 'abc' },
+    };
+    const searched: Part = { ...textPart(''), meta: { searched: true, name: 'stor.pdf' } };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent },
+      {
+        data: { query: 'Hva sier rapporten?' },
+        parts: [textPart('Hva sier rapporten?'), attached, searched],
+      },
+    );
+    expect(inputs[0]?.parts).toEqual([textPart('Hva sier rapporten?'), attached, searched]);
+  });
+
+  it("agent@2 with no-reranker searches without the service's reranker", async () => {
+    const kept = recordingAgent();
+    const dropped = recordingAgent();
+    const config = {
+      knowledge: { datasets: [{ dataset: 'digdir/kudos' }], reranker: 'cohere' },
+    };
+    await run(
+      { flows: [agentTechnique()], entry: 'agent@1', agent: kept.agent, config },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    await run(
+      {
+        flows: [agentTechnique({ reranker: 'no-reranker@1' })],
+        entry: 'agent@1',
+        agent: dropped.agent,
+        config,
+      },
+      { data: { query: 'Hva er fristen?' } },
+    );
+    expect(kept.configs[0]?.knowledge).toMatchObject({ reranker: 'cohere' });
+    expect(dropped.configs[0]?.knowledge).toEqual({ datasets: [{ dataset: 'digdir/kudos' }] });
+    expect(dropped.configs[0]?.strategy).toEqual(kept.configs[0]?.strategy);
   });
 
   it('agent@2 reports what it read, cited and checked as evidence', async () => {

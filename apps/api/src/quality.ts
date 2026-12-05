@@ -671,9 +671,22 @@ export const createQualityModule =
               { path: 'cases', message: 'cases is a non-empty list of case ids' },
             ]);
           const set = await deps.evalStores.testSets.get(tenant, setId);
-          if (!set || (set.spec.service !== undefined && set.spec.service !== service))
+          const owner = set?.spec.service;
+          const ownerShown =
+            owner === undefined ||
+            owner === service ||
+            ((await deps.definitions.get('Service', tenant, owner)) !== undefined &&
+              !(await isHiddenService(deps.definitions, tenant, owner)));
+          if (!set || !ownerShown)
             return problem(c, 404, 'Fant ikke testsettet', [
               { path: 'testSet', message: `no test set ${setId} for ${service}` },
+            ]);
+          if (data.trace === true && owner !== undefined && owner !== service)
+            return problem(c, 409, 'Testkjøringen kan ikke sendes til sporing', [
+              {
+                path: 'trace',
+                message: `the test set belongs to ${owner}, so its cases stay out of ${service}'s trace connection`,
+              },
             ]);
           const unknown = (only ?? []).filter((id) => !set.spec.cases.some((x) => x.id === id));
           if (unknown.length > 0)
