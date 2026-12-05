@@ -189,6 +189,23 @@ describe('comments a change adds', () => {
     expect(found('a.ts', source)).toEqual([]);
   });
 
+  it('checks a file whose header only mentions generated code and editing', () => {
+    const source = lines(
+      '// Reads the generated client.',
+      '// Do not edit the client by hand; run npm run gen.',
+      'x;',
+      '/**',
+      ' * a',
+      ' * b',
+      ' */',
+      'y;',
+    );
+    expect(found('a.ts', source)).toEqual([
+      { line: 1, lines: 2 },
+      { line: 4, lines: 4 },
+    ]);
+  });
+
   it('allows a long comment line that holds a URL', () => {
     const source = lines(`// See https://example.com/${'path/'.repeat(30)} for the format.`);
     expect(found('a.ts', source)).toEqual([]);
@@ -354,6 +371,18 @@ describe('a change in a repository', () => {
     symlinkSync('missing', join(root, 'dangling'));
     symlinkSync('missing.ts', join(root, 'dangling.ts'));
     symlinkSync('dir.ts', join(root, 'linked'));
+    expect(scanChange(root, base)).toEqual([]);
+  });
+
+  it('skips a staged symlink to a directory instead of failing', () => {
+    const { root, git } = repo();
+    writeFileSync(join(root, 'a.ts'), lines('export const a = 1;'));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    mkdirSync(join(root, 'dir'));
+    symlinkSync('dir', join(root, 'linked.ts'));
+    git('add', 'linked.ts');
     expect(scanChange(root, base)).toEqual([]);
   });
 

@@ -153,7 +153,7 @@ const pragma =
 
 const licence = /SPDX-License-Identifier|@license|copyright|licensed under/i;
 
-const generated = /generated/i;
+const generated = /^\/[/*]+\s*(this file (is|was) )?(auto-?)?generated\b|@generated/i;
 const doNotEdit = /do not edit|@generated/i;
 
 const headerComments = (source: string, comments: Comment[]) => {

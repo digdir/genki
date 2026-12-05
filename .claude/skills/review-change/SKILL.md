@@ -31,7 +31,7 @@ Start these five subagents (the Agent tool) in one message, so they run at the s
 - **Security**: the checklist and the Invariants in `.github/review-security.md`, checked on every path the change touches, and the promises in `docs/security/README.md`.
 - **Other paths**: every other route, job, batch path or caller that reaches the same data, rule or model, and callers outside the diff that a changed contract breaks.
 - **Tests**: each behaviour change has a test that fails without it; no dependence on the clock, the order or leftovers; names state the rule.
-- **Docs and rules**: ADRs, the API description, docs, both i18n catalogues, comments in files `npm run comments:check` does not read, and the Always check list in REVIEW.md.
+- **Docs and rules**: ADRs, the API description, docs, both i18n catalogues, comments (their length only in files `npm run comments:check` does not read), and the Always check list in REVIEW.md.
 
 ## 3. Verify, in parallel
 
