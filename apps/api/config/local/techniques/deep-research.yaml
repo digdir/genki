@@ -19,6 +19,9 @@ spec:
         x-label:
           nb: Høyst antall dokumenter
           en: Most documents
+        x-help:
+          nb: Nevner spørsmålet virksomhet, år og dokumenttype, leses bare de dokumentene.
+          en: When the question names organisations, a year and a document type, only those documents are read.
         x-order: 1
       columns:
         type: array
@@ -55,9 +58,11 @@ spec:
         title: { nb: Standard, en: Standard }
         default: true
         settings: { maxDocuments: 20 }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
       - id: bred
         title: { nb: Bred, en: Broad }
         settings: { maxDocuments: 50 }
+        models: { verifier: foundry-openai/gpt-5.4-mini }
   steps:
     - id: search
       name: Søk etter dokumentene
@@ -76,8 +81,11 @@ spec:
       block: documents@1
       input:
         chunks: '{{ranked.chunks}}'
+        detections: '{{search.attribution.detections}}'
+        query: '{{input.query}}'
       params:
         limit: '{{settings.maxDocuments}}'
+        typeField: type
     - id: propose
       name: Velg kolonnene
       switchOn: settings.columns.0 ?? ''
@@ -143,6 +151,7 @@ spec:
               chunks: '{{read.chunks}}'
             params:
               name: row
+              role: verifier
               temperature: 0
               schema:
                 type: object
@@ -185,7 +194,11 @@ spec:
           A table under your answer shows what each document says, with a source for every
           cell. Write a short summary of what the documents say together about the question, in
           two to four sentences, in the language of the question. Cite the numbered excerpts with
-          [N]. Do not repeat the table row by row; refer to it as «(figur 1)».
+          [N]. Do not repeat the table row by row; refer to it as «(figur 1)». If the search note
+          below is not empty, start with what it says.
+
+
+          Search note: {{find.note}}
 
 
           Excerpts:

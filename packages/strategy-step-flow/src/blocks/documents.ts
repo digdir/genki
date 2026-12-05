@@ -60,6 +60,12 @@ const supporting = async <K extends 'documents' | 'readDocument'>(
   return retrieval as FlowRetrieval & Required<Pick<FlowRetrieval, K>>;
 };
 
+const detectionSchema = z.looseObject({
+  kind: z.string(),
+  field: z.string().min(1),
+  values: z.array(z.union([z.string(), z.number()]).transform(String)),
+});
+
 const documentsInput = z.looseObject({
   ids: z
     .array(z.string())
@@ -67,11 +73,127 @@ const documentsInput = z.looseObject({
     .transform((ids) => (ids ?? []).filter((id) => id.trim())),
   filters: filterMap,
   chunks: z.array(z.looseObject({ document: z.string().optional() })).nullish(),
+  detections: z.array(detectionSchema).nullish(),
+  query: z.string().nullish(),
 });
 const documentsParams = z.strictObject({
   filters: filterMap,
   limit: z.number().int().positive().max(1000).default(50),
+  typeField: z.string().min(1).optional(),
 });
+
+type Detection = z.infer<typeof detectionSchema>;
+
+export interface Narrowing {
+  organisations: string[];
+  years: string[];
+  types: string[];
+  missing: string[];
+  capped: boolean;
+  fallback: boolean;
+}
+
+const fold = (text: string) => text.normalize('NFC').toLowerCase();
+
+const wordsOf = (text: string) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+
+const valuesOf = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap(valuesOf)
+    : typeof value === 'string' || typeof value === 'number'
+      ? [String(value)]
+      : [];
+
+export const namedTypes = (query: string, types: string[]) => {
+  const words = wordsOf(query);
+  return [...new Set(types)].filter((type) => {
+    const name = fold(type.trim());
+    return name.length >= 4 && words.some((w) => w.startsWith(name));
+  });
+};
+
+const unique = (documents: FlowDocument[]) => {
+  const seen = new Set<string>();
+  return documents.filter((d) => {
+    if (seen.has(d.id)) return false;
+    seen.add(d.id);
+    return true;
+  });
+};
+
+const narrowed = async (
+  retrieval: FlowRetrieval & Required<Pick<FlowRetrieval, 'documents'>>,
+  detections: Detection[],
+  query: string,
+  filters: Record<string, unknown>,
+  rank: Map<string, number>,
+  params: z.infer<typeof documentsParams>,
+  signal: AbortSignal,
+): Promise<{ documents: FlowDocument[]; narrowing: Narrowing } | undefined> => {
+  const orgs = detections.filter((d) => d.kind === 'organisation' && d.values.length > 0);
+  if (orgs.length === 0) return undefined;
+  const yearDetection = detections.find((d) => d.kind === 'year' && d.values.length > 0);
+  const years = yearDetection ? [...new Set(yearDetection.values)] : [];
+  const yearFilter = yearDetection ? { [yearDetection.field]: { contains: years } } : {};
+  const groups = new Map<string, { name: string; lookups: Record<string, unknown>[] }>();
+  for (const org of orgs)
+    for (const value of org.values) {
+      const key = fold(value);
+      const group = groups.get(key) ?? { name: value, lookups: [] };
+      group.lookups.push({ ...filters, [org.field]: [value], ...yearFilter });
+      groups.set(key, group);
+    }
+  const found = await Promise.all(
+    [...groups.values()].map(async (group) => {
+      const lists = await Promise.all(
+        group.lookups.map((filters) =>
+          retrieval.documents({ filters, limit: params.limit }, signal),
+        ),
+      );
+      return { name: group.name, documents: unique(lists.flat()) };
+    }),
+  );
+  const typeOf = (d: FlowDocument) =>
+    params.typeField ? valuesOf(d.fields?.[params.typeField]) : [];
+  const types = namedTypes(
+    query,
+    found.flatMap((g) => g.documents.flatMap(typeOf)),
+  );
+  const wanted = new Set(types.map(fold));
+  const capped = years.length > 0 && types.length > 0;
+  const order = (a: FlowDocument, b: FlowDocument) =>
+    (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity);
+  const picked = found.map((group) => {
+    const typed =
+      wanted.size > 0
+        ? group.documents.filter((d) => typeOf(d).some((t) => wanted.has(fold(t))))
+        : group.documents;
+    const sorted = typed.toSorted(order);
+    return { name: group.name, documents: capped ? sorted.slice(0, years.length) : sorted };
+  });
+  const documents = unique(picked.flatMap((g) => g.documents))
+    .toSorted(order)
+    .slice(0, params.limit);
+  return {
+    documents,
+    narrowing: {
+      organisations: picked.map((g) => g.name),
+      years,
+      types,
+      missing: picked.filter((g) => g.documents.length === 0).map((g) => g.name),
+      capped,
+      fallback: documents.length === 0,
+    },
+  };
+};
+
+export const narrowingNote = (n: Narrowing) => {
+  const named = [...n.organisations, ...n.years, ...n.types].join(', ');
+  if (n.fallback)
+    return `No document matched ${named}, so the table is built from the best search hits instead.`;
+  if (n.missing.length > 0) return `No document matched ${n.missing.join(', ')}.`;
+  return '';
+};
 
 export const documentsBlock: Block<
   z.infer<typeof documentsInput>,
@@ -83,17 +205,48 @@ export const documentsBlock: Block<
   description: "List documents from the service's datasets by filters or ids, without generating",
   input: documentsInput,
   params: documentsParams,
-  output: z.strictObject({ documents: z.array(documentSchema) }),
+  output: z.strictObject({
+    documents: z.array(documentSchema),
+    narrowing: z.looseObject({}).optional(),
+    note: z.string().optional(),
+  }),
   run: async function* (ctx, input, params) {
     const retrieval = await supporting(ctx, 'documents');
     const filters = { ...params.filters, ...input.filters };
-    const ids = input.chunks
-      ? [...new Set(input.chunks.flatMap((c) => (c.document ? [c.document] : [])))].slice(
-          0,
-          params.limit,
-        )
-      : input.ids;
-    if (input.chunks && ids.length === 0) return { documents: [] };
+    const hitIds = [
+      ...new Set((input.chunks ?? []).flatMap((c) => (c.document ? [c.document] : []))),
+    ];
+    const narrow = input.detections?.length
+      ? await narrowed(
+          retrieval,
+          input.detections,
+          input.query ?? '',
+          filters,
+          new Map(hitIds.map((id, i) => [id, i])),
+          params,
+          ctx.invocation.signal,
+        ).catch((error: unknown) => {
+          if (ctx.invocation.signal.aborted) throw error;
+          return undefined;
+        })
+      : undefined;
+    if (narrow && !narrow.narrowing.fallback) {
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'documents',
+          step: ctx.step,
+          count: narrow.documents.length,
+          narrowing: narrow.narrowing,
+        },
+      };
+      return { ...narrow, note: narrowingNote(narrow.narrowing) };
+    }
+    const extra = narrow
+      ? { narrowing: narrow.narrowing, note: narrowingNote(narrow.narrowing) }
+      : {};
+    const ids = input.chunks ? hitIds.slice(0, params.limit) : input.ids;
+    if (input.chunks && ids.length === 0) return { documents: [], ...extra };
     const found = await retrieval.documents(
       {
         ...(ids.length > 0 ? { ids } : {}),
@@ -108,9 +261,9 @@ export const documentsBlock: Block<
       : found;
     yield {
       type: 'kernel.notice',
-      data: { kind: 'documents', step: ctx.step, count: documents.length },
+      data: { kind: 'documents', step: ctx.step, count: documents.length, ...extra },
     };
-    return { documents };
+    return { documents, ...extra };
   },
 };
 

@@ -234,6 +234,8 @@ export const catalogueUi = {
     labels: 'Kategoriene teksten kan sorteres i.',
     filters: 'Tar bare med dokumenter med disse feltverdiene.',
     limit: 'Hvor mange dokumenter steget henter.',
+    typeField: 'Feltet som sier hva slags dokument det er, så spørsmålet kan velge type.',
+    role: 'Hvilken av tjenestens modeller steget bruker.',
     minContextDocs: 'Svarer ikke hvis færre dokumenter er funnet.',
     minSupportingChunks: 'Svarer ikke hvis færre tekstbiter støtter svaret.',
     supportScoreRatio: 'Hvor nær beste treff en tekstbit må være for å telle som støtte.',
