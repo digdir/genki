@@ -7,6 +7,7 @@ export interface CatalogueEnv {
   proto: boolean;
   techniques: boolean;
   studio: boolean;
+  service?: string | undefined;
   reload: () => void;
 }
 

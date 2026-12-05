@@ -2,7 +2,7 @@ title: Følg hver kjøring i loggen
 language: nb-NO
 voice: nb-NO-PernilleNeural
 viewport: [1920, 1080]
-start: https://portal.genki-test.digdir.cloud/#/log
+start: https://portal.genki.digdir.cloud/#/log
 signedIn: true
 ready: Siste kjøringer
 steps:

@@ -11,6 +11,7 @@ import {
   type DocumentConverter,
   type DocumentFile,
 } from './converter.js';
+import { htmlMeta, type HtmlMeta } from './html-meta.js';
 import { htmlToPage, type ContentExtractor } from './html.js';
 import type { SkipReason } from './pipeline.js';
 
@@ -95,13 +96,16 @@ export interface ReadFile {
   parts?: ConvertedParts;
 }
 
-export type ReadDocument = { text: string; title?: string; file?: ReadFile } | { skip: SkipReason };
+export type ReadDocument =
+  { text: string; title?: string; file?: ReadFile; meta?: HtmlMeta } | { skip: SkipReason };
 
 export interface ReadDocumentOptions {
   converter?: DocumentConverter;
   extract?: ContentExtractor;
   defaultExtension?: string;
   textExtensions?: readonly string[];
+  /** The meta tags an HTML file gives as fields, with its canonical link (issue 1283). */
+  meta?: readonly string[];
 }
 
 /** A name's extension as `readDocument` reads it: `.xhtml` is HTML (issue 1306). */
@@ -120,11 +124,12 @@ export const readDocument = async (
   const kind = kindOf(file, options.defaultExtension);
   const read = async (): Promise<ReadDocument> => {
     if (kind === '.html' || kind === '.htm') {
-      const page = htmlToPage(
-        new TextDecoder().decode(file.bytes),
-        options.extract ? { extract: options.extract } : {},
-      );
-      const title = page.title ? { title: page.title } : {};
+      const html = new TextDecoder().decode(file.bytes);
+      const page = htmlToPage(html, options.extract ? { extract: options.extract } : {});
+      const title = {
+        ...(page.title ? { title: page.title } : {}),
+        ...(options.meta && options.meta.length > 0 ? { meta: htmlMeta(html, options.meta) } : {}),
+      };
       // A generation whose recipe names `html-parts` reads the page's parts (issue 1306); a page
       // whose parts were refused is read as text, for the heading split.
       const sha256 = options.converter?.html

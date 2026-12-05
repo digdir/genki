@@ -259,6 +259,8 @@ export interface DocumentChunk {
   position?: number;
   page?: number;
   pageEnd?: number;
+  /** The section's heading, for a file read by section, which has no pages. */
+  heading?: string;
   text: string;
 }
 

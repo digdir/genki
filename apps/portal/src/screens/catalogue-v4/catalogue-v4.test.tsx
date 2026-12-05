@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockFetch } from '../../mock';
 import { renderAt } from '../../test-utils';
+import type { Recipe } from '../../api/recipes';
+import { firstReadyRecipe } from '../service-v3/recommended';
+import { recommendedDraft } from '../service-v3/recommended-draft';
 
 type Call = { url: string; method: string; body: unknown; reason: string | undefined };
 
@@ -33,6 +36,14 @@ const open = async (path: string, flags: Record<string, boolean>) => {
 
 const modelPath = `#/building-blocks/model/${encodeURIComponent('aivar/borealis-27b')}`;
 
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 beforeEach(() => {
   window.location.hash = '';
   localStorage.clear();
@@ -128,6 +139,73 @@ describe('portal with serviceV4 against a real API', () => {
     expect(screen.queryByRole('button', { name: 'Lag kopi' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Endre Tilgang' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Gå tilbake hit' })).toBeNull();
+  });
+});
+
+describe('techniques in Katalog with serviceV4', () => {
+  const flags = { serviceV4: true, techniques: true };
+  const draftPut = (calls: Call[], service: RegExp) =>
+    calls.find((c) => c.method === 'PUT' && service.test(c.url) && /draft/.test(c.url));
+  const flowOf = (call: Call | undefined) =>
+    (call?.body as { definition?: { spec?: { strategy?: { config?: { flow?: string } } } } })
+      ?.definition?.spec?.strategy?.config?.flow;
+
+  it('turns the old switch link for a service into a technique choice that returns to the service', async () => {
+    const { calls } = await open('#/building-blocks?type=recipe&service=rapportassistenten', flags);
+    await screen.findByText(/Du velger teknikk for/);
+    const agent = (await screen.findByRole('link', { name: 'Agent' })).closest('li') as HTMLElement;
+    fireEvent.click(within(agent).getByRole('button', { name: 'Velg' }));
+    const panel = await screen.findByRole('complementary', { name: 'Bruk Agent' });
+    expect(within(panel).queryByRole('combobox')).toBeNull();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Legg inn i testutgaven' }));
+    await waitFor(
+      () => {
+        expect(flowOf(draftPut(calls, /rapportassistenten/))).toMatch(/^agent-for-.*@1$/);
+        expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
+      },
+      { timeout: 5_000 },
+    );
+  });
+
+  it('starts a new service from Katalog with the recommended setup and the recommended technique bound', async () => {
+    const { calls, fetch } = await open('#/building-blocks', flags);
+    await screen.findByRole('heading', { name: 'Hva vil du gjøre?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Ny' }));
+    const pick = await screen.findByRole('dialog', { name: 'Hva vil du lage?' });
+    expect(within(pick).getByRole('radio', { name: /^Tjeneste/ })).toHaveProperty('checked', true);
+    fireEvent.click(within(pick).getByRole('button', { name: 'Neste' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Ny tjeneste' });
+    const recommended = await within(dialog).findByRole('radio', { name: /\(anbefalt\)/ });
+    expect(recommended).toHaveProperty('checked', true);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Navn på tjenesten' }), {
+      target: { value: 'Postmottak' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lag tjenesten' }));
+    await waitFor(
+      () => {
+        expect(flowOf(draftPut(calls, /utkast-/))).toMatch(/@\d+$/);
+        expect(window.location.hash).toMatch(/^#\/services\/utkast-[^/]+\/setup$/);
+      },
+      { timeout: 5_000 },
+    );
+    const saved = (draftPut(calls, /utkast-/)?.body as { definition: Record<string, unknown> })
+      .definition as { metadata: { tenant: string }; spec: Record<string, unknown> };
+    const read = async (pattern: RegExp) =>
+      (await fetch(calls.find((c) => c.method === 'GET' && pattern.test(c.url))?.url ?? '')).json();
+    const { definition: template } = (await read(/definitions\/template/)) as {
+      definition: Record<string, unknown>;
+    };
+    const { recipes } = (await read(/step-flows\/recipes$/)) as { recipes: Recipe[] };
+    const expected = recommendedDraft({
+      tenant: saved.metadata.tenant,
+      template,
+      recipe: firstReadyRecipe(recipes),
+      name: 'Postmottak',
+    });
+    const { strategy, ...rest } = saved.spec;
+    const { strategy: recommendedStrategy, ...recommendedRest } = expected.spec;
+    expect(rest).toEqual(recommendedRest);
+    expect(strategy).not.toEqual(recommendedStrategy);
   });
 });
 

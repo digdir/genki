@@ -77,6 +77,16 @@ const nb = {
   topK: { label: 'Treff som hentes' },
   contextTopK: { label: 'Tekstbiter som grunnlag' },
   maxDocs: { label: 'Flest dokumenter' },
+  typeField: { label: 'Felt for dokumenttype' },
+  role: {
+    label: 'Modell',
+    values: {
+      verifier: 'Kontrollmodellen',
+      judge: 'Vurderingsmodellen',
+      synthesis: 'Svarmodellen',
+      planner: 'Planleggingsmodellen',
+    },
+  },
   plan: { label: 'Planlegg søket' },
   queue: { label: 'Kø' },
   title: { label: 'Tittel' },
@@ -185,6 +195,16 @@ const en: Record<keyof typeof nb, LabelText> = {
   topK: { label: 'Results fetched' },
   contextTopK: { label: 'Text chunks used as the basis' },
   maxDocs: { label: 'Most documents' },
+  typeField: { label: 'Document type field' },
+  role: {
+    label: 'Model',
+    values: {
+      verifier: 'The verifier model',
+      judge: 'The judge model',
+      synthesis: 'The answer model',
+      planner: 'The planner model',
+    },
+  },
   plan: { label: 'Plan the search' },
   queue: { label: 'Queue' },
   title: { label: 'Title' },

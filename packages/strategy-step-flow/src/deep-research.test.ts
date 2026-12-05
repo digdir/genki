@@ -11,9 +11,9 @@ import {
   stubRetrieval,
   textOf,
 } from './harness.test-utils.js';
-import type { FlowChunk, FlowDocument, FlowRetrieval } from './services.js';
+import type { FlowChunk, FlowDocument, FlowDocumentQuery, FlowRetrieval } from './services.js';
 
-const technique = loadFlow(
+const shipped = loadFlow(
   join(
     import.meta.dirname,
     '..',
@@ -28,6 +28,10 @@ const technique = loadFlow(
   ),
 );
 
+const technique = structuredClone(shipped);
+for (const preset of technique.spec.technique?.presets ?? [])
+  if (preset.models?.verifier) preset.models.verifier = 'cheap';
+
 const docs = (n: number): FlowDocument[] =>
   Array.from({ length: n }, (_, i) => ({ id: `d${i}`, title: `Årsrapport ${i}` }));
 
@@ -36,14 +40,41 @@ const chunksOf = (id: string): FlowChunk[] => [
   chunk(`${id}-result`, { document: id, position: 1, content: `Resultatet til ${id} er 90.` }),
 ];
 
-const retrievalOver = (documents: FlowDocument[], unreadable: string[] = []) => {
-  const base = stubRetrieval(documents.map((d) => chunk(`${d.id}-hit`, { document: d.id })));
+const fieldValues = (d: FlowDocument, field: string) =>
+  field === 'title' ? [d.title ?? ''] : [d.fields?.[field] ?? []].flat().map(String);
+
+const matches = (d: FlowDocument, filters: Record<string, unknown>) =>
+  Object.entries(filters).every(([field, clause]) => {
+    const values = fieldValues(d, field);
+    if (Array.isArray(clause)) return clause.some((c) => values.includes(String(c)));
+    const contains = (clause as { contains?: string[] }).contains ?? [];
+    return contains.some((c) => values.some((v) => v.includes(c)));
+  });
+
+const retrievalOver = (
+  documents: FlowDocument[],
+  unreadable: string[] = [],
+  hits: FlowDocument[] = documents,
+  attribution?: unknown,
+) => {
+  const base = stubRetrieval(
+    hits.map((d) => chunk(`${d.id}-hit`, { document: d.id })),
+    undefined,
+    attribution,
+  );
+  const listed: FlowDocumentQuery[] = [];
   const backend: FlowRetrieval = {
     ...(base.factory(undefined, undefined) as FlowRetrieval),
-    documents: async (query) => documents.filter((d) => query.ids?.includes(d.id) ?? true),
+    documents: async (query) => {
+      listed.push(query);
+      return documents
+        .filter((d) => query.ids?.includes(d.id) ?? true)
+        .filter((d) => matches(d, query.filters ?? {}))
+        .slice(0, query.limit);
+    },
     readDocument: async (id) => (unreadable.includes(id) ? [] : chunksOf(id)),
   };
-  return { ...base, factory: () => backend };
+  return { ...base, listed, factory: () => backend };
 };
 
 const lastPrompt = (request: ChatRequest) => request.messages.at(-1)?.content ?? '';
@@ -87,7 +118,7 @@ describe('deep-research', () => {
   it('emits one row per document read and names the documents it could not read', async () => {
     const documents = docs(20);
     const retrieval = retrievalOver(documents, ['d3', 'd7']);
-    const models = fakeModels({ primary: [scripted(() => true)] });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', models, retrieval },
@@ -105,7 +136,7 @@ describe('deep-research', () => {
 
   it('gives every filled cell the excerpt it was read from, and sources for each of them', async () => {
     const retrieval = retrievalOver(docs(2));
-    const models = fakeModels({ primary: [scripted(() => true)] });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', models, retrieval },
@@ -125,7 +156,10 @@ describe('deep-research', () => {
 
   it('empties a cell the check finds unsupported by its own excerpts', async () => {
     const retrieval = retrievalOver(docs(1));
-    const models = fakeModels({ primary: [scripted((segment) => segment.includes('Mer'))] });
+    const models = fakeModels({
+      primary: [scripted((segment) => segment.includes('Mer'))],
+      cheap: [scripted((segment) => segment.includes('Mer'))],
+    });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', models, retrieval },
@@ -142,7 +176,7 @@ describe('deep-research', () => {
 
   it('names every column in bokmål and English, the document column included', async () => {
     const retrieval = retrievalOver(docs(1));
-    const models = fakeModels({ primary: [scripted(() => true)] });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', models, retrieval },
@@ -159,7 +193,7 @@ describe('deep-research', () => {
 
   it("gives the owner's columns their English names from columnsEn", async () => {
     const retrieval = retrievalOver(docs(1));
-    const models = fakeModels({ primary: [scripted(() => true)] });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       {
@@ -181,7 +215,7 @@ describe('deep-research', () => {
 
   it('uses the columns the owner set and proposes none', async () => {
     const retrieval = retrievalOver(docs(1));
-    const models = fakeModels({ primary: [scripted(() => true)] });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
 
     const out = await run(
       {
@@ -198,12 +232,189 @@ describe('deep-research', () => {
     expect(figure?.table.columns.map((c) => c.label.nb)).toEqual(['Dokument', 'Tiltak', 'Effekt']);
     expect(models.seen.some((s) => s.request.jsonSchema?.name === 'columns')).toBe(false);
   });
+  const report = (id: string, title: string, org: string, type = 'Årsrapport'): FlowDocument => ({
+    id,
+    title,
+    fields: { orgs_long: [org], type },
+  });
+
+  const corpus = [
+    report('nav25', 'Årsrapport NAV 2025', 'NAV'),
+    report('omv', 'NAVs omverdensanalyse 2023-2035', 'NAV', 'Analyse'),
+    report('nav23', 'Årsrapport NAV 2023', 'NAV'),
+    report('ske24', 'Årsrapport Skatteetaten 2024', 'Skatteetaten'),
+    report('ske23fin', 'Årsrapport Skatteetaten 2023 (FIN)', 'Skatteetaten'),
+    report('ske23', 'Årsrapport Skatteetaten 2023', 'Skatteetaten'),
+    report('lk23', 'Årsrapport Lånekassen 2023', 'Lånekassen'),
+  ];
+
+  const recognised = (orgs: string[]) => ({
+    detections: [
+      { kind: 'organisation', field: 'orgs_long', values: orgs, queries: [], use: 'boost' },
+      { kind: 'year', field: 'title', values: ['2023'], queries: [], use: 'boost' },
+    ],
+  });
+
+  const annualReports =
+    'Lag en tabell over hva årsrapportene 2023 for Skatteetaten, NAV og Lånekassen sier om KI';
+
+  it('reads only the documents whose organisation, year and type the question names, one per organisation and year', async () => {
+    const retrieval = retrievalOver(
+      corpus,
+      [],
+      corpus,
+      recognised(['Skatteetaten', 'NAV', 'Lånekassen']),
+    );
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask(annualReports),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows.map((r) => r.document)).toEqual([
+      'Årsrapport NAV 2023',
+      'Årsrapport Skatteetaten 2023 (FIN)',
+      'Årsrapport Lånekassen 2023',
+    ]);
+    expect(notices(out.events)).toContainEqual(
+      expect.objectContaining({
+        kind: 'documents',
+        count: 3,
+        narrowing: expect.objectContaining({ types: ['Årsrapport'], capped: true }),
+      }),
+    );
+  });
+
+  it('reports only the documents the question names as found, with one row of progress for each', async () => {
+    const retrieval = retrievalOver(
+      corpus,
+      [],
+      corpus,
+      recognised(['Skatteetaten', 'NAV', 'Lånekassen']),
+    );
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask(annualReports),
+    );
+
+    const said = notices(out.events);
+    const found = said.filter((n) => n.kind === 'documents');
+    expect(found).toHaveLength(1);
+    expect(found[0]?.count).toBe(3);
+    expect(found[0]?.documents).toEqual([
+      { id: 'nav23', title: 'Årsrapport NAV 2023' },
+      { id: 'ske23fin', title: 'Årsrapport Skatteetaten 2023 (FIN)' },
+      { id: 'lk23', title: 'Årsrapport Lånekassen 2023' },
+    ]);
+    const rows = said.filter((n) => n.kind === 'row');
+    expect(rows.every((r) => r.items === 3)).toBe(true);
+  });
+
+  it('reports the search hits as found when it falls back', async () => {
+    const retrieval = retrievalOver(corpus, [], corpus.slice(0, 2), recognised(['Digdir']));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Hva sier årsrapportene 2023 for Digdir om KI?'),
+    );
+
+    const found = notices(out.events).find((n) => n.kind === 'documents');
+    expect(found?.count).toBe(2);
+    expect(found?.documents).toEqual([
+      { id: 'nav25', title: 'Årsrapport NAV 2025' },
+      { id: 'omv', title: 'NAVs omverdensanalyse 2023-2035' },
+    ]);
+    expect(found?.narrowing).toEqual(expect.objectContaining({ fallback: true }));
+  });
+
+  it('falls back to the search hits and says so when no document matches what the question names', async () => {
+    const retrieval = retrievalOver(corpus, [], corpus.slice(0, 2), recognised(['Digdir']));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Hva sier årsrapportene 2023 for Digdir om KI?'),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows.map((r) => r.document)).toEqual([
+      'Årsrapport NAV 2025',
+      'NAVs omverdensanalyse 2023-2035',
+    ]);
+    const summary = models.seen.find((s) => !s.request.jsonSchema);
+    expect(lastPrompt(summary?.request as ChatRequest)).toContain(
+      'No document matched Digdir, 2023, so the table is built from the best search hits instead.',
+    );
+  });
+
+  it('takes the search hits when the datasets cannot list documents by what the question names', async () => {
+    const retrieval = retrievalOver(corpus, [], corpus.slice(0, 2), recognised(['NAV']));
+    const backend = retrieval.factory();
+    const list = backend.documents?.bind(backend);
+    backend.documents = async (query, signal) => {
+      if (query.filters) throw new Error('filter not supported');
+      return (await list?.(query, signal)) ?? [];
+    };
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask(annualReports),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows).toHaveLength(2);
+  });
+
+  it('keeps every search hit up to the limit when the question names no organisation', async () => {
+    const retrieval = retrievalOver(corpus, [], corpus, {
+      detections: [{ kind: 'year', field: 'title', values: ['2023'], queries: [], use: 'boost' }],
+    });
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Hva sier årsrapportene 2023 om KI?'),
+    );
+
+    const [figure] = figuresOf(out.result as Part[]);
+    expect(figure?.table.rows).toHaveLength(corpus.length);
+  });
+
+  it('runs row extraction and cell checks on the preset verifier model and the summary on the service model', async () => {
+    const retrieval = retrievalOver(docs(2));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Mål og resultater?'),
+    );
+
+    const modelOf = (name: string | undefined) =>
+      models.seen.filter((s) => s.request.jsonSchema?.name === name).map((s) => s.model);
+    expect(modelOf('row')).toEqual(['cheap', 'cheap']);
+    expect(modelOf('answer_verdict')).toEqual(['cheap', 'cheap']);
+    expect(modelOf(undefined)).toEqual(['primary']);
+  });
+
+  it('gives every shipped preset a cheaper verifier model than the service model', () => {
+    for (const preset of shipped.spec.technique?.presets ?? [])
+      expect(preset.models).toEqual({ verifier: 'foundry-openai/gpt-5.4-mini' });
+  });
 });
 
 describe('deep-research progress', () => {
   it('says which documents it found and each checked row as the row is done', async () => {
     const retrieval = retrievalOver(docs(3));
-    const models = fakeModels({ primary: [scripted((s) => s.includes('Mer'))] });
+    const models = fakeModels({
+      primary: [scripted((s) => s.includes('Mer'))],
+      cheap: [scripted((s) => s.includes('Mer'))],
+    });
 
     const out = await run(
       { flows: [technique], entry: 'deep-research@1', models, retrieval },

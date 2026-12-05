@@ -130,7 +130,11 @@
                 round at both ends. Under the document stand its type, year and pages («Årsrapport,
                 2022, s. 32–33»), and the words the footnote rests on are tinted in accent, as the
                 footnote mark is. There is no search and no fold of the sources nothing cites. When
-                the footnotes name documents, the tool keeps the document cards.
+                the footnotes name documents, the tool keeps the document cards. An excerpt from a
+                Word file or a web page chunked by section has no pages: its card shows the document
+                and the section, and no «s.» (<a href="https://github.com/digdir/genki/issues/1277"
+                  >genki#1277</a
+                >).
               </li>
               <li>
                 <strong>Panel</strong>, with a search over the excerpts, and
@@ -1007,6 +1011,12 @@
             <h2>Open questions</h2>
             <ul>
               <li>Should less relevant sources be hidden by default?</li>
+              <li>
+                A source from an HTML file with a link, such as an EU act whose canonical link names
+                its EUR-Lex page, opens that page at its top, and its heading path names the
+                article. Opening it at the cited element (<code>#art_26</code>) waits for
+                <a href="https://github.com/digdir/genki/issues/1351">genki#1351</a>.
+              </li>
             </ul>
           </div>
         </div>
