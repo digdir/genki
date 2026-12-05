@@ -1,0 +1,4903 @@
+{
+ "apiVersion": "genai/v1",
+ "kind": "TestSet",
+ "metadata": {
+  "id": "kudos-gen-v2",
+  "name": "Kudos, generated and checked, natural and specific (research)"
+ },
+ "spec": {
+  "corpus": "digdir/kudos",
+  "provenance": {
+   "status": "draft",
+   "drafted": "2026-12-01",
+   "draftedBy": "gpt-5.5 from Kudos pages (docling-pages 1); checked by claude-sonnet-5-5 and gpt-5.4-mini; five automatic checks (benchmarks/chunking/gen.ts)",
+   "sample": "150 documents drawn by type and era from the Kudos listing (draw.ts, seed 20261203)",
+   "styles": "every document a natural question (natural.ts) where one passed the checks; half the documents (seed 20261206) also their specific question; both forms of a document in the same split"
+  },
+  "cases": [
+   {
+    "id": "kudos-gen-001",
+    "split": "train",
+    "input": "Når et barn flytter i fosterhjem på grunn av mistanke om vold eller faktisk vold, hvilken plan kan det være behov for å lage?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:02adf5d1-9752-44e5-9728-5b4a10a84380",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En sikkerhetsplan.",
+     "evidence": "- dersom barnet er plassert på bakgrunn av mistanke om vold eller på grunn av vold, må det informeres om tiltak i form av sperret adresse og det må informeres nærmere om hva dette innebærer. Det kan hende det bør utarbeides en sikkerhetsplan i den sammenheng."
+    },
+    "tags": [
+     "Veileder",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-002",
+    "split": "train",
+    "input": "I BUFDIR-veilederen «Hvilken informasjon bør fosterhjemmet få når et barn skal flytte i fosterhjem?» fra 2017, hvilken type plan kan være nødvendig når plasseringen skyldes mistanke om vold eller vold?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:02adf5d1-9752-44e5-9728-5b4a10a84380",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En sikkerhetsplan.",
+     "evidence": "- dersom barnet er plassert på bakgrunn av mistanke om vold eller på grunn av vold, må det informeres om tiltak i form av sperret adresse og det må informeres nærmere om hva dette innebærer. Det kan hende det bør utarbeides en sikkerhetsplan i den sammenheng."
+    },
+    "tags": [
+     "Veileder",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-003",
+    "split": "train",
+    "input": "Hvis Norges Bank setter opp styringsrenten med 0,25 prosentpoeng, mens markedet hadde ventet en økning på 0,10 prosentpoeng, hvor stor er den uventede delen av rentevedtaket?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0318c2e2-6820-4816-8134-bd7707a4e453",
+       "page": 14
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "0,15 prosentpoeng",
+     "evidence": "For instance, when the policy rate is increased by 0 . 25 percentage points while market participants on average expected an increase of 0 . 10 percentage points, the surprise component of the decision is 0 . 15 percentage points."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-004",
+    "split": "holdout",
+    "input": "Hvor stor endring i tildelingen til Ukraina og naboland ble oppført for Norad i 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:03791296-0209-4b3a-8414-0e9604f4a2aa",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "2 350 000 tusen kroner",
+     "evidence": "|  | 73 | Ukraina og naboland | 2 350 000 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-005",
+    "split": "holdout",
+    "input": "I Supplerende tildelingsbrev nr. 6 til Norad 2024 fra Utenriksdepartementet, hvor stor endring i tildelingen er oppført for Ukraina og naboland?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:03791296-0209-4b3a-8414-0e9604f4a2aa",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "2 350 000 tusen kroner",
+     "evidence": "|  | 73 | Ukraina og naboland | 2 350 000 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-006",
+    "split": "validation",
+    "input": "Når i 2020 ble Probas tilleggsrapport om hvordan koronakrisen påvirket arbeidet med lhbtiq-handlingsplanen sendt til departementet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:062a6b5f-1767-4e18-91f6-f1ceb361c845",
+       "page": 18
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "12. august 2020",
+     "evidence": "Tilleggsrapporten ble oversendt departementet 12.august i år."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-007",
+    "split": "validation",
+    "input": "I Bufdirs kartlegging «Likestillingskonsekvenser av tiltak mot koronapandemien» fra 2020: Når ble Probas tilleggsrapport om koronakrisens betydning for lhbtiq-handlingsplanarbeidet sendt til departementet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:062a6b5f-1767-4e18-91f6-f1ceb361c845",
+       "page": 18
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "12. august 2020",
+     "evidence": "Tilleggsrapporten ble oversendt departementet 12.august i år."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-008",
+    "split": "validation",
+    "input": "Hva er HHI-verdien for markedet for boligfinansiering i kommuner i sentralitetsklasse 5 og 6?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:06838cd9-082c-4f75-9b2d-6820a87aa988",
+       "page": 32
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "3550",
+     "evidence": "| Sentralitets- klasse 5 og 6 | 3550 | 680 | Høy markeds- konsentrasjon |"
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-009",
+    "split": "validation",
+    "input": "Hvilken artikkel i Den europeiske menneskerettskonvensjonen handler om ytringsfrihet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:099bfcaa-1b5b-449c-a755-50cf75febedf",
+       "page": 51
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Artikkel 10 i EMK.",
+     "evidence": "8 European Convention on Human Rights (ECHR): Article 10: Freedom of expression."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-010",
+    "split": "validation",
+    "input": "I NIM-studien «Exploring human rights awareness, attitudes and perceptions in Scandinavia» fra 2024, hvilken artikkel i Den europeiske menneskerettskonvensjonen viser sluttnotene til for ytringsfrihet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:099bfcaa-1b5b-449c-a755-50cf75febedf",
+       "page": 51
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Artikkel 10 i EMK.",
+     "evidence": "8 European Convention on Human Rights (ECHR): Article 10: Freedom of expression."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-011",
+    "split": "validation",
+    "input": "Hvilket virkemiddel er mest effektivt for å hindre at aktører hamstrer frekvenser, i stedet for å bruke frekvensavgifter?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0a20260a-8d0f-4cff-86a8-8a4a60fe6442",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Et frekvenstak.",
+     "evidence": "Det er derfor mer effektivt å benytte et frekvenstak for å hindre frekvenshamstring, enn å benytte frekvensavgifter."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-012",
+    "split": "validation",
+    "input": "I NKOMs «Samfunnsøkonomisk analyse av frekvensavgifter» fra 2015, hvilket virkemiddel vurderes som mer effektivt enn frekvensavgifter for å motvirke at aktører hamstrer frekvenser?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0a20260a-8d0f-4cff-86a8-8a4a60fe6442",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Et frekvenstak.",
+     "evidence": "Det er derfor mer effektivt å benytte et frekvenstak for å hindre frekvenshamstring, enn å benytte frekvensavgifter."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-013",
+    "split": "train",
+    "input": "Når fastsatte Nærings- og fiskeridepartementet instruksen for Havforskningsinstituttet som gjaldt fra 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0a567ae3-e800-4c5c-b077-1b2adee717ea",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "10. desember 2019",
+     "evidence": "Hovedinstruksen er fastsatt av Nærings- og fiskeridepartementet (NFD) 10. desember 2019 i henhold til gjeldende Reglement for økonomistyring i staten og Bestemmelser om økonomistyring i staten, heretter kalt økonomireglementet."
+    },
+    "tags": [
+     "Instruks",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-014",
+    "split": "train",
+    "input": "Hvor mange temaområder skulle internundersøkelsen i IKT-avdelingen i DSS dekke?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a",
+       "page": 35
+      },
+      {
+       "document": "kudos:0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a",
+       "page": 39
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "Fem områder.",
+     "evidence": "Det skal gjennomføres en internundersøkelse i IKT avdelingen som skal dekke fem områder."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-015",
+    "split": "train",
+    "input": "I DSS-evalueringen «Intensjon og effekt, snørr og bart» fra 2004, hvor mange temaområder skulle internundersøkelsen i IKT-avdelingen omfatte?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a",
+       "page": 35
+      },
+      {
+       "document": "kudos:0ba303e9-c3f8-47bd-9b6b-28fd8f26c45a",
+       "page": 39
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "Fem områder.",
+     "evidence": "Det skal gjennomføres en internundersøkelse i IKT avdelingen som skal dekke fem områder."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-016",
+    "split": "holdout",
+    "input": "Hva var eksportverdien som var oppgitt for kategorien ML4 i oversikten over norsk eksport av forsvarsmateriell?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0eba9412-5519-476f-b54d-111c6edbd61b",
+       "page": 32
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "34 721",
+     "evidence": "| ML4 | BOMBS, TORPEDOES, ROCKETS, MISSILES, OTHER EXPLOSIVE DEVICES AND CHARGE AND RELATED EQUIPMENT AND ACCESSORIES, AND SPECIALLY DESIGNED COMPONENTS THEREFOR | 34 721 | 34 721 |"
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-017",
+    "split": "holdout",
+    "input": "I Meld. St. 19 (2017–2018) fra Utenriksdepartementet, hvilken verdi var oppført for eksport i kategorien ML4?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:0eba9412-5519-476f-b54d-111c6edbd61b",
+       "page": 32
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "34 721",
+     "evidence": "| ML4 | BOMBS, TORPEDOES, ROCKETS, MISSILES, OTHER EXPLOSIVE DEVICES AND CHARGE AND RELATED EQUIPMENT AND ACCESSORIES, AND SPECIALLY DESIGNED COMPONENTS THEREFOR | 34 721 | 34 721 |"
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2010-2019",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-018",
+    "split": "holdout",
+    "input": "Hvor mye fikk Internasjonalt reindriftssenter ekstra i 2017 for å dekke ny pensjonspremie til Statens pensjonskasse?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:12763992-aa59-4c3c-a2f6-75a0c823f979",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "520 917 kroner",
+     "evidence": "Virksomhetens driftsbudsjett vil i 2017 bli økt med 520 917 kroner for å dekke denne utgiften."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-019",
+    "split": "validation",
+    "input": "Hvor stort var budsjettet til EUs sjøfarts- og fiskerifond for perioden 2014–2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:12d4f7ef-b301-4fe8-a4ff-21fbccd79edf",
+       "page": 22
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "8,6 milliarder euro",
+     "evidence": "Det europeiske sjøfarts- og fiskerifondet (EIBFF) er EUs finansielle instrument som støtter fiskeri- og havspolitikken for perioden 2014-2020. med et samlet budsjett på 8,6 milliarder euro."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-020",
+    "split": "validation",
+    "input": "I UDs «Nytt fra EU-delegasjonen om kommunal- og regionalpolitikk» fra 2019, hvor stort budsjett hadde EUs sjøfarts- og fiskerifond for perioden 2014–2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:12d4f7ef-b301-4fe8-a4ff-21fbccd79edf",
+       "page": 22
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "8,6 milliarder euro",
+     "evidence": "Det europeiske sjøfarts- og fiskerifondet (EIBFF) er EUs finansielle instrument som støtter fiskeri- og havspolitikken for perioden 2014-2020. med et samlet budsjett på 8,6 milliarder euro."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-021",
+    "split": "train",
+    "input": "Hvor mye er satt av til renter for boliglånsordningen i Statens pensjonskasse i 2026?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:1301dce7-8110-4835-a83b-e51eb1af47ff",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "3 663 000",
+     "evidence": "| Post 80 | Renter | 3 663 000 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-022",
+    "split": "train",
+    "input": "Når sendte Helse- og omsorgsdepartementet forslaget om å endre abortloven for å regulere fosterreduksjon på høring?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:17729fd3-9b72-44e7-bd01-db591f61fe71",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "19. februar 2019",
+     "evidence": "Helseog omsorgsdepartementet sendte 19. februar 2019 på høring et forslag til endringer i abortloven for å regulere adgangen til fosterreduksjon."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-023",
+    "split": "train",
+    "input": "Når sendte Helse- og omsorgsdepartementet Prop. 106 L (2018–2019) sitt forslag til endringer i abortloven på høring?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:17729fd3-9b72-44e7-bd01-db591f61fe71",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "19. februar 2019",
+     "evidence": "Helseog omsorgsdepartementet sendte 19. februar 2019 på høring et forslag til endringer i abortloven for å regulere adgangen til fosterreduksjon."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-024",
+    "split": "train",
+    "input": "Hvilken behandling kom Janne i gang med etter hjelp fra legen sin?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:185d0303-ee78-4880-9b8e-04cff081fb72",
+       "page": 68
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Metadonbehandling.",
+     "evidence": "Janne har ved hjelp av legen sin fått en bolig som er tilpasset hennes behov. Hun har som følge av legens behandling kommet gang med metadon - behandling og mener at selve boligen bidrar til at mye til at behandlingen fungerer og at helsen har blitt vesentlig bedre."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-025",
+    "split": "holdout",
+    "input": "Hvor mange av de nyutdannede lærerne som nylig var ansatt i videregående skole og ikke fikk veiledning, sa at de heller ikke hadde fått beskjed om at de kunne få veiledning?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:19c33c98-2511-481f-893c-4b3c1a2d2b33",
+       "page": 21
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "38 prosent",
+     "evidence": "Blant de nyutdannede nytilsatte lærerne i videregående opplæring er tilsvarende andel hele 38 prosent."
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-026",
+    "split": "holdout",
+    "input": "I Utdanningsdirektoratets evaluering av veiledningstilbudet til nyutdannede lærere fra 2020, hvor stor andel av nyutdannede nytilsatte lærere i videregående opplæring uten veiledning oppga at de ikke hadde fått informasjon om muligheten for veiledning?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:19c33c98-2511-481f-893c-4b3c1a2d2b33",
+       "page": 21
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "38 prosent",
+     "evidence": "Blant de nyutdannede nytilsatte lærerne i videregående opplæring er tilsvarende andel hele 38 prosent."
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-027",
+    "split": "holdout",
+    "input": "Hvor mye ble satt av til Politihøgskolens driftsutgifter på kapittel 442 post 01 i 2021?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:19c58732-ec57-49be-97b0-48a41e7f7b72",
+       "page": 5
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "667 204 000 kroner",
+     "evidence": "| Post 01 | Driftsutgifter | 667 204 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-028",
+    "split": "train",
+    "input": "Hvor mange personer mente interessentene burde sitte i styret for YTTC etter overleveringen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:1b68c2f2-bb50-48a4-b3c5-bfc5a024fedf",
+       "page": 22
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Sju til elleve personer.",
+     "evidence": "The stakeholders recommended that the Board of Governors be comprised of seven (7) to eleven (11) people drawn from the following stakeholders :"
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-029",
+    "split": "train",
+    "input": "I Norads evaluering «Yei Education Programme» fra 2009, hvor mange personer ble anbefalt å sitte i det foreslåtte styret for YTTC etter overleveringen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:1b68c2f2-bb50-48a4-b3c5-bfc5a024fedf",
+       "page": 22
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Sju til elleve personer.",
+     "evidence": "The stakeholders recommended that the Board of Governors be comprised of seven (7) to eleven (11) people drawn from the following stakeholders :"
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-030",
+    "split": "holdout",
+    "input": "Hvor mange personer bør minst ha ansvar for hvert instrument ved serologiske analyser for å sikre kontinuitet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:1f711a6b-f44e-4039-99c0-b10af0f64d38",
+       "page": 18
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Minst to personer.",
+     "evidence": "Det er også nødvendig å nedfelle hvem som er ansvarlig for hvert enkelt instrument, og for å sikre kontinuitet bør det være minst to personer."
+    },
+    "tags": [
+     "Strategi/plan",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-031",
+    "split": "validation",
+    "input": "Hvor mye høyere blir trafikantnytten når Statens vegvesen bruker tidsverdifaktorer i beregningene, sammenlignet med å bruke samme tidsverdi for alle veityper?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:206125d1-8fd2-480d-88e1-a5fe8b021d54",
+       "page": 10
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Mellom 9 og 44 prosent høyere.",
+     "evidence": "Erfaringene fra bruk av tidsverdifaktorene i nytteberegninger med forrige versjon av RTM viser at trafikantnytten blir mellom 9 og 44 prosent høyere sammenliknet med dersom en bruker lik tidsverdi for alle veityper."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-032",
+    "split": "validation",
+    "input": "I Statens vegvesens studie «Kjørekomfort, tidsverdi og rutevalg for bilreisende» fra 2022, hvor mye høyere ble trafikantnytten i beregninger med tidsverdifaktorer sammenlignet med lik tidsverdi for alle veityper?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:206125d1-8fd2-480d-88e1-a5fe8b021d54",
+       "page": 10
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Mellom 9 og 44 prosent høyere.",
+     "evidence": "Erfaringene fra bruk av tidsverdifaktorene i nytteberegninger med forrige versjon av RTM viser at trafikantnytten blir mellom 9 og 44 prosent høyere sammenliknet med dersom en bruker lik tidsverdi for alle veityper."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-033",
+    "split": "train",
+    "input": "Hva legger Norad til grunn for at klimatiltak kan tas inn i bistandsporteføljen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:21c2878e-5397-4a23-8d46-8c0a2ad293fb",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At tiltakene kan regnes som bistand ved å bidra til utvikling i utviklingsland.",
+     "evidence": "Forutsetningen er at tiltakene faktisk kan defineres som bistand, det vil si at de bidrar til utvikling i utviklingsland."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-034",
+    "split": "holdout",
+    "input": "Hva er kjernebegrepet i den danske regelen om utilregnelighet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:223c20d9-83ac-46e1-ae6b-d9e975d49e85",
+       "page": 61
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "«sindssygdom»",
+     "evidence": "Det sentrale begrepet i den danske utilregnelighetsregelen er markert ved uttrykket «sindssygdom»."
+    },
+    "tags": [
+     "NOU",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-035",
+    "split": "holdout",
+    "input": "Hvor mange nasjonale helsefaglige kodeverk hadde Direktoratet for e-helse ansvar for i Årsrapport Direktoratet for e-helse 2021?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2362d64f-be80-44c0-9cd4-a55e54ff3eea",
+       "page": 55
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Ti nasjonale helsefaglige kodeverk.",
+     "evidence": "Kodeverk Direktoratet for e-helse eig og har ansvar for ti nasjonale helsefaglege kodeverk 35 ."
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-036",
+    "split": "holdout",
+    "input": "Innen hvilket år var planen at alle vedlikeholdsprosjektene til Jernbaneverket skulle legges ut på konkurranse?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:26b53769-0936-4cc2-882e-d35cc3da2df8",
+       "page": 10
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen 2007.",
+     "evidence": "Det legges opp til at alle vedlikeholdspro­ sjekter skal være konkurranseutsatt innen 2007."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-037",
+    "split": "holdout",
+    "input": "I St.prp. nr. 1 Tillegg nr. 2 fra Samferdselsdepartementet i 2005, hvilket år skulle alle Jernbaneverkets vedlikeholdsprosjekter etter planen være lagt ut på konkurranse?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:26b53769-0936-4cc2-882e-d35cc3da2df8",
+       "page": 10
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen 2007.",
+     "evidence": "Det legges opp til at alle vedlikeholdspro­ sjekter skal være konkurranseutsatt innen 2007."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-038",
+    "split": "validation",
+    "input": "Hvor mange personer ble intervjuet i den kvalitative delen av studien om rammebetingelser og HMS-arbeid i norsk petroleumsvirksomhet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2a698ec0-f8dc-4b60-8fce-8cde5720f55b",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "30 personer",
+     "evidence": "Studien bygger på kvalitative intervjuer med 30 personer knyttet til ulike kontraktørhierarkier i norsk petroleumsvirksomhet:"
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-039",
+    "split": "train",
+    "input": "Hvor mye er satt av i 2025 til tilskudd til kommuner som er vertskap for asylmottak?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2d8b7509-6109-4934-a931-6b45ae654a1c",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "369 180",
+     "evidence": "| Post 60 | Tilskudd til vertskommuner for asylmottak | 369 180 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-040",
+    "split": "train",
+    "input": "I Supplerende tildelingsbrev nr. 3 til Utlendingsdirektoratet fra Justis- og beredskapsdepartementet i 2025, hvor mye er satt av til tilskudd til vertskommuner for asylmottak?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2d8b7509-6109-4934-a931-6b45ae654a1c",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "369 180",
+     "evidence": "| Post 60 | Tilskudd til vertskommuner for asylmottak | 369 180 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-041",
+    "split": "train",
+    "input": "Hvordan påvirker helsetiltak på arbeidsplassen risikoen for å bli ufør blant ansatte over 50 år?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2dccde36-76fe-4ee8-a05d-3934088d50c2",
+       "page": 14
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Helsetiltak reduserte sannsynligheten for uførhet blant ansatte over 50 år.",
+     "evidence": "Analysene viser at de helsetiltakene virksomhetene oppga å ha ved utgangen av 2005, reduserte uføresannsynligheten blant ansatte over 50 år."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-042",
+    "split": "validation",
+    "input": "Hvor stor del av henvendelsene til Statens pensjonskasse kom via besøk på spk.no i 2012?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:2dd050a2-1277-407b-8d12-2afd9624431b",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "83 prosent",
+     "evidence": "Antall besok pa sto for 83 prosent av de nesten 1,4 millioner henvendelsene til Statens pensjonskasse i 2012, mens henvendelsene pa telefon; e-post, brev 0g personlige moter utgjorde 17 prosent."
+    },
+    "tags": [
+     "Årsrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-043",
+    "split": "train",
+    "input": "Hvilke behandlinger sammenligner DMP med, og hvilke prosentandeler bruker de i budsjettberegningene for Ebvallo ved EBV-positiv PTLD etter transplantasjon?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:311d691e-1e0c-4f3e-97f6-60a98e14ab07",
+       "page": 34
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "R-CHOP 25 % og pola-BR 75 %.",
+     "evidence": "DMP legger R-CHOP (25 %) 0g pola-BR (75 %) til også lag dag grunn som komparator i budsjettberegninger."
+    },
+    "tags": [
+     "Kunnskapsoppsummering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-044",
+    "split": "holdout",
+    "input": "Hvor stor andel av gårdsforetakene oppga at de hadde en oppdatert og komplett miljøplan for de tre siste årene?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:3644f9ba-59e0-4029-86bf-94aa25c9b5b6",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "64 prosent",
+     "evidence": "Nesten alle foretakene har en miljøplan, men det er bare 64 prosent som opplyser at de har en oppdatert og fullstendig miljøplan for alle de siste 3 årene."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-045",
+    "split": "holdout",
+    "input": "I Landbruksdirektoratets evaluering «Bondens miljøplan» fra 2013, hvor stor andel av foretakene oppga at miljøplanen var oppdatert og komplett for de tre siste årene?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:3644f9ba-59e0-4029-86bf-94aa25c9b5b6",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "64 prosent",
+     "evidence": "Nesten alle foretakene har en miljøplan, men det er bare 64 prosent som opplyser at de har en oppdatert og fullstendig miljøplan for alle de siste 3 årene."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-046",
+    "split": "train",
+    "input": "Hvor stor andel av ph.d.-kandidatene ved Universitetet i Sørøst-Norge fullførte innen seks år i 2019?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:37442164-99c2-42df-9d3b-b6dafc84b863",
+       "page": 50
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "66,7 prosent",
+     "evidence": "| Andelen ph.d.-kandidater som gjennomfører innen seks år | 66,7 | 72 | -5,3 | 66,2 | -0,5 |"
+    },
+    "tags": [
+     "Årsrapport",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-047",
+    "split": "train",
+    "input": "Hvor mange møter ble holdt under forhandlingene om byvekstavtalen i Trondheimsområdet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:3752d05f-a7d0-4efc-a563-9b512ab46267",
+       "page": 37
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "12 forhandlingsmøter",
+     "evidence": "Forhandlingene om byvekstavtale (BVA) i Trondheimsområdet foregikk i perioden juni 2018 til mars 2019, og det ble gjennomført 12 forhandlingsmøter."
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-048",
+    "split": "holdout",
+    "input": "Hvilke målmaterialer har FFI undersøkt Walker-Anderson-modellen for når det tas hensyn til usikkerhet i materialdata?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:3f8ec098-5a66-442f-a4d7-fdb6ee0ca698",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Betong- og bergmål.",
+     "evidence": "In this report; we investigate the application of the model to concrete and rock targets with uncertainties in the material data."
+    },
+    "tags": [
+     "Studie",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-049",
+    "split": "holdout",
+    "input": "Hvilken nettside bruker politiet som felles digital kanal for selvbetjening?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:40b5bed8-2170-4545-9cdd-6eea2182a5cb",
+       "page": 62
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "www.politiet.no",
+     "evidence": "Det gjelder blant annet utvikling av www.politiet.no som én digital selvbetjeningskanal, utvidelse av ordningen for nettpatruljen i politiet og andre kontaktpunkter for publikums møte med politiet (jf. programmet \"Ved første kontakt\")."
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-050",
+    "split": "train",
+    "input": "Hvor mange besøk i måneden hadde nettsiden til utviklingsprosjektet i Træna i 2017?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:445d233d-f26b-4f7b-b9e3-e83af46dfd1b",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Mellom 3700 og 9700 besøk per måned.",
+     "evidence": "Det er etablert en nettside som synliggjør utviklingsprosjektet og de sentrale delprosjektene. Besøkstallene for denne har i 2017 variert mellom 3700 og 9700 per måned."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-051",
+    "split": "train",
+    "input": "I Træna kommunes «Evaluering av Utviklingsprosjekt Træna: Midtveisevaluering» fra 2017, hvor mange besøk per måned hadde nettsiden for utviklingsprosjektet i 2017?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:445d233d-f26b-4f7b-b9e3-e83af46dfd1b",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Mellom 3700 og 9700 besøk per måned.",
+     "evidence": "Det er etablert en nettside som synliggjør utviklingsprosjektet og de sentrale delprosjektene. Besøkstallene for denne har i 2017 variert mellom 3700 og 9700 per måned."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-052",
+    "split": "validation",
+    "input": "Hvor mange lån ble gitt til inntektsgivende aktiviteter i Shonglap-prosjektet i Bangladesh i 2009 og 2010?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:451dcf72-1902-45ec-8be1-5b576ffa872e",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Omtrent 4000 lån.",
+     "evidence": "About 4000 loans have been given for IGA in 2009 and 2010."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-053",
+    "split": "validation",
+    "input": "Hvilket eksportmarked ble omtalt som avhengig av Trekantsambandet for å kunne vokse videre?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:465da8db-bb6f-489b-9feb-d34685265738",
+       "page": 49
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Det russiske markedet.",
+     "evidence": "Videre har veksten i det russiske markedet ikke vært mulig uten Trekantsambandet:"
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-054",
+    "split": "holdout",
+    "input": "Hvor lenge skal Likestillings- og diskrimineringsombudet, Forbrukerombudet og Barneombudet sitte når de blir utnevnt, og kan de utnevnes på nytt?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4863556d-f3fe-4aba-a5c9-8e0def9ca95a",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Seks år, uten mulighet for gjenoppnevning.",
+     "evidence": "Forslaget går ut på at Likestillings- og diskri­ mineringsombudet, Forbrukerombudet og Barne­ ombudet skal utnevnes for en åremålsperiode på seks år uten adgang til gjenoppnevning."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-055",
+    "split": "holdout",
+    "input": "I Ot.prp. nr. 74 (2008–2009) fra Barne- og likestillingsdepartementet, hvor lang periode foreslås det at Likestillings- og diskrimineringsombudet, Forbrukerombudet og Barneombudet skal utnevnes for?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4863556d-f3fe-4aba-a5c9-8e0def9ca95a",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Seks år, uten mulighet for gjenoppnevning.",
+     "evidence": "Forslaget går ut på at Likestillings- og diskri­ mineringsombudet, Forbrukerombudet og Barne­ ombudet skal utnevnes for en åremålsperiode på seks år uten adgang til gjenoppnevning."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-056",
+    "split": "holdout",
+    "input": "Hvilken norsk by blir brukt som eksempel på at byutvikling kan lykkes når mange aktører samarbeider?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4e17072c-d824-47ba-89f1-d4cd1e5d2f58",
+       "page": 8
+      },
+      {
+       "document": "kudos:4e17072c-d824-47ba-89f1-d4cd1e5d2f58",
+       "page": 103
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "Drammen",
+     "evidence": "Fra å ha et rykte på seg for å være Norges største vegkryss er Drammen nå en av byene i Norge med størst vekst."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-057",
+    "split": "holdout",
+    "input": "I Statens vegvesens forhåndsutredning «Stedskvalitet i Oslo og Akershus» fra 2010, hvilken norsk by brukes som eksempel på at byutvikling kan skje gjennom samarbeid mellom mange aktører?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4e17072c-d824-47ba-89f1-d4cd1e5d2f58",
+       "page": 8
+      },
+      {
+       "document": "kudos:4e17072c-d824-47ba-89f1-d4cd1e5d2f58",
+       "page": 103
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "Drammen",
+     "evidence": "Fra å ha et rykte på seg for å være Norges største vegkryss er Drammen nå en av byene i Norge med størst vekst."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-058",
+    "split": "train",
+    "input": "Hva var gjennomsnittslønnen for menn ved Stavanger universitetssjukehus i 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4e1a8656-4c42-45e5-8f5d-d5facc351161",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "861 287 kroner",
+     "evidence": "Når det gjelder lønnsforskjellene mellom kvinner og menn totalt, uavhengig av stilling, er gjennomsnittslønnen for menn på kroner 861 287, mens gjennomsnittslønnen for kvinner er 699 800."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-059",
+    "split": "holdout",
+    "input": "Hvor stor del av Innovasjon Norges finansiering gikk i 2022 til prosjekter som kunne ha positiv effekt på miljøet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:4ebd4468-8852-4fa0-bf35-da566d96e2d1",
+       "page": 53
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "68 prosent",
+     "evidence": "I 2022 ble 68 prosent av våre finansielle midler brukt til prosjekter med en potensiell positiv miljøeffekt."
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-060",
+    "split": "validation",
+    "input": "Hvilke tre pelagiske fiskebestander regnes som de viktigste i Norskehavet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:508c9eb1-b7f6-44e2-a256-52a8df6ba6d3",
+       "page": 74
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Sild, makrell og kolmule.",
+     "evidence": "Dei tre viktigaste er sild, makrell og kolmule."
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-061",
+    "split": "train",
+    "input": "Når ble den nasjonale strategien for trygg digital oppvekst lansert i 2021?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:50f85368-e402-4c68-9914-fbb39bd2264a",
+       "page": 3
+      },
+      {
+       "document": "kudos:50f85368-e402-4c68-9914-fbb39bd2264a",
+       "page": 4
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "3. september 2021",
+     "evidence": "3. september 2021 ble nasjonal strategi for trygg digital oppvekst lansert."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-062",
+    "split": "train",
+    "input": "I Årsrapport 2020-21 for Handlingsplan for forebygging av selvmord, når ble den nasjonale strategien for trygg digital oppvekst lansert?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:50f85368-e402-4c68-9914-fbb39bd2264a",
+       "page": 3
+      },
+      {
+       "document": "kudos:50f85368-e402-4c68-9914-fbb39bd2264a",
+       "page": 4
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "3. september 2021",
+     "evidence": "3. september 2021 ble nasjonal strategi for trygg digital oppvekst lansert."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-063",
+    "split": "holdout",
+    "input": "Hvor stor andel av barn i alderen 1–5 år hadde barnehageplass i 2016?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:56f2ffbb-6e63-4ad2-b561-9d2fd6f999f1",
+       "page": 112
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "91,0 prosent",
+     "evidence": "| Andel av 1-5-åringer som har barnehageplass | 89,6 | 90,4 | 91,0 | 1,4 | 0,6 |  |  |"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-064",
+    "split": "holdout",
+    "input": "Hvilke klassetrinn mente Statens vegvesen manglet godt nok trafikksikkerhetsopplegg for ungdom?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:5c18527c-5784-4cc3-b3fb-828cdafd3685",
+       "page": 24
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "8. og 9. klasse",
+     "evidence": "Dersom systematisk opplæring 0g motivering over tid er det som skaper holdninger og bidrar til å utvikle mennesket, mener vi at det vil være viktig å \"tette hullet\" i 8. og 9. klasse."
+    },
+    "tags": [
+     "Studie",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-065",
+    "split": "train",
+    "input": "Hvor stor andel av lektorstudentene ble holdt utenfor regresjonsanalysen fordi de fortsatt var aktive i studiet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:5decf2e5-fcd2-471c-b76a-0bfc1067a9d4",
+       "page": 47
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "7 prosent",
+     "evidence": "Vi fortsetter å se på opptakskullene for 2013 og 2014, men har nå valgt å ekskludere de (7 prosent) aktive studentene, slik at vi bare ser på frafalte og fullførte lektorstudenter."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-066",
+    "split": "train",
+    "input": "I NOKUTs Evaluering av lektorutdanningene: Analyse av frafall og fullføring fra 2022, hvor stor andel av studentene ble utelatt fra regresjonsanalysen fordi de fortsatt var aktive?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:5decf2e5-fcd2-471c-b76a-0bfc1067a9d4",
+       "page": 47
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "7 prosent",
+     "evidence": "Vi fortsetter å se på opptakskullene for 2013 og 2014, men har nå valgt å ekskludere de (7 prosent) aktive studentene, slik at vi bare ser på frafalte og fullførte lektorstudenter."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-067",
+    "split": "holdout",
+    "input": "Hvor mye av forskjellene i leseferdigheter blant elever med innvandrerbakgrunn i Norge kan forklares med sosioøkonomisk bakgrunn?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:5e9644a6-3116-45bb-bf81-dc85fd274976",
+       "page": 29
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Nesten halvparten.",
+     "evidence": "I Norge forklarer den sosioøkonomiske bakgrunnen til elever med innvandrerbakgrunn nesten halvparten av forskjellene i leseferdigheter."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-068",
+    "split": "validation",
+    "input": "Hvor mange samtaler fikk hjelpetelefonen til Mental Helse i 2005?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:60b181db-851d-465c-be3d-9c769871fdba",
+       "page": 30
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "42.585 samtaler",
+     "evidence": "I 2005 mottok Hjelpetelefonen 42.585 samtaler, en økning på seks prosent fra året før."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-069",
+    "split": "train",
+    "input": "Når gjennomførte Oslo Cancer Cluster strategiarbeidet som gjorde det mulig å få klyngen raskt på plass?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:60ee83e8-38cc-4769-abe2-ea202085842e",
+       "page": 16
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Høsten/vinteren 2007/2008.",
+     "evidence": "Uten en skikkelig strategiprosess høsten/vinteren 2007/2008 med forankring av strategisk retning og aktivitetsplan ville det ikke vært mulig å samle klyngen på kort tid og bistå bedriftene i kommersialiseringen av kreftdiagnostikk og kreftlegemidler."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-070",
+    "split": "train",
+    "input": "I Innovasjon Norges evaluering «Vitalt om kreft» fra 2010: Når ble strategiprosessen gjennomført som ifølge Oslo Cancer Cluster var nødvendig for å samle klyngen raskt?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:60ee83e8-38cc-4769-abe2-ea202085842e",
+       "page": 16
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Høsten/vinteren 2007/2008.",
+     "evidence": "Uten en skikkelig strategiprosess høsten/vinteren 2007/2008 med forankring av strategisk retning og aktivitetsplan ville det ikke vært mulig å samle klyngen på kort tid og bistå bedriftene i kommersialiseringen av kreftdiagnostikk og kreftlegemidler."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-071",
+    "split": "holdout",
+    "input": "Hvilken kommunal enhet har det overordnede ansvaret i kommune 8 i Husbankens gjennomgang av boligsosialt arbeid?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6402ea92-dd34-4887-bc60-d31e738fe74b",
+       "page": 113
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Boligkontoret.",
+     "evidence": "I en mellomstor kommune har man et boligkontor som har det overordnede ansvaret."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-072",
+    "split": "holdout",
+    "input": "I Husbankens evaluering «Når livsløp veves sammen med administrative tilfeldigheter» fra 2013, hvilken kommunal enhet har det overordnede ansvaret i kommune 8?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6402ea92-dd34-4887-bc60-d31e738fe74b",
+       "page": 113
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Boligkontoret.",
+     "evidence": "I en mellomstor kommune har man et boligkontor som har det overordnede ansvaret."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-073",
+    "split": "holdout",
+    "input": "Hva var startnivået Norge meldte inn for offentlig forskning og utvikling på miljø- og klimavennlig energiteknologi i Mission Innovation?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6811ccf5-185c-4511-9393-eff2b4037b9d",
+       "page": 79
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1 132 mill. kroner",
+     "evidence": "Ved starten av initiativet ble det fra norsk side meldt inn en «baseline» - et startpunkt - for norsk offentlig FoU-innsats på området på 1 132 mill. kroner."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-074",
+    "split": "holdout",
+    "input": "Hvor mye penger per år ble det anslått at Tromsø trengte for å øke antallet avganger med bybuss?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:695dbc0d-dc97-4ecb-88d8-62914b786356",
+       "page": 65
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Knappe 45 millioner kroner per år.",
+     "evidence": "Det er grovt beregnet 12 et finansieringsbehov på knappe 45 mill. kroner per år."
+    },
+    "tags": [
+     "KVU/KS1/KS2",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-075",
+    "split": "holdout",
+    "input": "I KS2 Tenk Tromsø fra 2018, hvor stort årlig finansieringsbehov ble anslått for å øke antall bybussavganger i Tromsø?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:695dbc0d-dc97-4ecb-88d8-62914b786356",
+       "page": 65
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Knappe 45 millioner kroner per år.",
+     "evidence": "Det er grovt beregnet 12 et finansieringsbehov på knappe 45 mill. kroner per år."
+    },
+    "tags": [
+     "KVU/KS1/KS2",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-076",
+    "split": "train",
+    "input": "Hvor mange foredrag holdt Barneombudet i 2023?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:696d75dd-2d8b-47e7-8057-5b85c1e8536d",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "81 foredrag",
+     "evidence": "Barneombodet heldt 81 føredrag i 2023."
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-077",
+    "split": "train",
+    "input": "Hvor mange foredrag holdt Barneombudet ifølge Årsrapport Barneombudet 2023?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:696d75dd-2d8b-47e7-8057-5b85c1e8536d",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "81 foredrag",
+     "evidence": "Barneombodet heldt 81 føredrag i 2023."
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-078",
+    "split": "holdout",
+    "input": "Hva var hensikten med den foreslåtte regelen om varsling i husleieloven?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:69eb12c5-b2ba-45f9-9f46-f10c39520a44",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å forebygge begjæringer om og gjennomførte utkastelser.",
+     "evidence": "Formålet med bestemmelsen var å forebygge begjæringer om, og gjennomførte utkastelser."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-079",
+    "split": "holdout",
+    "input": "Hvilken gjennomsnittlig bompengetakst ble brukt i finansieringsanalysen for bompengeprosjektet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6cd545ed-3c4f-494b-99fc-4d8866fb72c2",
+       "page": 5
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Om lag 13 kr.",
+     "evidence": "- Gjennomsnittleg bompengetakst: om lag 13 kr."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-080",
+    "split": "holdout",
+    "input": "I St.prp. nr. 35 (2006–2007) fra Samferdselsdepartementet, hvilken gjennomsnittlig bompengetakst ble lagt til grunn i finansieringsanalysen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6cd545ed-3c4f-494b-99fc-4d8866fb72c2",
+       "page": 5
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Om lag 13 kr.",
+     "evidence": "- Gjennomsnittleg bompengetakst: om lag 13 kr."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-081",
+    "split": "train",
+    "input": "Hvor mye ble bevilgningen til Barneombudet økt med i 2017 på grunn av den nye modellen for pensjonspremie til Statens pensjonskasse?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6ce6c977-5b87-4abf-9e66-0800ea46da6c",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1,7 mill. kroner",
+     "evidence": "Endringen innebærer at kap. 848, post 01 er økt med 1,7 mill. kroner i 2017."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-082",
+    "split": "holdout",
+    "input": "Hvor mange saker ga IMDis minoritetsrådgivere råd og veiledning i i 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6de63972-6c1d-4fb0-a200-c6a5c582c66f",
+       "page": 69
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "723 saker",
+     "evidence": "I 2020 har IMDis minoritetsrådgivere har gitt råd og veiledning i totalt 723 saker."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-083",
+    "split": "holdout",
+    "input": "I IMDis kartlegging «Indikatorer for integrering» fra 2021, hvor mange saker ga minoritetsrådgiverne råd og veiledning i løpet av 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6de63972-6c1d-4fb0-a200-c6a5c582c66f",
+       "page": 69
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "723 saker",
+     "evidence": "I 2020 har IMDis minoritetsrådgivere har gitt råd og veiledning i totalt 723 saker."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-084",
+    "split": "train",
+    "input": "Hva kan være årsakene til prestasjonsforskjeller mellom skoler i Norge og Sverige?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:6e939f97-5dad-4b38-9565-11b8caeb48f6",
+       "page": 169
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Bostedssegregering og fritt skolevalg.",
+     "evidence": "Disse forskjellene kan skyldes bostedssegregering og fritt skolevalg."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-085",
+    "split": "validation",
+    "input": "Hvor stor eierandel hadde SIVA i Innoventus Sør AS i 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7341c068-a319-40e7-b9b6-798ec8482a85",
+       "page": 41
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "46,60 %",
+     "evidence": "| SIVA - SELSKAPET FOR INDUSTRIVEKST SF | 19 570 | 46,60 % |"
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-086",
+    "split": "train",
+    "input": "Hvor raskt etter at en funksjonskontrakt i Statens vegvesen har startet, skal den registreres i G-prog ProsjektØkonomi?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7390de37-b77a-439e-917f-4a46711b225b",
+       "page": 79
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Senest 1 måned etter oppstart av kontrakten.",
+     "evidence": "Kontrakten skal være etablert i G-prog ProsjektØkonomi senest 1 måned etter oppstart av kontrakten og skal ajourføres minst en gang pr. måned."
+    },
+    "tags": [
+     "Retningslinjer",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-087",
+    "split": "train",
+    "input": "Hva vil Forskningsrådet oppnå med internasjonalt samarbeid om nordområdene?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:742e4d5c-6139-4255-bbca-d99eabbf9824",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å styrke det internasjonale samarbeidet for å utvikle mer kunnskap relevant for nordområdene.",
+     "evidence": "styrke det internasjonale samarbeidet for å utvikle mer kunnskap relevant for nordområdene"
+    },
+    "tags": [
+     "Strategi/plan",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-088",
+    "split": "train",
+    "input": "Hva er et av målene for internasjonalt samarbeid i Forskningsrådets nordområdestrategi 2019?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:742e4d5c-6139-4255-bbca-d99eabbf9824",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å styrke det internasjonale samarbeidet for å utvikle mer kunnskap relevant for nordområdene.",
+     "evidence": "styrke det internasjonale samarbeidet for å utvikle mer kunnskap relevant for nordområdene"
+    },
+    "tags": [
+     "Strategi/plan",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-089",
+    "split": "train",
+    "input": "Hva har Nasjonal kommunikasjonsmyndighet satt som ett av sine tre hovedmål i strategiperioden?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:772c2a9b-b98d-44c3-b111-c41958d8fb23",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å forstå samfunnets behov.",
+     "evidence": "Å forstå samfunnets behov anser vi som så essensielt at det nå inngår som et av Nkoms tre hovedmål i inneværende strategiperiode."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-090",
+    "split": "train",
+    "input": "Hva oppgir Nasjonal kommunikasjonsmyndighet i EkomROS 2017 som et av sine tre hovedmål i strategiperioden?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:772c2a9b-b98d-44c3-b111-c41958d8fb23",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å forstå samfunnets behov.",
+     "evidence": "Å forstå samfunnets behov anser vi som så essensielt at det nå inngår som et av Nkoms tre hovedmål i inneværende strategiperiode."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-091",
+    "split": "train",
+    "input": "Hvor mye foreslo regjeringen å bevilge til Sysselmannens transporttjeneste på Svalbard i 2006?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:79460d3c-ea61-4d5c-9ebd-fe63cf08d85f",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "63 800 000 kroner",
+     "evidence": "| 0006 | Sysselmannens transportteneste (jf. kap. 3006) | 57 952 | 62 200 | 63 800 | 2,6 |"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-092",
+    "split": "train",
+    "input": "I St.prp. nr. 1 (2005–2006) fra Justis- og beredskapsdepartementet, hvor mye ble foreslått bevilget til Sysselmannens transporttjeneste på svalbardbudsjettet for 2006?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:79460d3c-ea61-4d5c-9ebd-fe63cf08d85f",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "63 800 000 kroner",
+     "evidence": "| 0006 | Sysselmannens transportteneste (jf. kap. 3006) | 57 952 | 62 200 | 63 800 | 2,6 |"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-093",
+    "split": "holdout",
+    "input": "Hvilke moduler må den praktiske fagprøven i forskalingsfaget minst inneholde?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7a3185d8-59e0-4505-a980-8722988fe428",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Modul 1: Forskaling og Modul 4: Grunnarbeid, stikking og nivellering.",
+     "evidence": "Prøvenemnda skal påse at fagprøven inneholder minimum følgende sentrale arbeidsområder:\n\n- Modul 1: Forskaling\n- Modul 4: Grunnarbeid, stikking og nivellering"
+    },
+    "tags": [
+     "Retningslinjer",
+     "before 2000",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-094",
+    "split": "train",
+    "input": "Hva er det første overordnede målet i den nasjonale strategien for sjeldne diagnoser?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7bb8349f-b2ec-464a-aa8a-48523d39f47c",
+       "page": 10
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Lik og raskere tilgang til utredning og diagnostikk av høy kvalitet.",
+     "evidence": "1. Equal and faster access to high-quality assessment and diagnostics"
+    },
+    "tags": [
+     "Strategi/plan",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-095",
+    "split": "train",
+    "input": "Hvor stor andel av personer som var 75 år eller eldre hadde lavinntekt i 2017?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7e408e76-6382-43f4-90f6-402cc425931c",
+       "page": 70
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "15,6 prosent",
+     "evidence": "Blant de som er 75 år og eldre er andelen med lavinntekt høyere enn blant de yngre aldersgruppene i hele perioden, men andelen har falt fra 25,3 prosent i 2007 til 15,6 prosent i 2017."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-096",
+    "split": "train",
+    "input": "I Arbeid, pensjon og inntekt i den eldre befolkningen fra 2019, hvor stor andel av personer på 75 år og eldre hadde lavinntekt i 2017?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:7e408e76-6382-43f4-90f6-402cc425931c",
+       "page": 70
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "15,6 prosent",
+     "evidence": "Blant de som er 75 år og eldre er andelen med lavinntekt høyere enn blant de yngre aldersgruppene i hele perioden, men andelen har falt fra 25,3 prosent i 2007 til 15,6 prosent i 2017."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-097",
+    "split": "validation",
+    "input": "Hvor mye ga Høgskolen i Østfold i stipend i 2016 til studenter som reiste på utveksling gjennom avtaler i minst tre måneder?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:838acd1e-6cff-4488-b0a4-268a77f9b8c4",
+       "page": 45
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "7 500 kroner",
+     "evidence": "Høgskolen videreførte i 2016 ordningen med å gi alle som utveksler innenfor avtaler, og i minimum 3 måneder eller mer, et HiØ-stipend på kr 7.500."
+    },
+    "tags": [
+     "Årsrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-098",
+    "split": "validation",
+    "input": "Hvor lang saksbehandlingstid fikk Kriminalomsorgen kritikk for av Sivilombudsmannen i en klagesak i 2017?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:84dca3a9-7686-4eb7-8458-9d49790e2a9b",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Ni måneder",
+     "evidence": "Den andre saken (ref. 2017/1246) gjaldt behandlingstiden for klage."
+    },
+    "tags": [
+     "Årsrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-099",
+    "split": "validation",
+    "input": "I Kriminalomsorgens årsrapport 2017, hvor lang saksbehandlingstid kritiserte Sivilombudsmannen i klagesaken med referanse 2017/1246?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:84dca3a9-7686-4eb7-8458-9d49790e2a9b",
+       "page": 25
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Ni måneder",
+     "evidence": "Den andre saken (ref. 2017/1246) gjaldt behandlingstiden for klage."
+    },
+    "tags": [
+     "Årsrapport",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-100",
+    "split": "train",
+    "input": "Hvor mange høringsinstanser kom med konkrete merknader til høringsnotatet fra Utenriksdepartementet i 2015?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:84f08bf6-ffa4-4ffc-9183-bacd31cae2c3",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "19 høringsinstanser",
+     "evidence": "Følgende 19 høringsinstanser har avgitt realitetsuttalelser til høringsnotatet:"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-101",
+    "split": "holdout",
+    "input": "Hvem skulle Meteorologisk institutt tilby å prøve varseltavle som pilot i 2022?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:85cb7a0b-e81d-4c67-a410-6ad81739a5b8",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Minst én kommune.",
+     "evidence": "Meteorologene har tatt i bruk varseltavle, og varseltavle er tilbudt som pilot til minst en kommune. (En varseltavle gir rask oversikt over farlig vær som er på vei)"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-102",
+    "split": "holdout",
+    "input": "I Tildelingsbrev Meteorologisk institutt 2022 fra Klima- og miljødepartementet, hvem skal få tilbud om å prøve varseltavle som pilot?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:85cb7a0b-e81d-4c67-a410-6ad81739a5b8",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Minst én kommune.",
+     "evidence": "Meteorologene har tatt i bruk varseltavle, og varseltavle er tilbudt som pilot til minst en kommune. (En varseltavle gir rask oversikt over farlig vær som er på vei)"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-103",
+    "split": "holdout",
+    "input": "For Statsforvalterens fellestjenester, hvilket kapittel og hvilken post skal eventuelle inntekter fra virksomheten føres på i 2025?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:881e04b0-12a3-49c1-967d-2bfa97189004",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Kap. 4520, post 02.",
+     "evidence": "Eventuelle inntekter som oppstår knytt til verksemda skal førast på kap. 4520, post 02, jf. punkt 7.1 Meirinntektsfullmakt."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-104",
+    "split": "holdout",
+    "input": "I Tildelingsbrev Statsforvalterens fellestjenester 2025, hvilket kapittel og hvilken post skal eventuelle inntekter fra virksomheten føres på?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:881e04b0-12a3-49c1-967d-2bfa97189004",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Kap. 4520, post 02.",
+     "evidence": "Eventuelle inntekter som oppstår knytt til verksemda skal førast på kap. 4520, post 02, jf. punkt 7.1 Meirinntektsfullmakt."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-105",
+    "split": "holdout",
+    "input": "Hvilken frist fikk Jernbanedirektoratet for å sende svaret sitt til Samferdselsdepartementet i 2025?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:88a19b3c-0391-40a7-bcd2-78b8252ff431",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "30. oktober 2025",
+     "evidence": "Svar oversendes til Samferdselsdepartementet innen 30. oktober 2025."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-106",
+    "split": "train",
+    "input": "Hva mente ekspertgruppen at gratisprinsippet burde bety for skolemelk på skolen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:89d15520-15db-4525-9ae5-7c40eca1b7b2",
+       "page": 185
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At skolemelk bør være tilgjengelig for alle elever, uavhengig av foreldrenes økonomi.",
+     "evidence": "Samtidig vurderer ekspertgruppen at gratisprinsippet bør innebære at dagens skolemelkordning er tilgjengelig for alle, uavhengig av foreldrenes økonomi."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-107",
+    "split": "train",
+    "input": "I BFDs forhåndsutredning «En barndom for livet» fra 2023, hva mener ekspertgruppen at gratisprinsippet bør bety for skolemelkordningen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:89d15520-15db-4525-9ae5-7c40eca1b7b2",
+       "page": 185
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At skolemelk bør være tilgjengelig for alle elever, uavhengig av foreldrenes økonomi.",
+     "evidence": "Samtidig vurderer ekspertgruppen at gratisprinsippet bør innebære at dagens skolemelkordning er tilgjengelig for alle, uavhengig av foreldrenes økonomi."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-108",
+    "split": "train",
+    "input": "Hvem var oppdragsgiver for FHIs arbeid om kunnskapshull, utfordringer og tiltak mot antibiotikaresistens?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8a396e2b-d7c0-446f-bcf2-a7c7746b7406",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Helse- og omsorgsdepartementet",
+     "evidence": "# Oppdragsgiver:\n\nHelse og omsorgsdepartementet."
+    },
+    "tags": [
+     "Forhåndsutredning",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-109",
+    "split": "train",
+    "input": "Hva ble de russiske påvirkningskampanjene på Twitter i Ukraina kalt etter at Russland annekterte Krim?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8a3db2ad-451d-406a-84ed-3b80fa89943b",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "«Firehose of Falsehood»",
+     "evidence": "Russian influence activities on Twitter are perhaps the most well-known, and the scope and scale observed in Ukraine since the annexation of Crimea in 2014 have earned it the nickname «Firehose of Falsehood» (Paul & Matthews, 2016)."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-110",
+    "split": "train",
+    "input": "Hvor store samlede investeringer i utstyr og lokaler til grunnkurs i Reform 94 ble antydet ut fra opplysninger fra fylkeskommunene?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e",
+       "page": 6
+      },
+      {
+       "document": "kudos:8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e",
+       "page": 31
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "400–450 mill. kroner",
+     "evidence": "Bearbeidede opplysninger på grunnlag av materiale KUF har hentet inn i en spørreundersøkelse i fylkeskommunene kan antyde samlede investeringer (utstyr og lokaler) i størrelsesorden 400 - 450 mill. kroner for grunnkurs."
+    },
+    "tags": [
+     "NOU",
+     "before 2000",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-111",
+    "split": "train",
+    "input": "I NOU 1994: 15 fra Finansdepartementet, hvor store samlede investeringer for grunnkurs i Reform 94 antydet utvalget på bakgrunn av fylkeskommunenes opplysninger?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e",
+       "page": 6
+      },
+      {
+       "document": "kudos:8cc7e1b9-3d11-4e42-9dea-79cefd5e5a0e",
+       "page": 31
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "400–450 mill. kroner",
+     "evidence": "Bearbeidede opplysninger på grunnlag av materiale KUF har hentet inn i en spørreundersøkelse i fylkeskommunene kan antyde samlede investeringer (utstyr og lokaler) i størrelsesorden 400 - 450 mill. kroner for grunnkurs."
+    },
+    "tags": [
+     "NOU",
+     "before 2000",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-112",
+    "split": "train",
+    "input": "Hvilket ansvar ble det anbefalt at lederen for Justissekretariatene skulle få?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8cd9d450-0452-44be-9aaa-d4c93cca78cd",
+       "page": 23
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Et samlet ansvar for virksomheten, både faglig og administrativt.",
+     "evidence": "På denne bakgrunn anbefaler vi at lederen for Justissekretariatene får et helhetlig ansvar for sin virksomhet, noe som innebærer ansvar for både faglige og administrative forhold."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-113",
+    "split": "train",
+    "input": "Hvor lenge ble jobbforløpene til deltakere på yrkesrettet attføring på det meste fulgt i datagrunnlaget?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8e554ff9-dff3-4098-9ded-fa57df3d3e7b",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Maksimalt to år.",
+     "evidence": "None of the employment spells are recorded for more than two years."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-114",
+    "split": "train",
+    "input": "Hvor stor andel av dem som flyttet videre fra Stavanger, og som hadde vokst opp i Rogaland-kommuner med sentralitet 1–4, flyttet til Rogaland-kommuner med sentralitet 5–6?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8ebda978-171b-4eba-a1fd-fe611144fa75",
+       "page": 20
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1 prosent",
+     "evidence": "Samtidig er det kun 1 prosent av de med bakgrunn i en kommune i Rogaland med sentralitet 1-4 som har flyttet til en kommune i fylket med sentralitet 5-6."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-115",
+    "split": "train",
+    "input": "I SSB-studien om innenlandske flyttinger fra 2024, hvor stor andel av videreflytterne fra Stavanger med oppvekst i Rogaland-kommuner med sentralitet 1–4 flyttet til Rogaland-kommuner med sentralitet 5–6?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:8ebda978-171b-4eba-a1fd-fe611144fa75",
+       "page": 20
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1 prosent",
+     "evidence": "Samtidig er det kun 1 prosent av de med bakgrunn i en kommune i Rogaland med sentralitet 1-4 som har flyttet til en kommune i fylket med sentralitet 5-6."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-116",
+    "split": "holdout",
+    "input": "For elektrifiseringsprosjektet i Cabo Delgado, hvilke konsulentkostnader var ikke tatt med i kilometerkostnadene for linjene i Lot 1?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:90761638-dee5-4638-ae32-3d39962550dc",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Kostnader knyttet til EPCM-konsulenten.",
+     "evidence": "Costs related to the EPCM Consultant are not included in the numbers."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-117",
+    "split": "holdout",
+    "input": "I Norads End-review Cabo Delgado Rural Electrification Project fra 2016, hvilke konsulentkostnader er utelatt fra kilometerkostnadene for linjene i Lot 1?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:90761638-dee5-4638-ae32-3d39962550dc",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Kostnader knyttet til EPCM-konsulenten.",
+     "evidence": "Costs related to the EPCM Consultant are not included in the numbers."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-118",
+    "split": "holdout",
+    "input": "Hva ble anbefalt som total kostnadsramme for forsvarsprosjektet, inkludert moms, usikkerhetsavsetning og gjennomføringskostnader?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:90c85f79-b1f3-4dc2-b246-a2b5348e4775",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "3 193 mill. 2017-kroner",
+     "evidence": "Den tilrådde kostnadsramma for prosjektet er 3 193 mill. 2017-kroner medrekna meirverdiavgift, ei avsetjing for usikkerheit samt gjennomføringskostnadar."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-119",
+    "split": "holdout",
+    "input": "Hva foreslo departementet om midlertidige unntak fra kommuneloven for Longyearbyen lokalstyre?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:93941629-3d41-4388-bb4a-724b5a1afa2b",
+       "page": 16
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At unntakene også skulle gjelde for Longyearbyen lokalstyre.",
+     "evidence": "Departementet foreslår at de midlertidige unntakene fra bestemmelser i kommuneloven som gjelder for Longyearbyen lokalstyre etter Svalbardloven, også blir gjort gjeldende for Longyearbyen lokalstyre."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-120",
+    "split": "holdout",
+    "input": "Hva foreslo Kommunal- og distriktsdepartementet i Prop. 69 L (2019–2020) om midlertidige unntak fra kommuneloven for Longyearbyen lokalstyre?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:93941629-3d41-4388-bb4a-724b5a1afa2b",
+       "page": 16
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At unntakene også skulle gjelde for Longyearbyen lokalstyre.",
+     "evidence": "Departementet foreslår at de midlertidige unntakene fra bestemmelser i kommuneloven som gjelder for Longyearbyen lokalstyre etter Svalbardloven, også blir gjort gjeldende for Longyearbyen lokalstyre."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-121",
+    "split": "train",
+    "input": "Hva slags rolle har Fylkesmannen når embetet behandler klager?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:93eb3bfd-5045-447e-bcd0-1a5fbe4b42d1",
+       "page": 13
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En konfliktløsende funksjon av rettslig karakter.",
+     "evidence": "Som klagesaksbehandler har Fylkesmannen en konfliktløsende funksjon av rettslig karakter ."
+    },
+    "tags": [
+     "Studie",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-122",
+    "split": "train",
+    "input": "I R2001:03 «Fylkesmannen som rettssikkerhetsinnstans» fra 2001, hvilken type funksjon beskrives Fylkesmannen å ha når embetet behandler klagesaker?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:93eb3bfd-5045-447e-bcd0-1a5fbe4b42d1",
+       "page": 13
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En konfliktløsende funksjon av rettslig karakter.",
+     "evidence": "Som klagesaksbehandler har Fylkesmannen en konfliktløsende funksjon av rettslig karakter ."
+    },
+    "tags": [
+     "Studie",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-123",
+    "split": "holdout",
+    "input": "Hvor stor andel av elevene på 5. trinn deltok på den nasjonale prøven i lesing i 2025?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:98c7bb29-559c-43e6-8246-41e7dc72bec2",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "92 prosent",
+     "evidence": "- 92 prosent av elevene deltok på prøvene i lesing, og 93 prosent i regning og engelsk."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-124",
+    "split": "holdout",
+    "input": "I Utdanningsdirektoratets «Resultater fra nasjonale prøver for 5. trinn 2025», hvor stor andel av elevene deltok i leseprøven?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:98c7bb29-559c-43e6-8246-41e7dc72bec2",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "92 prosent",
+     "evidence": "- 92 prosent av elevene deltok på prøvene i lesing, og 93 prosent i regning og engelsk."
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-125",
+    "split": "train",
+    "input": "Hvilken frist fikk Norsk Polarinstitutt fra Klima- og miljødepartementet i 2019 for å beskrive art for art hvordan kunnskapshull skulle tettes?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:9af9cc30-5b4c-4e92-a7cb-0510f1dae637",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "01.11.2019",
+     "evidence": "| 1. Utarbeide en artsvis, konkret beskrivelse av hva som skal til for tette kunnskapshullene som ble avdekt i rapporten om | 01.11.2019 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-126",
+    "split": "validation",
+    "input": "Når skulle ressursteamet ved Bredtveit fengsel være på plass?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:9e3c250c-ae47-40c4-b478-7fe51483c521",
+       "page": 153
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "August 2021.",
+     "evidence": "I Bredtveit fengsel er et ressursteam under oppstart og skal være på plass august 2021."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-127",
+    "split": "validation",
+    "input": "I LDO-studien «Lengst inne i fengselet» fra 2021, når skulle ressursteamet i Bredtveit fengsel være etablert?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:9e3c250c-ae47-40c4-b478-7fe51483c521",
+       "page": 153
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "August 2021.",
+     "evidence": "I Bredtveit fengsel er et ressursteam under oppstart og skal være på plass august 2021."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-128",
+    "split": "train",
+    "input": "Hvilke partier var med i mindretallet i komiteen som ville øke bevilgningene til opplysningsarbeid over en tiårsperiode?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a0c5ef12-ceed-47a8-bbbd-e0cd04d91cdb",
+       "page": 19
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Senterpartiet, Kristelig Folkeparti og Sosialistisk Venstreparti.",
+     "evidence": "Et mindretall i komiteen, som bestod av Senterpartiet; Kris - telig Folkeparti og Sosialistisk Venstreparti, kom i med en merknader de gikk inn for å øke opplysnings - bevilgningene over en tiårsperiode til 1,59 av budsjettet."
+    },
+    "tags": [
+     "Evaluering",
+     "before 2000",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-129",
+    "split": "train",
+    "input": "I Norads evaluering «Evaluering av informasjonsstøtten til RORGene» fra 1998, hvilke partier utgjorde komitémindretallet som ønsket å øke opplysningsbevilgningene over ti år?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a0c5ef12-ceed-47a8-bbbd-e0cd04d91cdb",
+       "page": 19
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Senterpartiet, Kristelig Folkeparti og Sosialistisk Venstreparti.",
+     "evidence": "Et mindretall i komiteen, som bestod av Senterpartiet; Kris - telig Folkeparti og Sosialistisk Venstreparti, kom i med en merknader de gikk inn for å øke opplysnings - bevilgningene over en tiårsperiode til 1,59 av budsjettet."
+    },
+    "tags": [
+     "Evaluering",
+     "before 2000",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-130",
+    "split": "validation",
+    "input": "Hva er målet for hvor mye lokalmat skal omsettes for i Norge, og innen når skal målet nås?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a0d7e88e-42b4-476c-9be2-bbd524339256",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "25 milliarder kroner innen 2035",
+     "evidence": "Det er et dokument som skal legge til rette for å nå målet om å øke omsetningen av lokalmat i Norge til 25 milliarder kroner innen 2035."
+    },
+    "tags": [
+     "Veileder",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-131",
+    "split": "train",
+    "input": "Hvilken NiN 2.0-kode bruker Artsdatabanken for grunntypen «lågurt-kalkfuktsnøleie» i T30 Snøleie?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a14550d8-7547-4cd4-82bd-d5e447b4dd19",
+       "page": 55
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "T7|14",
+     "evidence": "|  | 10 | lågurt-kalkfuktsnøleie | SV-1&VM-A2&KA-6 | T7\\|14 | 4 | = | 49 |"
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-132",
+    "split": "train",
+    "input": "I Artsdatabankens studie «NiN natursystemnivået – oversettelse fra NiN versjon 1.0 og Norsk rødliste for naturtyper 2011 til NiN versjon 2.0» fra 2015: hvilken NiN 2.0-kode er satt for grunntypen «lågurt-kalkfuktsnøleie» i T30 Snøleie?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a14550d8-7547-4cd4-82bd-d5e447b4dd19",
+       "page": 55
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "T7|14",
+     "evidence": "|  | 10 | lågurt-kalkfuktsnøleie | SV-1&VM-A2&KA-6 | T7\\|14 | 4 | = | 49 |"
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-133",
+    "split": "holdout",
+    "input": "Hva kalles diaspora-aktiviteten som går ut på å sende penger til opprinnelseslandet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a14753d4-4f93-43b4-9ecc-81fe523c2baf",
+       "page": 13
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Remittance-sending",
+     "evidence": "- § Remittance-sending"
+    },
+    "tags": [
+     "Kunnskapsoppsummering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-134",
+    "split": "holdout",
+    "input": "Hvilken type diaspora-aktivitet i kunnskapsoppsummeringen «Integration and Development» fra 2020 handler om å sende penger til opprinnelseslandet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a14753d4-4f93-43b4-9ecc-81fe523c2baf",
+       "page": 13
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Remittance-sending",
+     "evidence": "- § Remittance-sending"
+    },
+    "tags": [
+     "Kunnskapsoppsummering",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-135",
+    "split": "holdout",
+    "input": "Hvor raskt skal Brønnøysundregistrene gi beskjed til departementet hvis de får store avvik fra målene de skal nå?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1653c75-0cab-4084-aa7c-e7ff03990d50",
+       "page": 14
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Uten ugrunnet opphold.",
+     "evidence": "Brønnøysundregistrene skal informere departementet uten ugrunnet opphold ved vesentlige avvik i måloppnåelsen."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-136",
+    "split": "holdout",
+    "input": "Hva må styret eller ledelsen i Kulturtanken melde fra om med en gang i 2026 hvis noe ikke går som planlagt?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1c9aa7d-7f7f-4288-903a-fe3c031a8ed7",
+       "page": 24
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Vesentlige avvik fra arbeidsbudsjettet eller forutsetningene i tilskuddsbrevet.",
+     "evidence": "Styret/ledelsen plikter å varsle <virksomhet> umiddelbart dersom det oppstår vesentlige avvik i forhold til arbeidsbudsjettet eller de forutsetningene som er trukket opp i tilskuddsbrevet."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-137",
+    "split": "holdout",
+    "input": "I Tildelingsbrev Kulturtanken – Den kulturelle skolesekken 2026, hva må styret eller ledelsen melde fra om med én gang til virksomheten?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1c9aa7d-7f7f-4288-903a-fe3c031a8ed7",
+       "page": 24
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Vesentlige avvik fra arbeidsbudsjettet eller forutsetningene i tilskuddsbrevet.",
+     "evidence": "Styret/ledelsen plikter å varsle <virksomhet> umiddelbart dersom det oppstår vesentlige avvik i forhold til arbeidsbudsjettet eller de forutsetningene som er trukket opp i tilskuddsbrevet."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-138",
+    "split": "holdout",
+    "input": "Hva er den nye kostnadsrammen Stortinget blir bedt om å godkjenne for E134 Røldal–Seljestad?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1e4fdb1-8510-4011-9348-3483e2c126f5",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "5 360 mill. kr",
+     "evidence": "| E134 Røldal-Seljestad | 5 360 mill. kr |"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-139",
+    "split": "holdout",
+    "input": "Hva var resultatet av driften ved Høgskolen i Østfold i 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1eb1e67-6260-4dd6-a5f2-add85f0ff417",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "-11 839 000 kroner",
+     "evidence": "Oppstilling av virksomhetsregnskapet viser at resultatet av periodens aktiviteter er -11 839 000 kroner."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-140",
+    "split": "holdout",
+    "input": "Hva var resultatet av periodens aktiviteter i virksomhetsregnskapet for Høgskolen i Østfold i revisjonsberetningen for 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1eb1e67-6260-4dd6-a5f2-add85f0ff417",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "-11 839 000 kroner",
+     "evidence": "Oppstilling av virksomhetsregnskapet viser at resultatet av periodens aktiviteter er -11 839 000 kroner."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-141",
+    "split": "validation",
+    "input": "Hvordan vurderte Riksrevisjonen regnskapet til Høgskulen i Volda i 2013?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1eb1e7b-9d74-4e71-9f06-e72879611368",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At årsregnskapet i det alt vesentlige var utarbeidet i samsvar med regelverket og ga en dekkende fremstilling av økonomien.",
+     "evidence": "Etter Riksrevisjonens mening er Høgskulen Voldas samlede årsregnskap for regnskapsåret som ble avsluttet 31. desember 2013 det alt vesentlige utarbeidet samsvar med regelverk for statlig økonomistyring Norge, og gir i det alt vesentlige en dekkende fremstilling av den finansielle stillingen per 31. desember 2013, og av resultater og kontantstrømmer for det avsluttede regnskapsåret samsvar med anbefalte statlige regnskapsstandarder (SRS) Norge."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-142",
+    "split": "validation",
+    "input": "Hva var Riksrevisjonens vurdering av årsregnskapet til Høgskulen i Volda for 2013?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a1eb1e7b-9d74-4e71-9f06-e72879611368",
+       "page": 4
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "At årsregnskapet i det alt vesentlige var utarbeidet i samsvar med regelverket og ga en dekkende fremstilling av økonomien.",
+     "evidence": "Etter Riksrevisjonens mening er Høgskulen Voldas samlede årsregnskap for regnskapsåret som ble avsluttet 31. desember 2013 det alt vesentlige utarbeidet samsvar med regelverk for statlig økonomistyring Norge, og gir i det alt vesentlige en dekkende fremstilling av den finansielle stillingen per 31. desember 2013, og av resultater og kontantstrømmer for det avsluttede regnskapsåret samsvar med anbefalte statlige regnskapsstandarder (SRS) Norge."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-143",
+    "split": "train",
+    "input": "Hva var fristen kommunene i Nord-Trøndelag fikk i 2016 for å si om de ville slå seg sammen med andre kommuner?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20a76f0-eb94-419d-9382-d9e8f41870c4",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen 1. juli.",
+     "evidence": "Kommunene skal innen 1. juli fatte vedtak om, og eventuelt med hvilke kommuner, de ønsker å slå seg sammen med."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-144",
+    "split": "train",
+    "input": "Hva planlegger Kunnskapsdepartementet å evaluere i 2025 når det gjelder norsk fagspråk i akademia?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20a7790-a2e0-4df6-a255-a90335ffd245",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Handlingsplan for norsk fagspråk i akademia.",
+     "evidence": "Departementet tar sikte på å evaluere handlingsplanen i 2025."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-145",
+    "split": "train",
+    "input": "Hva tar Kunnskapsdepartementet sikte på å evaluere i 2025 i Tildelingsbrev Nord universitet 2025?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20a7790-a2e0-4df6-a255-a90335ffd245",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Handlingsplan for norsk fagspråk i akademia.",
+     "evidence": "Departementet tar sikte på å evaluere handlingsplanen i 2025."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-146",
+    "split": "train",
+    "input": "Når skal NAFO ved OsloMet sende inn årsrapporten som beskriver hvordan midlene ble brukt?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20a7794-6758-4347-b3ac-b16b30b6d350",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen 15. mars 2023.",
+     "evidence": "OsloMet ved NAFO skal inkludere rapportering om bruk av midlene i årsrapporten for 2022 som skal sendes til postmottak@kd.dep.no innen 15. mars 2023 ."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-147",
+    "split": "holdout",
+    "input": "Hva er det viktigste dokumentet departementet bruker for å styre Norges veterinærhøgskole og formidle forventningene sine?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20a77a7-a15b-44eb-a53a-132bf959b5f1",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Tildelingsbrevet.",
+     "evidence": "Tildelingsbrevet er departementets sentrale styringsdokument overfor underliggende institusjoner og hovedkanalen for formidling av forventninger for det aktuelle budsjettåret"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-148",
+    "split": "holdout",
+    "input": "Hadde Riksrevisjonen noen vesentlige merknader til regnskapet og budsjettgjennomføringen ved Høgskolen i Molde i 2010?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20b162f-c5fc-40ad-805d-f0ce001c7216",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Riksrevisjonen hadde ingen vesentlig merknad.",
+     "evidence": "Riksrevisjonen har ingen vesentlig merknad til regnskapet 0g virksomhetens gjennomføring av budsjettet."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-149",
+    "split": "holdout",
+    "input": "Hva konkluderte Riksrevisjonen med om Høgskolen i Moldes regnskap og budsjettgjennomføring i revisjonsberetningen for 2010?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20b162f-c5fc-40ad-805d-f0ce001c7216",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Riksrevisjonen hadde ingen vesentlig merknad.",
+     "evidence": "Riksrevisjonen har ingen vesentlig merknad til regnskapet 0g virksomhetens gjennomføring av budsjettet."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-150",
+    "split": "validation",
+    "input": "Hvilke sektorer i Norge har lavere etableringsrate for nye foretak enn gjennomsnittet i EU?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a20b358d-fa36-4e23-b9a9-bdaf174c2f17",
+       "page": 104
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Elektrisitet og gass, finansielle tjenester og transporttjenester.",
+     "evidence": "Sector-level entry rates in Norway are lower than the EU average in the following sectors: electricity and gas, financial services and transportation services."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-151",
+    "split": "train",
+    "input": "I Helsedirektoratets studie «Vunne leveår og helsetapsjusterte leveår (DALYs) ved fysisk aktivitet» fra 2024: hvor mange år uten helsetap anslås en 60-åring å vinne ved å gå fra inaktiv til delvis fysisk aktiv?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a215b434-39a5-43b3-8e4d-705a34277e5d",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "3,37 år uten helsetap",
+     "evidence": "Eksempelvis, dersom en person som er 60 år og endrer adferd fra inaktiv til delvis fysisk aktiv (tabell 4) vil det innebære 6,86 DALYs - 3,49 leveår =3,37 vunne år uten helsetap resterende leveår."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-152",
+    "split": "validation",
+    "input": "Hva mener skattekommisjonen at et konkurransedyktig skattenivå er viktig for å kunne finansiere og ta vare på?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2192058-c6f1-455c-b053-785bd0b8655c",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Velferdsstaten og ønsket omfordeling.",
+     "evidence": "Dette er viktig for finansieringen av velferdsstaten og for muligheten til å opprettholde ønsket omfordeling."
+    },
+    "tags": [
+     "NOU",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-153",
+    "split": "holdout",
+    "input": "Hva var driftsresultatet for spesialistutdanningen i odontologi ved Universitetet i Bergen i 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a24900c2-fa28-496d-9519-6b3f55bd10b0",
+       "page": 107
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "-2 202 tusen kroner",
+     "evidence": "| Driftsresultat |  | -2 202 | -1 065 |"
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-154",
+    "split": "holdout",
+    "input": "Hva var driftsresultatet for spesialistutdanning i odontologi i Universitetet i Bergens årsrapport for 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a24900c2-fa28-496d-9519-6b3f55bd10b0",
+       "page": 107
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "-2 202 tusen kroner",
+     "evidence": "| Driftsresultat |  | -2 202 | -1 065 |"
+    },
+    "tags": [
+     "Årsrapport",
+     "2020 on",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-155",
+    "split": "validation",
+    "input": "Hvor stort budsjett har Politidirektoratets produktområde «fra hendelse til avgjort sak» i 2026?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2a2f880-e7ff-46b3-8411-0c42d47c21cc",
+       "page": 13
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Cirka 175 MNOK.",
+     "evidence": "POD har et produktområde i dag - «fra hendelse til avgjort sak». Vi har fått opplyst at dette produktområdet har et budsjett i 2026 på cirka 175 MNOK og består av 14 team."
+    },
+    "tags": [
+     "KVU/KS1/KS2",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-156",
+    "split": "holdout",
+    "input": "I 2015, hvor stor andel av dem som lot være å anmelde en hendelse til politiet, sa at grunnen var at saken trolig ville bli henlagt eller nedprioritert?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2a2fc77-d9e3-4e84-b03b-8d896bc65882",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "21 %",
+     "evidence": "Figur 5.4 viser at hovedårsakene til at folk lar være å anmelde hendelser de har vært utsatt for er at de mener saken trolig ville blitt henlagt eller ikke prioritert, eller at saken var mindre alvorlig."
+    },
+    "tags": [
+     "Kartlegging",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-157",
+    "split": "validation",
+    "input": "Hvor store var overføringstapene i kraftsektoren i Uganda før reformene på 1990-tallet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2a2fcf8-0548-49c5-b323-c830d5f8646b",
+       "page": 12
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Nesten 50 prosent av produksjonen.",
+     "evidence": "UEB had financial, administrative and technical problems resulting in ­ power shortages and transmission losses amounting to nearly 50 per cent of production."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-158",
+    "split": "holdout",
+    "input": "Hvilken filmproduksjon blir trukket fram som eksempel på at støtte fra Sørfond kan bidra til bedre filminfrastruktur i Rwanda?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2a2fcfd-beb3-4ea2-b47a-e1e11458ad93",
+       "page": 28
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Filmen Giti.",
+     "evidence": "One example is the production of the film Giti in Rwanda."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-159",
+    "split": "holdout",
+    "input": "I Norads evaluering av Sørfond fra 2014, hvilken filmproduksjon trekkes frem som eksempel på at støtte kan bidra til bedre filminfrastruktur i Rwanda?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a2a2fcfd-beb3-4ea2-b47a-e1e11458ad93",
+       "page": 28
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Filmen Giti.",
+     "evidence": "One example is the production of the film Giti in Rwanda."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-160",
+    "split": "train",
+    "input": "Hvor mange enkeltprøver av filet fra blåkveite fanget i Barentshavet var over grenseverdien for forurensning?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a4e5efeb-35c0-4f7c-9bc2-3440956959b6",
+       "page": 54
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "8 prøver",
+     "evidence": "| Greenland halibut ( Reinhardtius hippoglossoides ) | Fillet | Follow-up monitoring | 2017, 2019- 2021 | Barents Sea | 0.5 | Individual | 324 | 8 | 2.5 |"
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-161",
+    "split": "train",
+    "input": "I Mattilsynets «Evaluation of contaminants in wild-caught Norwegian seafood» fra 2025, hvor mange enkeltprøver av blåkveitefilet fra Barentshavet lå over grenseverdien?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a4e5efeb-35c0-4f7c-9bc2-3440956959b6",
+       "page": 54
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "8 prøver",
+     "evidence": "| Greenland halibut ( Reinhardtius hippoglossoides ) | Fillet | Follow-up monitoring | 2017, 2019- 2021 | Barents Sea | 0.5 | Individual | 324 | 8 | 2.5 |"
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-162",
+    "split": "train",
+    "input": "Hvilket kapittel hos Digitaliserings- og forvaltningsdepartementet ble KDD kapittel 540 post 23 flyttet til i budsjettet for 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:a8cd944b-3427-4555-81ab-b335fa667da7",
+       "page": 23
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1540",
+     "evidence": "| KDD | 540 | 23 | 422 308 | DFD | 1540 | 23 |"
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-163",
+    "split": "holdout",
+    "input": "Hvilket land ble holdt utenfor referanseindeksen Finansdepartementet brukte for eiendomsforvaltningen i Statens pensjonsfond utland i 2016?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:aa96713e-b16c-4756-a17e-d7084d6fde88",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Norge",
+     "evidence": "In this report, the benchmark determined by MoF includes countries where MSCI is represented globally, excluding Norway, and is adjusted to the MSCI estimated market weights applied to the IPD Global Annual Property Index."
+    },
+    "tags": [
+     "Statusrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-164",
+    "split": "validation",
+    "input": "Hvem ba Kunnskapsdepartementet om en juridisk vurdering i arbeidet med kontroll av tilskudd til frittstående skoler?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:aca5adc0-716d-4829-bf85-8c444661852c",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Professor dr.juris. Geir Woxholth ved Institutt for Privatrett ved Universitetet i Oslo.",
+     "evidence": "Som ledd i det videre arbeidet med å utdype ho­ vedlinjene presentert for høringsinstansene, har departementet innhentet en juridisk betenkning fra professor dr.juris. Geir Woxholth ved Institutt for Privatrett ved Universitetet i Oslo."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-165",
+    "split": "train",
+    "input": "Hva mente ansatte i de utvalgte barnehagene som jobbet mye med realfag, om å ha faste læringsmål for realfag i barnehagen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:afaed5be-b90b-41e5-b05d-0c8e86fddb6a",
+       "page": 37
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "De mente det ikke var hensiktsmessig å innføre konkrete læringsmål for realfagsarbeid i barnehagen.",
+     "evidence": "På tross av en systematisk tilrettelegging og bevissthet rundt realfagarbeidet er informantene fra de fem utvalgte «gode realfagsbarnehagene» samstemte i det ikke vil være hensiktsmessig å innføre konkrete læringsmål for arbeid med realfag i barnehagen."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-166",
+    "split": "validation",
+    "input": "Hva var fristen Helse- og omsorgsdepartementet satte for oppdraget i supplerende tildelingsbrev til Direktoratet for e-helse i 2023?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b1f0b4ce-13dd-47df-afad-ec4d4e4f327f",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. september",
+     "evidence": "Frist for oppdraget er 1. september."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-167",
+    "split": "train",
+    "input": "Hvor mange Erasmus+-mobiliteter var tildelt elever og lærlinger i fag- og yrkesopplæringen per september 2021?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b385dcc1-e15f-4b64-9eca-65aafc63d5b3",
+       "page": 17
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "573",
+     "evidence": "| Elever/lærlinger i fag- og yrkesopplæringen | 10 000 | 573 |"
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-168",
+    "split": "holdout",
+    "input": "I Supplerende 2 til tildelingsbrev for Direktoratet for e-helse 2023, hvor stort beløp ble satt av til EPJ-løftet blant midlene overført fra 2022?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b68d61de-8599-4252-aa0d-cd7454093b4d",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "48,6 mill. kroner",
+     "evidence": "| EPJ-løftet | 48 600 |"
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "table",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-169",
+    "split": "train",
+    "input": "Hvilke måneder var det flest dødsulykker i gangfelt i perioden 2005–2015?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b8cc64aa-edb4-491a-a211-1e8f85032e6f",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "November og desember.",
+     "evidence": "Det har skjedd flest dødsulykker i gangfelt i november og desember."
+    },
+    "tags": [
+     "Kartlegging",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-170",
+    "split": "train",
+    "input": "I Statens vegvesens temaanalyse av dødsulykker i gangfelt fra 2017, hvilke måneder hadde høyest forekomst av dødsulykker i gangfelt i perioden 2005–2015?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b8cc64aa-edb4-491a-a211-1e8f85032e6f",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "November og desember.",
+     "evidence": "Det har skjedd flest dødsulykker i gangfelt i november og desember."
+    },
+    "tags": [
+     "Kartlegging",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-171",
+    "split": "holdout",
+    "input": "Hvor stor andel av de praksisansvarlige i lærerutdanningene oppga i 2007 at institusjonen samarbeidet med praksisskoler om FoU-arbeid utenom selve praksisopplæringen?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:b9a9db25-21ee-4866-b4f9-745f123d4e66",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "85,0 prosent",
+     "evidence": "| Samarbeid om FoU-arbeid | 17 | 85,0% |"
+    },
+    "tags": [
+     "Kartlegging",
+     "2000-2009",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-172",
+    "split": "holdout",
+    "input": "Hvilken dialekt svarte flest elever at de kunne i Forskningsrådets kartlegging om språk i 2015?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ba2656e7-2e87-4e7d-b8a6-c576baee2baf",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Bergensdialekt.",
+     "evidence": "Den dialekten flest oppgir at de kan er bergensdialekt (bergenser, pent bergensk osv.), så følger oslo(dialekt), bokmål, stavanger(sk), haugesund(sk), trønder(sk) (trondheim og nord-trøndersk ikke medregnet), nynorsk, østlandsk/østnorsk/østlending og lignende, og nordnorsk."
+    },
+    "tags": [
+     "Kartlegging",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-173",
+    "split": "holdout",
+    "input": "I Norges forskningsråds kartlegging «Ta tempen på språket!» fra 2015, hvilken dialekt oppga flest elever at de kunne?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ba2656e7-2e87-4e7d-b8a6-c576baee2baf",
+       "page": 9
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Bergensdialekt.",
+     "evidence": "Den dialekten flest oppgir at de kan er bergensdialekt (bergenser, pent bergensk osv.), så følger oslo(dialekt), bokmål, stavanger(sk), haugesund(sk), trønder(sk) (trondheim og nord-trøndersk ikke medregnet), nynorsk, østlandsk/østnorsk/østlending og lignende, og nordnorsk."
+    },
+    "tags": [
+     "Kartlegging",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-174",
+    "split": "holdout",
+    "input": "Hvor mye høyere boutgiftstak fikk husholdninger i Oslo i bostøtteordningen i desember 2009?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:bdda5699-f484-4402-84b6-b41c28685542",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "20 000 kroner",
+     "evidence": "Bor husholdet i Oslo får de et tillegg i taket på 20.000 kroner."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-175",
+    "split": "holdout",
+    "input": "I Husbankens evaluering «Bostøtte, marginalpriser og flytting» fra 2012, hvor stort ekstra boutgiftstak fikk hushold i Oslo i bostøtteordningen i desember 2009?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:bdda5699-f484-4402-84b6-b41c28685542",
+       "page": 3
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "20 000 kroner",
+     "evidence": "Bor husholdet i Oslo får de et tillegg i taket på 20.000 kroner."
+    },
+    "tags": [
+     "Evaluering",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-176",
+    "split": "train",
+    "input": "Når ble møtene med nøkkelpersoner i Arbeidstilsynet om informasjonssikkerhetsarbeidet gjennomført?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c0d4d665-4e5b-49ee-a21d-6939a0b2818c",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "21. og 22. november 2017",
+     "evidence": "For å sikre korrekt forståelse av hvordan sikkerhetsarbeidet foregår i Arbeidstilsynet, gjøre observasjoner og gjennomgå data for analyse er det gjennomført møter med nøkkelpersoner fra Arbeidstilsynet 21. og 22. november 2017."
+    },
+    "tags": [
+     "Riksrevisjonsrapport",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-177",
+    "split": "train",
+    "input": "Hvor stor andel av investeringene i nærmiljøanlegg ble betalt av det offentlige?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c10748b5-aa49-447d-b1d0-fefcf4421fcf",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "75 prosent",
+     "evidence": "Det offentlige, i all hovedsak kommunene, står for 75 prosent av investeringene, mens idretten står bak 16 prosent av investeringene."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-178",
+    "split": "holdout",
+    "input": "Hvor mange tjenesteytere var med i studien av et intervensjonsprogram ved norske distriktspsykiatriske sentre?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c19f0355-c45f-4eae-b384-c4aad7b48065",
+       "page": 35
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "123 tjenesteytere",
+     "evidence": "One hundred and twenty-three service providers, 51 in the intervention group and 72 in the comparison group, and 47 inpatients took part in the study."
+    },
+    "tags": [
+     "Kunnskapsoppsummering",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-179",
+    "split": "holdout",
+    "input": "Hvilket renseanlegg hadde høyest gjennomsnittlig nivå av PCB7 i slam i Miljødirektoratets gjennomgang av farlige organiske miljøgifter i sekundære råvarer?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c3be9d76-01f5-4715-8cec-b0975b54bf51",
+       "page": 81
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Solumstrand (råslam), med 64 µg/kg tørrvekt.",
+     "evidence": "| Solumstrand (raw sludge) | 64 | 66 | 77 | 50 | 5 | 5 |"
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-180",
+    "split": "holdout",
+    "input": "Hva er målet for hvor stor andel av folk mellom 20 og 64 år som skal være i jobb i EU innen 2030?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c53aa7a1-7bb8-471a-867e-6e69e8854a57",
+       "page": 5
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Minst 78 prosent av befolkningen i alderen 20–64 år skal være i arbeid.",
+     "evidence": "Minst 78 prosent av befolkningen i aldersgruppen 20-64 år skal være sysselsatt i 2030. Mot slutten av 2019 var tallet 73,1 prosent."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-181",
+    "split": "holdout",
+    "input": "I UDs rapport «Arbeids- og sosialpolitikk i EU – status og utviklingstrekk» fra 2022, hvilket mål ble satt for sysselsetting i EU innen 2030?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c53aa7a1-7bb8-471a-867e-6e69e8854a57",
+       "page": 5
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Minst 78 prosent av befolkningen i alderen 20–64 år skal være i arbeid.",
+     "evidence": "Minst 78 prosent av befolkningen i aldersgruppen 20-64 år skal være sysselsatt i 2030. Mot slutten av 2019 var tallet 73,1 prosent."
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-182",
+    "split": "validation",
+    "input": "Hvilken standard bruker Nkom som grunnlag når de analyserer utilsiktede hendelser knyttet til ekominfrastruktur i Trøndelag?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c5da55f6-331f-4c80-b2f5-6a4eb1d13bd6",
+       "page": 46
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "NS 5814:2021 – krav til risikovurderinger.",
+     "evidence": "Analysen av utilsiktede hendelser bygger i stor grad på NS 5814:2021 - krav til risikovurderinger."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-183",
+    "split": "validation",
+    "input": "Hvilken standard legger Nkom i Ekominfrastruktur i Trøndelag 2024 i stor grad til grunn for analysen av utilsiktede hendelser?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c5da55f6-331f-4c80-b2f5-6a4eb1d13bd6",
+       "page": 46
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "NS 5814:2021 – krav til risikovurderinger.",
+     "evidence": "Analysen av utilsiktede hendelser bygger i stor grad på NS 5814:2021 - krav til risikovurderinger."
+    },
+    "tags": [
+     "Studie",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-184",
+    "split": "train",
+    "input": "Hvilken fysisk påvirkning regnes som årsak til hørselssvekkelse som yrkessykdom?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c611c5c5-cacd-48d9-aa6b-5ab8ead0d1ef",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Støy",
+     "evidence": "# 1.2.1. Hørselssvekkelse forårsaket av støy"
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-185",
+    "split": "train",
+    "input": "I St.meld. nr. 42 (2002-2003) fra Arbeids- og inkluderingsdepartementet, hvilken påvirkning er oppført som årsak til hørselssvekkelse blant sykdommer fra fysiske agenser?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c611c5c5-cacd-48d9-aa6b-5ab8ead0d1ef",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Støy",
+     "evidence": "# 1.2.1. Hørselssvekkelse forårsaket av støy"
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-186",
+    "split": "train",
+    "input": "Hvor mye ble rapportert netto til bevilgningsregnskapet for Gjenopptakelseskommisjonen i 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c6ce5be5-ea27-4d46-a85a-99345496e2de",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "29 005 161 kroner",
+     "evidence": "Oppstilling av bevilgnings- og artskontorapporteringen viser at 29 005 161 kroner er rapportert netto til bevilgningsregnskapet."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-187",
+    "split": "train",
+    "input": "Hvor stort nettobeløp ble rapportert til bevilgningsregnskapet for Kommisjonen for gjenopptakelse av straffesaker i revisjonsberetningen for 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c6ce5be5-ea27-4d46-a85a-99345496e2de",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "29 005 161 kroner",
+     "evidence": "Oppstilling av bevilgnings- og artskontorapporteringen viser at 29 005 161 kroner er rapportert netto til bevilgningsregnskapet."
+    },
+    "tags": [
+     "Revisjonsberetning",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-188",
+    "split": "validation",
+    "input": "Hvor høy nettoomsetning må et foretak kunne ha for å regnes som mellomstort i reglene for kategorisering av foretak?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:c91c90cc-6c9b-449a-abcb-76ff34323a8c",
+       "page": 60
+      },
+      {
+       "document": "kudos:c91c90cc-6c9b-449a-abcb-76ff34323a8c",
+       "page": 61
+      }
+     ],
+     "anyPages": true,
+     "referenceAnswer": "40 000 000 euro",
+     "evidence": "Nettoomsetning: 40 000 000 euro."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-189",
+    "split": "holdout",
+    "input": "Hvor stor andel av alle ledige stillinger var IT-stillinger i første halvår i 1998?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ce89b000-0990-4dbc-9c70-2cd1179f2e55",
+       "page": 48
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1,47 prosent",
+     "evidence": "Sammenligner en tallene for totale stillinger som er ledige med tallene for ledige IT-stillinger, ser en at IT-stillinger utgjorde 1,47% av alle ledige stillinger i 1. halvdel av 1998, da antallet ledige IT-stillinger var på det hø yeste."
+    },
+    "tags": [
+     "Studie",
+     "before 2000",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-190",
+    "split": "holdout",
+    "input": "I DFØs Rapport 1999:11 om IT-personell, hvor stor andel av alle ledige stillinger var IT-stillinger i første halvår 1998?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ce89b000-0990-4dbc-9c70-2cd1179f2e55",
+       "page": 48
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1,47 prosent",
+     "evidence": "Sammenligner en tallene for totale stillinger som er ledige med tallene for ledige IT-stillinger, ser en at IT-stillinger utgjorde 1,47% av alle ledige stillinger i 1. halvdel av 1998, da antallet ledige IT-stillinger var på det hø yeste."
+    },
+    "tags": [
+     "Studie",
+     "before 2000",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-191",
+    "split": "train",
+    "input": "Hvor stor andel av studentene med innvandrerbakgrunn i kategori 2 på sosialt arbeid ved OsloMet hadde fullført studiet ved OsloMet etter fem år?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d10a5402-0e52-4fee-84cd-5fcb2fd3cf0c",
+       "page": 76
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "50,0 prosent",
+     "evidence": "| Fullført ved OsloMet | 79,2 | 80,0 | 50,0 | - | 61,5 |"
+    },
+    "tags": [
+     "Kartlegging",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-192",
+    "split": "train",
+    "input": "Hvor stor andel av MC-ulykkene med vilt eller andre dyr der noen ble hardt skadd eller drept, skjedde på veier med fartsgrense 80 km/t eller høyere i perioden 2005–2011?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d1ba3634-93ce-42bc-bb77-16f6ee86c16b",
+       "page": 29
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "88 %",
+     "evidence": "I Norge er det i perioden 2005-2011 88 % av MC-ulykkene som gir hardt skadde eller drepte i 80 km/t eller mer."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-193",
+    "split": "train",
+    "input": "I Statens vegvesens temaanalyse av trafikkulykker med vilt og andre dyr fra 2013, hvor stor andel av MC-ulykkene med hardt skadde eller drepte skjedde i fartsgrense 80 km/t eller høyere i perioden 2005–2011?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d1ba3634-93ce-42bc-bb77-16f6ee86c16b",
+       "page": 29
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "88 %",
+     "evidence": "I Norge er det i perioden 2005-2011 88 % av MC-ulykkene som gir hardt skadde eller drepte i 80 km/t eller mer."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-194",
+    "split": "validation",
+    "input": "Hvor mye foreslår Norges forskningsråd å øke budsjettet til Transport 2050 med i 2026?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d4c4c397-cb65-4608-9328-23458fc8387f",
+       "page": 99
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "48 mill. kroner",
+     "evidence": "Forskningsrådet foreslår en vekst på 48 mill. kroner."
+    },
+    "tags": [
+     "Strategi/plan",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-195",
+    "split": "validation",
+    "input": "Hvor stor budsjettøkning foreslår Norges forskningsråd for Transport 2050 i Budsjettforslag 2026?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d4c4c397-cb65-4608-9328-23458fc8387f",
+       "page": 99
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "48 mill. kroner",
+     "evidence": "Forskningsrådet foreslår en vekst på 48 mill. kroner."
+    },
+    "tags": [
+     "Strategi/plan",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-196",
+    "split": "holdout",
+    "input": "Hvilket departement finansierte SIFOs evaluering av åpenhetsloven etter de to første årene?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d64be101-be4a-426c-94af-ea6947471a3d",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Barne- og familiedepartementet (BFD)",
+     "evidence": "Finansiert av: Barne- og familiedepartementet (BFD)"
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-197",
+    "split": "holdout",
+    "input": "Hvilket departement finansierte SIFO-rapporten «To år med Åpenhetsloven» fra 2024?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d64be101-be4a-426c-94af-ea6947471a3d",
+       "page": 2
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Barne- og familiedepartementet (BFD)",
+     "evidence": "Finansiert av: Barne- og familiedepartementet (BFD)"
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-198",
+    "split": "validation",
+    "input": "Hvem var prosjektlederen som kommunene kunne kontakte hvis de hadde spørsmål om kartleggingen av samarbeidet mellom barnehager og barneverntjenesten?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d685f2dd-0977-4092-8ce8-5ab9d5601792",
+       "page": 84
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Elisabeth Backe-Hansen",
+     "evidence": "Prosjektleder , forsker I Elisabeth Backe-Hansen, vil ta nærmere kontakt med dere i løpet av noen få dager for å avklare om dere har mulighet for å yte denne bistanden."
+    },
+    "tags": [
+     "Kartlegging",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-199",
+    "split": "validation",
+    "input": "I Kunnskapsdepartementets rapport om samarbeidet mellom barnehage og barneverntjeneste fra 2009, hvem var prosjektleder som kommunene kunne kontakte ved spørsmål?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d685f2dd-0977-4092-8ce8-5ab9d5601792",
+       "page": 84
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Elisabeth Backe-Hansen",
+     "evidence": "Prosjektleder , forsker I Elisabeth Backe-Hansen, vil ta nærmere kontakt med dere i løpet av noen få dager for å avklare om dere har mulighet for å yte denne bistanden."
+    },
+    "tags": [
+     "Kartlegging",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-200",
+    "split": "holdout",
+    "input": "Når ble lavterskeltjenesten «Det finnes hjelp» lansert i 2020?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d86f0d24-76ac-4072-acfb-d61f0f301359",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. september 2020",
+     "evidence": "Tjenesten Det finnes hjelp (www.detfinneshjelp.no) ble lansert 1. september 2020."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-201",
+    "split": "holdout",
+    "input": "I HODs tillegg til tildelingsbrev nr. 61 til Helsedirektoratet i 2020, når ble lavterskeltjenesten «Det finnes hjelp» startet opp?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:d86f0d24-76ac-4072-acfb-d61f0f301359",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. september 2020",
+     "evidence": "Tjenesten Det finnes hjelp (www.detfinneshjelp.no) ble lansert 1. september 2020."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-202",
+    "split": "train",
+    "input": "Hvor mange spektralkanaler mener FFI at trengs for å skille mellom et lite antall biologiske agens ved UVLIF-måling av aerosoler på avstand?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:da23fba4-1856-49c6-b7d3-f505d3232629",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "10–20 spektralkanaler",
+     "evidence": "Our investigations point to 10-20 spectral channels in order to be able to discriminate a handful of agents [18]."
+    },
+    "tags": [
+     "Studie",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-203",
+    "split": "holdout",
+    "input": "Hva er fristen Samferdselsdepartementet har satt for oppdraget med å undersøke tilstanden på veiene i 2025?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e0f4f279-a5b7-4abb-83fd-3083ac280b5e",
+       "page": 23
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. desember 2025",
+     "evidence": "Samferdselsdepartementet har satt 1. desember 2025 som frist for oppdraget."
+    },
+    "tags": [
+     "Riksrevisjonsrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-204",
+    "split": "train",
+    "input": "Hvem ledet forskningsprosjektet om terrortiltak og personvern i transportsektoren som Norges forskningsråd omtaler i forbindelse med RISIT-programmet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e122a040-2b35-4f30-9c58-04b279aecda9",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Torkel Bjørnskau",
+     "evidence": "Bjørnskau har ledet et forskningsprosjekt som belyser tre forhold: For det første kartlegges de ulike sikkerhetstiltakene som Norge og EU har innført i transportsektoren de siste årene."
+    },
+    "tags": [
+     "Statusrapport",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-205",
+    "split": "train",
+    "input": "Hvem ledet forskningsprosjektet om terrortiltak og personvern som omtales i Norges forskningsråds sluttrapport om RISIT-programmet fra 2009?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e122a040-2b35-4f30-9c58-04b279aecda9",
+       "page": 27
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Torkel Bjørnskau",
+     "evidence": "Bjørnskau har ledet et forskningsprosjekt som belyser tre forhold: For det første kartlegges de ulike sikkerhetstiltakene som Norge og EU har innført i transportsektoren de siste årene."
+    },
+    "tags": [
+     "Statusrapport",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-206",
+    "split": "holdout",
+    "input": "Hvor lenge før en formidlingstillatelse går ut må man sende inn ny søknad?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e498a3cd-5e7f-4dd8-9985-77e4c29586bf",
+       "page": 146
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen tre måneder før tillatelsen utløper.",
+     "evidence": "Eventuell ny søknad må fremmes innen tre måne­ der før tillatelsens utløp."
+    },
+    "tags": [
+     "NOU",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-207",
+    "split": "holdout",
+    "input": "I NOU 2009: 21 fra Barne- og familiedepartementet i 2009, hvor lang tid før en formidlingstillatelse løper ut må en ny søknad sendes inn?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e498a3cd-5e7f-4dd8-9985-77e4c29586bf",
+       "page": 146
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Innen tre måneder før tillatelsen utløper.",
+     "evidence": "Eventuell ny søknad må fremmes innen tre måne­ der før tillatelsens utløp."
+    },
+    "tags": [
+     "NOU",
+     "2000-2009",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-208",
+    "split": "train",
+    "input": "Når sluttet gamle vedtak om å gi ut taushetsbelagte opplysninger fra Folkeregisteret å gjelde?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e85d8ec5-6a5e-49c1-b229-718e604323ec",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. oktober 2018",
+     "evidence": "Etter overgangsbestemmelsene i ny folkeregisterlov § 13-1 bortfaller vedtak om utlevering ett år etter at den nye loven trådte i kraft, dvs. 1. oktober 2018."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-209",
+    "split": "train",
+    "input": "I Prop. 120 L (2017–2018) fra Justis- og beredskapsdepartementet, når opphører tidligere vedtak om utlevering av taushetsbelagte opplysninger fra Folkeregisteret å gjelde?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:e85d8ec5-6a5e-49c1-b229-718e604323ec",
+       "page": 1
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1. oktober 2018",
+     "evidence": "Etter overgangsbestemmelsene i ny folkeregisterlov § 13-1 bortfaller vedtak om utlevering ett år etter at den nye loven trådte i kraft, dvs. 1. oktober 2018."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-210",
+    "split": "holdout",
+    "input": "Hvor mye hadde Norges Bank satt opp styringsrentene så langt i 2000?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:eed8ca95-b3b3-4f42-9461-38d0b6405eeb",
+       "page": 41
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "1,5 prosentenheter",
+     "evidence": "Etter en rentenedgang på i alt 29/2 prosentenheter gjennom fjoråret; har Norges Bank i år økt sine styringsrenter med til sammen 1'/2 prosentenheter."
+    },
+    "tags": [
+     "Melding til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-211",
+    "split": "train",
+    "input": "Hvor stort underforbruk hadde Kildens arbeid med SYNERGY-nettverket ved slutten av 2023?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f162b7ae-3f12-4f08-a1f3-fcd2fb323eb6",
+       "page": 8
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "33 120 kroner",
+     "evidence": "| Sum inntekter og utgifter Underforbruk for 2023 | 458 582 | 425 462 33 120 |"
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "table",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-212",
+    "split": "train",
+    "input": "Hvilken beregningsmetode bruker Miljødirektoratet for utslipp fra brenning av avlingsrester ute på jordet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f3218bc7-b3db-47d7-85de-359e23391184",
+       "page": 233
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En Tier 1-tilnærming.",
+     "evidence": "The emissions from the burning of crop residues are being calculated in accordance with a Tier 1 approach (EEA 2019):"
+    },
+    "tags": [
+     "Statusrapport",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-213",
+    "split": "validation",
+    "input": "Hvor ofte bør Statens vegvesen gjennomføre beredskapsøvelser for hver fylkesavdeling i arbeidet med driftskontrakter?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f58b01c2-fd18-43f0-9b09-4142ec107e8e",
+       "page": 31
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "En gang per år.",
+     "evidence": "Øvelser bør utføres en gang per år for hver fylkesavdeling."
+    },
+    "tags": [
+     "Strategi/plan",
+     "2010-2019",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-214",
+    "split": "holdout",
+    "input": "Hvor mange av høringsinstansene støttet Befringutvalgets forslag om å innføre en godkjenningsordning for barneverninstitusjoner?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f68b9312-10a1-4823-a5a1-fe00ccd22e27",
+       "page": 6
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "55 høringsinstanser",
+     "evidence": "61 høringsinstanser uttalte seg til utvalgets forslag om innføring av en godkjenningsordning for barneverninstitusjoner. 55 av disse støttet forslaget, mens 4 ikke tok klart stilling."
+    },
+    "tags": [
+     "Proposisjon til Stortinget",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-215",
+    "split": "holdout",
+    "input": "Hvor mange utviklingstillatelser i havbruksnæringen ble gitt til selskaper som hadde over én milliard kroner i omsetning i 2019?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f9802068-a0fb-49fc-b6d7-cd15a80c002d",
+       "page": 89
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "48 tillatelser",
+     "evidence": "Nærmere halvparten, 48 tillatelser, er tildelt bedrifter med over én milliard i omsetning i 2019."
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-216",
+    "split": "holdout",
+    "input": "I NFDs evaluering av utviklingstillatelser for havbruksnæringen fra 2021, hvor mange tillatelser ble gitt til søkerbedrifter med over én milliard kroner i omsetning i 2019?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:f9802068-a0fb-49fc-b6d7-cd15a80c002d",
+       "page": 89
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "48 tillatelser",
+     "evidence": "Nærmere halvparten, 48 tillatelser, er tildelt bedrifter med over én milliard i omsetning i 2019."
+    },
+    "tags": [
+     "Evaluering",
+     "2020 on",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-217",
+    "split": "holdout",
+    "input": "Hva var satsen for legemiddelavgiften i Tildelingsbrev Direktoratet for medisinske produkter 2018 fra Helse- og omsorgsdepartementet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:fa494b94-cd3f-497f-99e1-cca9f309c69c",
+       "page": 7
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "0,3 prosent",
+     "evidence": "Legemiddelverket skal innkreve legemiddelavgift på basis av regnskapstall fra avgiftspliktige grossister. Avgiftssatsen for 2018 er 0,3 pst."
+    },
+    "tags": [
+     "Tildelingsbrev",
+     "2010-2019",
+     "specific"
+    ]
+   },
+   {
+    "id": "kudos-gen-218",
+    "split": "holdout",
+    "input": "Hva mente noen lærere kunne gjøres for å få bedre tid til å gjennomføre røykfri-programmet i skolen uten at det gikk ut over andre fag?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ffad12a3-c8f7-4204-b6dc-c1edbb3e7c5b",
+       "page": 29
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å legge inn vikartimer.",
+     "evidence": "Noen lærere foreslår at vikartimer kan legges inn fordi mange må ta egne timer i bruk, slik at VÆR røykFRI går utover andre fag."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "natural"
+    ]
+   },
+   {
+    "id": "kudos-gen-219",
+    "split": "holdout",
+    "input": "I Helsedirektoratets evaluering «Hva kan forbedres i VÆR røykFri-programmet?» fra 2005, hvilket praktisk grep foreslo noen lærere for å håndtere tidspresset ved gjennomføring av programmet?",
+    "grounding": "sources-and-answer",
+    "expected": {
+     "sources": [
+      {
+       "document": "kudos:ffad12a3-c8f7-4204-b6dc-c1edbb3e7c5b",
+       "page": 29
+      }
+     ],
+     "anyPages": false,
+     "referenceAnswer": "Å legge inn vikartimer.",
+     "evidence": "Noen lærere foreslår at vikartimer kan legges inn fordi mange må ta egne timer i bruk, slik at VÆR røykFRI går utover andre fag."
+    },
+    "tags": [
+     "Evaluering",
+     "2000-2009",
+     "specific"
+    ]
+   }
+  ]
+ }
+}
