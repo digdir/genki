@@ -7233,7 +7233,12 @@
                                 properties: {
                                   id: {
                                     type: 'string',
-                                    enum: ['claim-support', 'cell-support', 'trajectory'],
+                                    enum: [
+                                      'claim-support',
+                                      'cell-support',
+                                      'trajectory',
+                                      'research',
+                                    ],
                                   },
                                   model: { type: 'string', minLength: 1 },
                                 },
@@ -7305,6 +7310,108 @@
                                         type: 'object',
                                         propertyNames: { type: 'string' },
                                         additionalProperties: {},
+                                      },
+                                      research: {
+                                        type: 'object',
+                                        properties: {
+                                          scope: {
+                                            type: 'object',
+                                            properties: {
+                                              types: {
+                                                type: 'array',
+                                                items: { type: 'string', minLength: 1 },
+                                              },
+                                              years: {
+                                                type: 'object',
+                                                properties: {
+                                                  from: {
+                                                    type: 'integer',
+                                                    minimum: -9007199254740991,
+                                                    maximum: 9007199254740991,
+                                                  },
+                                                  to: {
+                                                    type: 'integer',
+                                                    minimum: -9007199254740991,
+                                                    maximum: 9007199254740991,
+                                                  },
+                                                },
+                                                additionalProperties: false,
+                                              },
+                                              orgs: {
+                                                type: 'array',
+                                                items: { type: 'string', minLength: 1 },
+                                              },
+                                            },
+                                            additionalProperties: false,
+                                          },
+                                          gold: {
+                                            minItems: 1,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                document: { type: 'string', minLength: 1 },
+                                                copies: {
+                                                  type: 'array',
+                                                  items: { type: 'string', minLength: 1 },
+                                                },
+                                                title: { type: 'string', minLength: 1 },
+                                                type: { type: 'string', minLength: 1 },
+                                                year: {
+                                                  type: 'integer',
+                                                  minimum: -9007199254740991,
+                                                  maximum: 9007199254740991,
+                                                },
+                                                org: { type: 'string', minLength: 1 },
+                                                inScope: { type: 'boolean' },
+                                              },
+                                              required: ['document', 'title'],
+                                              additionalProperties: false,
+                                            },
+                                          },
+                                          tempting: {
+                                            default: [],
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                document: { type: 'string', minLength: 1 },
+                                                copies: {
+                                                  type: 'array',
+                                                  items: { type: 'string', minLength: 1 },
+                                                },
+                                                title: { type: 'string', minLength: 1 },
+                                                type: { type: 'string', minLength: 1 },
+                                                year: {
+                                                  type: 'integer',
+                                                  minimum: -9007199254740991,
+                                                  maximum: 9007199254740991,
+                                                },
+                                                org: { type: 'string', minLength: 1 },
+                                                inScope: { type: 'boolean' },
+                                                why: { type: 'string', minLength: 1 },
+                                              },
+                                              required: ['document', 'title', 'why'],
+                                              additionalProperties: false,
+                                            },
+                                          },
+                                          keyFacts: {
+                                            minItems: 1,
+                                            maxItems: 6,
+                                            type: 'array',
+                                            items: {
+                                              type: 'object',
+                                              properties: {
+                                                fact: { type: 'string', minLength: 1 },
+                                                pattern: { type: 'string' },
+                                              },
+                                              required: ['fact', 'pattern'],
+                                              additionalProperties: false,
+                                            },
+                                          },
+                                        },
+                                        required: ['scope', 'gold', 'keyFacts'],
+                                        additionalProperties: false,
                                       },
                                     },
                                     additionalProperties: false,

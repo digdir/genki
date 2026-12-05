@@ -554,6 +554,51 @@ describe('evaluators a test set turns on', () => {
     expect(stored?.run.provenance.judges).toContain(`judge:claim-support@1+${judgeId}`);
   });
 
+  it('runs the research checks on a test set that turns them on, without a judge model', async () => {
+    const env = await boot();
+    await env.platform.evalStores.testSets.put(
+      parseTestSet({
+        ...withEvaluators,
+        spec: {
+          ...withEvaluators.spec,
+          evaluators: [{ id: 'research' }],
+          cases: [
+            {
+              id: 'r',
+              split: 'validation',
+              input: 'Hva sier evalueringene om fristen?',
+              type: 'criteria',
+              expected: {
+                criteria: { criteria: 'Oppgir fristen' },
+                research: {
+                  scope: { types: ['Evaluering'] },
+                  gold: [{ document: 'kudos:a', title: 'Evaluering A', type: 'Evaluering' }],
+                  keyFacts: [{ fact: 'Fristen er 1. mai', pattern: '(?i)1\\. mai' }],
+                },
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const started = await env.send('POST', `${services}/eval-runs`, 'kari', {
+      testSet: 'svar-belegg',
+    });
+    await env.settled();
+    const stored = await env.platform.evalStores.runs.get(String(started.body.id));
+    const scores = stored?.run.results[0]?.scores ?? [];
+
+    expect(scores.find((s) => s.metric === 'research.delivered')).toMatchObject({
+      state: 'scored',
+    });
+    expect(scores.find((s) => s.metric === 'research.document-recall')).toMatchObject({
+      state: 'scored',
+      value: 0,
+    });
+    expect(scores.find((s) => s.metric === 'judge.claim-support')).toBeUndefined();
+  });
+
   it('fails claim support when the judge model the test set names is not one the tenant may use', async () => {
     const env = await boot();
     await env.platform.evalStores.testSets.put({
