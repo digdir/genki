@@ -32,6 +32,7 @@ export interface PlacedBlock {
   /** The Block definition it pins, `<publisher>/<id>@<version>` (ADR 0067). */
   ref?: string | undefined;
   slots?: Readonly<Record<string, readonly unknown[]>> | undefined;
+  research?: { technique: string; preset: string; monthlyKr: number } | undefined;
 }
 
 /** What the builder edits, and what could be stored as a frontend definition (V2-0006). */
@@ -260,7 +261,9 @@ export const withSetting = (
         Object.entries(p.settings ?? {}).filter(([key]) => key !== option),
       );
       const settings = value === spec.default ? rest : { ...rest, [option]: value };
-      return Object.keys(settings).length > 0 ? { block: id, settings } : { block: id };
+      const kept: PlacedBlock = { ...p, settings: undefined };
+      delete kept.settings;
+      return Object.keys(settings).length > 0 ? { ...kept, settings } : kept;
     });
   return { ...state, layout: { ...state.layout, zones: zoneMap } };
 };

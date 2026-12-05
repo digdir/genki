@@ -1,7 +1,7 @@
 import { inputFieldsSchema, type CapabilityDescriptor } from '@genai/contracts';
 import type { Capability } from '@genai/kernel';
 import { resolvePrompts, type PromptFiles } from './prompts.js';
-import { chatFollowUpsOn } from './service-interface.js';
+import { chatFollowUpsOn, chatResearchOf } from './service-interface.js';
 import {
   bindingModelsOf,
   decisionModelOf,
@@ -168,4 +168,49 @@ export const toCapabilities = (
       ...(spec.visibility === 'internal' ? { internal: true as const } : {}),
     };
   });
+};
+
+export const researchSuffix = '.research';
+
+export const researchCapabilityOf = (
+  definition: ServiceDefinition,
+  version: number,
+  base: string,
+  files: PromptFiles = {},
+): Capability | undefined => {
+  const research = chatResearchOf(definition.spec.interface?.layout);
+  if (!research) return undefined;
+  const [compiled] = toCapabilities(
+    {
+      ...definition,
+      spec: {
+        ...definition.spec,
+        variants: [
+          {
+            id: 'research',
+            strategy: {
+              id: 'step-flow',
+              version: 1,
+              config: { flow: research.technique, preset: research.preset },
+            },
+            chat: false,
+            aliases: [],
+            overrides: {},
+          },
+        ],
+      },
+    },
+    version,
+    files,
+  );
+  if (!compiled) return undefined;
+  const descriptor = compiled.capability.descriptor;
+  return {
+    ...compiled.capability,
+    descriptor: {
+      ...descriptor,
+      id: `${base}${researchSuffix}@${version}`,
+      title: `${definition.metadata.name ?? definition.metadata.id} (research)`,
+    },
+  };
 };

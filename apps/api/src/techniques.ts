@@ -24,6 +24,7 @@ import {
   type ValidationError,
   type Variant,
   variantModelOf,
+  chatResearchOf,
 } from '@genai/definitions';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -172,6 +173,14 @@ const bindingsOf = (spec: ServiceDefinition['spec']) => {
         variants: [v],
       });
   });
+  const research = chatResearchOf(spec.interface?.layout);
+  if (research)
+    out.push({
+      flow: research.technique,
+      config: { flow: research.technique, preset: research.preset },
+      path: research.path,
+      variants: [],
+    });
   return out;
 };
 
@@ -993,7 +1002,9 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
         ),
       );
       const refused = [...fromPreset].filter((model) =>
-        binding.variants.some((v) => !grantedModels(d.spec, v).has(model)),
+        (binding.variants.length ? binding.variants : ['default']).some(
+          (v) => !grantedModels(d.spec, v).has(model),
+        ),
       );
       for (const model of refused)
         problems.push({

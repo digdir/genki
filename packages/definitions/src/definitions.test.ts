@@ -11,6 +11,7 @@ import {
   parseBlockRef,
   platformSettings,
   resolveSetting,
+  researchCapabilityOf,
   resolveSettings,
   serviceDataLocation,
   strategyKey,
@@ -1774,6 +1775,49 @@ describe('a service interface (spec.interface)', () => {
     expect(configOf({ followUps: true })).toMatchObject({ followUps: true });
     expect(configOf({ followUps: false })).not.toHaveProperty('followUps');
     expect(configOf({})).not.toHaveProperty('followUps');
+  });
+
+  it('binds deep research to the chat block with a technique, a preset and a monthly cap per login', () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const definition = validateServiceOrThrow(
+      withLayout({ zones: { ...layout.zones, main: [{ block: 'chat', research }] } }),
+      plugins,
+    );
+
+    expect(flowUsesOf(definition.spec)).toContainEqual({
+      flow: 'deep-research@1',
+      path: 'spec.interface.layout.zones.main[0].research.technique',
+    });
+    const turn = researchCapabilityOf(definition, 3, '991825827/kunnskapsassistenten/default');
+    expect(turn?.descriptor.id).toBe('991825827/kunnskapsassistenten/default.research@3');
+    expect(turn?.strategy).toEqual({ id: 'step-flow', version: '1' });
+    expect(turn?.config).toMatchObject({
+      strategy: { flow: 'deep-research@1', preset: 'standard' },
+    });
+  });
+
+  it('refuses research on any block but chat, and research without a monthly cap', () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    expect(
+      errorsOf(withLayout({ zones: { ...layout.zones, main: [{ block: 'sources', research }] } })),
+    ).not.toEqual([]);
+    expect(
+      errorsOf(
+        withLayout({
+          zones: {
+            ...layout.zones,
+            main: [
+              { block: 'chat', research: { technique: 'deep-research@1', preset: 'standard' } },
+            ],
+          },
+        }),
+      ),
+    ).not.toEqual([]);
+  });
+
+  it('runs no research turn when the chat block has none', () => {
+    const definition = validateServiceOrThrow(withLayout({}), plugins);
+    expect(researchCapabilityOf(definition, 1, 'x/y/default')).toBeUndefined();
   });
 
   it('holds a layout whose texts are one wording or one per language, bokmål and English', () => {

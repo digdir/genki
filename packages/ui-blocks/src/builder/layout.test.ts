@@ -195,6 +195,19 @@ describe('Approach in both its zones', () => {
     expect(back.layout.zones.secondary).toEqual([{ block: 'approach' }]);
   });
 
+  it("keeps the chat block's deep research binding when one of its settings changes", () => {
+    const research = { technique: 'deep-research@1', preset: 'standard', monthlyKr: 50 };
+    const state = {
+      ...empty,
+      layout: {
+        ...empty.layout,
+        zones: { ...empty.layout.zones, main: [{ block: 'chat' as const, research }] },
+      },
+    };
+    const changed = withSetting(state, 'chat', 'followUps', true);
+    expect(changed.layout.zones.main.find((p) => p.block === 'chat')?.research).toEqual(research);
+  });
+
   it('reads a saved layout with Approach in one zone as it did before', () => {
     const card = saved({ main: [{ block: 'approach' }, { block: 'chat' }] });
     const tool = saved({ main: [{ block: 'chat' }], secondary: [{ block: 'approach' }] });

@@ -209,6 +209,27 @@ describe('guests of hosted apps in Postgres', () => {
     expect(await store.removeGuest(TENANT, 'erase-app', joined.id, at)).toBeUndefined();
   });
 
+  it('deletes what a guest spent on deep research when the guest is removed, one by one or all at once', async () => {
+    const store = stores.appGuests;
+    const spendKey = (g: { issuer: string; personKey: string }) =>
+      JSON.stringify(['guest', g.issuer, g.personKey]);
+    const one = await store.join(guest({ client: 'research-app' }));
+    const two = await store.join(guest({ client: 'research-app' }));
+    const three = await store.join(guest({ client: 'research-app' }));
+    for (const g of [one, two, three])
+      await stores.researchSpend.add(TENANT, 'ka', spendKey(g), '2026-12-01', 2_000_000);
+
+    await store.removeGuest(TENANT, 'research-app', one.id, at);
+    expect(await stores.researchSpend.spent(TENANT, 'ka', spendKey(one), '2026-12-01')).toBe(0);
+    expect(await stores.researchSpend.spent(TENANT, 'ka', spendKey(two), '2026-12-01')).toBe(
+      2_000_000,
+    );
+
+    await store.removeGuests(TENANT, 'research-app', at);
+    for (const g of [two, three])
+      expect(await stores.researchSpend.spent(TENANT, 'ka', spendKey(g), '2026-12-01')).toBe(0);
+  });
+
   it('deletes invites that expired unused', async () => {
     const store = stores.appGuests;
     const made = invite({ client: 'sweep-app' });

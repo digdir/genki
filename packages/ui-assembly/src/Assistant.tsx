@@ -796,6 +796,7 @@ const AssistantBody = ({
             // scroll margin as tall as it, as kunnskapsassistenten does.
             sticky={!start && !inPanel}
             fieldRef={a.fieldRef}
+            research={a.research ? { on: a.research.on, onChange: a.research.set } : undefined}
             // «+» for files, only when the service takes them (#1170).
             attachments={a.attachments}
             // The dev-chat boards' field, named as they name it: on the start page the big field

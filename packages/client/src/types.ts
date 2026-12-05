@@ -172,6 +172,7 @@ export interface AskRequest {
   /** The earlier answer this turn rewrites (`genai_refine`); needs `conversationId`. */
   refine?: RefineRequest;
   followUps?: boolean;
+  research?: boolean;
 }
 
 export type Step = {

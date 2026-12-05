@@ -368,6 +368,7 @@ export const createClient = (options: ClientOptions) => {
     ...(request.plan ? { genai_plan: request.plan } : {}),
     ...(request.refine ? { genai_refine: request.refine } : {}),
     ...(request.followUps ? { genai_follow_ups: true } : {}),
+    ...(request.research ? { genai_research: true } : {}),
     ...extra,
   });
 

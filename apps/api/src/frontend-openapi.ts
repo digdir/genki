@@ -346,6 +346,12 @@ const ChatRequest = z
       .describe(
         'Ask for two or three follow-up questions under the answer, when the service offers them (ADR 0090).',
       ),
+    genai_research: z
+      .boolean()
+      .optional()
+      .describe(
+        "Run this one question with the deep research technique the service's owner bound to the chat block (`research` in `spec.interface.layout`). The server takes the technique and preset from the service definition only. Refused with `research_off` when the service has none, and with 429 `research_limit_reached` once the login has spent the owner's monthly kroner cap for the service.",
+      ),
     genai_documents: z
       .array(z.object({ name: z.string(), media_type: z.string(), data: z.string() }))
       .optional(),
@@ -605,13 +611,14 @@ export const frontendRoutes: RouteConfig[] = [
         },
       },
       400: v1Error(
-        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable',
+        'invalid_input, invalid_filters, invalid_version, invalid_documents, missing_model, missing_messages, invalid_messages, conversations_unavailable, invalid_research, research_off',
       ),
       401: v1Error('Invalid or missing credentials'),
       403: v1Error('The credential may not reach the service or dataset'),
       404: v1Error('model_not_found, agent_not_found, conversation_not_found'),
       409: v1Error('version_not_found'),
       413: v1Error('document_too_large, request_too_large'),
+      429: v1Error('research_limit_reached'),
       415: v1Error('unsupported_document_type'),
       422: v1Error('document_encrypted, document_no_text, document_too_long'),
       503: v1Error('service_paused'),

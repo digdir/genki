@@ -10,6 +10,33 @@ import {
 const spec = { riskClass: 'limited', model: { primary: 'foundry-openai/gpt-5.6-terra' } };
 
 describe('the subject a test run and a publish share', () => {
+  it("changes with the chat block's research technique or preset, so earlier runs do not count for it", () => {
+    const withResearch = (preset: string, monthlyKr = 50) => ({
+      ...spec,
+      interface: {
+        layout: {
+          version: 1,
+          zones: {
+            primary: [],
+            main: [
+              { block: 'chat', research: { technique: 'deep-research@1', preset, monthlyKr } },
+            ],
+            secondary: [],
+          },
+        },
+      },
+    });
+    expect(definitionSubject(withResearch('standard'))).not.toBe(definitionSubject(spec));
+    expect(definitionSubject(withResearch('bred'))).not.toBe(
+      definitionSubject(withResearch('standard')),
+    );
+    expect(answerSubject(withResearch('bred'))).not.toBe(answerSubject(withResearch('standard')));
+    expect(definitionSubject(withResearch('standard', 80))).toBe(
+      definitionSubject(withResearch('standard')),
+    );
+    expect(definitionSubject({ ...spec, interface: { icon: 'x' } })).toBe(definitionSubject(spec));
+  });
+
   it('ignores who confirmed the risk class and when, which publishing rewrites', () => {
     const draft = {
       ...spec,

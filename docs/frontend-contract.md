@@ -443,6 +443,14 @@ Show the plan so the user can change, remove or add a sub-question and change th
 - Without `conversation_id`, or with an unknown `ask`, it answers `400 invalid_refine`; an answer the caller's conversation does not hold, or a conversation of another service, answers `404 answer_not_found`.
 - To regenerate a plan or refine turn, send its `genai_plan` or `genai_refine` again. The stored user message keeps them in `input.plan` and `input.refine`.
 
+### Deep research for one question
+
+A service's owner can bind a deep research technique to Chat: `research: { technique, preset, monthlyKr }` on the chat block in `spec.interface.layout`. A frontend that sees it shows a «Dyp research» chip in the composer, on for the next question only, and sends that question with `"genai_research": true`.
+
+- The server runs the technique and preset the definition names, for that turn only, in the same conversation. Nothing the caller sends chooses them.
+- A service without `research` answers `400 research_off`. Once the login has spent `monthlyKr` kroner on research for the service this calendar month (UTC), it answers `429 research_limit_reached`; show that the month's deep research is used up and let the reader ask without it.
+- Spend is counted from the priced model calls of research runs, per login, service and month. A run already started finishes even if it goes over.
+
 ### Suggested follow-up questions
 
 A service can end an answer with two or three questions the reader may ask next, written from the answer and its sources (ADR 0090). Its owner turns them on with Chat's «Foreslå oppfølgingsspørsmål» (`followUps` in `spec.interface.layout`); a frontend asks for them per question with `"genai_follow_ups": true`. Without both, none are written and nothing is spent.
@@ -577,7 +585,7 @@ await platform.facets({ tenant: 'digdir', datasetConfigKey: 'kudos', fields: ['o
 await platform.feedback({ taskId: answer.taskId!, rating: 'up' });
 ```
 
-`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
+`platform.stream(request, { steps: true })` returns an async iterator of `task`, `conversation`, `text`, `retract`, `step`, `reasoning`, `sources`, `follow-ups` and `done` events. `followUps: true` on the request sends `genai_follow_ups`, and the answer carries them as `followUps`. `research: true` sends `genai_research`. Errors are `ApiError` with `status`, `code` and `fieldErrors`. In a browser, pass `token: () => getAnsattportenToken()` instead of `apiKey`.
 
 `platform.cancel(taskId)` stops a run, as in Stopping a run, and answers `{ taskId, status }`. `platform.stream` yields the run's id first, as a `task` event, so a stream can be stopped while it runs.
 

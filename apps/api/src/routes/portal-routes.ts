@@ -764,12 +764,15 @@ export const registerPortalRoutes = <E extends Env, S extends Schema, B extends 
     (await deps.definitions.capabilities()).filter((c) => c.service.tenant === tenant);
 
   const serviceOf = (caps: CompiledCapability[], capabilityId: string) => {
-    const unpinned = capabilityId.replace(/@\d+$/, '');
+    const unpinned = capabilityId.replace(/@\d+$/, '').replace(/\.research$/, '');
     return caps.find((c) => c.capability.descriptor.id === unpinned)?.service.id ?? capabilityId;
   };
 
   const environmentOf = (t: Task) =>
-    t.service.environment ?? (/@\d+$/.test(t.service.capability.id) ? null : 'prod');
+    t.service.environment ??
+    (/@\d+$/.test(t.service.capability.id) && !/\.research@\d+$/.test(t.service.capability.id)
+      ? null
+      : 'prod');
 
   const withoutHiddenServiceKeys = async (tenant: string) =>
     shownKeys(deps.definitions, tenant, await deps.apiKeys.list(tenant));
