@@ -1257,6 +1257,7 @@ const stortinget = db
       store: db.stortinget,
       guard: stateRegisterGuard(),
       log,
+      ...(stortingetLease ? { held: () => stortingetLease.held } : {}),
     })
   : undefined;
 const stortingetNightly = stortinget

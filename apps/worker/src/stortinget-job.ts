@@ -15,6 +15,8 @@ export interface StortingetJobDeps {
   log: (msg: string, extra?: Record<string, unknown>) => void;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  /** Whether this replica still holds the lease: a sync stops before its next call once it doesn't. */
+  held?: () => boolean;
 }
 
 export const onStortingetStale =
@@ -23,7 +25,7 @@ export const onStortingetStale =
     log('stortinget stale', { ...sync });
 
 /**
- * One sync at a time in this process: the first fill from 2011-2012 takes hours (about 47 minutes
+ * One sync at a time in this process: the first fill from 2011-2012 takes hours (about 51 minutes
  * a session at Stortinget's 100 calls a minute), so a night that comes while it runs is skipped.
  */
 export const stortingetJob = (deps: StortingetJobDeps) => {
@@ -42,10 +44,16 @@ export const stortingetJob = (deps: StortingetJobDeps) => {
         now: deps.now ?? (() => new Date()),
         ...(deps.sleep ? { sleep: deps.sleep } : {}),
         ...(missingOnly ? { missingOnly } : {}),
+        ...(deps.held ? { held: deps.held } : {}),
         onStale: onStortingetStale(deps.log),
         onSession: (session, r) => deps.log('stortinget session', { session, ...r }),
       });
-      deps.log('stortinget', result.ok ? { read: result.read } : { error: result.error });
+      deps.log(
+        'stortinget',
+        result.ok
+          ? { read: result.read, ...(result.failed ? { failed: result.failed } : {}) }
+          : { error: result.error },
+      );
     } finally {
       running = false;
     }

@@ -114,6 +114,8 @@ export type QuestionHit = Pick<
 export interface StortingetFound {
   cases?: { total: number; hits: CaseHit[] };
   questions?: { total: number; hits: QuestionHit[] };
+  /** The words hold nothing to search for, such as only stopwords: nothing was searched. */
+  noWords?: true;
 }
 
 /** Where the platform keeps the copy. A session's read is applied in one transaction. */
@@ -143,14 +145,18 @@ const wordsOf = (text: string) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 /** A rough Norwegian stem for the memory store: Postgres' norwegian dictionary does it properly. */
 const stem = (word: string) => word.replace(/(ene|ane|er|en|et|a|e)$/u, '') || word;
 
+const alternativesOf = (query: string) =>
+  query
+    .split(/\s+or\s+/i)
+    .map((alternative) => wordsOf(alternative.replace(/"/g, ' ')).map(stem))
+    .filter((alternative) => alternative.length > 0);
+
 /** Alternatives joined by OR; each alternative's words must all be there. */
 export const matchesWords = (query: string, text: string): boolean => {
   const own = wordsOf(text).map(stem);
-  return query
-    .split(/\s+or\s+/i)
-    .map((alternative) => wordsOf(alternative.replace(/"/g, ' ')).map(stem))
-    .filter((alternative) => alternative.length > 0)
-    .some((alternative) => alternative.every((w) => own.some((o) => o.startsWith(w))));
+  return alternativesOf(query).some((alternative) =>
+    alternative.every((w) => own.some((o) => o.startsWith(w))),
+  );
 };
 
 const contains = (value: string | undefined | null, part: string) =>
@@ -200,6 +206,8 @@ export class MemoryStortinget implements StortingetStore {
   }
 
   async find(query: StortingetFind): Promise<StortingetFound> {
+    if (query.words !== undefined && alternativesOf(query.words).length === 0)
+      return { noWords: true };
     const inSession = (session: string) => !query.sessions || query.sessions.includes(session);
     const found: StortingetFound = {};
     if (query.kinds.includes('case')) {

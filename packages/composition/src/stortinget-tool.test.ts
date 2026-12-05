@@ -38,6 +38,7 @@ type Answer = Record<string, unknown> & {
   case?: Record<string, unknown> & { votes: Record<string, unknown>[] };
   question?: Record<string, unknown>;
   note?: string;
+  not_stored?: string[];
 };
 
 /** The store as the worker leaves it: 2024-2025, 2025-2026 and the new 2026-2027 stored. */
@@ -247,5 +248,43 @@ describe('the stortinget tool', () => {
 
     expect(either.questions?.hits.map((h) => h.number).sort()).toEqual([1501, 3234]);
     expect(inAnswer.questions?.hits.map((h) => h.number)).toEqual([1501]);
+  });
+  it('find without a session names a session missing inside the stored range as no data', async () => {
+    const data = twoSessions();
+    delete data.sessions['2025-2026'];
+    const { answer, call } = await synced(data);
+
+    const found = await answer({ action: 'find', words: 'KI' });
+    const notFound = await call({ action: 'case', id: 999999 });
+
+    expect(found.period).toEqual({ from: '2024-2025', to: '2026-2027' });
+    expect(found.not_stored).toEqual(['2025-2026']);
+    expect(found.note).toMatch(/no data for 2025-2026/);
+    expect(textOf(notFound)).toMatch(/2025-2026 not stored/);
+  });
+
+  it('says per kind what find searches, and that only answered written questions are listed', () => {
+    const { description } = stortingetTool({ store: new MemoryStortinget() });
+
+    expect(description).toMatch(/case's title, short title, reference and decision in short/);
+    expect(description).toMatch(/written question's title, question and answer/);
+    expect(description).toMatch(/only answered written questions/i);
+    expect(description).not.toMatch(/in the title, the question or the answer/);
+  });
+
+  it('tells the model to add nynorsk forms as OR alternatives, since Stortinget writes bokmål and nynorsk', () => {
+    const { description } = stortingetTool({ store: new MemoryStortinget() });
+
+    expect(description).toMatch(/bokmål and nynorsk/);
+    expect(description).toMatch(/tjenester OR tenester/);
+  });
+
+  it('refuses words with nothing to search for, such as only stopwords, rather than saying nothing matches', async () => {
+    const { call } = await synced();
+
+    const refused = await call({ action: 'find', words: '?!' });
+
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toMatch(/no word to search for/);
   });
 });
