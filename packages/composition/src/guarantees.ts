@@ -12,6 +12,7 @@ import {
   type Usage,
 } from '@genai/contracts';
 import {
+  bindingOverridesOf,
   compileTechnique,
   isTechnique,
   type CompiledTechnique,
@@ -63,6 +64,7 @@ const boundTechnique = async (
     flow,
     strategy.preset as string | undefined,
     strategy.fills as Record<string, string> | undefined,
+    bindingOverridesOf(strategy),
   );
   if (!compiled.ok)
     throw new KernelError(

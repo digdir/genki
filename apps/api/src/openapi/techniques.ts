@@ -83,6 +83,25 @@ const Origin = z
     description: 'The Digdir technique this one was copied from',
   });
 
+const Budget = z.object({
+  searches: z.number().int().positive().optional(),
+  reads: z.number().int().positive().optional(),
+  readChars: z.number().int().positive().optional(),
+  seconds: z.number().int().min(10).max(600).optional(),
+});
+
+const Limits = z
+  .object({
+    maxTokens: z.number().int().positive().optional(),
+    citeBy: z.array(z.enum(['document', 'excerpt'])).optional(),
+    sayWhenCut: z.boolean().optional(),
+    budget: Budget.optional(),
+  })
+  .openapi('TechniqueLimits', {
+    description:
+      'What a service binding may change in the answer settings, and the most it may set. Absent: not changeable',
+  });
+
 const Technique = z
   .object({
     id: z.string(),
@@ -105,6 +124,7 @@ const Technique = z
     origin: Origin.optional(),
     slots: z.array(z.string()).openapi({ description: 'The open slots a service may fill' }),
     presets: z.array(Preset),
+    limits: Limits.optional(),
     testSets: z.array(z.string()),
     usedBy: z
       .array(ServiceUse)
@@ -161,10 +181,42 @@ const Fills = z.record(z.string(), z.string()).openapi({
   example: { verifier: 'verify-claims-final@1' },
 });
 
+const BindingAnswer = z
+  .object({
+    maxTokens: z.number().int().positive().optional(),
+    citeBy: z.enum(['document', 'excerpt']).optional(),
+    sayWhenCut: z.boolean().optional(),
+    budget: Budget.optional(),
+  })
+  .openapi('TechniqueBindingAnswer', {
+    description: 'Answer settings for every agent@2 step, within the technique limits',
+  });
+
+const BindingModels = z
+  .record(z.enum(['synthesis', 'planner', 'judge', 'verifier']), z.string())
+  .openapi({
+    description: 'Model per role for this binding; each must be a model the service names',
+    example: { verifier: 'foundry-openai/gpt-5.4-mini' },
+  });
+
+const bindingFields = {
+  serviceInstructions: z.string().optional().openapi({
+    description:
+      "The service's instructions, added after the technique's own on every agent@2 step and the answer writer",
+  }),
+  answer: BindingAnswer.optional(),
+  models: BindingModels.optional(),
+};
+
 const Compiled = z
   .object({
     config: z
-      .object({ flow: z.string(), preset: z.string().optional(), fills: Fills.optional() })
+      .object({
+        flow: z.string(),
+        preset: z.string().optional(),
+        fills: Fills.optional(),
+        ...bindingFields,
+      })
       .openapi({ description: 'What a service puts in its step-flow strategy config' }),
     preset: Preset,
     fills: Fills.openapi({ description: 'The fill of every open slot, given or default' }),
@@ -380,6 +432,7 @@ export const techniqueRoutes: RouteConfig[] = [
           owner: z.enum(['digdir', 'own']).optional(),
           preset: z.string().optional(),
           fills: Fills.optional(),
+          ...bindingFields,
         }),
       ),
     },
@@ -388,7 +441,9 @@ export const techniqueRoutes: RouteConfig[] = [
       400: problem('The body could not be read'),
       ...reads,
       413: problem('urn:genai:problem:definition-too-large: the body is over 4 MiB'),
-      422: problem('The preset or a fill is not one the technique takes, or not honoured yet'),
+      422: problem(
+        'The preset, a fill or an answer setting is not one the technique takes, or not honoured yet',
+      ),
     },
   }),
 ];

@@ -14,10 +14,14 @@ import {
 } from '@genai/contracts';
 import {
   agentBlockRef,
+  bindingOverridesOf,
   compileTechnique,
   flowSettingsWithDefaults,
   isTechnique,
+  subflowOverrides,
+  takesBindingKeys,
   techniqueBindingShape,
+  type BindingOverrides,
   type CompiledTechnique,
   type FlowStep,
   type SlotFills,
@@ -114,8 +118,9 @@ export const resolveTechnique = (
   flow: StepFlowDefinition,
   preset?: string,
   fills?: SlotFills,
+  overrides?: BindingOverrides,
 ): CompiledTechnique => {
-  const compiled = compileTechnique(flow, preset, fills);
+  const compiled = compileTechnique(flow, preset, fills, overrides);
   if (!compiled.ok)
     throw new Error(
       `technique ${flow.metadata.id} cannot run: ${compiled.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
@@ -572,7 +577,12 @@ class Runner {
   private asTechnique(flow: StepFlowDefinition, fills: SlotFills | undefined): StepFlowDefinition {
     const open = new Set(flow.spec.technique?.slots ?? []);
     const own = Object.fromEntries(Object.entries(fills ?? {}).filter(([slot]) => open.has(slot)));
-    const compiled = resolveTechnique(flow, undefined, own);
+    const compiled = resolveTechnique(
+      flow,
+      undefined,
+      own,
+      subflowOverrides(flow, bindingOverridesOf(this.strategy)),
+    );
     return { ...flow, spec: { ...flow.spec, steps: compiled.steps } };
   }
 }
@@ -598,10 +608,10 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
     const strategy = config.strategy;
     const found = await options.flows(strategy.flow, config.model?.tenant ?? ctx.tenant);
     if (!found) throw new Error(`no step flow ${strategy.flow}`);
-    if (!isTechnique(found) && (strategy.preset !== undefined || strategy.fills !== undefined))
-      throw new Error(`${strategy.flow} is not a technique, so it takes no preset or fills`);
+    if (!isTechnique(found) && takesBindingKeys(strategy))
+      throw new Error(`${strategy.flow} is not a technique, so it takes no technique binding`);
     const technique = isTechnique(found)
-      ? resolveTechnique(found, strategy.preset, strategy.fills)
+      ? resolveTechnique(found, strategy.preset, strategy.fills, bindingOverridesOf(strategy))
       : undefined;
     const flow = technique ? { ...found, spec: { ...found.spec, steps: technique.steps } } : found;
     const presetSettings = Object.fromEntries(
