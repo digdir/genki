@@ -13,7 +13,7 @@ spec:
       splitMaxLength: 4000
     minimumLength: 1
     maximumLength: 4000
-  # About 650 acts are skipped with a reason, which is no failure; a failure is an error CELLAR gave.
+  # About 650 acts are skipped with a reason, which is no failure; any error an index job ends with is one.
   maxDocumentFailures: 1000
   schedule: daily
   enabled: true
