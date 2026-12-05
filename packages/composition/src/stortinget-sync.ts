@@ -50,7 +50,7 @@ export interface StortingetSyncDeps {
   onStale?: (sync: StortingetSync) => void;
   onSession?: (session: string, result: { ok: boolean; error?: string }) => void;
   /** False once this replica has lost the lease: the sync stops before its next call. */
-  held?: () => boolean;
+  held?: () => boolean | Promise<boolean>;
 }
 
 /** The lease was lost: another replica may start a sync of its own. */
@@ -72,7 +72,7 @@ const stortingetClient = (deps: Pick<StortingetSyncDeps, 'guard' | 'now' | 'slee
     for (let attempt = 0; ; attempt += 1) {
       const wait = last + callGapMs - deps.now().getTime();
       if (wait > 0) await sleep(wait);
-      if (deps.held && !deps.held()) throw new LeaseLost();
+      if (deps.held && !(await deps.held())) throw new LeaseLost();
       last = deps.now().getTime();
       const response = await deps.guard.request([{ host: stortingetHost, port: 443 }], url, {
         method: 'GET',

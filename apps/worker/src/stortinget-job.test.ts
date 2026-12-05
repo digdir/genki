@@ -3,20 +3,24 @@ import { fakeTime, stortingetGuard, twoSessions } from '@genai/composition/stort
 import { describe, expect, it } from 'vitest';
 import { stortingetJob } from './stortinget-job.js';
 
-const setup = (failing: () => boolean, held?: () => boolean) => {
+const setup = (
+  failing: () => boolean,
+  lease?: { readonly held?: boolean; tryAcquire(): Promise<boolean> },
+  data = twoSessions(),
+) => {
   const lines: { msg: string; extra?: Record<string, unknown> }[] = [];
   const time = fakeTime();
   const store = new MemoryStortinget();
   const job = stortingetJob({
     configEntries: new InMemoryConfigEntryStore(),
     store,
-    guard: stortingetGuard(twoSessions(), (url) =>
+    guard: stortingetGuard(data, (url) =>
       failing() && url.includes('sesjoner') ? { status: 503 } : undefined,
     ).guard,
     log: (msg, extra) => lines.push({ msg, ...(extra ? { extra } : {}) }),
     now: time.now,
     sleep: time.sleep,
-    ...(held ? { held } : {}),
+    ...(lease ? { lease } : {}),
   });
   return { job, lines, store };
 };
@@ -66,10 +70,7 @@ describe('the stortinget job in the worker', () => {
     expect(lines.filter((l) => l.msg === 'stortinget skipped')).toHaveLength(1);
   });
   it('stops the sync once this replica has lost the lease', async () => {
-    const { job, lines, store } = setup(
-      () => false,
-      () => false,
-    );
+    const { job, lines, store } = setup(() => false, { tryAcquire: async () => false });
 
     await job.atStart({ tryAcquire: async () => true });
 
@@ -77,5 +78,48 @@ describe('the stortinget job in the worker', () => {
     expect(lines.find((l) => l.msg === 'stortinget')?.extra).toMatchObject({
       error: expect.stringContaining('lease'),
     });
+  });
+  it('asks the lease itself before each call, so a sync goes on while the lease is confirmed though its cached held has lapsed', async () => {
+    let asked = 0;
+    const lease = {
+      held: false,
+      tryAcquire: async () => {
+        asked += 1;
+        return true;
+      },
+    };
+    const { job, store } = setup(() => false, lease);
+
+    await job.nightly();
+
+    expect((await store.sessions()).map((s) => s.session)).toEqual([
+      '2024-2025',
+      '2025-2026',
+      '2026-2027',
+    ]);
+    expect(asked).toBeGreaterThan(3);
+  });
+
+  it("logs an older session that fails its fill under the night's failed, without a failed night", async () => {
+    const data = twoSessions();
+    const lines: { msg: string; extra?: Record<string, unknown> }[] = [];
+    const time = fakeTime();
+    const job = stortingetJob({
+      configEntries: new InMemoryConfigEntryStore(),
+      store: new MemoryStortinget(),
+      guard: stortingetGuard(data, (url) =>
+        url.includes('sesjonid=2024-2025') ? { status: 503 } : undefined,
+      ).guard,
+      log: (msg, extra) => lines.push({ msg, ...(extra ? { extra } : {}) }),
+      now: time.now,
+      sleep: time.sleep,
+    });
+
+    await job.nightly();
+
+    const night = lines.find((l) => l.msg === 'stortinget')?.extra;
+    expect(night?.read).toEqual(['2026-2027', '2025-2026']);
+    expect(night?.failed).toEqual([expect.stringMatching(/^2024-2025: .*503/)]);
+    expect(lines.some((l) => l.msg === 'stortinget stale')).toBe(false);
   });
 });
