@@ -16,8 +16,9 @@ import {
   guestModes,
   loginModes,
   loginModeNotOfferedType,
-  operatorApprovalNeededType,
+  serviceNotForGuestsType,
   type AppGuestsView,
+  type AppInvite,
   type GuestLimit,
   type LoginMode,
 } from '../api/app-login';
@@ -27,6 +28,7 @@ import { useAsync } from '../hooks';
 import { useT, type PlainKey, type T } from '../i18n';
 import type { ScreenProps } from '../screen';
 import type { ClientView } from '../types';
+import './access.css';
 
 type Api = ScreenProps['api'];
 
@@ -41,8 +43,8 @@ const typeOf = (error: unknown) => (error instanceof ApiError ? error.problem?.t
 
 const failureText = (error: unknown, t: T) => {
   const type = typeOf(error);
-  if (type === operatorApprovalNeededType) return t('appLogin.needsOperator');
   if (type === loginModeNotOfferedType) return t('appLogin.notOffered');
+  if (type === serviceNotForGuestsType) return t('appLogin.notForGuests');
   return t('appLogin.failed');
 };
 
@@ -174,14 +176,17 @@ const Guests = ({
   const dateId = useId();
   const daysId = useId();
   const untilId = useId();
+  const inviteNameId = useId();
   const [ask, setAsk] = useState<{ kind: 'end' | 'remove' | 'revoke'; id: string }>();
   const [endDate, setEndDate] = useState('');
   const [inviting, setInviting] = useState(false);
   const [days, setDays] = useState('7');
   const [until, setUntil] = useState('');
+  const [inviteName, setInviteName] = useState('');
   const [daysWrong, setDaysWrong] = useState(false);
   const [link, setLink] = useState<string>();
   const nameOf = (name: string | null) => name ?? t('appLogin.unnamed');
+  const labelOf = (i: AppInvite) => i.name ?? i.reason;
   const done = () => {
     setAsk(undefined);
     onChanged();
@@ -254,7 +259,7 @@ const Guests = ({
               {ask?.id === g.id && ask.kind === 'remove' ? (
                 <ReasonAsk
                   text={t('appLogin.removeAsk', { name: nameOf(g.name) })}
-                  confirm={t('appLogin.removeNamed', { name: nameOf(g.name) })}
+                  confirm={t('appLogin.removeConfirm')}
                   danger
                   onCancel={() => setAsk(undefined)}
                   onConfirm={async (reason) => {
@@ -278,14 +283,14 @@ const Guests = ({
             {view.invites.map((i) => (
               <li key={i.id} className="access-stack">
                 <div className="member-row">
-                  <span className="strong-md">{i.reason}</span>
+                  <span className="strong-md">{labelOf(i)}</span>
                   <span className="subtle member-note">
                     {t('appLogin.expiresOn', { date: f.date(i.expiresAt) })}
                   </span>
                   <Button
                     variant="tertiary"
                     data-size="sm"
-                    aria-label={t('appLogin.revokeNamed', { reason: i.reason })}
+                    aria-label={t('appLogin.revokeNamed', { label: labelOf(i) })}
                     onClick={() => setAsk({ kind: 'revoke', id: i.id })}
                   >
                     {t('appLogin.revoke')}
@@ -293,8 +298,8 @@ const Guests = ({
                 </div>
                 {ask?.id === i.id && ask.kind === 'revoke' ? (
                   <ReasonAsk
-                    text={t('appLogin.revokeAsk', { reason: i.reason })}
-                    confirm={t('appLogin.revoke')}
+                    text={t('appLogin.revokeAsk', { label: labelOf(i) })}
+                    confirm={t('appLogin.revokeConfirm')}
                     danger
                     onCancel={() => setAsk(undefined)}
                     onConfirm={async (reason) => {
@@ -337,7 +342,11 @@ const Guests = ({
             const made = await api.appLogin.invite(
               tenant,
               client,
-              { expiresInDays: n, ...(until ? { guestEndsAt: until } : {}) },
+              {
+                expiresInDays: n,
+                ...(inviteName.trim() ? { name: inviteName.trim() } : {}),
+                ...(until ? { guestEndsAt: until } : {}),
+              },
               reason,
             );
             setInviting(false);
@@ -345,6 +354,16 @@ const Guests = ({
             onChanged();
           }}
         >
+          <Field>
+            <Label htmlFor={inviteNameId}>{t('appLogin.inviteName')}</Label>
+            <Input
+              id={inviteNameId}
+              maxLength={100}
+              autoComplete="off"
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+            />
+          </Field>
           <div className="add-person">
             <Field>
               <Label htmlFor={daysId}>{t('appLogin.validDays')}</Label>
@@ -383,6 +402,7 @@ const Guests = ({
             onClick={() => {
               setDays('7');
               setUntil('');
+              setInviteName('');
               setDaysWrong(false);
               setInviting(true);
             }}
@@ -400,14 +420,12 @@ const AppLoginPanel = ({
   tenant,
   client,
   host,
-  operator,
   onDirty,
 }: {
   api: Api;
   tenant: string;
   client: string;
   host: string | undefined;
-  operator: boolean;
   onDirty: (client: string, dirty: boolean) => void;
 }) => {
   const t = useT();
@@ -490,8 +508,7 @@ const AppLoginPanel = ({
   };
 
   const showsLimit = guestModes.includes(current.mode);
-  const offered = (mode: LoginMode) =>
-    mode === 'open' ? false : mode !== 'anyone-with-id' || operator || view.mode === mode;
+  const offered = (mode: LoginMode) => mode !== 'open';
 
   return (
     <div className="access-stack app-login">
@@ -618,7 +635,6 @@ export const AppLogin = ({
     (signal) => api.listClients(tenant, service, signal),
     [api, tenant, service],
   );
-  const [me] = useAsync((signal) => api.me(signal), [api]);
   const [dirtyIds, setDirtyIds] = useState<string[]>([]);
   const markDirty = useCallback((client: string, dirty: boolean) => {
     setDirtyIds((ids) =>
@@ -638,7 +654,6 @@ export const AppLogin = ({
   if (clients.status !== 'ready') return null;
   const hosted = clients.data.clients.filter((c) => c.definition.spec.hosted);
   if (hosted.length === 0) return null;
-  const operator = me.status === 'ready' && me.data.operator === true;
   return (
     <>
       {hosted.map((c) => (
@@ -648,7 +663,6 @@ export const AppLogin = ({
           tenant={tenant}
           client={c.definition.metadata.id}
           host={hosted.length > 1 ? hostOf(c) : undefined}
-          operator={operator}
           onDirty={markDirty}
         />
       ))}

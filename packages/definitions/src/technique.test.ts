@@ -8,6 +8,7 @@ import {
   serviceDefinition,
   stepFlowDefinition,
   techniqueGuarantees,
+  toCapabilities,
   validateDefinition,
   type PluginSchemas,
   type StepFlowDefinition,
@@ -112,15 +113,17 @@ describe('techniques', () => {
     for (const { file, value } of seeded) expect(errorsOf(value), file).toEqual([]);
   });
 
-  it('ka-svar classic compiles to the agent-loop config of Kunnskapsassistenten byte for byte', () => {
+  it('ka-svar classic compiles to the agent-loop config of Kunnskapsassistenten byte for byte, with its excerpt footnotes', () => {
     const ka = yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
-      spec: { strategy: { id: string; config: unknown } };
+      spec: { strategy: { id: string; config: Record<string, unknown> } };
     };
 
     const { agents } = compiled(technique('ka-svar'), 'thorough');
 
     expect(ka.spec.strategy.id).toBe('agent-loop');
-    expect(JSON.stringify(agents.research)).toBe(JSON.stringify(ka.spec.strategy.config));
+    expect(JSON.stringify(agents.research)).toBe(
+      JSON.stringify({ ...ka.spec.strategy.config, citeBy: 'excerpt' }),
+    );
   });
 
   it('agent@1 classic compiles to the default agent-loop config', () => {
@@ -340,5 +343,162 @@ describe('techniques', () => {
     expect(errorsOf({ ...agent, spec: { ...agent.spec, steps: [step] } })).toEqual([
       'effort fast is not something the runtime can run yet; use custom',
     ]);
+  });
+});
+
+describe('a service binding a technique', () => {
+  const instructions = 'Svar som Kunnskapsassistenten.';
+
+  it('passes the service instructions to every agent turn and the answer writer, after the technique own', () => {
+    const sparring = technique('sparring');
+    const withOwn = technique('agent');
+    firstStep(withOwn).params = { ...firstStep(withOwn).params, instructions: 'Teknikkens egne.' };
+
+    const agents = compiled(sparring, 'thorough', undefined, {
+      serviceInstructions: instructions,
+    }).agents;
+    const layered = compiled(withOwn, undefined, undefined, { serviceInstructions: instructions })
+      .agents.agent;
+
+    for (const step of ['run', 'direct'])
+      expect(agents[step]).toMatchObject({ instructions, instructionsInAnswer: true });
+    expect(layered).toMatchObject({
+      instructions: `Teknikkens egne.\n\n${instructions}`,
+      instructionsInAnswer: true,
+    });
+  });
+
+  it('keeps every language of the technique own instructions when the service adds its own', () => {
+    const perLanguage = technique('agent');
+    firstStep(perLanguage).params = {
+      ...firstStep(perLanguage).params,
+      instructions: { nb: 'Svar på bokmål.', nn: 'Svar på nynorsk.', en: 'Answer in English.' },
+    };
+
+    const { agent } = compiled(perLanguage, undefined, undefined, {
+      serviceInstructions: instructions,
+    }).agents;
+
+    expect(agent?.instructions).toEqual({
+      nb: `Svar på bokmål.\n\n${instructions}`,
+      nn: `Svar på nynorsk.\n\n${instructions}`,
+      en: `Answer in English.\n\n${instructions}`,
+    });
+  });
+
+  it('service instructions leave the guarantees as they are', () => {
+    expect(
+      compiled(technique('ka-svar'), undefined, undefined, { serviceInstructions: instructions })
+        .guarantees,
+    ).toEqual(techniqueGuarantees);
+  });
+
+  it('changes the answer settings of every agent step within the technique limits', () => {
+    const answer = {
+      maxTokens: 12000,
+      citeBy: 'document' as const,
+      sayWhenCut: true,
+      budget: { searches: 30, reads: 20, seconds: 150 },
+    };
+
+    const { agents, config } = compiled(technique('sparring'), 'fast', undefined, { answer });
+
+    for (const step of ['run', 'direct'])
+      expect(agents[step]).toMatchObject({
+        synthesisMaxTokens: 12000,
+        citeBy: 'document',
+        strictAnswers: true,
+        budget: { searches: 30, reads: 20, readChars: 16000, seconds: 150 },
+      });
+    expect(config).toMatchObject({ preset: 'fast', answer });
+  });
+
+  it('refuses an answer setting above the technique limit', () => {
+    expect(
+      compileTechnique(technique('ka-svar'), undefined, undefined, {
+        answer: { maxTokens: 50000, budget: { reads: 51 } },
+      }),
+    ).toEqual({
+      ok: false,
+      errors: [
+        {
+          path: 'answer.maxTokens',
+          message: 'answer.maxTokens may be at most 12000 for this technique',
+        },
+        {
+          path: 'answer.budget.reads',
+          message: 'answer.budget.reads may be at most 50 for this technique',
+        },
+      ],
+    });
+  });
+
+  it('refuses an answer setting the technique does not open to services', () => {
+    const result = compileTechnique(technique('agent'), undefined, undefined, {
+      answer: { maxTokens: 1000, citeBy: 'excerpt', sayWhenCut: true, budget: { seconds: 60 } },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.errors.map((e) => e.path)).toEqual([
+      'answer.maxTokens',
+      'answer.citeBy',
+      'answer.sayWhenCut',
+      'answer.budget.seconds',
+    ]);
+  });
+
+  it('a binding sets model roles over the preset models', () => {
+    const { models } = compiled(technique('sparring'), 'thorough', undefined, {
+      models: { verifier: 'foundry-openai/gpt-5.4-mini', planner: 'foundry-openai/gpt-5-mini' },
+    });
+
+    expect(models).toEqual({
+      planner: 'foundry-openai/gpt-5-mini',
+      verifier: 'foundry-openai/gpt-5.4-mini',
+    });
+  });
+
+  it('a variant binding grants its role models only when the service names them', () => {
+    const ka = yamlIn('services').find((s) => s.file === 'kunnskapsassistenten.yaml')?.value as {
+      spec: Record<string, unknown>;
+    };
+    const service = serviceDefinition.parse({
+      ...ka,
+      spec: {
+        ...ka.spec,
+        model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+        variants: [
+          'default',
+          { id: 'billig', model: 'foundry-openai/gpt-5.4-mini' },
+          {
+            id: 'teknikk',
+            strategy: {
+              id: 'step-flow',
+              version: 1,
+              config: {
+                flow: 'ka-svar@1',
+                models: { verifier: 'foundry-openai/gpt-5.4-mini', judge: 'other/model' },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const grants = (variant: string) =>
+      toCapabilities(service, 1)
+        .find((c) => c.variant === variant)
+        ?.capability.grants.filter((g) => g.port === 'model')
+        .map((g) => g.ref.id);
+
+    expect(grants('teknikk')).toContain('foundry-openai/gpt-5.4-mini');
+    expect(grants('teknikk')).not.toContain('other/model');
+    expect(grants('default')).not.toContain('foundry-openai/gpt-5.4-mini');
+  });
+
+  it('ka-svar and sparring cite by excerpt, as Kunnskapsassistenten does', () => {
+    expect(compiled(technique('ka-svar')).agents.research).toMatchObject({ citeBy: 'excerpt' });
+    for (const step of ['run', 'direct'])
+      expect(compiled(technique('sparring')).agents[step]).toMatchObject({ citeBy: 'excerpt' });
   });
 });

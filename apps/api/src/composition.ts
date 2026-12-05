@@ -189,6 +189,8 @@ import {
   sweepGuests,
   type AppGuestStore,
   type GuestRunRef,
+  guestPublishProblems,
+  guestUnfitness,
 } from './app-guests.js';
 import { guestAdminHandlers, registerGuestRoutes } from './app-guest-routes.js';
 import {
@@ -389,7 +391,13 @@ import {
 } from './building-blocks.js';
 import { publicPrice, recommendedModels, unavailableReason } from './public-models.js';
 import { engineSwitchesModule } from './engine-switches.js';
-import { definitionSubject } from './definition-subject.js';
+import {
+  abandonedSince,
+  answerSubject,
+  definitionSubject,
+  ranOn,
+  startedAfter,
+} from './definition-subject.js';
 import { runJudges } from './eval-judges.js';
 import { sinkLabels } from './sink-labels.js';
 import { knowledgeEndpointsModule } from './knowledge-endpoints.js';
@@ -463,8 +471,10 @@ import { archivedPublishRefusal } from './archived-services.js';
 import {
   allowedEnvironments,
   chooseEnvironment,
+  environmentEvents,
   environmentsOf,
   productionEnvironment,
+  serviceEnvironmentsKind,
   serviceEnvironmentsModule,
   type EnvironmentChoice,
 } from './service-environments.js';
@@ -918,6 +928,7 @@ export interface ResolverHooks {
   pauseReason?(compiled: CompiledCapability): string | undefined | Promise<string | undefined>;
   pausedByTenant?(compiled: CompiledCapability): Promise<string | undefined>;
   archived?(compiled: CompiledCapability): Promise<boolean>;
+  unfitForGuests?(compiled: CompiledCapability): Promise<boolean>;
   datasets?(compiled: CompiledCapability): string[];
   searches?(principal: Principal, compiled: CompiledCapability): ServiceDataset[];
   chat?(compiled: CompiledCapability): Promise<boolean>;
@@ -1114,6 +1125,8 @@ export const capabilityResolver = (
           code: 'version_not_found',
           message: t('services.environmentNoVersion', { version: wanted ?? '' }),
         };
+      if (principal.kind === 'guest' && (await hooks.unfitForGuests?.(chosen)))
+        return { ok: false, code: 'agent_not_authorized', message: t('services.notForGuests') };
       if (await hooks.paused?.(chosen))
         return {
           ok: false,
@@ -1279,6 +1292,20 @@ export const askFilterIssues = (
         ],
   );
 };
+
+export interface EarlierPass {
+  sameAnswersAs: number;
+  subject: string;
+  runs: { testSet: string; run: string }[];
+  gates: { gate: string; testSet: string; pass: boolean }[];
+}
+
+const earlierPassReason = (pass: EarlierPass) =>
+  `no new quality run: same answers as version ${pass.sameAnswersAs}; runs ${pass.runs
+    .map((r) => `${r.run} (${r.testSet})`)
+    .join(', ')}; gates ${pass.gates
+    .map((g) => `${g.gate} on ${g.testSet}: ${g.pass ? 'pass' : 'fail'}`)
+    .join(', ')}`;
 
 /** A Langfuse judge is advisory (ADR 0040): no gate may read its metric. */
 const advisoryGate = (gate: string, metric: string | undefined) => {
@@ -1991,10 +2018,34 @@ export const createPlatform = async (input: PlatformInput) => {
   };
 
   const sideEffectModules: ReadonlySet<string> = new Set(['hooks']);
+  const publishedAnswers = async (tenant: string, service: string) => {
+    const published = (await store.versions('Service', tenant, service)).map((v) => {
+      const validated = validateDefinition(v.definition, plugins);
+      const spec = validated.ok ? validated.definition.spec : v.definition.spec;
+      return {
+        version: v.version,
+        publishedAt: v.publishedAt,
+        subject: definitionSubject(spec),
+        answers: answerSubject(spec, v.files ?? {}),
+      };
+    });
+    const leftBehind = environmentEvents(
+      await configEntries.history(serviceEnvironmentsKind, tenant, service),
+    ).flatMap((e) =>
+      e.action !== 'removed' &&
+      e.previousVersion !== null &&
+      (e.action === 'rolled-back' || (e.version !== null && e.version < e.previousVersion))
+        ? [{ version: e.previousVersion, at: e.at }]
+        : [],
+    );
+    return { published, abandoned: abandonedSince(published, leftBehind) };
+  };
   const checkBeforePublish = async (
     definition: unknown,
     publisher: string,
     skipped: ReadonlySet<string> = new Set(),
+    files: Record<string, string> = {},
+    onEarlierPass?: (pass: EarlierPass) => void,
   ) => {
     const validated = validateDefinition(definition, plugins);
     if (!validated.ok) return undefined;
@@ -2009,6 +2060,8 @@ export const createPlatform = async (input: PlatformInput) => {
       return problems.length > 0 ? problems : undefined;
     }
     if (d.kind === 'Service') {
+      const unfit = await guestPublishProblems(clients, d);
+      if (unfit.length > 0) return unfit;
       const blockProblems = [
         ...interfaceCatalogueProblems(
           d,
@@ -2073,19 +2126,38 @@ export const createPlatform = async (input: PlatformInput) => {
     const current = await store.get('Service', d.metadata.tenant, d.metadata.id);
     if (!current) return undefined;
     const candidate = definitionSubject(d.spec);
-    const decision = await publishGate({
-      tenant: d.metadata.tenant,
-      service: d.metadata.id,
-      candidate,
-      ...(current
-        ? { baseline: definitionSubject((current.definition as { spec: unknown }).spec) }
-        : {}),
-      evaluation: { testSets: evaluation?.testSets ?? [], gates: listed },
-      runs: evalStores.runs,
-      registry: gates,
-      advisoryJudge: (judge) => judge.startsWith('langfuse:'),
-    });
+    const { published, abandoned } = await publishedAnswers(d.metadata.tenant, d.metadata.id);
+    const answers = answerSubject(d.spec, files);
+    const leftAfter = startedAfter(abandoned.get(answers));
+    const onAnswers = ranOn(answers, Object.keys(files).length > 0);
+    const gateOn = (subject: string) =>
+      publishGate({
+        tenant: d.metadata.tenant,
+        service: d.metadata.id,
+        candidate: subject,
+        baseline: definitionSubject((current.definition as { spec: unknown }).spec),
+        evaluation: { testSets: evaluation?.testSets ?? [], gates: listed },
+        runs: evalStores.runs,
+        registry: gates,
+        advisoryJudge: (judge) => judge.startsWith('langfuse:'),
+        countsCandidateRun: (run) => leftAfter(run) && onAnswers(run),
+      });
+    const decision = await gateOn(candidate);
     if (decision.allow) return undefined;
+    const tried = new Set([candidate]);
+    for (const match of [...published].sort((a, b) => b.version - a.version)) {
+      if (match.answers !== answers || tried.has(match.subject)) continue;
+      tried.add(match.subject);
+      const earlier = await gateOn(match.subject);
+      if (!earlier.allow) continue;
+      onEarlierPass?.({
+        sameAnswersAs: match.version,
+        subject: match.subject,
+        runs: earlier.runs,
+        gates: earlier.results.map((g) => ({ gate: g.gate, testSet: g.testSet, pass: g.pass })),
+      });
+      return undefined;
+    }
     return [
       {
         path: 'spec.evaluation',
@@ -2116,7 +2188,14 @@ export const createPlatform = async (input: PlatformInput) => {
       publish: async (...args) => {
         const archived = await archivedPublishRefusal(args[0], serviceLifecycle);
         if (archived) return archived;
-        const problems = await checkBeforePublish(args[0], args[1]);
+        let earlierPass: EarlierPass | undefined;
+        const problems = await checkBeforePublish(
+          args[0],
+          args[1],
+          undefined,
+          args[3] ?? {},
+          (pass) => (earlierPass = pass),
+        );
         if (problems) return { ok: false, errors: problems };
         const code = codeBlockProblems(args[0], args[3] ?? {}, input.blockOrigin);
         if (code.length > 0) return { ok: false, errors: code };
@@ -2124,6 +2203,27 @@ export const createPlatform = async (input: PlatformInput) => {
         if (result.ok) {
           await resync();
           await addressOnPublish(result.version.definition, args[1], args[4]?.publisher);
+        }
+        if (result.ok && earlierPass) {
+          const { kind, metadata } = result.version.definition;
+          const target = `${kind}:${metadata.id}@${result.version.version}`;
+          try {
+            await input.audit?.({
+              task: `publish-${crypto.randomUUID()}`,
+              tenant: metadata.tenant,
+              action: 'platform.service.publish.earlier-run',
+              actor: args[1],
+              at: (input.now ? new Date(input.now()) : new Date()).toISOString(),
+              outcome: 'applied',
+              target,
+              reason: earlierPassReason(earlierPass),
+            });
+          } catch (error) {
+            input.logger?.('earlier-run publish audit not written', {
+              target,
+              error: String(error),
+            });
+          }
         }
         return result;
       },
@@ -2268,13 +2368,26 @@ export const createPlatform = async (input: PlatformInput) => {
   const resolver = capabilityResolver(definitions, kernel, {
     pin,
     environment: async (principal, compiled, requested, version) =>
-      chooseEnvironment(
-        configEntries,
-        compiled.service,
-        requested,
-        await allowedEnvironments(principal, clients),
-        version === undefined ? undefined : { version, latest: compiled.service.version },
-      ),
+      principal.kind === 'guest' && version !== undefined
+        ? {
+            ok: false,
+            code: 'environment_not_authorized',
+            message: t('services.environmentPinNotAllowed', { version }),
+          }
+        : chooseEnvironment(
+            configEntries,
+            compiled.service,
+            requested,
+            await allowedEnvironments(principal, clients),
+            version === undefined ? undefined : { version, latest: compiled.service.version },
+          ),
+    unfitForGuests: async (compiled) => {
+      const { tenant, id, version } = compiled.service;
+      const found = await seeingInternalServices(() =>
+        definitions.get('Service', tenant, id, version),
+      );
+      return !found || guestUnfitness(found.definition).length > 0;
+    },
     fieldOptions: (principal, tenant, from) =>
       facetOptions(knowledge, optionCache, principal, tenant, from),
     paused: async (compiled) =>
@@ -2734,6 +2847,7 @@ export const createPlatform = async (input: PlatformInput) => {
       : undefined;
   const moduleDeps: ModuleDeps = {
     platformTenant,
+    clients,
     ...(input.blockOrigin ? { blockOrigin: input.blockOrigin } : {}),
     ...(input.assembly ? { assembly: input.assembly } : {}),
     ...(input.logger ? { logger: input.logger } : {}),
@@ -2810,12 +2924,14 @@ export const createPlatform = async (input: PlatformInput) => {
     },
     enrichmentTask: enrichmentWork.run(() => kernel),
     datasetSearchTask: datasetSearchWork.run(() => kernel),
-    publishCheck: async (definition, publisher) => {
+    publishCheck: async (definition, publisher, files) => {
       const validated = validateDefinition(definition, plugins);
       if (!validated.ok) return validated.errors;
       const archived = await archivedPublishRefusal(definition, serviceLifecycle);
       if (archived) return archived.errors;
-      return (await checkBeforePublish(definition, publisher, sideEffectModules)) ?? [];
+      return (
+        (await checkBeforePublish(definition, publisher, sideEffectModules, files ?? {})) ?? []
+      );
     },
     tasks: taskIndex,
     inbox: (viewer) => collectInbox(modules, viewer),
@@ -3011,6 +3127,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       definitions,
       hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
       guests: appGuests,
       erasure: guestErasure,
       loginChanged: guestsLeft,
@@ -3019,6 +3136,7 @@ export const createPlatform = async (input: PlatformInput) => {
       clients,
       definitions,
       hosting,
+      environments: (tenant, service) => environmentsOf(configEntries, tenant, service),
       loginChanged: guestsLeft,
       locked: input.lockdown !== undefined,
       ...(input.reservedClientIds ? { reservedClientIds: input.reservedClientIds } : {}),

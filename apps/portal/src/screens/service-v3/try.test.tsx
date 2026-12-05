@@ -797,6 +797,34 @@ describe('Forklar', () => {
     expect(lines.at(-1)?.text).toBe('Skriv svaret: Opus.');
   });
 
+  it('a router or planner call is named as planning, never as writing the answer', () => {
+    const lines = explainSteps(
+      [
+        step({ id: 'm1', type: 'model', model: 'GPT-5.4 Mini', role: 'planner' }),
+        step({ id: 'g1', type: 'guard', title: 'Garanti', summary: 'Holdt tilbake' }),
+      ],
+      t,
+      { routeId: 'kudos', edition: 'test', modelName: (id) => id },
+    );
+    expect(lines.map((l) => l.text)).toContain('Planla søket med GPT-5.4 Mini.');
+    expect(lines.some((l) => l.text.startsWith('Skriv svaret'))).toBe(false);
+  });
+
+  it('a checker call is named as checking the claims, never as writing the answer', () => {
+    const lines = explainSteps(
+      [
+        step({ id: 'm1', type: 'model', model: 'Opus' }),
+        step({ id: 'm2', type: 'model', model: 'GPT-5.4 Mini', role: 'checker' }),
+      ],
+      t,
+      { routeId: 'kudos', edition: 'test', modelName: (id) => id },
+    );
+    expect(lines.map((l) => l.text)).toEqual(
+      expect.arrayContaining(['Skriv svaret: Opus.', 'Kontrollerte påstandene med GPT-5.4 Mini.']),
+    );
+    expect(lines.filter((l) => l.text.startsWith('Skriv svaret'))).toHaveLength(1);
+  });
+
   it('says in plain words how many documents were skipped and why, never naming one', () => {
     const lines = explainSteps(
       [

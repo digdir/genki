@@ -235,18 +235,14 @@ describe('the v3 service page', () => {
     );
   });
 
-  it('opens Lagre som teknikk from the «…» menu as a dialog on the same tab', async () => {
-    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-      this.open = true;
-    };
+  it('keeps Lagre som teknikk out of the «…» menu, since Teknikk offers it', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await serviceTabs();
     fireEvent.click(
       await screen.findByRole('button', { name: 'Flere valg for Rapportassistenten' }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Lagre som teknikk', hidden: true }));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    expect(window.location.hash).toBe('#/services/rapportassistenten/setup');
+    await screen.findByRole('button', { name: 'Kjør på mange dokumenter', hidden: true });
+    expect(screen.queryByRole('button', { name: 'Lagre som teknikk', hidden: true })).toBeNull();
   });
 
   it('in I bruk, Publiser keeps its place, disabled with a short reason', async () => {
@@ -316,7 +312,7 @@ describe('v3 addresses', () => {
     expect(v3Redirect('ka', 'test', undefined)).toBe('/services/ka/setup');
     expect(v3Redirect('ka', 'settings', undefined)).toBe('/services/ka/advanced/limits');
     expect(v3Redirect('ka', 'batch', undefined)).toBe('/services/ka/quality');
-    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/advanced/channels');
+    expect(v3Redirect('ka', 'environments', undefined)).toBe('/services/ka/log/changes');
     expect(v3Redirect('new', 'overview', undefined)).toBeUndefined();
   });
 

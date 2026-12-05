@@ -6,7 +6,6 @@ import {
   loginModeOf,
   loginModes,
   openModeRefused,
-  operatorLoginModes,
   usesPlatformLogin,
   type LoginMode,
   type StoredClient,
@@ -16,10 +15,11 @@ import type { Context, Env, Hono, Schema } from 'hono';
 import { enterTenant, tenantAccess } from './access.js';
 import { actorOf, type Admin, type AdminHandler, type AdminOutcome } from './admin.js';
 import {
+  cleanInviteName,
   eraseGuest,
+  guestUnfitMessages,
   loginModeNotOfferedType,
-  operatorApprovalType,
-  operatorModeRefusal,
+  serviceNotForGuestsType,
   inviteCodeHash,
   newInviteCode,
   type AppGuestStore,
@@ -29,7 +29,7 @@ import {
 } from './app-guests.js';
 import { saveClient, type FrontendDeps } from './frontends.js';
 import { changeReasonOf, isReasonLongEnough, reasonTooShort } from './http.js';
-import { isOperator, rightRefused } from './rights.js';
+import { rightRefused } from './rights.js';
 
 export const loginModeAction = 'platform.client.login';
 export const inviteAction = 'platform.client.invite';
@@ -45,8 +45,11 @@ const forbiddenType = 'urn:genai:problem:forbidden';
 
 export const maxInviteDays = 30;
 export const defaultInviteDays = 7;
+export const maxInviteName = 100;
 
 const noGuestsRefusal = 'the app lets no guests in';
+
+const pendingInvites = new Map<string, { codeHash: string; name?: string }>();
 
 export interface GuestDeps extends FrontendDeps {
   guests: AppGuestStore;
@@ -68,10 +71,6 @@ const refused = (target: string, path: string, message: string): AdminOutcome =>
 
 const clientTarget = (tenant: string, id: string) => `client:${tenant}/${id}`;
 
-/** Whether this change switches on a mode only a platform operator switches on. */
-export const switchesOnOperatorMode = (before: LoginMode, after: LoginMode) =>
-  operatorLoginModes.includes(after) && before !== after;
-
 const guestView = (g: GuestRecord) => ({
   id: g.id,
   name: g.name ?? null,
@@ -82,6 +81,7 @@ const guestView = (g: GuestRecord) => ({
 
 const inviteView = (i: InviteRecord) => ({
   id: i.id,
+  name: i.name ?? null,
   reason: i.reason,
   createdBy: i.createdBy,
   createdAt: i.createdAt,
@@ -117,8 +117,6 @@ export const guestAdminHandlers = (deps: GuestDeps): Record<string, AdminHandler
       const before = loginModeOf(found.definition);
       if (!loginModes.includes(mode)) return refused(target, 'mode', 'unknown login mode');
       if (mode === 'open') return refused(target, 'mode', openModeRefused);
-      if (switchesOnOperatorMode(before, mode) && !isOperator(principal))
-        return refused(target, 'principal', operatorModeRefusal);
       if (guestModes.includes(mode) && !usesPlatformLogin(found.definition))
         return refused(
           target,
@@ -156,11 +154,15 @@ export const guestAdminHandlers = (deps: GuestDeps): Record<string, AdminHandler
       const { found, target } = own;
       if (!guestModes.includes(loginModeOf(found.definition)))
         return refused(target, 'mode', noGuestsRefusal);
+      const pending = pendingInvites.get(String(input.invite));
+      if (!pending) return refused(target, 'id', 'no invite is being made');
+      const { codeHash, name } = pending;
       const invite: InviteRecord = {
         id: String(input.invite),
         tenant: input.tenant,
         client: found.definition.metadata.id,
-        codeHash: String(input.codeHash),
+        codeHash,
+        ...(name ? { name } : {}),
         reason: input.reason,
         createdBy: actorOf(principal.actor ?? principal),
         createdAt: now().toISOString(),
@@ -170,7 +172,7 @@ export const guestAdminHandlers = (deps: GuestDeps): Record<string, AdminHandler
       await deps.guests.addInvite(invite);
       return {
         ok: true,
-        value: invite,
+        value: { id: invite.id, expiresAt: invite.expiresAt },
         target,
         audit: { after: { invite: invite.id, expiresAt: invite.expiresAt } },
       };
@@ -287,14 +289,6 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
     c.header('genai-task', result.task);
     if (result.ok) return { ok: true as const, value: result.value };
     if (result.problem) return { ok: false as const, response: rightRefused(c, result.problem) };
-    const operatorOnly = result.errors.some(
-      (e) => e.path === 'principal' && e.message === operatorModeRefusal,
-    );
-    if (operatorOnly)
-      return {
-        ok: false as const,
-        response: problem(c, 403, operatorApprovalType, 'Needs a platform operator', result.errors),
-      };
     if (result.errors.some((e) => e.path === 'principal'))
       return {
         ok: false as const,
@@ -304,6 +298,11 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
       return {
         ok: false as const,
         response: problem(c, 400, loginModeNotOfferedType, 'Not offered', result.errors),
+      };
+    if (result.errors.some((e) => guestUnfitMessages.includes(e.message)))
+      return {
+        ok: false as const,
+        response: problem(c, 400, serviceNotForGuestsType, 'Not for guests', result.errors),
       };
     if (result.errors.some((e) => e.path === 'id'))
       return {
@@ -366,7 +365,6 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
       tenant: g.tenant,
       id: g.client.definition.metadata.id,
       mode,
-      operatorNeeded: switchesOnOperatorMode(loginModeOf(g.client.definition), mode as LoginMode),
       ...(checked.data.spec.login?.guestLimit
         ? { guestLimit: checked.data.spec.login.guestLimit }
         : {}),
@@ -385,10 +383,19 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
     if (!guestModes.includes(loginModeOf(g.client.definition)))
       return problem(c, 409, noGuestsType, 'The app lets no guests in');
     const body = (await c.req.json().catch(() => ({}))) as {
+      name?: unknown;
       expiresInDays?: unknown;
       guestEndsAt?: unknown;
       hostname?: unknown;
     };
+    const name = typeof body.name === 'string' ? cleanInviteName(body.name) : undefined;
+    if (
+      (body.name != null && typeof body.name !== 'string') ||
+      (name && name.length > maxInviteName)
+    )
+      return problem(c, 400, invalidType, 'Invalid request', [
+        { path: 'name', message: `at most ${maxInviteName} characters` },
+      ]);
     const at = now();
     const days = body.expiresInDays ?? defaultInviteDays;
     if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > maxInviteDays)
@@ -408,18 +415,23 @@ export const registerGuestRoutes = <E extends Env, S extends Schema, B extends s
         { path: 'hostname', message: 'the app has no such hostname' },
       ]);
     const code = newInviteCode();
+    const invite = newId();
+    pendingInvites.set(invite, { codeHash: inviteCodeHash(code), ...(name ? { name } : {}) });
     const outcome = await perform(c, g.principal, inviteAction, {
       tenant: g.tenant,
       id: g.client.definition.metadata.id,
-      invite: newId(),
-      codeHash: inviteCodeHash(code),
+      invite,
       expiresAt: new Date(at.getTime() + days * 86_400_000).toISOString(),
       ...(guestEndsAt ? { guestEndsAt } : {}),
-    });
+    }).finally(() => pendingInvites.delete(invite));
     if (!outcome.ok) return outcome.response;
+    const made = (await deps.guests.invites(g.tenant, g.client.definition.metadata.id)).find(
+      (i) => i.id === invite,
+    );
+    if (!made) return problem(c, 404, notFoundType, 'Not found');
     const url = new URL(`https://${hostname}/auth/login`);
     url.searchParams.set('invite', code);
-    return c.json({ invite: inviteView(outcome.value as InviteRecord), url: url.toString() }, 201);
+    return c.json({ invite: inviteView(made), url: url.toString() }, 201);
   });
 
   app.delete('/tenants/:tenant/clients/:id/invites/:invite', async (c) => {

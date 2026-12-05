@@ -110,6 +110,7 @@ export const v3Try = defineNamespace({
   diffWording: 'Samme innhold, ulik ordlyd.',
   fromTest: 'Fra testutgaven',
   explainPlanned: 'Planla søket med {model}.',
+  explainChecked: 'Kontrollerte påstandene med {model}.',
   round: 'Runde {n}',
   traceFor: 'Se stegene for {edition}',
   beforeChange: 'Laget før endringen',

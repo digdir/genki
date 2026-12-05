@@ -61,6 +61,7 @@ import {
   examplesOf,
   flowOf,
   guardOn,
+  withGuard,
   renameService,
   riskConfirmationFor,
   variantsOf,
@@ -123,12 +124,19 @@ import { setAt } from '../../definition-path';
 import { checkFlowInputs } from '../../data/flow-inputs';
 import { hasOperationSteps, operationKindsIn } from '../../data/step-operations';
 import { PublishedTest } from '../service/PublishedTest';
-import { addressNote } from '../service/ServiceAddress';
+import { addressNote, ServiceAddress } from '../service/ServiceAddress';
+import { AppLogin } from '../AppLogin';
+import '../access.css';
 import { useServiceAddress } from '../service/service-address';
 import { DraftOutdated, type ConflictPick } from './DraftOutdated';
 import type { VersionItem } from './VersionsTab';
 import { YamlTab } from './YamlTab';
-import { ServiceChannels } from '../service/Channels';
+import {
+  ChannelChoices,
+  endpointChannelsOn,
+  ServiceChannels,
+  systemChannelOn,
+} from '../service/Channels';
 import { ServicePageContext } from '../service/context';
 import { GuardrailRules } from '../service/GuardrailRules';
 import { LogSection } from '../service/LogSection';
@@ -181,7 +189,6 @@ import {
 } from '../../data/unmasked-input';
 import type { PublishedDefinition, PublishResult, UnmaskedInputUse } from '../../types';
 import { useFlag } from '../../flags';
-import { openRecipeSave } from '../service-v3/recipe-save';
 import { ServiceV3Page, type ServiceV3Base } from '../service-v3/ServiceV3Page';
 import { TestEditionMenu } from '../service-v3/Frame';
 import { catalogName, v3Changes } from '../service-v3/design-changes';
@@ -226,6 +233,8 @@ interface AssistedChange {
 }
 
 const draftDelayMs = 600;
+
+const ignoreDirty = () => {};
 
 const areaOfSection: Partial<Record<string, SetupArea>> = {
   purpose: 'purpose',
@@ -1610,9 +1619,8 @@ export const Builder = ({
     }
   };
 
-  const copyService = async () => {
+  const copyService = async (copyName: string) => {
     const source = service.metadata.name || id;
-    const copyName = tRef.current('serviceLifecycle.copyName', { name: source });
     const copyId = newDraftId();
     const copy = applySpec(renamed(service, copyName), (d) =>
       withPublicName(d.spec, autoPublicName(copyName)),
@@ -2114,7 +2122,8 @@ export const Builder = ({
                 limits={{
                   logMasked: guardOn(service.spec, 'pii-out-of-log'),
                   own: service.spec.settings ?? {},
-                  onLogging: () => go('setup', '/publish'),
+                  onLogging: (masked) =>
+                    patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
                 }}
               />
             </>
@@ -2411,7 +2420,7 @@ export const Builder = ({
                     reloadLifecycle();
                     onPublished?.();
                   }}
-                  {...(live ? { onCopy: () => void copyService() } : {})}
+                  {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
                 />
               ) : null}
               {address && !archived ? (
@@ -2837,13 +2846,22 @@ export const Builder = ({
           limits={{
             logMasked: guardOn(service.spec, 'pii-out-of-log'),
             own: service.spec.settings ?? {},
-            onLogging: () => go('setup', '/publish'),
+            onLogging: (masked) => patch((cur) => withGuard(cur.spec, 'pii-out-of-log', masked)),
           }}
         />
       ) : item === 'channels' ? (
         isNew ? null : (
           <>
-            {detail?.split('/')[1] ? null : setup(setupSections, 'channels')}
+            {detail?.split('/')[1] ? null : (
+              <ChannelChoices
+                spec={service.spec}
+                service={id}
+                patch={patch}
+                published={publishedDefinition !== undefined}
+                readOnly={readOnly}
+                frontends={frontends}
+              />
+            )}
             <ServiceChannels
               api={api}
               tenant={tenant}
@@ -2851,11 +2869,31 @@ export const Builder = ({
               publicName={variantsOf(service.spec)[0]?.publicName ?? ''}
               onFrontends={setFrontends}
               frontend={detail?.split('/')[1]}
-              hasApp={inUseDefinition?.spec.interface?.layout !== undefined}
+              hasApp={productionHasApp}
               listHref={`#${servicePath(routeId, 'advanced', '/channels')}`}
               titled={false}
               edition={t('v3Frame.editionInUse')}
+              address={false}
+              channelsOn={endpointChannelsOn(service.spec)}
+              noSystemChannel={!systemChannelOn(service.spec)}
             />
+          </>
+        )
+      ) : item === 'app' ? (
+        isNew ? (
+          <Paragraph>{t('v3Advanced.appNone')}</Paragraph>
+        ) : (
+          <>
+            {productionHasApp ? null : <Paragraph>{t('v3Advanced.appNone')}</Paragraph>}
+            <ServiceAddress
+              api={api}
+              tenant={tenant}
+              service={id}
+              hasApp={productionHasApp}
+              canManage={rights.has('manage-services') && !readOnly}
+              edition={t('v3Frame.editionInUse')}
+            />
+            <AppLogin api={api} tenant={tenant} service={id} onDirty={ignoreDirty} />
           </>
         )
       ) : item === 'access' ? (
@@ -2945,17 +2983,12 @@ export const Builder = ({
                   },
                 ]
               : []),
-            {
-              key: 'recipe',
-              label: t('v3Frame.saveRecipe'),
-              onSelect: openRecipeSave,
-            },
           ]}
           onChanged={() => {
             reloadLifecycle();
             onPublished?.();
           }}
-          {...(live ? { onCopy: () => void copyService() } : {})}
+          {...(live ? { onCopy: (name: string) => void copyService(name) } : {})}
         />
       ) : canDelete && !deleting ? (
         <TestEditionMenu name={name} onDelete={() => setDeleting('asking')} />

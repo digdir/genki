@@ -22,6 +22,7 @@ export interface AppInviteRow {
   tenant: string;
   client: string;
   codeHash: string;
+  name?: string;
   reason: string;
   createdBy: string;
   createdAt: string;
@@ -55,6 +56,7 @@ interface InviteDbRow {
   client: string;
   id: string;
   code_hash: string;
+  name: string | null;
   reason: string;
   created_by: string;
   created_at: Date;
@@ -85,6 +87,7 @@ const inviteOf = (r: InviteDbRow): AppInviteRow => ({
   tenant: r.tenant,
   client: r.client,
   codeHash: r.code_hash,
+  ...(r.name ? { name: r.name } : {}),
   reason: r.reason,
   createdBy: r.created_by,
   createdAt: r.created_at.toISOString(),
@@ -133,13 +136,15 @@ export class PostgresAppGuests {
     await withTenant(this.pool, invite.tenant, (db) =>
       db.query(
         `insert into app_invites
-           (tenant, client, id, code_hash, reason, created_by, created_at, expires_at, guest_ends_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+           (tenant, client, id, code_hash, name, reason, created_by, created_at, expires_at,
+            guest_ends_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [
           invite.tenant,
           invite.client,
           invite.id,
           invite.codeHash,
+          invite.name ?? null,
           invite.reason,
           invite.createdBy,
           invite.createdAt,
@@ -180,7 +185,7 @@ export class PostgresAppGuests {
       if (earlier.rows.some((row) => row.erased_at === null))
         return { refused: 'not-erased' as const };
       await db.query(
-        `update app_invites set used_at = $4, guest = $5
+        `update app_invites set used_at = $4, guest = $5, name = null
          where tenant = $1 and client = $2 and id = $3 and used_at is null`,
         [guest.tenant, guest.client, invite.id, at, guest.id],
       );

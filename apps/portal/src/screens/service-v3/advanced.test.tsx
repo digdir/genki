@@ -114,7 +114,7 @@ describe('Avansert', () => {
     expect(screen.queryByText(/^Som tjenesten/)).toBeNull();
   });
 
-  it('Tilgang og risiko has a control for where data may be processed', async () => {
+  it('Risiko og sikkerhet has a control for where data may be processed', async () => {
     await renderLive('#/services/rapportassistenten/advanced/access', { features: flags });
     const control = await screen.findByRole('combobox', { name: 'Hvor data kan behandles' });
     expect(within(control).getAllByRole('option').length).toBe(3);
@@ -132,7 +132,8 @@ describe('Avansert', () => {
       'Varianter',
       'Begrensninger',
       'Nøkler og kanaler',
-      'Tilgang og risiko',
+      'App og innlogging',
+      'Risiko og sikkerhet',
       'Effektiv konfigurasjon',
     ]);
   });

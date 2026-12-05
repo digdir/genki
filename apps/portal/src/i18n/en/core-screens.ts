@@ -178,6 +178,7 @@ export const changes = {
   publishVersion: 'published edition {version} of',
   rejectedSuffix: ', but it was rejected',
   publish: 'published',
+  publishEarlierRun: 'published without a new quality run',
   settingSet: 'changed the setting',
   settingUnset: 'removed the setting',
   settingPin: 'pinned the edition of',

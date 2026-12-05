@@ -91,6 +91,7 @@ export const services = defineNamespace({
   environmentNotPublished: 'Tjenesten er ikke publisert.',
   environmentOnlyProd:
     'Tjenesten har bare utgaven i bruk. Publiser en tidligere utgave på nytt i stedet for å publisere fra testutgaven eller angre publisering.',
+  notForGuests: 'Gjester kan ikke bruke denne tjenesten.',
   environmentPinNotAllowed:
     'Versjon {version} kjører ikke i noe miljø denne nøkkelen eller frontenden kan bruke.',
   environmentBlockUnknown:

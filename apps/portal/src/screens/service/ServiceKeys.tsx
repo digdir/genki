@@ -98,6 +98,7 @@ export const ServiceKeys = ({
   onFlash,
   createRequest = 0,
   onKeys,
+  noSystemChannel = false,
   now = () => new Date(),
 }: {
   api: ApiClient;
@@ -108,6 +109,7 @@ export const ServiceKeys = ({
   onFlash: (text: string, color?: 'success' | 'info' | 'danger') => void;
   createRequest?: number;
   onKeys?: (keys: ServiceKeyView[]) => void;
+  noSystemChannel?: boolean;
   now?: () => Date;
 }) => {
   const t = useT();
@@ -248,6 +250,11 @@ export const ServiceKeys = ({
           <Heading level={4} data-size="2xs" id="fe-key-form-h">
             {t('serviceKeys.formHeading')}
           </Heading>
+          {noSystemChannel ? (
+            <Alert data-color="warning" data-size="sm">
+              {t('serviceKeys.noChannel')}
+            </Alert>
+          ) : null}
           {formError ? (
             <Alert data-color="danger" data-size="sm">
               {formError}

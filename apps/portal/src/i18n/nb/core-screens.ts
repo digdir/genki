@@ -167,6 +167,7 @@ export const changes = defineNamespace({
   publishVersion: 'publiserte utgave {version} av',
   rejectedSuffix: ', men det ble avvist',
   publish: 'publiserte',
+  publishEarlierRun: 'publiserte uten ny kvalitetsmåling',
   settingSet: 'endret innstillingen',
   settingUnset: 'fjernet innstillingen',
   settingPin: 'låste utgaven av',

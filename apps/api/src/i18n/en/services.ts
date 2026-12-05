@@ -89,6 +89,7 @@ export const services = {
   environmentNotPublished: 'The service is not published.',
   environmentOnlyProd:
     'The service has only the edition in use. Publish an earlier edition again instead of publishing from the test edition or undoing publishing.',
+  notForGuests: 'Guests cannot use this service.',
   environmentPinNotAllowed:
     'Version {version} does not run in any environment this key or frontend may use.',
   environmentBlockUnknown:

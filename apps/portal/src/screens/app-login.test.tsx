@@ -27,7 +27,7 @@ const hostedApp: ClientView = {
       channels: ['openai'],
       allowedOrigins: [],
       hosted: true,
-      hostnames: [{ hostname: 'rapport.apps.genki-test.digdir.cloud', environment: 'prod' }],
+      hostnames: [{ hostname: 'rapport.apps.genki.digdir.cloud', environment: 'prod' }],
     },
   },
   version: 1,
@@ -51,6 +51,7 @@ const withGuests = (): AppGuestsView => ({
   invites: [
     {
       id: 'inv-1',
+      name: null,
       reason: 'Konsulent i prosjektet',
       createdBy: 'employee:ansattporten:kari',
       createdAt: '2026-12-02T09:00:00Z',
@@ -58,19 +59,27 @@ const withGuests = (): AppGuestsView => ({
       guestEndsAt: null,
       usedAt: null,
     },
+    {
+      id: 'inv-2',
+      name: 'Per Fagperson',
+      reason: 'Skal lese gjennom svarene',
+      createdBy: 'employee:ansattporten:kari',
+      createdAt: '2026-12-03T09:00:00Z',
+      expiresAt: '2026-12-10T09:00:00Z',
+      guestEndsAt: null,
+      usedAt: null,
+    },
   ],
 });
 
-const setup = ({
-  app,
-  operator = false,
-  apiOperator = operator,
-}: { app?: AppGuestsView; operator?: boolean; apiOperator?: boolean } = {}) => {
+const setup = ({ app, notForGuests }: { app?: AppGuestsView; notForGuests?: boolean } = {}) => {
   const base = mockFetch(undefined, undefined, undefined, undefined, {
     clients: [hostedApp],
     features: {
-      appLogin: { apps: app ? { 'rapport-web': app } : {}, operator: apiOperator },
-      platformStatus: { operator },
+      appLogin: {
+        apps: app ? { 'rapport-web': app } : {},
+        ...(notForGuests ? { notForGuests } : {}),
+      },
     },
   });
   const writes: { url: string; method: string; body: unknown; reason: string }[] = [];
@@ -117,26 +126,45 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     expect(screen.queryByRole('group', { name: 'Hvem kan logge inn' })).toBeNull();
   });
 
-  it('keeps «Alle med BankID eller MinID» disabled for someone who is not an operator', async () => {
-    await renderAt('#/access/services?open=rapportassistenten', setup().fetch);
+  it('lets an owner who is not an operator open the app to anyone with BankID or MinID', async () => {
+    const { fetch, writes } = setup();
+    await renderAt('#/access/services?open=rapportassistenten', fetch);
     const group = await loginChoices();
     const anyone = within(group).getByRole('radio', { name: 'Alle med BankID eller MinID' });
-    expect((anyone as HTMLInputElement).disabled).toBe(true);
-    expect(within(group).getByText('En operatør i Digdir slår dette på')).toBeTruthy();
+    expect((anyone as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(anyone);
+    fireEvent.change(screen.getByLabelText('Spørsmål per dag'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Hvorfor endrer du dette? (vises i loggen)'), {
+      target: { value: reasonText },
+    });
+    fireEvent.click(lastSave());
+    expect(await screen.findByRole('heading', { name: 'Gjester' })).toBeTruthy();
+    expect(writes).toEqual([
+      expect.objectContaining({
+        method: 'PUT',
+        body: { mode: 'anyone-with-id', guestLimit: { questionsPerDay: 10 } },
+        reason: reasonText,
+      }),
+    ]);
   });
 
-  it('lets an operator choose «Alle med BankID eller MinID»', async () => {
-    await renderAt('#/access/services?open=rapportassistenten', setup({ operator: true }).fetch);
-    const group = await loginChoices();
-    await waitFor(() =>
-      expect(
-        (
-          within(group).getByRole('radio', {
-            name: 'Alle med BankID eller MinID',
-          }) as HTMLInputElement
-        ).disabled,
-      ).toBe(false),
+  it('says why guests cannot use the service when the API refuses a guest mode', async () => {
+    await renderAt(
+      '#/access/services?open=rapportassistenten',
+      setup({ notForGuests: true }).fetch,
     );
+    const group = await loginChoices();
+    fireEvent.click(within(group).getByRole('radio', { name: 'Ansatte og inviterte gjester' }));
+    fireEvent.change(screen.getByLabelText('Spørsmål per dag'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Hvorfor endrer du dette? (vises i loggen)'), {
+      target: { value: reasonText },
+    });
+    fireEvent.click(lastSave());
+    expect(
+      await screen.findByText(
+        'Gjester kan ikke bruke tjenesten fordi den har høy risiko, avgjør noe om personer eller er intern.',
+      ),
+    ).toBeTruthy();
   });
 
   it('shows «Åpen uten innlogging» as not available', async () => {
@@ -176,21 +204,6 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     ]);
   });
 
-  it('says an operator must approve when the API refuses «Alle med BankID eller MinID»', async () => {
-    const { fetch } = setup({ operator: true, apiOperator: false });
-    await renderAt('#/access/services?open=rapportassistenten', fetch);
-    const group = await loginChoices();
-    const anyone = within(group).getByRole('radio', { name: 'Alle med BankID eller MinID' });
-    await waitFor(() => expect((anyone as HTMLInputElement).disabled).toBe(false));
-    fireEvent.click(anyone);
-    fireEvent.change(screen.getByLabelText('Spørsmål per dag'), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText('Hvorfor endrer du dette? (vises i loggen)'), {
-      target: { value: reasonText },
-    });
-    fireEvent.click(lastSave());
-    expect(await screen.findByText('Krever godkjenning fra en operatør')).toBeTruthy();
-  });
-
   it('lists guests with their end date and removes one after confirming', async () => {
     const { fetch, writes } = setup({ app: withGuests() });
     await renderAt('#/access/services?open=rapportassistenten', fetch);
@@ -200,7 +213,6 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     expect(rows[0]?.textContent).toMatch(/Slutter 31\. desember 2026/);
     expect(rows[1]?.textContent).toContain('Uten navn');
     expect(rows[1]?.textContent).toContain('Ingen sluttdato');
-    expect(screen.getByText('Konsulent i prosjektet')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Fjern Siri Holm' }));
     expect(
@@ -213,13 +225,44 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     fireEvent.change(within(ask).getByLabelText('Begrunnelse'), {
       target: { value: 'Prosjektet er over for Siri' },
     });
-    fireEvent.click(within(ask).getByRole('button', { name: 'Fjern Siri Holm' }));
+    expect(within(ask).queryByRole('button', { name: 'Fjern Siri Holm' })).toBeNull();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Ja, fjern gjesten' }));
     await waitFor(() => expect(screen.queryByText('Siri Holm')).toBeNull());
     expect(writes).toEqual([
       expect.objectContaining({
         method: 'DELETE',
         url: expect.stringContaining('/clients/rapport-web/guests/g-siri'),
         reason: 'Prosjektet er over for Siri',
+      }),
+    ]);
+  });
+
+  it('labels an invite by who it is for, and by its reason when it names no one', async () => {
+    await renderAt('#/access/services?open=rapportassistenten', setup({ app: withGuests() }).fetch);
+    const list = await screen.findByRole('list', { name: 'Åpne invitasjoner' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows[0]?.textContent).toContain('Konsulent i prosjektet');
+    expect(rows[1]?.textContent).toContain('Per Fagperson');
+    expect(rows[1]?.textContent).not.toContain('Skal lese gjennom svarene');
+  });
+
+  it('confirms revoking an invite with a label other than the button that opened it', async () => {
+    const { fetch, writes } = setup({ app: withGuests() });
+    await renderAt('#/access/services?open=rapportassistenten', fetch);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Trekk tilbake invitasjonen «Per Fagperson»' }),
+    );
+    const ask = screen.getByRole('group', { name: 'Trekke tilbake invitasjonen «Per Fagperson»?' });
+    expect(within(ask).queryByRole('button', { name: 'Trekk tilbake' })).toBeNull();
+    fireEvent.change(within(ask).getByLabelText('Begrunnelse'), {
+      target: { value: 'Per skal ikke være med likevel' },
+    });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Ja, trekk tilbake' }));
+    await waitFor(() => expect(screen.queryByText('Per Fagperson')).toBeNull());
+    expect(writes).toEqual([
+      expect.objectContaining({
+        method: 'DELETE',
+        url: expect.stringContaining('/clients/rapport-web/invites/inv-2'),
       }),
     ]);
   });
@@ -239,7 +282,7 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { endsAt: null } });
   });
 
-  it('shows a new invite link once', async () => {
+  it('sends who an invite is for apart from its reason, and shows a new invite link once', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     const { fetch, writes } = setup({ app: withGuests() });
@@ -247,6 +290,9 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     await screen.findByRole('list', { name: 'Gjester' });
     fireEvent.click(screen.getByRole('button', { name: 'Inviter' }));
     expect((screen.getByLabelText('Gyldig i (dager)') as HTMLInputElement).value).toBe('7');
+    fireEvent.change(screen.getByLabelText('Navn på gjesten (valgfritt)'), {
+      target: { value: 'Eva Ekstern' },
+    });
     fireEvent.change(screen.getByLabelText('Gyldig i (dager)'), { target: { value: '31' } });
     fireEvent.change(screen.getByLabelText('Begrunnelse'), {
       target: { value: 'Ekstern fagperson i høringen' },
@@ -260,13 +306,13 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lag lenke' }));
     const link = (await screen.findByLabelText('Invitasjonslenke')) as HTMLInputElement;
     expect(link.value).toMatch(
-      /^https:\/\/rapport-web\.apps\.genki-test\.digdir\.cloud\/auth\/login\?invite=/,
+      /^https:\/\/rapport-web\.apps\.genki\.digdir\.cloud\/auth\/login\?invite=/,
     );
     expect(screen.getByText('Lenken vises bare nå og virker én gang')).toBeTruthy();
     expect(writes).toEqual([
       expect.objectContaining({
         method: 'POST',
-        body: { expiresInDays: 3, guestEndsAt: '2027-01-31' },
+        body: { expiresInDays: 3, name: 'Eva Ekstern', guestEndsAt: '2027-01-31' },
         reason: 'Ekstern fagperson i høringen',
       }),
     ]);
@@ -274,7 +320,7 @@ describe('Tilgang: hvem kan logge inn i appen', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(link.value));
     fireEvent.click(screen.getByRole('button', { name: 'Ferdig' }));
     expect(screen.queryByLabelText('Invitasjonslenke')).toBeNull();
-    expect(await screen.findByText('Ekstern fagperson i høringen')).toBeTruthy();
+    expect(await screen.findByText('Eva Ekstern')).toBeTruthy();
   });
 
   it('shows the login choices in English when the portal is in English', async () => {

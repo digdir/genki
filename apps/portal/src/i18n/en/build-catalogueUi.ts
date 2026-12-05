@@ -237,6 +237,8 @@ export const catalogueUi: Translation<typeof nb> = {
     labels: 'The categories the text can be sorted into.',
     filters: 'Only includes documents with these field values.',
     limit: 'How many documents the step fetches.',
+    typeField: 'The field that says what kind of document it is, so the question can pick a type.',
+    role: "Which of the service's models the step uses.",
     minContextDocs: 'Does not answer if fewer documents are found.',
     minSupportingChunks: 'Does not answer if fewer text chunks support the answer.',
     supportScoreRatio: 'How close to the best hit a chunk must be to count as support.',

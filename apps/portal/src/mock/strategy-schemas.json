@@ -1117,6 +1117,18 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "x-label": {
+            "nb": "Elementer som kjøres samtidig",
+            "en": "Items run at once"
+          },
+          "x-advanced": true,
+          "x-widget": "number",
+          "x-right": "manage-services"
+        },
         "languageInstructions": {
           "type": "object",
           "propertyNames": {
@@ -1171,6 +1183,136 @@
             "nb": "Hva som fyller de åpne plassene i teknikken.",
             "en": "What fills the open slots of the technique."
           },
+          "x-widget": "map",
+          "x-right": "manage-services"
+        },
+        "serviceInstructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "x-label": {
+            "nb": "Instruksjoner for tjenesten",
+            "en": "Service instructions"
+          },
+          "x-help": {
+            "nb": "Kommer etter teknikkens egne, i hver agentrunde og når svaret skrives.",
+            "en": "Come after the technique's own, in every agent turn and when the answer is written."
+          },
+          "x-widget": "textarea",
+          "x-right": "manage-services"
+        },
+        "answer": {
+          "type": "object",
+          "properties": {
+            "maxTokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "x-label": {
+                "nb": "Lengste svar i tokens",
+                "en": "Longest answer in tokens"
+              },
+              "x-widget": "number"
+            },
+            "citeBy": {
+              "type": "string",
+              "enum": ["document", "excerpt"],
+              "x-label": {
+                "nb": "Fotnoter per",
+                "en": "Footnotes per"
+              },
+              "x-widget": "select"
+            },
+            "sayWhenCut": {
+              "type": "boolean",
+              "x-label": {
+                "nb": "Si fra når svaret ble kuttet",
+                "en": "Say when the answer was cut"
+              },
+              "x-widget": "toggle"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "searches": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest søk",
+                    "en": "Most searches"
+                  },
+                  "x-widget": "number"
+                },
+                "reads": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest lesinger",
+                    "en": "Most reads"
+                  },
+                  "x-widget": "number"
+                },
+                "readChars": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "x-label": {
+                    "nb": "Flest tegn lest",
+                    "en": "Most characters read"
+                  },
+                  "x-widget": "number"
+                },
+                "seconds": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 600,
+                  "x-label": {
+                    "nb": "Flest sekunder",
+                    "en": "Most seconds"
+                  },
+                  "x-widget": "number"
+                }
+              },
+              "additionalProperties": false,
+              "x-label": {
+                "nb": "Budsjett for agenten",
+                "en": "Agent budget"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-label": {
+            "nb": "Svaret",
+            "en": "The answer"
+          },
+          "x-help": {
+            "nb": "Innenfor grensene teknikken setter.",
+            "en": "Within the limits the technique sets."
+          },
+          "x-advanced": true,
+          "x-right": "manage-services"
+        },
+        "models": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": ["synthesis", "planner", "judge", "verifier"]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x-label": {
+            "nb": "Modell per rolle",
+            "en": "Model per role"
+          },
+          "x-help": {
+            "nb": "Må være en modell tjenesten har.",
+            "en": "Must be a model the service has."
+          },
+          "x-advanced": true,
           "x-widget": "map",
           "x-right": "manage-services"
         }

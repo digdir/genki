@@ -485,6 +485,15 @@ Frames in order for a live stream with a conversation (each line is `data: <json
 
 Without `genai_stream: "live"` the `sources` frame comes before the text and there is no `retract`. A table service sends one frame with `table` before the text. `genai_steps: true` adds `{"genai_step":{...}}` frames between text frames.
 
+A step flow service (strategy `step-flow`) sends its progress in the same `genai_step` frames, with `label` in the language of `Accept-Language` (bokmål when it names neither `nb` nor `en`):
+
+- `stage` names the work: `search`, `rank`, `plan`, `documents`, `read`, `extract`, `row`, `table`, `write` or `verify`. Show `label`; the stage is for code.
+- `documents` carries `count`, the documents the flow found («Fant 12 dokumenter»).
+- A frame with `items` counts through a list: `item` of `items`, as in «Leser dokument 3 av 12». It replaces the earlier frame of the same `stage` that has `items`, so show it in that frame's place rather than as a new step.
+- A `row` frame is one checked table row, as it is done: `columns` (the column labels as `{ "nb", "en" }`, `null` for a gap), and `row` with `at` (its place in the list, from 0), `document` (the document's title) and `values` (one per column, `null` where the sources did not support a value). Rows can come out of order when the flow reads several documents at once; sort them by `at`. They are a preview: the `table` and `figures` frames at the end are the result.
+
+With `"genai_stream": "live"`, a step flow also sends a `sources` frame each time it finds new documents: at most 20, one per document, without `index` and with empty `excerpts`. Each replaces the one before, and the `sources` frame after the text replaces them all.
+
 An answer whose tools gave data to show carries `figures`: at most 5, each with a `title`, a `table` (`columns` and `rows` by column key), an optional `tree` and `chart`, and a `source` with its cite line and credit, every text as `{ "nb", "en" }`. A stream sends them in a frame of their own before the one with `finish_reason: stop`, and a stored assistant message keeps them. Figure N is the Nth in the list, and the answer refers to it as «(figur N)». `@genai/client` gives them as `figures` on the answer ([ADR 0085](adr/0085-figures-come-from-a-tools-data.md)).
 
 Response headers: `genai-task` (use it for feedback and to stop the run), `genai-conversation`, `genai-service-version`, `genai-environment`, `genai-model`.

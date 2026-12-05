@@ -2,9 +2,11 @@ import { inputFieldsSchema, type CapabilityDescriptor } from '@genai/contracts';
 import type { Capability } from '@genai/kernel';
 import { resolvePrompts, type PromptFiles } from './prompts.js';
 import {
+  bindingModelsOf,
   decisionModelOf,
   operationModelsOf,
   publicNamesOf,
+  serviceModelsOf,
   toolRef,
   variantChatOf,
   variantId,
@@ -91,10 +93,16 @@ export const toCapabilities = (
         aiDisclosure: 'Svaret er laget med kunstig intelligens.',
       },
     };
+    const named = serviceModelsOf(spec);
     const modelGrants = [
       ...(model.primary ? [model.primary] : []),
       ...(spec.model.fallback ? [spec.model.fallback] : []),
-      ...[...new Set(Object.values(spec.model.roles ?? {}))].filter(
+      ...[
+        ...new Set([
+          ...Object.values(spec.model.roles ?? {}),
+          ...Object.values(bindingModelsOf(spec, variant)).filter((id) => named.has(id)),
+        ]),
+      ].filter(
         (id): id is string =>
           id !== undefined && id !== model.primary && id !== spec.model.fallback,
       ),

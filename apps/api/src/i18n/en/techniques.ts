@@ -6,6 +6,12 @@ export const techniques = {
   versionNotFound: 'The technique has no version {version}.',
   presetModelNotGranted:
     'The preset {preset} uses the model {model}, which the service is not granted. Add it to the service models first.',
+  bindingModelNotGranted:
+    'The role {role} uses the model {model}, which the service is not granted. Add it to the service models first.',
+  bindingModelOutsideResidency:
+    'The model {model} processes data in {residency}, outside the {allowed} the service requires.',
+  notTechniqueBinding:
+    '{flow} is not a technique, so it takes no preset, fills, instructions, answer settings or model roles.',
   nothingToCopy: 'No technique {from} to copy.',
   digdirReadOnlyTitle: "The technique is Digdir's",
   digdirReadOnly: 'Copy {id} into the organisation to change it.',

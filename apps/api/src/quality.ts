@@ -381,6 +381,7 @@ export const createQualityModule =
               : await deps.publishCheck(
                   definition,
                   actorOf(guard.principal.actor ?? guard.principal),
+                  draft.spec.files,
                 );
           const hooks = deps.hookRuntime
             ? await deps.hookRuntime.directory.forTenant(guard.tenant)

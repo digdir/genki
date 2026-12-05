@@ -101,8 +101,9 @@ export const logArea = {
   },
   logSteps: {
     label: 'Steps in the run',
-    unknown: 'Unknown step: {type}',
-    unknownText: 'The platform does not recognise this step type. The text is shown as it arrived.',
+    unknown: 'Custom step',
+    unknownText:
+      'Step type {type}. The platform does not recognise it, so the text is shown as it arrived.',
     tokens: '{count} tokens',
     sources: 'Sources',
     openDraft: 'Open the whole draft',
@@ -153,6 +154,7 @@ export const logArea = {
     startedBy: 'Started by {actor}',
     runningFor: 'running for {value}',
     costPending: 'cost to come',
+    costSoFar: '{cost} so far',
     copied:
       'The run has no trace ID of its own, so the run ID is copied. Search for it in the tracing tool.',
     copyTraceId: 'Copy trace ID',

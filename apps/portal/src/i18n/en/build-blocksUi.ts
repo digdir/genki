@@ -4,7 +4,7 @@ import type { blocksUi as source } from '../nb/build-blocksUi';
 export const blocksUi = {
   builderBlocks: {
     residencyWhy:
-      'The service only allows processing in {where}. Change it in Advanced, Access and risk.',
+      'The service only allows processing in {where}. Change it in Advanced, Risk and safety.',
     residencyAllow: 'Allow {where}',
     residencyAllowAnywhere: 'Allow anywhere',
     residencyNorwayModel: 'Switch to a model in Norway ({name})',
@@ -30,7 +30,10 @@ export const blocksUi = {
     panelMainShort: 'Middle',
     panelRightShort: 'Right',
     plannedNote: '{block} is coming later.',
-    noFileSearch: '{option}: the service’s strategy cannot search files.',
+    filesWhole:
+      'The person can upload documents with the question. This technique does not search files, so a document too long to read whole is refused.',
+    filesRemote:
+      'Not possible: the service answers from another system, which does not get the files.',
     optionsFor: 'Options for {block}',
     templatesIntro:
       'The templates are common combinations of the design elements. A template fills the areas in the preview, and you can keep building with the design elements. Changing template replaces the layout you have now.',

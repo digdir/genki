@@ -24,6 +24,7 @@ import { useServiceV3 } from './context';
 import { useKr } from './money';
 import { useRunPrice } from './quality-run';
 import { PublishChanges } from './publish-changes';
+import { changesAnswers, noRunText, skipsQualityRun, useQualityRunNeeded } from './publish-gate';
 import { suggestedReason } from './publish-reason';
 import type { PublishSetup } from './publish-setup';
 import { appliesTo, gateName, gateStopText, judgeGate } from './quality-gates';
@@ -51,7 +52,9 @@ const riskText = {
 
 export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const { t, f } = usePortalFormat();
-  const { definition, routeId, changes, changeNames, id, patch } = useServiceV3();
+  const { definition, routeId, changes, changeNames, id, patch, inUseVersion } = useServiceV3();
+  const sameAnswers = useQualityRunNeeded() === false;
+  const answerChanges = changes.filter(changesAnswers);
   const riskClass = definition.spec.riskClass;
   const audience = (definition.spec.audience ?? []) as string[];
   const store = useQualityStore();
@@ -68,12 +71,15 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
   const qualityHref = v3Href(routeId, 'quality');
   const setupHref = v3Href(routeId, 'setup');
 
+  const noRunNeeded = skipsQualityRun(sameAnswers, setup);
   const listed = definition.spec.evaluation?.gates ?? [];
   const judged = store.gates
     .filter((g) => appliesTo(g, listed))
     .map((g) => judgeGate(g, store.comparison));
-  const stopping = judged.filter((j) => j.state === 'stops');
-  const waiting = judged.filter((j) => j.state === 'waiting' || j.state === 'stale');
+  const stopping = noRunNeeded ? [] : judged.filter((j) => j.state === 'stops');
+  const waiting = noRunNeeded
+    ? []
+    : judged.filter((j) => j.state === 'waiting' || j.state === 'stale');
   const runLabel =
     estimate === undefined
       ? t('v3Publish.runTests')
@@ -104,8 +110,8 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
                   text:
                     store.running || store.starting
                       ? t('v3Publish.measuring')
-                      : changes.length
-                        ? t('v3Publish.notMeasuredAfter', { areas: changedAreas(t, changes) })
+                      : answerChanges.length
+                        ? t('v3Publish.notMeasuredAfter', { areas: changedAreas(t, answerChanges) })
                         : t('v3Publish.notMeasured'),
                   ...(runAction ? { action: runAction } : {}),
                 }),
@@ -169,7 +175,10 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
         when: whenOf(t, f, at),
       })
     : t('v3Quality.notMeasured');
+  const noRunLine =
+    noRunNeeded && inUseVersion !== undefined && changes.length > 0 && judged.length > 0;
   const anyway =
+    !noRunNeeded &&
     (store.comparison.stale || !store.comparison.draft) &&
     store.ready &&
     stopping.length === 0 &&
@@ -261,7 +270,11 @@ export const PublishV3 = ({ setup }: { setup: PublishSetup }) => {
             </span>
           </div>
           {at ? <CompareCells comparison={store.comparison} /> : null}
-          {anyway ? <BasisLine text={t('v3Publish.publishAnyway')} /> : null}
+          {noRunLine ? (
+            <BasisLine text={t(noRunText(changes))} />
+          ) : anyway ? (
+            <BasisLine text={t('v3Publish.publishAnyway')} />
+          ) : null}
         </section>
 
         <section aria-labelledby="v3-publish-audience" className="v3-publish-section">

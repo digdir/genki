@@ -15,11 +15,16 @@ import { AnswerMarkdown } from '../../components/AnswerMarkdown';
 import { useAsync } from '../../hooks';
 import { useT } from '../../i18n';
 import { ErrorState } from '../../states';
+import { noFilters } from '../log/filters';
+import { RunActions } from '../log/RunActions';
+import { runCostText } from '../log/RunPage';
+import { logHash } from '../log/RunsTab';
 import type { TimelineStep } from '../../types';
 import { useServiceV3 } from './context';
 import { MetaLine, SideAnswer, useModelName } from './run-answer';
 import { answerOf, explainSteps, modelOfSteps, questionOf } from './run-explain';
 import { ExplainList } from './run-explain-list';
+import { runChanged } from './run-changes';
 import { RunSteps } from './run-steps';
 import { v3Href } from './tabs';
 import { useTestQuestions } from './try-cases';
@@ -37,6 +42,8 @@ interface DrawerRun {
   answer?: string | undefined;
   timeMs?: number;
   costNok?: number | null;
+  costMicroNok?: number | null | undefined;
+  running?: boolean;
   model?: string | undefined;
 }
 
@@ -69,6 +76,12 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
     async (signal) => (local ? undefined : api.getTaskTimeline(tenant, taskId, signal)),
     [api, tenant, taskId, !!local],
   );
+  const [header, refreshHeader] = useAsync(
+    async (signal) =>
+      local ? undefined : await api.task(tenant, taskId, signal).catch(() => undefined),
+    [api, tenant, taskId, !!local],
+  );
+  const row = header.status === 'ready' ? header.data : undefined;
 
   const run: DrawerRun | undefined = local
     ? {
@@ -89,6 +102,16 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
           answer: answerOf(timeline.data.steps),
           timeMs: timeline.data.durationSeconds * 1000,
           costNok: kroner(timeline.data.costMicroNok, timeline.data.costOre),
+          costMicroNok:
+            row?.usage?.costMicroNok ??
+            (timeline.data.costMicroNok !== undefined
+              ? timeline.data.costMicroNok
+              : timeline.data.costOre == null
+                ? timeline.data.costOre
+                : timeline.data.costOre * 10_000),
+          running: ['queued', 'running', 'interrupted'].includes(
+            row?.status ?? timeline.data.status,
+          ),
           model: modelOfSteps(timeline.data.steps) ?? timeline.data.stats?.byModel?.[0]?.model,
         }
       : undefined;
@@ -168,6 +191,20 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
           </Button>
         )}
       </div>
+      {row ? (
+        <div className="v3-run-drawer-actions">
+          <RunActions
+            api={api}
+            tenant={tenant}
+            row={row}
+            onChanged={() => {
+              retry();
+              refreshHeader();
+              runChanged();
+            }}
+          />
+        </div>
+      ) : null}
       {!run ? (
         <div className="v3-run-drawer-body">
           {timeline.status === 'error' ? (
@@ -194,10 +231,14 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
                 <SideAnswer side={run.side} />
               ) : run.answer ? (
                 <AnswerMarkdown text={run.answer} />
+              ) : run.running ? (
+                <p className="v3-run-meta">{t('logRun.answerRunning')}</p>
               ) : (
                 <p className="v3-run-meta">{t('v3Try.drawerNoAnswer')}</p>
               )}
-              {run.timeMs !== undefined ? (
+              {run.running ? (
+                <p className="v3-run-meta">{runCostText(run.costMicroNok, true, f, t)}</p>
+              ) : run.timeMs !== undefined ? (
                 <MetaLine
                   timeMs={run.timeMs}
                   costNok={run.costNok ?? null}
@@ -212,6 +253,11 @@ export const RunDrawer = ({ taskId, onClose }: { taskId: string; onClose: () => 
               <ExplainList lines={lines} label={t('v3Try.explainTitle')} />
             )}
             <div className="v3-run-drawer-links">
+              {local ? null : (
+                <Link href={logHash({ ...noFilters, service: id }, taskId)}>
+                  {t('v3Log.openRun')}
+                </Link>
+              )}
               <Link href={v3Href(routeId, 'advanced', runEdition, '/config')}>
                 {t('v3Try.changeSourceRule')}
               </Link>

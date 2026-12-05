@@ -2,6 +2,7 @@ import {
   FIGURES_MIME,
   figuresOf,
   figuresPart,
+  planFrom,
   pricedUsage,
   textPart,
   type Figure,
@@ -11,6 +12,7 @@ import {
   type Usage,
 } from '@genai/contracts';
 import {
+  bindingOverridesOf,
   compileTechnique,
   isTechnique,
   type CompiledTechnique,
@@ -26,6 +28,7 @@ import {
   type PayloadGuard,
   type Strategy,
 } from '@genai/kernel';
+import { planLead } from '@genai/strategy-step-flow';
 
 export interface GuaranteeOptions {
   flows: (
@@ -61,6 +64,7 @@ const boundTechnique = async (
     flow,
     strategy.preset as string | undefined,
     strategy.fills as Record<string, string> | undefined,
+    bindingOverridesOf(strategy),
   );
   if (!compiled.ok)
     throw new KernelError(
@@ -77,6 +81,13 @@ const guaranteeNotice = (
   type: 'kernel.notice',
   data: { kind: 'guarantee', guarantee, ...data },
 });
+
+const planLeads = new Set(Object.values(planLead));
+
+const planTurn = (parts: Part[], text: string) =>
+  planLeads.has(text.trim()) &&
+  planFrom(parts) !== undefined &&
+  parts.filter((p) => p.mime.startsWith('text/')).length === 1;
 
 const answerAt = (parts: Part[]) => parts.findIndex((p) => p.mime.startsWith('text/'));
 
@@ -190,6 +201,7 @@ const guardedAnswer = (parts: Part[], bound: Bound): { parts: Part[]; notices: E
     return { parts, notices: [] };
   if (record(sources.body.json).clarification !== undefined) return { parts, notices: [] };
   const known = new Set(sourceIds(parts));
+  if (known.size === 0 && planTurn(parts, text)) return { parts, notices: [] };
   const cited = Array.isArray(answer.meta?.citations) ? (answer.meta.citations as unknown[]) : [];
   const valid = cited.filter((c) => known.has(String(record(c).chunkId)));
   const marked = [...text.matchAll(/\[(\d+)\]/g)].some((m) => {
