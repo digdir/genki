@@ -640,7 +640,9 @@ describe("an upload's own title (#1377)", () => {
     const { convert } = setup({ pdfTitle });
 
     const { paths } = await convert('svar.pdf', pdfWithBrokenPages(['x'], []));
-    const fromWord = await convert('svar.docx', docxBytes(['Fristen er 1. mars.']));
+    // A reader that finds a title in any bytes: only the PDF check keeps it off a Word file.
+    const anyTitle = setup({ pdfTitle: async () => 'Innspill' });
+    const fromWord = await anyTitle.convert('svar.docx', docxBytes(['Fristen er 1. mars.']));
 
     expect(paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
     expect(fromWord.paths.some((p) => p.endsWith(uploadTitleName))).toBe(false);
