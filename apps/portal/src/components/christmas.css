@@ -21,20 +21,21 @@
     radial-gradient(1.5px 1.5px at 140px 90px, #fffc, transparent),
     radial-gradient(1px 1px at 230px 160px, #fff8, transparent),
     radial-gradient(1px 1px at 90px 210px, #fffa, transparent),
-    linear-gradient(180deg, #0c1826 0%, #0c1d1a 100%) fixed;
+    linear-gradient(180deg, #0c1826 0%, #0c1d1a 100%) 0 0 / 100% 100% no-repeat #0c1d1a;
   background-size:
     260px 260px,
     260px 260px,
     260px 260px,
     260px 260px,
-    auto;
+    100% 100%;
+  min-block-size: 100%;
 }
 
-:root[data-christmas][data-color-scheme='dark'] .sidebar,
-:root[data-christmas][data-color-scheme='dark'] .header {
+:root[data-christmas][data-color-scheme='dark'] .sidebar {
   background: color-mix(in srgb, var(--ds-color-brand1-background-tinted) 55%, transparent);
 }
 
+:root[data-christmas][data-color-scheme='dark'] .header,
 :root[data-christmas][data-color-scheme='dark'] .sidebar-account {
   background: color-mix(
     in srgb,
@@ -51,20 +52,21 @@
       radial-gradient(1.5px 1.5px at 140px 90px, #fffc, transparent),
       radial-gradient(1px 1px at 230px 160px, #fff8, transparent),
       radial-gradient(1px 1px at 90px 210px, #fffa, transparent),
-      linear-gradient(180deg, #0c1826 0%, #0c1d1a 100%) fixed;
+      linear-gradient(180deg, #0c1826 0%, #0c1d1a 100%) 0 0 / 100% 100% no-repeat #0c1d1a;
     background-size:
       260px 260px,
       260px 260px,
       260px 260px,
       260px 260px,
-      auto;
+      100% 100%;
+    min-block-size: 100%;
   }
 
-  :root[data-christmas][data-color-scheme='auto'] .sidebar,
-  :root[data-christmas][data-color-scheme='auto'] .header {
+  :root[data-christmas][data-color-scheme='auto'] .sidebar {
     background: color-mix(in srgb, var(--ds-color-brand1-background-tinted) 55%, transparent);
   }
 
+  :root[data-christmas][data-color-scheme='auto'] .header,
   :root[data-christmas][data-color-scheme='auto'] .sidebar-account {
     background: color-mix(
       in srgb,
@@ -200,12 +202,12 @@
 }
 
 :root[data-christmas][data-color-scheme='dark'] .v3-head {
-  background: var(--christmas-night);
+  --v3-head-bg: var(--christmas-night);
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-christmas][data-color-scheme='auto'] .v3-head {
-    background: var(--christmas-night);
+    --v3-head-bg: var(--christmas-night);
   }
 }
 
