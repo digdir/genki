@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { onePage, type DocumentConverter } from '@genai/ingest';
+import { hostPacer, onePage, type DocumentConverter } from '@genai/ingest';
 import { mayUseModels } from '@genai/composition';
 import type { Principal } from '@genai/contracts';
 import { envSecrets } from '@genai/kernel';
@@ -85,6 +85,7 @@ afterEach(async () => {
 });
 
 const signal = new AbortController().signal;
+const unpaced = () => hostPacer({ intervalMs: 0, readRobots: async () => undefined });
 
 const pdfSha = createHash('sha256').update('%PDF-1.7').digest('hex');
 
@@ -148,6 +149,7 @@ describe('index ingestion', () => {
       writers,
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
+      hosts: unpaced(),
       web: {
         resolve: async () => ['93.184.216.34'],
         fetch: async (url) => {
@@ -246,6 +248,7 @@ describe('index ingestion', () => {
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
       converter,
+      hosts: unpaced(),
       web: web({
         'https://www.example.no/sitemap.xml':
           '<urlset><url><loc>https://www.example.no/rapport.pdf</loc></url></urlset>',
@@ -715,6 +718,7 @@ describe('website ingestion cancellation', () => {
       writers,
       residencyOf: () => 'norway',
       platformTenant: 'digdir',
+      hosts: unpaced(),
       web: {
         resolve: async () => ['93.184.216.34'],
         fetch: async (_url, init) => {

@@ -28,7 +28,8 @@ import {
   recitalsXhtml,
   type CellarWorkText,
 } from './cellar-xhtml.js';
-import { cellarPacer, type CellarPacer } from './cellar-pacer.js';
+import { processHostPacer, type HostPacer } from './host-pacer.js';
+import { HttpStatusError } from './website.js';
 import type { DocumentConverter } from './converter.js';
 import type { ListedDocument, Listing } from './document-records.js';
 import { readDocument } from './documents.js';
@@ -130,7 +131,7 @@ export type CellarFetch = (
 export interface CellarAccess {
   fetch?: CellarFetch;
   /** Every request to CELLAR, the listing's and the index jobs'; by default the one of this process. */
-  pacer?: CellarPacer;
+  pacer?: HostPacer;
   /** How a retry waits; by default a timer. */
   sleep?: (ms: number) => Promise<void>;
   /** The run's day in Oslo, as yyyy-mm-dd: what is consolidated and in force is read as of it. */
@@ -138,9 +139,6 @@ export interface CellarAccess {
   /** Rows per SPARQL page. */
   pageSize?: number;
 }
-
-/** The pacer every cellar request in this process goes through, unless a worker passes its own. */
-export const processCellarPacer = cellarPacer();
 
 const sparqlEndpoint = 'https://publications.europa.eu/webapi/rdf/sparql';
 const cellarHost = 'publications.europa.eu';
@@ -195,24 +193,43 @@ const paced = async (
   signal: AbortSignal,
 ): Promise<CellarResponse> => {
   let last = '';
+  let heldMs = 0;
+  let attempts = 0;
   for (let attempt = 0; attempt < cellarAttempts; attempt++) {
+    attempts = attempt + 1;
     if (attempt > 0) await access.sleep(cellarBackoffMs * 2 ** (attempt - 1));
     signal.throwIfAborted();
-    await access.pacer.take();
+    await access.pacer.take(url, { signal });
     try {
       const response = await access.fetch(url, {
         ...init,
         redirect: 'manual',
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
-      if (!retryable(response.status)) return response;
+      if (!retryable(response.status)) {
+        access.pacer.served(url);
+        return response;
+      }
       last = `HTTP ${response.status}`;
+      if (response.status === 429 || response.status === 503) {
+        const refusal = new HttpStatusError(
+          response.status,
+          `CELLAR answered ${last}`,
+          response.headers.get('retry-after') ?? undefined,
+        );
+        // The hold keeps every job off CELLAR; the next attempt's turn waits it out.
+        try {
+          heldMs = access.pacer.refused(url, refusal, heldMs);
+        } catch {
+          break;
+        }
+      }
     } catch (error) {
       if (signal.aborted) throw error;
       last = isAbort(error) ? 'a timeout' : (error as Error).message;
     }
   }
-  throw new CellarUnavailable(`CELLAR answered ${last} on ${cellarAttempts} attempts`);
+  throw new CellarUnavailable(`CELLAR answered ${last} on ${attempts} attempts`);
 };
 
 const sparqlResult = z.object({
@@ -521,7 +538,7 @@ const documentsOf = (
 
 const accessOf = (access: CellarAccess) => ({
   fetch: access.fetch ?? (globalThis.fetch as unknown as CellarFetch),
-  pacer: access.pacer ?? processCellarPacer,
+  pacer: access.pacer ?? processHostPacer,
   sleep: access.sleep ?? wait,
 });
 
