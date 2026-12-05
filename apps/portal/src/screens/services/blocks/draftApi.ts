@@ -121,6 +121,21 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
   return [...documents.values()];
 };
 
+/**
+ * Each document the run cites by its [N], when it cites documents, so a footnote leads to its
+ * source, a data tool's lookup too (#758). With markers the footnotes name excerpts instead.
+ */
+const numbered = (
+  sources: Source[],
+  citations: readonly { index: number; chunkId: string }[],
+): Source[] =>
+  sources.map((source) => {
+    const cited = citations
+      .filter((c) => source.excerpts.some((e) => e.chunkId === c.chunkId))
+      .map((c) => c.index);
+    return cited.length ? { ...source, index: Math.min(...cited) } : source;
+  });
+
 // The excerpt each [N] cites, as the run gives it; none when the run cites documents.
 const markersOf = (result: PlaygroundResult) =>
   result.markers?.length
@@ -615,7 +630,10 @@ export const createDraftApi = ({
             onProblem?.(problem, id);
             throw new HttpError(event.problem.status, title);
           } else if (event.event === 'result') {
-            const sources = sourcesOf(event.result.sources);
+            const sources = numbered(
+              sourcesOf(event.result.sources),
+              event.result.markers?.length ? [] : (event.result.citations ?? []),
+            );
             const text = answerTextOf(event.result);
             const noAnswer = event.result.noAnswer === true;
             // Kept with the collection's links, so the thread opened again links as the answer did.

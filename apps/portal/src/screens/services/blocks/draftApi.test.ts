@@ -285,6 +285,32 @@ describe('the draft API for the try view', () => {
     expect((await draftApi.loadThread('draft-1')).turns[0]?.answer).not.toHaveProperty('markers');
   });
 
+  it('numbers each document the run cites by its footnote when the run cites documents, also in the kept thread', async () => {
+    const cited = result('Digdir brukte 428 682 kroner [1].');
+    if (cited.event !== 'result') throw new Error('expected a result');
+    cited.result.sources = [
+      { chunkId: 'c1', title: 'Rapport', document: 'pbl', text: 'Les.' },
+      {
+        chunkId: 'tool:ab12cd34:1',
+        title: 'Statsregnskapet (DFØ), 2022: sum',
+        document: 'tool:ab12cd34:1',
+        text: 'Utgifter: 428 682 kr',
+        kind: 'lookup',
+      },
+    ];
+    cited.result.citations = [{ index: 1, chunkId: 'tool:ab12cd34:1' }];
+    const { draftApi } = draft({ definition }, () => [cited]);
+    const done = (await ask(draftApi, 'Hvor mye brukte Digdir på julebord?')).at(-1);
+    const indexes = (sources: readonly { index?: number | undefined }[] | undefined) =>
+      sources?.map((s) => s.index);
+
+    expect(done?.type === 'done' && indexes(done.answer.sources)).toEqual([undefined, 1]);
+    expect(indexes((await draftApi.loadThread('draft-1')).turns[0]?.answer?.sources)).toEqual([
+      undefined,
+      1,
+    ]);
+  });
+
   it('marks a source from a tool’s own data as a lookup, so «Kilder» names it «Oppslag» (#758)', async () => {
     const looked = result('Digdir brukte 428 682 kroner.');
     if (looked.event !== 'result') throw new Error('expected a result');
