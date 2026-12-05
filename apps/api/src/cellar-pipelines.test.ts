@@ -74,6 +74,25 @@ describe('cellar pipelines', () => {
     expect((await save(ingestion, { commissionSince: '2020-12-01' })).ok).toBe(true);
   });
 
+  it('a narrowing is compared with the last cellar version, also after the pipeline changed kind', async () => {
+    const ingestion = service(true);
+    expect((await save(ingestion, {})).ok).toBe(true);
+    const other = await ingestion.save({
+      scope: platformScope,
+      dataset,
+      id: 'eu-documents',
+      spec: { name: 'EU', source: { kind: 'upload' } },
+      by: 'kari',
+      reason: 'Test',
+    });
+    expect(other.ok).toBe(true);
+    const saved = await save(ingestion, { types: ['REG'] });
+
+    expect(saved.ok).toBe(false);
+    if (saved.ok) return;
+    expect(saved.errors[0]?.path).toBe('spec.source.types');
+  });
+
   it('a cellar source is refused outside the knowledge database', async () => {
     const saved = await save(service(false), {}, 'digdir/public-docs');
 

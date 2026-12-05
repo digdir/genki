@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { OwnedRecord } from '@genai/port-knowledge';
 import {
   cellarDocumentId,
+  cellarMaxTextBytes,
   cellarListing,
   cellarNarrowing,
   cellarSourceSpec,
   type CellarFetch,
   type CellarRecord,
   type CellarSourceSpec,
+  withoutInlineImages,
 } from './cellar.js';
 import { cellarPacer } from './cellar-pacer.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
@@ -133,13 +135,15 @@ const answer = (works: FakeWork[], what: string, slice: string): Rows => {
 
 interface FakeCellar {
   works: FakeWork[];
-  texts?: Record<string, { status?: number; body?: string; chunks?: string[] }>;
+  texts?: Record<string, { status?: number; body?: string; chunks?: string[]; location?: string }>;
   /** A status for a query, by its `what:slice` and offset; the next attempt asks again. */
   fail?: (query: string, offset: number) => number | undefined;
   /** Rows a page leaves out, as a page that comes back short. */
   short?: (query: string, offset: number) => number;
   /** Added to a slice's COUNT answer. */
   countOff?: Record<string, number>;
+  /** An error a request throws instead of an answer, by its URL and how often it was sent before. */
+  throws?: (url: string, sentBefore: number) => Error | undefined;
 }
 
 const fakeCellar = (fake: FakeCellar) => {
@@ -147,7 +151,10 @@ const fakeCellar = (fake: FakeCellar) => {
   let clock = 0;
   const fetch: CellarFetch = async (url, init) => {
     const query = init.body ? (new URLSearchParams(init.body).get('query') ?? '') : undefined;
+    const sentBefore = sent.filter((s) => s.url === url && s.query === query).length;
     sent.push({ url, at: clock, ...(query ? { query } : {}) });
+    const thrown = fake.throws?.(url, sentBefore);
+    if (thrown) throw thrown;
     const json = (status: number, value: unknown) =>
       ({
         status,
@@ -156,13 +163,16 @@ const fakeCellar = (fake: FakeCellar) => {
         body: null,
       }) as const;
     if (query !== undefined) {
-      const [, what = '', slice = ''] = /^# cellar:(\w+):(\w+)/.exec(query) ?? [];
+      const [, what = '', slice = '', rowCount] = /^# cellar:(\w+):(\w+)(:rows)?/.exec(query) ?? [];
       const name = `${what}:${slice}`;
       const limit = Number(/LIMIT (\d+)/.exec(query)?.[1] ?? Infinity);
       const offset = Number(/OFFSET (\d+)/.exec(query)?.[1] ?? 0);
       const failed = fake.fail?.(name, offset);
       if (failed) return json(failed, {});
       let rows = answer(fake.works, what, slice);
+      // A query's row count, which no short page changes.
+      if (rowCount)
+        return json(200, { results: { bindings: [{ n: { value: String(rows.length) } }] } });
       if (what === 'count')
         rows = [{ n: String(Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)) }];
       const page = rows.slice(offset, offset + limit);
@@ -182,7 +192,7 @@ const fakeCellar = (fake: FakeCellar) => {
     const chunks = (text.chunks ?? [text.body ?? '']).map((c) => new TextEncoder().encode(c));
     return {
       status: text.status ?? 200,
-      headers: { get: () => null },
+      headers: { get: (name: string) => (name === 'location' ? (text.location ?? null) : null) },
       text: async () => chunks.map((c) => new TextDecoder().decode(c)).join(''),
       body: (async function* () {
         yield* chunks;
@@ -296,6 +306,15 @@ describe('the cellar listing', () => {
     expect((tries[1]?.at ?? 0) - (tries[0]?.at ?? 0)).toBeGreaterThanOrEqual(5000);
     expect((tries[2]?.at ?? 0) - (tries[1]?.at ?? 0)).toBeGreaterThanOrEqual(10000);
 
+    // A query that times out is asked again, as a 502 is.
+    const timedOut = await listAll({
+      works: [aiAct],
+      throws: (_, before) =>
+        before === 0 ? new DOMException('The operation timed out.', 'TimeoutError') : undefined,
+    });
+    expect(timedOut.complete).toBe(true);
+    expect(timedOut.listed.map((d) => d.record.celex)).toEqual([aiAct.celex]);
+
     const down = await listOrFail({
       works: [aiAct],
       fail: (q) => (q === 'subjects:REG' ? 502 : undefined),
@@ -303,6 +322,46 @@ describe('the cellar listing', () => {
     expect(down.error?.name).toBe('CellarUnavailable');
     expect(down.complete).toBe(false);
     expect(down.listed).toEqual([]);
+  });
+
+  it('a short amendments or subjects page makes the listing incomplete', async () => {
+    const amended: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    for (const query of [
+      'amendments:REG',
+      'subjects:REG',
+      'consolidations:REG',
+      'vocabulary:eurovoc',
+    ]) {
+      const run = await listOrFail({ works: [amended], short: (q) => (q === query ? 1 : 0) });
+      expect(run.error?.name, query).toBe('CellarListingIncomplete');
+      expect(run.complete, query).toBe(false);
+      expect(run.listed, query).toEqual([]);
+    }
+  });
+
+  it('an amending act is in force whatever order CELLAR gives its dates in', async () => {
+    const withDates = (eif: string[]): FakeWork => ({
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif }],
+    });
+    for (const dates of [
+      ['', '2099-01-01'],
+      ['2025-08-02', '2099-01-01'],
+    ]) {
+      const forward = await listAll({ works: [withDates(dates)] });
+      const backward = await listAll({ works: [withDates([...dates].reverse())] });
+      // Amended either way: the articles come from the consolidated version, never the act as adopted.
+      expect(
+        forward.listed.map((d) => d.record.part),
+        dates.join(),
+      ).toEqual(['articles', 'recitals']);
+      expect(backward.listed.map((d) => d.metadata)).toEqual(forward.listed.map((d) => d.metadata));
+    }
   });
 
   it('an act that leaves the listing is deleted after two complete runs', async () => {
@@ -514,6 +573,97 @@ describe('the cellar listing', () => {
       recordOf(big.listed, beefDecision.celex).record,
     );
     expect(tooLarge.skip).toBe('too_large');
+  });
+
+  it('a text is read over https, even where CELLAR redirects it to http', async () => {
+    const at = 'http://publications.europa.eu/resource/cellar/0a1b.0001.03/DOC_1';
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 303, location: at },
+        DOC_1: { body: ojAct({ '1': 'Beef shall be labelled.' }) },
+      },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, beefDecision.celex).record,
+    );
+    expect(doc.texts[0]).toContain('Beef shall be labelled.');
+    expect(sent.map((s) => s.url)).toContain(at.replace('http:', 'https:'));
+    expect(sent.map((s) => s.url)).not.toContain(at);
+  });
+
+  it('a redirect to another host is refused', async () => {
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 302, location: 'https://example.org/DOC_1' },
+        DOC_1: { body: ojAct({ '1': 'Elsewhere.' }) },
+      },
+    });
+    await expect(
+      cellarListing(spec(), { access, signal }).load(recordOf(listed, beefDecision.celex).record),
+    ).rejects.toThrow(/which is not read/);
+    expect(sent.some((s) => s.url.includes('example.org'))).toBe(false);
+  });
+
+  it('a text CELLAR answers with 300 is read from each of its files in stream order', async () => {
+    const com: FakeWork = {
+      celex: '52025DC0290',
+      slice: 'COM',
+      title: 'Digital Decade',
+      date: '2025-06-16',
+    };
+    const item = (doc: string, order: number) =>
+      `<li title="item"><a href="http://publications.europa.eu/resource/cellar/0a1b.0001.02/${doc}">${doc}</a><ul><li title="stream_order">${order}</li></ul></li>`;
+    const file = (text: string) =>
+      `<html xmlns="http://www.w3.org/1999/xhtml"><body><p class="Normal">${text}</p></body></html>`;
+    const { listed, access } = await listAll(
+      {
+        works: [com],
+        texts: {
+          [com.celex]: { status: 300, body: `<ul>${item('DOC_2', 2)}${item('DOC_1', 1)}</ul>` },
+          DOC_1: { body: file('The first file.') },
+          DOC_2: { body: file('The annex file.') },
+        },
+      },
+      { commissionSince: '2020-12-01' },
+    );
+    const doc = await cellarListing(spec({ commissionSince: '2020-12-01' }), {
+      access,
+      signal,
+    }).load(recordOf(listed, com.celex).record);
+    const text = doc.texts[0] ?? '';
+    expect(text.indexOf('The first file.')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('The annex file.')).toBeGreaterThan(text.indexOf('The first file.'));
+  });
+
+  it('a text fetch that times out or loses its connection is retried', async () => {
+    for (const error of [
+      new DOMException('The operation timed out.', 'TimeoutError'),
+      new TypeError('fetch failed'),
+    ]) {
+      const { listed, access, sent } = await listAll({
+        works: [beefDecision],
+        texts: { [beefDecision.celex]: { body: ojAct({ '1': 'Beef shall be labelled.' }) } },
+        throws: (url, before) =>
+          url.endsWith(beefDecision.celex) && before < 2 ? error : undefined,
+      });
+      const doc = await cellarListing(spec(), { access, signal }).load(
+        recordOf(listed, beefDecision.celex).record,
+      );
+      expect(doc.texts[0], error.name).toContain('Beef shall be labelled.');
+      expect(sent.filter((s) => s.url.endsWith(beefDecision.celex))).toHaveLength(3);
+    }
+  });
+
+  it('the size cap counts a text in one pass, so a text near the cap loads in bounded time', async () => {
+    const kilobyte = new TextEncoder().encode('C'.repeat(1024));
+    const chunks = Array.from({ length: 12 * 1024 }, () => kilobyte);
+    const started = performance.now();
+    const text = await withoutInlineImages(chunks, cellarMaxTextBytes);
+    expect(text.length).toBe(12 * 1024 * 1024);
+    // Measured against the whole kept text on each emit, 12 MB in 1 KB pieces took 17 s.
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it('the fill sends at most one request a second to CELLAR across the listing and every fetch', async () => {

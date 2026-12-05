@@ -5,9 +5,9 @@
  *
  * The listing is a set of paged SPARQL queries per resource type, never a list: one for the works
  * and their dates, one each for their EuroVoc subjects, directory codes, authors, consolidated
- * versions and amending acts, and the three two vocabularies' labels and broader concepts. It counts
- * as complete only when every page came back and the works listed equal a COUNT query for the same
- * selection; otherwise it fails, and the run changes and deletes nothing. An act that leaves the
+ * versions and amending acts, and the two vocabularies' labels and broader concepts. It counts as
+ * complete only when every query's rows equal a COUNT of the same query, and the works listed equal a
+ * COUNT of the slice's works; otherwise it fails, and the run changes and deletes nothing. An act that leaves the
  * listing is deleted after two complete runs (ADR 0042, "Ingestion runs").
  *
  * The act is the document: a new consolidated version is a change to it, read again in place. An
@@ -567,6 +567,15 @@ const sparqlRows = async (
   }
 };
 
+/** The query counting a query's rows, named as it with `:rows` after its `# cellar:` line. */
+const rowCountQuery = (query: string) => {
+  const newline = query.indexOf('\n');
+  const head = query.slice(0, newline);
+  const rest = query.slice(newline + 1);
+  const select = rest.indexOf('SELECT ');
+  return `${head}:rows\n${rest.slice(0, select)}SELECT (COUNT(*) AS ?n) WHERE {\n { ${rest.slice(select)} }\n}`;
+};
+
 /** Every work of the source's selection, read whole or not at all. */
 const listWorks = async (
   spec: CellarSourceSpec,
@@ -575,7 +584,19 @@ const listWorks = async (
   today: string,
 ) => {
   const http = accessOf(access);
-  const rows = (query: string) => sparqlRows(http, query, signal, access.pageSize);
+  // A page that comes back short ends a query, so each query's rows are checked against its count.
+  const rows = async (query: string) => {
+    const read = await sparqlRows(http, query, signal, access.pageSize);
+    if (query.includes('COUNT(')) return read;
+    const counted = Number(
+      (await sparqlRows(http, rowCountQuery(query), signal))[0]?.n ?? Number.NaN,
+    );
+    if (read.length !== counted)
+      throw new CellarListingIncomplete(
+        `the cellar query ${query.slice(0, query.indexOf('\n'))} gave ${read.length} rows, and CELLAR counts ${counted}`,
+      );
+    return read;
+  };
   const vocabulary = {
     eurovoc: vocabularyOf(await rows(vocabularies.eurovoc)),
     directory: vocabularyOf(await rows(vocabularies.directory)),
@@ -625,21 +646,32 @@ const listWorks = async (
       // A consolidated version without an English text cannot be read, so it is not a version here.
       if (r.cons && (r.engx === '1' || r.engx === 'true')) w.consolidations.add(r.cons);
     });
+    const amendmentDates = new Map<Work, Map<string, string[]>>();
     await each(queries.amendments, (w, r) => {
       if (!r.by) return;
-      const date = day(r.byeif) ?? '';
-      const known = w.amendments.get(r.by);
-      // The latest date of entry into force up to today: parts of an act may apply later.
-      if (known === undefined) w.amendments.set(r.by, date <= today ? date : 'later');
-      else if (date && date <= today && (known === 'later' || known === '' || date > known))
-        w.amendments.set(r.by, date);
+      const dates = amendmentDates.get(w) ?? new Map<string, string[]>();
+      amendmentDates.set(w, dates);
+      dates.set(r.by, [...(dates.get(r.by) ?? []), day(r.byeif) ?? '']);
     });
+    // Decided once every date is in, so the order CELLAR gives them in does not matter.
+    for (const [work, dates] of amendmentDates)
+      for (const [act, all] of dates) {
+        const inForce = amendmentInForce(all, today);
+        if (inForce !== undefined) work.amendments.set(act, inForce);
+      }
     for (const [celex, work] of own) if (!works.has(celex)) works.set(celex, work);
   }
-  // An amending act whose every date lies ahead is not in force yet.
-  for (const work of works.values())
-    for (const [act, date] of work.amendments) if (date === 'later') work.amendments.delete(act);
   return { works, vocabulary };
+};
+
+/**
+ * An amending act's date in force from its dates of entry into force: the latest up to today (parts of
+ * an act may apply later), '' when CELLAR gives none for it, and undefined when every date lies ahead.
+ */
+const amendmentInForce = (dates: string[], today: string) => {
+  const passed = dates.filter((d) => d !== '' && d <= today).sort();
+  if (passed.length > 0) return passed.at(-1);
+  return dates.includes('') ? '' : undefined;
 };
 
 const keptBySubjects = (work: Work, subjects: Set<string> | undefined, eurovoc: Vocabulary) =>
@@ -654,11 +686,13 @@ export const withoutInlineImages = async (
   const markers = ['src="data:', "src='data:"];
   const keep = Math.max(...markers.map((m) => m.length));
   let out = '';
+  let bytes = 0;
   let pending = '';
   let quote: string | undefined;
   const emit = (text: string) => {
     out += text;
-    if (Buffer.byteLength(out) > maxBytes)
+    bytes += Buffer.byteLength(text);
+    if (bytes > maxBytes)
       throw new ResponseTooLarge(`the text holds more than ${maxBytes} bytes without its images`);
   };
   const drain = (final: boolean) => {

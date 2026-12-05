@@ -704,17 +704,20 @@ export class IngestionService {
   /**
    * A Kudos or CELLAR slice only grows, whatever engine its dataset is on: an engine switch fills
    * the knowledge database while the dataset is still on its old engine, and two complete listings
-   * delete what a narrower slice leaves out. Compared with the last version saved, deleted or not.
+   * delete what a narrower slice leaves out. Compared with the last version of the same kind saved,
+   * deleted or not, so a change to another kind and back narrows nothing either.
    */
   async #narrowing(
     input: { scope: string; dataset: string; id: string },
     spec: PipelineSpec,
   ): Promise<{ path: string; message: string } | undefined> {
     if (spec.source.kind !== 'kudos' && spec.source.kind !== 'cellar') return undefined;
-    const previous = (
+    const sourceKind = spec.source.kind;
+    const before = (
       await this.options.store.history(kind, input.scope, `${input.dataset}#${input.id}`)
-    ).at(-1);
-    const before = previous ? pipelineSpec.safeParse(previous.spec) : undefined;
+    )
+      .map((version) => pipelineSpec.safeParse(version.spec))
+      .findLast((parsed) => parsed.success && parsed.data.source.kind === sourceKind);
     if (!before?.success) return undefined;
     if (spec.source.kind === 'kudos')
       return before.data.source.kind === 'kudos'
