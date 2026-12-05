@@ -308,6 +308,7 @@ export const playgroundUi = {
     typeResult: 'Result',
     typeError: 'Error',
     typeSearchnote: 'Search note',
+    typeReading: 'Reading files',
     typeStep: 'Step',
     typeNote: 'Note',
     stateWaiting: 'Waiting',

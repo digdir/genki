@@ -12,6 +12,7 @@ import {
   type InputField,
   type Part,
   type Principal,
+  type QuestionReading,
   type Usage,
 } from '@genai/contracts';
 import {
@@ -110,6 +111,8 @@ export interface DraftRunInput {
   version?: number;
   variant?: string;
   onEvent?: (event: Event) => void | Promise<void>;
+  /** The files the question waited on the worker for: the run's reading step (#1316). */
+  reading?: QuestionReading;
 }
 
 export interface DraftModelUsage {
@@ -368,6 +371,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
     maxOutputTokens?: number,
     onEvent?: (event: Event) => void | Promise<void>,
     budget?: Usage,
+    reading?: QuestionReading,
   ): Promise<ServiceRunOutcome> => {
     let task: string | undefined;
     let tail: Promise<void> | undefined;
@@ -378,11 +382,14 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         { ...principal, tenant },
         capability,
         { data, parts },
-        maxOutputTokens === undefined
-          ? budget
-            ? { budget }
-            : {}
-          : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } },
+        {
+          ...(maxOutputTokens === undefined
+            ? budget
+              ? { budget }
+              : {}
+            : { maxOutputTokens, budget: { outputTokens: maxOutputTokens * 2 } }),
+          ...(reading ? { reading } : {}),
+        },
       );
       task = invoked.task;
       const id = task;
@@ -577,6 +584,7 @@ export const createDraftRunner = (deps: DraftRunnerDeps): DraftRunner => {
         undefined,
         input.onEvent,
         input.budget,
+        input.reading,
       );
       return outcome.ok ? { ...outcome, origin: input.origin } : outcome;
     } finally {

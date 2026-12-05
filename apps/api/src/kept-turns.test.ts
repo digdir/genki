@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { MemoryKeptDocuments } from '@genai/jobs';
 import { hiddenKeptTurns, keptTurnsIn, readsKeptTurn, withoutTurnContent } from './kept-turns.js';
+import { mapRun } from './run-steps.js';
 import type { TaskTimeline } from './timeline.js';
 import { auth, digdir, files, klarsprak, plugins, principals, setup } from './testkit.js';
 
@@ -119,6 +120,46 @@ describe('a run that read a kept document', () => {
 
     expect(hidden.contentHidden).toBe('kept-document');
     expect(JSON.stringify(hidden)).not.toContain('kept:doc#1');
+  });
+
+  it('a hidden kept turn that read a file sent with its question does not show the file’s name', () => {
+    const name = ['kari', 'sin', 'sykemelding.pdf'].join('-');
+    const events = [
+      {
+        seq: 1,
+        ts: '2026-12-04T10:00:00.000Z',
+        type: 'kernel.task.status',
+        kind: 'status',
+        data: { status: 'queued' },
+      },
+      {
+        seq: 2,
+        ts: '2026-12-04T10:00:00.005Z',
+        type: 'kernel.task.input',
+        kind: 'audit',
+        data: {
+          input: { data: { query: 'Hva står her?', history: [] } },
+          reading: {
+            waitedMs: 9_000,
+            files: [{ name, by: 'docling', queuedMs: 0, readMs: 9_000, busyWaits: 0 }],
+          },
+        },
+      },
+      {
+        seq: 3,
+        ts: '2026-12-04T10:00:00.010Z',
+        type: 'kernel.task.status',
+        kind: 'status',
+        data: { status: 'running' },
+      },
+    ] as unknown as Event[];
+    const timeline = { steps: mapRun(events).steps, evidence: [] } as unknown as TaskTimeline;
+    expect(JSON.stringify(timeline)).toContain(name);
+
+    const hidden = withoutTurnContent(timeline);
+
+    expect(hidden.steps.find((s) => s.type === 'reading')).toBeTruthy();
+    expect(JSON.stringify(hidden)).not.toContain(name);
   });
 
   it('never shows the content of a kept turn to an operator, also with a content reason', async () => {
