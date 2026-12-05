@@ -92,6 +92,8 @@ export const tech = defineNamespace({
   factModel: 'Modell',
   factCode: 'Egen kode',
   factId: 'Id',
+  factOrigin: 'Kopiert fra',
+  advanced: 'Avansert',
   fastStop: 'Forhåndsvalget Rask setter denne til «Stopp når modellen svarer».',
   filledBy: 'Bytt til',
   recommended: '{name} (anbefalt)',

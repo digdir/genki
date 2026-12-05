@@ -352,6 +352,12 @@ export const knowledgeAdapterContract = (
         expect(seqs(await around(partsCases.sectionAcross))).toEqual(partsCases.sectionAcross.seqs);
       });
 
+      it('a units read gives each unit its kind, so only a page unit names a page', async () => {
+        const read = await around(partsCases.units);
+        expect(read.units.length).toBeGreaterThan(0);
+        for (const unit of read.units) expect(unit.kind).toBe('page');
+      });
+
       it('a units read returns the pages around the hit with the labels a reader cites them by', async () => {
         const read = await around(partsCases.units);
         expect(seqs(read)).toEqual(partsCases.units.seqs);

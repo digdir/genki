@@ -14,6 +14,7 @@ import {
   type Technique,
   type Trigger,
 } from './model';
+import { plainDigdirTechnique } from './plain';
 
 export const agentSlots: Record<string, string> = {
   verifier: 'Verifier@1',
@@ -193,10 +194,11 @@ export const fromApi = (dto: TechniqueDetail, locale: Locale): Technique => {
   const spec = (dto.definition.spec ?? {}) as { steps?: FlowStep[] };
   const offIn = (id: string) => dto.presets.filter((p) => p.off?.includes(id)).map((p) => p.id);
   const digdir = dto.publisher === 'digdir';
+  const plain = digdir ? plainDigdirTechnique(dto.id, locale) : undefined;
   return {
     id: dto.id,
-    name: dto.name,
-    line: dto.description,
+    name: plain?.name ?? dto.name,
+    line: plain?.line ?? dto.description,
     owner: digdir ? 'digdir' : 'org',
     version: dto.version,
     ...(dto.origin ? { origin: `digdir/${dto.origin.id}@${dto.origin.version}` } : {}),

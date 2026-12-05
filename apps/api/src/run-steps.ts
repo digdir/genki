@@ -1,6 +1,7 @@
 import { usageUnits, type Event, type Part, type Usage } from '@genai/contracts';
 import { mediaAttachments } from '@genai/kernel';
 import { intlLocale } from '@genai/i18n';
+import { builtinBlocks } from '@genai/strategy-step-flow';
 import { failureOf, failureReason, type RunFailure } from './failures.js';
 import { requestLocale, t, type ApiKey } from './i18n/index.js';
 
@@ -40,6 +41,7 @@ export interface TimelineStep {
   /** The agent-loop stage, or the top-level step id of a step flow, the step belongs to. */
   phase?: string;
   phaseTitle?: string;
+  role?: ModelCallRole;
   /** Kroner its model calls cost; null when any of them had no price. */
   costNok?: number | null;
   raw?: unknown;
@@ -53,6 +55,25 @@ export interface EvidenceEntry {
 }
 
 export type AgentPhase = 'plan' | 'search' | 'assess' | 'answer';
+
+export type ModelCallRole = 'planner' | 'checker';
+
+let blockRoles: Map<string, ModelCallRole> | undefined;
+
+export const modelRoleOfBlock = (ref: string): ModelCallRole | undefined => {
+  blockRoles ??= (() => {
+    const registry = builtinBlocks();
+    const roles = new Map<string, ModelCallRole>();
+    for (const r of registry.refs()) {
+      const uses = (registry.get(r)?.models ?? []).map((m) => m.use);
+      if (uses.length === 0) continue;
+      if (uses.every((u) => u === 'planner')) roles.set(r, 'planner');
+      else if (uses.every((u) => u === 'verifier' || u === 'judge')) roles.set(r, 'checker');
+    }
+    return roles;
+  })();
+  return blockRoles.get(ref);
+};
 
 const phaseTitles: Record<AgentPhase, ApiKey> = {
   plan: 'steps.phasePlan',
@@ -182,10 +203,39 @@ const secondsText = (ms: number) =>
     maximumFractionDigits: 1,
   }).format(ms / 1000);
 export const nbCount = (n: number) => numberFormat().format(n);
+/** Milliseconds as whole seconds, or tenths under ten: 78000 is «78», 400 is «0,4». */
+const readingSeconds = (ms: number) =>
+  new Intl.NumberFormat(intlLocale(requestLocale()), {
+    maximumFractionDigits: ms < 10_000 ? 1 : 0,
+  }).format(ms / 1000);
 const decimal = (n: number) =>
   new Intl.NumberFormat(intlLocale(requestLocale()), { maximumFractionDigits: 2 }).format(n);
 
 const plain = t as unknown as (key: ApiKey) => string;
+
+const readers = {
+  docling: 'steps.readingByDocling',
+  'text-layer': 'steps.readingByTextLayer',
+  mammoth: 'steps.readingByMammoth',
+} as const;
+
+/** How the worker read one file, as its `took.json` said; an old worker said nothing. */
+const howRead = (file: Data) => {
+  const by = str(file.by);
+  const reader = by && by in readers ? readers[by as keyof typeof readers] : undefined;
+  if (!reader) return plain('steps.readingByWorker');
+  const readMs = num(file.readMs);
+  const queuedMs = num(file.queuedMs);
+  const busy = num(file.busyWaits) ?? 0;
+  return [
+    plain(reader),
+    ...(readMs === undefined ? [] : [`${readingSeconds(readMs)} s`]),
+    ...(queuedMs === undefined
+      ? []
+      : [t('steps.readingQueued', { seconds: readingSeconds(queuedMs) })]),
+    ...(busy > 0 ? [t('steps.readingBusy', { count: busy })] : []),
+  ].join(' · ');
+};
 
 const round = (seconds: number) => Math.max(0, Math.round(seconds * 100) / 100);
 
@@ -532,6 +582,7 @@ export class RunMapper {
   private openTools: TimelineStep[] = [];
   private pendingUsage: TimelineStep[] = [];
   private readonly flow = new Map<string, TimelineStep>();
+  private readonly flowBlocks = new Map<string, string>();
   private readonly skippedItems = new Map<string, number>();
   private readonly skippedDocs = new Set<string>();
   private readonly documents = new Set<string>();
@@ -636,6 +687,7 @@ export class RunMapper {
         break;
       case 'kernel.task.input':
         this.input(e, data);
+        this.reading(e, ts, data);
         break;
       case 'kernel.notice':
         this.notice(e, ts, prev, data);
@@ -809,6 +861,51 @@ export class RunMapper {
       at: 0,
       blocks,
     });
+  }
+
+  /**
+   * The files the question waited on before its run started (#1316): one step at 0 s, as long as
+   * the wait, and the run's steps after it, so the timeline counts from the question. The run's
+   * own start and length, which Logg's list shows, stay as they are. Only the block names the
+   * files, and an erased run has none; a run whose input event erasure replaced has no reading
+   * step at all.
+   */
+  private reading(e: Event, ts: number, data: Data) {
+    const reading = record(data.reading);
+    const waitedMs = num(reading.waitedMs);
+    const files = Array.isArray(reading.files) ? reading.files.map(record) : [];
+    if (waitedMs === undefined || waitedMs < 0 || !files.length) return;
+    this.start = (this.start ?? ts) - waitedMs;
+    // A live view keeps a known step where it is, so «Startet» is taken out and sent again after
+    // the reading, which then comes first there too.
+    if (this.trigger) {
+      this.trigger.at = round(this.trigger.at + waitedMs / 1000);
+      this.out.push({ kind: 'remove', id: this.trigger.id });
+    }
+    const step: TimelineStep = {
+      id: `e${e.seq}-reading`,
+      type: 'reading',
+      // The names are the person's words, so they are only in the block, which every view that
+      // hides a run's content clears; no step title carries them.
+      title: t('steps.readingFiles', { count: files.length }),
+      summary: t('steps.readingWaited', {
+        seconds: readingSeconds(waitedMs),
+        count: files.length,
+      }),
+      at: 0,
+      durationSeconds: round(waitedMs / 1000),
+      blocks: this.erased
+        ? []
+        : [
+            {
+              kind: 'kv',
+              rows: files.map((f): [string, string] => [str(f.name) ?? '', howRead(f)]),
+            },
+          ],
+    };
+    this.steps.splice(this.trigger ? this.steps.indexOf(this.trigger) : 0, 0, step);
+    this.emit(step);
+    if (this.trigger) this.emit(this.trigger);
   }
 
   private unreadable(e: Event, ts: number) {
@@ -1318,6 +1415,9 @@ export class RunMapper {
     const key = typeof data.path === 'string' ? data.path : String(data.step ?? '');
     const top = topStep(key);
     this.flowPhase = top;
+    if (data.status === 'started' && typeof data.block === 'string')
+      this.flowBlocks.set(key, data.block);
+    else if (data.status !== 'started') this.flowBlocks.delete(key);
     this.flowProgress(e, ts, data, key);
     if (key === top && data.status !== 'started') this.flowPhase = undefined;
   }
@@ -1859,6 +1959,7 @@ export class RunMapper {
       model,
       ...(finishReason ? { finishReason } : {}),
       ...(refusalCategory ? { refusalCategory } : {}),
+      ...this.callRole(),
       blocks: [],
       ...(this.usageShown ? this.rawOf(data) : {}),
     });
@@ -1872,6 +1973,12 @@ export class RunMapper {
     this.steps.push(step);
     this.emit(step);
     this.pendingUsage.push(step);
+  }
+
+  private callRole(): { role?: ModelCallRole } {
+    const block = [...this.flowBlocks.values()].at(-1);
+    const role = block === undefined ? undefined : modelRoleOfBlock(block);
+    return role ? { role } : {};
   }
 
   /** Embedding and rerank calls cost the step that is open, or the last one. */

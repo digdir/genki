@@ -219,6 +219,11 @@ spec:
               snippets: true
             abstain:
               partial: gaps
+    limits:
+      maxTokens: 12000
+      citeBy: [document, excerpt]
+      sayWhenCut: true
+      budget: { searches: 100, reads: 50, readChars: 150000, seconds: 200 }
     testSets:
       - ka-kudos-draft
       - ka-hierarchy

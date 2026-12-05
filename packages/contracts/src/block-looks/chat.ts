@@ -345,6 +345,8 @@ export const chatLook = {
     'answer.sourceLostNote': [],
     'answer.writing': [],
     'answer.noSources': [],
+    'answer.readingFiles': ['names'],
+    'answer.readingSeconds': ['names', 'seconds'],
     'answer.aborted': [],
     'answer.abortedBeforeAnswer': [],
     'answer.failed': [],

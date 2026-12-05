@@ -121,6 +121,7 @@ export interface TimelineStep {
   refusalCategory?: string;
   iteration?: number;
   phase?: string;
+  role?: 'planner' | 'checker';
   warning?: true;
   raw?: unknown;
 }
@@ -271,6 +272,7 @@ export interface EvalRunSummary {
 }
 
 export interface FeedbackItem {
+  service?: string;
   question?: string;
   rating: 'up' | 'down';
   comment?: string;

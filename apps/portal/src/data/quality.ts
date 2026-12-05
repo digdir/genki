@@ -548,6 +548,7 @@ const feedbackDates: Record<string, string> = {
 };
 
 export const exampleQualityFeedback: FeedbackItem[] = qualityFeedback.map((f) => ({
+  service: 'rapportassistenten',
   ...(f.q ? { question: f.q } : {}),
   rating: f.type === 'Tommel opp' ? 'up' : 'down',
   at: feedbackDates[f.id] ?? '2026-10-01T00:00:00Z',
@@ -557,7 +558,7 @@ export const exampleQualityFeedback: FeedbackItem[] = qualityFeedback.map((f) =>
 const now = Date.now();
 const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString().slice(0, 10);
 
-export const recentFeedback: FeedbackItem[] = [
+const recentRapport: FeedbackItem[] = [
   {
     question: 'Hvor ofte nevnes brukermedvirkning i rapportene?',
     rating: 'down',
@@ -591,4 +592,35 @@ export const recentFeedback: FeedbackItem[] = [
     comment: 'Fin oppsummering av funnene.',
     at: daysAgo(3),
   },
+];
+
+const recentOtherServices: FeedbackItem[] = [
+  {
+    service: 'postsortering',
+    question: 'Klage på vedtak om barnehageplass',
+    rating: 'down',
+    comment: 'Havnet i feil kø.',
+    reasons: ['Feil'],
+    at: daysAgo(4),
+  },
+  { service: 'postsortering', question: 'Innsynskrav fra avisa', rating: 'up', at: daysAgo(6) },
+  {
+    service: 'motereferat',
+    rating: 'up',
+    comment: 'Beslutningene var med, og oppgavene hadde riktig ansvarlig.',
+    at: daysAgo(9),
+  },
+  {
+    service: 'vedtaksutkast',
+    question: 'Søknad om dagpenger med vedlegg',
+    rating: 'down',
+    reasons: ['Mangler kilde'],
+    at: daysAgo(12),
+  },
+  { service: 'nettsider-nynorsk', rating: 'up', at: daysAgo(15) },
+];
+
+export const recentFeedback: FeedbackItem[] = [
+  ...recentRapport.map((f) => ({ ...f, service: 'rapportassistenten' })),
+  ...recentOtherServices,
 ];

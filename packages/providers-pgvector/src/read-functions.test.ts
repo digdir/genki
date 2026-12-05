@@ -1562,6 +1562,19 @@ describe('reading the parts around a hit on the knowledge server', () => {
     ).toEqual({ parts: [], units: [], cut: false });
   });
 
+  it('kn_parts gives each unit its kind, so only a page unit names a page', async () => {
+    const read = await connectionOf().parts?.(
+      routed(havn, generation),
+      'havn-rapport-5',
+      'units',
+      1,
+      20_000,
+      signal,
+    );
+    expect(read?.units.length).toBeGreaterThan(0);
+    for (const unit of read?.units ?? []) expect(unit.kind).toBe('page');
+  });
+
   it('kn_parts reads one partition', async () => {
     for (const read of partReads) {
       const { rows } = await owner.query<{ sql: string }>(

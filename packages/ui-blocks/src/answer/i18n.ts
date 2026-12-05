@@ -11,6 +11,8 @@ export const nbAnswer = defineNamespace({
   sourceLost: 'Kilden kom ikke fram',
   sourceLostNote: '(kilden kom ikke fram)',
   writing: 'Skriver svar …',
+  readingFiles: 'Leser {names}',
+  readingSeconds: 'Leser {names} · {seconds} s',
   noSources: 'Svaret har ingen kilder. Kontroller det mot originaldokumentene før du bruker det.',
   aborted: 'Svaret ble avbrutt, så kildene bak det kom aldri fram.',
   abortedBeforeAnswer: 'Du stoppet søket før svaret begynte.',
@@ -75,6 +77,8 @@ export const enAnswer = {
   sourceLost: 'The source never arrived',
   sourceLostNote: '(the source never arrived)',
   writing: 'Writing the answer …',
+  readingFiles: 'Reading {names}',
+  readingSeconds: 'Reading {names} · {seconds} s',
   noSources:
     'The answer has no sources. Check it against the original documents before you use it.',
   aborted: 'The answer was stopped, so the sources behind it never arrived.',

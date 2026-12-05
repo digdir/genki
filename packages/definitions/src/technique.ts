@@ -2,10 +2,12 @@ import { z } from 'zod';
 import {
   slotFills,
   techniqueBinding,
+  type BindingAnswer,
   type FlowStep,
   type SlotFills,
   type StepFlowDefinition,
   type TechniqueBinding,
+  type TechniqueLimits,
   type TechniquePreset,
   type TechniqueSpec,
 } from './schema.js';
@@ -577,16 +579,101 @@ export const checkTechniqueBinding = (
     const problem = fillProblem(open?.iface ?? '', slot, ref, `fills.${slot}`, open?.kind);
     if (problem) problems.push(problem);
   }
+  if (parsed.data.answer)
+    problems.push(...answerProblems(parsed.data.answer, definition.spec.technique.limits));
   return problems;
 };
 
+const answerProblems = (
+  answer: BindingAnswer,
+  limits: TechniqueLimits | undefined,
+): TechniqueProblem[] => {
+  const problems: TechniqueProblem[] = [];
+  const notOpen = (path: string) =>
+    problems.push({ path, message: `the technique does not let a service change ${path}` });
+  const above = (path: string, max: number) =>
+    problems.push({ path, message: `${path} may be at most ${max} for this technique` });
+  if (answer.maxTokens !== undefined) {
+    if (limits?.maxTokens === undefined) notOpen('answer.maxTokens');
+    else if (answer.maxTokens > limits.maxTokens) above('answer.maxTokens', limits.maxTokens);
+  }
+  if (answer.citeBy !== undefined && !limits?.citeBy?.includes(answer.citeBy))
+    problems.push({
+      path: 'answer.citeBy',
+      message: limits?.citeBy
+        ? `answer.citeBy must be one of ${limits.citeBy.join(', ')} for this technique`
+        : 'the technique does not let a service change answer.citeBy',
+    });
+  if (answer.sayWhenCut !== undefined && limits?.sayWhenCut !== true) notOpen('answer.sayWhenCut');
+  for (const [key, value] of Object.entries(answer.budget ?? {})) {
+    const max = limits?.budget?.[key as keyof NonNullable<TechniqueLimits['budget']>];
+    if (value === undefined) continue;
+    if (max === undefined) notOpen(`answer.budget.${key}`);
+    else if (value > max) above(`answer.budget.${key}`, max);
+  }
+  return problems;
+};
+
+const bindingKeys = ['preset', 'fills', 'serviceInstructions', 'answer', 'models'] as const;
+
 const stripFlow = (binding: unknown) => {
   if (!binding || typeof binding !== 'object') return binding ?? {};
-  const { preset, fills } = binding as Record<string, unknown>;
+  const given = binding as Record<string, unknown>;
   return Object.fromEntries(
-    Object.entries({ preset, fills }).filter(([, value]) => value !== undefined),
+    bindingKeys.flatMap((key) => (given[key] === undefined ? [] : [[key, given[key]]])),
   );
 };
+
+type BindingAnswerBudget = NonNullable<BindingAnswer['budget']>;
+
+export type BindingOverrides = Pick<TechniqueBinding, 'serviceInstructions' | 'answer' | 'models'>;
+
+export const bindingOverridesOf = (config: unknown): BindingOverrides => {
+  const given = config && typeof config === 'object' ? (config as Record<string, unknown>) : {};
+  return Object.fromEntries(
+    (['serviceInstructions', 'answer', 'models'] as const).flatMap((key) =>
+      given[key] === undefined ? [] : [[key, given[key]]],
+    ),
+  ) as BindingOverrides;
+};
+
+export const subflowOverrides = (
+  definition: StepFlowDefinition,
+  overrides: BindingOverrides,
+): BindingOverrides => {
+  const limits = definition.spec.technique?.limits;
+  const answer = overrides.answer ?? {};
+  const capped = (value: number | undefined, max: number | undefined) =>
+    value === undefined || max === undefined ? undefined : Math.min(value, max);
+  const budget = Object.fromEntries(
+    Object.entries(answer.budget ?? {}).flatMap(([key, value]) => {
+      const kept = capped(value, limits?.budget?.[key as keyof BindingAnswerBudget]);
+      return kept === undefined ? [] : [[key, kept]];
+    }),
+  );
+  const maxTokens = capped(answer.maxTokens, limits?.maxTokens);
+  const within: BindingAnswer = {
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    ...(answer.citeBy !== undefined && limits?.citeBy?.includes(answer.citeBy)
+      ? { citeBy: answer.citeBy }
+      : {}),
+    ...(answer.sayWhenCut !== undefined && limits?.sayWhenCut === true
+      ? { sayWhenCut: answer.sayWhenCut }
+      : {}),
+    ...(Object.keys(budget).length > 0 ? { budget } : {}),
+  };
+  return {
+    ...(overrides.serviceInstructions
+      ? { serviceInstructions: overrides.serviceInstructions }
+      : {}),
+    ...(Object.keys(within).length > 0 ? { answer: within } : {}),
+  };
+};
+
+export const takesBindingKeys = (config: unknown) =>
+  config !== null &&
+  typeof config === 'object' &&
+  bindingKeys.some((key) => (config as Record<string, unknown>)[key] !== undefined);
 
 export const defaultPreset = (technique: TechniqueSpec): TechniquePreset =>
   technique.presets.find((p) => p.default) ?? (technique.presets[0] as TechniquePreset);
@@ -609,17 +696,58 @@ export const compileTechnique = (
   definition: StepFlowDefinition,
   preset?: string,
   fills?: SlotFills,
+  overrides: BindingOverrides = {},
 ): CompileResult => {
   if (!isTechnique(definition))
     return { ok: false, errors: [{ path: 'spec.technique', message: 'not a technique' }] };
   const errors = [
     ...checkTechnique(definition),
-    ...checkTechniqueBinding(definition, { preset, fills }),
+    ...checkTechniqueBinding(definition, { preset, fills, ...overrides }),
   ];
   if (errors.length > 0) return { ok: false, errors };
   const technique = definition.spec.technique;
   const chosen = technique.presets.find((p) => p.id === preset) ?? defaultPreset(technique);
-  return resolveTechnique(definition, chosen, slotFills.parse(fills ?? {}));
+  return resolveTechnique(definition, chosen, slotFills.parse(fills ?? {}), overrides);
+};
+
+const after = (own: unknown, service: string) =>
+  typeof own === 'string' && own.trim() ? `${own.trim()}\n\n${service}` : service;
+
+const layered = (own: unknown, service: string): unknown =>
+  own && typeof own === 'object' && !Array.isArray(own)
+    ? Object.fromEntries(
+        Object.entries(own as Record<string, unknown>).map(([language, text]) => [
+          language,
+          after(text, service),
+        ]),
+      )
+    : after(own, service);
+
+const withOverrides = (
+  params: Record<string, unknown>,
+  overrides: BindingOverrides,
+): Record<string, unknown> => {
+  const next = { ...params };
+  const record = (value: unknown) =>
+    value && typeof value === 'object' ? { ...(value as Record<string, unknown>) } : {};
+  if (overrides.serviceInstructions) {
+    next.instructions = layered(next.instructions, overrides.serviceInstructions);
+    next.advanced = { ...record(next.advanced), instructionsInAnswer: true };
+  }
+  const answer = overrides.answer;
+  if (answer?.maxTokens !== undefined || answer?.citeBy !== undefined)
+    next.writer = {
+      ...record(next.writer),
+      ...(answer.maxTokens !== undefined ? { maxTokens: answer.maxTokens } : {}),
+      ...(answer.citeBy !== undefined ? { citeBy: answer.citeBy } : {}),
+    };
+  if (answer?.budget) {
+    const stop = record(next.stop);
+    next.stop = { ...stop, budget: { ...record(stop.budget), ...answer.budget } };
+  }
+  if (answer?.sayWhenCut !== undefined)
+    next.advanced = { ...record(next.advanced), strictAnswers: answer.sayWhenCut };
+  return next;
 };
 
 const problemsOf = (error: unknown): TechniqueProblem[] =>
@@ -634,6 +762,7 @@ const resolveTechnique = (
   definition: TechniqueDefinition,
   chosen: TechniquePreset,
   callerFills: SlotFills,
+  overrides: BindingOverrides = {},
 ): CompileResult => {
   const technique = definition.spec.technique;
   const slots = slotsOf(definition.spec.steps);
@@ -679,8 +808,11 @@ const resolveTechnique = (
         };
         if (Object.keys(merged).length > 0) next.fills = merged;
       }
-      if (next.block === agentBlockRef)
+      if (next.block === agentBlockRef) {
+        if (Object.keys(overrides).length > 0)
+          next.params = withOverrides(next.params ?? {}, overrides);
         agents[next.id] = agentLoopConfigOf(agent2Params.parse(next.params ?? {}), next.fills);
+      }
       if (next.repeat) next.repeat = { ...next.repeat, steps: resolve(next.repeat.steps) };
       if (next.forEach) next.forEach = { ...next.forEach, steps: resolve(next.forEach.steps) };
       if (next.cases) next.cases = next.cases.map((c) => ({ ...c, steps: resolve(c.steps) }));
@@ -702,13 +834,15 @@ const resolveTechnique = (
         flow,
         preset: chosen.id,
         ...(Object.keys(callerFills).length > 0 ? { fills: callerFills } : {}),
+        ...overrides,
       },
       preset: chosen,
       fills: effective,
       steps,
       skipped,
       agents,
-      models: chosen.models,
+      models:
+        chosen.models || overrides.models ? { ...chosen.models, ...overrides.models } : undefined,
       budget: chosen.budget,
       residency: chosen.residency,
       guarantees: techniqueGuarantees,

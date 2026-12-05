@@ -11,6 +11,20 @@ const configNb = {
   },
   preset: { label: 'Forhåndsvalg', help: 'Et av forhåndsvalgene teknikken har.' },
   fills: { label: 'Valg for stegene', help: 'Hva som fyller de åpne plassene i teknikken.' },
+  serviceInstructions: {
+    label: 'Instruksjoner for tjenesten',
+    help: 'Kommer etter teknikkens egne, i hver agentrunde og når svaret skrives.',
+  },
+  answer: { label: 'Svaret', help: 'Innenfor grensene teknikken setter.' },
+  'answer.maxTokens': { label: 'Lengste svar i tokens' },
+  'answer.citeBy': { label: 'Fotnoter per' },
+  'answer.sayWhenCut': { label: 'Si fra når svaret ble kuttet' },
+  'answer.budget': { label: 'Budsjett for agenten' },
+  'answer.budget.searches': { label: 'Flest søk' },
+  'answer.budget.reads': { label: 'Flest lesinger' },
+  'answer.budget.readChars': { label: 'Flest tegn lest' },
+  'answer.budget.seconds': { label: 'Flest sekunder' },
+  models: { label: 'Modell per rolle', help: 'Må være en modell tjenesten har.' },
 } satisfies Record<string, LabelText>;
 
 const configEn: Record<keyof typeof configNb, LabelText> = {
@@ -24,6 +38,20 @@ const configEn: Record<keyof typeof configNb, LabelText> = {
   },
   preset: { label: 'Preset', help: 'One of the presets of the technique.' },
   fills: { label: 'Choices for the steps', help: 'What fills the open slots of the technique.' },
+  serviceInstructions: {
+    label: 'Service instructions',
+    help: "Come after the technique's own, in every agent turn and when the answer is written.",
+  },
+  answer: { label: 'The answer', help: 'Within the limits the technique sets.' },
+  'answer.maxTokens': { label: 'Longest answer in tokens' },
+  'answer.citeBy': { label: 'Footnotes per' },
+  'answer.sayWhenCut': { label: 'Say when the answer was cut' },
+  'answer.budget': { label: 'Agent budget' },
+  'answer.budget.searches': { label: 'Most searches' },
+  'answer.budget.reads': { label: 'Most reads' },
+  'answer.budget.readChars': { label: 'Most characters read' },
+  'answer.budget.seconds': { label: 'Most seconds' },
+  models: { label: 'Model per role', help: 'Must be a model the service has.' },
 };
 
 export const stepFlowConfigSchemaLabels: SchemaLabels = {
@@ -34,6 +62,9 @@ export const stepFlowConfigSchemaLabels: SchemaLabels = {
     maxSteps: { 'x-advanced': true },
     settings: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
+    serviceInstructions: { 'x-widget': 'textarea' },
+    answer: { 'x-advanced': true },
+    models: { 'x-advanced': true },
   },
   titles: { 'step-flow': { nb: 'Fast arbeidsflyt', en: 'Fixed workflow' } },
 };
@@ -74,6 +105,16 @@ const nb = {
   topK: { label: 'Treff som hentes' },
   contextTopK: { label: 'Tekstbiter som grunnlag' },
   maxDocs: { label: 'Flest dokumenter' },
+  typeField: { label: 'Felt for dokumenttype' },
+  role: {
+    label: 'Modell',
+    values: {
+      verifier: 'Kontrollmodellen',
+      judge: 'Vurderingsmodellen',
+      synthesis: 'Svarmodellen',
+      planner: 'Planleggingsmodellen',
+    },
+  },
   plan: { label: 'Planlegg søket' },
   queue: { label: 'Kø' },
   title: { label: 'Tittel' },
@@ -182,6 +223,16 @@ const en: Record<keyof typeof nb, LabelText> = {
   topK: { label: 'Results fetched' },
   contextTopK: { label: 'Text chunks used as the basis' },
   maxDocs: { label: 'Most documents' },
+  typeField: { label: 'Document type field' },
+  role: {
+    label: 'Model',
+    values: {
+      verifier: 'The verifier model',
+      judge: 'The judge model',
+      synthesis: 'The answer model',
+      planner: 'The planner model',
+    },
+  },
   plan: { label: 'Plan the search' },
   queue: { label: 'Queue' },
   title: { label: 'Title' },

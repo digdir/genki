@@ -580,6 +580,30 @@ describe('what a screen reader hears of an answer on its way', () => {
   });
 });
 
+describe('the reading of a file sent with a question, to a screen reader (#1316)', () => {
+  const region = () => document.querySelector('[aria-live="polite"]')?.textContent;
+
+  it('says «Leser <file>» once in the polite region while the file is read, not each second', () => {
+    vi.useFakeTimers();
+    try {
+      const coming: ConversationAnswer = { ...answer, id: 'a3', text: '', status: 'streaming' };
+      const { rerender } = render(<Conversation turns={[question, coming]} />);
+      expect(region()).toBe('Henter svar.');
+
+      const reading = { ...coming, reading: { documents: ['rapport.pdf'], since: Date.now() } };
+      rerender(<Conversation turns={[question, reading]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      // The count goes on for the eye; the region keeps its words.
+      act(() => vi.advanceTimersByTime(3_000));
+      rerender(<Conversation turns={[question, { ...reading }]} />);
+      expect(region()).toBe('Leser rapport.pdf');
+      expect(document.querySelectorAll('[role="status"]')).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('an answer that takes long', () => {
   const streaming: ConversationAnswer = { ...answer, id: 'a2', text: '', status: 'streaming' };
   const region = () => document.querySelector('[aria-live="polite"]')?.textContent;

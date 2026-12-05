@@ -51,6 +51,27 @@ export const uploadFolder = (job: UploadConvertJob) =>
 /** The reading's path in the upload's folder: in a folder of its own, so no upload's name is the same. */
 export const uploadReadingName = 'reading/text.json';
 
+/**
+ * How the worker read an upload, written beside it before its reading (#1316): by whom, how long
+ * the job waited in the queue and took, and how often Docling answered busy. The question's run
+ * shows it as its reading step. Not strict, so a field a later worker adds is read past.
+ */
+export const uploadTookName = 'reading/took.json';
+
+export const uploadTook = z.object({
+  by: z.enum(['docling', 'text-layer', 'mammoth']),
+  /**
+   * From the upload's time until the worker had the file from storage, so the download is in it,
+   * and a retried job counts its earlier tries.
+   */
+  queuedMs: z.number().int().nonnegative(),
+  /** From then until the text was read, before the worker wrote its parts and reading. */
+  readMs: z.number().int().nonnegative(),
+  /** Busy answers and unanswered submits while Docling was asked for a replica, a try given up too. */
+  busyWaits: z.number().int().nonnegative(),
+});
+export type UploadTook = z.infer<typeof uploadTook>;
+
 /** Why a file gives no text, by the error the question is refused with. */
 export const uploadRefusals = [
   'document_encrypted',

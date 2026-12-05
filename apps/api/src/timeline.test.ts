@@ -547,3 +547,98 @@ describe('run timeline for techniques', () => {
     ]);
   });
 });
+
+describe('model call roles', () => {
+  it('a model call inside a planning step is the planner, and the call that writes has no role', () => {
+    const at = (seq: number, data: unknown) =>
+      ({
+        seq,
+        ts: `2026-10-07T12:32:0${seq}.000Z`,
+        type: 'kernel.notice',
+        data,
+      }) as unknown as Event;
+    const timeline = toTimeline(
+      task,
+      [
+        at(1, { kind: 'step', step: 'route', path: 'route', block: 'plan@1', status: 'started' }),
+        usageEvent(2, 'foundry-openai/gpt-5.4-mini', { inputTokens: 310, outputTokens: 118 }),
+        at(3, { kind: 'step', step: 'route', path: 'route', block: 'plan@1', status: 'done' }),
+        at(4, { kind: 'step', step: 'write', path: 'write', block: 'model@1', status: 'started' }),
+        usageEvent(5, 'foundry-openai/gpt-5.4', { inputTokens: 900, outputTokens: 300 }),
+        at(6, { kind: 'step', step: 'write', path: 'write', block: 'model@1', status: 'done' }),
+      ],
+      new Date('2026-10-07T12:32:07.000Z'),
+    );
+
+    expect(timeline.steps.filter((s) => s.type === 'model').map((s) => [s.model, s.role])).toEqual([
+      ['foundry-openai/gpt-5.4-mini', 'planner'],
+      ['foundry-openai/gpt-5.4', undefined],
+    ]);
+  });
+  it('a model call inside a source check is the checker', () => {
+    const at = (seq: number, data: unknown) =>
+      ({
+        seq,
+        ts: `2026-10-07T12:32:0${seq}.000Z`,
+        type: 'kernel.notice',
+        data,
+      }) as unknown as Event;
+    const timeline = toTimeline(
+      task,
+      [
+        at(1, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'started',
+        }),
+        usageEvent(2, 'foundry-openai/gpt-5.4-mini', { inputTokens: 400, outputTokens: 80 }),
+        at(3, {
+          kind: 'step',
+          step: 'check',
+          path: 'check',
+          block: 'source-check@1',
+          status: 'done',
+        }),
+      ],
+      new Date('2026-10-07T12:32:04.000Z'),
+    );
+
+    expect(timeline.steps.filter((s) => s.type === 'model').map((s) => s.role)).toEqual([
+      'checker',
+    ]);
+  });
+});
+
+describe('the reading step in Logg (#1316)', () => {
+  it("Logg's run list keeps the run's own time", () => {
+    const events = [
+      {
+        seq: 0,
+        ts: '2026-10-07T12:32:00.000Z',
+        type: 'kernel.task.status',
+        data: { status: 'queued' },
+      },
+      {
+        seq: 1,
+        ts: '2026-10-07T12:32:00.010Z',
+        type: 'kernel.task.input',
+        audience: 'audit',
+        data: {
+          input: { data: { query: 'Hva står i rapporten?' } },
+          reading: { waitedMs: 79_000, files: [{ name: 'rapport.pdf', by: 'docling' }] },
+        },
+      },
+    ] as unknown as Event[];
+
+    const timeline = toTimeline(task, events, new Date('2026-10-07T12:32:04.000Z'));
+
+    // The run's own start and length, as the list shows them; only its steps count from the question.
+    expect(timeline).toMatchObject({ startedAt: task.createdAt, durationSeconds: 3.4 });
+    expect(timeline.steps.map((s) => [s.type, s.at])).toEqual([
+      ['reading', 0],
+      ['trigger', 79],
+    ]);
+  });
+});

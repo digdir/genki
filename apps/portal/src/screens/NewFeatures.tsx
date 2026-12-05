@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { ApiClient } from '../api';
 import { inChristmasSeason, saveChristmas, useChristmas } from '../christmas';
 import { reasonProblem, ReasonField } from '../components/ReasonField';
-import { useFlags } from '../flags';
+import { flagOn, impliedBy, useFlags } from '../flags';
 import { useT, type PlainKey } from '../i18n';
 import { useRights } from '../Shell';
 
@@ -36,6 +36,12 @@ const Feature = ({
   onChanged: () => void;
 }) => {
   const t = useT();
+  const { states } = useFlags();
+  const by = impliedBy[state.key];
+  const onThrough =
+    !state.on && by !== undefined && flagOn(states, state.key) && Object.hasOwn(flagTexts, by)
+      ? flagTexts[by as SelfServiceFlag].name
+      : undefined;
   const { has } = useRights();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -79,8 +85,8 @@ const Feature = ({
         <Heading level={3} data-size="2xs">
           {name}
         </Heading>
-        <Tag data-size="sm" data-color={state.on ? 'success' : 'neutral'}>
-          {t(statusOf(state))}
+        <Tag data-size="sm" data-color={state.on || onThrough ? 'success' : 'neutral'}>
+          {onThrough ? t('profile.flagOnThrough', { name: t(onThrough) }) : t(statusOf(state))}
         </Tag>
       </div>
       <Paragraph data-size="sm">{t(texts.text)}</Paragraph>

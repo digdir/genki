@@ -227,6 +227,41 @@ describe('kernel: running a task', () => {
     expect(seen).toEqual([{ parts: [textPart('Når er fristen?')] }]);
   });
 
+  it('records the files a question waited on beside its input, never in it, and never gives them to the strategy', async () => {
+    const seen: unknown[] = [];
+    const answer = {
+      ...strategy('answer', async function* () {
+        yield { type: 'kernel.result', data: [] };
+      }),
+      run: async function* (_ctx: unknown, input: unknown) {
+        seen.push(input);
+        yield { type: 'kernel.result' as const, data: [] };
+      },
+    };
+    const kernel = kernelWith({ strategies: [answer], capabilities: [capability('ka', 'answer')] });
+    const reading = {
+      waitedMs: 79_000,
+      files: [
+        { name: 'rapport.pdf', by: 'docling' as const, queuedMs: 0, readMs: 78_000, busyWaits: 1 },
+      ],
+    };
+
+    const run = await kernel.invoke(
+      kari,
+      'ka',
+      { parts: [textPart('Hva står i rapporten?')] },
+      { reading },
+    );
+    await run.result;
+    const audit = await collect(await kernel.events(kari, run.task, { audience: 'audit' }));
+
+    expect(audit.find((e) => e.type === 'kernel.task.input')?.data).toEqual({
+      input: { parts: [textPart('Hva står i rapporten?')] },
+      reading,
+    });
+    expect(seen).toEqual([{ parts: [textPart('Hva står i rapporten?')] }]);
+  });
+
   it('fails a task whose strategy throws before it yields anything, and ends its readers', async () => {
     const broken = strategy('broken', () => {
       throw new Error('boom');

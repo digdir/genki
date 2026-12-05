@@ -400,6 +400,8 @@ export interface DocumentChunk {
   position?: number;
   page?: number;
   pageEnd?: number;
+  /** The heading of the section the chunk is cut from, the innermost, when the engine keeps one. */
+  heading?: string;
   text: string;
 }
 
@@ -836,11 +838,14 @@ export const mountDatasetDocuments = <E extends Env, S extends Schema, B extends
 const chunkView = (hit: Hit): DocumentChunk => {
   const page = pageOf(hit.fields.page);
   const pageEnd = pageOf(hit.fields.pageEnd);
+  const path = hit.fields.headingPath;
+  const heading = Array.isArray(path) ? path.at(-1) : undefined;
   return {
     id: hit.id,
     ...(hit.position === undefined ? {} : { position: hit.position }),
     ...(page === undefined ? {} : { page }),
     ...(pageEnd === undefined ? {} : { pageEnd }),
+    ...(typeof heading === 'string' && heading !== '' ? { heading } : {}),
     text: hit.text,
   };
 };

@@ -4,7 +4,7 @@ import { InMemoryHostnameClaims, type HostnameClaim } from '@genai/kernel';
 import { defaultReservedLabels } from './hostname-claims.js';
 import { bootPlatform, digdir, files, other, readJson, testService } from './testkit.js';
 
-const zone = 'genki-test.digdir.cloud';
+const zone = 'genki.digdir.cloud';
 const third = '889640782';
 
 const member = (subject: string, tenant: string, actions: string[]): Principal => ({

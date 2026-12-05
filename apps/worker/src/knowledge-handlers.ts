@@ -5,6 +5,9 @@ import {
   chunkingOf,
   ConversionRefused,
   DoclingFailed,
+  DocxRefused,
+  NotDocx,
+  docxParts,
   copyOwner,
   doclingIdentity,
   FileUnreachable,
@@ -56,11 +59,14 @@ import {
 import {
   acceptedConverters,
   acceptedPartsConverters,
+  acceptedPartsConvertersBeforeDocx,
   conversionKey,
   doclingPagesDerivation,
   doclingPartsDerivation,
   doclingPartsHeadersDerivation,
   doclingPartsLevelledDerivation,
+  docxConverter,
+  docxPartsDerivation,
   htmlConverter,
   htmlPartsDerivation,
   isPartsKey,
@@ -245,29 +251,34 @@ const listingFor = async (
   };
 };
 
-/**
- * The converters whose conversions a chunking reads: parts for a parts chunking, pages otherwise
- * (issue 635). A copy's chunking is its engine's and reads none.
- */
-const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
-  'strategy' in chunking && isPartsStrategy(chunking.strategy)
-    ? acceptedPartsConverters
-    : acceptedConverters;
-
 const readsParts = (chunking: ChunkDocumentConfig | typeof copiedChunking) =>
-  acceptedFor(chunking) === acceptedPartsConverters;
+  'strategy' in chunking && isPartsStrategy(chunking.strategy);
+
+/** Whether a generation's kept recipe names a parts derivation among those it reads. */
+const recipeReads = (kept: unknown, derivation: string) =>
+  typeof kept === 'object' &&
+  kept !== null &&
+  Array.isArray((kept as { reads?: unknown }).reads) &&
+  (kept as { reads: { derivation?: unknown }[] }).reads.some((r) => r.derivation === derivation);
 
 /**
  * Whether a generation's kept recipe reads an HTML page's parts: one recorded since `html-parts` was
  * added names it (issue 1306); one recorded before reads the page as text, with the heading split.
  */
-const readsHtmlParts = (kept: unknown) =>
-  typeof kept === 'object' &&
-  kept !== null &&
-  Array.isArray((kept as { reads?: unknown }).reads) &&
-  (kept as { reads: { derivation?: unknown }[] }).reads.some(
-    (r) => r.derivation === htmlPartsDerivation.name,
-  );
+const readsHtmlParts = (kept: unknown) => recipeReads(kept, htmlPartsDerivation.name);
+
+/**
+ * The converters whose conversions a chunking reads: parts for a parts chunking, pages otherwise
+ * (issue 635). A parts generation whose kept recipe names `docx-parts` reads a Word file's own parts
+ * (issue 1277); one kept before reads it as before, its parts refusal and the heading split. A copy's
+ * chunking is its engine's and reads none.
+ */
+const acceptedFor = (chunking: ChunkDocumentConfig | typeof copiedChunking, kept: unknown) =>
+  !readsParts(chunking)
+    ? acceptedConverters
+    : recipeReads(kept, docxPartsDerivation.name)
+      ? acceptedPartsConverters
+      : acceptedPartsConvertersBeforeDocx;
 
 /** The most bytes an HTML file's parts are derived from: a larger page is read as text (issue 1306). */
 export const htmlPartsMaxBytes = 20 * 1024 * 1024;
@@ -477,6 +488,13 @@ const textLayerOnly = [{ converter: textLayer.name, derivation: textLayerDerivat
 const textLayerPartsOnly = [
   { converter: textLayer.name, derivation: textLayerPartsDerivation, kept: false },
 ];
+/** A Word file's own parts, to find whether a file has them (issue 1277). */
+const docxPartsOnly = [
+  { converter: docxConverter.converter, derivation: docxPartsDerivation, kept: true },
+];
+/** A zip's first bytes: a Word file is a zip of its XML parts. */
+const looksLikeZip = (bytes: Uint8Array) =>
+  bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 /** Docling's pages of any version and settings, which name its output in Blob storage. */
 const doclingPagesOnly = [
   { converter: doclingIdentity.name, derivation: doclingPagesDerivation, kept: true },
@@ -639,6 +657,7 @@ export const knowledgeWork = (
       tenant: string,
       generation: string,
       chunking: ChunkDocumentConfig | typeof copiedChunking,
+      kept: unknown,
       priority: number = convertPriority.run,
     ) =>
     async (record: string, transaction: RecordTransaction) => {
@@ -657,7 +676,11 @@ export const knowledgeWork = (
       // A parts chunking waits on parts, any other on pages (issue 635).
       const parts = readsParts(chunking);
       let waiting = false;
-      for (const file of await conversions.missing(transaction, record, acceptedFor(chunking)))
+      for (const file of await conversions.missing(
+        transaction,
+        record,
+        acceptedFor(chunking, kept),
+      ))
         waiting =
           (await waitOn(
             conversions,
@@ -682,7 +705,7 @@ export const knowledgeWork = (
       if (deps.prepare && !(await deps.generationExists?.(generation)))
         await deps.prepare(dataset, generation);
       const { listing, chunking } = await listingFor(deps, run, signal);
-      await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
+      const kept = await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
       // A copy's skips, by reason, as `skipped.<reason>` beside the listing's counts.
       const skips = () =>
         'skipped' in listing && typeof listing.skipped === 'function'
@@ -700,7 +723,7 @@ export const knowledgeWork = (
         pipeline: run.pipeline,
         generation,
         onPlan: (plan) => deps.runs.report(run.id, { ...plan.counts, ...skips() }, 'set'),
-        send: sendRecord(run, job.data.tenant, generation, chunking),
+        send: sendRecord(run, job.data.tenant, generation, chunking, kept),
       });
     },
     deps.admission,
@@ -725,7 +748,7 @@ export const knowledgeWork = (
       if (deps.prepare && !(await deps.generationExists?.(generation)))
         await deps.prepare(dataset, generation);
       const { listing, chunking } = await listingFor(deps, run, signal);
-      await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
+      const kept = await deps.records.chunking(generation, run.pipeline, recipeChunking(chunking));
       const counts = await pushRecord({
         records: deps.records,
         listing,
@@ -733,7 +756,7 @@ export const knowledgeWork = (
         pipeline: run.pipeline,
         generation,
         record: job.data.record,
-        send: sendRecord(run, job.data.tenant, generation, chunking, convertPriority.upload),
+        send: sendRecord(run, job.data.tenant, generation, chunking, kept, convertPriority.upload),
       });
       // Counted once its write has committed. A job delivered again that finds its write done
       // sees the document unchanged, which its first delivery has already counted.
@@ -809,7 +832,7 @@ export const knowledgeWork = (
                   return storedConverter(
                     deps.converter ?? {},
                     conversions,
-                    acceptedFor(chunking),
+                    acceptedFor(chunking, kept),
                     fallbackFor(kept),
                     readsHtmlParts(kept) ? htmlPagesOf(job.data.record) : undefined,
                   );
@@ -1157,6 +1180,46 @@ export const knowledgeWork = (
   }
 
   /**
+   * A Word file's parts, `docx-parts` 1 (issue 1277), stored by a parts job that read the file,
+   * before the refusal of parts that ends its waits, so the index job it sends finds them. A file
+   * past the derivation's limits, one it cannot read or one with no body text gets a refusal, which a
+   * generation that reads docx-parts reads with the heading split; a file that is no Word file (no
+   * zip, or a zip with no `word/document.xml`) gets only the `unsupported_type` the job refuses it with. Stored once: a later parts job finds them.
+   */
+  async function storeDocxParts(
+    conversions: StoredConversions,
+    sha256: string,
+    file: DocumentFile | undefined,
+    failure: string | undefined,
+  ) {
+    if (await conversions.find(sha256, docxPartsOnly)) return;
+    let derived: { units: ConversionUnit[] } | { failure: string } | undefined;
+    if (file && looksLikeZip(file.bytes))
+      try {
+        const units = await docxParts(file.bytes);
+        const body = units.some((unit) =>
+          unit.parts.some((part) => part.layer === 'body' && part.text !== ''),
+        );
+        derived = body ? { units } : { failure: 'conversion_failed' };
+      } catch (error) {
+        // A zip that is no Word file, such as a spreadsheet, is read as any other file below.
+        if (!(error instanceof NotDocx)) {
+          // Its name only: an XML error's message quotes the file.
+          if (!(error instanceof DocxRefused))
+            deps.log?.('parts could not be derived', {
+              sha256,
+              derivation: docxPartsDerivation.name,
+              error: (error as Error).name,
+            });
+          derived = { failure: error instanceof DocxRefused ? error.reason : 'conversion_failed' };
+        }
+      }
+    if (!derived && failure === 'unsupported_type') derived = { failure };
+    if (!derived) return;
+    await storeDerived(conversions, { sha256, ...docxConverter }, docxPartsDerivation, derived);
+  }
+
+  /**
    * A job asked for parts (issue 635) of a file with a Docling conversion whose output is in Blob
    * storage derives them from that output, the newest Docling conversion's, with no fetch and no
    * converter call. False when there is none to read.
@@ -1165,7 +1228,9 @@ export const knowledgeWork = (
     const read = deps.nativeOutputs?.read;
     if (!read) return false;
     const pages = await conversions.find(sha256, doclingPagesOnly);
-    if (!pages?.outputPath || pages.failure) return false;
+    // A Docling conversion with no pages, as of a Word file, gives no parts: the file is fetched
+    // and read, which gives a Word file its own (issue 1277).
+    if (!pages?.outputPath || pages.failure || pages.pages.length === 0) return false;
     const key = {
       sha256,
       converter: pages.converter,
@@ -1257,6 +1322,8 @@ export const knowledgeWork = (
     const partsKey = 'parts' in job.data ? jobKeyOf(job) : undefined;
     if (partsKey && (await partsFromBlob(conversions, job.data.file, partsKey))) return;
     let stored: { pages: string[]; output?: Uint8Array; outputPath?: string; failure?: string };
+    // The file as fetched, when the job fetched it: a Word file's parts are derived from its bytes.
+    let read: DocumentFile | undefined;
     // Parts made from this conversion, when it is new: Docling's from its output, a PDF's text layer's from its pages.
     let parts:
       | {
@@ -1287,6 +1354,7 @@ export const knowledgeWork = (
       let file: DocumentFile | undefined;
       try {
         file = await fetchFile(job, run, sender);
+        read = file;
         if (keptRefusal)
           throw new ConversionRefused(file.name, keptRefusal as ConversionRefused['reason']);
         const conversion = await converter.convert(file);
@@ -1361,6 +1429,9 @@ export const knowledgeWork = (
               jobKey: partsKey,
             }
           : undefined;
+    // A parts job on a file that gives no other parts, such as a Word file (issue 1277).
+    if (partsKey && !parts)
+      await storeDocxParts(conversions, job.data.file, read, refusal?.failure);
     let madeParts =
       parts && derived && 'units' in derived
         ? await storeDerived(conversions, key, parts.derivation, derived, outputPath, partsKey)

@@ -858,6 +858,21 @@ describe('the composed platform', () => {
             'Begge bruker KI for å korte ned ventetid og saksbehandling [1] [2]. Skatteetaten melder resultater, Nav gjør det ikke ennå (figur 1).',
           ),
         };
+      if (!body.messages)
+        return {
+          status: 200,
+          json: {
+            data: [
+              { id: 'gpt-5.6-terra', model: 'gpt-5.6-terra', status: 'succeeded' },
+              { id: 'gpt-5.4-mini', model: 'gpt-5.4-mini', status: 'succeeded' },
+              {
+                id: 'text-embedding-3-small',
+                model: 'text-embedding-3-small',
+                status: 'succeeded',
+              },
+            ],
+          },
+        };
       return modelReply(body);
     };
     const { platform, app } = await boot(undefined, { corpus, reply });
@@ -876,7 +891,11 @@ describe('the composed platform', () => {
           output: { kind: 'answer', withSources: true },
           strategy: { id: 'step-flow', version: 1, config: { flow: 'deep-research@1' } },
           knowledge: { datasets: [{ dataset: 'digdir/kudos' }], retrieval: { maxPerDocument: 10 } },
-          model: { primary: 'foundry-openai/gpt-5.6-terra', residency: 'global' },
+          model: {
+            primary: 'foundry-openai/gpt-5.6-terra',
+            roles: { verifier: 'foundry-openai/gpt-5.4-mini' },
+            residency: 'global',
+          },
           exposure: { openai: true },
           riskClass: 'limited',
         },

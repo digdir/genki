@@ -20,8 +20,10 @@ import {
   runDocumentsFolder,
   uploadFolder,
   uploadReadingName,
+  uploadTookName,
   type UploadConvertJob,
   type UploadReading,
+  type UploadTook,
 } from '@genai/jobs';
 import { docxType, pdfType, readMedia } from '@genai/adapter-openai';
 import {
@@ -56,7 +58,14 @@ const key = (id: string, extra: Partial<StoredApiKey> = {}): StoredApiKey => ({
 /** The worker's part in the tests: what upload.convert writes next to each upload. */
 type Worker = (job: UploadConvertJob) => UploadReading | undefined;
 
-const boot = async (options: { worker?: Worker; noWorker?: boolean } = {}) => {
+const boot = async (
+  options: {
+    worker?: Worker;
+    noWorker?: boolean;
+    /** How the worker says it read each upload, written before the reading as upload.convert does. */
+    took?: (job: UploadConvertJob) => UploadTook | undefined;
+  } = {},
+) => {
   const jobs: UploadConvertJob[] = [];
   const model = await fakeHttp(() => ({
     status: 200,
@@ -91,6 +100,13 @@ const boot = async (options: { worker?: Worker; noWorker?: boolean } = {}) => {
       : {
           uploadConvert: async (job: UploadConvertJob) => {
             jobs.push(job);
+            const took = options.took?.(job);
+            if (took)
+              await blobs.put(
+                { tenant: job.tenant, path: `${uploadFolder(job)}/${uploadTookName}` },
+                new TextEncoder().encode(JSON.stringify(took)),
+                'application/json',
+              );
             const reading = options.worker?.(job);
             if (reading)
               await blobs.put(
@@ -994,5 +1010,76 @@ describe('the one intake reads PDF and Word sent with a question', () => {
         { converted: false },
       ).documents?.accepts,
     ).toEqual(textTypes);
+  });
+});
+
+describe('the reading step a question that waited on its files starts its run with (#1316)', () => {
+  const inputOf = async (
+    { log, tasks }: Pick<Awaited<ReturnType<typeof boot>>, 'log' | 'tasks'>,
+    which = -1,
+  ) => {
+    const task = tasks.all().at(which)?.task;
+    const events: Event[] = [];
+    for await (const e of log.read(task?.id ?? '', 0, () => false)) events.push(e);
+    return events.find((e) => e.type === 'kernel.task.input')?.data as
+      { reading?: { waitedMs: number; files: Record<string, unknown>[] } } | undefined;
+  };
+  const sendPdf = (send: Awaited<ReturnType<typeof boot>>['send'], extra = {}) =>
+    send('/v1/chat/completions', 'frontend', {
+      ...ask([{ name: 'rapport.pdf', media_type: pdfType, data: base64(pdfBytes()) }]),
+      ...extra,
+    });
+
+  it('a run whose question brought a file read now starts with a reading step: the file, by whom, its seconds and busy waits', async () => {
+    const booted = await boot({
+      worker: () => pages([1, 'Fristen er 1. mars.']),
+      took: () => ({ by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 }),
+    });
+
+    expect((await sendPdf(booted.send)).status).toBe(200);
+
+    const reading = (await inputOf(booted))?.reading;
+    expect(reading?.files).toEqual([
+      { name: 'rapport.pdf', by: 'docling', queuedMs: 40, readMs: 9_000, busyWaits: 1 },
+    ]);
+    expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('without took.json (an old worker) the reading step shows the API’s own wait', async () => {
+    const booted = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+
+    expect((await sendPdf(booted.send)).status).toBe(200);
+
+    const reading = (await inputOf(booted))?.reading;
+    expect(reading?.files).toEqual([{ name: 'rapport.pdf' }]);
+    expect(reading?.waitedMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a file an earlier turn read gives no reading step', async () => {
+    const booted = await boot({ worker: () => pages([1, 'Fristen er 1. mars.']) });
+    const first = await sendPdf(booted.send, { genai_conversation: true });
+    const { conversation_id } = (await first.json()) as { conversation_id: string };
+
+    const second = await booted.send('/v1/chat/completions', 'frontend', {
+      model: 'klarsprak__default',
+      messages: [{ role: 'user', content: 'Og når er neste frist?' }],
+      conversation_id,
+    });
+
+    expect(second.status).toBe(200);
+    expect((await inputOf(booted, 0))?.reading?.files).toHaveLength(1);
+    expect(await inputOf(booted, 1)).not.toHaveProperty('reading');
+  });
+
+  it('a question with only a text file, read at intake, gives no reading step', async () => {
+    const booted = await boot();
+    const response = await booted.send(
+      '/v1/chat/completions',
+      'frontend',
+      ask([{ name: 'brev.txt', media_type: 'text/plain', data: encoded('Fristen er 1. mars.') }]),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await inputOf(booted)).not.toHaveProperty('reading');
   });
 });
