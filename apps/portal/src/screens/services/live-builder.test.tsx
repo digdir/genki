@@ -994,6 +994,7 @@ describe('the live builder and the server draft', () => {
     const { calls } = await openService('#/services/rapportassistenten');
     fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag kopien', hidden: true }));
 
     const copyPath = /\/services\/(utkast-[0-9a-f]{8})\/draft$/;
     await waitFor(() =>
@@ -1029,6 +1030,7 @@ describe('the live builder and the server draft', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Mer' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lag en kopi', hidden: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lag kopien', hidden: true }));
     await waitFor(() =>
       expect(window.location.hash).toMatch(/^#\/services\/utkast-[0-9a-f]{8}\/setup$/),
     );
