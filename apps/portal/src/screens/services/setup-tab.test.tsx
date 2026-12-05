@@ -194,7 +194,7 @@ describe('the sections of the agent instructions in the setup', () => {
 
     fireEvent.click(screen.getByText('Se og endre standardinstruksjonene'));
 
-    expect(section('Arbeidsmåte').value).toBe(workflow);
+    expect(section('Fremgangsmåte').value).toBe(workflow);
     expect(screen.getByText(/Lar agenten søke, lese og så svare/)).toBeTruthy();
     expect(screen.getByText(/kommer her, etter delene over/)).toBeTruthy();
     expect(screen.getByText(/legges til etter dem/)).toBeTruthy();
@@ -208,15 +208,15 @@ describe('the sections of the agent instructions in the setup', () => {
     );
 
     fireEvent.click(screen.getByText('Se og endre standardinstruksjonene'));
-    fireEvent.change(section('Arbeidsmåte'), { target: { value: 'Søk, les, svar.' } });
+    fireEvent.change(section('Fremgangsmåte'), { target: { value: 'Søk, les, svar.' } });
 
     expect(latest.spec.strategy.config.promptSections).toEqual({ workflow: 'Søk, les, svar.' });
     expect(latest.spec.strategy.config.instructions).toBeUndefined();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tilbakestill Arbeidsmåte' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tilbakestill Fremgangsmåte' }));
 
     expect(latest.spec.strategy.config).toEqual({ maxIterations: 8 });
-    expect(section('Arbeidsmåte').value).toBe(workflow);
+    expect(section('Fremgangsmåte').value).toBe(workflow);
   });
 
   it('opens the sections when the service has changed one', () => {

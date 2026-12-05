@@ -493,7 +493,7 @@ const trimSchema = (schema: Record<string, unknown>): Record<string, unknown> =>
 
 const describeStrategy = tool({
   name: 'describe_strategy',
-  title: 'Describe a way of working',
+  title: 'Describe a technique',
   description:
     'Without an id, list the strategies a service can use. With an id, give its phases with the config keys, instructions, models and tools of each, the keys its config takes (also the keys a variant may override in overrides), the starting config and its built-in instructions: used when the service has none, or for a layered strategy always used, with the instructions of the service added after them.',
   kind: 'read',

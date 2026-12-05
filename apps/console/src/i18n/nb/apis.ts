@@ -2,11 +2,11 @@ import { defineNamespace } from '@genai/i18n';
 
 export const apis = defineNamespace({
   intro:
-    'Hvert API er én måte å kalle leverandøren på. Innebygde API-er har Genki egen kode for. Et nytt API kommer inn som en oppskrift, prøves, godkjennes og knyttes til modeller.',
+    'Hvert API er én måte å kalle leverandøren på. Innebygde API-er har Genki egen kode for. Et nytt API kommer inn som en API-beskrivelse, prøves, godkjennes og knyttes til modeller.',
   add: 'Nytt API',
   loadFailed: 'Fikk ikke hentet API-ene. Last siden på nytt om litt.',
   noneTitle: 'Ingen API-er',
-  noneText: 'Last opp en oppskrift for å legge til et nytt API.',
+  noneText: 'Last opp en API-beskrivelse for å legge til et nytt API.',
   tableLabel: 'Liste over API-er',
   colApi: 'API',
   colFamily: 'Familie',
@@ -16,9 +16,9 @@ export const apis = defineNamespace({
   colMaturity: 'Type kall er',
   colModels: 'Modeller',
   originBuiltIn: 'Innebygd',
-  originBuiltInDescribed: 'Innebygd, med oppskrift',
-  originBundled: 'Oppskrift, følger med',
-  originUploaded: 'Oppskrift, lastet opp',
+  originBuiltInDescribed: 'Innebygd, med beskrivelse',
+  originBundled: 'Beskrivelse, følger med',
+  originUploaded: 'Beskrivelse, lastet opp',
   testCases: { one: '{count} testtilfelle', other: '{count} testtilfeller' },
   testCasesBuiltIn: 'Genkis egne tester',
   kindBuiltIn: 'Innebygd, alltid i produksjon',
@@ -40,7 +40,7 @@ export const apis = defineNamespace({
   stepProduction: 'Sett i produksjon',
   next: 'Neste: {step}',
   builtInNote: 'API-et er innebygd i Genki og endres gjennom Genki, ikke her.',
-  tryBuiltIn: 'Innebygde API-er uten oppskrift prøves ikke her. Genkis egne tester dekker dem.',
+  tryBuiltIn: 'Innebygde API-er uten beskrivelse prøves ikke her. Genkis egne tester dekker dem.',
   tryNoModel: 'Ingen modell ligger på en tilkobling med familien {family}.',
   tryNotBound:
     '{model} bruker ikke noe API for {kind} ennå. Knytt API-et til modellen for å prøve det.',

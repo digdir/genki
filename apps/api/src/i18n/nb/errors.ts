@@ -15,7 +15,7 @@ export const catalogErrors = defineNamespace({
   generationOfAnother: '{generation} er generasjonen til et annet datasett',
   knowledgeWrittenByWorker: 'kunnskapsdata skrives av bakgrunnstjenesten',
   knowledgePhrases:
-    'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før oppskriftene har dem',
+    'søkefraser kan ikke fylle et datasett i kunnskapsdatabasen før innlesingsoppsettet har dem',
   knowledgeOnePipeline:
     'et datasett i kunnskapsdatabasen fylles av én pipeline til medeiere er bygget; det har {pipelines}',
   knowledgeChunking:
@@ -479,7 +479,7 @@ export const qualityErrors = defineNamespace({
   writeQuestion: 'Skriv et spørsmål.',
   serviceNotPublished: 'Tjenesten er ikke publisert',
   noInstructionSuggestions:
-    'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Arbeidsmåte.',
+    'Tjenesten tillater ikke forslag til instruksjonene. Slå det på under Oppsett › Teknikk.',
   noInstructions: 'Tjenesten har ingen instruksjoner',
   testSetNotFound: 'Fant ikke testsettet',
   variantNotFound: 'Fant ikke varianten',
@@ -584,13 +584,13 @@ export const qualityErrors = defineNamespace({
   attachmentOutsideSkills: 'et vedlegg er en fil i skills/<id>/',
   fileLarge: 'fila er for stor',
   onlyOperatorsShares: 'bare operatører avgjør deling av ferdigheter',
-  onlyOperatorsShareRecipes: 'bare operatører deler oppskrifter',
-  noRecipeToShare: 'ingen publisert oppskrift {flow} å dele',
+  onlyOperatorsShareRecipes: 'bare operatører deler teknikker',
+  noRecipeToShare: 'ingen publisert teknikk {flow} å dele',
   noPendingShare: 'ingen ventende deling av {skill}',
   noSuchVariant: 'Fant ikke varianten',
   recipeStepReadsReference:
-    'et oppskriftstrinn ville lest {{ }} i agentinnstillingene som en henvisning',
-  cannotSaveAsRecipe: 'en {id}-tjeneste kan ikke lagres som oppskrift',
+    'et teknikksteg ville lest {{ }} i agentinnstillingene som en henvisning',
+  cannotSaveAsRecipe: 'en {id}-tjeneste kan ikke lagres som teknikk',
 });
 
 export const operationErrors = defineNamespace({
@@ -692,7 +692,7 @@ export const definitionErrors = defineNamespace({
     'Modellen «{id}» mangler {capabilities}, som oppsettet {strategy} trenger. Genki sjekket {checked} {date}.',
   tooManyEvents: 'Kjøringen ble stoppet fordi den laget mer enn {count} hendelser.',
   firstVariantChat: 'Den første varianten er standard og må kunne brukes i chat.',
-  onlyFlowTable: 'Bare arbeidsmåten Fast arbeidsflyt kan lage en tabell.',
+  onlyFlowTable: 'Bare teknikken Fast arbeidsflyt kan lage en tabell.',
   duplicateVariant: 'Varianten «{id}» finnes to ganger.',
   noPublishedFlow: 'Arbeidsflyten {flow} er ikke publisert.',
 });

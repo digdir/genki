@@ -378,7 +378,7 @@ const serviceNb = {
   'spec.variants.id': { label: 'ID for varianten' },
   'spec.variants.publicName': { label: 'Offentlig navn' },
   'spec.variants.model': { label: 'Modell for varianten' },
-  'spec.variants.strategy': { label: 'Arbeidsmåte for varianten' },
+  'spec.variants.strategy': { label: 'Teknikk for varianten' },
   'spec.variants.chat': { label: 'Vises i chat' },
   'spec.variants.aliases': { label: 'Andre navn' },
   'spec.variants.overrides': { label: 'Overstyringer' },
@@ -405,9 +405,9 @@ const serviceNb = {
   ...prefixed('spec.input.fields', inputFieldNb),
   'spec.output': { label: 'Hva kommer ut?' },
   ...prefixed('spec.output', outputNb),
-  strategy: { label: 'Arbeidsmåte' },
+  strategy: { label: 'Teknikk' },
   'strategy.id': {
-    label: 'Arbeidsmåte',
+    label: 'Teknikk',
     values: {
       'single-call': 'Ett steg',
       'agent-loop': 'Agent (søker selv)',
@@ -417,8 +417,8 @@ const serviceNb = {
       'live-session': 'Direkte økt',
     },
   },
-  'strategy.version': { label: 'Versjon av arbeidsmåten' },
-  'strategy.config': { label: 'Oppsett for arbeidsmåten' },
+  'strategy.version': { label: 'Versjon av teknikken' },
+  'strategy.config': { label: 'Oppsett for teknikken' },
   'spec.knowledge': { label: 'Kunnskap' },
   'spec.knowledge.datasets': { label: 'Dokumentsamlinger' },
   'spec.knowledge.datasets.filters': { label: 'Filter' },
@@ -546,7 +546,7 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   'spec.variants.id': { label: 'Variant ID' },
   'spec.variants.publicName': { label: 'Public name' },
   'spec.variants.model': { label: 'Model for the variant' },
-  'spec.variants.strategy': { label: 'Way of working for the variant' },
+  'spec.variants.strategy': { label: 'Technique for the variant' },
   'spec.variants.chat': { label: 'Shown in chat' },
   'spec.variants.aliases': { label: 'Other names' },
   'spec.variants.overrides': { label: 'Overrides' },
@@ -573,9 +573,9 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   ...(prefixed('spec.input.fields', inputFieldEn) as Record<string, LabelText>),
   'spec.output': { label: 'What comes out?' },
   ...(prefixed('spec.output', outputEn) as Record<string, LabelText>),
-  strategy: { label: 'Way of working' },
+  strategy: { label: 'Technique' },
   'strategy.id': {
-    label: 'Way of working',
+    label: 'Technique',
     values: {
       'single-call': 'One step',
       'agent-loop': 'Agent (searches by itself)',
@@ -585,8 +585,8 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
       'live-session': 'Live session',
     },
   },
-  'strategy.version': { label: 'Version of the way of working' },
-  'strategy.config': { label: 'Setup for the way of working' },
+  'strategy.version': { label: 'Version of the technique' },
+  'strategy.config': { label: 'Setup for the technique' },
   'spec.knowledge': { label: 'Knowledge' },
   'spec.knowledge.datasets': { label: 'Document collections' },
   'spec.knowledge.datasets.filters': { label: 'Filters' },
@@ -678,7 +678,7 @@ const purpose = group('Formål og målgruppe', 'Purpose and audience');
 const io = group('Inn og ut', 'Input and output');
 const knowledge = group('Kunnskap', 'Knowledge');
 const toolsGroup = group('Verktøy', 'Tools');
-const how = group('Arbeidsmåte', 'Way of working');
+const how = group('Teknikk', 'Technique');
 const model = group('Modell', 'Model');
 const guards = group('Sikkerhetsregler', 'Guardrails');
 const start = group('Start og kanaler', 'Start and channels');
@@ -797,8 +797,8 @@ const flowNb = {
   'spec.technique.ownOrganisationOnly': { label: 'Bare for egen organisasjon' },
   'spec.technique.guarantees': { label: 'Garantier' },
   'spec.recipe': {
-    label: 'Oppskrift',
-    help: 'Fyll ut for å tilby flyten som en ferdig arbeidsmåte med enkle innstillinger.',
+    label: 'Teknikk',
+    help: 'Fyll ut for å tilby flyten som en ferdig teknikk med enkle innstillinger.',
   },
   'spec.recipe.summary': { label: 'Velg denne når' },
   'spec.settings': {
@@ -898,8 +898,8 @@ const flowEn: Record<keyof typeof flowNb, LabelText> = {
   'spec.technique.ownOrganisationOnly': { label: 'Own organisation only' },
   'spec.technique.guarantees': { label: 'Guarantees' },
   'spec.recipe': {
-    label: 'Recipe',
-    help: 'Fill in to offer the flow as a ready-made way of working with plain settings.',
+    label: 'Technique',
+    help: 'Fill in to offer the flow as a ready-made technique with plain settings.',
   },
   'spec.recipe.summary': { label: 'Pick this when' },
   'spec.settings': {

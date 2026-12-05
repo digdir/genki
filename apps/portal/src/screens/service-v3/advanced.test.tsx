@@ -76,7 +76,7 @@ const menu = () => screen.getByRole('navigation', { name: 'Avanserte innstilling
 
 const openRecipeForm = async () => {
   await renderLive('#/services/rapportassistenten/advanced/how', { features: flags });
-  fireEvent.click(await screen.findByRole('button', { name: 'Lagre som oppskrift' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Lagre som teknikk' }));
   return screen.findByRole('dialog');
 };
 
@@ -315,7 +315,7 @@ describe('Avansert', () => {
     expect(document.querySelector('[data-op="change"], [data-op="add"]')).toBeTruthy();
   });
 
-  it('«Lagre som oppskrift» saves for our organisation without offering to share with everyone', async () => {
+  it('«Lagre som teknikk» saves for our organisation without offering to share with everyone', async () => {
     const dialog = await openRecipeForm();
     expect(within(dialog).queryByRole('radio')).toBeNull();
     expect(within(dialog).queryByText(/Alle virksomheter|Bare vi/)).toBeNull();
@@ -344,18 +344,18 @@ describe('auto-publishing step edits', () => {
   });
 });
 
-describe('Lagre som oppskrift', () => {
+describe('Lagre som teknikk', () => {
   const fill = () => {
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Søk og svar' } });
     fireEvent.change(screen.getByLabelText('Passer når'), {
       target: { value: 'Spørsmål om rapporter' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre oppskrift' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre teknikk' }));
   };
 
   it('opens as a dialog where the person is, without leaving the page', async () => {
     const dialog = await openRecipeForm();
-    expect(within(dialog).getByRole('heading', { name: 'Lagre som oppskrift' })).toBeTruthy();
+    expect(within(dialog).getByRole('heading', { name: 'Lagre som teknikk' })).toBeTruthy();
     expect(window.location.hash).toBe('#/services/rapportassistenten/advanced/how');
   });
 
@@ -366,7 +366,7 @@ describe('Lagre som oppskrift', () => {
 
   it('says the recipe takes the instructions with the way of working, and leaves model, sources and keys', async () => {
     const dialog = await openRecipeForm();
-    const takes = await within(dialog).findByText(/^Tar med arbeidsmåten med instruksjonene/);
+    const takes = await within(dialog).findByText(/^Tar med stegene, instruksjonene/);
     expect(takes.textContent).toContain('Ikke med: modell, det den slår opp i og nøkler.');
     expect(takes.textContent).not.toMatch(/Ikke med:.*instruksjoner/);
   });
@@ -401,11 +401,11 @@ describe('Lagre som oppskrift', () => {
         return undefined;
       },
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Lagre som oppskrift' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lagre som teknikk' }));
     await screen.findByRole('dialog');
     fireEvent.change(screen.getByLabelText('Navn'), { target: { value: 'Compare documents' } });
     fireEvent.change(screen.getByLabelText('Passer når'), { target: { value: 'Sammenligning' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Lagre oppskrift' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lagre teknikk' }));
     await screen.findByRole('link', { name: 'Se den i Katalog' });
     expect(published).toHaveLength(1);
     expect(published[0]).not.toBe('compare-documents');
@@ -504,7 +504,7 @@ describe('Bruk i en tjeneste', () => {
   it('says the way of working changes', async () => {
     useIn(withDraft(), 'rapportassistenten');
     expect(
-      await screen.findByText(/Arbeidsmåten endres fra «.+» til «Fast arbeidsflyt»/),
+      await screen.findByText(/Teknikken endres fra «.+» til «Fast arbeidsflyt»/),
     ).toBeTruthy();
   });
 
@@ -534,7 +534,7 @@ describe('Bruk i en tjeneste', () => {
     } as unknown as ApiClient;
     useIn(api, 'rapportassistenten');
     expect(
-      await screen.findByText(/Arbeidsmåten endres fra «.+» til «Fast arbeidsflyt»/),
+      await screen.findByText(/Teknikken endres fra «.+» til «Fast arbeidsflyt»/),
     ).toBeTruthy();
   });
 
@@ -628,7 +628,7 @@ describe('Bruk i en tjeneste', () => {
     const connect = await screen.findByRole('button', { name: 'Koble til tjenesten' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.queryByText(/Utkasttjeneste/)).toBeNull();
-    expect(screen.queryByText(/Arbeidsmåten endres/)).toBeNull();
+    expect(screen.queryByText(/Teknikken endres/)).toBeNull();
     expect(screen.queryByText(/Arbeidsflyten har \d+ feil/)).toBeNull();
     expect(connect.getAttribute('aria-disabled')).toBeNull();
     expect(getDraft).not.toHaveBeenCalled();

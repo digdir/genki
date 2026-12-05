@@ -413,7 +413,7 @@ export const integrationsArea = {
     apiStep3Document:
       'Status er «venter_paa_godkjenning». Når utkastet er godkjent, endres status til «fullfort», og dokumentet ligger i «resultat».',
     openaiStep2:
-      'Bruk dette hvis dere allerede har kode eller verktøy som snakker med OpenAI. Sett «model» til det offentlige navnet på tjenesten. Arbeidsmåte, kunnskap og sikkerhetsregler følger tjenesten, ikke kallet.',
+      'Bruk dette hvis dere allerede har kode eller verktøy som snakker med OpenAI. Sett «model» til det offentlige navnet på tjenesten. Teknikk, kunnskap og sikkerhetsregler følger tjenesten, ikke kallet.',
     openaiStep3:
       'Svaret følger samme format som OpenAI. Kildene ligger i et ekstra felt, «kilder».',
     mcpSetup: 'Oppsett for MCP-klient',

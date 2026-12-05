@@ -16,9 +16,9 @@ export const buildingBlocks = defineNamespace({
   statusEveryone: 'For alle',
   review: 'Gjennomgå',
   reviewFor: 'Gjennomgå {name}',
-  typeStrategies: 'Arbeidsmåter',
+  typeStrategies: 'Teknikker',
   typeStrategiesText:
-    'Arbeidsmåtene en tjeneste kan ha: ett steg, agent som søker selv, fast arbeidsflyt og nye.',
+    'Teknikkene en tjeneste kan ha: ett steg, agent som søker selv, fast arbeidsflyt og nye.',
   typeSteps: 'Stegtyper',
   typeStepsText: 'Stegene arbeidsflytene settes sammen av.',
   typeTools: 'Verktøy og delte tjenester',

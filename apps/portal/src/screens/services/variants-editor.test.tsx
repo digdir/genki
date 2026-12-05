@@ -63,7 +63,7 @@ describe('the way of working of a variant', () => {
       (within(row).getByRole('radio', { name: /Samme som tjenesten/ }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(
-      within(row).getByText('Bruker arbeidsmåten til tjenesten: Agent (søker selv).'),
+      within(row).getByText('Bruker teknikken til tjenesten: Agent (søker selv).'),
     ).toBeTruthy();
     const steps = within(row).getByRole('list', { name: 'Slik kjører den' });
     expect(within(steps).getByText('Planlegg')).toBeTruthy();
@@ -77,7 +77,7 @@ describe('the way of working of a variant', () => {
 
     expect(within(row).queryByRole('radio')).toBeNull();
     expect(
-      within(row).getByText('Standardvarianten bruker alltid arbeidsmåten til tjenesten.'),
+      within(row).getByText('Standardvarianten bruker alltid teknikken til tjenesten.'),
     ).toBeTruthy();
     expect(row.querySelector('code')?.textContent).toBe('kunnskapsassistenten__default');
   });
@@ -86,9 +86,9 @@ describe('the way of working of a variant', () => {
     const { state } = renderVariants(ka([{ ...mini, id: 'default' }, mini]));
     const row = card('Rask');
 
-    fireEvent.click(within(row).getByRole('radio', { name: /Egen arbeidsmåte/ }));
+    fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
     fireEvent.click(await within(row).findByRole('radio', { name: /Velg selv/ }));
-    fireEvent.change(within(row).getByLabelText('Arbeidsmåte for Rask'), {
+    fireEvent.change(within(row).getByLabelText('Teknikk for Rask'), {
       target: { value: 'step-flow' },
     });
     const picker = await within(row).findByRole('combobox', { name: 'Arbeidsflyt' });
@@ -121,17 +121,15 @@ describe('the way of working of a variant', () => {
     const { state } = renderVariants(ka([{ ...mini, id: 'default' }, mini]));
     const row = card('Rask');
 
-    fireEvent.click(within(row).getByRole('radio', { name: /Egen arbeidsmåte/ }));
+    fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
     fireEvent.click(await within(row).findByRole('radio', { name: /Velg selv/ }));
-    fireEvent.change(within(row).getByLabelText('Arbeidsmåte for Rask'), {
+    fireEvent.change(within(row).getByLabelText('Teknikk for Rask'), {
       target: { value: 'rag-single-shot' },
     });
     expect(published(state.latest)[1]).toMatchObject({
       strategy: { id: 'rag-single-shot', version: 1 },
     });
-    expect(
-      within(row).getByRole('heading', { name: 'Innstillinger for arbeidsmåten' }),
-    ).toBeTruthy();
+    expect(within(row).getByRole('heading', { name: 'Innstillinger for teknikken' })).toBeTruthy();
 
     fireEvent.click(within(row).getByRole('radio', { name: /Samme som tjenesten/ }));
     expect(published(state.latest)[1]).not.toHaveProperty('strategy');
@@ -168,7 +166,7 @@ describe('the way of working of a variant', () => {
     expect(screen.getByRole('heading', { name: 'Fast' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Same as the service/ })).toBeTruthy();
     expect(
-      screen.getByText('Uses the way of working of the service: Agent (searches by itself).'),
+      screen.getByText('Uses the technique of the service: Agent (searches by itself).'),
     ).toBeTruthy();
   });
 });
@@ -178,9 +176,9 @@ describe('recipes for a variant', () => {
     const { state } = renderVariants(ka([{ ...mini, id: 'default' }, mini]));
     const row = card('Rask');
 
-    fireEvent.click(within(row).getByRole('radio', { name: /Egen arbeidsmåte/ }));
+    fireEvent.click(within(row).getByRole('radio', { name: /Egen teknikk/ }));
     expect(
-      ((await within(row).findByRole('radio', { name: /Fra en oppskrift/ })) as HTMLInputElement)
+      ((await within(row).findByRole('radio', { name: /Ferdig teknikk/ })) as HTMLInputElement)
         .checked,
     ).toBe(true);
     fireEvent.click(
@@ -241,7 +239,7 @@ describe('recipes for a variant', () => {
     );
     expect(screen.getByRole('switch', { name: /Can be picked in chat/ })).toBeTruthy();
     expect(screen.getByText('The default variant can always be picked in chat.')).toBeTruthy();
-    expect(await screen.findByRole('radio', { name: /From a recipe/ })).toBeTruthy();
+    expect(await screen.findByRole('radio', { name: /Ready-made technique/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /Answer briefly with sources/ })).toBeTruthy();
   });
 });

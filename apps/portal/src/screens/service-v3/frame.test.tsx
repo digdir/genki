@@ -235,14 +235,14 @@ describe('the v3 service page', () => {
     );
   });
 
-  it('keeps Lagre som oppskrift out of the «…» menu, since Teknikk offers it', async () => {
+  it('keeps Lagre som teknikk out of the «…» menu, since Teknikk offers it', async () => {
     await renderLive('#/services/rapportassistenten/setup', v3On);
     await serviceTabs();
     fireEvent.click(
       await screen.findByRole('button', { name: 'Flere valg for Rapportassistenten' }),
     );
     await screen.findByRole('button', { name: 'Kjør på mange dokumenter', hidden: true });
-    expect(screen.queryByRole('button', { name: 'Lagre som oppskrift', hidden: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Lagre som teknikk', hidden: true })).toBeNull();
   });
 
   it('in I bruk, Publiser keeps its place, disabled with a short reason', async () => {

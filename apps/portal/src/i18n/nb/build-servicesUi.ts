@@ -165,7 +165,7 @@ export const servicesUi = {
     heading: 'Lyd, bilder og filer som sendes umaskert',
     intro:
       'Genki kan ikke maskere personopplysninger i disse typene. Skriv hvorfor tjenesten trenger å sende dem slik. Begrunnelsen lagres med navnet ditt når du publiserer.',
-    usedIn: '{kind} ({mediaType}) sendes umaskert i steget «{step}» i oppskriften {flow}.',
+    usedIn: '{kind} ({mediaType}) sendes umaskert i steget «{step}» i teknikken {flow}.',
     reasonLabel: 'Begrunnelse for {mediaType}',
     reasonTooShort: 'Skriv en begrunnelse på minst {min} tegn.',
     refused:

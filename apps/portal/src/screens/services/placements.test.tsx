@@ -45,7 +45,7 @@ describe('features the design lacks keep their place on the service page', () =>
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual([
-      'Arbeidsmåte',
+      'Teknikk',
       'Verktøy',
       'Varianter',
       'Begrensninger og loggføring',

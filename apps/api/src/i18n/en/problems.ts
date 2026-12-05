@@ -13,7 +13,7 @@ export const problems = {
   toolNotFound: 'The connection has no such tool to decide on',
   invalidRequest: 'Invalid request',
   notFound: 'Not found',
-  notRecipe: 'Not a recipe',
+  notRecipe: 'Not a technique',
   unauthorized: 'Unauthorized',
   notAuthenticated: 'Not authenticated',
   notAllowedForTenant: 'Not allowed for this tenant',
@@ -261,7 +261,7 @@ export const problems = {
   definitionOutdatedNewest:
     'Version {version} of {service} no longer fits the platform: {problem}. It is the newest version, so correct the definition and publish a new version.',
   playgroundInstructionsNotSingle:
-    'The {strategy} way of working has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
+    'The {strategy} technique has no single instructions field, so the playground cannot replace them. Change the steps in a draft instead.',
   playgroundDatasetNotAvailable:
     'The dataset {dataset} does not exist, or the organisation has no access to it.',
   stepFlowNotFound: 'No step flow {id}',

@@ -190,7 +190,7 @@ export const stepflowsUi = {
     useNoServices: 'The organisation has no services yet.',
     useUnpublished: '{name} (not published)',
     useWayChange:
-      'The way of working changes from "{from}" to "Fixed workflow". The instructions come along, the other settings for "{from}" do not.',
+      'The technique changes from "{from}" to "Fixed workflow". The instructions come along, the other settings for "{from}" do not.',
     useHasErrors: {
       one: 'The workflow has 1 error. Fix it before you use the flow in a service.',
       other: 'The workflow has {count} errors. Fix them before you use the flow in a service.',
@@ -215,10 +215,10 @@ export const stepflowsUi = {
     tabLibrary: 'Library: Workflows',
     newService: 'New service',
     crumbServices: 'Services',
-    strategyTitle: 'Way of working',
+    strategyTitle: 'Technique',
     isNew: 'New',
     strategyNote:
-      'The list comes from the platform. New ways of working appear here with their settings, without the screen having to change.',
+      'The list comes from the platform. New techniques appear here with their settings, without the screen having to change.',
     noFlowForService: '{name} uses no workflow that the platform can show yet.',
     noFlows: 'There are no workflows yet. Create one from the Library.',
 
@@ -356,17 +356,17 @@ export const stepflowsUi = {
     pickWhen: 'Choose this when',
     howItRuns: 'How it runs',
     recommends: 'The assistant recommends: {pick}',
-    compareLabel: 'Comparison of ways of working',
-    colStrategy: 'Way of working',
+    compareLabel: 'Comparison of techniques',
+    colStrategy: 'Technique',
     colTestSet: 'Test set',
     colPer1000: 'Per 1,000 runs',
     colLatency: 'Response time',
     usePick: 'Use {pick}',
     pickedFlash:
-      'The way of working is set to Agent (searches by itself). Save to use it in the next edition.',
+      'The technique is set to Agent (searches by itself). Save to use it in the next edition.',
     settings: 'Settings',
     settingsNote:
-      'The form comes from the way of working. Values that are not set are inherited from the platform default.',
+      'The form comes from the technique. Values that are not set are inherited from the platform default.',
     lastRun: 'Last test run',
     traceSummary: '{count} of at most {max} steps · {time} s · {tokens} tokens',
     traceStep: 'Step {n}',
@@ -378,7 +378,7 @@ export const stepflowsUi = {
   },
   stepFlowHome: {
     title: 'Workflows',
-    lead: 'Fixed recipes in several steps that services can use. Each service pins an edition, so a new edition changes no service until someone chooses it.',
+    lead: 'Fixed workflows in several steps that services can use. Each service pins an edition, so a new edition changes no service until someone chooses it.',
     newFlow: 'New workflow',
     loading: 'Loading the workflows',
     search: 'Search workflows',
@@ -402,11 +402,11 @@ export const stepflowsUi = {
     noMatch: 'No workflows match the search and the filter.',
     reset: 'Clear search and filter',
     emptyTitle: 'No workflows yet',
-    emptyBody: 'A workflow is a fixed recipe in several steps. Make a new one to get started.',
+    emptyBody: 'A workflow is fixed steps in a set order. Make a new one to get started.',
     elsewhereHeading: 'Other places that show workflows',
     elsewhereBlocks: 'Catalogue shows Workflows as a type and links here.',
     elsewhereService:
-      'In a service, you see the steps where the way of working is chosen, and can open the flow here with a link back to the service.',
+      'In a service, you see the steps where the technique is chosen, and can open the flow here with a link back to the service.',
     elsewhereStepTypes:
       'Step types, such as "Call an operation", are parts of a flow and are shown in the editor, not in this list.',
     back: 'Workflows',

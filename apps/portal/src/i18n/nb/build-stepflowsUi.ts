@@ -189,7 +189,7 @@ export const stepflowsUi = {
     useNoServices: 'Virksomheten har ingen tjenester ennå.',
     useUnpublished: '{name} (ikke publisert)',
     useWayChange:
-      'Arbeidsmåten endres fra «{from}» til «Fast arbeidsflyt». Instruksjonene følger med, de andre innstillingene for «{from}» gjør det ikke.',
+      'Teknikken endres fra «{from}» til «Fast arbeidsflyt». Instruksjonene følger med, de andre innstillingene for «{from}» gjør det ikke.',
     useHasErrors: {
       one: 'Arbeidsflyten har 1 feil. Rett den før du bruker flyten i en tjeneste.',
       other: 'Arbeidsflyten har {count} feil. Rett dem før du bruker flyten i en tjeneste.',
@@ -214,10 +214,10 @@ export const stepflowsUi = {
     tabLibrary: 'Bibliotek: Arbeidsflyter',
     newService: 'Ny tjeneste',
     crumbServices: 'Tjenester',
-    strategyTitle: 'Arbeidsmåte',
+    strategyTitle: 'Teknikk',
     isNew: 'Ny',
     strategyNote:
-      'Listen kommer fra plattformen. Nye arbeidsmåter vises her med innstillingene sine, uten at skjermbildet må endres.',
+      'Listen kommer fra plattformen. Nye teknikker vises her med innstillingene sine, uten at skjermbildet må endres.',
     noFlowForService: '{name} bruker ingen arbeidsflyt som plattformen kan vise ennå.',
     noFlows: 'Det finnes ingen arbeidsflyter ennå. Lag en fra Bibliotek.',
 
@@ -355,17 +355,17 @@ export const stepflowsUi = {
     pickWhen: 'Velg denne når',
     howItRuns: 'Slik kjører den',
     recommends: 'Assistenten anbefaler: {pick}',
-    compareLabel: 'Sammenligning av arbeidsmåter',
-    colStrategy: 'Arbeidsmåte',
+    compareLabel: 'Sammenligning av teknikker',
+    colStrategy: 'Teknikk',
     colTestSet: 'Testsett',
     colPer1000: 'Per 1 000 kjøringer',
     colLatency: 'Svartid',
     usePick: 'Bruk {pick}',
     pickedFlash:
-      'Arbeidsmåten er satt til Agent (søker selv). Lagre for å ta den i bruk i neste utgave.',
+      'Teknikken er satt til Agent (søker selv). Lagre for å ta den i bruk i neste utgave.',
     settings: 'Innstillinger',
     settingsNote:
-      'Skjemaet kommer fra arbeidsmåten. Verdier som ikke er satt, arves fra plattformstandarden.',
+      'Skjemaet kommer fra teknikken. Verdier som ikke er satt, arves fra plattformstandarden.',
     lastRun: 'Siste testkjøring',
     traceSummary: '{count} av maks {max} steg · {time} s · {tokens} tokens',
     traceStep: 'Steg {n}',
@@ -377,7 +377,7 @@ export const stepflowsUi = {
   }),
   stepFlowHome: defineNamespace({
     title: 'Arbeidsflyter',
-    lead: 'Faste oppskrifter i flere steg som tjenestene kan bruke. Hver tjeneste fester en utgave, så en ny utgave endrer ingen tjeneste før noen velger den.',
+    lead: 'Faste arbeidsflyter i flere steg som tjenestene kan bruke. Hver tjeneste fester en utgave, så en ny utgave endrer ingen tjeneste før noen velger den.',
     newFlow: 'Ny arbeidsflyt',
     loading: 'Henter arbeidsflytene',
     search: 'Søk i arbeidsflyter',
@@ -401,11 +401,12 @@ export const stepflowsUi = {
     noMatch: 'Ingen arbeidsflyter passer søket og filteret.',
     reset: 'Nullstill søk og filter',
     emptyTitle: 'Ingen arbeidsflyter ennå',
-    emptyBody: 'En arbeidsflyt er en fast oppskrift i flere steg. Lag en ny for å komme i gang.',
+    emptyBody:
+      'En arbeidsflyt er faste steg i en bestemt rekkefølge. Lag en ny for å komme i gang.',
     elsewhereHeading: 'Andre steder som viser arbeidsflyter',
     elsewhereBlocks: 'Katalog viser Arbeidsflyter som en type og lenker hit.',
     elsewhereService:
-      'I en tjeneste ser du stegene der arbeidsmåten velges, og kan åpne flyten her med en lenke tilbake til tjenesten.',
+      'I en tjeneste ser du stegene der teknikken velges, og kan åpne flyten her med en lenke tilbake til tjenesten.',
     elsewhereStepTypes:
       'Stegtyper, som «Kall en operasjon», er deler av en flyt og står i redigeringen, ikke i denne listen.',
     back: 'Arbeidsflyter',

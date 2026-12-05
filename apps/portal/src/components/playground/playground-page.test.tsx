@@ -302,7 +302,7 @@ describe('the playground page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sammenlign med et annet oppsett' }));
     const sideA = screen.getByRole('region', { name: /^Oppsett A:/ });
     const sideB = screen.getByRole('region', { name: /^Oppsett B:/ });
-    expect(within(sideA).getByText('Arbeidsmåte').nextElementSibling?.textContent).toBe(
+    expect(within(sideA).getByText('Teknikk').nextElementSibling?.textContent).toBe(
       'Agent (søker selv)',
     );
     expect(within(sideA).queryByRole('button', { name: 'Bruk A i utkastet' })).toBeNull();

@@ -7,7 +7,7 @@ const configNb = {
   maxSteps: { label: 'Flest steg som kjøres' },
   concurrency: { label: 'Elementer som kjøres samtidig' },
   settings: {
-    label: 'Innstillinger for oppskriften',
+    label: 'Innstillinger for teknikken',
     help: 'Verdiene stegene leser som settings.<navn>.',
   },
   preset: { label: 'Forhåndsvalg', help: 'Et av forhåndsvalgene teknikken har.' },
@@ -35,7 +35,7 @@ const configEn: Record<keyof typeof configNb, LabelText> = {
   maxSteps: { label: 'Most steps run' },
   concurrency: { label: 'Items run at once' },
   settings: {
-    label: 'Recipe settings',
+    label: 'Technique settings',
     help: 'The values the steps read as settings.<name>.',
   },
   preset: { label: 'Preset', help: 'One of the presets of the technique.' },
