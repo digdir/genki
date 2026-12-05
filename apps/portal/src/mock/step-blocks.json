@@ -1816,6 +1816,19 @@
             "en": "Longest answer (tokens)"
           },
           "x-widget": "number"
+        },
+        "instructions": {
+          "type": "string",
+          "maxLength": 65536,
+          "x-label": {
+            "nb": "Instruksjoner",
+            "en": "Instructions"
+          },
+          "x-help": {
+            "nb": "Én tekst for alle språk, eller én per språk.",
+            "en": "One text for every language, or one per language."
+          },
+          "x-widget": "prompt"
         }
       },
       "additionalProperties": false

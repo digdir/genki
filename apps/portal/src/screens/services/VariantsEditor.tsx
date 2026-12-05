@@ -227,6 +227,7 @@ export const VariantsEditor = ({
                         idPrefix={`${prefix}-strategi`}
                         label={t('setup.variantWayPick', { name })}
                         showSteps={false}
+                        showPicker={false}
                         onPick={(id) => setStrategy(i, { id, version: 1, config: {} })}
                         onConfig={(config) => setStrategy(i, { ...own, config })}
                       />

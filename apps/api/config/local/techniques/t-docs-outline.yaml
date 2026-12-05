@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-docs-outline
-  name: Docs Outline
+  name: Disposisjon for ny side
 spec:
-  purpose:
-    Propose a structured outline for a new documentation page from the existing docs it should
-    build on
+  purpose: Foreslår en disposisjon for en ny dokumentasjonsside ut fra sidene som finnes.
   technique:
     origin: docs-outline@1
     purpose: documents

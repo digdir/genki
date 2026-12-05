@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-retrieve-and-rerank
-  name: Retrieve and Rerank
+  name: Søk og ranger
 spec:
-  purpose: Retrieve on the question as written and rerank, without planning or generating an answer
+  purpose: 'Søker på spørsmålet og rangerer treffene, uten svar.'
   technique:
     origin: retrieve-and-rerank@1
     purpose: answer

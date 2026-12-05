@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-docs-release-cross-check
-  name: Docs Release Cross-Check
+  name: Sjekk dokumentasjon mot endringslogg
 spec:
-  purpose:
-    Turn release notes into a per-page TODO list of documentation edits, citing the pages that
-    need them
+  purpose: Lager en liste over sider som må endres etter en ny versjon.
   technique:
     origin: docs-release-cross-check@1
     purpose: check

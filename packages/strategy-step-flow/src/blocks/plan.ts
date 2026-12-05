@@ -1,6 +1,7 @@
 import {
   maxPlanQuestions,
   planFormats,
+  planLead,
   planOf,
   type PlanDepth,
   type ResearchPlan,
@@ -51,10 +52,7 @@ export const planSystemPrompt = (always: boolean, maxQuestions: number) =>
     'Choose format table when the question asks for a table or a comparison across bodies or years, bullets when it asks for a list, else answer.',
   ].join('\n\n');
 
-export const planLead = {
-  nb: 'Forslag til plan. Endre den om du vil, og trykk Start.',
-  en: 'A suggested plan. Change it if you like, then press Start.',
-};
+export { planLead };
 
 const languageOf = (ctx: BlockContext) => {
   const languages = (ctx.config as { languages?: unknown }).languages;

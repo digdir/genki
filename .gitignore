@@ -1,6 +1,7 @@
 node_modules/
 dist/
 apps/docs/public/elements/elements.css
+docs/components/changelog.html
 coverage/
 *.tsbuildinfo
 .env

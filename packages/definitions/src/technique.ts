@@ -750,6 +750,24 @@ const withOverrides = (
   return next;
 };
 
+const refineBlockRef = 'refine@1';
+
+const withRefineOverrides = (
+  params: Record<string, unknown>,
+  overrides: BindingOverrides,
+): Record<string, unknown> => ({
+  ...params,
+  ...(overrides.serviceInstructions
+    ? {
+        instructions:
+          typeof params.instructions === 'string' && params.instructions.trim()
+            ? after(params.instructions, overrides.serviceInstructions)
+            : overrides.serviceInstructions,
+      }
+    : {}),
+  ...(overrides.answer?.maxTokens !== undefined ? { maxTokens: overrides.answer.maxTokens } : {}),
+});
+
 const problemsOf = (error: unknown): TechniqueProblem[] =>
   error instanceof z.ZodError
     ? error.issues.map((issue) => ({
@@ -813,6 +831,8 @@ const resolveTechnique = (
           next.params = withOverrides(next.params ?? {}, overrides);
         agents[next.id] = agentLoopConfigOf(agent2Params.parse(next.params ?? {}), next.fills);
       }
+      if (next.block === refineBlockRef)
+        next.params = withRefineOverrides(next.params ?? {}, overrides);
       if (next.repeat) next.repeat = { ...next.repeat, steps: resolve(next.repeat.steps) };
       if (next.forEach) next.forEach = { ...next.forEach, steps: resolve(next.forEach.steps) };
       if (next.cases) next.cases = next.cases.map((c) => ({ ...c, steps: resolve(c.steps) }));

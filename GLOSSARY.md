@@ -141,7 +141,7 @@ _Avoid_: task, message
 ## Services and how they work
 
 **Technique**:
-The steps a service follows to make its answer, which an organisation can copy, change one step at a time and bind a service to, shown as «Teknikk» ([ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)). The built-in strategies, such as `agent-loop`, are shown as techniques too, and `spec.recipe` flows are techniques under their old field name. Not the ingestion recipe above.
+The steps a service follows to make its answer, which an organisation can copy, change one step at a time and bind a service to, shown as «Teknikk» ([ADR 0084](docs/adr/0084-techniques-are-step-flows-with-slots-and-presets.md)). The built-in strategies, such as `agent-loop`, are shown as techniques too, and step flows with `spec.listing` (old name `spec.recipe`) are techniques. Not the ingestion recipe above.
 _Avoid_: way of working, arbeidsmåte, recipe, oppskrift, in text people read
 
 **Step**:
