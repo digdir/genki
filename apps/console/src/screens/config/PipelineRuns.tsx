@@ -41,10 +41,11 @@ const actionsOf = (run: PipelineRun): Action[] => {
   const actions: Action[] = [];
   if (isOpen(run) && !run.cancelRequestedAt) actions.push('cancel');
   if (run.admissionRunsOutAt) actions.push('readmit');
+  // Redrive sends the run's dead letters back: its documents', or the listing job's when the
+  // listing failed after its retries, which ends the run as failed.
   if (
     run.runsAsJobs &&
-    (run.status === 'succeeded' || run.status === 'failed') &&
-    failedDocuments(run) > 0
+    (run.status === 'failed' || (run.status === 'succeeded' && failedDocuments(run) > 0))
   )
     actions.push('redrive');
   return actions;
@@ -296,11 +297,14 @@ export const PipelineRuns = ({
   base,
   id,
   pollMs = runsPollMs,
+  started = 0,
 }: {
   api: ApiClient;
   base: string;
   id: string;
   pollMs?: number;
+  /** Counts the runs started from this screen, so the list is read again after each start. */
+  started?: number;
 }) => {
   const t = useT();
   const f = useFormat();
@@ -312,6 +316,10 @@ export const PipelineRuns = ({
   const [reason, setReason] = useState('');
   const runs = state.status === 'ready' ? state.data : undefined;
   const anyOpen = runs?.some(isOpen) ?? false;
+
+  useEffect(() => {
+    if (started > 0) reload();
+  }, [started, reload]);
 
   useEffect(() => {
     if (!anyOpen) return;

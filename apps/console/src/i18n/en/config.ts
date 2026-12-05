@@ -108,7 +108,7 @@ export const config = {
   runDurationSeconds: '{seconds} s',
   runStartedBySchedule: 'Scheduled ingestion',
   runStartedByReplacement: 'The platform, after the ingestion before',
-  runErrorText: 'Error: {message}',
+  runErrorText: 'Technical message: {message}',
   runReplaces: 'Replacement run for the ingestion of {when}.',
   runGoToSender: 'Go to the ingestion that started it',
   runReplacedBy: 'Started the replacement run of {when}.',

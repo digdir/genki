@@ -15,7 +15,17 @@ export const pipelineTemplate = {
   enabled: true,
 };
 
-const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
+const Run = ({
+  api,
+  base,
+  id,
+  onStarted,
+}: {
+  api: ApiClient;
+  base: string;
+  id: string;
+  onStarted: () => void;
+}) => {
   const t = useT();
   const [reason, setReason] = useState('');
   const [state, setState] = useState<
@@ -31,6 +41,7 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
         reason || t('config.ingestionDefaultReason'),
       );
       setState({ kind: 'started' });
+      onStarted();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409)
         setState({
@@ -78,6 +89,17 @@ const Run = ({ api, base, id }: { api: ApiClient; base: string; id: string }) =>
   );
 };
 
+/** Kjør and the pipeline's runs; a run started here shows in the list at once. */
+const PipelineDetail = ({ api, base, id }: { api: ApiClient; base: string; id: string }) => {
+  const [started, setStarted] = useState(0);
+  return (
+    <>
+      <Run api={api} base={base} id={id} onStarted={() => setStarted((n) => n + 1)} />
+      <PipelineRuns api={api} base={base} id={id} started={started} />
+    </>
+  );
+};
+
 export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
   const t = useT();
   const [state, retry] = useAsync((signal) => api.configList(base, signal), [api, base]);
@@ -108,12 +130,7 @@ export const Pipelines = ({ api, base }: { api: ApiClient; base: string }) => {
         }}
         template={pipelineTemplate}
         describe={(p) => String((p.spec as { name?: string }).name ?? '')}
-        detail={(p) => (
-          <>
-            <Run api={api} base={base} id={p.id} />
-            <PipelineRuns api={api} base={base} id={p.id} />
-          </>
-        )}
+        detail={(p) => <PipelineDetail api={api} base={base} id={p.id} />}
       />
     </section>
   );

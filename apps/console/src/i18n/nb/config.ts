@@ -107,7 +107,7 @@ export const config = defineNamespace({
   runDurationSeconds: '{seconds} s',
   runStartedBySchedule: 'Fast innlesing',
   runStartedByReplacement: 'Plattformen, etter innlesingen før',
-  runErrorText: 'Feilmelding: {message}',
+  runErrorText: 'Teknisk melding: {message}',
   runReplaces: 'Erstatningsløp for innlesingen fra {when}.',
   runGoToSender: 'Gå til innlesingen som startet det',
   runReplacedBy: 'Startet erstatningsløpet fra {when}.',

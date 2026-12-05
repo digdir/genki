@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiClient } from './api';
 import { PipelineRuns } from './screens/config/PipelineRuns';
+import { Pipelines } from './screens/config/Pipelines';
 import type { PipelineRun } from './types';
 
 document.getAnimations ??= () => [];
@@ -199,7 +200,7 @@ describe('a pipeline run list in the console', () => {
     );
   });
 
-  it('resend sends the typed reason to the redrive route, only on an ended run with failed documents', async () => {
+  it('resend sends the typed reason to the redrive route, only on an ended run with failed documents or a failed listing', async () => {
     const { api, calls } = platform({
       [`GET ${list}`]: listing([
         run('r-clean', { report: { stored: 4, skipped: 0, failed: [] } }),
@@ -377,5 +378,43 @@ describe('a pipeline run list in the console', () => {
     expect(row.getByText(/Styres av byttet av søkemotor/)).toBeTruthy();
     for (const name of ['Avbryt', 'Send feilede på nytt', 'Slipp inn igjen'])
       expect(row.queryByRole('button', { name })).toBeNull();
+  });
+  it('offers resend on a run whose listing failed, since redrive sends its listing job back', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r-listing', {
+          status: 'failed',
+          error:
+            'listing the source failed after its retries; send the run back once the source answers',
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    const row = within(await screen.findByTestId('run-r-listing'));
+    expect(row.getByRole('button', { name: 'Send feilede på nytt' })).toBeTruthy();
+  });
+
+  it('shows a run started with Kjør in the run list without pressing Oppdater', async () => {
+    let runs: PipelineRun[] = [];
+    const { api } = platform({
+      [`GET ${base}`]: () => [
+        200,
+        {
+          data: [{ id: 'filer', version: 1, spec: { name: 'Filer' } }],
+          backend: { name: 'knowledge', available: true },
+        },
+      ],
+      [`GET ${base}/filer/versions`]: () => [200, { data: [] }],
+      [`GET ${list}`]: () => listing(runs)({} as Call),
+      [`POST ${base}/filer/execute`]: () => {
+        runs = [run('r-new', { status: 'running', endedAt: undefined })];
+        return [202, runs[0]];
+      },
+    });
+    render(<Pipelines api={api} base={base} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Åpne/ }));
+    await screen.findByText('Ingen innlesinger ennå.');
+    fireEvent.click(screen.getByRole('button', { name: 'Kjør' }));
+    expect(await screen.findByTestId('run-r-new')).toBeTruthy();
   });
 });
