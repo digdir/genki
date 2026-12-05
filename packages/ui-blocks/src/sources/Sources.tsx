@@ -188,11 +188,20 @@ export const distinctNames = (
   const counts = new Map<string, number>();
   for (const source of sources.filter((s) => !isOwn(s)))
     counts.set(titleKey(source.title), (counts.get(titleKey(source.title)) ?? 0) + 1);
-  return sources.map((source) =>
-    !isOwn(source) && source.documentId && (counts.get(titleKey(source.title)) ?? 0) > 1
+  // A tool's lookups with one title are told apart by their order: their ids mean nothing to a reader (#758).
+  const lookupsSoFar = new Map<string, number>();
+  return sources.map((source) => {
+    const key = titleKey(source.title);
+    if (isOwn(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
+    if (source.kind === 'lookup') {
+      const n = (lookupsSoFar.get(key) ?? 0) + 1;
+      lookupsSoFar.set(key, n);
+      return `${source.title.trim()} (${n})`;
+    }
+    return source.documentId
       ? name(source.title.trim(), source.documentId.split('::').at(-1) ?? source.documentId)
-      : source.title.trim(),
-  );
+      : source.title.trim();
+  });
 };
 
 const prepare = (

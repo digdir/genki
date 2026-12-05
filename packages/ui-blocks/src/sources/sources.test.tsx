@@ -1116,6 +1116,20 @@ describe('a source from a tool with its own data (#758)', () => {
     ],
   };
 
+  it('tells two tool entries with the same title apart by their order, never by their id', () => {
+    const uncited = { ...sum, index: undefined };
+    const again: SourceDocument = {
+      ...uncited,
+      documentId: 'state-accounts:def',
+      excerpts: [{ chunkId: 'state-accounts:def', text: 'Utgifter: 1 kr' }],
+    };
+    render(<Sources sources={[uncited, again]} corpus="Kudos" />);
+
+    expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (1)` })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: `${sum.title} (2)` })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('state-accounts:');
+  });
+
   it('draws a tool entry as «Oppslag n» with its Markdown table', () => {
     render(
       <Sources
