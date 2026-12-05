@@ -451,6 +451,7 @@ export const sourceRecord = (c: FlowChunk) => ({
   ...(c.position === undefined ? {} : { position: c.position }),
   ...(c.publisher === undefined ? {} : { publisher: c.publisher }),
   ...(c.documentType === undefined ? {} : { documentType: c.documentType }),
+  ...(c.own === undefined ? {} : { own: c.own }),
 });
 
 export const answerBlock: Block<z.infer<typeof answerInput>, Record<string, never>> = {

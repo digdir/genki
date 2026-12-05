@@ -383,3 +383,4 @@ export const readPdfLayout = async (
   }
 };
 export { pdfNeedsPassword } from './pdf-password.js';
+export { pdfTitle } from './pdf-title.js';

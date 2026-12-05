@@ -86,27 +86,69 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
       'Fotnote 3: Internkontroll og risikovurdering, Årsrapport Nkom 2021',
     ]);
     const first = cards()[0] as HTMLElement;
-    expect(first.textContent).toContain('Årsrapport Nkom 2021, s. 32–33');
+    expect(first.textContent).toContain('Årsrapport Nkom 2021 (side 32–33)');
   });
 
-  it('names an excerpt by its document and page over its card, and by its document alone without one', () => {
+  it('a dataset card shows the page as «(side N)» (#1377)', () => {
     render(<Host />);
-    expect((cards()[2] as HTMLElement).textContent).toContain('Årsrapport Nkom 2021, s. 41');
+    expect((cards()[2] as HTMLElement).textContent).toContain('Årsrapport Nkom 2021 (side 41)');
     expect((cards()[1] as HTMLElement).textContent).toContain('Årsrapport Nkom 2022');
     expect((cards()[1] as HTMLElement).textContent).not.toContain(',');
   });
 
-  it('gives an excerpt shown whole its document type, year and pages, as «Årsrapport, 2022, s. 32–33»', () => {
+  it('gives an excerpt shown whole its document type, year and pages, as «Årsrapport, 2022 (side 32–33)»', () => {
     render(<Host start={0} />);
-    expect(screen.getByText('Årsrapport, 2022, s. 32–33')).toBeTruthy();
+    expect(screen.getByText('Årsrapport, 2022 (side 32–33)')).toBeTruthy();
   });
 
   it('leaves out of the line under the document what the source does not give', () => {
     render(<Host start={1} />);
-    expect(screen.queryByText(/s\. /)).toBeNull();
+    expect(screen.queryByText(/side /)).toBeNull();
     cleanup();
     render(<Host start={2} sources={[{ ...r2021, documentType: undefined }, r2022, r2023]} />);
-    expect(screen.getByText('2022, s. 41')).toBeTruthy();
+    expect(screen.getByText('2022 (side 41)')).toBeTruthy();
+  });
+
+  it("an own file's card shows a document icon and the page as «(side N)» (#1377)", () => {
+    const own: SourceDocument = {
+      index: 1,
+      title: 'Innspill til nasjonal KI-strategi',
+      documentId: 'attached:abc',
+      own: 'conversation',
+      excerpts: [
+        { chunkId: 'attached:abc:s1', text: 'Vi støtter.', heading: '2 Kompetanse', page: 2 },
+      ],
+    };
+    render(<Host sources={[own, r2021]} citations={cite('attached:abc:s1', 'kudos::2021-1')} />);
+
+    const [mine, dataset] = cards() as [HTMLElement, HTMLElement];
+    const name = mine.querySelector('.uib-sources-ex-doc');
+    expect(name?.textContent).toBe('Innspill til nasjonal KI-strategi (side 2)');
+    expect(name?.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+    expect(mine.textContent).toContain('2 Kompetanse');
+    // A dataset's card has no document icon.
+    expect(dataset.querySelector('.uib-sources-ex-doc svg')).toBeNull();
+  });
+
+  it('a searched or kept own file is marked by its own field, whatever its id', () => {
+    const kept: SourceDocument = {
+      index: 1,
+      title: 'Eget dokument',
+      documentId: '@kept::k1',
+      own: 'kept',
+      excerpts: [{ chunkId: '@kept::k1#0', text: 'Ferieplan.', page: 3 }],
+    };
+    render(<Host sources={[kept]} citations={cite('@kept::k1#0')} />);
+
+    expect(cards()[0]?.querySelector('.uib-sources-ex-doc svg')).toBeTruthy();
+  });
+
+  it('an excerpt with no heading is titled «Utdrag» (#1377)', () => {
+    render(<Host />);
+    expect((cards()[1] as HTMLElement).textContent).toContain('Ressursbruk');
+    cleanup();
+    render(<Host sources={[r2023]} citations={cite('kudos::2023-1')} />);
+    expect(cards()[0]?.querySelector('.uib-sources-ex-title')?.textContent).toBe('Utdrag');
   });
 
   it('draws no search and no fold of the sources nothing cites', () => {
@@ -177,7 +219,7 @@ describe('the excerpts in Kilder (dev-kilder-hoyre)', () => {
   it('gives the year a document was published as the Kildeliste does, in UTC', () => {
     const late = { ...r2021, publishedAt: '2021-12-31T23:30:00Z' };
     render(<Host start={0} sources={[late, r2022, r2023]} />);
-    expect(screen.getByText('Årsrapport, 2021, s. 32–33')).toBeTruthy();
+    expect(screen.getByText('Årsrapport, 2021 (side 32–33)')).toBeTruthy();
   });
 
   it('goes back to the answer on Escape', () => {

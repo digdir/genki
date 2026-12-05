@@ -124,16 +124,30 @@
                 answer, and one excerpt can have several numbers. All the cited excerpts stand as
                 tinted Designsystemet cards in the order the footnotes first cite them, «Viser 3
                 utdrag fra 2 dokumenter»: each card is one button with its footnote numbers, the
-                document and pages («Årsrapport Nkom 2021, s. 32–33»), the section and two lines of
-                text. A card or a footnote in the answer shows that excerpt whole, under a row that
-                stays put: «Alle utdrag» back to the cards, and ‹ 2 av 7 › through the footnotes,
-                round at both ends. Under the document stand its type, year and pages («Årsrapport,
-                2022, s. 32–33»), and the words the footnote rests on are tinted in accent, as the
-                footnote mark is. There is no search and no fold of the sources nothing cites. When
-                the footnotes name documents, the tool keeps the document cards. An excerpt from a
-                Word file or a web page chunked by section has no pages: its card shows the document
-                and the section, and no «s.» (<a href="https://github.com/digdir/genki/issues/1277"
+                document and pages («Årsrapport Nkom 2021 (side 32–33)»), the section and two lines
+                of text. A card or a footnote in the answer shows that excerpt whole, under a row
+                that stays put: «Alle utdrag» back to the cards, and ‹ 2 av 7 › through the
+                footnotes, round at both ends. Under the document stand its type, year and pages
+                («Årsrapport, 2022 (side 32–33)»), and the words the footnote rests on are tinted in
+                accent, as the footnote mark is. There is no search and no fold of the sources
+                nothing cites. When the footnotes name documents, the tool keeps the document cards.
+                An excerpt from a Word file or a web page chunked by section has no pages: its card
+                shows the document and the section, and no page (<a
+                  href="https://github.com/digdir/genki/issues/1277"
                   >genki#1277</a
+                >). A card of the person's own file, one sent in the chat or a kept one, has a
+                document icon before its name (the source's <code>own</code> field). A file sent in
+                the chat is named by its PDF's own title when that is a real one, else by its file
+                name cleaned («Eidsiva Innspill til Nasjonal KI Strategi», never «.pdf» or
+                underscores), and its cards are titled by the heading Docling read above the
+                excerpt, in the prompt and searched alike; an excerpt with no heading is «Utdrag». A
+                kept document is «Eget dokument» from the API, and the hosted assistant names it by
+                its cleaned file name from the reader's own list. Every own file, a kept one too, is
+                «Ditt dokument» under its name, says it has no link, and turns the disclaimer to the
+                one that names the person's own documents; two kept documents with the same title
+                are still told apart by their id where the host does not name them (<a
+                  href="https://github.com/digdir/genki/issues/1377"
+                  >genki#1377</a
                 >).
               </li>
               <li>
@@ -1035,12 +1049,27 @@
                 those words, tinted in accent as the footnote mark is, apart from the search's
                 yellow, and both show when a search hit falls inside them (#971).
               </li>
+              <li>
+                Of 36 public PDFs from hearings on regjeringen.no, Digdir and Kudos, 23 had no Title
+                or one that is no title: empty, the file name, «Microsoft Word - …», «PowerPoint
+                Presentation», or a letter template's «TIL», «Vår dato» or «Mal blank norsk». So a
+                file's own title is used only when a filter finds it real. One of them carried
+                another document's title, which no filter can see, so the tests judge the other 35
+                (22 no title, 13 real). The filter takes only a template's own form: «Mal for
+                risikovurdering», «Åpent brev» and «Presentasjon 2024» are kept (#1377).
+              </li>
             </ul>
           </div>
           <div class="wide open-questions">
             <h2>Open questions</h2>
             <ul>
               <li>Should less relevant sources be hidden by default?</li>
+              <li>
+                Every card now writes its page «(side 2)». The reference list, the document view and
+                «Kopier» (the copied answer's «Årsrapport, s. 2») still write «s. 2»: should they
+                follow (#1377)? A tenant's block-look edition of the card's page form, written for
+                «, s. 2», now stands after the name with a space and no comma.
+              </li>
               <li>
                 A source with a link, such as an EU act whose listing gives its EUR-Lex page, opens
                 that page at its top, and its heading path names the article. Opening it at the

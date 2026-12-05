@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nb as sharedNb } from '../i18n.js';
 import { en, nb } from './i18n.js';
 import { pairCitations, type SourceCitation } from './pairing.js';
-import { Sources, type SourcesProps } from './Sources.js';
+import { distinctNames, Sources, type SourcesProps } from './Sources.js';
 import type { SourceDocument } from './types.js';
 
 document.getAnimations ??= () => [];
@@ -1250,5 +1250,27 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(
       within(rowOf(/^Utdrag 2/)).getByRole('button', { name: 'Vis i dokumentet' }),
     ).toBeTruthy();
+  });
+});
+
+describe("the person's own documents (#1377)", () => {
+  const kept = (id: string): SourceDocument => ({
+    title: 'Eget dokument',
+    documentId: id,
+    own: 'kept',
+    excerpts: [{ chunkId: `${id}#0`, text: 'Tekst.' }],
+  });
+
+  it('two kept documents with the same title are still told apart by their id', () => {
+    expect(distinctNames([kept('k1'), kept('k2')], (title, id) => `${title} (${id})`)).toEqual([
+      'Eget dokument (k1)',
+      'Eget dokument (k2)',
+    ]);
+  });
+
+  it("a kept document's card says it is the person's own", () => {
+    render(<Sources sources={[kept('k1')]} corpus="Kudos" />);
+
+    expect(screen.getAllByText('Ditt dokument').length).toBeGreaterThan(0);
   });
 });

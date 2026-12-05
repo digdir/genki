@@ -511,6 +511,20 @@
                 description says a file too long to read whole is refused, and for a remote agent it
                 says why there is no switch.
               </li>
+              <li>
+                Beside it, «Valg for Samtale» has «Brukernes egne dokumenter», which writes
+                <code>uploads.kept</code>, and «Dokumenter i prosjekter», which writes
+                <code>uploads.projectDocuments</code> (genki#1374). Either switch writes both fields
+                and never <code>uploads.keptTurns</code>; a draft without
+                <code>projectDocuments</code> reads it as <code>kept</code> (<code
+                  >projectDocumentsOn</code
+                >
+                in <code>@genai/definitions</code>). Only agent-loop, rag-single-shot and step-flow
+                get them, since only those search; for the others a line says why not. While
+                «Dokumenter i prosjekter» is off, Prosjekter's description says the projects get
+                «Egne dokumenter» only with it on. The new Oppsett's «Flere innstillinger» has the
+                same two switches beside «Filer i samtalen»; the old Oppsett does not.
+              </li>
             </ul>
           </div>
           <div class="wide">

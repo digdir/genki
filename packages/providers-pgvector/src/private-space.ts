@@ -30,11 +30,11 @@ const privateCandidates = 200;
 /** Reciprocal rank fusion's k, as the dataset search uses it. */
 const rrfK = 60;
 
-const privateColumns = `id text, scope text, doc_id text, "position" integer, page integer, text text, score double precision`;
+const privateColumns = `id text, scope text, doc_id text, "position" integer, page integer, text text, heading_path text[], score double precision`;
 
 /** The statement `kn_private_fetch` runs, over its arguments' expressions (the plan tests explain it). */
 export const privateFetchSql = (tenant: string, scopes: string, ids: string) =>
-  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
+  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, c.heading_path, 0::float8
          from kn_private_chunks c
          where c.tenant = ${tenant} and c.scope = any(${scopes}) and c.id = any(${ids})
          order by c.doc_id, c.position`;
@@ -47,7 +47,7 @@ export const privateRangeSql = (
   from: string,
   to: string,
 ) =>
-  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, 0::float8
+  `select c.id, c.scope, c.doc_id, c.position, c.page, c.text, c.heading_path, 0::float8
          from kn_private_chunks c
          where c.tenant = ${tenant} and c.scope = any(${scopes}) and c.doc_id = ${doc}
            and c.position between ${from} and least(${to}, ${from} + ${privateSearchLimit})
@@ -68,6 +68,9 @@ export const privateSpaceMigrations = (reader: string): string[] => [
      vec halfvec,
      primary key (tenant, id)
    ) partition by list (tenant)`,
+  // The headings a chunk sits under, which its card is titled by (#1377): nullable, so older rows
+  // and an older worker's writes go on without it.
+  `alter table kn_private_chunks add column if not exists heading_path text[]`,
   `create index if not exists kn_private_chunks_scope on kn_private_chunks (tenant, scope, doc_id, position)`,
   `create index if not exists kn_private_chunks_tsv on kn_private_chunks using gin (tsv)`,
   `grant select, insert, update, delete on kn_private_chunks to ${knowledgeRoles.writer}`,
@@ -92,7 +95,7 @@ export const privateSpaceMigrations = (reader: string): string[] => [
      declare n integer := least(greatest(coalesce(p_limit, 10), 1), ${privateSearchLimit});
      begin
        return format(
-         'with mine as materialized (select c.id, c.scope, c.doc_id, c.position, c.page, c.text, c.tsv, c.vec, c.model
+         'with mine as materialized (select c.id, c.scope, c.doc_id, c.position, c.page, c.text, c.heading_path, c.tsv, c.vec, c.model
              from kn_private_chunks c where c.tenant = %1$L and c.scope = any(%2$L::text[])),
           q as (select websearch_to_tsquery(''norwegian'', %3$L) as q),
           t as (select m.id, row_number() over (order by ts_rank_cd(m.tsv, q.q) desc, m.id) as r
@@ -101,10 +104,23 @@ export const privateSpaceMigrations = (reader: string): string[] => [
              from mine m where %4$L::halfvec is not null and m.model = %5$L and m.vec is not null
              order by r limit ${privateCandidates}),
           f as (select x.id, sum(1.0 / (${rrfK} + x.r))::float8 as s from (select * from t union all select * from v) x group by x.id)
-          select m.id, m.scope, m.doc_id, m.position, m.page, m.text, f.s from f join mine m on m.id = f.id
+          select m.id, m.scope, m.doc_id, m.position, m.page, m.text, m.heading_path, f.s from f join mine m on m.id = f.id
           order by f.s desc, m.id limit %6$s',
          p_tenant, p_scopes, coalesce(p_query, ''), p_vector::text, p_model, n);
      end $$`,
+  // The read functions gained the heading path (#1377), which create or replace cannot add to their
+  // columns: one whose columns are not this release's is dropped and created again, in the
+  // migration's transaction, and granted again below.
+  `do $$ declare f regprocedure;
+   begin
+     for f in select p.oid::regprocedure from pg_proc p
+                where p.pronamespace = 'public'::regnamespace
+                  and p.proname in ('kn_private_search', 'kn_private_fetch', 'kn_private_range')
+                  and replace(pg_get_function_result(p.oid), '"', '')
+                      <> 'TABLE(${privateColumns.replaceAll('"', '')})' loop
+       execute format('drop function %s', f);
+     end loop;
+   end $$`,
   `create or replace function kn_private_search(
        p_tenant text, p_scopes text[], p_query text, p_vector halfvec, p_model text, p_limit integer)
      returns table (${privateColumns})
@@ -172,6 +188,8 @@ export interface PrivateChunk {
   position: number;
   page?: number;
   text: string;
+  /** The headings the chunk sits under, outermost first (#1377). */
+  headingPath?: string[];
   vector?: number[];
 }
 
@@ -208,8 +226,8 @@ export const privateSpaceWriter = (writer: Pool, owner: Pool) => {
         ]);
         for (const chunk of doc.chunks)
           await client.query(
-            `insert into kn_private_chunks (tenant, scope, doc_id, id, position, page, text, model, vec)
-               values ($1, $2, $3, $4, $5, $6, $7, $8, $9::halfvec)`,
+            `insert into kn_private_chunks (tenant, scope, doc_id, id, position, page, text, model, vec, heading_path)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9::halfvec, $10)`,
             [
               doc.tenant,
               doc.scope,
@@ -220,6 +238,7 @@ export const privateSpaceWriter = (writer: Pool, owner: Pool) => {
               chunk.text,
               doc.model ?? null,
               chunk.vector ? `[${chunk.vector.join(',')}]` : null,
+              chunk.headingPath?.length ? chunk.headingPath : null,
             ],
           );
       });
@@ -249,6 +268,8 @@ export interface PrivateHit {
   position: number;
   page?: number;
   text: string;
+  /** The headings the chunk sits under, when its writer gave them (#1377). */
+  headingPath?: string[];
   score: number;
 }
 
@@ -259,6 +280,8 @@ interface Row {
   position: number;
   page: number | null;
   text: string;
+  /** Absent from an older release's functions, during a deploy. */
+  heading_path?: string[] | null;
   score: number;
 }
 
@@ -269,6 +292,7 @@ const hitOf = (row: Row): PrivateHit => ({
   position: row.position,
   ...(row.page === null ? {} : { page: row.page }),
   text: row.text,
+  ...(row.heading_path?.length ? { headingPath: row.heading_path } : {}),
   score: Number(row.score),
 });
 

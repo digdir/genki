@@ -107,6 +107,7 @@ import { nativeOutputStoreFromEnv } from '@genai/providers-azure-blob';
 import {
   createLocalConverter,
   pdfNeedsPassword,
+  pdfTitle,
   pdfPageCount,
   readPdfLayout,
 } from '@genai/providers-documents';
@@ -378,6 +379,8 @@ const work = [
     concurrency: uploadConvertConcurrency,
     // A conversation file's parts, kept beside it for its section chunks (#1170 Q20).
     parts: uploadParts,
+    // Its PDF's own Title, which names it when it is a real one (#1377).
+    pdfTitle,
     log,
   }),
   ...(db && polledSources.length > 0

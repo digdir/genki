@@ -370,3 +370,16 @@ describe('how a kept document is cut (#1309)', () => {
     expect(JSON.stringify(logged)).not.toContain('Kari Nordmann');
   });
 });
+
+describe("a kept piece's heading path (#1377)", () => {
+  it('a kept piece keeps its heading path to the card: the worker writes it on its chunk', async () => {
+    const { read } = await setup({ output: doclingOutput, parts: doclingParts(budget) });
+
+    const chunks = await read();
+
+    expect(chunks.map((c) => c.headingPath)).toEqual([
+      ['1 Innledning'],
+      ['3 Økonomi', '3.2 Driftsutgifter'],
+    ]);
+  });
+});

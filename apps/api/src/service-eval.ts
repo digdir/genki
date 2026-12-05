@@ -34,6 +34,7 @@ import {
   type SinkAgreement,
   type OptInEvaluator,
   trajectoryId,
+  researchChecksId,
 } from '@genai/eval';
 import {
   backgroundLeases,
@@ -718,6 +719,7 @@ export const serviceEval = (
     'claim-support': claimSupportJudgeId,
     'cell-support': cellSupportJudgeId,
     trajectory: trajectoryId,
+    research: researchChecksId,
   };
 
   /** The deterministic evaluators that compute a publishing gate's metric from the answers alone. */

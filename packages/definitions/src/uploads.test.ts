@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { flowSearchesFiles, flowSubflows } from './uploads.js';
+import {
+  flowSearchesFiles,
+  flowSubflows,
+  keepsOwnDocuments,
+  projectDocumentsOn,
+} from './uploads.js';
 
 describe('which step flows search a conversation file (#1170)', () => {
   it('a step flow searches only through a retrieve or agent step, also one inside a repeat', () => {
@@ -36,5 +41,26 @@ describe('which step flows search a conversation file (#1170)', () => {
         { id: 'hver', forEach: { in: 'x', as: 'y', steps: [{ id: 'indre', subflow: 'les@2' }] } },
       ]),
     ).toEqual(['sok-flyt@1', 'les@2']);
+  });
+});
+
+describe("a person's own documents and the documents in projects (#1374)", () => {
+  it('a definition without uploads.projectDocuments follows uploads.kept', () => {
+    expect(projectDocumentsOn({ uploads: { kept: true } })).toBe(true);
+    expect(projectDocumentsOn({ uploads: { kept: false } })).toBe(false);
+    expect(projectDocumentsOn({})).toBe(false);
+    expect(projectDocumentsOn(undefined)).toBe(false);
+  });
+
+  it('projectDocuments false turns off project documents while kept stays on', () => {
+    const spec = { uploads: { kept: true, projectDocuments: false } };
+    expect(projectDocumentsOn(spec)).toBe(false);
+    expect(keepsOwnDocuments(spec)).toBe(true);
+  });
+
+  it('projectDocuments true turns on project documents with kept off', () => {
+    const spec = { uploads: { kept: false, projectDocuments: true } };
+    expect(projectDocumentsOn(spec)).toBe(true);
+    expect(keepsOwnDocuments(spec)).toBe(false);
   });
 });
