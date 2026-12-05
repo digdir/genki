@@ -61,7 +61,7 @@ export const v3Advanced = defineNamespace({
   saving: 'Lagrer stegene',
   saved: 'Lagret som versjon {version} av {flow} i testutgaven.',
   saveFailed: 'Stegene er ikke lagret: {error}',
-  stepReason: 'Endret stegene for {service} i Avansert, Arbeidsmåte',
+  stepReason: 'Endret stegene for {service} i Avansert, Teknikk',
   repeatSummary: { one: 'Gjentar 1 steg', other: 'Gjentar {count} steg' },
   forEachSummary: { one: 'For hver: 1 steg', other: 'For hver: {count} steg' },
   branchSummary: { one: 'Velger mellom 1 vei', other: 'Velger mellom {count} veier' },

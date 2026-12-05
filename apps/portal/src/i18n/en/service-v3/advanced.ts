@@ -108,7 +108,7 @@ export const v3Advanced = defineNamespace({
   residencyRequire: 'Only {where}',
   residencyBlocked:
     'The model or the sources process data in {where}. Cannot be tried or published.',
-  appNone: 'The service has no app yet. Make it in Utforming and publish.',
+  appNone: 'The service has no app yet. Make it in Design and publish.',
   usageTitle: 'Use in the last 30 days',
   usageLine: { one: '1 run, {cost}', other: '{count} runs, {cost}' },
   usageNone: 'No runs yet.',
