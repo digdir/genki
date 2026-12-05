@@ -918,6 +918,39 @@
               "type": "null"
             }
           ]
+        },
+        "detections": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": ["string", "number"]
+                    }
+                  }
+                },
+                "required": ["kind", "field", "values"],
+                "additionalProperties": {}
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "query": {
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": {}
@@ -947,6 +980,15 @@
             "en": "Most documents"
           },
           "x-widget": "number"
+        },
+        "typeField": {
+          "type": "string",
+          "minLength": 1,
+          "x-label": {
+            "nb": "Felt for dokumenttype",
+            "en": "Document type field"
+          },
+          "x-widget": "text"
         }
       },
       "additionalProperties": false
@@ -976,6 +1018,14 @@
             "required": ["id"],
             "additionalProperties": {}
           }
+        },
+        "narrowing": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        },
+        "note": {
+          "type": "string"
         }
       },
       "required": ["documents"],
@@ -1237,6 +1287,33 @@
             "high": {
               "nb": "Mye",
               "en": "A lot"
+            }
+          },
+          "x-widget": "select"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["verifier", "judge", "synthesis", "planner"],
+          "x-label": {
+            "nb": "Modell",
+            "en": "Model"
+          },
+          "x-enumLabels": {
+            "verifier": {
+              "nb": "Kontrollmodellen",
+              "en": "The verifier model"
+            },
+            "judge": {
+              "nb": "Vurderingsmodellen",
+              "en": "The judge model"
+            },
+            "synthesis": {
+              "nb": "Svarmodellen",
+              "en": "The answer model"
+            },
+            "planner": {
+              "nb": "Planleggingsmodellen",
+              "en": "The planner model"
             }
           },
           "x-widget": "select"
