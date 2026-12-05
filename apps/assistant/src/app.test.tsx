@@ -968,12 +968,18 @@ describe('the assistant host', () => {
   });
 
   describe('Christmas decorations', () => {
-    const drawIn = async (theme: unknown) => {
+    const drawIn = async (theme: unknown, layout: unknown = nextLayout) => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date(2026, 11, 10, 12));
       vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-      const fetcher = signedIn(nextLayout, {
+      const fetcher = signedIn(layout, {
         '/api/v1/hosts/ka.example.no': () => json({ ...view, theme }),
+        ...(layout === nextLayout
+          ? {}
+          : {
+              '/api/v1/models': () =>
+                json({ data: [{ id: 'klarsprak__default', _alias_of: 'klarsprak__default' }] }),
+            }),
       });
       render(
         <LocaleProvider preference="nb">
@@ -1007,6 +1013,41 @@ describe('the assistant host', () => {
       expect(
         await drawIn({ ...plain, decorations: { christmas: true, until: '2026-12-09' } }),
       ).toEqual({ dressed: false, lights: null, snow: null });
+    });
+
+    const fullApp = fromTemplate('knowledge-assistant-next').layout;
+    const lightsAndTrees = () => ({
+      main: document.querySelectorAll('.uib-shell-main > .christmas-lights').length,
+      panels: [...document.querySelectorAll('.uib-shell-side')].map((side) => [
+        side.getAttribute('aria-label'),
+        side.querySelectorAll(':scope > .uib-shell-box > .christmas-lights').length,
+      ]),
+      trees: document.querySelectorAll('.uib-welcome .christmas-tree').length,
+      hidden: [...document.querySelectorAll('.christmas-lights, .christmas-tree')].every(
+        (element) => element.getAttribute('aria-hidden') === 'true',
+      ),
+    });
+
+    it('draws the lights on every open panel and a tree in the welcome only while julepynt is shown', async () => {
+      await drawIn({ ...plain, decorations: { christmas: true } }, fullApp);
+      expect(lightsAndTrees()).toEqual({
+        main: 1,
+        panels: [
+          ['Tråder og filter', 1],
+          ['Verktøypanelet', 0],
+        ],
+        trees: 1,
+        hidden: true,
+      });
+      cleanup();
+      await drawIn(plain, fullApp);
+      expect(document.querySelectorAll('.christmas-lights, .christmas-tree')).toHaveLength(0);
+    });
+
+    it('draws no julepynt after the until date', async () => {
+      await drawIn({ ...plain, decorations: { christmas: true, until: '2026-12-09' } }, fullApp);
+      expect(document.querySelectorAll('.christmas-lights, .christmas-tree')).toHaveLength(0);
+      expect(document.querySelector('.uib-christmas')).toBeNull();
     });
 
     it('lets no snow fall when the reader prefers reduced motion', async () => {

@@ -77,16 +77,48 @@
     display: none;
   }
 
-  .uib-christmas > .uib-shell-main > .uib-shell-column > .christmas-lights {
+  .uib-christmas > .uib-shell-side > .uib-shell-box,
+  .uib-christmas > .uib-shell-side > .uib-shell-fill > .uib-shell-box {
+    position: relative;
+  }
+
+  .uib-christmas > .uib-shell-main > .christmas-lights,
+  .uib-christmas > .uib-shell-side > .uib-shell-box > .christmas-lights,
+  .uib-christmas > .uib-shell-side > .uib-shell-fill > .uib-shell-box > .christmas-lights {
     position: absolute;
     inset-block-start: 0;
     inset-inline: var(--genai-seasonal-lights-inset, var(--ds-size-4));
-    z-index: 1;
+    z-index: 2;
     display: flex;
     justify-content: space-between;
     block-size: var(--genai-seasonal-lights-height, 14px);
     background: var(--christmas-wire) 0 0 / var(--genai-seasonal-wire-width, 60px) 100% repeat-x;
+    padding: 0;
     pointer-events: none;
+  }
+
+  .uib-christmas .christmas-tree {
+    color: var(--genai-seasonal-tree-color, var(--ds-color-success-text-subtle));
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send) {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send)::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--genai-seasonal-frost-inset, 0);
+    block-size: var(--genai-seasonal-frost-height, 5px);
+    background: var(--christmas-cap) center / 100% 100% no-repeat;
+    transform: scaleY(-1);
+    pointer-events: none;
+  }
+
+  .uib-christmas :is(.uib-threads-new, .uib-composer-send):focus-visible::after {
+    display: none;
   }
 
   .uib-christmas .uib-composer-frame {
