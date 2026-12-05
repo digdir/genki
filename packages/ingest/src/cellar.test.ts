@@ -1,0 +1,772 @@
+import { describe, expect, it } from 'vitest';
+import type { OwnedRecord } from '@genai/port-knowledge';
+import {
+  cellarDocumentId,
+  cellarMaxTextBytes,
+  cellarListing,
+  cellarNarrowing,
+  cellarSourceSpec,
+  type CellarFetch,
+  type CellarRecord,
+  type CellarSourceSpec,
+  withoutInlineImages,
+} from './cellar.js';
+import { cellarPacer } from './cellar-pacer.js';
+import { metadataHash, planRun, type ListedDocument } from './document-records.js';
+import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
+
+const today = '2026-12-05';
+const signal = new AbortController().signal;
+
+/** One work as the fake CELLAR holds it. */
+interface FakeWork {
+  celex: string;
+  slice: string;
+  title: string;
+  date: string;
+  eli?: string;
+  eif?: string[];
+  subjects?: string[];
+  directory?: string[];
+  authors?: string[];
+  consolidations?: { celex: string; english?: boolean }[];
+  amendments?: { by: string; eif?: string[] }[];
+}
+
+const eurovoc = (id: string) => `http://eurovoc.europa.eu/${id}`;
+const directoryCode = (id: string) =>
+  `http://publications.europa.eu/resource/authority/dir-eu-legal-act/${id}`;
+const body = (id: string) =>
+  `http://publications.europa.eu/resource/authority/corporate-body/${id}`;
+
+const concepts: Record<string, { label: string; broader?: string[] }> = {
+  '3030': { label: 'artificial intelligence', broader: ['4486'] },
+  '4486': { label: 'information processing' },
+  '5181': { label: 'data protection', broader: ['5595'] },
+  '5595': { label: 'personal data' },
+  '1190': { label: 'beef' },
+};
+const directory: Record<string, { label: string; broader?: string[] }> = {
+  '131030': { label: 'Research and technological development', broader: ['1310'] },
+  '1310': { label: 'Industrial policy: general', broader: ['13'] },
+  '13': { label: 'Industrial policy and internal market' },
+};
+const bodies: Record<string, string> = { EP: 'European Parliament', CONSIL: 'Council' };
+
+const aiAct: FakeWork = {
+  celex: '32024R1689',
+  slice: 'REG',
+  title: 'Regulation (EU) 2024/1689 laying down harmonised rules on artificial intelligence',
+  date: '2024-06-13',
+  eli: 'http://data.europa.eu/eli/reg/2024/1689/oj',
+  eif: ['2024-08-01', '2025-02-02'],
+  subjects: ['3030'],
+  directory: ['131030'],
+  authors: ['EP', 'CONSIL'],
+};
+const beefDecision: FakeWork = {
+  celex: '32019D0001',
+  slice: 'DEC',
+  title: 'Decision on beef labelling',
+  date: '2019-01-03',
+  eif: ['2019-01-04'],
+  subjects: ['1190'],
+};
+
+type Rows = Record<string, string>[];
+
+/** What the fake answers each query of the listing with, by its `# cellar:` line. */
+const answer = (works: FakeWork[], what: string, slice: string): Rows => {
+  if (what === 'vocabulary') {
+    const table = slice === 'eurovoc' ? concepts : slice === 'directory' ? directory : undefined;
+    const uri = slice === 'eurovoc' ? eurovoc : directoryCode;
+    if (!table) throw new Error(`the fake has no vocabulary ${slice}`);
+    return Object.entries(table).flatMap(([id, c]) =>
+      (c.broader ?? ['']).map((b) => ({ s: uri(id), l: c.label, ...(b ? { b: uri(b) } : {}) })),
+    );
+  }
+  const own = works.filter((w) => w.slice === slice);
+  switch (what) {
+    case 'count':
+      return [{ n: String(own.length) }];
+    case 'works':
+      return own.flatMap((w) =>
+        (w.eif ?? ['']).map((eif) => ({
+          celex: w.celex,
+          title: w.title,
+          date: w.date,
+          ...(w.eli ? { eli: w.eli } : {}),
+          ...(eif ? { eif } : {}),
+          eov: '9999-12-31',
+        })),
+      );
+    case 'subjects':
+      return own.flatMap((w) => (w.subjects ?? []).map((s) => ({ celex: w.celex, s: eurovoc(s) })));
+    case 'directory':
+      return own.flatMap((w) =>
+        (w.directory ?? []).map((d) => ({ celex: w.celex, d: directoryCode(d) })),
+      );
+    case 'authors':
+      return own.flatMap((w) =>
+        (w.authors ?? []).map((a) => ({ celex: w.celex, a: body(a), al: bodies[a] ?? '' })),
+      );
+    case 'consolidations':
+      return own.flatMap((w) =>
+        (w.consolidations ?? []).map((c) => ({
+          celex: w.celex,
+          cons: c.celex,
+          engx: c.english === false ? '0' : '1',
+        })),
+      );
+    case 'amendments':
+      return own.flatMap((w) =>
+        (w.amendments ?? []).flatMap((a) =>
+          (a.eif ?? ['']).map((byeif) => ({
+            celex: w.celex,
+            by: a.by,
+            ...(byeif ? { byeif } : {}),
+          })),
+        ),
+      );
+    default:
+      throw new Error(`the fake has no answer for ${what}`);
+  }
+};
+
+interface FakeCellar {
+  works: FakeWork[];
+  texts?: Record<string, { status?: number; body?: string; chunks?: string[]; location?: string }>;
+  /** A status for a query, by its `what:slice` and offset; the next attempt asks again. */
+  fail?: (query: string, offset: number) => number | undefined;
+  /** Rows a page leaves out, as a page that comes back short. */
+  short?: (query: string, offset: number) => number;
+  /** Added to a slice's COUNT answer. */
+  countOff?: Record<string, number>;
+  /** An error a request throws instead of an answer, by its URL and how often it was sent before. */
+  throws?: (url: string, sentBefore: number) => Error | undefined;
+}
+
+const fakeCellar = (fake: FakeCellar) => {
+  const sent: { url: string; at: number; query?: string }[] = [];
+  let clock = 0;
+  const fetch: CellarFetch = async (url, init) => {
+    const query = init.body ? (new URLSearchParams(init.body).get('query') ?? '') : undefined;
+    const sentBefore = sent.filter((s) => s.url === url && s.query === query).length;
+    sent.push({ url, at: clock, ...(query ? { query } : {}) });
+    const thrown = fake.throws?.(url, sentBefore);
+    if (thrown) throw thrown;
+    const json = (status: number, value: unknown) =>
+      ({
+        status,
+        headers: { get: () => null },
+        text: async () => JSON.stringify(value),
+        body: null,
+      }) as const;
+    if (query !== undefined) {
+      const [, what = '', slice = '', rowCount] = /^# cellar:(\w+):(\w+)(:rows)?/.exec(query) ?? [];
+      const name = `${what}:${slice}`;
+      const limit = Number(/LIMIT (\d+)/.exec(query)?.[1] ?? Infinity);
+      const offset = Number(/OFFSET (\d+)/.exec(query)?.[1] ?? 0);
+      const failed = fake.fail?.(name, offset);
+      if (failed) return json(failed, {});
+      let rows = answer(fake.works, what, slice);
+      // A query's row count, which no short page changes.
+      if (rowCount)
+        return json(200, { results: { bindings: [{ n: { value: String(rows.length) } }] } });
+      if (what === 'count')
+        rows = [{ n: String(Number(rows[0]?.n) + (fake.countOff?.[slice] ?? 0)) }];
+      const page = rows.slice(offset, offset + limit);
+      const kept = page.slice(0, page.length - (fake.short?.(name, offset) ?? 0));
+      return json(200, {
+        results: {
+          bindings: kept.map((r) =>
+            Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { value: v }])),
+          ),
+        },
+      });
+    }
+    const celex = url.slice(url.lastIndexOf('/') + 1);
+    const text = fake.texts?.[celex];
+    if (!text)
+      return { status: 404, headers: { get: () => null }, text: async () => '', body: null };
+    const chunks = (text.chunks ?? [text.body ?? '']).map((c) => new TextEncoder().encode(c));
+    return {
+      status: text.status ?? 200,
+      headers: { get: (name: string) => (name === 'location' ? (text.location ?? null) : null) },
+      text: async () => chunks.map((c) => new TextDecoder().decode(c)).join(''),
+      body: (async function* () {
+        yield* chunks;
+      })(),
+    };
+  };
+  const pacer = cellarPacer({
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  const access = {
+    fetch,
+    pacer,
+    sleep: async (ms: number) => {
+      clock += ms;
+    },
+    today: () => today,
+    pageSize: 2,
+  };
+  return { access, sent };
+};
+
+const spec = (source: Partial<CellarSourceSpec> = {}) =>
+  cellarSourceSpec.parse({ kind: 'cellar', ...source });
+
+const listAll = async (fake: FakeCellar, source: Partial<CellarSourceSpec> = {}) => {
+  const { access, sent } = fakeCellar(fake);
+  const listing = cellarListing(spec(source), { access, signal });
+  const listed: ListedDocument[] = [];
+  for await (const doc of listing.documents()) listed.push(doc);
+  return { listed, complete: listing.complete(), listing, sent, access };
+};
+
+const listOrFail = async (fake: FakeCellar) => {
+  const { access } = fakeCellar(fake);
+  const listing = cellarListing(spec(), { access, signal });
+  const listed: ListedDocument[] = [];
+  try {
+    for await (const doc of listing.documents()) listed.push(doc);
+  } catch (error) {
+    return { listed, complete: listing.complete(), error: error as Error };
+  }
+  return { listed, complete: listing.complete(), error: undefined };
+};
+
+const owned = (doc: ListedDocument, missing = 0): OwnedRecord => ({
+  number: doc.id,
+  id: doc.id,
+  metadataHash: metadataHash(doc.metadata),
+  files: doc.files,
+  state: 'stored',
+  missing,
+  change: 1,
+  applied: 1,
+});
+
+const recordOf = (listed: ListedDocument[], celex: string, part = 'whole') => {
+  const found = listed.find((d) => d.record.celex === celex && d.record.part === part);
+  if (!found) throw new Error(`no ${part} of ${celex}`);
+  return found;
+};
+
+const ojAct = (articles: Record<string, string>, recitals: string[] = ['The purpose.']) =>
+  `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+${recitals.map((r, i) => `<div id="rct_${i + 1}"><p class="oj-normal">(${i + 1})</p><p class="oj-normal">${r}</p></div>`).join('\n')}
+${Object.entries(articles)
+  .map(
+    ([n, text]) =>
+      `<div id="art_${n}"><p class="oj-ti-art">Article ${n}</p><p class="oj-normal">${text}</p></div>`,
+  )
+  .join('\n')}
+</body></html>`;
+
+describe('the cellar listing', () => {
+  it("a listing that ends early or whose count differs from CELLAR's count changes and deletes nothing", async () => {
+    // Two regulations with one row each fill a page of two, so a page one short ends the listing early.
+    const gdpr: FakeWork = { celex: '32016R0679', slice: 'REG', title: 'GDPR', date: '2016-04-27' };
+    const works = [{ ...aiAct, eif: ['2024-08-01'] }, gdpr, beefDecision];
+    const complete = await listAll({ works });
+    expect(complete.complete).toBe(true);
+    const before = complete.listed.map((d) => owned(d));
+
+    const short = await listOrFail({ works, short: (q) => (q === 'works:REG' ? 1 : 0) });
+    const counted = await listOrFail({ works, countOff: { DEC: 1 } });
+
+    for (const run of [short, counted]) {
+      expect(run.error?.name).toBe('CellarListingIncomplete');
+      expect(run.complete).toBe(false);
+      expect(run.listed).toEqual([]);
+      // Nothing listed and not complete: the run's plan writes nothing and deletes nothing.
+      const plan = planRun(run.listed, before, { complete: run.complete, deletes: 'listed' });
+      expect(plan.writes.filter((w) => w.kind !== 'seen')).toEqual([]);
+      expect(plan.counts).toMatchObject({ new: 0, changed: 0, deleted: 0 });
+    }
+  });
+
+  it('a SPARQL 502 or timeout is retried with backoff, and a listing still short after the retries is incomplete', async () => {
+    let failures = 2;
+    const retried = await listAll({
+      works: [aiAct],
+      fail: (q) => (q === 'works:REG' && failures-- > 0 ? 502 : undefined),
+    });
+    const tries = retried.sent.filter(
+      (s) => s.query?.startsWith('# cellar:works:REG\n') && !s.query.includes('OFFSET 2'),
+    );
+    expect(retried.complete).toBe(true);
+    expect(tries).toHaveLength(3);
+    // 5 s, then 10 s, on top of one second between requests.
+    expect((tries[1]?.at ?? 0) - (tries[0]?.at ?? 0)).toBeGreaterThanOrEqual(5000);
+    expect((tries[2]?.at ?? 0) - (tries[1]?.at ?? 0)).toBeGreaterThanOrEqual(10000);
+
+    // A query that times out is asked again, as a 502 is.
+    const timedOut = await listAll({
+      works: [aiAct],
+      throws: (_, before) =>
+        before === 0 ? new DOMException('The operation timed out.', 'TimeoutError') : undefined,
+    });
+    expect(timedOut.complete).toBe(true);
+    expect(timedOut.listed.map((d) => d.record.celex)).toEqual([aiAct.celex]);
+
+    const down = await listOrFail({
+      works: [aiAct],
+      fail: (q) => (q === 'subjects:REG' ? 502 : undefined),
+    });
+    expect(down.error?.name).toBe('CellarUnavailable');
+    expect(down.complete).toBe(false);
+    expect(down.listed).toEqual([]);
+  });
+
+  it('a short amendments or subjects page makes the listing incomplete', async () => {
+    const amended: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    for (const query of [
+      'amendments:REG',
+      'subjects:REG',
+      'consolidations:REG',
+      'vocabulary:eurovoc',
+    ]) {
+      const run = await listOrFail({ works: [amended], short: (q) => (q === query ? 1 : 0) });
+      expect(run.error?.name, query).toBe('CellarListingIncomplete');
+      expect(run.complete, query).toBe(false);
+      expect(run.listed, query).toEqual([]);
+    }
+  });
+
+  it('an amending act is in force whatever order CELLAR gives its dates in', async () => {
+    const withDates = (eif: string[]): FakeWork => ({
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif }],
+    });
+    for (const dates of [
+      ['', '2099-01-01'],
+      ['2025-08-02', '2099-01-01'],
+    ]) {
+      const forward = await listAll({ works: [withDates(dates)] });
+      const backward = await listAll({ works: [withDates([...dates].reverse())] });
+      // Amended either way: the articles come from the consolidated version, never the act as adopted.
+      expect(
+        forward.listed.map((d) => d.record.part),
+        dates.join(),
+      ).toEqual(['articles', 'recitals']);
+      expect(backward.listed.map((d) => d.metadata)).toEqual(forward.listed.map((d) => d.metadata));
+    }
+  });
+
+  it('an act that leaves the listing is deleted after two complete runs', async () => {
+    const first = await listAll({ works: [aiAct, beefDecision] });
+    const beef = recordOf(first.listed, beefDecision.celex);
+    let records = first.listed.map((d) => owned(d));
+
+    const second = await listAll({ works: [aiAct] });
+    const once = planRun(second.listed, records, { complete: second.complete, deletes: 'listed' });
+    expect(once.writes).toContainEqual({ kind: 'missing', id: beef.id });
+    expect(once.counts.deleted).toBe(0);
+    records = records.map((r) => (r.id === beef.id ? { ...r, missing: 1 } : r));
+
+    const third = await listAll({ works: [aiAct] });
+    const twice = planRun(third.listed, records, { complete: third.complete, deletes: 'listed' });
+    expect(twice.writes).toContainEqual(expect.objectContaining({ kind: 'delete', id: beef.id }));
+  });
+
+  it('a new consolidated version replaces its act in place and an unchanged act keeps its vectors', async () => {
+    const amended: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    const first = await listAll({ works: [amended, beefDecision] });
+    const records = first.listed.map((d) => owned(d));
+
+    const newer = {
+      ...amended,
+      consolidations: [...(amended.consolidations ?? []), { celex: '02024R1689-20261101' }],
+    };
+    const second = await listAll({ works: [newer, beefDecision] });
+    const plan = planRun(second.listed, records, { complete: second.complete, deletes: 'listed' });
+
+    const articles = recordOf(second.listed, aiAct.celex, 'articles');
+    // The same id as before: the act is replaced in place, not added beside its old version.
+    expect(articles.id).toBe(recordOf(first.listed, aiAct.celex, 'articles').id);
+    expect(plan.writes).toContainEqual(
+      expect.objectContaining({ kind: 'changed', listed: articles }),
+    );
+    expect(plan.counts).toEqual({ new: 0, changed: 1, deleted: 0, unchanged: 2 });
+    // The decision and the recitals are only seen: their index jobs are not sent, so they keep their vectors.
+    expect(plan.process).toEqual([articles.id]);
+    expect((articles.record as unknown as CellarRecord).fields.consolidated_to).toBe('2026-11-01');
+  });
+
+  it("an act whose new consolidation is late keeps its last version, dated in every chunk's context line", async () => {
+    const late: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802' }],
+      amendments: [
+        { by: '32025R0001', eif: ['2025-08-02'] },
+        { by: '32026R0999', eif: ['2026-11-20'] },
+      ],
+    };
+    const { listed, access } = await listAll({
+      works: [late],
+      texts: { '02024R1689-20250802': { body: ojAct({ '26': 'Deployers shall act.' }) } },
+    });
+    const articles = recordOf(listed, aiAct.celex, 'articles');
+    const record = articles.record as unknown as CellarRecord;
+
+    expect(record.consolidated).toEqual({ celex: '02024R1689-20250802', date: '2025-08-02' });
+    expect(record.lateBy).toEqual(['32026R0999']);
+    // The title is the first step of every chunk's context line (chunk-places): each chunk says its date.
+    expect(record.title).toMatch(/^32024R1689 .*, consolidated to 2025-08-02$/);
+    expect(record.refused).toBeUndefined();
+
+    const doc = await cellarListing(spec(), { access, signal }).load(articles.record);
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Deployers shall act.');
+    expect(doc.texts[0]).toContain('32026R0999, which CELLAR has not consolidated yet');
+    expect(doc.stored([]).title).toBe(record.title);
+  });
+
+  it('an amended act whose consolidated text is missing is skipped with its reason and the run goes on', async () => {
+    const unconsolidated: FakeWork = {
+      ...aiAct,
+      consolidations: [{ celex: '02024R1689-20250802', english: false }],
+      amendments: [{ by: '32025R0001', eif: ['2025-08-02'] }],
+    };
+    const { listed, complete, access } = await listAll({
+      works: [unconsolidated, beefDecision],
+      texts: {
+        [aiAct.celex]: { body: ojAct({ '1': 'Adopted.' }) },
+        [beefDecision.celex]: { body: ojAct({ '1': 'Beef shall be labelled.' }) },
+      },
+    });
+    expect(complete).toBe(true);
+    const listing = cellarListing(spec(), { access, signal });
+
+    const articles = await listing.load(recordOf(listed, aiAct.celex, 'articles').record);
+    expect(articles.skip).toBe('not_consolidated');
+    // Never the act as adopted: its replaced articles would read as current.
+    expect(articles.texts.join('')).not.toContain('Adopted.');
+    // The run goes on: the other documents load as ever.
+    const beef = await listing.load(recordOf(listed, beefDecision.celex).record);
+    expect(beef.skip).toBeUndefined();
+    expect(beef.texts[0]).toContain('Beef shall be labelled.');
+    const recitals = await listing.load(recordOf(listed, aiAct.celex, 'recitals').record);
+    expect(recitals.texts[0]).toContain('The purpose.');
+  });
+
+  it('an act is filtered by its type and by a broader EuroVoc subject of its tags', async () => {
+    const { listed } = await listAll({ works: [aiAct, beefDecision] });
+    const filter = (doc: ListedDocument, type: string, subject: string) => {
+      const fields = (doc.record as unknown as CellarRecord).fields;
+      return fields.document_type === type && [fields.eurovoc ?? []].flat().includes(subject);
+    };
+
+    // 4486 "information processing" is above the AI Act's own tag 3030, "artificial intelligence".
+    expect(
+      listed.filter((d) => filter(d, 'regulation', '4486')).map((d) => d.record.celex),
+    ).toEqual([aiAct.celex]);
+    expect(listed.filter((d) => filter(d, 'decision', '4486'))).toEqual([]);
+
+    // A pipeline narrowed to a subject lists only the works under it, by a tag or a broader concept.
+    const narrowed = await listAll({ works: [aiAct, beefDecision] }, { subjects: ['4486'] });
+    expect(narrowed.listed.map((d) => d.record.celex)).toEqual([aiAct.celex]);
+    expect(narrowed.complete).toBe(true);
+  });
+
+  it('an act carries its identity, dates, subjects, directory codes and author as fields', async () => {
+    const { listed, access } = await listAll({
+      works: [aiAct],
+      texts: { [aiAct.celex]: { body: ojAct({ '26': 'Deployers shall act.' }) } },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, aiAct.celex).record,
+    );
+    const stored = doc.stored([]);
+
+    expect(stored).toMatchObject({
+      celex: '32024R1689',
+      eli: 'http://data.europa.eu/eli/reg/2024/1689/oj',
+      document_type: 'regulation',
+      resource_type: 'REG',
+      title: `32024R1689 ${aiAct.title}`,
+      date: '2024-06-13',
+      in_force_from: '2024-08-01',
+      end_of_validity: '9999-12-31',
+      eurovoc: ['3030', '4486'],
+      eurovoc_labels: ['artificial intelligence', 'information processing'],
+      directory_codes: ['131030', '1310', '13'],
+      directory_labels: [
+        'Research and technological development',
+        'Industrial policy: general',
+        'Industrial policy and internal market',
+      ],
+      author: ['Council', 'European Parliament'],
+      url: 'https://eur-lex.europa.eu/eli/reg/2024/1689/oj',
+      type: 'cellar',
+    });
+    expect(stored.id).toBe(cellarDocumentId(aiAct.celex, 'whole'));
+  });
+
+  it('inline images are left out of the stored file, each as a placeholder with its alt text', async () => {
+    const image = `data:image/png;base64,${'iVBORw0KGgo'.repeat(2000)}`;
+    const act = ojAct({
+      '1': `A model certificate <img src="${image}" alt="Model health certificate for bovine animals"/> and <img src="${image}"/>.`,
+    });
+    const { listed, access } = await listAll({
+      works: [beefDecision],
+      // Split inside the image data and inside the marker, as a stream may be.
+      texts: {
+        [beefDecision.celex]: {
+          chunks: [act.slice(0, 200), act.slice(200, 211), act.slice(211, 9000), act.slice(9000)],
+        },
+      },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, beefDecision.celex).record,
+    );
+
+    expect(doc.texts[0]).toContain('[Image: Model health certificate for bovine animals]');
+    expect(doc.texts[0]).toContain('[Image]');
+    expect(doc.texts[0]).not.toContain('iVBORw0KGgo');
+  });
+
+  it('an act over 50 MB only because of its images is read', async () => {
+    const megabyte = 'A'.repeat(1024 * 1024);
+    const act = ojAct({
+      '1': 'Annex: model certificate <img alt="Certificate" src="data:image/png;base64,XXXX"/>',
+    });
+    const at = act.indexOf('XXXX');
+    // 60 MB of image data, as 32024R0351's certificates are 226 MB of images around 114,000 characters.
+    const chunks = [
+      act.slice(0, at),
+      ...Array.from({ length: 60 }, () => megabyte),
+      act.slice(at + 4),
+    ];
+    const { listed, access } = await listAll({
+      works: [beefDecision],
+      texts: { [beefDecision.celex]: { chunks } },
+    });
+    const listing = cellarListing(spec(), { access, signal });
+    const doc = await listing.load(recordOf(listed, beefDecision.celex).record);
+
+    expect(doc.skip).toBeUndefined();
+    expect(doc.texts[0]).toContain('Annex: model certificate [Image: Certificate]');
+
+    // Text over the cap is still too large.
+    const text = ojAct({ '1': 'B'.repeat(51 * 1024 * 1024) });
+    const big = await listAll({
+      works: [beefDecision],
+      texts: { [beefDecision.celex]: { body: text } },
+    });
+    const tooLarge = await cellarListing(spec(), { access: big.access, signal }).load(
+      recordOf(big.listed, beefDecision.celex).record,
+    );
+    expect(tooLarge.skip).toBe('too_large');
+  });
+
+  it('a text is read over https, even where CELLAR redirects it to http', async () => {
+    const at = 'http://publications.europa.eu/resource/cellar/0a1b.0001.03/DOC_1';
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 303, location: at },
+        DOC_1: { body: ojAct({ '1': 'Beef shall be labelled.' }) },
+      },
+    });
+    const doc = await cellarListing(spec(), { access, signal }).load(
+      recordOf(listed, beefDecision.celex).record,
+    );
+    expect(doc.texts[0]).toContain('Beef shall be labelled.');
+    expect(sent.map((s) => s.url)).toContain(at.replace('http:', 'https:'));
+    expect(sent.map((s) => s.url)).not.toContain(at);
+  });
+
+  it('a redirect to another host is refused', async () => {
+    const { listed, access, sent } = await listAll({
+      works: [beefDecision],
+      texts: {
+        [beefDecision.celex]: { status: 302, location: 'https://example.org/DOC_1' },
+        DOC_1: { body: ojAct({ '1': 'Elsewhere.' }) },
+      },
+    });
+    await expect(
+      cellarListing(spec(), { access, signal }).load(recordOf(listed, beefDecision.celex).record),
+    ).rejects.toThrow(/which is not read/);
+    expect(sent.some((s) => new URL(s.url).hostname === 'example.org')).toBe(false);
+  });
+
+  it('a text CELLAR answers with 300 is read from each of its files in stream order', async () => {
+    const com: FakeWork = {
+      celex: '52025DC0290',
+      slice: 'COM',
+      title: 'Digital Decade',
+      date: '2025-06-16',
+    };
+    const item = (doc: string, order: number) =>
+      `<li title="item"><a href="http://publications.europa.eu/resource/cellar/0a1b.0001.02/${doc}">${doc}</a><ul><li title="stream_order">${order}</li></ul></li>`;
+    const file = (text: string) =>
+      `<html xmlns="http://www.w3.org/1999/xhtml"><body><p class="Normal">${text}</p></body></html>`;
+    const { listed, access } = await listAll(
+      {
+        works: [com],
+        texts: {
+          [com.celex]: { status: 300, body: `<ul>${item('DOC_2', 2)}${item('DOC_1', 1)}</ul>` },
+          DOC_1: { body: file('The first file.') },
+          DOC_2: { body: file('The annex file.') },
+        },
+      },
+      { commissionSince: '2020-12-01' },
+    );
+    const doc = await cellarListing(spec({ commissionSince: '2020-12-01' }), {
+      access,
+      signal,
+    }).load(recordOf(listed, com.celex).record);
+    const text = doc.texts[0] ?? '';
+    expect(text.indexOf('The first file.')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('The annex file.')).toBeGreaterThan(text.indexOf('The first file.'));
+  });
+
+  it('a text fetch that times out or loses its connection is retried', async () => {
+    for (const error of [
+      new DOMException('The operation timed out.', 'TimeoutError'),
+      new TypeError('fetch failed'),
+    ]) {
+      const { listed, access, sent } = await listAll({
+        works: [beefDecision],
+        texts: { [beefDecision.celex]: { body: ojAct({ '1': 'Beef shall be labelled.' }) } },
+        throws: (url, before) =>
+          url.endsWith(beefDecision.celex) && before < 2 ? error : undefined,
+      });
+      const doc = await cellarListing(spec(), { access, signal }).load(
+        recordOf(listed, beefDecision.celex).record,
+      );
+      expect(doc.texts[0], error.name).toContain('Beef shall be labelled.');
+      expect(sent.filter((s) => s.url.endsWith(beefDecision.celex))).toHaveLength(3);
+    }
+  });
+
+  it('the size cap counts a text in one pass, so a text near the cap loads in bounded time', async () => {
+    const kilobyte = new TextEncoder().encode('C'.repeat(1024));
+    const chunks = Array.from({ length: 12 * 1024 }, () => kilobyte);
+    const started = performance.now();
+    const text = await withoutInlineImages(chunks, cellarMaxTextBytes);
+    expect(text.length).toBe(12 * 1024 * 1024);
+    // Measured against the whole kept text on each emit, 12 MB in 1 KB pieces took 17 s.
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('the fill sends at most one request a second to CELLAR across the listing and every fetch', async () => {
+    const texts = {
+      [aiAct.celex]: { body: ojAct({ '1': 'One.' }) },
+      [beefDecision.celex]: { body: ojAct({ '1': 'Two.' }) },
+    };
+    const { access, sent } = fakeCellar({ works: [aiAct, beefDecision], texts });
+    // A listing and two index jobs at once, as one worker runs them, share the one pacer.
+    const listing = cellarListing(spec(), { access, signal });
+    const listed: ListedDocument[] = [];
+    const listingRun = (async () => {
+      for await (const doc of listing.documents()) listed.push(doc);
+    })();
+    const known = [aiAct, beefDecision].map((w) => ({
+      celex: w.celex,
+      part: 'whole',
+      act: true,
+      title: w.title,
+      url: 'https://eur-lex.europa.eu/',
+      fields: {},
+    }));
+    await Promise.all([listingRun, ...known.map((r) => listing.load(r))]);
+
+    expect(sent.length).toBeGreaterThan(10);
+    const times = sent.map((s) => s.at).sort((a, b) => a - b);
+    for (let i = 1; i < times.length; i++)
+      expect((times[i] as number) - (times[i - 1] as number)).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("COM and SWD documents are listed from the pipeline's start date", async () => {
+    const com: FakeWork = {
+      celex: '52025DC0290',
+      slice: 'COM',
+      title: 'State of the Digital Decade 2025',
+      date: '2025-06-16',
+    };
+    const swd: FakeWork = {
+      celex: '52025SC0290',
+      slice: 'SWD',
+      title: 'Staff working document',
+      date: '2025-06-16',
+    };
+    const without = await listAll({ works: [aiAct, com, swd] });
+    expect(without.listed.map((d) => d.record.celex)).toEqual([aiAct.celex]);
+    expect(without.sent.some((s) => s.query?.includes(':COM'))).toBe(false);
+
+    const withCommission = await listAll(
+      { works: [aiAct, com, swd] },
+      { commissionSince: '2020-12-01' },
+    );
+    expect(withCommission.listed.map((d) => d.record.celex).sort()).toEqual(
+      [aiAct.celex, com.celex, swd.celex].sort(),
+    );
+    const comQuery =
+      withCommission.sent.find((s) => s.query?.startsWith('# cellar:works:COM'))?.query ?? '';
+    expect(comQuery).toContain('"2020-12-01"^^xsd:date');
+    expect(comQuery).toContain('5[0-9]{4}DC');
+    expect(
+      (recordOf(withCommission.listed, com.celex).record as unknown as CellarRecord).fields
+        .document_type,
+    ).toBe('communication');
+  });
+});
+
+describe('a cellar pipeline', () => {
+  it('narrowing compares the types, the subjects and the COM and SWD start date', () => {
+    const all = spec();
+    expect(cellarNarrowing(all, spec({ types: ['REG', 'DIR'] }))?.path).toBe('spec.source.types');
+    expect(cellarNarrowing(all, spec({ subjects: ['3030'] }))?.path).toBe('spec.source.subjects');
+    expect(
+      cellarNarrowing(spec({ subjects: ['3030', '5181'] }), spec({ subjects: ['3030'] }))?.path,
+    ).toBe('spec.source.subjects');
+    expect(
+      cellarNarrowing(
+        spec({ commissionSince: '2020-12-01' }),
+        spec({ commissionSince: '2024-01-01' }),
+      )?.path,
+    ).toBe('spec.source.commissionSince');
+    expect(cellarNarrowing(spec({ commissionSince: '2020-12-01' }), spec())?.path).toBe(
+      'spec.source.commissionSince',
+    );
+    // Widening is a change like any other.
+    expect(cellarNarrowing(spec({ types: ['REG'], subjects: ['3030'] }), all)).toBeUndefined();
+    expect(
+      cellarNarrowing(
+        spec({ commissionSince: '2024-01-01' }),
+        spec({ commissionSince: '2020-12-01' }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('only the knowledge listing reads a cellar source', async () => {
+    const pipeline = pipelineSpec.parse({ name: 'EU', source: { kind: 'cellar' } });
+    await expect(
+      sourceOf(pipeline, {}, { tenant: 'platform', dataset: 'digdir/eu' }, signal),
+    ).rejects.toThrow('a cellar source fills only a dataset on the knowledge database');
+    const listing = await knowledgeListingOf(
+      pipeline,
+      {},
+      { tenant: 'platform', dataset: 'digdir/eu', owner: 'platform' },
+      signal,
+    );
+    expect(listing.deletes).toBe('listed');
+  });
+});

@@ -192,6 +192,32 @@ const grants = [
   { port: 'model', ref: { kind: 'model', id: 'mini', tenant } },
 ];
 
+const pricedModel = (costMicroNok: number) => {
+  const gate = createGate();
+  let calls = 0;
+  const priced: PortProvider<ModelPort> = {
+    open: (ref, ctx) => ({
+      info: () => ({ id: ref.id, residency: 'norway', capabilities: [] }),
+      chat: (request) =>
+        gate.call(
+          ctx,
+          { port: 'model', operation: 'chat', model: ref, residency: 'norway', admission: 'open' },
+          { shape: chatShape(), usage: (r: ChatResult) => r.usage },
+          request,
+          async () => {
+            calls += 1;
+            return { ...answer('Tekst'), usage: { inputTokens: 1, outputTokens: 1, costMicroNok } };
+          },
+        ),
+      chatStream: async function* () {
+        yield* [];
+        throw new Error('not used');
+      },
+    }),
+  };
+  return { priced, calls: () => calls };
+};
+
 const kernelFor = (
   strategies: Strategy[],
   capability: Omit<Capability, 'descriptor' | 'grants'>,
@@ -460,37 +486,7 @@ describe('technique runtime', () => {
         { id: 'three', block: 'model@1', input: { prompt: 'Tre' }, onError: 'skip' },
       ],
     });
-    const gate = createGate();
-    let calls = 0;
-    const priced: PortProvider<ModelPort> = {
-      open: (ref, ctx) => ({
-        info: () => ({ id: ref.id, residency: 'norway', capabilities: [] }),
-        chat: (request) =>
-          gate.call(
-            ctx,
-            {
-              port: 'model',
-              operation: 'chat',
-              model: ref,
-              residency: 'norway',
-              admission: 'open',
-            },
-            { shape: chatShape(), usage: (r: ChatResult) => r.usage },
-            request,
-            async () => {
-              calls += 1;
-              return {
-                ...answer('Tekst'),
-                usage: { inputTokens: 1, outputTokens: 1, costMicroNok: 600_000 },
-              };
-            },
-          ),
-        chatStream: async function* () {
-          yield* [];
-          throw new Error('not used');
-        },
-      }),
-    };
+    const { priced, calls } = pricedModel(600_000);
     const { result } = await invoke(
       kernelFor(
         [stepFlowWith([technique])],
@@ -506,7 +502,40 @@ describe('technique runtime', () => {
     );
     expect(result).toBeInstanceOf(Error);
     expect((result as Error).message).toMatch(/1 kr/);
-    expect(calls).toBe(2);
+    expect(calls()).toBe(2);
+  });
+
+  it('a covered repeat stops its rounds before they would pass the preset kroner budget', async () => {
+    const technique = flow({
+      id: 'rounds',
+      technique: { purpose: 'answer', presets: [{ id: 'standard', budget: { kr: 2 } }] },
+      steps: [
+        {
+          id: 'reflect',
+          repeat: {
+            max: 5,
+            until: { covered: 'vars.questions', sources: 'find.text' },
+            steps: [{ id: 'find', block: 'model@1', input: { prompt: 'Finn' } }],
+          },
+        },
+      ],
+    });
+    const { priced, calls } = pricedModel(600_000);
+    const { result } = await invoke(
+      kernelFor(
+        [stepFlowWith([technique])],
+        {
+          strategy: { id: 'step-flow', version: '1' },
+          config: {
+            strategy: { flow: 'rounds@1', vars: { questions: ['Hvilke anbefalinger gis?'] } },
+            model: { primary: 'primary', tenant },
+          },
+        },
+        priced,
+      ),
+    );
+    expect(result).not.toBeInstanceOf(Error);
+    expect(calls()).toBe(3);
   });
 
   it('the kroner meter reserves each call in flight, so parallel calls cannot overshoot the cap', () => {
@@ -524,6 +553,19 @@ describe('technique runtime', () => {
     expect(() => meter.request?.(calls[4] as GateCall, body)).toThrow(/1 kr/);
     expect(meter.overspent()).toBe(true);
     expect(meter.spentMicroNok() + meter.heldMicroNok()).toBeLessThanOrEqual(1_000_000);
+  });
+
+  it('the kroner left in a run leaves out what calls in flight hold', () => {
+    const meter = costMeter(1, {
+      cheap: { chat: { 'input-token': 0.00001, 'output-token': 0.0002 } },
+    });
+    const body = { messages: [{ role: 'user', content: 'Les dokumentet.' }], maxTokens: 1000 };
+    const call: GateCall = { port: 'model', operation: 'chat', model: 'cheap' };
+
+    expect(costMeter(undefined).leftMicroNok()).toBeUndefined();
+    meter.request?.(call, body);
+    expect(meter.leftMicroNok()).toBe(1_000_000 - meter.heldMicroNok());
+    expect(meter.heldMicroNok()).toBeGreaterThan(0);
   });
 
   it('the kroner meter frees a reservation when the call ends, keeping what it really cost', () => {

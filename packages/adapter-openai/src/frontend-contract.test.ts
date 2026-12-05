@@ -190,6 +190,8 @@ type Source = {
   url?: string;
   document_id?: string;
   excerpts: { chunk_id: string; text: string; page?: number; url?: string }[];
+  kind?: string;
+  credit?: unknown;
 };
 
 const figure: Figure = {
@@ -881,6 +883,27 @@ describe("/v1 frontend contract: a source's document type", () => {
   });
 });
 
+describe("/v1 frontend contract: a source of the person's own file", () => {
+  afterEach(() => {
+    pool = chunks;
+  });
+
+  it("a reopened conversation's source still says it is the person's own file (#1377)", async () => {
+    pool = chunks.map((c) => (c.document === 'd1' ? { ...c, own: 'kept' as const } : c));
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: { own?: string }[];
+    };
+
+    expect(body.sources.map((s) => s.own)).toEqual(['kept', undefined]);
+    expect(stored.get('conv-1')?.[1]?.sources?.map((s) => (s as { own?: string }).own)).toEqual([
+      'kept',
+      undefined,
+    ]);
+  });
+});
+
 describe("/v1 frontend contract: a source's publisher", () => {
   afterEach(() => {
     pool = chunks;
@@ -903,6 +926,70 @@ describe("/v1 frontend contract: a source's publisher", () => {
     expect(stored.get('conv-1')?.[1]?.sources?.map((s) => s.publisher)).toEqual([
       'Justis- og beredskapsdepartementet',
       undefined,
+    ]);
+  });
+});
+
+describe('/v1 frontend contract: sources from a tool with its own data (#758)', () => {
+  const credit =
+    'Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av DFØ.';
+  const lookup: SourceRecord = {
+    chunkId: 'state-accounts:abc',
+    document: 'state-accounts:abc',
+    title: 'Statsregnskapet (DFØ), 2022: sum',
+    url: 'https://statsregnskapet.dfo.no/',
+    text: `Utgifter: 428 682,00 kr\n\nKilde: Statsregnskapet (DFØ), 2022.\n${credit}`,
+    kind: 'lookup',
+    credit: { text: credit, licence: 'https://data.norge.no/nlod/no/2.0' },
+  };
+
+  afterEach(() => {
+    pool = chunks;
+    reply = byDocument;
+  });
+
+  it("keeps a tool source's kind and credit through /v1 and a reopened turn, with no number", async () => {
+    pool = [...chunks, lookup];
+    const { ask, stored } = setup();
+
+    const body = (await (await ask({ genai_conversation: true })).json()) as {
+      sources: Source[];
+    };
+    const sent = body.sources.find((s) => s.document_id === 'state-accounts:abc');
+    const kept = stored.get('conv-1')?.[1]?.sources?.find((s) => s.document_id === lookup.document);
+
+    expect(sent).toMatchObject({ kind: 'lookup', credit: lookup.credit });
+    expect(sent).not.toHaveProperty('index');
+    expect(sent?.excerpts[0]?.text).toContain(credit);
+    expect(kept).toMatchObject({ kind: 'lookup', credit: lookup.credit });
+    expect(kept?.excerpts[0]?.text).toContain(credit);
+  });
+
+  it('lists a tool source when the answer cites nothing, however many documents were read', async () => {
+    const read = Array.from({ length: 12 }, (_, i) => ({
+      ...chunks[0],
+      chunkId: `r${i}`,
+      document: `read-${i}`,
+    })) as SourceRecord[];
+    pool = [...read, lookup];
+    reply = { answer: 'Digdir brukte 428 682 kroner.', meta: { citations: [] } };
+    const { ask } = setup();
+
+    const body = (await (await ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources.map((s) => s.document_id)).toContain('state-accounts:abc');
+  });
+
+  it('lists a tool source the answer does not cite after the cited ones', async () => {
+    pool = [...chunks, lookup];
+    const { ask } = setup();
+
+    const body = (await (await ask({})).json()) as { sources: Source[] };
+
+    expect(body.sources.map((s) => [s.index, s.document_id])).toEqual([
+      [1, 'd1'],
+      [2, 'd2'],
+      [undefined, 'state-accounts:abc'],
     ]);
   });
 });

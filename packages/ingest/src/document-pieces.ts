@@ -16,6 +16,8 @@ export interface DocumentText {
 export interface DocumentPiece {
   text: string;
   page?: number;
+  /** The headings the piece sits under, outermost first, which its card is titled by (#1377). */
+  headingPath?: string[];
 }
 
 /**
@@ -33,6 +35,29 @@ const slicesOf = (text: string, max: number): string[] => {
   }
   return rest ? [...slices, rest] : slices;
 };
+
+/** A section of a file for citing it in the prompt: its text, heading path and start page (#1377). */
+export interface DocumentSection {
+  text: string;
+  headingPath: string[];
+  page?: number;
+}
+
+/**
+ * A file Docling read, cut by section from its parts as a searched file is (#1309), for citing it
+ * when it goes whole into the prompt (#1377): no top line, since the card shows the heading path.
+ * Parts with no body text give none, so the file is cited as before.
+ */
+export const documentSectionsOf = (units: readonly ConversionUnit[]): DocumentSection[] =>
+  partsSectionChunks(units, { splitMaxLength: documentPieceLength })
+    .filter((chunk) => chunk.text.trim() !== '')
+    .flatMap((chunk) =>
+      slicesOf(chunk.text, documentPieceLength).map((slice) => ({
+        text: slice,
+        headingPath: [...chunk.headingPath],
+        ...(chunk.pageFrom === undefined ? {} : { page: chunk.pageFrom }),
+      })),
+    );
 
 /** The top line «label > heading path», or the text alone when there is neither. */
 const withTopLine = (line: string[], text: string) =>
@@ -57,6 +82,7 @@ export const documentPiecesOf = (
         slicesOf(chunk.text, documentPieceLength).map((slice) => ({
           text: withTopLine([...label, ...chunk.headingPath], slice),
           page: page ?? chunk.pageFrom,
+          ...(chunk.headingPath.length > 0 ? { headingPath: [...chunk.headingPath] } : {}),
         })),
       );
   // Parts with no body text, only running headers or no parts at all, give no pieces: the pages
@@ -75,6 +101,9 @@ export const documentPiecesOf = (
       const path = [...chunk.metadata.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([, heading]) => heading);
-      return { text: withTopLine([...label, ...path], chunk.content) };
+      return {
+        text: withTopLine([...label, ...path], chunk.content),
+        ...(path.length > 0 ? { headingPath: path } : {}),
+      };
     });
 };

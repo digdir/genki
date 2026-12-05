@@ -52,6 +52,34 @@ const withCriteriaMoved = (raw: unknown) => {
 /** A criteria field, named as judges read it: criteria, supporting_quotes. */
 export const criterionName = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
+const researchDocument = z.strictObject({
+  document: z.string().min(1),
+  copies: z.array(z.string().min(1)).optional(),
+  title: z.string().min(1),
+  type: z.string().min(1).optional(),
+  year: z.number().int().optional(),
+  org: z.string().min(1).optional(),
+  inScope: z.boolean().optional(),
+});
+export type ResearchDocument = z.infer<typeof researchDocument>;
+
+export const researchExpectation = z.strictObject({
+  scope: z.strictObject({
+    types: z.array(z.string().min(1)).optional(),
+    years: z
+      .strictObject({ from: z.number().int().optional(), to: z.number().int().optional() })
+      .optional(),
+    orgs: z.array(z.string().min(1)).optional(),
+  }),
+  gold: z.array(researchDocument).min(1),
+  tempting: z.array(researchDocument.extend({ why: z.string().min(1) })).default([]),
+  keyFacts: z
+    .array(z.strictObject({ fact: z.string().min(1), pattern }))
+    .min(1)
+    .max(6),
+});
+export type ResearchExpectation = z.infer<typeof researchExpectation>;
+
 export const testCase = z.preprocess(
   withCriteriaMoved,
   z.strictObject({
@@ -68,6 +96,7 @@ export const testCase = z.preprocess(
         referenceAnswer: z.string().min(1).optional(),
         criteria: z.record(criterionName, z.string().min(1)).optional(),
         fields: z.record(z.string(), z.unknown()).optional(),
+        research: researchExpectation.optional(),
       })
       .prefault({}),
     grounding: z.enum(groundings).default('sources-and-answer'),
@@ -92,7 +121,7 @@ export type CaseExpectation = z.infer<typeof caseExpectation>;
 export const expectedFor = (type: CaseType, text: string | undefined) =>
   !text ? {} : type === 'criteria' ? { criteria: { criteria: text } } : { referenceAnswer: text };
 
-export const optInEvaluators = ['claim-support', 'cell-support', 'trajectory'] as const;
+export const optInEvaluators = ['claim-support', 'cell-support', 'trajectory', 'research'] as const;
 export type OptInEvaluator = (typeof optInEvaluators)[number];
 
 export const testSetEvaluator = z
@@ -100,8 +129,8 @@ export const testSetEvaluator = z
     id: z.enum(optInEvaluators),
     model: z.string().min(1).optional(),
   })
-  .refine((e) => e.id !== 'trajectory' || e.model === undefined, {
-    message: 'trajectory takes no model',
+  .refine((e) => (e.id !== 'trajectory' && e.id !== 'research') || e.model === undefined, {
+    message: 'trajectory and research take no model',
     path: ['model'],
   });
 export type TestSetEvaluator = z.infer<typeof testSetEvaluator>;

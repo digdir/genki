@@ -1,4 +1,4 @@
-import type { FlowStep, StepFlowDefinition } from '@genai/definitions';
+import { isCoveredUntil, type FlowStep, type StepFlowDefinition } from '@genai/definitions';
 import type { BlockRegistry } from './blocks.js';
 import { leftOfComparison, referencedSteps, stepsIn } from './expressions.js';
 
@@ -52,13 +52,24 @@ export const checkFlow = (flow: StepFlowDefinition, blocks: BlockRegistry): Flow
         visit(step.forEach.steps, `${path}.forEach.steps`, new Set([...vars, step.forEach.as]));
       }
       if (step.repeat) {
-        visit(step.repeat.steps, `${path}.repeat.steps`, vars);
-        unknownRefs(
-          stepsIn(leftOfComparison(step.repeat.until.replace(/^!/, ''))),
-          vars,
-          `${path}.repeat.until`,
-          'until',
+        const until = step.repeat.until;
+        const covered = isCoveredUntil(until);
+        if (covered)
+          unknownRefs(stepsIn(until.covered), vars, `${path}.repeat.until.covered`, 'until');
+        visit(
+          step.repeat.steps,
+          `${path}.repeat.steps`,
+          covered ? new Set([...vars, 'missing']) : vars,
         );
+        if (covered)
+          unknownRefs(stepsIn(until.sources), vars, `${path}.repeat.until.sources`, 'until');
+        else
+          unknownRefs(
+            stepsIn(leftOfComparison(until.replace(/^!/, ''))),
+            vars,
+            `${path}.repeat.until`,
+            'until',
+          );
       }
       step.cases?.forEach((c, j) => visit(c.steps, `${path}.cases[${j}].steps`, vars));
       if (step.else) visit(step.else, `${path}.else`, vars);

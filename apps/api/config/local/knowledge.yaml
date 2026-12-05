@@ -60,6 +60,31 @@ datasets:
       doc_num: multiselect
       title: text
     valueTypes: { concerned_years: integer }
+  - id: digdir/eu-documents
+    name: EU-dokumenter
+    description: Alle EU-rettsakter i kraft med engelsk tekst, og Kommisjonens kommunikasjoner og arbeidsdokumenter fra 1. desember 2020, fra CELLAR og holdt à jour hver natt (issue 1376). Delt opp ved hver artikkel, blokk med fortalepunkter og vedlegg; en endret rettsakt er i siste konsoliderte versjon, med fortalen fra rettsakten slik den ble vedtatt. Filtrer på type (document_type) og emne (eurovoc, med overordnede emner). © European Union, https://eur-lex.europa.eu/, gjenbrukt etter kommisjonsbeslutning 2011/833/EU (CC BY 4.0); teksten er konvertert for søk, og bare teksten i Den europeiske unions tidende er autentisk.
+    endpoint: kunnskapsserveren
+    # The generation it is read by; the eu-documents pipeline fills it at its first run.
+    generation: g-20261205-7c1e4a
+    residency: global
+    embedding: { model: foundry/text-embedding-3-small, dimensions: 1536 }
+    options: { textSearchConfig: english }
+    filters:
+      celex: multiselect
+      eli: multiselect
+      document_type: multiselect
+      resource_type: multiselect
+      part: multiselect
+      eurovoc: multiselect
+      eurovoc_labels: multiselect
+      directory_codes: multiselect
+      directory_labels: multiselect
+      author: multiselect
+      title: text
+      date: range
+      in_force_from: range
+      end_of_validity: range
+      consolidated_to: range
   - id: digdir/genki-docs
     name: GenKI-dokumentasjon
     description: Dokumentasjonen til GenKI selv, lest inn fra filene i koden som kjører

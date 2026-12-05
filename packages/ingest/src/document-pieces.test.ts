@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversionUnit } from '@genai/port-knowledge';
 import { documentPiecesOf } from './document-pieces.js';
+import { heading, para, unitsOf } from './parts.test-utils.js';
 
 describe('cutting a document read by its text layer (#1309 Q7)', () => {
   it('a text-layer page is never joined with the next, so text on page 2 is cited as page 2', () => {
@@ -70,5 +71,30 @@ describe('cutting a document whose parts hold no body text (#1309)', () => {
     });
 
     expect(pieces).toEqual([{ text: 'a.pdf\n\nFristen er 1. mars.', page: 1 }]);
+  });
+});
+
+describe('a piece keeps its heading path as data (#1377)', () => {
+  it('a piece cut from parts carries its heading path, beside its top line', () => {
+    const units = unitsOf([
+      heading('Kapittel 2', 1),
+      heading('2.1 Kunstig intelligens', 2),
+      { ...para('Vi støtter strategien.'), pages: [3] },
+    ]);
+
+    const pieces = documentPiecesOf([{ text: 'x', page: 3 }], { units, label: 'Innspill' });
+
+    expect(pieces.map((p) => [p.text.split('\n')[0], p.headingPath])).toEqual([
+      [
+        'Innspill > Kapittel 2 > 2.1 Kunstig intelligens',
+        ['Kapittel 2', '2.1 Kunstig intelligens'],
+      ],
+    ]);
+  });
+
+  it('a piece with no heading has no heading path', () => {
+    expect(documentPiecesOf([{ text: 'Fristen er 1. mars.', page: 1 }])[0]).not.toHaveProperty(
+      'headingPath',
+    );
   });
 });

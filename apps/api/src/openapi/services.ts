@@ -1448,6 +1448,14 @@ const PlaygroundResult = z
         publisher: z.string().optional(),
         documentType: z.string().optional(),
         score: z.number().optional(),
+        kind: z
+          .literal('lookup')
+          .optional()
+          .describe("`lookup` for a source from a tool's own data, as in `/v1`'s `Source`."),
+        credit: z
+          .object({ text: z.string(), licence: z.string().optional(), url: z.string().optional() })
+          .optional()
+          .describe('On a `lookup`: whom the data is credited to and under which licence.'),
       }),
     ),
     citations: z.array(z.object({ index: z.number().int(), chunkId: z.string() })).optional(),

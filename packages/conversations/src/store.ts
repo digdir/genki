@@ -47,6 +47,8 @@ export interface MessageSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** The person's own file: one sent in this conversation, or a kept document (#1377 Q8). */
+  own?: 'conversation' | 'kept';
 }
 
 export interface MessageMarker {

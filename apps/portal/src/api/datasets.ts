@@ -3,7 +3,15 @@ import { ApiError } from './error';
 import type { Problem, Residency } from '../types';
 
 export type DatasetSourceKind =
-  'website' | 'upload' | 'kudos' | 'folder' | 'database' | 'parquet' | 'endpoint' | 'none';
+  | 'website'
+  | 'upload'
+  | 'kudos'
+  | 'folder'
+  | 'database'
+  | 'parquet'
+  | 'cellar'
+  | 'endpoint'
+  | 'none';
 export type SearchScope = 'tenant' | 'all';
 export type Schedule = 'none' | 'daily' | 'weekly';
 export type SkipReason =
@@ -14,6 +22,7 @@ export type SkipReason =
   | 'outside_access'
   | 'too_large'
   | 'unreachable'
+  | 'not_consolidated'
   | (string & {});
 
 export interface SkippedDocument {

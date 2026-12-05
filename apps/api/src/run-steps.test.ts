@@ -1146,3 +1146,51 @@ describe('the reading step of a question that waited on its files (#1316)', () =
     expect(steps[0]).toMatchObject({ type: 'trigger', at: 0 });
   });
 });
+
+describe('a step of a tool with its own data (#758)', () => {
+  it("names a data tool's step by its label in the run view", () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      notice(900, {
+        event: 'tool/looked-up',
+        tool: 'state-accounts',
+        iteration: 0,
+        label: 'Slo opp i Statsregnskapet (DFØ)',
+      }),
+      notice(1000, {
+        event: 'agent/turn-completed',
+        iteration: 0,
+        'tool-calls': [{ tool: 'state-accounts', args: {}, 'ok?': true, 'duration-ms': 480 }],
+      }),
+    ]);
+
+    const titles = run.steps.map((s) => s.title);
+    expect(titles).toContain('Slo opp i Statsregnskapet (DFØ)');
+    expect(titles.filter((t) => t.includes('state-accounts'))).toEqual([]);
+  });
+
+  it('names each call of one data tool in a turn by its own label, also after a call with none', () => {
+    seq = 0;
+    const started = (ts: number) =>
+      notice(ts, { stage: 'tool', tool: 'state-accounts', iteration: 1 });
+    const looked = (ts: number, label: string) =>
+      notice(ts, { event: 'tool/looked-up', tool: 'state-accounts', iteration: 1, label });
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(100, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      started(300),
+      looked(310, 'Slo opp i 2022'),
+      started(400),
+      started(500),
+      looked(510, 'Slo opp i 2024'),
+    ]);
+
+    expect(run.steps.filter((s) => s.iteration === 1).map((s) => s.title)).toEqual([
+      'Slo opp i 2022',
+      'Verktøy «state-accounts»',
+      'Slo opp i 2024',
+    ]);
+  });
+});

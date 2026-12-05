@@ -28,7 +28,7 @@ export interface FetchPolicy {
 export const defaultFetchPolicy = {
   connectTimeoutMs: 5000,
   readTimeoutMs: 15000,
-  maxSitemapBytes: 5 * 1024 * 1024,
+  maxSitemapBytes: 50 * 1024 * 1024,
   maxMarkdownBytes: 10 * 1024 * 1024,
   maxRedirects: 5,
   maxSitemapDepth: 5,
@@ -414,7 +414,11 @@ export const crawlSitemap = async (
   url: string,
   baseUrl: string | undefined,
   policy: FetchPolicy,
-  options: GuardedFetchOptions & { includeHtml?: boolean } = {},
+  options: GuardedFetchOptions & {
+    includeHtml?: boolean;
+    /** The entries a dataset includes; the entry cap counts only these (issue 1307). */
+    keep?: (entry: SitemapEntry) => boolean;
+  } = {},
 ): Promise<SitemapEntry[]> => {
   const visited = new Set<string>();
   const out: SitemapEntry[] = [];
@@ -425,10 +429,16 @@ export const crawlSitemap = async (
     if (visited.size >= policy.maxSitemaps)
       throw new Error(`Sitemap has more than ${policy.maxSitemaps} sitemaps`);
     visited.add(current);
-    const parsed = parseSitemapXml(
-      await guardedFetchText(current, policy, policy.maxSitemapBytes, options),
-      baseUrl,
+    const xml = await guardedFetchText(current, policy, policy.maxSitemapBytes, options).catch(
+      (error: unknown) => {
+        if (error instanceof ResponseTooLarge)
+          throw new ResponseTooLarge(
+            `Sitemap ${current} is larger than the limit of ${policy.maxSitemapBytes} bytes`,
+          );
+        throw error;
+      },
     );
+    const parsed = parseSitemapXml(xml, baseUrl);
     if (parsed.kind === 'index') {
       for (const child of parsed.sitemaps)
         await walk(new URL(child, current).toString(), depth + 1);
@@ -436,6 +446,7 @@ export const crawlSitemap = async (
     }
     for (const entry of parsed.entries) {
       if (!entry.loc.endsWith('.md') && options.includeHtml !== true) continue;
+      if (options.keep && !options.keep(entry)) continue;
       if (out.length >= policy.maxSitemapEntries)
         throw new Error(`Sitemap has more than ${policy.maxSitemapEntries} entries`);
       out.push(entry);

@@ -301,6 +301,7 @@ export const costMeter = (kr: number | undefined, prices?: Record<string, unknow
     overBudget,
     spentMicroNok: () => spent,
     heldMicroNok: () => held,
+    leftMicroNok: () => (cap === undefined ? undefined : cap - spent - held),
   };
 };
 
@@ -316,6 +317,16 @@ async function* enforced(
   const residency = bound.technique.residency;
   const scoped: InvocationContext = {
     ...ctx,
+    budget: {
+      charge: (usage, model) => ctx.budget.charge(usage, model),
+      remaining: () => {
+        const left = ctx.budget.remaining();
+        const own = meter.leftMicroNok();
+        if (own === undefined) return left;
+        const kernel = left?.costMicroNok;
+        return { ...left, costMicroNok: kernel === undefined ? own : Math.min(kernel, own) };
+      },
+    },
     signal: AbortSignal.any([ctx.signal, stop.signal]),
     use: <P>(...[port, ref, use]: Parameters<InvocationContext['use']>) =>
       ctx.use<P>(
