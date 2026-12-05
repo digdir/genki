@@ -1,0 +1,19 @@
+dataset: digdir/eu-documents
+id: eu-documents
+spec:
+  name: EU-dokumenter fra CELLAR
+  description: Alle EU-rettsakter i kraft med engelsk XHTML, og Kommisjonens kommunikasjoner og arbeidsdokumenter fra 1. desember 2020, listet med SPARQL fra CELLAR hver natt og lest inn etter hva CELLAR sier er endret, ett kall i sekundet (issue 1376). Delt opp ved hver artikkel, blokk med fortalepunkter og vedlegg.
+  source:
+    kind: cellar
+    types: [REG, REG_IMPL, REG_DEL, DIR, DIR_IMPL, DIR_DEL, DEC, DEC_IMPL, DEC_DEL]
+    commissionSince: '2020-12-01'
+  chunking:
+    strategy:
+      kind: parts-section
+      splitMaxLength: 4000
+    minimumLength: 1
+    maximumLength: 4000
+  # About 650 acts are skipped with a reason, which is no failure; a failure is an error CELLAR gave.
+  maxDocumentFailures: 1000
+  schedule: daily
+  enabled: true

@@ -39,3 +39,6 @@ export * from './docling-parts.js';
 export * from './heading-levels.js';
 export * from './docling-output.js';
 export * from './text-layer-parts.js';
+export * from './cellar.js';
+export * from './cellar-pacer.js';
+export * from './cellar-xhtml.js';

@@ -84,6 +84,7 @@ import {
   doclingConverter,
   fetchKudosFile,
   knowledgeListingOf,
+  cellarPacer,
   parquetSourcesOf,
   kudosClient,
   kudosDownloads,
@@ -192,6 +193,12 @@ import { createWorker, ownTenantOnly, triggerLock } from './worker.js';
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ msg, ...extra }));
 keepRunningOnRejection(log);
+
+/**
+ * One request a second to CELLAR from this worker, its listings and index jobs alike (issue 1376).
+ * The worker runs one replica, so this is the platform's pace.
+ */
+const cellarRequests = cellarPacer();
 
 /** One pacing for every KUDOS file download this worker runs; each wait is logged (issue 931). */
 const kudosFileDownloads = kudosDownloads({
@@ -630,6 +637,7 @@ const knowledgeHandlers =
               parquet: parquetSourcesOf(parquetAccess, uploadBlobs),
               converter: converter ?? createLocalConverter(),
               kudos: { downloads: kudosFileDownloads },
+              cellar: { pacer: cellarRequests },
               ...(process.env.INGEST_FOLDER_ROOT
                 ? { folderRoot: process.env.INGEST_FOLDER_ROOT }
                 : {}),
