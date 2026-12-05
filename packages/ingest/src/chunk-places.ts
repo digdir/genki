@@ -176,8 +176,10 @@ export interface PlacedPartsChunk {
 
 /**
  * Gives each chunk made from parts its file, pages, heading path, conversion, parts and span, which
- * its parts give, and its id with its first page (ADR 0055, "Chunks and reads"). `placed` holds the
- * document's chunks in their order.
+ * its parts give, and its id with its first unit (ADR 0055, "Chunks and reads"). Only a file whose
+ * units are pages gives its chunks a page: a section, a Word file's or a web page's, is cited by its
+ * heading (issue 1277), and its number stays in the id only. `placed` holds the document's chunks in
+ * their order.
  */
 export const placePartsChunks = (
   doc: IndexDocument,
@@ -199,8 +201,7 @@ export const placePartsChunks = (
       id: knowledgeChunkId(doc.id, file.sha256 ?? file.name, pageFrom, chunk.position),
       file: file.name,
       ...(file.sha256 ? { fileSha256: file.sha256 } : {}),
-      pageFrom,
-      pageTo,
+      ...(parts.units.some((unit) => unit.kind === 'page') ? { pageFrom, pageTo } : {}),
       ...(headingPath.length > 0 ? { headingPath } : {}),
       conversion: parts.conversion,
       seqFrom,

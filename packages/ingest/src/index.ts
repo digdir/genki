@@ -13,6 +13,7 @@ export * from './enrichment.js';
 export * from './folder.js';
 export * from './html.js';
 export * from './html-parts.js';
+export * from './docx-parts.js';
 export * from './html-meta.js';
 export * from './ids.js';
 export * from './index-writer.js';

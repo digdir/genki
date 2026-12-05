@@ -2,6 +2,7 @@ import {
   blankEndOf,
   blankPage,
   conversionKey,
+  docxConverter,
   htmlConverter,
   htmlPartsDerivation,
   isPartsDerivation,
@@ -49,6 +50,8 @@ const acceptedJson = (accepted: readonly AcceptedConverter[]) =>
       derivation: a.derivation.name,
       derivation_version: a.derivation.version,
       kept: a.kept,
+      missing_if: a.missingIf ?? null,
+      empty_missing: a.emptyMissing ?? false,
     })),
   );
 
@@ -150,10 +153,16 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
               c.derivation_version, c.pages, c.output_path, c.failure
          from src_conversions c
          join jsonb_to_recordset($2::jsonb)
-           as a(rank integer, converter text, derivation text, derivation_version integer)
+           as a(rank integer, converter text, derivation text, derivation_version integer,
+                missing_if text, empty_missing boolean)
            on a.converter = c.converter and a.derivation = c.derivation
           and a.derivation_version = c.derivation_version
         where c.sha256 = $1
+          -- A refusal or an empty parts conversion the accepted converter counts as missing is not
+          -- read (issue 1277).
+          and (a.missing_if is null or c.failure is distinct from a.missing_if)
+          and (not a.empty_missing or c.failure is not null
+               or exists (select 1 from src_conversion_units u where u.conversion = c.id))
         -- Pages before refusals, then the accepted order, then the newest.
         order by c.failure is not null, a.rank, c.created_at desc
         limit 1`,
@@ -180,11 +189,17 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
           and not exists (
             select 1 from src_conversions c
               join jsonb_to_recordset($2::jsonb)
-                as a(rank integer, converter text, derivation text, derivation_version integer)
+                as a(rank integer, converter text, derivation text, derivation_version integer,
+                     missing_if text, empty_missing boolean)
                 on a.converter = c.converter and a.derivation = c.derivation
                and a.derivation_version = c.derivation_version
-             -- A file its convert job could not fetch is fetched again (issue 597).
-             where c.sha256 = f.sha256 and c.failure is distinct from 'unreachable')
+             -- A file its convert job could not fetch is fetched again (issue 597), and a refusal
+             -- or an empty parts conversion the accepted converter counts as missing gets its
+             -- conversion (issue 1277).
+             where c.sha256 = f.sha256 and c.failure is distinct from 'unreachable'
+               and (a.missing_if is null or c.failure is distinct from a.missing_if)
+               and (not a.empty_missing or c.failure is not null
+                    or exists (select 1 from src_conversion_units u where u.conversion = c.id)))
         order by f.file`,
       [record, acceptedJson(accepted)],
     );
@@ -197,14 +212,20 @@ export const knowledgeConversionsOf = (writer: Pool): StoredConversions => ({
       await lock(client, key);
       // A wait on parts is over once the file has parts of any converter, as a parts pipeline
       // accepts them, but an HTML page's only with html-parts (issue 1306); a wait on pages, once
-      // it has this converter's pages (issue 635).
+      // it has this converter's pages (issue 635). A Word file's `unsupported_type` from a parts job
+      // before it had parts of its own ends none, nor do parts with no units, Docling's of a Word
+      // file: a generation that reads docx-parts counts them as missing (issue 1277), and a
+      // generation of before reads them without waiting.
       const { rows } = target.parts
         ? await client.query(
-            `select 1 from src_conversions
+            `select 1 from src_conversions c
               where sha256 = $1 and failure is distinct from 'unreachable'
                 and derivation = any($2::text[])
+                and (failure is distinct from 'unsupported_type' or converter = $3)
+                and (failure is not null
+                     or exists (select 1 from src_conversion_units u where u.conversion = c.id))
               limit 1`,
-            [target.sha256, partsEnding(target.converter)],
+            [target.sha256, partsEnding(target.converter), docxConverter.converter],
           )
         : await client.query(
             `select 1 from src_conversions

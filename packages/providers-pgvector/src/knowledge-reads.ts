@@ -13,6 +13,7 @@ import {
   type PartsRead,
   type SearchRequest,
   type SearchResult,
+  type UnitKind,
 } from '@genai/port-knowledge';
 import type { Pool, PoolClient } from 'pg';
 import { filterRows, notReadyCode } from './read-functions.js';
@@ -60,7 +61,7 @@ interface PartRow {
   start: number | null;
   end: number | null;
   regions: PartRegion[];
-  units: { unit: number; label: string | null }[];
+  units: { unit: number; label: string | null; kind?: UnitKind | null }[];
 }
 
 const partsOf = (rows: PartRow[]): PartsRead => {
@@ -77,10 +78,12 @@ const partsOf = (rows: PartRow[]): PartsRead => {
       end: r.end,
       regions: r.regions,
     }));
-  const units = new Map(rows.flatMap((r) => r.units ?? []).map((u) => [u.unit, u.label]));
+  const units = new Map(rows.flatMap((r) => r.units ?? []).map((u) => [u.unit, u]));
   return {
     parts,
-    units: [...units].sort(([a], [b]) => a - b).map(([unit, label]) => ({ unit, label })),
+    units: [...units]
+      .sort(([a], [b]) => a - b)
+      .map(([unit, u]) => ({ unit, label: u.label, ...(u.kind ? { kind: u.kind } : {}) })),
     cut: rows.some((r) => r.seq === null),
   };
 };

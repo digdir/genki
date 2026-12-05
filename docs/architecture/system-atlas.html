@@ -6937,6 +6937,7 @@
               "Wait out a throttled embedding model in an index job, with one pause per model shared by the worker's jobs (throttledEmbedder)",
               "Chunk a file's stored conversion parts a page a chunk, with no furniture and each chunk's span of the conversion's text (partsUnitChunks, ADR 0055)",
               'Parts from an HTML or XHTML page (htmlParts, derivation html-parts 1), parsed with parse5 as a browser parses it, a section a unit, with what the extractor leaves out as furniture and a CssSelector for each part (ADR 0055, issue 1306)',
+              "Parts from a Word file (docxParts, derivation docx-parts 1), walked over Word's own XML and styles with jszip and xmldom, a section a unit, with headers, footers and the table of contents as furniture and notes at their anchors (ADR 0055, issue 1277)",
             ],
             files: [
               'packages/ingest/src/throttled-embedder.ts',
@@ -6953,6 +6954,8 @@
               'packages/ingest/src/docling-parts.ts',
               'packages/ingest/src/heading-levels.ts',
               'packages/ingest/src/html-parts.ts',
+              'packages/ingest/src/docx-parts.ts',
+              'packages/ingest/src/flow-parts.ts',
               'packages/ingest/src/docling-output.ts',
               'packages/ingest/src/text-layer-parts.ts',
               'packages/ingest/src/parts-unit.ts',

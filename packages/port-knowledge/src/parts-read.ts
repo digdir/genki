@@ -79,9 +79,16 @@ export const readPartsAround = (
       end: part.end,
       regions: part.regions,
     }));
-  const labels = new Map(units.map((u) => [u.unit, u.label]));
+  const byUnit = new Map(units.map((u) => [u.unit, u]));
   const covered = [...new Set(parts.flatMap((p) => p.regions.map((r) => r.unit)))].sort(
     (a, b) => a - b,
   );
-  return { parts, units: covered.map((unit) => ({ unit, label: labels.get(unit) ?? null })), cut };
+  return {
+    parts,
+    units: covered.map((unit) => {
+      const found = byUnit.get(unit);
+      return { unit, label: found?.label ?? null, ...(found ? { kind: found.kind } : {}) };
+    }),
+    cut,
+  };
 };
