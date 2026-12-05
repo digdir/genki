@@ -5,6 +5,7 @@ const configNb = {
   vars: { label: 'Variabler' },
   result: { label: 'Resultat fra steget' },
   maxSteps: { label: 'Flest steg som kjøres' },
+  concurrency: { label: 'Elementer som kjøres samtidig' },
   settings: {
     label: 'Innstillinger for oppskriften',
     help: 'Verdiene stegene leser som settings.<navn>.',
@@ -32,6 +33,7 @@ const configEn: Record<keyof typeof configNb, LabelText> = {
   vars: { label: 'Variables' },
   result: { label: 'Result from the step' },
   maxSteps: { label: 'Most steps run' },
+  concurrency: { label: 'Items run at once' },
   settings: {
     label: 'Recipe settings',
     help: 'The values the steps read as settings.<name>.',
@@ -60,6 +62,7 @@ export const stepFlowConfigSchemaLabels: SchemaLabels = {
   meta: {
     vars: { 'x-widget': 'map' },
     maxSteps: { 'x-advanced': true },
+    concurrency: { 'x-advanced': true },
     settings: { 'x-advanced': true },
     fills: { 'x-widget': 'map' },
     serviceInstructions: { 'x-widget': 'textarea' },

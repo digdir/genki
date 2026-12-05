@@ -1172,6 +1172,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     const streamOf = (run: Run, skipped: SkippedDocument[], searched?: string[]) => ({
       live: body[liveStreamField] === 'live',
       steps: body[stepsField] === true,
+      locale: negotiate(c.req.header('accept-language')) ?? 'nb',
       conversationId,
       skipped,
       searched: () => searchedOf(searched),
@@ -1392,6 +1393,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
     stream: {
       live: boolean;
       steps: boolean;
+      locale: Locale;
       conversationId: string | undefined;
       skipped: SkippedDocument[];
       searched(): Promise<SearchedDocument[]>;
@@ -1423,6 +1425,7 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
         const send = (data: unknown) => write(`data: ${JSON.stringify(data)}\n\n`);
         const keepAlive = setInterval(() => write(': keep-alive\n\n'), keepAliveMs);
         const events: Event[] = [];
+        const progress = new FlowProgress(stream.locale);
         const answer = new AnswerTracker(live, {
           content: (text) => send(chunk({ content: text }, null)),
           retract: () => send(chunk({}, null, { retract: true })),
@@ -1444,9 +1447,12 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
                 answer.delta(data.text);
               else if (e.type === 'kernel.notice') {
                 answer.notice(e.data);
-                const step = isRecord(e.data) ? stepOf(e.data) : {};
+                const notice = isRecord(e.data) ? e.data : {};
+                const step = progress.step(notice) ?? stepOf(notice);
                 if (stream.steps && e.audience !== 'audit' && Object.keys(step).length)
                   send(chunk({}, null, { genai_step: step }));
+                const found = live && e.audience !== 'audit' ? progress.sources(notice) : [];
+                if (found.length) send(chunk({}, null, { sources: found }));
                 if (
                   options.streamReasoning &&
                   typeof data?.reasoning === 'string' &&
@@ -1705,6 +1711,126 @@ export const createOpenAiAdapter = (options: OpenAiAdapterOptions) => {
 
 const stepOf = (data: Record<string, unknown>) =>
   Object.fromEntries(stepKeys.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
+
+type FlowStage = 'search' | 'rank' | 'plan' | 'read' | 'extract' | 'table' | 'write' | 'verify';
+
+const flowStages: Record<string, FlowStage> = {
+  retrieve: 'search',
+  rerank: 'rank',
+  plan: 'plan',
+  'read-document': 'read',
+  extract: 'extract',
+  table: 'table',
+  synthesize: 'write',
+  'source-check': 'verify',
+};
+
+const flowWords: Record<
+  Locale,
+  Record<FlowStage, string> & {
+    readOf: string;
+    found: (n: number) => string;
+    rows: (k: number, n: number) => string;
+  }
+> = {
+  nb: {
+    search: 'Søker i kildene',
+    rank: 'Rangerer treffene',
+    plan: 'Planlegger søket',
+    read: 'Leser dokumentet',
+    readOf: 'Leser dokument {k} av {n}',
+    extract: 'Henter ut opplysningene',
+    table: 'Setter opp tabellen',
+    write: 'Skriver svaret',
+    verify: 'Sjekker svaret mot kildene',
+    found: (n) => `Fant ${n} ${n === 1 ? 'dokument' : 'dokumenter'}`,
+    rows: (k, n) => `Sjekket ${k} av ${n} rader mot kildene`,
+  },
+  en: {
+    search: 'Searching the sources',
+    rank: 'Ranking the results',
+    plan: 'Planning the search',
+    read: 'Reading the document',
+    readOf: 'Reading document {k} of {n}',
+    extract: 'Extracting the details',
+    table: 'Building the table',
+    write: 'Writing the answer',
+    verify: 'Checking the answer against the sources',
+    found: (n) => `Found ${n} ${n === 1 ? 'document' : 'documents'}`,
+    rows: (k, n) => `Checked ${k} of ${n} rows against the sources`,
+  },
+};
+
+export const maxFoundSources = 20;
+
+const openable = (url: unknown): { url?: string } =>
+  typeof url === 'string' && /^https?:\/\//i.test(url) ? { url } : {};
+
+export class FlowProgress {
+  private reads = 0;
+  private rows = 0;
+  private readonly found = new Map<string, OwuiSource>();
+
+  constructor(private readonly locale: Locale) {}
+
+  step(data: Record<string, unknown>): Record<string, unknown> | undefined {
+    const words = flowWords[this.locale] ?? flowWords.nb;
+    const items = typeof data.items === 'number' ? data.items : undefined;
+    if (data.kind === 'documents' && typeof data.count === 'number')
+      return { stage: 'documents', label: words.found(data.count), count: data.count };
+    if (data.kind === 'row' && Array.isArray(data.values)) {
+      this.rows += 1;
+      const of = Math.max(items ?? 0, this.rows);
+      return {
+        stage: 'row',
+        label: words.rows(this.rows, of),
+        item: this.rows,
+        items: of,
+        columns: Array.isArray(data.columns) ? data.columns : [],
+        row: {
+          ...(typeof data.item === 'number' ? { at: data.item } : {}),
+          ...(typeof data.document === 'string' ? { document: data.document } : {}),
+          values: data.values,
+        },
+      };
+    }
+    if (data.kind !== 'step' || data.status !== 'started' || typeof data.block !== 'string')
+      return undefined;
+    const stage = flowStages[data.block.split('@')[0] ?? ''];
+    if (!stage) return undefined;
+    if (items === undefined) return { stage, label: words[stage] };
+    if (stage !== 'read') return undefined;
+    this.reads += 1;
+    const k = Math.min(this.reads, items);
+    return {
+      stage,
+      label: words.readOf.replace('{k}', String(k)).replace('{n}', String(items)),
+      item: k,
+      items,
+    };
+  }
+
+  sources(data: Record<string, unknown>): OwuiSource[] {
+    if (data.kind !== 'documents' || !Array.isArray(data.documents)) return [];
+    const before = this.found.size;
+    for (const d of data.documents) {
+      if (this.found.size >= maxFoundSources) break;
+      if (!isRecord(d) || typeof d.id !== 'string' || this.found.has(d.id)) continue;
+      const title = typeof d.title === 'string' && d.title ? d.title : d.id;
+      const link = openable(d.url);
+      this.found.set(d.id, {
+        source: { name: title, id: d.id, url: link.url ?? '' },
+        document: [],
+        metadata: [],
+        title,
+        ...link,
+        document_id: d.id,
+        excerpts: [],
+      });
+    }
+    return this.found.size > before ? [...this.found.values()] : [];
+  }
+}
 
 const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.index === undefined ? {} : { index: s.index }),

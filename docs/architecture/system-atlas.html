@@ -6040,6 +6040,7 @@
                     },
                     result: { type: 'string', minLength: 1 },
                     maxSteps: { type: 'integer', exclusiveMinimum: 0, maximum: 10000 },
+                    concurrency: { type: 'integer', minimum: 1, maximum: 16 },
                     languageInstructions: {
                       type: 'object',
                       propertyNames: { type: 'string', enum: ['nb', 'nn', 'en'] },

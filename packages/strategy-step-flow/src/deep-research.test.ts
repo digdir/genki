@@ -287,6 +287,51 @@ describe('deep-research', () => {
     );
   });
 
+  it('reports only the documents the question names as found, with one row of progress for each', async () => {
+    const retrieval = retrievalOver(
+      corpus,
+      [],
+      corpus,
+      recognised(['Skatteetaten', 'NAV', 'Lånekassen']),
+    );
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask(annualReports),
+    );
+
+    const said = notices(out.events);
+    const found = said.filter((n) => n.kind === 'documents');
+    expect(found).toHaveLength(1);
+    expect(found[0]?.count).toBe(3);
+    expect(found[0]?.documents).toEqual([
+      { id: 'nav23', title: 'Årsrapport NAV 2023' },
+      { id: 'ske23fin', title: 'Årsrapport Skatteetaten 2023 (FIN)' },
+      { id: 'lk23', title: 'Årsrapport Lånekassen 2023' },
+    ]);
+    const rows = said.filter((n) => n.kind === 'row');
+    expect(rows.every((r) => r.items === 3)).toBe(true);
+  });
+
+  it('reports the search hits as found when it falls back', async () => {
+    const retrieval = retrievalOver(corpus, [], corpus.slice(0, 2), recognised(['Digdir']));
+    const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Hva sier årsrapportene 2023 for Digdir om KI?'),
+    );
+
+    const found = notices(out.events).find((n) => n.kind === 'documents');
+    expect(found?.count).toBe(2);
+    expect(found?.documents).toEqual([
+      { id: 'nav25', title: 'Årsrapport NAV 2025' },
+      { id: 'omv', title: 'NAVs omverdensanalyse 2023-2035' },
+    ]);
+    expect(found?.narrowing).toEqual(expect.objectContaining({ fallback: true }));
+  });
+
   it('falls back to the search hits and says so when no document matches what the question names', async () => {
     const retrieval = retrievalOver(corpus, [], corpus.slice(0, 2), recognised(['Digdir']));
     const models = fakeModels({ primary: [scripted(() => true)], cheap: [scripted(() => true)] });
@@ -360,5 +405,36 @@ describe('deep-research', () => {
   it('gives every shipped preset a cheaper verifier model than the service model', () => {
     for (const preset of shipped.spec.technique?.presets ?? [])
       expect(preset.models).toEqual({ verifier: 'foundry-openai/gpt-5.4-mini' });
+  });
+});
+
+describe('deep-research progress', () => {
+  it('says which documents it found and each checked row as the row is done', async () => {
+    const retrieval = retrievalOver(docs(3));
+    const models = fakeModels({
+      primary: [scripted((s) => s.includes('Mer'))],
+      cheap: [scripted((s) => s.includes('Mer'))],
+    });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Mål og resultater?'),
+    );
+
+    const said = notices(out.events);
+    const found = said.find((n) => n.kind === 'documents');
+    expect(found?.documents).toEqual([
+      { id: 'd0', title: 'Årsrapport 0' },
+      { id: 'd1', title: 'Årsrapport 1' },
+      { id: 'd2', title: 'Årsrapport 2' },
+    ]);
+    const rows = said.filter((n) => n.kind === 'row');
+    expect(rows.map((r) => r.item).toSorted()).toEqual([0, 1, 2]);
+    expect(rows.every((r) => r.items === 3)).toBe(true);
+    expect(rows[0]?.columns).toEqual([
+      { nb: 'Mål', en: 'Goal' },
+      { nb: 'Resultat', en: 'Result' },
+    ]);
+    expect(rows[0]?.values).toEqual(['Mer deling', null]);
   });
 });

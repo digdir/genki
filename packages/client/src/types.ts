@@ -172,10 +172,16 @@ export interface AskRequest {
   refine?: RefineRequest;
 }
 
-export type Step = { event?: string; stage?: string; tool?: string; iteration?: number } & Record<
-  string,
-  unknown
->;
+export type Step = {
+  event?: string;
+  stage?: string;
+  label?: string;
+  tool?: string;
+  iteration?: number;
+  item?: number;
+  items?: number;
+  count?: number;
+} & Record<string, unknown>;
 
 export type StreamEvent =
   | { type: 'task'; taskId: string }

@@ -195,6 +195,13 @@ export const narrowingNote = (n: Narrowing) => {
   return '';
 };
 
+const listed = (documents: FlowDocument[]) =>
+  documents.map((d) => ({
+    id: d.id,
+    ...(d.title ? { title: d.title } : {}),
+    ...(d.url ? { url: d.url } : {}),
+  }));
+
 export const documentsBlock: Block<
   z.infer<typeof documentsInput>,
   z.infer<typeof documentsParams>
@@ -237,6 +244,7 @@ export const documentsBlock: Block<
           kind: 'documents',
           step: ctx.step,
           count: narrow.documents.length,
+          documents: listed(narrow.documents),
           narrowing: narrow.narrowing,
         },
       };
@@ -261,7 +269,13 @@ export const documentsBlock: Block<
       : found;
     yield {
       type: 'kernel.notice',
-      data: { kind: 'documents', step: ctx.step, count: documents.length, ...extra },
+      data: {
+        kind: 'documents',
+        step: ctx.step,
+        count: documents.length,
+        documents: listed(documents),
+        ...extra,
+      },
     };
     return { documents, ...extra };
   },
