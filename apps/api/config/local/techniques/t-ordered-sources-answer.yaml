@@ -3,10 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-ordered-sources-answer
-  name: Document types in order, then answer
+  name: Søk i fast rekkefølge
 spec:
-  purpose: Search the chosen document types one at a time and in order, then answer from what was
-    found first
+  purpose: 'Søker i dokumenttypene én om gangen, i rekkefølge, og svarer fra det første som finnes.'
   settings:
     type: object
     properties:

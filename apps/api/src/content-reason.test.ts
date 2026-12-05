@@ -146,6 +146,8 @@ const metadataRoutes = new Set([
   'GET /tenants/:tenant/step-flows/operations',
   'GET /tenants/:tenant/step-flows/recipes',
   'GET /tenants/:tenant/step-flows/recipes/:id/versions/:version',
+  'GET /tenants/:tenant/step-flows/techniques',
+  'GET /tenants/:tenant/step-flows/techniques/:id/versions/:version',
   'GET /tenants/:tenant/themes',
   'GET /tenants/:tenant/themes/organisation',
   'POST /tenants/:tenant/themes/check',

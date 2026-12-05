@@ -409,6 +409,12 @@ describe('deep-research', () => {
 });
 
 describe('deep-research progress', () => {
+  it('gives every shipped preset a kroner cap', () => {
+    const presets = shipped.spec.technique?.presets ?? [];
+    expect(presets.length).toBeGreaterThan(0);
+    for (const preset of presets) expect(preset.budget?.kr).toBeGreaterThan(0);
+  });
+
   it('says which documents it found and each checked row as the row is done', async () => {
     const retrieval = retrievalOver(docs(3));
     const models = fakeModels({

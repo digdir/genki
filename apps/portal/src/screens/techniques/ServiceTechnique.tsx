@@ -1,6 +1,7 @@
 import { Button, Card, Heading } from '@digdir/designsystemet-react';
 import { useState } from 'react';
 import { useFlag } from '../../flags';
+import { BindingOverrides } from './BindingOverrides';
 import { useServiceV3 } from '../service-v3/context';
 import { techniqueHref, totalOf } from './logic';
 import {
@@ -124,6 +125,7 @@ export const TechniqueHowCard = () => {
             ? ` ${t('tech.serviceCost', { time: x.sec(total.s), kr: x.nok(total.kr) })}`
             : ''}
         </span>
+        <BindingOverrides technique={technique} />
         {readOnly ? null : (
           <div className="tq-actions">
             <Button variant="secondary" data-size="sm" onClick={() => setSwitching(true)}>

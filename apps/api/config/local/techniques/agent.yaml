@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: agent, name: Agent }
 spec:
-  purpose: Searches, reads and answers with sources in rounds until the model is done
+  purpose: 'Søker og leser i runder til den har nok, og svarer med kilder.'
   technique:
     origin: agent-loop@1
     purpose: answer

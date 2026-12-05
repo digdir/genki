@@ -3,11 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: deep-research
-  name: Dyp gjennomgang
+  name: Dyp research
 spec:
-  purpose: >-
-    Finner dokumentene spørsmålet gjelder, leser hvert av dem og setter funnene opp i en tabell der
-    hver celle viser kilden sin, med et kort oppsummert svar over
+  purpose: Leser mange dokumenter og setter funnene i en tabell med kilde i hver celle.
   settings:
     type: object
     properties:
@@ -59,10 +57,12 @@ spec:
         default: true
         settings: { maxDocuments: 20 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
+        budget: { kr: 10 }
       - id: bred
         title: { nb: Bred, en: Broad }
         settings: { maxDocuments: 50 }
         models: { verifier: foundry-openai/gpt-5.4-mini }
+        budget: { kr: 25 }
   steps:
     - id: search
       name: Søk etter dokumentene

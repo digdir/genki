@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-multi-query-rag
-  name: Multi-Query RAG
+  name: Bredt søk og svar
 spec:
-  purpose: Plan several search queries, retrieve for all of them, merge, rerank and answer with citations
+  purpose: 'Søker på flere måter, slår sammen treffene og svarer.'
   technique:
     origin: multi-query-rag@1
     purpose: answer

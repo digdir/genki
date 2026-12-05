@@ -71,6 +71,7 @@ export interface Message {
   markers?: MessageMarker[];
   figures?: Figure[];
   plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
@@ -97,6 +98,7 @@ export interface NewMessage {
   markers?: MessageMarker[];
   figures?: Figure[];
   plan?: ResearchPlan;
+  followUps?: string[];
   diagnostics?: unknown;
   parentId?: string;
   task?: string;
@@ -257,6 +259,7 @@ export class InMemoryConversationStore implements ConversationStore {
       ...(input.markers?.length ? { markers: input.markers } : {}),
       ...(input.figures?.length ? { figures: input.figures } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.followUps?.length ? { followUps: input.followUps } : {}),
       ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
       ...(input.task === undefined ? {} : { task: input.task }),
       ...(input.stopped ? { stopped: true as const } : {}),

@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-basic-rag
-  name: Basic RAG
+  name: Søk og svar
 spec:
-  purpose: Plan queries, retrieve, rerank and answer from the numbered sources with citations
+  purpose: 'Planlegger søk, rangerer treffene og svarer med kilder.'
   technique:
     origin: basic-rag@1
     purpose: answer
