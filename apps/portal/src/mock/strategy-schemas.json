@@ -1117,6 +1117,18 @@
           "x-widget": "number",
           "x-right": "manage-services"
         },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "x-label": {
+            "nb": "Elementer som kjøres samtidig",
+            "en": "Items run at once"
+          },
+          "x-advanced": true,
+          "x-widget": "number",
+          "x-right": "manage-services"
+        },
         "languageInstructions": {
           "type": "object",
           "propertyNames": {

@@ -1018,3 +1018,42 @@ describe('the dev boards’ answer, `answerVariant="plain"` (dev-kilder-hoyre)',
     expect(document.querySelector('.uib-answer')?.hasAttribute('data-plain')).toBe(true);
   });
 });
+
+describe('Conversation: a table that fills in while the answer is written', () => {
+  const partial = {
+    title: { nb: 'Funn per dokument', en: 'Findings per document' },
+    origin: 'extracted' as const,
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        { key: 'c0', label: { nb: 'Mål', en: 'Goal' } },
+      ],
+      rows: [{ document: 'Årsrapport 1', c0: 'Mer deling' }],
+    },
+    source: { cite: { nb: 'Kilde: 1 av 3 dokumenter så langt.', en: 'Source: 1 of 3.' } },
+  };
+  const writing: ConversationAnswer = {
+    kind: 'answer',
+    id: 'a2',
+    text: '',
+    status: 'streaming',
+    figures: [partial],
+  };
+
+  it('shows the rows found so far before the answer has any text', () => {
+    render(<Conversation turns={[question, writing]} now={now} />);
+
+    expect(screen.getByText('Mer deling')).toBeTruthy();
+  });
+
+  it('leaves the figure to the answer once its text has come', () => {
+    render(
+      <Conversation
+        turns={[question, { ...writing, text: 'Rapportene peker mot mer deling (figur 1).' }]}
+        now={now}
+      />,
+    );
+
+    expect(screen.getAllByText('Mer deling')).toHaveLength(1);
+  });
+});

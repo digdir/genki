@@ -171,6 +171,22 @@ export const cellCheckBlock: Block<z.infer<typeof checkInput>, z.infer<typeof ch
       checkedCitations[cell.path] = cell.sources.filter((s) => s.chunkId && backing.has(s.chunkId));
     }
     const supporting = new Set([...kept.values()].flatMap((s) => [...s]));
+    const checkedValues = (row as Record<string, unknown>)[params.labelsFrom];
+    if (Array.isArray(checkedValues))
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'row',
+          step: ctx.step,
+          ...(input.document ? { document: input.document } : {}),
+          columns: input.labels.map((l) =>
+            l === undefined ? null : typeof l === 'string' ? { nb: l, en: l } : l,
+          ),
+          values: checkedValues.map((v) =>
+            v === null || v === undefined ? null : typeof v === 'string' ? v : JSON.stringify(v),
+          ),
+        },
+      };
     yield evidenceNotice(ctx.step, cited, [...supporting], {
       checked: cells.length,
       supported: kept.size,

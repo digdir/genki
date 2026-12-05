@@ -199,3 +199,31 @@ describe('deep-research', () => {
     expect(models.seen.some((s) => s.request.jsonSchema?.name === 'columns')).toBe(false);
   });
 });
+
+describe('deep-research progress', () => {
+  it('says which documents it found and each checked row as the row is done', async () => {
+    const retrieval = retrievalOver(docs(3));
+    const models = fakeModels({ primary: [scripted((s) => s.includes('Mer'))] });
+
+    const out = await run(
+      { flows: [technique], entry: 'deep-research@1', models, retrieval },
+      ask('Mål og resultater?'),
+    );
+
+    const said = notices(out.events);
+    const found = said.find((n) => n.kind === 'documents');
+    expect(found?.documents).toEqual([
+      { id: 'd0', title: 'Årsrapport 0' },
+      { id: 'd1', title: 'Årsrapport 1' },
+      { id: 'd2', title: 'Årsrapport 2' },
+    ]);
+    const rows = said.filter((n) => n.kind === 'row');
+    expect(rows.map((r) => r.item).toSorted()).toEqual([0, 1, 2]);
+    expect(rows.every((r) => r.items === 3)).toBe(true);
+    expect(rows[0]?.columns).toEqual([
+      { nb: 'Mål', en: 'Goal' },
+      { nb: 'Resultat', en: 'Result' },
+    ]);
+    expect(rows[0]?.values).toEqual(['Mer deling', null]);
+  });
+});

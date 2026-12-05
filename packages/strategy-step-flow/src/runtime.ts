@@ -57,6 +57,7 @@ export const stepFlowConfig = z.strictObject({
   settings: z.record(z.string(), z.unknown()).optional(),
   result: z.string().min(1).optional(),
   maxSteps: z.number().int().positive().max(10_000).optional(),
+  concurrency: z.number().int().min(1).max(16).optional(),
   languageInstructions: languageInstructionsConfig.optional(),
   ...techniqueBindingShape,
 });
@@ -79,6 +80,7 @@ export interface StepFlowOptions {
   now?: () => Date;
   maxSteps?: number;
   maxDepth?: number;
+  concurrency?: number;
   describedOperations?: boolean;
 }
 
@@ -108,6 +110,83 @@ const frameStep = (step: string, text: string) => untrustedData(`step:${step}`, 
 class Paused extends Error {}
 
 class BudgetExceeded extends Error {}
+
+export const defaultConcurrency = 4;
+
+interface Item {
+  index: number;
+  count: number;
+}
+
+const withItem = (event: Emitted, item: Item | undefined): Emitted => {
+  if (!item || event.type !== 'kernel.notice') return event;
+  const data = event.data;
+  if (typeof data !== 'object' || data === null || Array.isArray(data) || 'item' in data)
+    return event;
+  return { ...event, data: { ...data, item: item.index, items: item.count } };
+};
+
+async function* tagged<T>(
+  run: AsyncGenerator<Emitted, T>,
+  item: Item | undefined,
+): AsyncGenerator<Emitted, T> {
+  if (!item) return yield* run;
+  let next = await run.next();
+  while (!next.done) {
+    yield withItem(next.value, item);
+    next = await run.next();
+  }
+  return next.value;
+}
+
+type Pulled<T> = { at: number; next: IteratorResult<Emitted, T> } | { at: number; error: unknown };
+
+async function* together<T>(
+  count: number,
+  limit: number,
+  start: (at: number) => AsyncGenerator<Emitted, T>,
+): AsyncGenerator<Emitted, T[]> {
+  const values: T[] = new Array<T>(count);
+  const running = new Map<number, { run: AsyncGenerator<Emitted, T>; pull: Promise<Pulled<T>> }>();
+  const pull = (at: number, run: AsyncGenerator<Emitted, T>) =>
+    run.next().then(
+      (next): Pulled<T> => ({ at, next }),
+      (error: unknown): Pulled<T> => ({ at, error }),
+    );
+  let started = 0;
+  const fill = () => {
+    while (running.size < limit && started < count) {
+      const at = started;
+      started += 1;
+      const run = start(at);
+      running.set(at, { run, pull: pull(at, run) });
+    }
+  };
+  try {
+    fill();
+    while (running.size > 0) {
+      const pulled = await Promise.race([...running.values()].map((r) => r.pull));
+      const run = running.get(pulled.at)?.run as AsyncGenerator<Emitted, T>;
+      running.delete(pulled.at);
+      if ('error' in pulled) throw pulled.error;
+      if (pulled.next.done) {
+        values[pulled.at] = pulled.next.value;
+        fill();
+        continue;
+      }
+      yield pulled.next.value;
+      running.set(pulled.at, { run, pull: pull(pulled.at, run) });
+    }
+    return values;
+  } finally {
+    await Promise.all(
+      [...running.values()].map(async ({ run, pull: pending }) => {
+        await pending;
+        await run.return(undefined as T).catch(() => undefined);
+      }),
+    );
+  }
+}
 
 /** A technique resolved for one preset and its fills; refuses one the runtime cannot run. */
 export const resolveTechnique = (
@@ -265,6 +344,7 @@ interface Frame {
   input: Record<string, unknown>;
   vars: Record<string, unknown>;
   flows: string[];
+  item?: Item;
 }
 
 class Runner {
@@ -278,6 +358,7 @@ class Runner {
     private readonly resumed: Input | undefined,
     private readonly settings: Record<string, unknown>,
     private readonly inTechnique: boolean,
+    private readonly capsKroner = false,
   ) {}
 
   private get owner() {
@@ -298,8 +379,33 @@ class Runner {
     };
   }
 
-  private async save() {
-    await this.ctx.state.checkpoint(this.progress);
+  private saving: Promise<void> = Promise.resolve();
+
+  private save(): Promise<void> {
+    const next = this.saving.then(() => this.ctx.state.checkpoint(this.progress));
+    this.saving = next.catch(() => undefined);
+    return next;
+  }
+
+  private get concurrency() {
+    if (this.capsKroner) return 1;
+    return this.strategy.concurrency ?? this.options.concurrency ?? defaultConcurrency;
+  }
+
+  private runsTogether(steps: FlowStep[]): boolean {
+    return steps.every((step) => {
+      if (step.subflow) return false;
+      if (step.block) {
+        const block = this.options.blocks.get(step.block);
+        return !block?.pauses && (step.params as { stream?: unknown } | undefined)?.stream !== true;
+      }
+      return [
+        ...(step.repeat?.steps ?? []),
+        ...(step.forEach?.steps ?? []),
+        ...(step.cases ?? []).flatMap((c) => c.steps),
+        ...(step.else ?? []),
+      ].every((inner) => this.runsTogether([inner]));
+    });
   }
 
   async *runFlow(
@@ -334,7 +440,7 @@ class Runner {
     }
     const action = actionOf(step);
     const started = Date.now();
-    yield this.notice(step, key, action, 'started');
+    yield this.notice(step, key, action, 'started', frame.item);
     let record: StepRecord;
     if (step.block) record = yield* this.runBlock(step, frame, key);
     else if (step.repeat) record = yield* this.runRepeat(step, frame, key);
@@ -347,7 +453,7 @@ class Runner {
     const media = step.block
       ? mediaRefsIn(record.output).filter((ref) => ref.tenant === this.ctx.tenant)
       : [];
-    yield this.notice(step, key, action, record.status, Date.now() - started, media);
+    yield this.notice(step, key, action, record.status, frame.item, Date.now() - started, media);
     return record.output;
   }
 
@@ -356,6 +462,7 @@ class Runner {
     key: string,
     action: string,
     status: string,
+    item: Item | undefined,
     ms?: number,
     media: MediaRef[] = [],
   ): Emitted {
@@ -368,6 +475,7 @@ class Runner {
         action,
         ...(step.block ? { block: step.block } : {}),
         status,
+        ...(item ? { item: item.index, items: item.count } : {}),
         ...(ms === undefined ? {} : { ms }),
         ...(media.length
           ? {
@@ -407,19 +515,22 @@ class Runner {
         ),
       );
       const resuming = this.progress.pending === key && this.resumed;
-      const output: unknown = yield* block.run(
-        {
-          invocation: this.ctx,
-          config: this.config,
-          services: this.services,
-          step: step.id,
-          input: frame.input,
-          ...(resuming
-            ? { resumed: { response: this.resumed?.data, parts: this.resumed?.parts ?? [] } }
-            : {}),
-        },
-        input,
-        params,
+      const output: unknown = yield* tagged(
+        block.run(
+          {
+            invocation: this.ctx,
+            config: this.config,
+            services: this.services,
+            step: step.id,
+            input: frame.input,
+            ...(resuming
+              ? { resumed: { response: this.resumed?.data, parts: this.resumed?.parts ?? [] } }
+              : {}),
+          },
+          input,
+          params,
+        ),
+        frame.item,
       );
       if (resuming) delete this.progress.pending;
       if (isPause(output)) {
@@ -490,42 +601,60 @@ class Runner {
     const each = step.forEach as NonNullable<FlowStep['forEach']>;
     const items = resolvePath(each.in, this.scope(frame));
     if (!Array.isArray(items)) throw new Error(`step ${step.id}: ${each.in} is not a list`);
-    const outputs: unknown[] = [];
-    for (const [i, item] of items.entries()) {
-      const vars = { ...frame.vars, [each.as]: item, loop: { index: i } };
-      try {
-        outputs.push(yield* this.runSteps(each.steps, { ...frame, vars }, `${key}#${i}/`));
-      } catch (error) {
-        if (
-          !step.onError ||
-          step.onError === 'stop' ||
-          error instanceof Paused ||
-          error instanceof BudgetExceeded ||
-          this.ctx.signal.aborted
-        )
-          throw error;
-        const message = error instanceof Error ? error.message : String(error);
-        yield {
-          type: 'kernel.notice',
-          data: {
-            kind: 'step',
-            step: step.id,
-            path: `${key}#${i}`,
-            item: i,
-            status: 'failed',
-            error: message,
-            ...(failureCode(error) ? { code: failureCode(error) } : {}),
-          },
-        };
-        const code = failureCode(error);
-        outputs.push(
-          step.onError === 'skip'
-            ? { skipped: true, error: message, ...(code ? { code } : {}) }
-            : step.default,
-        );
-      }
-    }
+    const scopes = items.map(() => ({ ...frame.steps }));
+    const runItem = (i: number) =>
+      this.runItem(
+        step,
+        { ...frame, steps: scopes[i] ?? {}, item: { index: i, count: items.length } },
+        key,
+        items[i],
+        i,
+      );
+    const limit = this.runsTogether(each.steps) ? this.concurrency : 1;
+    const outputs: unknown[] = yield* together(items.length, limit, runItem);
+    Object.assign(frame.steps, scopes.at(-1));
     return { status: 'done', output: outputs };
+  }
+
+  private async *runItem(
+    step: FlowStep,
+    frame: Frame,
+    key: string,
+    item: unknown,
+    i: number,
+  ): AsyncGenerator<Emitted, unknown> {
+    const each = step.forEach as NonNullable<FlowStep['forEach']>;
+    const vars = { ...frame.vars, [each.as]: item, loop: { index: i } };
+    try {
+      return yield* this.runSteps(each.steps, { ...frame, vars }, `${key}#${i}/`);
+    } catch (error) {
+      if (
+        !step.onError ||
+        step.onError === 'stop' ||
+        error instanceof Paused ||
+        error instanceof BudgetExceeded ||
+        this.ctx.signal.aborted
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const code = failureCode(error);
+      yield {
+        type: 'kernel.notice',
+        data: {
+          kind: 'step',
+          step: step.id,
+          path: `${key}#${i}`,
+          item: i,
+          ...(frame.item ? { items: frame.item.count } : {}),
+          status: 'failed',
+          error: message,
+          ...(code ? { code } : {}),
+        },
+      };
+      return step.onError === 'skip'
+        ? { skipped: true, error: message, ...(code ? { code } : {}) }
+        : step.default;
+    }
   }
 
   private async *runSwitch(
@@ -621,6 +750,7 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       resumed,
       settings,
       technique !== undefined,
+      technique?.budget?.kr !== undefined,
     );
     const frame: Frame = {
       steps: {},

@@ -108,7 +108,16 @@ export const documentsBlock: Block<
       : found;
     yield {
       type: 'kernel.notice',
-      data: { kind: 'documents', step: ctx.step, count: documents.length },
+      data: {
+        kind: 'documents',
+        step: ctx.step,
+        count: documents.length,
+        documents: documents.map((d) => ({
+          id: d.id,
+          ...(d.title ? { title: d.title } : {}),
+          ...(d.url ? { url: d.url } : {}),
+        })),
+      },
     };
     return { documents };
   },

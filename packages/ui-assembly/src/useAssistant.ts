@@ -84,6 +84,7 @@ import {
   type ThreadRow,
   type Turn,
 } from './api.js';
+import { figureOf, type Figure, type FigureText } from '@genai/contracts/figures';
 import { useT } from './i18n.js';
 import type { StepFrame } from './procedure.js';
 import { withOwnNames } from './own-names.js';
@@ -92,6 +93,64 @@ import { blockRegistry } from './registry.js';
 import { signedOutDraft, useStoredValue, type AssistantStorage } from './storage.js';
 import { useUserMemory } from './memory.js';
 import { currentYear, withinYears } from './years.js';
+
+export const withStepFrame = (frames: readonly StepFrame[], frame: StepFrame): StepFrame[] => {
+  if (typeof frame.items !== 'number' || typeof frame.stage !== 'string') return [...frames, frame];
+  const at = frames.findLastIndex((f) => f.stage === frame.stage && typeof f.items === 'number');
+  return at < 0 ? [...frames, frame] : frames.map((f, i) => (i === at ? frame : f));
+};
+
+export interface FoundRow {
+  at: number;
+  document?: string;
+  values: (string | null)[];
+}
+
+const rowOf = (frame: StepFrame, arrived: number): FoundRow | undefined => {
+  const row = frame.row as { at?: unknown; document?: unknown; values?: unknown } | undefined;
+  if (!row || !Array.isArray(row.values)) return undefined;
+  return {
+    at: typeof row.at === 'number' ? row.at : arrived,
+    ...(typeof row.document === 'string' ? { document: row.document } : {}),
+    values: row.values.map((v) => (typeof v === 'string' && v.trim() ? v : null)),
+  };
+};
+
+const columnOf = (raw: unknown, at: number): FigureText =>
+  typeof raw === 'object' &&
+  raw !== null &&
+  typeof (raw as FigureText).nb === 'string' &&
+  typeof (raw as FigureText).en === 'string'
+    ? { nb: (raw as FigureText).nb, en: (raw as FigureText).en }
+    : { nb: String(at + 1), en: String(at + 1) };
+
+export const figureFromRows = (
+  rows: readonly FoundRow[],
+  columns: readonly unknown[],
+  items: number,
+): Figure | undefined =>
+  figureOf({
+    title: { nb: 'Funn per dokument', en: 'Findings per document' },
+    origin: 'extracted',
+    table: {
+      columns: [
+        { key: 'document', label: { nb: 'Dokument', en: 'Document' } },
+        ...columns.map((c, i) => ({ key: `c${i}`, label: columnOf(c, i) })),
+      ],
+      rows: rows
+        .toSorted((a, b) => a.at - b.at)
+        .map((row) => ({
+          document: row.document ?? null,
+          ...Object.fromEntries(columns.map((_, i) => [`c${i}`, row.values[i] ?? null])),
+        })),
+    },
+    source: {
+      cite: {
+        nb: `Kilde: ${rows.length} av ${items} dokumenter så langt.`,
+        en: `Source: ${rows.length} of ${items} documents so far.`,
+      },
+    },
+  });
 
 export interface AssistantFeedback {
   answerId: string;
@@ -1350,6 +1409,7 @@ export const useAssistant = ({
       : undefined;
     if (askedWith && startedIn) keepFilter(startedIn, askedWith);
     let frames = 0;
+    const found: FoundRow[] = [];
     let opened = false;
     let heard = false;
     let answered = false;
@@ -1441,9 +1501,20 @@ export const useAssistant = ({
           const frame = event.step as StepFrame;
           change((t) =>
             t.approach
-              ? { ...t, approach: { ...t.approach, frames: [...t.approach.frames, frame] } }
+              ? {
+                  ...t,
+                  approach: { ...t.approach, frames: withStepFrame(t.approach.frames, frame) },
+                }
               : t,
           );
+          const row = frame.stage === 'row' ? rowOf(frame, found.length) : undefined;
+          if (row) {
+            found.push(row);
+            const columns = Array.isArray(frame.columns) ? frame.columns : [];
+            const items = typeof frame.items === 'number' ? frame.items : found.length;
+            const figure = figureFromRows(found, columns, items);
+            if (figure) update((a) => ({ ...a, figures: [figure] }));
+          }
         } else if (event.type === 'text') update((a) => ({ ...a, text: a.text + event.text }));
         else if (event.type === 'retract') update((a) => ({ ...a, text: '' }));
         else if (event.type === 'searched') update((a) => ({ ...a, searched: event.documents }));
@@ -1456,6 +1527,7 @@ export const useAssistant = ({
             withMarkers(
               {
                 ...a,
+                figures: undefined,
                 text: event.answer.text || a.text,
                 sources: event.answer.sources.map(fromWire),
                 noAnswer: event.answer.noAnswer,
