@@ -177,8 +177,26 @@ describe('Katalog v3 detail', () => {
 });
 
 describe('Katalog v3 recipe page', () => {
+  it('an old recipe link opens the technique', async () => {
+    await open('#/building-blocks/recipe/compare-documents?service=rapportassistenten');
+    await waitFor(() =>
+      expect(window.location.hash).toBe(
+        '#/building-blocks/technique/compare-documents?service=rapportassistenten',
+      ),
+    );
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sammenlign dokumenter' }),
+    ).toBeTruthy();
+  });
+
+  it('an old link to the recipe list opens the technique list', async () => {
+    await open('#/building-blocks?type=recipe');
+    await waitFor(() => expect(window.location.hash).toBe('#/building-blocks?type=technique'));
+  });
+
   it('has no tabs: what it does, its phases, where it is used and its editions are one page', async () => {
-    await open('#/building-blocks/recipe/compare-documents');
+    await open('#/building-blocks/technique/compare-documents');
     await screen.findByRole('heading', { level: 1, name: 'Sammenlign dokumenter' });
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
@@ -190,7 +208,7 @@ describe('Katalog v3 recipe page', () => {
   });
 
   it('marks the recommended recipe «Anbefalt» on its card and its page', async () => {
-    await open('#/building-blocks?type=recipe');
+    await open('#/building-blocks?type=technique');
     const recipes = await section('Start fra en teknikk');
     const tagged = within(recipes)
       .getAllByText('Anbefalt')
@@ -282,7 +300,7 @@ describe('what you can do from a Katalog page', () => {
   });
 
   it("an organisation's own recipe can be edited from its page", async () => {
-    await open('#/building-blocks/recipe/svar-med-kilder', true, true);
+    await open('#/building-blocks/technique/svar-med-kilder', true, true);
     const edit = await screen.findByRole('link', { name: 'Endre' });
     expect(edit.getAttribute('href')).toBe('#/developer/step-flows/svar-med-kilder');
     expect(screen.getByText(/Dere kan endre den/)).toBeTruthy();
@@ -290,7 +308,7 @@ describe('what you can do from a Katalog page', () => {
   });
 
   it('a Digdir recipe cannot be edited, but can be copied into an own recipe with its steps', async () => {
-    const { calls } = await open('#/building-blocks/recipe/compare-documents');
+    const { calls } = await open('#/building-blocks/technique/compare-documents');
     await screen.findByText(/Kan ikke endres/);
     expect(screen.queryByRole('link', { name: 'Endre' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Lag din egen kopi' }));
@@ -314,7 +332,7 @@ describe('what you can do from a Katalog page', () => {
 describe('Katalog opened for one service (?service=)', () => {
   it("choosing a recipe applies it to that service's testutgave only, and Angre puts the old way back", async () => {
     const { calls } = await open(
-      '#/building-blocks/recipe/compare-documents?service=rapportassistenten',
+      '#/building-blocks/technique/compare-documents?service=rapportassistenten',
     );
     expect(screen.queryByRole('button', { name: 'Lag tjeneste fra denne' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Velg denne teknikken' }));
@@ -340,12 +358,12 @@ describe('Katalog opened for one service (?service=)', () => {
   });
 
   it('says which service the choice is for and keeps ?service= on the recipe links', async () => {
-    await open('#/building-blocks?type=recipe&service=rapportassistenten');
+    await open('#/building-blocks?type=technique&service=rapportassistenten');
     expect(await screen.findByText(/Du velger teknikk for Rapportassistenten/)).toBeTruthy();
     const recipes = await section('Start fra en teknikk');
     const link = within(recipes).getByRole('link', { name: 'Sammenlign dokumenter' });
     expect(link.getAttribute('href')).toBe(
-      '#/building-blocks/recipe/compare-documents?service=rapportassistenten',
+      '#/building-blocks/technique/compare-documents?service=rapportassistenten',
     );
   });
 });
@@ -372,7 +390,7 @@ describe('«Bruk i en tjeneste»', () => {
   });
 
   it('replaces the way of working with the recipe when a recipe is used in a service', async () => {
-    const { calls } = await open('#/building-blocks/recipe/compare-documents');
+    const { calls } = await open('#/building-blocks/technique/compare-documents');
     fireEvent.click(
       (await screen.findAllByRole('button', { name: 'Bruk i en tjeneste' }))[0] as HTMLElement,
     );
@@ -390,7 +408,7 @@ describe('«Bruk i en tjeneste»', () => {
 
 describe('recipes', () => {
   it('makes a new service from a recipe as a test edition with the recipe as its way of working', async () => {
-    const { calls } = await open('#/building-blocks/recipe/compare-documents');
+    const { calls } = await open('#/building-blocks/technique/compare-documents');
     fireEvent.click(await screen.findByRole('button', { name: 'Lag tjeneste fra denne' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Lag tjenesten' }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/services\/utkast-[^/]+\/setup/));
@@ -405,13 +423,13 @@ describe('recipes', () => {
   });
 
   it('says when the steps a service names cannot be found, and saves nothing', async () => {
-    const { calls } = await open('#/building-blocks/recipe/new?service=postsortering');
+    const { calls } = await open('#/building-blocks/technique/new?service=postsortering');
     expect(await screen.findByText(/Fant ikke stegene Postsortering bruker/)).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('saves a recipe for our own organisation only under an id still free, and says sharing with everyone is asked of Digdir, not sent', async () => {
-    const { calls } = await open('#/building-blocks/recipe/compare-documents');
+    const { calls } = await open('#/building-blocks/technique/compare-documents');
     fireEvent.click(
       (await screen.findAllByRole('button', { name: 'Bruk i en tjeneste' }))[0] as HTMLElement,
     );
@@ -419,7 +437,7 @@ describe('recipes', () => {
     fireEvent.click(await within(panel).findByRole('radio', { name: 'Rapportassistenten' }));
     fireEvent.click(await within(panel).findByRole('button', { name: 'Legg i testutgaven' }));
     await within(panel).findByRole('link', { name: 'Gå til tjenesten' });
-    window.location.hash = '#/building-blocks/recipe/new?service=rapportassistenten';
+    window.location.hash = '#/building-blocks/technique/new?service=rapportassistenten';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
 
     const name = await screen.findByRole('textbox', { name: 'Navn' });

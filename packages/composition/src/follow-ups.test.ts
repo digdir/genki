@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FOLLOW_UPS_MIME, followUpsOf, type Part, type Principal } from '@genai/contracts';
 import type { Emitted, InvocationContext, Strategy } from '@genai/kernel';
 import type { ChatRequest, ChatResult, ModelPort } from '@genai/port-model';
@@ -93,6 +93,8 @@ const run = async (
 };
 
 describe('suggested follow-up questions', () => {
+  afterEach(() => vi.useRealTimers());
+
   it('adds the follow-up questions to the answer when the owner turned them on and the caller asked', async () => {
     const { result } = await run(strategy(answer()));
 
@@ -201,6 +203,24 @@ describe('suggested follow-up questions', () => {
       events.push(event);
 
     expect(events.find((e) => e.type === 'kernel.result')?.data).toEqual(answer());
+  });
+
+  it('measures how long the sources wait for the follow-up questions', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    const quick = run(strategy(answer()), { delayMs: 1200 });
+    await vi.advanceTimersByTimeAsync(1200);
+    const slow = run(strategy(answer()), { delayMs: 60_000, timeoutMs: 8000 });
+    await vi.advanceTimersByTimeAsync(8000);
+
+    const held = async (pending: ReturnType<typeof run>) =>
+      (
+        (await pending).events.find((e) => e.type === 'kernel.notice')?.data as Record<
+          string,
+          unknown
+        >
+      )['sources-held-ms'];
+    expect(await held(quick)).toBe(1200);
+    expect(await held(slow)).toBe(8000);
   });
 
   it('notes the follow-up call in the audit timeline only, never as a step the reader sees', async () => {

@@ -1267,30 +1267,31 @@ export const mockFetch = (
       const flow = s.latest.definition as {
         metadata?: { name?: string };
         spec?: {
+          listing?: { title: unknown; summary: unknown };
           recipe?: { title: unknown; summary: unknown };
           purpose?: string;
           settings?: unknown;
           steps?: unknown;
         };
       };
-      if (s.kind !== 'StepFlow' || !flow.spec?.recipe || version > s.latest.version)
-        return undefined;
+      const listing = flow.spec?.listing ?? flow.spec?.recipe;
+      if (s.kind !== 'StepFlow' || !listing || version > s.latest.version) return undefined;
       return {
         ref: `${s.id}@${version}`,
         id: s.id,
         version,
         origin: 'own',
         ...(flow.metadata?.name ? { name: flow.metadata.name } : {}),
-        title: flow.spec.recipe.title,
-        summary: flow.spec.recipe.summary,
-        purpose: flow.spec.purpose ?? '',
-        settings: flow.spec.settings ?? { type: 'object', properties: {}, required: [] },
-        steps: flow.spec.steps ?? [],
+        title: listing.title,
+        summary: listing.summary,
+        purpose: flow.spec?.purpose ?? '',
+        settings: flow.spec?.settings ?? { type: 'object', properties: {}, required: [] },
+        steps: flow.spec?.steps ?? [],
       };
     };
     const ownRecipes = (tenant: string) =>
       current.filter((s) => s.tenant === tenant).flatMap((s) => ownRecipe(s) ?? []);
-    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/recipes$/.exec(path);
+    const recipeList = /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)$/.exec(path);
     if (recipeList)
       return json({
         recipes: [
@@ -1299,7 +1300,9 @@ export const mockFetch = (
         ],
       });
     const recipeVersion =
-      /^\/tenants\/([^/]+)\/step-flows\/recipes\/([^/]+)\/versions\/(\d+)$/.exec(path);
+      /^\/tenants\/([^/]+)\/step-flows\/(?:techniques|recipes)\/([^/]+)\/versions\/(\d+)$/.exec(
+        path,
+      );
     if (recipeVersion) {
       const own = current.find(
         (s) =>

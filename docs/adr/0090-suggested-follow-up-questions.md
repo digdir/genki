@@ -1,8 +1,8 @@
 # 0090 Suggested follow-up questions after an answer
 
-Status: proposed, 2026-12-05 (built in the platform's strategy wrapper `withFollowUps`, `/v1`, `@genai/client` and the hosted assistant; not run against a live model yet)
+Status: proposed, 2026-12-05 (built in the platform's strategy wrapper `withFollowUps`, `/v1`, `@genai/client` and the hosted assistant; not run against a live model yet; amended 2026-12-05: stored with the turn, and the wait before sources measured)
 
-Left: storing the questions with the answer, so a reopened thread shows them; the same steering on A2A, MCP and the tool calls, which ignore it today; and a round on genki-test that reads a sample of suggestions for KA before the owner turns them on.
+Left: the same steering on A2A, MCP and the tool calls, which ignore it today; and a round on genki-test that reads a sample of suggestions for KA before the owner turns them on.
 
 ## Context
 
@@ -19,7 +19,7 @@ An answer that ends with «Er det noe annet jeg kan hjelpe deg med?» leaves the
 
 ## Why
 
-- In the run rather than a separate call after it: a separate call outside the kernel would need its own gate, residency, masking and metering, and a confined key or guest could not start a second run of another capability. The cost is that the sources and the end of the answer wait for one small call, at most 8 seconds; the text has already streamed. That wait is not measured yet.
+- In the run rather than a separate call after it: a separate call outside the kernel would need its own gate, residency, masking and metering, and a confined key or guest could not start a second run of another capability. The cost is that the sources and the end of the answer wait for one small call, at most 8 seconds; the text has already streamed. The audit notice of the call records that wait as `sources-held-ms` (test: `measures how long the sources wait for the follow-up questions`).
 - A role rather than a fixed platform model: the service's data stays with models the service names, and the owner chooses the price.
 - Turned down: a closing question written by the answer model itself (it wanders, and costs the expensive model's tokens), and a fixed list per service (it does not follow the answer).
 
@@ -31,4 +31,4 @@ One call per answer that gets questions. With about 2,000 input tokens and at mo
 
 - A new optional model role, `followUps`, in the service schema; it is a model the service is granted, like the others.
 - Chat's `followUps` option is now off by default and offered in both looks; a current-look layout that relied on the old default to show the profile's fixed list shows it again once the owner turns the option on.
-- Questions are not stored with the turn: a reopened thread shows none until the next answer.
+- The questions are stored with the answer's message (`followUps`), returned by the conversations API and drawn again when the thread is reopened. Tests: `stores the follow-up questions with the answer, so a reopened thread shows them`, `shows a stored answer’s follow-up questions when the thread is opened again`.

@@ -6,6 +6,8 @@ export const techniques = {
   versionNotFound: 'The technique has no version {version}.',
   presetModelNotGranted:
     'The preset {preset} uses the model {model}, which the service is not granted. Add it to the service models first.',
+  presetModelOutsideResidency:
+    'The preset {preset} uses the model {model}, which processes data in {residency}, outside the {allowed} the service requires.',
   bindingModelNotGranted:
     'The role {role} uses the model {model}, which the service is not granted. Add it to the service models first.',
   bindingModelOutsideResidency:

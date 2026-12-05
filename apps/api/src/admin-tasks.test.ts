@@ -148,6 +148,8 @@ const throughAdminTasks = [
   'POST /operator/skills/shares/:id/decision',
   'PUT /operator/recipes/shares/:flow',
   'DELETE /operator/recipes/shares/:flow',
+  'PUT /operator/techniques/shares/:flow',
+  'DELETE /operator/techniques/shares/:flow',
   'POST /operator/tasks/:task/cancel',
   'POST /operator/tenants',
   'POST /operator/tenants/:tenant/content-reason',
