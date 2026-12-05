@@ -1146,3 +1146,28 @@ describe('the reading step of a question that waited on its files (#1316)', () =
     expect(steps[0]).toMatchObject({ type: 'trigger', at: 0 });
   });
 });
+
+describe('a step of a tool with its own data (#758)', () => {
+  it("names a data tool's step by its label in the run view", () => {
+    seq = 0;
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(420, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      notice(900, {
+        event: 'tool/looked-up',
+        tool: 'state-accounts',
+        iteration: 0,
+        label: 'Slo opp i Statsregnskapet (DFØ)',
+      }),
+      notice(1000, {
+        event: 'agent/turn-completed',
+        iteration: 0,
+        'tool-calls': [{ tool: 'state-accounts', args: {}, 'ok?': true, 'duration-ms': 480 }],
+      }),
+    ]);
+
+    const titles = run.steps.map((s) => s.title);
+    expect(titles).toContain('Slo opp i Statsregnskapet (DFØ)');
+    expect(titles.filter((t) => t.includes('state-accounts'))).toEqual([]);
+  });
+});

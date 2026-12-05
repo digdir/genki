@@ -1,8 +1,8 @@
 # 0085 Figures under an answer come from a tool's data
 
-Status: proposed, 2026-12-04 (built for `state-organisation@1` and `state-accounts@1`; the portal's playground and testutgave preview carry figures since 2026-12-04)
+Status: proposed, 2026-12-04 (built for `state-organisation@1` and `state-accounts@1`; their register lookup is listed in «Kilder» as «Oppslag» since 2026-12-05, issue 758, without the `[N]` of option B below; the portal's playground and testutgave preview carry figures since 2026-12-04)
 
-Left: the step in «Fremgangsmåte» that links to a figure, a register lookup in the sources panel, figures from remote strategies, figures in A2A, MCP and REST (there the answer's «(figur N)» has nothing to point at), and colours per category in the chart.
+Left: the step in «Fremgangsmåte» that links to a figure, figures from remote strategies, figures in A2A, MCP and REST (there the answer's «(figur N)» has nothing to point at), and colours per category in the chart.
 
 ## Context
 

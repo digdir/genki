@@ -231,6 +231,24 @@ const Source = z
       .describe(
         "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives.",
       ),
+    kind: z
+      .literal('lookup')
+      .optional()
+      .describe(
+        "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. It has no `index`: the answer does not cite it with `[N]` (its figures are «(figur N)»), and it is listed after the answer's other sources.",
+      ),
+    credit: z
+      .object({
+        text: z
+          .string()
+          .describe("The credit the data's licence asks for, in the answer's language."),
+        licence: z.string().optional().describe("The licence's address."),
+        url: z.string().optional().describe("The data's own address."),
+      })
+      .optional()
+      .describe(
+        "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again.",
+      ),
   })
   .passthrough()
   .openapi('Source');

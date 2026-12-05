@@ -519,3 +519,101 @@ describe('the state-organisation tool', () => {
     expect(textOf(result)).toMatch(/not synced yet/);
   });
 });
+
+describe('the state-organisation tool as a source in «Kilder» (#758)', () => {
+  it('gives a register source with its date for under, over and find', async () => {
+    const { call } = await toolOn();
+
+    const under = await call({ action: 'under', unit: dfd });
+    const over = await call({ action: 'over', unit: oppdragskrav });
+    const find = await call({ action: 'find', name: 'Digdir' });
+
+    for (const result of [under, over, find]) {
+      expect(result.sources).toHaveLength(1);
+      expect(result.sources?.[0]?.lookup).toMatchObject({
+        source: 'Enhetsregisteret',
+        cite: {
+          nb: 'Kilde: Enhetsregisteret, per 17.11.2026.',
+          en: 'Source: Enhetsregisteret, as of 2026-11-17.',
+        },
+        credit: {
+          text: {
+            nb: 'Inneholder data under norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Brønnøysundregistrene.',
+            en: 'Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Brønnøysundregistrene.',
+          },
+          licence: 'https://data.norge.no/nlod/no/2.0',
+          url: 'https://virksomhet.brreg.no/nb/oppslag/enheter',
+        },
+      });
+    }
+    expect(under.sources?.[0]?.lookup?.title.nb).toBe(
+      'Enhetsregisteret, per 17.11.2026: under Digitaliserings- og forvaltningsdepartementet (DFD)',
+    );
+    expect(under.sources?.[0]?.lookup?.text.nb).toContain(
+      `| Digitaliseringsdirektoratet (Digdir) | ${digdir} |`,
+    );
+    expect(over.sources?.[0]?.lookup?.text.nb).toContain(' › ');
+    expect(find.sources?.[0]?.lookup?.text.nb).toMatch(/^«Digdir»: 1 treff/);
+    expect(find.sources?.[0]?.lookup?.text.en).toMatch(/^"Digdir": 1 match/);
+  });
+
+  it('keeps the name the model asked for on one line, its Markdown as plain text, in the source', async () => {
+    const { call } = await toolOn();
+    const asked = ['Digdir', '| falsk | rad |', '**fet**'].join('\n');
+
+    const find = await call({ action: 'find', name: asked });
+    const lookup = find.sources?.[0]?.lookup;
+
+    expect(lookup?.title.nb).not.toContain('\n');
+    expect(lookup?.text.nb.split('\n')[0]).toBe(
+      '«Digdir \\| falsk \\| rad \\| \\*\\*fet\\*\\*»: 0 treff',
+    );
+  });
+
+  it('says only the first 20 of the units a name finds are listed in the source', async () => {
+    const many = Array.from({ length: 25 }, (_, i) =>
+      orgl(String(910000000 + i), `REGIONKONTOR ${i}`, hod),
+    );
+    const { call } = await toolOn({ extra: many });
+
+    const find = await call({ action: 'find', name: 'regionkontor' });
+
+    expect(find.sources?.[0]?.lookup?.text.nb).toMatch(
+      /^«regionkontor»: 25 treff, de første 20 vises/,
+    );
+    expect(find.sources?.[0]?.lookup?.text.en).toMatch(
+      /^"regionkontor": 25 matches, the first 20 shown/,
+    );
+  });
+
+  it('gives the state accounts source with its year for a date before the register', async () => {
+    const { call } = await toolOn();
+
+    const result = await call({ action: 'over', unit: digdir, date: '2022-06-01' });
+
+    expect(result.sources?.[0]?.lookup).toMatchObject({
+      source: 'Statsregnskapet (DFØ)',
+      cite: { nb: 'Kilde: Statsregnskapet (DFØ), 2022.' },
+      credit: { url: 'https://statsregnskapet.dfo.no/' },
+    });
+  });
+
+  it('gives the same source id for the same call, and another for another call', async () => {
+    const { call } = await toolOn();
+
+    const first = await call({ action: 'under', unit: dfd });
+    const again = await call({ action: 'under', unit: dfd });
+    const other = await call({ action: 'under', unit: fin });
+
+    expect(again.sources?.[0]?.id).toBe(first.sources?.[0]?.id);
+    expect(other.sources?.[0]?.id).not.toBe(first.sources?.[0]?.id);
+  });
+
+  it('gives no source for a refusal', async () => {
+    const { call } = await toolOn();
+
+    const result = await call({ action: 'under', unit: fin, depth: 4 });
+
+    expect(result.sources).toBeUndefined();
+  });
+});

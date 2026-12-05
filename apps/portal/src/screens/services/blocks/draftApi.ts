@@ -100,6 +100,7 @@ export const sourcesOf = (sources: readonly PlaygroundSource[]): Source[] => {
       title: source.title ?? '',
       ...(source.url ? { url: source.url } : {}),
       ...(source.document ? { documentId: source.document } : {}),
+      ...(source.kind === 'lookup' ? { kind: 'lookup' } : {}),
       excerpts: [],
     };
     const heading = source.headers?.length ? source.headers.join(' › ') : undefined;
@@ -524,7 +525,7 @@ export const createDraftApi = ({
             }
           : setup;
       const asked = now();
-      const seen = new Set<string>();
+      const seen = new Map<string, string>();
       let answer: AnswerData | undefined;
       // Kept once the playground takes the run, with its answer as it ended: stopped or failed too.
       let turn: Turn | undefined;
@@ -593,13 +594,15 @@ export const createDraftApi = ({
           } else if (event.event === 'retract') {
             partial = '';
             yield { type: 'retract' };
-          } else if (event.event === 'step' && !seen.has(event.step.id)) {
-            seen.add(event.step.id);
-            const { title, iteration } = event.step;
+          } else if (event.event === 'step' && seen.get(event.step.id) !== event.step.title) {
+            // A step comes again as it runs; only a new title, such as «Slo opp i …», is passed on (#758).
+            const { id, title, iteration } = event.step;
+            seen.set(id, title);
             yield {
               type: 'step',
               step: {
                 event: 'step',
+                id,
                 label: title,
                 ...(iteration === undefined ? {} : { iteration }),
               },

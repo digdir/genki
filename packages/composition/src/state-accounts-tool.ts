@@ -1,6 +1,7 @@
 import type { Figure, FigureColumn, FigureText } from '@genai/contracts';
-import { errorResult, type BuiltinTool, type ToolResult } from '@genai/port-tools';
+import { errorResult, type BuiltinTool, type Source, type ToolResult } from '@genai/port-tools';
 import { z } from 'zod';
+import { amount, both, lookupId, quoted, table } from './lookup-text.js';
 import { accountsSource } from './state-accounts.js';
 import {
   accountsFilters,
@@ -504,11 +505,193 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
               meta: { untrusted: true },
             },
           ],
+          sources: [accountsLookup(args, result)],
         };
       } catch (error) {
         if (error instanceof Refusal) return errorResult(`state-accounts: ${error.message}`);
         throw error;
       }
+    },
+  };
+};
+
+type Language = 'nb' | 'en';
+
+const fieldNames: Record<string, { nb: string; en: string }> = {
+  agency: { nb: 'Virksomhet', en: 'Agency' },
+  agency_ministry: { nb: 'Departement (virksomhetens)', en: "Ministry (the agency's)" },
+  budget_ministry: { nb: 'Departement (budsjettets)', en: "Ministry (the budget's)" },
+  chapter: { nb: 'Kapittel', en: 'Chapter' },
+  post: { nb: 'Post', en: 'Post' },
+  artskonto: { nb: 'Artskonto', en: 'Account type' },
+  kontogruppe: { nb: 'Kontogruppe', en: 'Account group' },
+  year: { nb: 'År', en: 'Year' },
+  month: { nb: 'Måned', en: 'Month' },
+};
+
+const fieldName = (field: string, l: Language) => fieldNames[field]?.[l] ?? field;
+
+const words = {
+  expenses: { nb: 'Utgifter', en: 'Expenses' },
+  income: { nb: 'Inntekter', en: 'Income' },
+  name: { nb: 'Navn', en: 'Name' },
+  code: { nb: 'Kode', en: 'Code' },
+  kind: { nb: 'Type', en: 'Kind' },
+  preliminary: { nb: 'Foreløpige tall.', en: 'Preliminary figures.' },
+  sum: { nb: 'sum', en: 'sum' },
+  codes: { nb: 'koder', en: 'codes' },
+  budget: { nb: 'budsjett', en: 'budget' },
+  hits: { nb: 'treff', en: 'matches' },
+  noGroups: { nb: 'Ingen rader.', en: 'No rows.' },
+  saldert: { nb: 'Saldert', en: 'Final budget' },
+  changes: { nb: 'Endringer', en: 'Changes' },
+  carriedIn: { nb: 'Overført inn', en: 'Carried in' },
+  total: { nb: 'Bevilgning i alt', en: 'Appropriation in total' },
+  accounts: { nb: 'Regnskap', en: 'Accounts' },
+  left: { nb: 'Bevilgning minus regnskap', en: 'Appropriation minus accounts' },
+} as const;
+
+interface CodeUsed {
+  filter: string;
+  code: string;
+  name: string | null;
+}
+
+const codeLines = (codes: CodeUsed[], l: Language) => {
+  const byFilter = new Map<string, string[]>();
+  for (const c of codes)
+    byFilter.set(c.filter, [
+      ...(byFilter.get(c.filter) ?? []),
+      c.name ? `${c.code} ${c.name}` : c.code,
+    ]);
+  return [...byFilter].map(([filter, list]) => `- ${fieldName(filter, l)}: ${list.join(', ')}`);
+};
+
+const kr = (value: unknown, l: Language) => (typeof value === 'string' ? amount(value)[l] : '');
+
+/** What a call looked up, «sum for 596 Velferdstiltak per måned», so two sources in one answer differ. */
+const lookedUp = (args: Input, result: Record<string, unknown>, l: Language) => {
+  if (args.action === 'codes') return `${words.codes[l]} for ${quoted(args.words ?? '')[l]}`;
+  const used = [
+    ...new Set(
+      ((result.codes_used ?? []) as CodeUsed[]).map((c) =>
+        !c.name
+          ? c.code
+          : c.filter.startsWith('agency') || c.filter.endsWith('ministry')
+            ? c.name
+            : `${c.code} ${c.name}`,
+      ),
+    ),
+  ];
+  const by = args.action === 'sum' && args.group_by;
+  return [
+    words[args.action][l],
+    ...(used.length ? [`for ${used.join(', ')}`] : []),
+    ...(by ? [`per ${fieldName(by, l).toLowerCase()}`] : []),
+  ].join(' ');
+};
+
+/** The call's source in «Kilder»: what was summed or looked up, the figures, cite and credit. */
+const accountsLookup = (args: Input, raw: object): Source => {
+  const result = raw as Record<string, unknown> & { cite: { nb: string; en: string } };
+  const action = args.action;
+  const dated = (cite: string) => cite.replace(/^(Kilde|Source): /, '').replace(/\.$/, '');
+  const preliminary = result.preliminary === true;
+  const text = both((l) => {
+    const lines: string[] = [];
+    if (action === 'sum') {
+      lines.push(`${words.expenses[l]}: ${kr(result.expenses, l)}`);
+      lines.push(`${words.income[l]}: ${kr(result.income, l)}`);
+      const codes = codeLines((result.codes_used ?? []) as CodeUsed[], l);
+      if (codes.length) lines.push('', ...codes);
+      const groups = result.groups as
+        { key: string; name?: string | null; expenses: string; income: string }[] | undefined;
+      if (groups) {
+        const named = groups.some((g) => 'name' in g);
+        lines.push(
+          '',
+          groups.length
+            ? table(
+                [
+                  fieldName(String(result.group_by), l),
+                  ...(named ? [words.name[l]] : []),
+                  words.expenses[l],
+                  words.income[l],
+                ],
+                groups.map((g) => [
+                  result.group_by === 'month' && /^\d{6}$/.test(g.key)
+                    ? monthText(Number(g.key))
+                    : g.key,
+                  ...(named ? [g.name ?? ''] : []),
+                  kr(g.expenses, l),
+                  kr(g.income, l),
+                ]),
+              )
+            : words.noGroups[l],
+        );
+      }
+    } else if (action === 'codes') {
+      const codes = (result.codes ?? []) as { kind: string; code: string; name: string }[];
+      lines.push(`${quoted(args.words ?? '')[l]}: ${codes.length} ${words.hits[l]}`);
+      if (codes.length)
+        lines.push(
+          '',
+          table(
+            [words.kind[l], words.code[l], words.name[l]],
+            codes.map((c) => [fieldName(c.kind, l), c.code, c.name]),
+          ),
+        );
+    } else {
+      const codes = codeLines((result.codes_used ?? []) as CodeUsed[], l);
+      if (codes.length) lines.push(...codes, '');
+      const posts = (result.posts ?? []) as Record<string, unknown>[];
+      lines.push(
+        table(
+          [
+            'Post',
+            words.name[l],
+            words.saldert[l],
+            words.changes[l],
+            words.carriedIn[l],
+            words.total[l],
+            words.accounts[l],
+            words.left[l],
+          ],
+          posts.map((p) => {
+            const changes = (p.changes ?? []) as { amount: string }[];
+            const changed = changes.reduce((t, c) => t + Math.round(Number(c.amount) * 100), 0);
+            return [
+              String(p.post),
+              String(p.name ?? ''),
+              kr(p.saldert, l),
+              kr((changed / 100).toFixed(2), l),
+              kr(p.carried_in, l),
+              kr(p.total, l),
+              kr(p.spent ?? p.taken_in, l),
+              kr(p.total_minus_accounts, l),
+            ];
+          }),
+        ),
+      );
+      const caveat = result.caveat as { nb: string; en: string } | undefined;
+      if (caveat) lines.push('', caveat[l]);
+    }
+    if (preliminary) lines.push('', words.preliminary[l]);
+    return lines.join('\n');
+  });
+  return {
+    id: lookupId('state-accounts', args),
+    url: accountsCredit.source,
+    lookup: {
+      source: `${accountsSource} (DFØ)`,
+      title: both((l) => `${dated(result.cite[l])}: ${lookedUp(args, result, l)}`),
+      text,
+      cite: result.cite,
+      credit: {
+        text: { nb: accountsCredit.nb, en: accountsCredit.en },
+        licence: accountsCredit.licence,
+        url: accountsCredit.source,
+      },
     },
   };
 };

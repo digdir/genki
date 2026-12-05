@@ -941,6 +941,7 @@ export class RunMapper {
     if (event === 'agent/thinking') return this.thinking(data);
     if (event === 'agent/turn-completed') return this.turnCompleted(ts, data);
     if (event === 'agent/finalized') return;
+    if (event === 'tool/looked-up') return this.lookedUp(data);
     if (stage === 'tool') return this.toolStarted(e, ts, data);
     if (kind === 'retrieval') return this.retrieval(e, ts, prev, data);
     if (kind === 'read') return this.read(e, ts, prev, data);
@@ -1072,6 +1073,17 @@ export class RunMapper {
       blocks: [],
     });
     this.openTools.push(step);
+  }
+
+  /** A tool with its own data names its step by what it looked up, «Slo opp i …» (#758). */
+  private lookedUp(data: Data) {
+    const label = str(data.label);
+    if (!label) return;
+    const title = toolKind(str(data.tool) ?? 'tool')[1];
+    const step = [...this.openTools].reverse().find((s) => s.title === title);
+    if (!step) return;
+    step.title = label;
+    this.emit(step);
   }
 
   private openOf(...types: string[]) {

@@ -11,13 +11,46 @@ export interface ToolDefinition {
   citable?: boolean;
 }
 
+/** A tool's own words in bokmål and English: the agent loop keeps the answer's language. */
+export interface Localized {
+  nb: string;
+  en: string;
+}
+
+/** Whom a tool's data is credited to, and under which licence, such as NLOD 2.0. */
+export interface SourceCredit {
+  text: Localized;
+  /** The licence's address. */
+  licence?: string;
+  /** The data's own address. */
+  url?: string;
+}
+
+/**
+ * A source from a tool's own data rather than a document: a register lookup or a sum in the
+ * accounts (ADR 0082, #758). The answer cites it with [n] like an excerpt, and «Kilder» lists it
+ * as «Oppslag n».
+ */
+export interface LookupSource {
+  /** The data's name, «Statsregnskapet (DFØ)», for the step «Slo opp i {source}». */
+  source: string;
+  title: Localized;
+  /** What was looked up or summed and the figures, as Markdown: a line, a table or a list. */
+  text: Localized;
+  /** The cite line, «Kilde: Statsregnskapet (DFØ), 2022.» */
+  cite: Localized;
+  credit: SourceCredit;
+}
+
 export interface Source {
+  /** Stable for the same data: the same call twice in a run gives one source. */
   id: string;
   title?: string;
   url?: string;
   document?: string;
   position?: number;
   text?: string;
+  lookup?: LookupSource;
 }
 
 export interface ToolResult {

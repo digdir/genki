@@ -2127,6 +2127,34 @@
           "document_type": {
             "type": "string",
             "description": "The document's type, such as «Årsrapport»: its `document_type` field. Present only when the document's fields name one; on Kudos stored in the knowledge database, the type Kudos gives."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "lookup"
+            ],
+            "description": "`lookup` for a source from a tool's own data rather than a document, such as a sum in the state accounts or a lookup in Enhetsregisteret. Its one excerpt is Markdown in the answer's language (a line, a table or a list) that ends with the data's cite line and credit. It has no `index`: the answer does not cite it with `[N]` (its figures are «(figur N)»), and it is listed after the answer's other sources."
+          },
+          "credit": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The credit the data's licence asks for, in the answer's language."
+              },
+              "licence": {
+                "type": "string",
+                "description": "The licence's address."
+              },
+              "url": {
+                "type": "string",
+                "description": "The data's own address."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "On a `lookup`: whom the data is credited to and under which licence, such as NLOD 2.0. The excerpt's text already ends with `text`, so a client that shows the excerpt need not show it again."
           }
         },
         "required": [

@@ -325,6 +325,8 @@ export class Workspace {
   restream = false;
   cutAnswers: string[] = [];
   attached: Chunk[] = [];
+  /** A tool with its own data answered, such as the state accounts, so no search is asked for (#758). */
+  lookedUp = false;
   sourceOrder: Chunk[] = [];
   citationValidation: CitationValidation | undefined;
   noToolCallRetries = 0;
