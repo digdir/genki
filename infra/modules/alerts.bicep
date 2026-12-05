@@ -220,7 +220,7 @@ var appLogAlerts = [
   {
     key: 'worker-jobs'
     title: 'Worker jobs failing or waiting'
-    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register, the state accounts or Stortinget's copy are stale (ADR 0058, ADR 0082), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
+    description: 'At least ${thresholds.workerFailures} ingestion runs failed, knowledge jobs were refused or knowledge server calls failed in the last hour, or the state register, the state accounts or the Stortinget copy are stale (ADR 0058, ADR 0082), or a queued job outside the bulk queues (${bulkQueueList}) waited more than ${thresholds.queueWaitMinutes} minutes.'
     severity: 3
     frequency: 'PT15M'
     window: 'PT1H'
