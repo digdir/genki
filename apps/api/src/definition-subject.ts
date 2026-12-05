@@ -10,14 +10,66 @@ const stable = (value: unknown): string =>
           .join(',')}}`
       : JSON.stringify(value);
 
+const digest = (value: unknown) =>
+  createHash('sha256').update(stable(value)).digest('hex').slice(0, 16);
+
+const without = (spec: unknown, keys: ReadonlySet<string>) =>
+  spec && typeof spec === 'object' && !Array.isArray(spec)
+    ? Object.fromEntries(Object.entries(spec).filter(([k]) => !keys.has(k)))
+    : spec;
+
 /** What a run's result does not depend on: publish stamps the risk confirmation; runs never read the interface. */
 const untested = new Set(['riskConfirmation', 'interface']);
 
+const notAnswering = new Set([
+  ...untested,
+  'exposure',
+  'availableTo',
+  'visibility',
+  'triggers',
+  'batch',
+  'audience',
+  'evaluation',
+]);
+
 /** What a publishing gate looks a service's eval runs up by: the spec they tested. */
-export const definitionSubject = (spec: unknown) => {
-  const tested =
-    spec && typeof spec === 'object' && !Array.isArray(spec)
-      ? Object.fromEntries(Object.entries(spec).filter(([k]) => !untested.has(k)))
-      : spec;
-  return `spec:${createHash('sha256').update(stable(tested)).digest('hex').slice(0, 16)}`;
+export const definitionSubject = (spec: unknown) => `spec:${digest(without(spec, untested))}`;
+
+export const answerSubject = (spec: unknown, files?: Record<string, string>) =>
+  digest({ spec: without(spec, notAnswering), ...(files ? { files } : {}) });
+
+export interface PublishedAnswers {
+  version: number;
+  publishedAt: string;
+  answers: string;
+}
+
+export const abandonedSince = (
+  published: readonly PublishedAnswers[],
+  leftBehind: readonly { version: number; at: string }[],
+) => {
+  const ordered = [...published].sort((a, b) => a.version - b.version);
+  const since = new Map<string, string>();
+  const mark = (answers: string | undefined, at: string) => {
+    if (answers === undefined) return;
+    const was = since.get(answers);
+    if (was === undefined || was < at) since.set(answers, at);
+  };
+  for (const left of leftBehind)
+    mark(ordered.find((v) => v.version === left.version)?.answers, left.at);
+  ordered.forEach((later, k) => {
+    const back = ordered.slice(0, k).findIndex((v) => v.answers === later.answers);
+    if (back < 0) return;
+    for (const left of ordered.slice(back + 1, k))
+      if (left.answers !== later.answers) mark(left.answers, later.publishedAt);
+  });
+  return since;
 };
+
+export const startedAfter = (since: string | undefined) => (run: { startedAt: string }) =>
+  since === undefined || run.startedAt > since;
+
+export const ranOn =
+  (answers: string, hasFiles: boolean) =>
+  (run: { tested?: { answers?: string | undefined } | undefined }) =>
+    run.tested?.answers === undefined ? !hasFiles : run.tested.answers === answers;

@@ -657,7 +657,7 @@ export const serviceUi = {
     changeToolAdded: 'Verktøyet {name} er lagt til',
     changeToolRemoved: 'Verktøyet {name} er fjernet',
     changeToolChanged: 'Verktøyene er endret',
-    changeStrategy: 'Arbeidsmåten er endret',
+    changeStrategy: 'Teknikken er endret',
     changeImprove: 'Hva plattformen kan foreslå, er endret',
     changeVariants: 'Variantene er endret',
     changeGuardAdded: 'Sikkerhetsregelen {name} er lagt til',

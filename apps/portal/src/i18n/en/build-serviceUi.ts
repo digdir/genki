@@ -661,7 +661,7 @@ export const serviceUi = {
     changeToolAdded: 'The tool {name} is added',
     changeToolRemoved: 'The tool {name} is removed',
     changeToolChanged: 'The tools are changed',
-    changeStrategy: 'The way of working is changed',
+    changeStrategy: 'The technique is changed',
     changeImprove: 'What the platform can propose is changed',
     changeVariants: 'The variants are changed',
     changeGuardAdded: 'The guardrail {name} is added',
