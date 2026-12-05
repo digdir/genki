@@ -43,8 +43,8 @@ export interface HostPacerOptions {
   sleep?: (ms: number) => Promise<void>;
   /** From 0 to 1, for the backoff's jitter. */
   random?: () => number;
-  /** Reads a host's robots.txt, or nothing when it has none; by default over the guarded fetch. */
-  readRobots?: (host: string, web: GuardedFetchOptions) => Promise<string | undefined>;
+  /** Reads robots.txt at the request's origin, or nothing when it has none. */
+  readRobots?: (origin: string, web: GuardedFetchOptions) => Promise<string | undefined>;
   /** Told of every wait over `logOverMs`, every hold and every Crawl-delay read. */
   onWait?: (wait: HostWait) => void;
   logOverMs?: number;
@@ -97,6 +97,15 @@ export const hostOfUrl = (url: string) => {
   }
 };
 
+/** The scheme, host and port robots.txt is read from. */
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return 'https://unknown';
+  }
+};
+
 /** The Crawl-delay robots.txt asks of every client (the `User-agent: *` group), in milliseconds. */
 export const crawlDelayOf = (robots: string): number | undefined => {
   let agents: string[] = [];
@@ -129,8 +138,8 @@ const robotsAnswered = (error: unknown) =>
     /^(Too many redirects|Redirect without a location)/.test(error.message));
 
 /** robots.txt over the request's own guard; no file, a 4xx or a redirect is no Crawl-delay. */
-const guardedRobots = async (host: string, web: GuardedFetchOptions) => {
-  const url = `https://${host}/robots.txt`;
+const guardedRobots = async (origin: string, web: GuardedFetchOptions) => {
+  const url = `${origin}/robots.txt`;
   const unpaced = { ...web };
   delete unpaced.pace;
   try {
@@ -246,13 +255,18 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   };
 
   /** One host turn: robots.txt when it is due, then a slot at the host's own gap. */
-  const hostTurn = async (host: string, state: HostState, turn: HostTurnOptions) => {
+  const hostTurn = async (
+    host: string,
+    origin: string,
+    state: HostState,
+    turn: HostTurnOptions,
+  ) => {
     turn.signal?.throwIfAborted();
     if (now() - state.robotsReadAt >= robotsKeptMs) {
       // Reading robots.txt is a request to the host too, so it takes a slot of its own.
       await slot(host, state, Math.max(interval, state.crawlDelayMs), turn.signal);
       try {
-        const robots = await readRobots(host, {
+        const robots = await readRobots(origin, {
           ...turn.web,
           ...(turn.signal ? { signal: turn.signal } : {}),
         });
@@ -273,11 +287,12 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
   return {
     take(url, turn = {}) {
       const host = hostOfUrl(url);
+      const origin = originOf(url);
       const state = stateOf(host);
       const { paceMs, signal } = turn;
       if (!paceMs || paceMs <= interval)
         return raced(
-          queued(state, () => hostTurn(host, state, turn)),
+          queued(state, () => hostTurn(host, origin, state, turn)),
           signal,
         );
       // A slower pace waits in its pipeline's own lane, then takes an ordinary host turn.
@@ -287,7 +302,7 @@ export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
           const wait = lane.last + paceMs - now();
           if (wait > 0) await sleepUnless(sleep, wait, signal);
           await raced(
-            queued(state, () => hostTurn(host, state, turn)),
+            queued(state, () => hostTurn(host, origin, state, turn)),
             signal,
           );
           lane.last = now();

@@ -19,8 +19,8 @@ const clocked = (options: Partial<HostPacerOptions> = {}) => {
       clock += ms;
     },
     random: () => 1,
-    readRobots: async (host) => {
-      robotsRead.push(host);
+    readRobots: async (origin) => {
+      robotsRead.push(new URL(origin).hostname);
       return undefined;
     },
     onWait: (wait) => waits.push(wait),
@@ -232,6 +232,31 @@ describe('host pacer', () => {
     await request('https://www.example.no/3');
     expect(reads).toBe(2);
     expect(gaps(times['www.example.no']).at(-1)).toBe(5000);
+  });
+
+  it("robots.txt is read from the site's own scheme and port", async () => {
+    const read: string[] = [];
+    const web = {
+      resolve: async () => ['93.184.216.34'],
+      fetch: (async (url: string | URL | Request) => {
+        read.push(String(url));
+        return new Response('User-agent: *\nCrawl-delay: 5\n');
+      }) as typeof fetch,
+    };
+    let clock = 0;
+    const sent: number[] = [];
+    const pacer = hostPacer({
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    for (const page of [1, 2]) {
+      await pacer.take(`http://www.example.no:8080/${page}`, { web });
+      sent.push(clock);
+    }
+    expect(read).toEqual(['http://www.example.no:8080/robots.txt']);
+    expect(gaps(sent)).toEqual([5000]);
   });
 
   it('a job cancelled while it waits in the host queue stops at once', async () => {
