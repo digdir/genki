@@ -72,6 +72,14 @@ describe('naming a conversation file (#1377)', () => {
       expect(isJunkTitle('Dokumentasjon 2024', fileName)).toBe(false);
     });
 
+    it('a title of many underscores is judged at once, not by backtracking', () => {
+      const title = `${'_'.repeat(30_000)} x`;
+      const start = performance.now();
+
+      expect(isJunkTitle(title, fileName)).toBe(false);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
+
     it('a title is compared with its file name without cutting it at a dot', () => {
       expect(isJunkTitle('Rapport 2.1', 'Rapport 2.pdf')).toBe(false);
       expect(isJunkTitle('Rapport 2', 'Rapport 2.pdf')).toBe(true);

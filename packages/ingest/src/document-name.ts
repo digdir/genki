@@ -16,8 +16,11 @@ const fileExtension =
 /** «Microsoft Word - …», the prefix Office's PDF printer writes before the document's file name. */
 const toolPrefix = /^(microsoft\s+)?(word|powerpoint|excel|outlook|office)\s+-\s/i;
 
-/** One word joined by underscores, as a scanner or a system names a file: «SKM_C30819062408470». */
-const fileToken = /^\S*_\S*$/;
+/**
+ * One word joined by underscores, as a scanner or a system names a file: «SKM_C30819062408470».
+ * Read without a regular expression, which would backtrack on a long run of underscores.
+ */
+const isFileToken = (text: string) => text.includes('_') && !/\s/.test(text);
 
 /**
  * Titles a tool or a letter template writes when the author gave none, matched on the whole title,
@@ -51,7 +54,7 @@ export const isJunkTitle = (title: string, fileName: string): boolean => {
   const text = single(title);
   if (!/\p{L}/u.test(text)) return true;
   if (sameName(text, fileName)) return true;
-  if (fileExtension.test(text) || toolPrefix.test(text) || fileToken.test(text)) return true;
+  if (fileExtension.test(text) || toolPrefix.test(text) || isFileToken(text)) return true;
   return placeholder.test(text) || letterTemplate.test(text);
 };
 
