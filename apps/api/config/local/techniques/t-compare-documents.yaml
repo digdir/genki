@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-compare-documents
-  name: Compare documents
+  name: Sammenlign dokumenter
 spec:
-  purpose: Search two or more document types and compare what they say, with sources
+  purpose: 'Sammenligner hva ulike dokumenttyper sier, med kilder.'
   settings:
     type: object
     properties:

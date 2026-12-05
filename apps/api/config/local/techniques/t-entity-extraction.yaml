@@ -3,9 +3,9 @@ kind: StepFlow
 metadata:
   tenant: '991825827'
   id: t-entity-extraction
-  name: Entity Extraction
+  name: Hent ut navn og datoer
 spec:
-  purpose: Extract structured entities (people, organizations, dates, locations and more) from text
+  purpose: 'Henter ut personer, organisasjoner, datoer og steder fra en tekst.'
   input:
     text: string
   technique:

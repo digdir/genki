@@ -1014,6 +1014,20 @@ export const techniquesModule: PlatformModuleFactory = (deps: ModuleDeps) => {
             preset: compiled.value.preset.id,
           }),
         });
+      for (const model of fromPreset) {
+        if (refused.includes(model)) continue;
+        const residency = deps.models.describe().find((m) => m.id === model)?.residency ?? 'global';
+        if (residencies.indexOf(residency) > allowed)
+          problems.push({
+            path: `${binding.path}.preset`,
+            message: t('techniques.presetModelOutsideResidency', {
+              model,
+              preset: compiled.value.preset.id,
+              residency,
+              allowed: d.spec.model.residency,
+            }),
+          });
+      }
     }
     return problems;
   };

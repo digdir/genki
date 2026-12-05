@@ -222,6 +222,15 @@ describe('postgres conversations', () => {
     expect(stored?.sources).toEqual(sources);
   });
 
+  it('keeps the follow-up questions of an answer with the message', async () => {
+    const conversations = store();
+    const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });
+    const followUps = ['Hva med 2024?', 'Hvem har ansvaret?'];
+    await conversations.append(kari, created.id, { role: 'assistant', text: 'svar', followUps });
+
+    expect((await conversations.messages(kari, created.id))?.at(-1)?.followUps).toEqual(followUps);
+  });
+
   it('keeps the figures of an answer with the message', async () => {
     const conversations = store();
     const created = await conversations.create(kari, { agentId: AGENT, userId: 'kari' });

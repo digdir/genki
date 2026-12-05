@@ -51,7 +51,7 @@ const platform = ({
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     // No recipe, so the new service page starts from the template and its strategy.
-    if (flags && /\/step-flows\/recipes$/.test(url)) return Response.json({ recipes: [] });
+    if (flags && /\/step-flows\/techniques$/.test(url)) return Response.json({ recipes: [] });
     if (noListing && /\/definitions\/tools$/.test(url))
       return Response.json({ error: 'not found' }, { status: 404 });
     const template = /\/tenants\/([^/]+)\/definitions\/template\?kind=Service$/.exec(url);

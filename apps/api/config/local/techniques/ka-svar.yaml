@@ -2,7 +2,7 @@ apiVersion: genai/v1
 kind: StepFlow
 metadata: { tenant: '991825827', id: ka-svar, name: KA-svar }
 spec:
-  purpose: Søker og leser i kildene og svarer med kontrollerte kilder, som Kunnskapsassistenten i dag
+  purpose: 'Svarer med kontrollerte kilder, slik Kunnskapsassistenten gjør.'
   technique:
     origin: agent@1
     purpose: answer

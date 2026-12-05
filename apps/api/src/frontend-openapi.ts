@@ -557,6 +557,10 @@ const StoredMessage = z
       .optional()
       .describe('Assistant messages: the figures under the answer, as it gave them.'),
     plan: ResearchPlan.optional().describe('Assistant messages that answered with a plan.'),
+    followUps: z
+      .array(z.string())
+      .optional()
+      .describe('Assistant messages: the follow-up questions written for the answer (ADR 0090).'),
     task: z
       .string()
       .optional()

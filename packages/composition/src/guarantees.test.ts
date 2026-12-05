@@ -24,6 +24,7 @@ import {
   createKernel,
   KernelError,
   type Capability,
+  type GateCall,
   type InvocationContext,
   type PortProvider,
   type Strategy,
@@ -41,8 +42,9 @@ import {
   type AgentRetrieval,
   type Chunk,
 } from '@genai/strategy-agent-loop';
+import { guardStrategy } from '@genai/guardrails';
 import { builtinBlocks, createStepFlow, planLead } from '@genai/strategy-step-flow';
-import { guardedResult, withGuarantees } from './guarantees.js';
+import { costMeter, guardedResult, withGuarantees } from './guarantees.js';
 
 const tenant = '991825827';
 const kari: Principal = { kind: 'employee', issuer: 'test', subject: 'kari', tenant };
@@ -384,6 +386,60 @@ describe('technique runtime', () => {
     expect(notices(events).filter((n) => n.kind === 'guarantee')).toEqual([]);
   });
 
+  it('a sparring plan keeps its plan with the require-sources guardrail on', async () => {
+    const sparring = seeded('sparring');
+    for (const preset of sparring.spec.technique?.presets ?? []) delete preset.models;
+    const drafted = answer(
+      JSON.stringify({
+        broad: true,
+        questions: ['Hva sier Skatteetaten om KI?', 'Hva sier Nav om KI?'],
+        types: ['Årsrapport'],
+        bodies: ['Skatteetaten', 'Nav'],
+        years: [2023],
+        format: 'table',
+      }),
+    );
+    const planner: PortProvider<ModelPort> = {
+      open: (ref, ctx) => ({
+        info: () => ({ id: ref.id, residency: 'norway', capabilities: ['tools'] }),
+        chat: async () => {
+          await ctx.meter(drafted.usage, ref);
+          return drafted;
+        },
+        chatStream: async function* () {
+          yield { kind: 'done' as const, result: drafted };
+        },
+      }),
+    };
+    const lookup = (ref: string) => (ref === 'sparring@1' ? sparring : undefined);
+    const guarded = withGuarantees(
+      guardStrategy(createStepFlow({ blocks: builtinBlocks(), flows: lookup, now }) as Strategy),
+      { flows: lookup },
+    );
+    const { result } = await invoke(
+      kernelFor(
+        [guarded],
+        {
+          strategy: { id: 'step-flow', version: '1' },
+          config: {
+            strategy: { flow: 'sparring@1', vars: {} },
+            model: { primary: 'primary', tenant },
+            guardrails: { 'require-sources': true },
+          },
+        },
+        planner,
+      ),
+      'Hva sier årsrapportene 2023 for Skatteetaten og NAV om KI?',
+    );
+
+    const parts = result as Part[];
+    expect(planFrom(parts)?.questions).toHaveLength(2);
+    expect(parts.find((p) => p.mime === 'text/plain')?.body).toEqual({
+      kind: 'text',
+      text: planLead.nb,
+    });
+  });
+
   it('a technique run cannot exceed the seconds of its preset budget', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
     const technique = flow({
@@ -480,6 +536,58 @@ describe('technique runtime', () => {
     );
     expect(result).not.toBeInstanceOf(Error);
     expect(calls()).toBe(3);
+  });
+
+  it('the kroner meter reserves each call in flight, so parallel calls cannot overshoot the cap', () => {
+    const meter = costMeter(1, {
+      cheap: { chat: { 'input-token': 0.00001, 'output-token': 0.0002 } },
+    });
+    const body = { messages: [{ role: 'user', content: 'Les dokumentet.' }], maxTokens: 1000 };
+    const calls: GateCall[] = [0, 1, 2, 3, 4].map(() => ({
+      port: 'model',
+      operation: 'chat',
+      model: 'cheap',
+    }));
+
+    for (const call of calls.slice(0, 4)) meter.request?.(call, body);
+    expect(() => meter.request?.(calls[4] as GateCall, body)).toThrow(/1 kr/);
+    expect(meter.overspent()).toBe(true);
+    expect(meter.spentMicroNok() + meter.heldMicroNok()).toBeLessThanOrEqual(1_000_000);
+  });
+
+  it('the kroner left in a run leaves out what calls in flight hold', () => {
+    const meter = costMeter(1, {
+      cheap: { chat: { 'input-token': 0.00001, 'output-token': 0.0002 } },
+    });
+    const body = { messages: [{ role: 'user', content: 'Les dokumentet.' }], maxTokens: 1000 };
+    const call: GateCall = { port: 'model', operation: 'chat', model: 'cheap' };
+
+    expect(costMeter(undefined).leftMicroNok()).toBeUndefined();
+    meter.request?.(call, body);
+    expect(meter.leftMicroNok()).toBe(1_000_000 - meter.heldMicroNok());
+    expect(meter.heldMicroNok()).toBeGreaterThan(0);
+  });
+
+  it('the kroner meter frees a reservation when the call ends, keeping what it really cost', () => {
+    const meter = costMeter(1, {
+      cheap: { chat: { 'input-token': 0.00001, 'output-token': 0.0002 } },
+    });
+    const body = { messages: [{ role: 'user', content: 'Les dokumentet.' }], maxTokens: 1000 };
+    const [done, failed, next] = [0, 1, 2].map(() => ({
+      port: 'model',
+      operation: 'chat',
+      model: 'cheap',
+    })) as [GateCall, GateCall, GateCall];
+
+    meter.request?.(done, body);
+    meter.request?.(failed, body);
+    meter.result?.(done, { usage: { inputTokens: 100, outputTokens: 100 } });
+    meter.failed?.(failed);
+
+    expect(meter.heldMicroNok()).toBe(0);
+    expect(meter.spentMicroNok()).toBe(21_000);
+    expect(() => meter.request?.(next, body)).not.toThrow();
+    expect(meter.overspent()).toBe(false);
   });
 
   it('a preset residency narrower than the model refuses the model call', async () => {

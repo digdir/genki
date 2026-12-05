@@ -533,6 +533,11 @@ export const techniqueBindingShape = {
 export const techniqueBinding = z.strictObject(techniqueBindingShape);
 export type TechniqueBinding = z.output<typeof techniqueBinding>;
 
+const stepFlowListing = z.strictObject({
+  title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+  summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
+});
+
 export const stepFlowDefinition = z.strictObject({
   apiVersion: z.literal('genai/v1'),
   kind: z.literal('StepFlow'),
@@ -540,12 +545,8 @@ export const stepFlowDefinition = z.strictObject({
   spec: z.strictObject({
     purpose: z.string().min(1),
     input: z.record(z.string(), z.unknown()).default({}),
-    recipe: z
-      .strictObject({
-        title: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-        summary: z.strictObject({ nb: z.string().trim().min(1), en: z.string().trim().min(1) }),
-      })
-      .optional(),
+    listing: stepFlowListing.optional(),
+    recipe: stepFlowListing.optional(),
     settings: flowSettingsSchema.optional(),
     technique: techniqueSpec.optional(),
     steps: z.array(flowStep).min(1),
@@ -698,6 +699,9 @@ export const definitionKinds = ['Service', 'StepFlow', 'Skill', 'Block'] as cons
 
 export type ServiceDefinition = z.output<typeof serviceDefinition>;
 export type StepFlowDefinition = z.output<typeof stepFlowDefinition>;
+
+export const listingOf = (flow: Pick<StepFlowDefinition, 'spec'>) =>
+  flow.spec.listing ?? flow.spec.recipe;
 export type SkillDefinition = z.output<typeof skillDefinition>;
 export type BlockDefinition = z.output<typeof blockDefinition>;
 export type Definition = ServiceDefinition | StepFlowDefinition | SkillDefinition | BlockDefinition;

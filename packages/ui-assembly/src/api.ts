@@ -415,6 +415,7 @@ interface ApiMessage {
   /** A user message's input; `refine.of` names the answer a refine turn rewrote. */
   input?: unknown;
   plan?: unknown;
+  followUps?: unknown;
 }
 
 /** The collection a thread was made in, from its `corpus:` tag. */
@@ -575,6 +576,13 @@ export const steeringOf = (input: unknown): TurnSteering | undefined => {
   return plan || refine ? { ...(plan ? { plan } : {}), ...(refine ? { refine } : {}) } : undefined;
 };
 
+export const followUpsField = (raw: unknown) => {
+  const followUps = Array.isArray(raw)
+    ? raw.filter((q): q is string => typeof q === 'string' && q.trim() !== '').slice(0, 3)
+    : [];
+  return followUps.length ? { followUps } : {};
+};
+
 export const planField = (raw: unknown) => {
   const plan = planOf(raw);
   return plan ? { plan } : {};
@@ -589,6 +597,7 @@ const answerFromMessage = (message: ApiMessage, corpus?: CorpusProfile): AnswerD
     ...(message.task ? { runId: message.task } : {}),
     ...figuresField(message.figures),
     ...planField(message.plan),
+    ...followUpsField(message.followUps),
   };
   if (message.sources && message.sources.length > 0) {
     const sources = message.sources.map((s, at) => sourceFromWire(s, corpus, at));

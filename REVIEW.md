@@ -41,7 +41,7 @@ Report every finding in one review. Never hold one back for a later round: the a
 - New behaviour is configuration or API first and works for any service, not only one.
 - New routes are in the API description and return problem types (`urn:genai:problem:...`) on error.
 - No em-dashes in user-facing copy or docs.
-- Comments are one short line at most.
+- Comments are one short line at most. In TypeScript, JavaScript and Bicep, `npm run verify` and CI check the comments a change adds (`npm run comments:check`, [docs/development.md](docs/development.md#comments)), so raise it only for other files.
 
 ## Evidence
 

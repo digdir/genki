@@ -195,7 +195,7 @@ describe('techniques in Katalog with serviceV4', () => {
     const { definition: template } = (await read(/definitions\/template/)) as {
       definition: Record<string, unknown>;
     };
-    const { recipes } = (await read(/step-flows\/recipes$/)) as { recipes: Recipe[] };
+    const { recipes } = (await read(/step-flows\/techniques$/)) as { recipes: Recipe[] };
     const expected = recommendedDraft({
       tenant: saved.metadata.tenant,
       template,
