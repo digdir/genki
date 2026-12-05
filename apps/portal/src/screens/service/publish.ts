@@ -1,8 +1,9 @@
 import { ApiError, type ApiClient } from '../../api';
 import { residencyName } from '../../data/services';
 import { translator, type PlainKey, type T } from '../../i18n';
-import type { PublishResult } from '../../types';
+import type { PublishedDefinition, PublishResult } from '../../types';
 import { mediaKind } from '../../data/unmasked-input';
+import { sameValue } from '../services/setup-diff';
 import { problemErrors } from './definition';
 
 export type PublishProblem = { path: string; message: string };
@@ -27,6 +28,52 @@ const idOf = (definition: Record<string, unknown>) => {
   return typeof id === 'string' ? id : '';
 };
 
+const omit = (value: unknown, keys: string[]) =>
+  value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).filter(([k]) => !keys.includes(k)))
+    : value;
+
+const withoutStamps = (definition: Record<string, unknown>) => {
+  const spec = (definition.spec ?? {}) as Record<string, unknown>;
+  return {
+    ...definition,
+    metadata: omit(definition.metadata, ['version']),
+    spec: { ...spec, riskConfirmation: omit(spec.riskConfirmation, ['by', 'at']) },
+  };
+};
+
+export const sameEdition = (
+  definition: Record<string, unknown>,
+  files: Record<string, string>,
+  edition: Pick<PublishedDefinition, 'definition' | 'files'>,
+) =>
+  sameValue(withoutStamps(definition), withoutStamps(edition.definition)) &&
+  sameValue(files, edition.files ?? {});
+
+const editionOnly = ({
+  kind,
+  tenant,
+  id,
+  version,
+  definition,
+  files,
+  publishedBy,
+  publishedByName,
+  publishedAt,
+  reason,
+}: PublishedDefinition): PublishResult => ({
+  kind,
+  tenant,
+  id,
+  version,
+  definition,
+  publishedBy,
+  publishedAt,
+  reason,
+  ...(files ? { files } : {}),
+  ...(publishedByName ? { publishedByName } : {}),
+});
+
 export const publishDraft = async (
   api: ApiClient,
   definition: Record<string, unknown>,
@@ -34,6 +81,7 @@ export const publishDraft = async (
   reason: string,
   draftRevision?: number,
   newService = false,
+  testEdition?: PublishedDefinition,
 ): Promise<PublishOutcome> => {
   const failed = (errors: PublishProblem[]): PublishOutcome => ({
     ok: false,
@@ -42,6 +90,15 @@ export const publishDraft = async (
   });
   try {
     const completed = await api.completeDefinition(definition);
+    const newest =
+      testEdition && sameEdition(completed, files, testEdition)
+        ? await api
+            .getDefinition(testEdition.tenant, testEdition.kind, testEdition.id)
+            .then((found) => found.latest)
+            .catch(() => undefined)
+        : undefined;
+    if (newest && newest.version === testEdition?.version && sameEdition(completed, files, newest))
+      return { ok: true, published: editionOnly(newest) };
     const check = await api.validate(completed, files);
     if (!check.valid) return failed(check.errors);
     return {

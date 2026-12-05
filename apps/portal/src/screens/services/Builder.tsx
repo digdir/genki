@@ -551,11 +551,7 @@ export const Builder = ({
   const discardedAlert = useRef<HTMLDivElement>(null);
   const wasDiscarding = useRef(false);
   const discardedNow = useRef(false);
-  const [baseline, setBaseline] = useState<{
-    version: number;
-    definition: Record<string, unknown>;
-    files?: Record<string, string>;
-  }>();
+  const [baseline, setBaseline] = useState<PublishedDefinition>();
 
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const later = (fn: () => void, ms: number) => {
@@ -1533,6 +1529,7 @@ export const Builder = ({
       reason,
       serverDraft && revisionRef.current > 0 ? revisionRef.current : undefined,
       isNew,
+      draftBar && !freeId ? liveVersion : undefined,
     );
     if (!outcome.ok) {
       draftBlocked.current = false;
@@ -1571,11 +1568,7 @@ export const Builder = ({
     }
     const result = outcome.published;
     if (draftBar && result.definition) {
-      setBaseline({
-        version: result.version,
-        definition: result.definition,
-        ...(result.files ? { files: result.files } : {}),
-      });
+      setBaseline(result);
       setService(asServiceDefinition(result.definition));
       setSaveState('idle');
       setSavedAt(undefined);
