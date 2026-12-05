@@ -43,7 +43,8 @@
     "conversions:seed": "tsx --conditions=source scripts/conversions-seed.ts",
     "conversions:rederive": "tsx --conditions=source scripts/conversions-rederive.ts",
     "service:pull": "tsx --conditions=source scripts/service-pull.ts",
-    "theme:template": "tsx --conditions=source scripts/theme-template.ts"
+    "theme:template": "tsx --conditions=source scripts/theme-template.ts",
+    "eu-documents": "tsx --conditions=source scripts/eu-documents.ts"
   },
   "engines": {
     "node": ">=24"
