@@ -39,7 +39,7 @@ export const blocksUi = {
       'Each signed-in person can keep their own documents under «Your documents». The service searches them only when the person asks in the published service, not in Try. Only the person sees the documents, and they are the same in every service in the organisation that has this on.',
     keptProjects: 'Documents in projects',
     keptProjectsHelp:
-      "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's threads, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects.",
+      "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's conversations, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects.",
     keptNotSearched:
       "Users' own documents and Documents in projects: Off. This technique does not search, so it cannot search documents the person has kept.",
     projectsNeedDocuments:

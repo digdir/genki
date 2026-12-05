@@ -38,7 +38,7 @@ export const blocksUi = {
       'Hver innlogget person kan lagre egne dokumenter under «Dine dokumenter». Tjenesten søker i dem bare når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dokumentene, og de er de samme i alle tjenester i organisasjonen som har dette på.',
     keptProjects: 'Dokumenter i prosjekter',
     keptProjectsHelp:
-      'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets tråder, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter.',
+      'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter.',
     keptNotSearched:
       'Brukernes egne dokumenter og Dokumenter i prosjekter: Av. Teknikken søker ikke, så den kan ikke søke i dokumenter personen har lagret.',
     projectsNeedDocuments:

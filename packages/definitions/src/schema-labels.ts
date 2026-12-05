@@ -436,7 +436,7 @@ const serviceNb = {
   },
   'spec.uploads.projectDocuments': {
     label: 'Dokumenter i prosjekter',
-    help: 'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets tråder, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter. Står det ikke, følger det Brukernes egne dokumenter.',
+    help: 'Hver innlogget person kan lagre dokumenter i sine egne prosjekter, der Prosjekter er plassert. Tjenesten søker i dem bare i det prosjektets samtaler, når personen selv spør i den publiserte tjenesten, ikke i Prøv. Bare personen ser dem, og prosjektene er de samme i alle tjenester i organisasjonen som har Prosjekter. Står det ikke, følger det Brukernes egne dokumenter.',
   },
   'spec.uploads.keptTurns': {
     label: 'Vis svar fra egne dokumenter til administratorer',
@@ -609,7 +609,7 @@ const serviceEn: Record<keyof typeof serviceNb, LabelText> = {
   },
   'spec.uploads.projectDocuments': {
     label: 'Documents in projects',
-    help: "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's threads, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects. Left out, it follows Users' own documents.",
+    help: "Each signed-in person can keep documents in their own projects, where Projects is placed. The service searches them only in that project's conversations, when the person asks in the published service, not in Try. Only the person sees them, and the projects are the same in every service in the organisation that has Projects. Left out, it follows Users' own documents.",
   },
   'spec.uploads.keptTurns': {
     label: 'Show answers from own documents to admins',
