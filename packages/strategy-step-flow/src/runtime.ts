@@ -17,12 +17,14 @@ import {
   bindingOverridesOf,
   compileTechnique,
   flowSettingsWithDefaults,
+  isCoveredUntil,
   isTechnique,
   subflowOverrides,
   takesBindingKeys,
   techniqueBindingShape,
   type BindingOverrides,
   type CompiledTechnique,
+  type CoveredUntil,
   type FlowStep,
   type SlotFills,
   type StepFlowDefinition,
@@ -41,6 +43,7 @@ import {
   withSteering,
 } from '@genai/kernel';
 import { languageInstructionsConfig, untrustedData } from '@genai/port-model';
+import { uncoveredNote, uncoveredQuestions } from '@genai/strategy-agent-loop';
 import { z } from 'zod';
 import { isPause, type BlockRegistry, type FlowRuntimeConfig } from './blocks.js';
 import { StepFailure } from './blocks/model.js';
@@ -330,6 +333,58 @@ export const withBlockParts = (result: Part[], records: readonly StepRecord[]): 
   ];
 };
 
+const textFields = ['title', 'text', 'content', 'excerpt', 'quote', 'summary'] as const;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const sourceText = (source: unknown): string =>
+  typeof source === 'string'
+    ? source
+    : isRecord(source)
+      ? textFields.flatMap((f) => (typeof source[f] === 'string' ? [source[f]] : [])).join('\n')
+      : '';
+
+const sourceKey = (source: unknown): string => {
+  const id = isRecord(source) ? (source.chunkId ?? source.id) : undefined;
+  return typeof id === 'string' ? `id:${id}` : JSON.stringify(source);
+};
+
+const supportedSources = (value: unknown): unknown[] =>
+  (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).filter(
+    (s) => !(isRecord(s) && s.supported === false) && sourceText(s).trim() !== '',
+  );
+
+const questionsOf = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
+    : [];
+
+const languageOf = (config: FlowRuntimeConfig): 'nb' | 'en' => {
+  const languages = (config as { languages?: unknown }).languages;
+  return Array.isArray(languages) && languages[0] === 'en' ? 'en' : 'nb';
+};
+
+export const withGaps = (
+  result: Part[],
+  gaps: readonly string[],
+  language: 'nb' | 'en',
+): Part[] => {
+  const text = result.flatMap((p) => (p.body.kind === 'text' ? [p.body.text] : [])).join('\n');
+  const unnamed = [...new Set(gaps)].filter((gap) => !text.includes(gap));
+  return unnamed.length ? [...result, textPart(uncoveredNote(unnamed, language))] : result;
+};
+
+export interface RunBounds {
+  rounds?: number;
+  seconds?: number;
+}
+
+interface Round {
+  microNok?: number;
+  ms: number;
+}
+
 const matches = (when: unknown, value: unknown) =>
   Array.isArray(when) ? when.some((w) => sameValue(w, value)) : sameValue(when, value);
 
@@ -364,7 +419,43 @@ class Runner {
     private readonly settings: Record<string, unknown>,
     private readonly inTechnique: boolean,
     private readonly capsKroner = false,
-  ) {}
+    private readonly bounds: RunBounds = {},
+  ) {
+    this.started = services.now().getTime();
+  }
+
+  private readonly started: number;
+
+  private leftMicroNok(): number | undefined {
+    return this.ctx.budget.remaining()?.costMicroNok;
+  }
+
+  private roomFor(last: Round | undefined): boolean {
+    if (!last) return true;
+    const left = this.leftMicroNok();
+    if (left !== undefined && left < Math.max(last.microNok ?? 0, 1)) return false;
+    const seconds = this.bounds.seconds;
+    return (
+      seconds === undefined ||
+      this.services.now().getTime() - this.started + last.ms <= seconds * 1000
+    );
+  }
+
+  private async *round(
+    steps: FlowStep[],
+    frame: Frame,
+    path: string,
+  ): AsyncGenerator<Emitted, { value: unknown; round: Round }> {
+    const kr = this.leftMicroNok();
+    const at = this.services.now().getTime();
+    const value: unknown = yield* this.runSteps(steps, frame, path);
+    const after = this.leftMicroNok();
+    const ms = this.services.now().getTime() - at;
+    return {
+      value,
+      round: { ms, ...(kr !== undefined && after !== undefined ? { microNok: kr - after } : {}) },
+    };
+  }
 
   private get owner() {
     return this.config.model?.tenant ?? this.ctx.tenant;
@@ -584,17 +675,79 @@ class Runner {
     key: string,
   ): AsyncGenerator<Emitted, StepRecord> {
     const repeat = step.repeat as NonNullable<FlowStep['repeat']>;
+    const max = Math.min(repeat.max, this.bounds.rounds ?? repeat.max);
+    if (isCoveredUntil(repeat.until))
+      return yield* this.runUntilCovered(repeat.steps, repeat.until, max, frame, key);
+    const until = repeat.until;
     const iterations: unknown[] = [];
     let met = false;
-    for (let i = 0; i < repeat.max && !met; i += 1) {
+    let last: Round | undefined;
+    for (let i = 0; i < max && !met && this.roomFor(last); i += 1) {
       const vars = { ...frame.vars, loop: { index: i, previous: iterations.at(-1) ?? null } };
       const inner: Frame = { ...frame, vars };
-      iterations.push(yield* this.runSteps(repeat.steps, inner, `${key}#${i}/`));
-      met = evaluateCondition(repeat.until, this.scope(inner));
+      const done = yield* this.round(repeat.steps, inner, `${key}#${i}/`);
+      iterations.push(done.value);
+      last = done.round;
+      met = evaluateCondition(until, this.scope(inner));
     }
     return {
       status: 'done',
       output: { iterations, last: iterations.at(-1) ?? null, exhausted: !met },
+    };
+  }
+
+  private async *runUntilCovered(
+    steps: FlowStep[],
+    until: CoveredUntil,
+    max: number,
+    frame: Frame,
+    key: string,
+  ): AsyncGenerator<Emitted, StepRecord> {
+    const questions = questionsOf(resolvePath(until.covered, this.scope(frame)));
+    const sources = new Map<string, unknown>();
+    const gather = (scope: Scope) => {
+      for (const source of supportedSources(resolvePath(until.sources, scope)))
+        if (!sources.has(sourceKey(source))) sources.set(sourceKey(source), source);
+    };
+    const missingNow = () => uncoveredQuestions(questions, [...sources.values()].map(sourceText));
+    gather(this.scope(frame));
+    const iterations: unknown[] = [];
+    let missing = missingNow();
+    let last: Round | undefined;
+    let stopped: 'covered' | 'max' | 'budget' = 'covered';
+    for (let i = 0; missing.length > 0; i += 1) {
+      if (i >= max) {
+        stopped = 'max';
+        break;
+      }
+      if (!this.roomFor(last)) {
+        stopped = 'budget';
+        break;
+      }
+      const vars = {
+        ...frame.vars,
+        missing,
+        loop: { index: i, previous: iterations.at(-1) ?? null },
+      };
+      const inner: Frame = { ...frame, vars };
+      const done = yield* this.round(steps, inner, `${key}#${i}/`);
+      iterations.push(done.value);
+      last = done.round;
+      gather(this.scope(inner));
+      missing = missingNow();
+    }
+    return {
+      status: 'done',
+      output: {
+        iterations,
+        last: iterations.at(-1) ?? null,
+        exhausted: missing.length > 0,
+        rounds: iterations.length,
+        missing,
+        sources: [...sources.values()],
+        stopped,
+      },
+      ...(missing.length > 0 ? { gaps: missing } : {}),
     };
   }
 
@@ -761,6 +914,10 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
       settings,
       technique !== undefined,
       technique?.budget?.kr !== undefined,
+      {
+        ...(technique?.preset.rounds === undefined ? {} : { rounds: technique.preset.rounds }),
+        ...(technique?.budget?.seconds === undefined ? {} : { seconds: technique.budget.seconds }),
+      },
     );
     const frame: Frame = {
       steps: {},
@@ -783,7 +940,12 @@ export const createStepFlow = (options: StepFlowOptions): Strategy<unknown> => {
         : last;
       const records = Object.values(progress.done);
       const ownPart = records.some((r) => r.part !== undefined && r.output === value);
-      const parts = withBlockParts(ownPart ? [] : resultParts(value), records);
+      const gaps = records.flatMap((r) => r.gaps ?? []);
+      const parts = withGaps(
+        withBlockParts(ownPart ? [] : resultParts(value), records),
+        gaps,
+        languageOf(config),
+      );
       yield { type: 'kernel.result', data: withMedia(parts, progress, ctx.tenant) };
     } catch (error) {
       if (error instanceof Paused) return;
