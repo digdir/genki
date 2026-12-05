@@ -1,7 +1,12 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { conversionText, type ConversionUnit } from '@genai/port-knowledge';
-import { DocxRefused, docxParts } from './docx-parts.js';
+import {
+  DocxRefused,
+  docxParts,
+  docxPartsMaxElements,
+  docxPartsMaxXmlBytes,
+} from './docx-parts.js';
 import { partsSectionChunks } from './parts-section.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -399,7 +404,21 @@ describe('docx-parts', () => {
     ]);
   });
 
-  it('a Word file over 20 MB, an XML part over 100 MB unzipped, or XML nested past 512 has its parts refused', async () => {
+  it('a Word file whose XML is past 32 MB unzipped in all, or past 1.5 million elements, has its parts refused', async () => {
+    expect(docxPartsMaxXmlBytes).toBe(32 * 1024 * 1024);
+    expect(docxPartsMaxElements).toBe(1_500_000);
+    // Each part under the limit, together past it: 20 MB of body and 13 MB of footnotes.
+    const text = (mb: number) => 'x'.repeat(mb * 1024 * 1024);
+    const together = await docx(p(text(20)), {
+      footnotes: `<w:footnote w:id="1"><w:p><w:r><w:t>${text(13)}</w:t></w:r></w:p></w:footnote>`,
+    });
+    await expect(docxParts(together)).rejects.toMatchObject({ reason: 'too_large' });
+    // About 10 MB of XML, but 1.6 million elements.
+    const many = await docx('<w:p/>'.repeat(1_600_000) + p('Tekst.'));
+    await expect(docxParts(many)).rejects.toMatchObject({ reason: 'too_large' });
+  }, 60_000);
+
+  it('a Word file over 20 MB, past the XML limit unzipped, or XML nested past 512 has its parts refused', async () => {
     const big = await docx(p('x'.repeat(5000)));
     await expect(docxParts(big, { maxBytes: big.byteLength - 1 })).rejects.toMatchObject({
       name: 'DocxRefused',

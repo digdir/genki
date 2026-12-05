@@ -46,10 +46,14 @@ export class NotDocx extends Error {
 export const docxPartsMaxBytes = 20 * 1024 * 1024;
 
 /**
- * The most bytes one XML part of a Word file may have unzipped: a guard against a zip bomb. A NOU's
- * `document.xml` is 21 MB unzipped from a 3.5 MB file, so the limit is the file's times five.
+ * The most bytes of XML read from one Word file, every part it reads together, unzipped: a guard
+ * against a zip bomb, since the parsed XML takes about 45 times its size in memory and the worker's
+ * heap is 3 GB. The largest file checked, a NOU, has 20.8 MB of it (issue 1277).
  */
-export const docxPartsMaxXmlBytes = 100 * 1024 * 1024;
+export const docxPartsMaxXmlBytes = 32 * 1024 * 1024;
+
+/** The most XML elements one Word file's parts may hold, counted before any is parsed. The NOU has 0.73 million. */
+export const docxPartsMaxElements = 1_500_000;
 
 /** The deepest a part's XML may nest: the walk below is recursive. */
 const maxDepth = 512;
@@ -98,7 +102,7 @@ interface EntryStream {
   resume(): EntryStream;
 }
 
-/** Reads a zip entry's bytes as text, refusing one past `maxBytes` once that many are unzipped. */
+/** Reads a zip entry's bytes as text, refusing it past `maxBytes` once that many are unzipped. */
 const entryText = (zip: JSZip, name: string, maxBytes: number) => {
   const entry = zip.file(name);
   if (!entry) return Promise.resolve(undefined);
@@ -556,14 +560,21 @@ const furnitureNames = (zip: JSZip, kind: 'header' | 'footer') =>
  * `sectionSize` characters, each part's `native` its paragraph or table in `document.xml` in order
  * (`p12`, `tbl13`) or its note (`footnote2`). The file's headers come first and its footers last, as
  * furniture. Throws `NotDocx` for a zip with no `word/document.xml`, and `DocxRefused` for a file
- * past `maxBytes` or an XML part past `maxXmlBytes`, or one whose XML cannot be read or nests too deep.
+ * past `maxBytes`, XML past `maxXmlBytes` or `maxElements` in all its parts together, or XML that
+ * cannot be read or nests too deep.
  */
 export const docxParts = async (
   bytes: Uint8Array,
-  options: { sectionSize?: number; maxBytes?: number; maxXmlBytes?: number } = {},
+  options: {
+    sectionSize?: number;
+    maxBytes?: number;
+    maxXmlBytes?: number;
+    maxElements?: number;
+  } = {},
 ): Promise<ConversionUnit[]> => {
   const maxBytes = options.maxBytes ?? docxPartsMaxBytes;
   const maxXmlBytes = options.maxXmlBytes ?? docxPartsMaxXmlBytes;
+  const maxElements = options.maxElements ?? docxPartsMaxElements;
   if (bytes.byteLength > maxBytes) throw new DocxRefused('too_large');
   let zip: JSZip;
   try {
@@ -571,11 +582,32 @@ export const docxParts = async (
   } catch {
     throw new DocxRefused('conversion_failed');
   }
+  if (!zip.file('word/document.xml')) throw new NotDocx();
+  // Every part is unzipped and its elements counted before any is parsed, within one budget for all.
+  const names = [
+    'word/document.xml',
+    'word/styles.xml',
+    'word/footnotes.xml',
+    'word/endnotes.xml',
+    ...furnitureNames(zip, 'header'),
+    ...furnitureNames(zip, 'footer'),
+  ];
+  const texts = new Map<string, string>();
+  let left = maxXmlBytes;
+  let elements = 0;
+  for (const name of names) {
+    const text = await entryText(zip, name, left);
+    if (text === undefined) continue;
+    left -= Buffer.byteLength(text, 'utf8');
+    // An element starts with `<` and a name; comments, declarations and end tags do not.
+    elements += text.match(/<[\p{L}_]/gu)?.length ?? 0;
+    if (elements > maxElements) throw new DocxRefused('too_large');
+    texts.set(name, text);
+  }
   const read = async (name: string) => {
-    const text = await entryText(zip, name, maxXmlBytes);
+    const text = texts.get(name);
     return text === undefined ? undefined : parseXml(text);
   };
-  if (!zip.file('word/document.xml')) throw new NotDocx();
   const document = await read('word/document.xml');
   const body = childW(document, 'body');
   if (!body) throw new DocxRefused('conversion_failed');
