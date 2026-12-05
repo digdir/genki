@@ -224,7 +224,6 @@ export const v3Setup = defineNamespace({
   inputRow: 'The user sends',
   inputQuestionOnly: 'Only the question',
   outputRow: 'Result',
-  outputInConfig: 'Change the fields in the configuration under Advanced.',
   fallbackRow: 'Fallback model',
   languageRow: 'Answer language',
   examplesRow: 'Examples of a good result',

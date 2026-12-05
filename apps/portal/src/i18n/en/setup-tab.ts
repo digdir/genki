@@ -452,6 +452,7 @@ export const setupList = {
   noTools: 'No tools.',
   addTool: 'Add tool',
   noVariants: 'No variants.',
+  standardVariant: 'Standard',
   addVariant: 'Make a variant',
   requiredByRisk: 'Required for high risk',
   addedByService: 'Added for the service',

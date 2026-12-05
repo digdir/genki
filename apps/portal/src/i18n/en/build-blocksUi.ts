@@ -11,9 +11,9 @@ export const blocksUi = {
     sectionLabel: 'Design',
     tabChat: 'Conversation',
     tabBlocks: 'Design elements',
-    tabTemplates: 'Templates',
+    tabTemplates: 'Structure',
     tabTexts: 'Texts',
-    leftLabel: 'Design elements and templates',
+    leftLabel: 'Design elements and structure',
     paneBlocks: 'Design elements',
     panePreview: 'Preview',
     intro:
@@ -47,7 +47,7 @@ export const blocksUi = {
     keptNoSearch: 'Not possible: this technique does not search.',
     optionsFor: 'Options for {block}',
     templatesIntro:
-      'The templates are common combinations of the design elements. A template fills the areas in the preview, and you can keep building with the design elements. Changing template replaces the layout you have now.',
+      'A structure is a common combination of the design elements. It fills the areas in the preview, and you can keep building with the design elements. Changing structure replaces the layout you have now.',
     templateUse: 'Use {name}',
     templateNone: 'None',
     previewTitle: 'Preview of the service',
@@ -75,7 +75,7 @@ export const blocksUi = {
     frameRight: 'Right',
     keptTitle: 'A layout in this browser is not saved',
     keptText:
-      'Before layouts were saved in the draft, the portal kept them only in the browser. Save it to keep it, or discard it and start from the template.',
+      'Before layouts were saved in the draft, the portal kept them only in the browser. Save it to keep it, or discard it and start from the structure.',
     keptSave: 'Save',
     keptDiscard: 'Discard',
     foreignTitle: 'The builder cannot change this layout',

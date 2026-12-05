@@ -1,4 +1,4 @@
-import { Alert, Button, Details, Switch, Textfield } from '@digdir/designsystemet-react';
+import { Alert, Button, Details, Link, Switch, Textfield } from '@digdir/designsystemet-react';
 import { useState } from 'react';
 import type { ApiClient } from '../../api';
 import { ReasonField, reasonProblem } from '../../components/ReasonField';
@@ -14,11 +14,13 @@ export const MemorySwitch = ({
   patch,
   readOnly = false,
   clear,
+  appAddress,
 }: {
   spec: ServiceSpec;
   patch: (edit: SpecEdit) => void;
   readOnly?: boolean;
   clear?: { api: ApiClient; tenant: string; service: string } | undefined;
+  appAddress?: string | undefined;
 }) => {
   const t = useT();
   const on = spec.memory !== undefined;
@@ -47,6 +49,11 @@ export const MemorySwitch = ({
         readOnly={readOnly}
         onChange={() => patch((cur) => withMemory(cur.spec, cur.spec.memory === undefined))}
       />
+      {on && appAddress ? (
+        <Link href={`${appAddress}#innstillinger`} target="_blank" rel="noopener noreferrer">
+          {t('memorySetup.aboutYouLink')}
+        </Link>
+      ) : null}
       {on || clear ? (
         <Details data-size="sm">
           <Details.Summary>{t('memorySetup.advanced')}</Details.Summary>

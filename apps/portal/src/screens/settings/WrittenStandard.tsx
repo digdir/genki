@@ -221,24 +221,26 @@ export const WrittenStandard = ({
   return (
     <div className="written-standard stack-sm">
       <div className="written-standard-grid">
-        <Level
-          key={`tenant-${tenantValue}`}
-          level={t('settings.wsLevelTenant')}
-          help={t('settings.wsTenantHelp', { name: tenantName })}
-          options={['user', 'bokmal', 'nynorsk']}
-          saved={tenantValue}
-          reasonRequired
-          canEdit={canEdit}
-          call={(choice) => ({
-            action: t('settings.wsTenantCall'),
-            method: 'PUT',
-            path: settingPath,
-            body: { value: choice === 'inherit' ? null : choice },
-            needsReason: true,
-            right: t('rights.manageServices'),
-          })}
-          onSave={saveTenant}
-        />
+        {service ? null : (
+          <Level
+            key={`tenant-${tenantValue}`}
+            level={t('settings.wsLevelTenant')}
+            help={t('settings.wsTenantHelp', { name: tenantName })}
+            options={['user', 'bokmal', 'nynorsk']}
+            saved={tenantValue}
+            reasonRequired
+            canEdit={canEdit}
+            call={(choice) => ({
+              action: t('settings.wsTenantCall'),
+              method: 'PUT',
+              path: settingPath,
+              body: { value: choice === 'inherit' ? null : choice },
+              needsReason: true,
+              right: t('rights.manageServices'),
+            })}
+            onSave={saveTenant}
+          />
+        )}
         {service && row.scope.includes('tjeneste') ? (
           <Level
             key={`service-${serviceValue ?? 'inherit'}`}
@@ -265,7 +267,6 @@ export const WrittenStandard = ({
           />
         ) : null}
       </div>
-      <Paragraph data-size="sm">{t('settings.wsOrder')}</Paragraph>
     </div>
   );
 };

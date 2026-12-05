@@ -229,7 +229,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
 
   it('pins nothing while what the person changed could not be saved', async () => {
     await openInterface(chatOnly, true);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Høyre panel' })).getByRole('switch', {
         name: 'Kilder',
@@ -252,7 +252,7 @@ describe('Fra Utforming in the service’s Utforming tab', () => {
   it('keeps a ref in the layout when the Utforming tab saves', async () => {
     const layout = pinnedAt('999888777/kildeliste-kompakt@3');
     await openInterface(layout);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     const right = within(screen.getByRole('group', { name: 'Høyre panel' }));
     fireEvent.click(right.getByRole('switch', { name: 'Kilder' }));
     await waitFor(
@@ -318,7 +318,7 @@ describe('the service’s Utforming tab with blockStudio off', () => {
     await auth.login();
     window.location.hash = '#/services/rapportassistenten/interface';
     render(<App auth={auth} fetch={recording(chatOnly)} live />);
-    await screen.findByRole('group', { name: 'Designelementer og maler' });
+    await screen.findByRole('group', { name: 'Designelementer og struktur' });
     await openBlocks();
     await screen.findByRole('group', { name: 'Høyre panel' });
     expect(screen.queryByRole('region', { name: 'Fra Utforming' })).toBeNull();

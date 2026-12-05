@@ -9,6 +9,7 @@ import type { PlainKey, T } from '../../i18n';
 import { ErrorState, Loading } from '../../states';
 import type { TaskRow } from '../../types';
 import { shortWhen } from '../service/dev-format';
+import { channelText } from '../service/OverviewSection';
 import { useServiceV3 } from './context';
 import { useRunChanges } from './run-changes';
 
@@ -59,6 +60,9 @@ const fromText = (r: TaskRow, trial: boolean, t: T) =>
     : r.channel === 'batch'
       ? t('v3Log.fromQuality')
       : t('v3Log.fromInUse');
+
+export const runTitle = (r: TaskRow, t: T, from = channelText(r, t)) =>
+  r.excerpt || (r.erasure ? t('logRuns.erased') : t('v3Log.runFrom', { from }));
 
 export const LogAnswers = ({
   view,
@@ -242,7 +246,7 @@ export const LogAnswers = ({
                         aria-current={selected || undefined}
                         onClick={() => rail.showRun(r.id)}
                       >
-                        {r.excerpt || t('v3Log.noQuestion')}
+                        {runTitle(r, t)}
                       </button>
                     </td>
                     <td className="v3-log-nowrap">

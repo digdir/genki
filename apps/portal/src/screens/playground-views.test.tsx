@@ -201,9 +201,9 @@ describe('the playground tabs', () => {
 
   it('tries the interface in Frontend with the building blocks and no builder assistant', async () => {
     await open('#/playground');
-    const switcher = await screen.findByRole('group', { name: 'Designelementer og maler' });
+    const switcher = await screen.findByRole('group', { name: 'Designelementer og struktur' });
     expect(within(switcher).getByRole('radio', { name: 'Designelementer' })).toBeTruthy();
-    expect(within(switcher).getByRole('radio', { name: 'Maler' })).toBeTruthy();
+    expect(within(switcher).getByRole('radio', { name: 'Struktur' })).toBeTruthy();
     expect(within(switcher).queryByRole('radio', { name: 'Samtale' })).toBeNull();
   });
 

@@ -108,7 +108,7 @@ export const usageArea = {
     lead: 'Tokens and estimated cost for the services of {tenant}. The cost is an estimate. The final amount is on the invoice from Digdir.',
     export: 'Export',
     allProjects: 'All services and projects',
-    environment: 'Test edition or in use',
+    environment: 'Edition',
     allEnvironments: 'All',
     environmentScope:
       'Showing only the usage from runs in {environment}. The quota applies to all of {tenant}.',

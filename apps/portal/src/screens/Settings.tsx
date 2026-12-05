@@ -265,7 +265,7 @@ const View = ({
             />
           ) : null}
           <SettingsGrid
-            rows={rows}
+            rows={standard ? rows.filter((r) => r !== standard) : rows}
             categories={loaded.categories}
             ctx={ctx}
             selected={panel}

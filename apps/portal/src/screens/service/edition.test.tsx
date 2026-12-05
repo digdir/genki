@@ -30,7 +30,7 @@ const header = (view: 'test' | 'inUse' | 'both' | 'shared') =>
 describe('the test edition and in use in the service header', () => {
   it('marks the edition on screen as the current page in the switch', () => {
     header('inUse');
-    const nav = screen.getByRole('navigation', { name: 'Testutgave eller i bruk' });
+    const nav = screen.getByRole('navigation', { name: 'Utgave' });
     expect(within(nav).getByRole('link', { name: 'I bruk' }).getAttribute('aria-current')).toBe(
       'page',
     );
@@ -41,13 +41,13 @@ describe('the test edition and in use in the service header', () => {
 
   it('hides the switch on a page whose rows belong to both', () => {
     header('both');
-    expect(screen.queryByRole('navigation', { name: 'Testutgave eller i bruk' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Utgave' })).toBeNull();
     expect(screen.getByText('Status')).toBeTruthy();
   });
 
   it('hides the switch on a page that applies to both at once', () => {
     header('shared');
-    expect(screen.queryByRole('navigation', { name: 'Testutgave eller i bruk' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Utgave' })).toBeNull();
   });
 
   it('opens the in use edition of the same tab, and the test edition without a query', () => {
