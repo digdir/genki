@@ -31,6 +31,15 @@
         <h2 id="changelog">Change log</h2>
         <ul class="changelog">
           <li>
+            <strong>5 December 2026:</strong> Datasets: a website fill asks each site for at most
+            one page a second, shared by every job in the worker, waits out a site's
+            <code>Retry-After</code> and a longer <code>Crawl-delay</code>, and a website dataset's
+            settings take «Sekunder mellom forespørsler» for a slower pace (<a
+              href="https://github.com/digdir/genki/issues/1399"
+              >genki#1399</a
+            >).
+          </li>
+          <li>
             <strong>5 December 2026:</strong> <a href="builder.html">Builder</a>,
             <a href="projects.html">Projects</a>, <a href="documents.html">Documents</a>: «Valg for
             Samtale» and Oppsett's «Flere innstillinger» have «Brukernes egne dokumenter»

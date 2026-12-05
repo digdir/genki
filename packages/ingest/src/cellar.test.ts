@@ -11,7 +11,7 @@ import {
   type CellarSourceSpec,
   withoutInlineImages,
 } from './cellar.js';
-import { cellarPacer } from './cellar-pacer.js';
+import { hostPacer } from './host-pacer.js';
 import { metadataHash, planRun, type ListedDocument } from './document-records.js';
 import { knowledgeListingOf, pipelineSpec, sourceOf } from './pipeline-sources.js';
 
@@ -144,6 +144,8 @@ interface FakeCellar {
   countOff?: Record<string, number>;
   /** An error a request throws instead of an answer, by its URL and how often it was sent before. */
   throws?: (url: string, sentBefore: number) => Error | undefined;
+  /** The Retry-After a failed query answers with. */
+  retryAfter?: string;
 }
 
 const fakeCellar = (fake: FakeCellar) => {
@@ -158,7 +160,10 @@ const fakeCellar = (fake: FakeCellar) => {
     const json = (status: number, value: unknown) =>
       ({
         status,
-        headers: { get: () => null },
+        headers: {
+          get: (name: string) =>
+            status !== 200 && name === 'retry-after' ? (fake.retryAfter ?? null) : null,
+        },
         text: async () => JSON.stringify(value),
         body: null,
       }) as const;
@@ -199,7 +204,8 @@ const fakeCellar = (fake: FakeCellar) => {
       })(),
     };
   };
-  const pacer = cellarPacer({
+  const pacer = hostPacer({
+    readRobots: async () => undefined,
     now: () => clock,
     sleep: async (ms) => {
       clock += ms;
@@ -664,6 +670,31 @@ describe('the cellar listing', () => {
     expect(text.length).toBe(12 * 1024 * 1024);
     // Measured against the whole kept text on each emit, 12 MB in 1 KB pieces took 17 s.
     expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('CELLAR takes its turn from the shared host pacer, and its retries wait out a hold', async () => {
+    let refused = false;
+    const { access, sent } = fakeCellar({
+      works: [aiAct],
+      retryAfter: '120',
+      fail: () => {
+        if (refused) return undefined;
+        refused = true;
+        return 429;
+      },
+    });
+    const listing = cellarListing(spec(), { access, signal });
+    const listed: ListedDocument[] = [];
+    for await (const doc of listing.documents()) listed.push(doc);
+    expect(listed.map((d) => d.record.celex)).toContain(aiAct.celex);
+
+    const [first, again] = sent.filter((s) => s.query !== undefined);
+    expect(again?.query).toBe(first?.query);
+    expect((again?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(120_000);
+    // The hold is the host's: a website request to another host is not held by it.
+    const website = performance.now();
+    await access.pacer.take('https://www.regjeringen.no/x');
+    expect(performance.now() - website).toBeLessThan(1000);
   });
 
   it('the fill sends at most one request a second to CELLAR across the listing and every fetch', async () => {

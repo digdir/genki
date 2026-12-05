@@ -8,6 +8,7 @@ import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
 import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
+import { processHostPacer, webPace, type HostPacer } from './host-pacer.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
 import {
   databaseConnection,
@@ -229,6 +230,12 @@ export const pipelineSpec = z.strictObject({
         meta: metaNames,
         labels: labelNames,
         select: selectNames,
+        pace: z
+          .number()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe('Seconds between requests to the site, 1 to 60; left out, one a second'),
       })
       .superRefine(refuseTwiceNamed),
     z.strictObject({
@@ -491,7 +498,20 @@ export interface IngestSourceOptions {
   parquet?: ParquetSources;
   /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
   cellar?: CellarAccess;
+  /** Every website and CELLAR request waits its host's turn here; by default the process's. */
+  hosts?: HostPacer;
 }
+
+/** A website source's fetches, paced by host at the pipeline's own pace if slower (issue 1399). */
+const websiteWeb = (
+  options: IngestSourceOptions,
+  pace: number | undefined,
+  signal: AbortSignal,
+): GuardedFetchOptions => ({
+  ...options.web,
+  signal,
+  pace: webPace(options.hosts ?? processHostPacer, pace),
+});
 
 export const tenantSecretPrefix = (tenant: string) => `secret://tenant/${tenant}/`;
 
@@ -901,9 +921,9 @@ export const sourceOf = async (
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
+    const web = websiteWeb(options, source.pace, signal);
     const listed = await crawlSitemap(source.sitemap, source.baseUrl, policy, {
-      ...options.web,
-      signal,
+      ...web,
       includeHtml: true,
       keep: (e) => selected(new URL(e.loc).pathname, source.include, source.exclude),
     });
@@ -919,11 +939,7 @@ export const sourceOf = async (
         ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
         ...pageFieldRules(source),
         ...(converter ? { converter } : {}),
-        fetchBody: (entry) =>
-          guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), {
-            ...options.web,
-            signal,
-          }),
+        fetchBody: (entry) => guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), web),
       }),
     );
   }
@@ -1123,11 +1139,11 @@ export const knowledgeListingOf = async (
       sitemapUrl: source.sitemap,
       ...(source.baseUrl ? { baseUrl: source.baseUrl } : {}),
     });
+    const web = websiteWeb(options, source.pace, signal);
     const crawl = async () =>
       (
         await crawlSitemap(source.sitemap, source.baseUrl, policy, {
-          ...options.web,
-          signal,
+          ...web,
           includeHtml: true,
           keep: (e) => selected(new URL(e.loc).pathname, source.include, source.exclude),
         })
@@ -1140,10 +1156,7 @@ export const knowledgeListingOf = async (
       convertibleExtensions(converter).includes(extname(new URL(loc).pathname).toLowerCase());
     const fetchBody = async (entry: SitemapEntry) => {
       try {
-        return await guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), {
-          ...options.web,
-          signal,
-        });
+        return await guardedFetchBytes(entry.loc, policy, documentLimit(entry.loc), web);
       } catch (error) {
         if (error instanceof HttpStatusError && (error.status === 404 || error.status === 410))
           throw new PageGone(`${entry.loc} answered HTTP ${error.status}`);
@@ -1342,7 +1355,7 @@ export const knowledgeListingOf = async (
   }
   if (source.kind === 'cellar')
     return cellarListing(source, {
-      ...(options.cellar ? { access: options.cellar } : {}),
+      access: { pacer: options.hosts ?? processHostPacer, ...options.cellar },
       ...(converter ? { converter } : {}),
       signal,
     });

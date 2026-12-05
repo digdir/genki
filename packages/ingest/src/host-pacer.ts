@@ -1,0 +1,259 @@
+import { kudosDownloadFirstWaitMs, kudosDownloadLongestWaitMs } from './kudos-downloads.js';
+import { retryAfterMs } from './kudos.js';
+import {
+  guardedFetchText,
+  websiteFetchPolicy,
+  type GuardedFetchOptions,
+  type HttpStatusError,
+  type WebPace,
+} from './website.js';
+
+/** Every website and CELLAR request waits its host's turn here, shared by all jobs (issue 1399). */
+export interface HostPacer {
+  /** Waits until one more request to the URL's host keeps its pace, and counts it. */
+  take(url: string, options?: HostTurnOptions): Promise<void>;
+  /** Holds the host after a 429 or 503; returns the time held in all, or throws past the limit. */
+  refused(url: string, refusal: HttpStatusError, heldMs: number): number;
+  /** Told that the host answered, so the next refusal backs off from the start again. */
+  served(url: string): void;
+}
+
+export interface HostTurnOptions {
+  /** A pipeline's own slower pace, in milliseconds; never faster than the host's. */
+  paceMs?: number;
+  signal?: AbortSignal;
+  /** The fetch and resolver the request itself uses, for reading the host's robots.txt. */
+  web?: GuardedFetchOptions;
+}
+
+/** One wait worth logging: the host and how long, never the path or query. */
+export interface HostWait {
+  host: string;
+  waitMs: number;
+  /** `turn`, `crawl-delay`, or the refusal, such as `HTTP 429`. */
+  cause: string;
+}
+
+export interface HostPacerOptions {
+  /** The least time between two requests to one host; one second unless a test says otherwise. */
+  intervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** From 0 to 1, for the backoff's jitter. */
+  random?: () => number;
+  /** Reads a host's robots.txt, or nothing when it has none; by default over the guarded fetch. */
+  readRobots?: (host: string, web: GuardedFetchOptions) => Promise<string | undefined>;
+  /** Told of every wait over `logOverMs`, every hold and every Crawl-delay read. */
+  onWait?: (wait: HostWait) => void;
+  logOverMs?: number;
+  /** How long one request may be held by its host's refusals before it fails. */
+  holdLimitMs?: number;
+}
+
+/** One request a second per host: the pace CELLAR's operators ask of automated clients. */
+export const hostIntervalMs = 1000;
+/** A longer Crawl-delay counts as this: an index job lives 30 minutes. */
+export const longestCrawlDelayMs = 60_000;
+/** A request its host holds back longer than this fails, and the queue retries the job later. */
+export const hostHoldLimitMs = 10 * 60_000;
+/** Waits shorter than this are ordinary queueing and are not logged. */
+export const hostWaitLogOverMs = 10_000;
+/** How long a host's robots.txt is kept before it is read again. */
+export const robotsKeptMs = 24 * 60 * 60_000;
+const robotsMaxBytes = 512 * 1024;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Sleeps, or rejects with the signal's reason once it is aborted; leaves no listener behind. */
+const sleepUnless = async (
+  sleep: (ms: number) => Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+) => {
+  if (!signal) return sleep(ms);
+  signal.throwIfAborted();
+  let stop: () => void = () => undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    signal.addEventListener('abort', abort, { once: true });
+    stop = () => signal.removeEventListener('abort', abort);
+  });
+  try {
+    await Promise.race([sleep(ms), aborted]);
+  } finally {
+    stop();
+  }
+};
+
+export const hostOfUrl = (url: string) => {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return 'unknown';
+  }
+};
+
+/** The Crawl-delay robots.txt asks of every client (the `User-agent: *` group), in milliseconds. */
+export const crawlDelayOf = (robots: string): number | undefined => {
+  let agents: string[] = [];
+  let inRules = false;
+  for (const raw of robots.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === 'user-agent') {
+      if (inRules) agents = [];
+      inRules = false;
+      agents.push(value);
+      continue;
+    }
+    inRules = true;
+    if (key !== 'crawl-delay' || !agents.includes('*')) continue;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds > 0)
+      return Math.min(seconds * 1000, longestCrawlDelayMs);
+  }
+  return undefined;
+};
+
+/** robots.txt over the request's own guard; no file, a refusal or a redirect is no Crawl-delay. */
+const guardedRobots = async (host: string, web: GuardedFetchOptions) => {
+  const url = `https://${host}/robots.txt`;
+  const unpaced = { ...web };
+  delete unpaced.pace;
+  try {
+    return await guardedFetchText(
+      url,
+      websiteFetchPolicy({ sitemapUrl: url, limits: { maxRedirects: 0 } }),
+      robotsMaxBytes,
+      unpaced,
+    );
+  } catch (error) {
+    if (web.signal?.aborted) throw error;
+    return undefined;
+  }
+};
+
+interface HostState {
+  /** When the host's last slot was given. */
+  last: number;
+  heldUntil: number;
+  refusedInARow: number;
+  crawlDelayMs: number;
+  robotsReadAt: number;
+  queue: Promise<void>;
+}
+
+/** One slot per host and interval, in the order asked; a slot counts as given, not as read. */
+export const hostPacer = (options: HostPacerOptions = {}): HostPacer => {
+  const interval = options.intervalMs ?? hostIntervalMs;
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? pause;
+  const random = options.random ?? Math.random;
+  const readRobots = options.readRobots ?? guardedRobots;
+  const logOver = options.logOverMs ?? hostWaitLogOverMs;
+  const holdLimit = options.holdLimitMs ?? hostHoldLimitMs;
+  const hosts = new Map<string, HostState>();
+
+  const stateOf = (host: string) => {
+    let state = hosts.get(host);
+    if (!state) {
+      state = {
+        last: -Infinity,
+        heldUntil: 0,
+        refusedInARow: 0,
+        crawlDelayMs: 0,
+        robotsReadAt: -Infinity,
+        queue: Promise.resolve(),
+      };
+      hosts.set(host, state);
+    }
+    return state;
+  };
+
+  /** Sleeps until `gap` after the host's last slot and past its hold, then counts the slot. */
+  const slot = async (host: string, state: HostState, gap: number, signal?: AbortSignal) => {
+    for (;;) {
+      const start = now();
+      const at = Math.max(start, state.last + gap, state.heldUntil);
+      const wait = at - start;
+      if (wait <= 0) {
+        state.last = start;
+        return;
+      }
+      if (wait > logOver) options.onWait?.({ host, waitMs: wait, cause: 'turn' });
+      const heldUntil = state.heldUntil;
+      await sleepUnless(sleep, wait, signal);
+      // A hold set while this request slept holds it too.
+      if (state.heldUntil === heldUntil) {
+        state.last = at;
+        return;
+      }
+    }
+  };
+
+  return {
+    take(url, turn = {}) {
+      const host = hostOfUrl(url);
+      const state = stateOf(host);
+      const next = state.queue.then(async () => {
+        turn.signal?.throwIfAborted();
+        if (now() - state.robotsReadAt >= robotsKeptMs) {
+          // Reading robots.txt is a request to the host too, so it takes a slot of its own.
+          await slot(host, state, Math.max(interval, state.crawlDelayMs), turn.signal);
+          state.robotsReadAt = now();
+          const robots = await readRobots(host, {
+            ...turn.web,
+            ...(turn.signal ? { signal: turn.signal } : {}),
+          });
+          const delay = robots === undefined ? undefined : crawlDelayOf(robots);
+          state.crawlDelayMs = delay !== undefined && delay > interval ? delay : 0;
+          if (state.crawlDelayMs)
+            options.onWait?.({ host, waitMs: state.crawlDelayMs, cause: 'crawl-delay' });
+        }
+        const gap = Math.max(interval, state.crawlDelayMs, turn.paceMs ?? 0);
+        await slot(host, state, gap, turn.signal);
+      });
+      state.queue = next.catch(() => undefined);
+      return next;
+    },
+    refused(url, refusal, heldMs) {
+      const host = hostOfUrl(url);
+      const state = stateOf(host);
+      state.refusedInARow += 1;
+      const ceiling = Math.min(
+        kudosDownloadLongestWaitMs,
+        kudosDownloadFirstWaitMs * 2 ** Math.min(state.refusedInARow - 1, 30),
+      );
+      let wait = Math.round(random() * ceiling);
+      if (refusal.retryAfter !== undefined)
+        wait = Math.max(wait, retryAfterMs(refusal.retryAfter, now()));
+      const held = heldMs + wait;
+      if (held > holdLimit) throw refusal;
+      state.heldUntil = Math.max(state.heldUntil, now() + wait);
+      options.onWait?.({ host, waitMs: wait, cause: `HTTP ${refusal.status}` });
+      return held;
+    },
+    served(url) {
+      const state = hosts.get(hostOfUrl(url));
+      if (state) state.refusedInARow = 0;
+    },
+  };
+};
+
+/** The pace of one website source's requests: the host pacer, at the pipeline's own pace if slower. */
+export const webPace = (pacer: HostPacer, paceSeconds?: number): WebPace => ({
+  turn: (url, web) =>
+    pacer.take(url, {
+      ...(paceSeconds ? { paceMs: paceSeconds * 1000 } : {}),
+      ...(web.signal ? { signal: web.signal } : {}),
+      web,
+    }),
+  refused: (url, refusal, heldMs) => pacer.refused(url, refusal, heldMs),
+  served: (url) => pacer.served(url),
+});
+
+/** The pacer every website and CELLAR request in this process goes through, unless one is passed. */
+export const processHostPacer = hostPacer();
