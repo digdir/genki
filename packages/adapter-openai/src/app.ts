@@ -50,12 +50,14 @@ import {
   excerptLength,
   excerptOf,
   fieldsOf,
+  lookupOf,
   noAnswerMarker,
   noAnswerOf,
   provenanceOf,
   sourcesOf,
   type AnswerMarker,
   type OwuiSource,
+  type SourceCredit,
   type SourceExcerpt,
   type SourceRecord,
 } from './sources.js';
@@ -191,6 +193,8 @@ export interface StoredSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
 
 export interface AskConversations {
@@ -1852,6 +1856,7 @@ const storedSource = (s: OwuiSource): StoredSource => ({
   ...(s.published_at === undefined ? {} : { published_at: s.published_at }),
   ...(s.publisher === undefined ? {} : { publisher: s.publisher }),
   ...(s.document_type === undefined ? {} : { document_type: s.document_type }),
+  ...lookupOf(s),
 });
 
 export const datasetOf = (d: ServiceDataset) => ({

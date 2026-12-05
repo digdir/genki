@@ -382,6 +382,8 @@ interface WireSource {
   published_at?: string;
   publisher?: string;
   document_type?: string;
+  /** `lookup` for a source from a tool's own data, «Oppslag N» in «Kilder» (#758). */
+  kind?: string;
 }
 
 interface ApiChunk {
@@ -440,6 +442,7 @@ export const sourceFromWire = (raw: WireSource, corpus?: CorpusProfile, at = 0):
     ...(publishedAt ? { publishedAt } : {}),
     ...(publisher ? { publisher } : {}),
     ...(documentType ? { documentType } : {}),
+    ...(raw.kind === 'lookup' ? { kind: 'lookup' as const } : {}),
     excerpts: (raw.excerpts ?? []).map((e, i) => {
       const text = e.text ?? '';
       const heading: unknown = e.heading;

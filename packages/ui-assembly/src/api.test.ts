@@ -1644,3 +1644,23 @@ describe('the language of the progress labels', () => {
     expect(new Headers(init.headers).get('accept-language')).toBe('en');
   });
 });
+
+describe('a source from a tool with its own data on the wire (#758)', () => {
+  it('keeps a tool source as a lookup, and a document source as a document', () => {
+    const lookup = sourceFromWire({
+      title: 'Statsregnskapet (DFØ), 2022: sum',
+      document_id: 'state-accounts:abc',
+      kind: 'lookup',
+      excerpts: [{ chunk_id: 'state-accounts:abc', text: 'Utgifter: 428 682,00 kr' }],
+    });
+    const document = sourceFromWire({
+      title: 'Årsrapport 2023',
+      document_id: '7',
+      kind: 'something-else',
+      excerpts: [{ chunk_id: 'c9', text: 'Et utdrag.' }],
+    });
+
+    expect(lookup.kind).toBe('lookup');
+    expect(document).not.toHaveProperty('kind');
+  });
+});

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { isReservedFieldName } from './html-meta.js';
 import { isPartsStrategy, type ChunkDocumentConfig, type ChunkStrategy } from './chunk-document.js';
 import type { MetadataStyle } from './chunking.js';
+import { cellarListing, cellarSourceSpec, type CellarAccess } from './cellar.js';
 import type { DocumentConverter, DocumentFile } from './converter.js';
 import {
   databaseConnection,
@@ -229,6 +230,7 @@ export const pipelineSpec = z.strictObject({
       connection: databaseConnection,
       mapping: rowMapping,
     }),
+    cellarSourceSpec,
   ]),
   chunking: z
     .strictObject({
@@ -394,6 +396,8 @@ export interface IngestSourceOptions {
   kudos?: KudosAccess;
   database?: DatabaseAccess;
   parquet?: ParquetSources;
+  /** CELLAR's pacer and clock; by default the process's pacer and the day in Oslo (issue 1376). */
+  cellar?: CellarAccess;
 }
 
 export const tenantSecretPrefix = (tenant: string) => `secret://tenant/${tenant}/`;
@@ -783,6 +787,10 @@ export const kudosClientFor = (access: KudosAccess = {}, name?: KudosProfile['na
     ...(access.limiter ? { limiter: access.limiter } : {}),
   });
 
+/** A cellar source keeps its acts by the knowledge database's records and listing rules (issue 1376). */
+export const cellarOnKnowledgeOnly =
+  'a cellar source fills only a dataset on the knowledge database';
+
 /** Lists the pipeline's source and returns it as an ingest source that fetches each document. */
 export const sourceOf = async (
   spec: PipelineSpec,
@@ -794,6 +802,7 @@ export const sourceOf = async (
   const converter = options.converter;
   const problem = sourceProblem(spec, options);
   if (problem) throw new Error(problem);
+  if (source.kind === 'cellar') throw new Error(cellarOnKnowledgeOnly);
   if (source.kind === 'website') {
     const policy = websiteFetchPolicy({
       sitemapUrl: source.sitemap,
@@ -888,7 +897,14 @@ export const sourceOf = async (
 };
 
 /** The source kinds a dataset on the knowledge database takes; the others come with their first dataset there (issue 139). */
-export const knowledgeSourceKinds = ['folder', 'upload', 'website', 'kudos', 'parquet'] as const;
+export const knowledgeSourceKinds = [
+  'folder',
+  'upload',
+  'website',
+  'kudos',
+  'parquet',
+  'cellar',
+] as const;
 
 export const knowledgeSourceRefusal = (kind: PipelineSpec['source']['kind']) =>
   (knowledgeSourceKinds as readonly string[]).includes(kind)
@@ -1234,6 +1250,12 @@ export const knowledgeListingOf = async (
       },
     );
   }
+  if (source.kind === 'cellar')
+    return cellarListing(source, {
+      ...(options.cellar ? { access: options.cellar } : {}),
+      ...(converter ? { converter } : {}),
+      signal,
+    });
   if (source.kind !== 'kudos') throw new Error(knowledgeSourceRefusal(source.kind));
   if (!converter) throw new Error('KUDOS sources need a document converter');
   const kudos = options.kudos ?? {};

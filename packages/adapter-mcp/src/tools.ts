@@ -77,7 +77,26 @@ export interface SourceRecord {
   position?: number;
   version?: string | number;
   publishedAt?: string;
+  /** A source from a tool's own data, not a document (#758). */
+  kind?: 'lookup';
+  credit?: SourceCredit;
 }
+
+/** Whom a tool's data is credited to, in the answer's language, and under which licence. */
+export interface SourceCredit {
+  text: string;
+  licence?: string;
+  url?: string;
+}
+
+const creditOf = (raw: unknown): SourceCredit | undefined => {
+  if (!isRecord(raw) || typeof raw.text !== 'string') return undefined;
+  return {
+    text: raw.text,
+    ...(typeof raw.licence === 'string' ? { licence: raw.licence } : {}),
+    ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+  };
+};
 
 export const excerptLength = 300;
 
@@ -411,8 +430,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isSource = (v: unknown): v is SourceRecord => isRecord(v) && typeof v.chunkId === 'string';
 
-const toChunk = (record: SourceRecord): Record<string, unknown> => {
+export const sourceChunk = (record: SourceRecord): Record<string, unknown> => {
   const s = withPlainHeadings(record);
+  const credit = creditOf(s.credit);
   return {
     chunk_id: s.chunkId,
     ...(s.document === undefined ? {} : { doc_num: s.document }),
@@ -426,6 +446,8 @@ const toChunk = (record: SourceRecord): Record<string, unknown> => {
     ...(s.headers?.length
       ? { metadata: Object.fromEntries(s.headers.map((h, i) => [`Header ${i + 1}`, h])) }
       : {}),
+    ...(s.kind === 'lookup' ? { kind: s.kind } : {}),
+    ...(credit ? { credit } : {}),
   };
 };
 
@@ -576,7 +598,7 @@ export const defaultOutput = (parts: Part[]): ToolOutput => {
   for (const p of parts) {
     if (p.mime !== SOURCES_MIME || p.body.kind !== 'json' || !isRecord(p.body.json)) continue;
     const body = p.body.json;
-    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(toChunk));
+    if (Array.isArray(body.sources)) chunks.push(...body.sources.filter(isSource).map(sourceChunk));
     for (const [from, to] of Object.entries(extras))
       if (body[from] !== undefined) structured[to] = body[from];
   }
