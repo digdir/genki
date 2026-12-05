@@ -49,12 +49,12 @@ const nb = {
   },
   sources: {
     label: 'Kilder som følger svaret',
-    help: 'Uten fotnoter i svaret følger alt som ble lest.',
-    values: { cited: 'Bare de svaret viser til', read: 'Alt som ble lest' },
+    help: 'Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger alltid svaret.',
+    values: { cited: 'De svaret viser til, og oppslag', read: 'Alt som ble lest' },
   },
   strictAnswers: {
     label: 'Strenge kildekrav til svaret',
-    help: 'Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
+    help: 'Et svar uten fotnoter får ingen kilder utenom oppslag i et verktøys egne data, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.',
   },
   search: { label: 'Søk' },
   'search.titleOverlapWeight': { label: 'Vekt på treff i tittelen' },
@@ -141,12 +141,12 @@ const en: Record<keyof typeof nb, LabelText> = {
   },
   sources: {
     label: 'Sources returned with the answer',
-    help: 'An answer without footnotes returns everything read.',
-    values: { cited: 'Only those the answer cites', read: 'Everything read' },
+    help: "An answer without footnotes returns everything read. A lookup in a tool's own data always comes with the answer.",
+    values: { cited: 'Those the answer cites, and lookups', read: 'Everything read' },
   },
   strictAnswers: {
     label: 'Strict source rules for the answer',
-    help: 'An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.',
+    help: "An answer without footnotes gets no sources but lookups in a tool's own data, a cut answer says so, and superscript footnote marks after punctuation or a word are removed.",
   },
   search: { label: 'Search' },
   'search.titleOverlapWeight': { label: 'Weight of matches in the title' },

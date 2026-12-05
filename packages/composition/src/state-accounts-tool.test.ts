@@ -534,6 +534,29 @@ describe('the state-accounts tool', () => {
 });
 
 describe('the state-accounts tool as a source in «Kilder» (#758)', () => {
+  it('counts every code the words match in the source, and says only the first 30 are listed', async () => {
+    const store = new MemoryStateAccounts();
+    const { call } = await synced(false, dfoFiles(), store);
+    const synced2025 = await store.codes([2025]);
+    const many = Array.from({ length: 35 }, (_, i) => ({
+      year: 2025,
+      kind: 'artskonto' as const,
+      code: String(900 + i),
+      name: `Testtjeneste ${i}`,
+    }));
+    store.codes = async (years, kinds) =>
+      years.includes(2025) && !kinds ? [...synced2025, ...many] : [];
+
+    const codes = await call({ action: 'codes', year: 2025, words: 'testtjeneste' });
+
+    expect(codes.sources?.[0]?.lookup?.text.nb.split('\n')[0]).toBe(
+      '«testtjeneste»: 35 treff, de første 30 vises',
+    );
+    expect(codes.sources?.[0]?.lookup?.text.en.split('\n')[0]).toBe(
+      '"testtjeneste": 35 matches, the first 30 shown',
+    );
+  });
+
   it('gives one source per state-accounts call with its figures, period and credit in bokmål and English', async () => {
     const { call } = await synced();
 

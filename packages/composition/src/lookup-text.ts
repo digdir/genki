@@ -10,13 +10,22 @@ import type { Localized } from '@genai/port-tools';
 export const lookupId = (tool: string, input: unknown) =>
   `${tool}:${createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16)}`;
 
-// What Markdown would read as markup, written as itself.
-const markup = /[\\`*_[\]<>|#~]/g;
+// What Markdown would read as markup, written as itself: «&» too, so «&lt;» is not read as «<».
+const markup = /[\\`*_[\]<>|#~&]/g;
 
-/** Text from the data or the model as plain text in Markdown: a name with «_» or «*» stays a name. */
-export const plainMarkdown = (text: string) => text.replace(markup, (c) => `\\${c}`);
+/**
+ * Text from the data or the model as plain text in Markdown, on one line: a name with «_», «*» or
+ * «&lt;» stays a name, and one that starts «1. » or «- » is not read as a list item.
+ */
+export const plainMarkdown = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(markup, (c) => `\\${c}`)
+    .replace(/^(\d+)([.)])(?= |$)/, '$1\\$2')
+    .replace(/^([-+])(?= |$)/, '\\$1');
 
-const cell = (text: string) => plainMarkdown(text.replace(/\s+/g, ' ').trim());
+const cell = plainMarkdown;
 
 /** A Markdown table, its cells as plain text. */
 export const table = (head: string[], rows: string[][]) =>

@@ -190,11 +190,15 @@ export const distinctNames = (
   for (const source of sources.filter((s) => !isOwn(s)))
     counts.set(titleKey(source.title), (counts.get(titleKey(source.title)) ?? 0) + 1);
   // A tool's lookups with one title are told apart by their order: their ids mean nothing to a reader (#758).
+  const lookupCounts = new Map<string, number>();
+  for (const source of sources.filter((s) => s.kind === 'lookup'))
+    lookupCounts.set(titleKey(source.title), (lookupCounts.get(titleKey(source.title)) ?? 0) + 1);
   const lookupsSoFar = new Map<string, number>();
   return sources.map((source) => {
     const key = titleKey(source.title);
     if (isOwn(source) || (counts.get(key) ?? 0) < 2) return source.title.trim();
     if (source.kind === 'lookup') {
+      if ((lookupCounts.get(key) ?? 0) < 2) return source.title.trim();
       const n = (lookupsSoFar.get(key) ?? 0) + 1;
       lookupsSoFar.set(key, n);
       return `${source.title.trim()} (${n})`;
@@ -954,9 +958,10 @@ const SourceItem = ({
                     <Markdown
                       text={text}
                       links={false}
-                      // A tool's table scrolls sideways in a named box rather than break its amounts.
-                      {...(source.kind === 'lookup'
-                        ? { tableName: () => t('sources.lookupTable', { title: source.title }) }
+                      // An open tool's table scrolls sideways in a box named as its entry, rather than
+                      // break its amounts; a closed preview keeps no box in the tab order.
+                      {...(source.kind === 'lookup' && isOpen
+                        ? { tableName: () => t('sources.lookupTable', { title: given }) }
                         : {})}
                       className={classes(
                         'uib-markdown uib-sources-quote',

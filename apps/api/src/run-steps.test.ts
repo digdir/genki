@@ -1170,4 +1170,24 @@ describe('a step of a tool with its own data (#758)', () => {
     expect(titles).toContain('Slo opp i Statsregnskapet (DFØ)');
     expect(titles.filter((t) => t.includes('state-accounts'))).toEqual([]);
   });
+
+  it('names each of two calls of one data tool in a turn by its own label, in call order', () => {
+    seq = 0;
+    const looked = (ts: number, label: string) =>
+      notice(ts, { event: 'tool/looked-up', tool: 'state-accounts', iteration: 1, label });
+    const run = mapRun([
+      at(0, 'kernel.task.status', { status: 'running' }),
+      notice(100, { stage: 'tool', tool: 'state-accounts', iteration: 0 }),
+      looked(200, 'Slo opp i Statsregnskapet (DFØ)'),
+      notice(300, { stage: 'tool', tool: 'state-accounts', iteration: 1 }),
+      notice(310, { stage: 'tool', tool: 'state-accounts', iteration: 1 }),
+      looked(400, 'Slo opp i 2022'),
+      looked(500, 'Slo opp i 2023'),
+    ]);
+
+    expect(run.steps.filter((s) => s.iteration === 1).map((s) => s.title)).toEqual([
+      'Slo opp i 2022',
+      'Slo opp i 2023',
+    ]);
+  });
 });

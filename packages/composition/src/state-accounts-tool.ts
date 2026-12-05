@@ -378,6 +378,7 @@ export const stateAccountsTool = (deps: StateAccountsDeps): BuiltinTool<Input> =
       year,
       preliminary: !kept.final,
       codes: sorted.slice(0, maxCodes).map((c) => ({ kind: c.kind, code: c.code, name: c.name })),
+      matches: found.length,
       note: [
         found.length === 0
           ? 'No code has these words. Try a shorter word or another kind.'
@@ -541,7 +542,6 @@ const words = {
   sum: { nb: 'sum', en: 'sum' },
   codes: { nb: 'koder', en: 'codes' },
   budget: { nb: 'budsjett', en: 'budget' },
-  hits: { nb: 'treff', en: 'matches' },
   noGroups: { nb: 'Ingen rader.', en: 'No rows.' },
   saldert: { nb: 'Saldert', en: 'Final budget' },
   changes: { nb: 'Endringer', en: 'Changes' },
@@ -634,7 +634,16 @@ const accountsLookup = (args: Input, raw: object): Source => {
       }
     } else if (action === 'codes') {
       const codes = (result.codes ?? []) as { kind: string; code: string; name: string }[];
-      lines.push(`${quoted(args.words ?? '', true)[l]}: ${codes.length} ${words.hits[l]}`);
+      const count = typeof result.matches === 'number' ? result.matches : codes.length;
+      const found = l === 'nb' ? `${count} treff` : `${count} ${count === 1 ? 'match' : 'matches'}`;
+      // The tool lists at most maxCodes codes: the line says so when more matched.
+      const shown =
+        count > codes.length
+          ? l === 'nb'
+            ? `, de første ${codes.length} vises`
+            : `, the first ${codes.length} shown`
+          : '';
+      lines.push(`${quoted(args.words ?? '', true)[l]}: ${found}${shown}`);
       if (codes.length)
         lines.push(
           '',

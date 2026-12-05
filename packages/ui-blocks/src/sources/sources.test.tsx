@@ -1157,6 +1157,45 @@ describe('a source from a tool with its own data (#758)', () => {
     expect(within(box).getByRole('table')).toBeTruthy();
   });
 
+  it("keeps a closed tool entry's table out of the tab order, in no named box", () => {
+    render(<Sources sources={[sum]} corpus="Kudos" citations={cite('tool:ab12cd34:1')} />);
+
+    expect(within(rowOf(/^Oppslag 1/)).queryByRole('group')).toBeNull();
+  });
+
+  it('names a lone tool entry by its title alone when a document has the same title', () => {
+    const uncited = { ...sum, index: undefined };
+    render(<Sources sources={[{ ...nkom, title: sum.title }, uncited]} corpus="Kudos" />);
+
+    expect(screen.getAllByRole('heading', { level: 3, name: sum.title })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { level: 3, name: `${sum.title} (1)` })).toBeNull();
+  });
+
+  it("names two same-titled tool entries' tables by their own names", () => {
+    const again: SourceDocument = {
+      ...sum,
+      index: 2,
+      documentId: 'tool:ab12cd34:2',
+      excerpts: [{ chunkId: 'tool:ab12cd34:2', text: sum.excerpts[0]?.text ?? '' }],
+    };
+    render(
+      <Sources
+        sources={[sum, again]}
+        corpus="Kudos"
+        citations={cite('tool:ab12cd34:1', 'tool:ab12cd34:2')}
+      />,
+    );
+    fireEvent.click(toggleOf(/^Oppslag 1/));
+    fireEvent.click(toggleOf(/^Oppslag 2/));
+
+    expect(
+      within(rowOf(/^Oppslag 1/)).getByRole('group', { name: `Tabell fra ${sum.title} (1)` }),
+    ).toBeTruthy();
+    expect(
+      within(rowOf(/^Oppslag 2/)).getByRole('group', { name: `Tabell fra ${sum.title} (2)` }),
+    ).toBeTruthy();
+  });
+
   it('says quotes or data in the footer when a tool entry is listed', () => {
     const footer = () => document.querySelector('.uib-sources-disclaimer')?.textContent;
 

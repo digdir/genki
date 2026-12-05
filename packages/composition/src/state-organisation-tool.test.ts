@@ -581,6 +581,17 @@ describe('the state-organisation tool as a source in «Kilder» (#758)', () => {
     expect(over.sources?.[0]?.lookup?.text.nb).toMatch(/^KONTOR\\_FOR \\\*TEST\\\* 910000099 › /);
   });
 
+  it('keeps a register name that starts like a list item, spans lines or holds an entity a plain name in the chain', async () => {
+    const odd = orgl('910000099', '1. KONTOR\nFOR &lt;TEST&gt;', hod);
+    const { call } = await toolOn({ extra: [odd] });
+
+    const over = await call({ action: 'over', unit: '910000099' });
+
+    expect(over.sources?.[0]?.lookup?.text.nb).toMatch(
+      /^1\\\. KONTOR FOR \\&lt;TEST\\&gt; 910000099 › /,
+    );
+  });
+
   it('says only the first 20 of the units a name finds are listed in the source', async () => {
     const many = Array.from({ length: 25 }, (_, i) =>
       orgl(String(910000000 + i), `REGIONKONTOR ${i}`, hod),

@@ -177,12 +177,12 @@ export const dropUnknownToolMarkers = (text: string, given: number) =>
 /**
  * A plain [n] the model wrote for a tool result, as a service that cites [n] teaches it (#758):
  * when it names no excerpt and the answer has no [T] marker, it can only mean [Tn]. A number past
- * the results stays as it is.
+ * the results, a link's text «[1](…)» and code «`[1]`» stay as they are.
  */
 export const plainToolMarkers = (text: string, given: number, isExcerpt: (n: number) => boolean) =>
   given === 0 || citesTools(text, given)
     ? text
-    : text.replace(/\[(\d{1,3})\]/g, (whole, n: string) =>
+    : text.replace(/(?<!`)\[(\d{1,3})\](?![(`])/g, (whole, n: string) =>
         isExcerpt(Number(n)) || Number(n) < 1 || Number(n) > given ? whole : `[T${n}]`,
       );
 

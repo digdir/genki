@@ -603,13 +603,13 @@
             "en": "Sources returned with the answer"
           },
           "x-help": {
-            "nb": "Uten fotnoter i svaret følger alt som ble lest.",
-            "en": "An answer without footnotes returns everything read."
+            "nb": "Uten fotnoter i svaret følger alt som ble lest. Et oppslag i et verktøys egne data følger alltid svaret.",
+            "en": "An answer without footnotes returns everything read. A lookup in a tool's own data always comes with the answer."
           },
           "x-enumLabels": {
             "cited": {
-              "nb": "Bare de svaret viser til",
-              "en": "Only those the answer cites"
+              "nb": "De svaret viser til, og oppslag",
+              "en": "Those the answer cites, and lookups"
             },
             "read": {
               "nb": "Alt som ble lest",
@@ -627,8 +627,8 @@
             "en": "Strict source rules for the answer"
           },
           "x-help": {
-            "nb": "Et svar uten fotnoter får ingen kilder, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
-            "en": "An answer without footnotes gets no sources, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
+            "nb": "Et svar uten fotnoter får ingen kilder utenom oppslag i et verktøys egne data, et svar som ble kuttet sier det, og fotnotetegn i hevet skrift etter skilletegn eller et ord fjernes.",
+            "en": "An answer without footnotes gets no sources but lookups in a tool's own data, a cut answer says so, and superscript footnote marks after punctuation or a word are removed."
           },
           "x-advanced": true,
           "x-widget": "toggle",

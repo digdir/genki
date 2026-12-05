@@ -1,9 +1,24 @@
+import { catalogueProblems } from '@genai/i18n';
 import type { LookupSource } from '@genai/port-tools';
 import { ToolRegistry } from '@genai/port-tools';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { baseConfig, call, chunk, result, retrieval, run } from './harness.test-utils.js';
-import { noToolCallNudge, type AgentLoopRuntimeConfig } from './index.js';
+import {
+  baseConfig,
+  call,
+  chunk,
+  decision,
+  readSignal,
+  result,
+  retrieval,
+  run,
+} from './harness.test-utils.js';
+import {
+  lookupCatalogues,
+  noToolCallNudge,
+  readBeforeAnswerNudge,
+  type AgentLoopRuntimeConfig,
+} from './index.js';
 
 // A data tool as state-accounts@1 answers: JSON for the model, and one lookup per call.
 const julebord: LookupSource = {
@@ -258,7 +273,7 @@ describe('sources from a tool with its own data (#758)', () => {
     );
   });
 
-  it('does not send the model to search the documents when a data tool answered', async () => {
+  it('does not send the model to search the documents when the answer cites a data tool', async () => {
     const out = await run({
       registry: accounts().registry,
       tools: ['accounts@1'],
@@ -271,9 +286,8 @@ describe('sources from a tool with its own data (#758)', () => {
         primary: {
           loop: [
             () => result('', [call('accounts', { year: 2022 })]),
-            () => result('Digdir brukte 428 682 kroner.'),
+            () => result('Digdir brukte 428 682 kroner [T1].'),
           ],
-          synth: [() => 'Digdir brukte 428 682 kroner [1].'],
         },
       },
     });
@@ -311,5 +325,163 @@ describe('sources from a tool with its own data (#758)', () => {
 
     expect(out.notices).toContainEqual(expect.objectContaining({ outcome: 'not-covered' }));
     expect(out.sources).toEqual([]);
+  });
+  it('sends the model to search when it answers beside a lookup without citing it', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: withTool({
+        ...baseConfig,
+        strategy: { ...baseConfig.strategy, noToolCallRetry: true },
+      }),
+      question: 'Hva er Digdirs mål for 2025?',
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Digdir skal digitalisere Norge.'),
+            () => result('Digdir skal digitalisere Norge.'),
+            () => result('Digdir skal digitalisere Norge.'),
+          ],
+        },
+      },
+    });
+
+    expect(out.loops.flatMap((l) => l.messages).map((m) => m.content)).toContain(noToolCallNudge);
+  });
+
+  it('asks to read the excerpts when the answer leans on search snippets beside an uncited lookup', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: withTool(),
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['julebord'] })]),
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Rapporten nevner julebord.'),
+            () => result('Rapporten nevner julebord.'),
+            () => result('Rapporten nevner julebord.'),
+          ],
+        },
+      },
+    });
+
+    expect(out.loops.flatMap((l) => l.messages).map((m) => m.content)).toContain(
+      readBeforeAnswerNudge,
+    );
+  });
+
+  it('keeps a plain [1] for a read document when the model answered directly beside a tool', async () => {
+    const out = await run({
+      registry: accounts().registry,
+      tools: ['accounts@1'],
+      config: withTool(),
+      retrieval: retrieval({}, new Map([['c1', chunk(1)]])).impl,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('search', { queries: ['julebord'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Rapporten nevner julebord [1].'),
+          ],
+          read: [() => readSignal('partial-support')],
+          sufficiency: [() => decision('insufficient', 're-search')],
+        },
+      },
+    });
+
+    expect(out.meta?.citations).not.toContainEqual(expect.objectContaining({ chunkId: toolId(1) }));
+  });
+
+  it('keeps a [2] the written answer has no excerpt for off the second lookup', async () => {
+    const tool = new ToolRegistry().register({
+      name: 'accounts',
+      version: '1',
+      description: 'Sum the state accounts',
+      input: z.object({ year: z.number() }),
+      run: async ({ year }) => ({
+        parts: [
+          {
+            mime: 'application/json',
+            body: { kind: 'json', json: { year, expenses: '428682.00' } },
+            meta: { untrusted: true },
+          },
+        ],
+        sources: [
+          {
+            id: `accounts:${year}`,
+            lookup: { ...julebord, title: { nb: `År ${year}`, en: `Year ${year}` } },
+          },
+        ],
+      }),
+    });
+    const out = await run({
+      registry: tool,
+      tools: ['accounts@1'],
+      config: withTool(),
+      retrieval: retrieval({}, new Map([['c1', chunk(1)]])).impl,
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 }), call('accounts', { year: 2023 })]),
+            () => result('', [call('search', { queries: ['julebord'] })]),
+            () => result('', [call('read_chunks', { chunk_ids: ['c1'] })]),
+          ],
+          synth: [() => 'Rapporten nevner julebord [1]. Summen gikk opp [2].'],
+        },
+      },
+    });
+
+    expect(out.meta?.citations).not.toContainEqual(expect.objectContaining({ chunkId: toolId(2) }));
+  });
+
+  it('does not list a lookup from a tool the service may not cite', async () => {
+    const registry = new ToolRegistry().addSource({
+      resolve: (name) =>
+        name === 'accounts'
+          ? {
+              definition: () => ({
+                name: 'accounts',
+                version: '1',
+                description: 'Sum the state accounts',
+                input: { type: 'object' },
+                origin: 'mcp',
+              }),
+              call: async () => ({
+                parts: [
+                  {
+                    mime: 'application/json',
+                    body: { kind: 'json', json: { expenses: '428682.00' } },
+                    meta: { untrusted: true },
+                  },
+                ],
+                sources: [{ id: 'accounts:2022', lookup: julebord }],
+              }),
+            }
+          : undefined,
+    });
+    const out = await run({
+      registry,
+      tools: ['accounts@1'],
+      config: withTool(),
+      scripts: {
+        primary: {
+          loop: [
+            () => result('', [call('accounts', { year: 2022 })]),
+            () => result('Digdir brukte 428 682 kroner.'),
+          ],
+        },
+      },
+    });
+
+    expect(out.sources).toEqual([]);
+    expect(out.notices).not.toContainEqual(expect.objectContaining({ event: 'tool/looked-up' }));
+  });
+
+  it('gives the lookup step a title in both languages with the same placeholders', () => {
+    expect(catalogueProblems(lookupCatalogues.nb, lookupCatalogues.en)).toEqual([]);
   });
 });
