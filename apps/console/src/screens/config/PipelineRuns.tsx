@@ -104,7 +104,8 @@ const refusalOf = (error: unknown) => {
 
 /**
  * What an open run is doing, from its report alone. A run in the API's process writes its report
- * when it ends, and a replacement run lists nothing. A run that runs as jobs lists first, then
+ * when it ends. A replacement run lists nothing, and an upload run counts each document as it
+ * comes, so neither knows its total. Any other run that runs as jobs lists first, then
  * stores or skips each document it sends. Those are its new and changed documents, and also any
  * unchanged one it sends again (a website page re-checked after 7 days, or a document an earlier
  * run left unapplied), so the total is known only while the listing found no unchanged documents.
@@ -123,7 +124,7 @@ const Progress = ({ run, now }: { run: PipelineRun; now: () => number }) => {
     </span>
   );
   if (!run.runsAsJobs) return indeterminate(t('config.runInProcess', { elapsed }));
-  if (run.replaces) return indeterminate(t('config.runDoneSoFar', { count: done }));
+  if (run.push || run.replaces) return indeterminate(t('config.runDoneSoFar', { count: done }));
   if (!report || (report.new === undefined && report.changed === undefined))
     return indeterminate(t('config.runListing', { elapsed }));
   if ((report.unchanged ?? 0) > 0) return indeterminate(t('config.runDoneSoFar', { count: done }));
@@ -388,7 +389,7 @@ export const PipelineRuns = ({
       {anyOpen ? <Paragraph data-size="sm">{t('config.runsSelfUpdate')}</Paragraph> : null}
       {state.status === 'error' ? (
         <Alert data-color="warning" data-size="sm">
-          {t('config.runsRefreshFailed')}
+          {anyOpen ? t('config.runsRefreshFailedRetrying') : t('config.runsRefreshFailed')}
         </Alert>
       ) : null}
       {list.length === 0 ? (

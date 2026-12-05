@@ -168,6 +168,23 @@ describe('a pipeline run list in the console', () => {
     expect(screen.queryByText(/Lister dokumenter/)).toBeNull();
   });
 
+  it('shows an upload run as documents done so far, since it lists nothing and counts its documents as they come', async () => {
+    const { api } = platform({
+      [`GET ${list}`]: listing([
+        run('r1', {
+          status: 'running',
+          endedAt: undefined,
+          push: true,
+          report: { stored: 1, skipped: 0, failed: [], new: 2, changed: 0, unchanged: 0 },
+        }),
+      ]),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={60_000} />);
+    expect(await screen.findByText('1 dokument ferdig så langt')).toBeTruthy();
+    expect(screen.queryByText(/av 2 dokumenter/)).toBeNull();
+    expect(screen.queryByText(/Lister dokumenter/)).toBeNull();
+  });
+
   it('shows a waiting run as waiting for approval, not as documents done', async () => {
     const { api } = platform({
       [`GET ${list}`]: listing([
@@ -484,6 +501,21 @@ describe('a pipeline run list in the console', () => {
     ).toBe('Feil filter i kilden');
     fail = false;
     await waitFor(() => expect(screen.queryByText(/Klarte ikke å oppdatere listen/)).toBeNull());
+  });
+
+  it('says only that the list could not be updated when a read fails and no run is open, since nothing reads it again', async () => {
+    let fail = false;
+    const { api } = platform({
+      [`GET ${list}`]: () =>
+        fail ? [500, { title: 'Internal error', status: 500 }] : listing([run('r1')])({} as Call),
+    });
+    render(<PipelineRuns api={api} base={base} id="filer" pollMs={20} />);
+    await screen.findByText('Fullført');
+    fail = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Oppdater' }));
+    expect(await screen.findByText(/Klarte ikke å oppdatere listen/)).toBeTruthy();
+    expect(screen.queryByText(/Prøver igjen/)).toBeNull();
+    expect(screen.getByRole('table', { name: 'Innlesinger' })).toBeTruthy();
   });
 
   it('polls the run list while a run is open, and stops when none is', async () => {
